@@ -23,6 +23,8 @@ public sealed class WorkerPlacementTests
         await using var routes = await Routes.Start();
         var project = await routes.Project(Routes.User);
         var (mini, _) = await MachineSupport.Enrolled(routes, "mac-mini");
+        // Enrolled after it, so the Machines tab's order, which ties on the time placed, is fixed.
+        routes.Time.Advance(TimeSpan.FromSeconds(1));
         var (studio, studioKey) = await MachineSupport.Enrolled(routes, "studio");
 
         // Nothing placed yet.

@@ -22,8 +22,8 @@ public sealed record MachineEnrollment(string Code, DateTimeOffset ExpiresAt, st
 /// Machines over HTTP. The user's three, under the <c>Api</c> policy and the origin check: the
 /// list, a new code with its commands, and removing one. The machine's, under
 /// <see cref="MachineAuthentication.Policy"/> and outside the origin check: <c>enroll</c>, which
-/// alone takes no key, since it is how a machine gets one, <c>hello</c>, and a new key for one of
-/// its slots. The machine's take and
+/// alone takes no key, since it is how a machine gets one, <c>hello</c>, <c>sync</c>, and a new
+/// key for one of its slots. The machine's take and
 /// answer <c>DevFlow.Protocol</c>'s types at <see cref="MachineApi"/>'s paths, which the machine
 /// program sends. See "Machines" in devflow/README.md.
 /// </summary>
@@ -35,10 +35,13 @@ public static class MachineEndpoints
     /// <param name="release">Dev flow's release, <c>DEVFLOW_RELEASE</c>, which <c>hello</c>
     /// answers.</param>
     /// <param name="install">The commands "Add a machine" shows.</param>
-    public static IEndpointRouteBuilder MapMachines(this IEndpointRouteBuilder routes, string release, MachineInstall install)
+    /// <param name="image">The base image every worker runs on, <c>DEVFLOW_WORKER_IMAGE</c>,
+    /// which <c>sync</c> answers.</param>
+    public static IEndpointRouteBuilder MapMachines(this IEndpointRouteBuilder routes, string release, MachineInstall install, string image)
     {
         ArgumentNullException.ThrowIfNull(routes);
         ArgumentException.ThrowIfNullOrEmpty(release);
+        ArgumentException.ThrowIfNullOrEmpty(image);
         ArgumentNullException.ThrowIfNull(install);
 
         routes.MapGet("/devflow/api/machines", async (HttpContext context, [FromServices] MachineStore store) =>
@@ -77,6 +80,12 @@ public static class MachineEndpoints
                 "The machine's name, os, macos or linux, arch, arm64 or x64, program_version, the machine program's, and docker, running or why Docker is not. Records them and marks the machine seen now, and answers release, Dev flow's release, DEVFLOW_RELEASE, which the program updates itself to. 422 naming a field that is missing or breaks a rule: every one is required, and each text is 1 to 255 characters, not only spaces.",
                 StatusCodes.Status422UnprocessableEntity);
 
+        routes.MapPost(MachineApi.SyncPath, (MachineSyncRequest request, HttpContext context, [FromServices] MachineStore store) => Sync(request, context, store, image))
+            .MachineRoute("machineSync", "A machine reports what it runs and is told its slots",
+                "containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
+                StatusCodes.Status422UnprocessableEntity)
+            .Produces<MachineSyncAnswer>(StatusCodes.Status200OK);
+
         routes.MapPost(MachineApi.SlotKeyRoute, SlotKey)
             .MachineRoute("machineSlotKey", "A machine gets a new key for one of its slots",
                 "A new worker key for the slot, dfw_ and the base64url of 32 random bytes, answered this once as key with Cache-Control: no-store, which the machine program hands the worker it starts there through its environment. Dev flow keeps only its SHA-256. It replaces the slot's last key at once, so a worker holding that one is refused from its next request; another slot's key is untouched. The program asks for one each time it starts a worker. 409 for a slot of the machine's that is not wanted, since no worker is to start in it; 404 for any other slot, another machine's or another user's among them, the same as for none.",
@@ -84,6 +93,49 @@ public static class MachineEndpoints
             .Produces<SlotKeyAnswer>(StatusCodes.Status200OK);
 
         return routes;
+    }
+
+    private static async Task<Results<Ok<MachineSyncAnswer>, UnauthorizedHttpResult, ProblemHttpResult>> Sync(MachineSyncRequest request, HttpContext context, MachineStore store, string image)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (request.Containers is not { } containers || containers.Count > MachineSyncRequest.MostContainers)
+        {
+            errors["containers"] = [$"must be a list of at most {MachineSyncRequest.MostContainers} containers"];
+        }
+        else
+        {
+            for (var index = 0; index < containers.Count; index++)
+            {
+                var field = $"containers[{index}]";
+                if (containers[index] is not { } container)
+                {
+                    errors[field] = ["must be a container"];
+                    continue;
+                }
+
+                if (container.SlotId is not { } slot || slot == Guid.Empty)
+                {
+                    errors[$"{field}.slot_id"] = ["must be the slot's id, a UUID that is not all zeros"];
+                }
+
+                CheckText($"{field}.state", container.State, errors);
+                CheckText($"{field}.base_image", container.BaseImage, errors);
+                if (container.RecipeVersion is not null)
+                {
+                    CheckText($"{field}.recipe_version", container.RecipeVersion, errors);
+                }
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return WorkerEndpoints.Invalid(errors);
+        }
+
+        // The machine was removed between finding the key and now, and the key with it.
+        return await store.Sync(context.Machine(), [.. request.Containers!.Select(container => container.SlotId!.Value)], context.RequestAborted) is { } slots
+            ? TypedResults.Ok(new MachineSyncAnswer(image, slots))
+            : TypedResults.Unauthorized();
     }
 
     private static async Task<Results<Ok<SlotKeyAnswer>, ProblemHttpResult>> SlotKey(Guid id, HttpContext context, [FromServices] WorkerKeys keys)

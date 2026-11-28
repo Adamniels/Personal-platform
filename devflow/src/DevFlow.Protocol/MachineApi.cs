@@ -20,6 +20,10 @@ public static class MachineApi
     /// answered with a <see cref="MachineHelloAnswer"/>.</summary>
     public const string HelloPath = Prefix + "/hello";
 
+    /// <summary>A machine reports what it runs and is told its slots, with a
+    /// <see cref="MachineSyncRequest"/>, answered with a <see cref="MachineSyncAnswer"/>.</summary>
+    public const string SyncPath = Prefix + "/sync";
+
     /// <summary>A machine asks for a new key for one of its slots, with an empty body, answered
     /// with a <see cref="SlotKeyAnswer"/>; the route's template.</summary>
     public const string SlotKeyRoute = Prefix + "/slots/{id:guid}/key";
@@ -64,3 +68,51 @@ public sealed record MachineHelloRequest(string? Name, string? Os, string? Arch,
 /// <param name="Release">Dev flow's release, which the program compares with its own version to
 /// update itself, in a later slice.</param>
 public sealed record MachineHelloAnswer(string Release);
+
+/// <summary>
+/// What the machine program reports each time it syncs: every container of its own it runs, those
+/// it labelled with their slot. Each field is nullable so Dev flow can answer one that is missing
+/// with <c>422</c> naming it.
+/// </summary>
+/// <param name="Containers">The containers, empty when it runs none; at most
+/// <see cref="MostContainers"/>.</param>
+public sealed record MachineSyncRequest(IReadOnlyList<MachineContainer>? Containers)
+{
+    /// <summary>The most containers one sync reports: eight workers of a project on a machine
+    /// leave room for many projects.</summary>
+    public const int MostContainers = 256;
+}
+
+/// <summary>One container the machine program runs, as it reports it.</summary>
+/// <param name="SlotId">The slot it was started for, from its <c>devflow.slot</c> label.</param>
+/// <param name="State">Docker's state of it, such as <c>running</c> or <c>exited</c>, 1 to 255
+/// characters.</param>
+/// <param name="RecipeVersion">The recipe version it was built from, null for a setup worker,
+/// which runs the base image itself.</param>
+/// <param name="BaseImage">The base image it runs on, 1 to 255 characters.</param>
+public sealed record MachineContainer(Guid? SlotId, string? State, string? RecipeVersion, string? BaseImage);
+
+/// <summary>What <c>sync</c> answers: the machine's slots, as Dev flow wants them now.</summary>
+/// <param name="BaseImage">The base image every worker runs on, <c>DEVFLOW_WORKER_IMAGE</c>.</param>
+/// <param name="Slots">Every slot on the machine, wanted or not.</param>
+public sealed record MachineSyncAnswer(string BaseImage, IReadOnlyList<MachineSlot> Slots);
+
+/// <summary>One slot on the machine, the place of one worker of a project.</summary>
+/// <param name="Id">The slot's id, which the program labels its container with and asks for its
+/// key by.</param>
+/// <param name="ProjectId">Its project.</param>
+/// <param name="ProjectName">The project's name as containers are named,
+/// <see cref="ContainerNames.Project"/>.</param>
+/// <param name="Kind"><c>worker</c>, built from the project's recipe, or <c>setup</c>, the base
+/// image itself, which sets the project up.</param>
+/// <param name="Number">Its number among the project's slots of its kind on the machine, from
+/// 1.</param>
+/// <param name="Wanted">Whether a worker should run in it. A slot not wanted is kept until the
+/// machine reports its container gone.</param>
+/// <param name="MemoryGb">The memory its worker is given, in whole gigabytes, the project's
+/// setting.</param>
+/// <param name="RecipeVersion">The version of the project's recipe its worker is built from, as
+/// Dev flow last read it; null for a setup slot, and for a project whose recipe is not read.</param>
+/// <param name="Busy">Whether a worker of the slot holds a run in progress, handed out and not
+/// ended or found lost, so the program waits for it before replacing or removing it.</param>
+public sealed record MachineSlot(Guid Id, Guid ProjectId, string ProjectName, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy);

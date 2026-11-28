@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace DevFlow.Recipes;
 
 /// <summary>
@@ -25,39 +23,8 @@ public sealed record WorkerStart(string Image, Uri WorkerUrl, string Origin)
     /// on Dev flow's own port.</summary>
     public const string DefaultWorkerUrl = "http://host.docker.internal:8084";
 
-    /// <summary>The most characters of a project's name in a command.</summary>
-    private const int MostName = 40;
-
-    /// <summary>
-    /// The project's name in the commands, from its repository's: lowercase, every run of
-    /// characters other than ASCII letters and digits one hyphen, no hyphen at either end, at most
-    /// 40 characters; <c>project</c> when nothing is left. So it is a valid Docker image and
-    /// container name, and a file name and a word the shell reads as it is.
-    /// </summary>
-    public static string ProjectName(string repository)
-    {
-        ArgumentNullException.ThrowIfNull(repository);
-        var name = new StringBuilder();
-        foreach (var c in repository.ToLowerInvariant())
-        {
-            if (char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c))
-            {
-                name.Append(c);
-            }
-            else if (name.Length > 0 && name[^1] != '-')
-            {
-                name.Append('-');
-            }
-        }
-
-        var text = name.ToString().TrimEnd('-');
-        if (text.Length > MostName)
-        {
-            text = text[..MostName].TrimEnd('-');
-        }
-
-        return text.Length == 0 ? "project" : text;
-    }
+    /// <summary>The project's name in the commands, <see cref="Protocol.ContainerNames.Project"/>.</summary>
+    public static string ProjectName(string repository) => Protocol.ContainerNames.Project(repository);
 
     /// <summary>The command that saves <paramref name="key"/> in <c>~/.devflow/&lt;project&gt;.env</c>,
     /// readable by the owner alone, in a subshell so the terminal's own umask is kept.</summary>

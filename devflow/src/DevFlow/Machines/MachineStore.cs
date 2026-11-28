@@ -106,6 +106,59 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
             cancellationToken: cancellationToken)), cancellationToken) > 0;
     }
 
+    /// <summary>
+    /// The machine's sync, as its user, through the door: marks it seen now, deletes every slot of
+    /// it that is not wanted and whose container is not in <paramref name="reported"/>, since
+    /// nothing runs there any more, and answers every slot left on it, each with its project's name
+    /// as containers are named, its memory, the recipe version a worker slot is built from, and
+    /// whether a worker of it holds a run in progress. Only the machine's own slots are read or
+    /// deleted; a reported id of another machine's slot changes nothing. Null when the machine is
+    /// gone, which a key that was just found makes rare. See "Workers" in devflow/README.md.
+    /// </summary>
+    public async Task<IReadOnlyList<Protocol.MachineSlot>?> Sync(MachineCaller caller, IReadOnlyCollection<Guid> reported, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(reported);
+        var now = Now();
+        var rows = await database.InUserTransaction(caller.UserId, async transaction =>
+        {
+            if (await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                    "UPDATE machines SET last_seen_at = @now WHERE id = @machineId",
+                    new { caller.MachineId, now },
+                    transaction,
+                    cancellationToken: cancellationToken)) == 0)
+            {
+                return null;
+            }
+
+            // A slot wanted again meanwhile is not deleted: the delete reads each row as it is once
+            // it may take it.
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                "DELETE FROM worker_slots WHERE machine_id = @machineId AND NOT wanted AND NOT (id = ANY(@reported))",
+                new { caller.MachineId, reported = reported.ToArray() },
+                transaction,
+                cancellationToken: cancellationToken));
+            return (await transaction.Connection!.QueryAsync<SlotRow>(new CommandDefinition(
+                $"""
+                SELECT s.id AS Id, s.project_id AS ProjectId, p.name AS Repository, s.kind AS Kind, s.number AS Number, s.wanted AS Wanted,
+                       coalesce(ps.worker_memory_gb, @memory) AS MemoryGb,
+                       CASE WHEN s.kind = '{Placements.WorkerSlots.Worker}' THEN p.recipe_version END AS RecipeVersion,
+                       EXISTS (SELECT 1 FROM runs r JOIN workers w ON w.project_id = r.project_id AND w.id = r.worker_id
+                               WHERE w.slot_id = s.id AND r.finished_at IS NULL) AS Busy
+                FROM worker_slots s
+                JOIN projects p ON p.id = s.project_id
+                LEFT JOIN project_settings ps ON ps.project_id = s.project_id
+                WHERE s.machine_id = @machineId
+                ORDER BY p.name, s.project_id, s.kind, s.number
+                """,
+                new { caller.MachineId, memory = Projects.WorkerMemory.Default },
+                transaction,
+                cancellationToken: cancellationToken))).ToList();
+        }, cancellationToken);
+        return rows?.Select(row => new Protocol.MachineSlot(
+            row.Id, row.ProjectId, Protocol.ContainerNames.Project(row.Repository), row.Kind, row.Number, row.Wanted, row.MemoryGb, row.RecipeVersion, row.Busy)).ToList();
+    }
+
     /// <summary>Now, to the microsecond Postgres keeps, so a time is stored as the page reads
     /// it.</summary>
     private DateTimeOffset Now()
@@ -113,6 +166,8 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
         var now = time.GetUtcNow();
         return now.AddTicks(-(now.Ticks % 10));
     }
+
+    private sealed record SlotRow(Guid Id, Guid ProjectId, string Repository, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy);
 
     private sealed record Row(Guid Id, string Name, string Os, string Arch, string? ProgramVersion, string? Docker, bool Online, DateTime LastSeenAt);
 }

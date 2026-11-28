@@ -270,7 +270,7 @@ public static class DevFlowApp
         app.MapDisplay();
         app.MapAttention();
         app.MapWorkers();
-        app.MapMachines(settings.Release, new MachineInstall(settings.PublicOrigin, settings.LocalUrl));
+        app.MapMachines(settings.Release, new MachineInstall(settings.PublicOrigin, settings.LocalUrl), settings.WorkerImage);
         app.MapPlacements();
         app.MapWatch();
         app.MapJobs();

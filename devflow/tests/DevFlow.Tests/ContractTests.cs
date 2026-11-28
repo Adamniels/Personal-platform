@@ -90,6 +90,7 @@ public sealed class ContractTests
             ("/devflow/api/projects/{id}/workers", "get", "listWorkers"),
             ("/devflow/api/worker/hello", "post", "workerHello"),
             ("/devflow/api/worker/jobs/next", "post", "workerNextJob"),
+            ("/devflow/api/machine/sync", "post", "machineSync"),
             ("/devflow/api/machine/slots/{id}/key", "post", "machineSlotKey"),
         })
         {

@@ -110,9 +110,9 @@ public sealed record WorkerHello(Guid WorkerId, string Name, string RecipeVersio
 public sealed class WorkerStore(UserDb database, TimeProvider time)
 {
     /// <summary>
-    /// Records the worker, or brings it up to date when it has said hello before: what it reports
-    /// now, and now as when it was last seen, keeping when it was first. False when the project is
-    /// gone, which a key that was just found makes rare.
+    /// Records the worker under its key's slot, or brings it up to date when it has said hello
+    /// before: its slot, what it reports now, and now as when it was last seen, keeping when it was
+    /// first. False when the project is gone, which a key that was just found makes rare.
     /// </summary>
     public async Task<bool> Hello(WorkerCaller caller, WorkerHello hello, CancellationToken cancellationToken)
     {
@@ -121,15 +121,16 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
         var now = Now();
         return await database.InUserTransaction(caller.UserId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
-            INSERT INTO workers (project_id, id, user_id, name, recipe_version, base_image, first_seen_at, last_seen_at)
-            SELECT id, @workerId, user_id, @name, @recipeVersion, @baseImage, @now, @now FROM projects WHERE id = @projectId
+            INSERT INTO workers (project_id, id, user_id, slot_id, name, recipe_version, base_image, first_seen_at, last_seen_at)
+            SELECT id, @workerId, user_id, @slotId, @name, @recipeVersion, @baseImage, @now, @now FROM projects WHERE id = @projectId
             ON CONFLICT (project_id, id) DO UPDATE SET
+                slot_id = EXCLUDED.slot_id,
                 name = EXCLUDED.name,
                 recipe_version = EXCLUDED.recipe_version,
                 base_image = EXCLUDED.base_image,
                 last_seen_at = EXCLUDED.last_seen_at
             """,
-            new { projectId = caller.ProjectId, hello.WorkerId, hello.Name, hello.RecipeVersion, hello.BaseImage, now },
+            new { projectId = caller.ProjectId, slotId = caller.SlotId, hello.WorkerId, hello.Name, hello.RecipeVersion, hello.BaseImage, now },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken) > 0;
     }

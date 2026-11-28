@@ -1294,7 +1294,6 @@ def test_an_item_shows_its_screenshots(
 
 
 KEY = re.compile(r"^dfw_[A-Za-z0-9_-]{43}$")
-SHOWN_ONCE = "Shown once."
 
 
 def _open_project(
@@ -1354,13 +1353,64 @@ def _start_a_worker(page: Page) -> Locator:
     return page.get_by_role("region", name="Start a worker")
 
 
-def _make_key(page: Page) -> str:
-    """Presses "Make a key" in the Workers panel and returns the key shown."""
-    workers = page.get_by_role("article", name="Workers")
-    workers.get_by_role("button", name="Make a key").click()
-    shown = workers.get_by_role("region", name="The new key")
-    expect(shown.get_by_text(KEY)).to_be_visible()
-    return shown.get_by_text(KEY).inner_text()
+def _as_machine(playwright, base_url: str, key: str, project: str | None = None):
+    """The machine program's two calls as it starts a worker, with the
+    machine's key: sync, reporting no container yet, and a fresh key for the
+    first wanted slot, of the project when one is named. Answers sync's answer
+    and that key."""
+    machine = playwright.request.new_context(
+        base_url=base_url, ignore_https_errors=True
+    )
+    try:
+        synced = machine.post(
+            "/devflow/api/machine/sync",
+            data={"containers": []},
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        assert synced.status == 200, synced.text()
+        answer = synced.json()
+        slot = next(
+            each
+            for each in answer["slots"]
+            if each["wanted"] and project in (None, each["project_id"])
+        )
+        made = machine.post(
+            f"/devflow/api/machine/slots/{slot['id']}/key",
+            data={},
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        assert made.status == 200, made.text()
+        worker_key = made.json()["key"]
+        assert KEY.fullmatch(worker_key)
+        return answer, worker_key
+    finally:
+        machine.dispose()
+
+
+def _slot_key(page: Page, playwright, base_url: str, project: str | None = None):
+    """A key for a worker of the project the page shows, as the machine
+    program gets one: a machine enrolled with a new code, the project placed on
+    it with one worker, and a key made for the slot that follows, which the
+    machine's sync names. The page stays where it is. Answers the key and the
+    base image released. The project is the one named, or the page's."""
+    project = project or re.search(
+        r"/devflow/projects/([0-9a-f-]{36})", page.url
+    ).group(1)
+    code = page.request.post(
+        "/devflow/api/machines/enrollment", headers={"Origin": base_url}
+    )
+    assert code.status == 200, code.text()
+    machine, machine_key = _enrolled(
+        playwright, base_url, code.json()["code"], "mac-mini", "macos", "arm64"
+    )
+    placed = page.request.put(
+        f"/devflow/api/projects/{project}/placements",
+        data=[{"machine_id": machine, "workers": 1}],
+        headers={"Origin": base_url},
+    )
+    assert placed.status == 200, placed.text()
+    answer, key = _as_machine(playwright, base_url, machine_key, project)
+    return key, answer["base_image"]
 
 
 def test_a_worker_that_said_hello_is_listed(
@@ -1373,7 +1423,7 @@ def test_a_worker_that_said_hello_is_listed(
 ):
     register_and_log_in(page, invite_code, base_url)
     _open_project(page, base_url, devflow_world)
-    key = _make_key(page)
+    key, _ = _slot_key(page, playwright, base_url)
 
     # The worker, as it calls Dev flow: its key in the header, no cookie, no
     # Origin, from outside the browser.
@@ -1912,13 +1962,7 @@ def test_a_feature_is_read_before_it_is_built(
     # A worker on the image released asks for work and is handed the reading
     # of the whole feature, before any build: the parent as its card, and both
     # cards to read.
-    key = _make_key(page)
-    command = (
-        page.get_by_role("region", name="Build and start the worker")
-        .locator("code")
-        .inner_text()
-    )
-    image = re.search(r"--build-arg DEVFLOW_BASE=(\S+) ", command).group(1)
+    key, image = _slot_key(page, playwright, base_url)
     worker_id = "0190a8f0-0000-7000-8000-0000000000f4"
     # The worker is built from the recipe as Dev flow read it.
     version = page.request.get(f"/devflow/api/projects/{project}/workers").json()[
@@ -2067,13 +2111,7 @@ def test_the_page_says_when_a_worker_needs_a_rebuild(
     world = one_repository(name="Fodr")
     add_file(world, ".devflow/Dockerfile", RECIPE)
     _open_project(page, base_url, devflow_world, world)
-    key = _make_key(page)
-    command = (
-        page.get_by_role("region", name="Build and start the worker")
-        .locator("code")
-        .inner_text()
-    )
-    image = re.search(r"--build-arg DEVFLOW_BASE=(\S+) ", command).group(1)
+    key, image = _slot_key(page, playwright, base_url)
 
     # The worker's build fetches the recipe, which records its version; a
     # worker built from an older one then says hello on the image released.
@@ -3387,11 +3425,7 @@ def test_i_stop_and_run_again(
         headers={"Origin": base_url},
     )
     assert stop.status == 202, stop.text()
-    made = page.request.post(
-        f"/devflow/api/projects/{project}/worker-key", headers={"Origin": base_url}
-    )
-    assert made.status == 200, made.text()
-    key = made.json()["key"]
+    key, _ = _slot_key(page, playwright, base_url, project)
     worker = playwright.request.new_context(base_url=base_url, ignore_https_errors=True)
     try:
         posted = worker.post(
@@ -3536,7 +3570,7 @@ def test_running_now_shows_the_log(
 
     # A second worker, on the fake's recipe and image, takes the other card
     # through the worker API, and posts a line and its tokens so far.
-    key = _make_key(page)
+    key, _ = _slot_key(page, playwright, base_url)
     fake = next(
         each
         for each in page.request.get(f"/devflow/api/projects/{project}/workers").json()[
@@ -3984,13 +4018,7 @@ def test_an_edited_card_is_read_again(
 
     # A worker asking for work is handed its reading again, of it alone, as it
     # is now, not its build.
-    key = _make_key(page)
-    command = (
-        page.get_by_role("region", name="Build and start the worker")
-        .locator("code")
-        .inner_text()
-    )
-    image = re.search(r"--build-arg DEVFLOW_BASE=(\S+) ", command).group(1)
+    key, image = _slot_key(page, playwright, base_url)
     worker_id = "0190a8f0-0000-7000-8000-0000000000f5"
     worker = playwright.request.new_context(base_url=base_url, ignore_https_errors=True)
     try:
@@ -4600,13 +4628,7 @@ def test_i_set_the_models_and_limits(
     # and is handed the card's build on the building model, with the time, the
     # turns and the spend set.
     _back_to_project(page)
-    key = _make_key(page)
-    command = (
-        page.get_by_role("region", name="Build and start the worker")
-        .locator("code")
-        .inner_text()
-    )
-    image = re.search(r"--build-arg DEVFLOW_BASE=(\S+) ", command).group(1)
+    key, image = _slot_key(page, playwright, base_url)
     worker = playwright.request.new_context(base_url=base_url, ignore_https_errors=True)
     try:
         worker_id = "0190a8f0-0000-7000-8000-0000000000f3"

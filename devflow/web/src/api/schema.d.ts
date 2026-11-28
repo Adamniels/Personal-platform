@@ -242,6 +242,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/machine/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A machine reports what it runs and is told its slots
+         * @description containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         */
+        post: operations["machineSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/machines": {
         parameters: {
             query?: never;
@@ -2125,6 +2145,13 @@ export interface components {
             os: string;
             program_version: null | string;
         };
+        MachineContainer: {
+            base_image: null | string;
+            recipe_version: null | string;
+            /** Format: uuid */
+            slot_id: null | string;
+            state: null | string;
+        };
         MachineEnrollment: {
             code: string;
             command: string;
@@ -2141,6 +2168,28 @@ export interface components {
             name: null | string;
             os: null | string;
             program_version: null | string;
+        };
+        MachineSlot: {
+            busy: boolean;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            /** Format: int32 */
+            memory_gb: number;
+            /** Format: int32 */
+            number: number;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            recipe_version: null | string;
+            wanted: boolean;
+        };
+        MachineSyncAnswer: {
+            base_image: string;
+            slots: components["schemas"]["MachineSlot"][];
+        };
+        MachineSyncRequest: {
+            containers: null | components["schemas"]["MachineContainer"][];
         };
         MergeRequest: {
             head_commit: null | string;
@@ -3510,6 +3559,46 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    machineSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MachineSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineSyncAnswer"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
             };
         };
