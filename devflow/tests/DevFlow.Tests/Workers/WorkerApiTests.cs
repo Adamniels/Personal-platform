@@ -16,7 +16,7 @@ namespace DevFlow.Tests.Workers;
 
 /// <summary>
 /// The worker API, <c>/devflow/api/worker/</c>: a worker introduces itself with <c>hello</c> and
-/// asks for work with <c>jobs/next</c>, holding its project's key, and acts as that project's user
+/// asks for work with <c>jobs/next</c>, holding its slot's key, and acts as that project's user
 /// and no one else; and the project's workers route, the user's, lists them. The worker scheme
 /// and the user's token never stand in for each other. See "Workers" in devflow/README.md.
 /// </summary>
@@ -81,6 +81,51 @@ public sealed class WorkerApiTests
         await Workers.SayHello(routes, key, second, name: "fodr-worker-3");
         Assert.Equal([worker.ToString(), second.ToString()], (await Workers.List(routes, project))["workers"]!.AsArray().Select(w => (string)w!["id"]!));
     }
+
+    [Fact]
+    public async Task AWorkerIsItsSlotsWorker()
+    {
+        await using var routes = await Routes.Start();
+        var project = await routes.Project(Workers.User);
+        var (miniKey, miniSlot, _, _) = await Machines.Slots.WorkerKey(routes, Workers.User, project, "mac-mini");
+        var (boxKey, boxSlot, _, _) = await Machines.Slots.WorkerKey(routes, Workers.User, project, "build-box");
+        var first = Guid.Parse("0190a8f0-0000-7000-8000-0000000000f1");
+        var second = Guid.Parse("0190a8f0-0000-7000-8000-0000000000f2");
+
+        // Each worker's hello records it under its key's slot.
+        Assert.Equal(StatusCodes.Status204NoContent, (await Workers.SayHello(routes, miniKey, first)).Response.StatusCode);
+        routes.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(StatusCodes.Status204NoContent, (await Workers.SayHello(routes, boxKey, second, name: "fodr-worker-2")).Response.StatusCode);
+        Assert.Equal([(first, miniSlot), (second, boxSlot)], await SlotsOf(routes));
+
+        // And the project's workers say which machine and which slot each one is.
+        Assert.Equal(
+            [(first, "mac-mini", "worker", 1), (second, "build-box", "worker", 1)],
+            await Listed(routes, project));
+
+        // A worker saying hello with another slot's key, as one restarted into that slot with the
+        // same id would, is that slot's worker from then on.
+        Assert.Equal(StatusCodes.Status204NoContent, (await Workers.SayHello(routes, boxKey, first)).Response.StatusCode);
+        Assert.Equal([(first, boxSlot), (second, boxSlot)], await SlotsOf(routes));
+        Assert.Equal(
+            [(first, "build-box", "worker", 1), (second, "build-box", "worker", 1)],
+            await Listed(routes, project));
+    }
+
+    /// <summary>Each worker's id and the slot it is stored under, read as the superuser.</summary>
+    private static async Task<List<(Guid Worker, Guid? Slot)>> SlotsOf(Routes routes)
+    {
+        await using var admin = await routes.Database.OpenAdmin(Ct);
+        return [.. await admin.QueryAsync<(Guid, Guid?)>(new CommandDefinition("SELECT id, slot_id FROM workers ORDER BY id", cancellationToken: Ct))];
+    }
+
+    /// <summary>Each listed worker's id, machine, slot kind and slot number, in the list's order.</summary>
+    private static async Task<List<(Guid Worker, string Machine, string Kind, int Number)>> Listed(Routes routes, Guid project) =>
+        [.. (await Workers.List(routes, project))["workers"]!.AsArray().Select(worker => (
+            Guid.Parse((string)worker!["id"]!),
+            (string)worker["machine_name"]!,
+            (string)worker["slot_kind"]!,
+            (int)worker["slot_number"]!))];
 
     [Fact]
     public async Task AProjectWithNoWorkerListsNone()
