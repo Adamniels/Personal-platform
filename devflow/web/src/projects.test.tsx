@@ -287,6 +287,27 @@ describe("the projects on the Projects tab", () => {
 		}
 	});
 
+	test("a project with no worker says where its workers are placed, not a key or a command", async () => {
+		renderProjects({
+			projects: [
+				{
+					...FODR,
+					id: "none",
+					name: "none",
+					summary: workers({ count: 0, last_seen_at: null }),
+				},
+			],
+		});
+
+		const card = await screen.findByRole("article", { name: "Adamniels/none" });
+		expect(
+			within(card).getByText(
+				"Place it on your machines under Workers, on its page: each starts its workers.",
+			),
+		).toBeTruthy();
+		expect(within(card).queryByText(/key|command/)).toBeNull();
+	});
+
 	test("with none, it says so under the heading", async () => {
 		renderProjects({ projects: [] });
 

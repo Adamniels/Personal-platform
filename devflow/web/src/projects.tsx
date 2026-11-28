@@ -271,7 +271,7 @@ function cannotRunYet(summary: Project["summary"]): {
 		return {
 			message: "No worker yet, so no card can run.",
 			detail:
-				"Make the project's key, then start a worker with the two commands on its page.",
+				"Place it on your machines under Workers, on its page: each starts its workers.",
 			action: "Set up a worker",
 		};
 	if (settingUp !== null)
