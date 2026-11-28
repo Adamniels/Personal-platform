@@ -11,6 +11,7 @@ using DevFlow.Protocol;
 using DevFlow.PullRequests;
 using DevFlow.Recipes;
 using DevFlow.Reviews;
+using DevFlow.Settings;
 using DevFlow.Stops;
 using DevFlow.Workers;
 
@@ -148,7 +149,7 @@ public static class FakeWorkerEndpoints
         [FromServices] FakeCodeHost fake,
         [FromServices] Dispatcher dispatcher,
         [FromServices] WorkerStore workers,
-        [FromServices] WorkerStart start,
+        [FromServices] WorkerImage image,
         [FromServices] UserDb database,
         [FromServices] Values.ProjectValues values,
         [FromServices] PullRequestOpener opener,
@@ -181,7 +182,7 @@ public static class FakeWorkerEndpoints
         }
 
         var userId = context.UserId();
-        if (await workers.List(userId, projectId, start, cancellationToken) is not { } list)
+        if (await workers.List(userId, projectId, image.Name, cancellationToken) is not { } list)
         {
             return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such project", detail: "the project does not exist");
         }
@@ -192,7 +193,7 @@ public static class FakeWorkerEndpoints
             await Projects.ProjectSettingsStore.AcceptAsTheyAre(database, userId, projectId, Now(time), cancellationToken);
         }
 
-        await workers.Hello(caller, new WorkerHello(WorkerId, Name, request.Setup == true ? WorkerApi.NoVersion : list.RecipeVersion ?? "fake", start.Image), cancellationToken);
+        await workers.Hello(caller, new WorkerHello(WorkerId, Name, request.Setup == true ? WorkerApi.NoVersion : list.RecipeVersion ?? "fake", image.Name), cancellationToken);
         // Whether a finished feature needs its review, or is ready, is decided on the minute; a
         // worker asks after a minute has, so the fake decides it first, and a test that reads a
         // project and then asks finds its feature's review as a worker would.

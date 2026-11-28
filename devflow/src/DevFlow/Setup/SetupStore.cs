@@ -43,8 +43,6 @@ public sealed record SetupCheck(Guid Id, string Version, string Commit, bool Pas
 /// <param name="Checking">Whether a check of that version is running now.</param>
 /// <param name="Problem">Why the default branch's <c>.devflow/</c> is not valid, as the loop last
 /// read it, so the setup step is due; null when it is valid or not read yet.</param>
-/// <param name="SetupCommand">The command that starts the project's setup worker from the base
-/// image, <see cref="Recipes.WorkerStart.SetupCommand"/>.</param>
 /// <param name="Setup">The project's newest setup run, null before it has one.</param>
 /// <param name="Proposal">The preset, why and the paths the project's newest setup run that
 /// succeeded proposed, which the settings step offers to accept; null without one, as for a project
@@ -58,7 +56,10 @@ public sealed record SetupCheck(Guid Id, string Version, string Commit, bool Pas
 /// <param name="Placed">Whether the project is placed on a machine with at least one worker,
 /// <see cref="Placements.WorkerSlots.PlacedSql"/>; without, it wants no setup slot, and the setup
 /// step says to choose where its workers run.</param>
-public sealed record ProjectSetup(string State, IReadOnlyList<SetupStep> Steps, SetupCheck? Check, bool Checking, string? Problem, string SetupCommand, SetupRun? Setup, SetupProposal? Proposal, bool CanSendBack, bool SettingsWaits, bool Placed);
+/// <param name="SetupMachine">The name of the machine the project's setup slot is wanted on, where
+/// its machine program starts the setup worker, which the setup step names; null when no setup slot
+/// is wanted.</param>
+public sealed record ProjectSetup(string State, IReadOnlyList<SetupStep> Steps, SetupCheck? Check, bool Checking, string? Problem, SetupRun? Setup, SetupProposal? Proposal, bool CanSendBack, bool SettingsWaits, bool Placed, string? SetupMachine);
 
 /// <summary>What asking for another check comes to.</summary>
 public enum CheckAgain
@@ -148,10 +149,9 @@ public static class SetupStore
     /// newest check, and the settings its newest setup run that succeeded proposed; or null when the
     /// user has no such project. The later parts of setting up add their steps among these.
     /// </summary>
-    public static async Task<ProjectSetup?> Of(UserDb database, Guid userId, Guid projectId, Recipes.WorkerStart start, CancellationToken cancellationToken)
+    public static async Task<ProjectSetup?> Of(UserDb database, Guid userId, Guid projectId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(database);
-        ArgumentNullException.ThrowIfNull(start);
         return await database.InUserTransaction(userId, async transaction =>
         {
             var row = await transaction.Connection!.QuerySingleOrDefaultAsync<StepsRow>(new CommandDefinition(
@@ -166,7 +166,10 @@ public static class SetupStore
                        {NewestSql} AS Newest,
                        {SetupRunStore.SendBackSql} AS CanSendBack,
                        ({SettingsDueSql} AND NOT {AcceptedSql}) AS SettingsWaits,
-                       {Placements.WorkerSlots.PlacedSql} AS Placed
+                       {Placements.WorkerSlots.PlacedSql} AS Placed,
+                       (SELECT m.name FROM worker_slots s JOIN machines m ON m.id = s.machine_id
+                        WHERE s.project_id = p.id AND s.kind = '{Placements.WorkerSlots.Setup}' AND s.wanted
+                        ORDER BY m.first_seen_at, m.id LIMIT 1) AS SetupMachine
                 FROM projects p WHERE p.id = @projectId
                 """,
                 new { projectId },
@@ -202,12 +205,12 @@ public static class SetupStore
                 check,
                 row.Checking,
                 row.Problem,
-                start.SetupCommand(row.Name),
                 await SetupRunStore.Newest(transaction, projectId, cancellationToken),
                 await SetupRunStore.Proposal(transaction, projectId, cancellationToken),
                 row.CanSendBack,
                 row.SettingsWaits,
-                row.Placed);
+                row.Placed,
+                row.SetupMachine);
         }, cancellationToken);
     }
 
@@ -251,7 +254,7 @@ public static class SetupStore
             cancellationToken: cancellationToken)), cancellationToken);
     }
 
-    private sealed record StepsRow(string Name, string? Problem, bool Setup, bool Recipe, bool Worker, bool Passed, bool Settings, bool Registered, bool Checking, Guid? Newest, bool CanSendBack, bool SettingsWaits, bool Placed);
+    private sealed record StepsRow(string Name, string? Problem, bool Setup, bool Recipe, bool Worker, bool Passed, bool Settings, bool Registered, bool Checking, Guid? Newest, bool CanSendBack, bool SettingsWaits, bool Placed, string? SetupMachine);
 
     /// <summary>A check's row; a class rather than a positional record, since Npgsql answers a
     /// <c>text[]</c> column as an array Dapper matches only to a property.</summary>

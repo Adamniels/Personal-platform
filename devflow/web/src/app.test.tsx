@@ -47,7 +47,6 @@ function openAt(path: string, pauses: PausesApi = RUNS) {
 				loadWorkers: () =>
 					Promise.resolve({
 						recipe_version: null,
-						start_command: "docker run",
 						workers: [],
 						held: null,
 					}),

@@ -15,9 +15,7 @@ import {
 	heldNotice,
 	MEMORY_RANGE,
 	NO_WORKER,
-	NOT_COPIED_COMMAND,
 	NOT_READ,
-	PASTE,
 	type Placement,
 	type PlacementRequest,
 	ProjectPage,
@@ -50,6 +48,7 @@ import {
 	STEP_DONE,
 	STEP_TITLES,
 	STEP_TO_COME,
+	setupWorkerLine,
 } from "./setup";
 import { NOTHING_LISTED, type ProjectValueList, VALUES_LINE } from "./values";
 
@@ -69,8 +68,6 @@ afterEach(cleanup);
 
 const ID = "0190a8f0-0000-7000-8000-000000000001";
 const NOW = Date.parse("2026-11-17T12:00:00Z");
-const START =
-	"sed -n 's/^DEVFLOW_PROJECT_KEY=/Authorization: Bearer /p' ~/.devflow/personal-platform.env | curl -fsS -H @- … && \\\n  docker run -d --name devflow-personal-platform-1 devflow-personal-platform";
 
 const PLATFORM: Project = {
 	id: ID,
@@ -107,14 +104,9 @@ const worker = (name: string, lastSeen: string): Worker => ({
 
 const EMPTY: WorkerList = {
 	recipe_version: null,
-	start_command: START,
 	workers: [],
 	held: null,
 };
-
-/** The command that starts the project's setup worker. */
-const SETUP_COMMAND =
-	"{ docker rm -f devflow-fodr-setup 2>/dev/null; docker run -d --name devflow-fodr-setup --memory 2g --env-file ~/.devflow/fodr.env -e DEVFLOW_URL=http://host.docker.internal:9080 -e DEVFLOW_BASE_IMAGE=devflow-worker:dev devflow-worker:dev; }";
 
 /** A project that runs always, as a new one does. */
 const ALWAYS: ProjectSchedules = {
@@ -139,11 +131,11 @@ const REGISTERED: ProjectSetup = {
 	check: null,
 	checking: false,
 	problem: null,
-	setup_command: SETUP_COMMAND,
 	proposal: null,
 	can_send_back: false,
 	settings_waits: false,
 	placed: true,
+	setup_machine: "mac-mini",
 	setup: null,
 };
 
@@ -288,7 +280,6 @@ function renderPage(
 			return Promise.resolve(placements);
 		}),
 		saveWorkerMemory: vi.fn((_id: string, gb: number) => Promise.resolve(gb)),
-		copy: vi.fn(() => Promise.resolve()),
 		back: vi.fn(),
 	};
 	const {
@@ -332,11 +323,11 @@ describe("a project's setup", () => {
 		check: failedCheck,
 		checking: false,
 		problem: null,
-		setup_command: SETUP_COMMAND,
 		proposal: null,
 		can_send_back: false,
 		settings_waits: false,
 		placed: true,
+		setup_machine: "mac-mini",
 		setup: null,
 	};
 
@@ -356,11 +347,11 @@ describe("a project's setup", () => {
 		check: null,
 		checking: false,
 		problem: ".devflow/Dockerfile is missing.",
-		setup_command: SETUP_COMMAND,
 		proposal: null,
 		can_send_back: false,
 		settings_waits: false,
 		placed: true,
+		setup_machine: "mac-mini",
 		setup: {
 			number: 1,
 			branch: "devflow/setup",
@@ -399,20 +390,18 @@ describe("a project's setup", () => {
 		},
 	};
 
-	test("a project without .devflow/ shows its setup run, its command and what it could not settle", async () => {
-		const { mergeSetup, copy } = renderPage({ setup: waiting });
+	test("a project without .devflow/ shows its setup run, where its worker starts and what it could not settle", async () => {
+		const { mergeSetup } = renderPage({ setup: waiting });
 
 		const panel = await screen.findByRole("article", { name: "Setting it up" });
 		const run = within(panel).getByRole("region", { name: "The setup run" });
-		// Why it is due, and the command that starts its worker, to copy.
+		// Why it is due, and the machine its worker starts on, with no command.
 		expect(
 			within(run).getByText(".devflow/Dockerfile is missing."),
 		).toBeTruthy();
-		expect(within(run).getByText(SETUP_COMMAND)).toBeTruthy();
-		fireEvent.click(
-			within(run).getByRole("button", { name: "Copy the command" }),
-		);
-		expect(copy).toHaveBeenCalledWith(SETUP_COMMAND);
+		expect(within(run).getByText(setupWorkerLine("mac-mini"))).toBeTruthy();
+		expect(within(run).queryByRole("button", { name: /Copy/ })).toBeNull();
+		expect(within(run).queryByText(/key/)).toBeNull();
 		// Where it is, its review, and its pull request.
 		expect(within(run).getByText("Waits for you")).toBeTruthy();
 		expect(
@@ -546,7 +535,7 @@ describe("a project's setup", () => {
 		expect(
 			within(run).getByRole("list", { name: "What it could not settle" }),
 		).toBeTruthy();
-		expect(within(run).getByText(SETUP_COMMAND)).toBeTruthy();
+		expect(within(run).getByText(setupWorkerLine("mac-mini"))).toBeTruthy();
 		const merge = within(run).getByRole("button", { name: "Merge" });
 		expect(merge.className).toMatch(/primary/);
 		await screen.findByRole("article", { name: "Workers" });
@@ -621,6 +610,7 @@ describe("a project's setup", () => {
 		},
 		settings_waits: true,
 		placed: true,
+		setup_machine: "mac-mini",
 		setup: {
 			...(waiting.setup as NonNullable<ProjectSetup["setup"]>),
 			state: "done",
@@ -751,6 +741,7 @@ describe("a project's setup", () => {
 				),
 				settings_waits: false,
 				placed: true,
+				setup_machine: "mac-mini",
 				checking: true,
 			},
 		});
@@ -783,6 +774,7 @@ describe("a project's setup", () => {
 		},
 		settings_waits: true,
 		placed: true,
+		setup_machine: "mac-mini",
 	};
 
 	test("the settings step is not offered before the setup's pull request merged", async () => {
@@ -1241,54 +1233,6 @@ describe("a project's page", () => {
 	});
 });
 
-describe("starting a worker", () => {
-	test("the start command is shown, with a button that copies it", async () => {
-		const { copy } = renderPage();
-		fireEvent.click(
-			await screen.findByRole("button", { name: "Start a worker" }),
-		);
-		const start = within(
-			await screen.findByRole("region", { name: "Start a worker" }),
-		);
-
-		expect(start.getByText(PASTE)).toBeTruthy();
-		const command = within(
-			start.getByRole("region", { name: "Build and start the worker" }),
-		);
-		expect(command.getByText(START, { normalizer: (t) => t }).tagName).toBe(
-			"CODE",
-		);
-		expect(
-			command.getByText(START, { normalizer: (t) => t }).textContent,
-		).not.toContain("dfw_");
-
-		fireEvent.click(
-			command.getByRole("button", { name: "Copy the start command" }),
-		);
-
-		expect(await command.findByRole("button", { name: "Copied" })).toBeTruthy();
-		expect(copy).toHaveBeenCalledWith(START);
-	});
-
-	test("a command that could not be copied says so", async () => {
-		renderPage({ copy: () => Promise.reject(new Error("denied")) });
-		fireEvent.click(
-			await screen.findByRole("button", { name: "Start a worker" }),
-		);
-		const command = within(
-			await screen.findByRole("region", { name: "Build and start the worker" }),
-		);
-
-		fireEvent.click(
-			command.getByRole("button", { name: "Copy the start command" }),
-		);
-
-		expect((await command.findByRole("alert")).textContent).toBe(
-			NOT_COPIED_COMMAND,
-		);
-	});
-});
-
 describe("a project that hands out no work", () => {
 	test("says it was stopped by what landed, and where to resume it", async () => {
 		renderPage({ list: { held: "stopped" } });
@@ -1402,7 +1346,7 @@ describe("the workers", () => {
 		expect(workers.queryByText("No work")).toBeNull();
 	});
 
-	test("one on an old recipe or base image says to run the command again", async () => {
+	test("one on an old recipe or base image says its machine rebuilds it", async () => {
 		renderPage({
 			list: {
 				workers: [
@@ -1424,19 +1368,80 @@ describe("the workers", () => {
 		).getAllByRole("listitem");
 		expect(
 			within(recipe as HTMLElement).getByText(
-				"Personal-platform's recipe has changed: run the command again",
+				"Personal-platform's recipe has changed: its machine rebuilds it",
 			),
 		).toBeTruthy();
 		expect(within(recipe as HTMLElement).getByText("Rebuild")).toBeTruthy();
 		expect(
 			within(base as HTMLElement).getByText(
-				"A new base image was released: run the command again",
+				"A new base image was released: its machine rebuilds it",
 			),
 		).toBeTruthy();
 		expect(within(current as HTMLElement).queryByText("Rebuild")).toBeNull();
 		expect(
-			within(current as HTMLElement).queryByText(/run the command again/),
+			within(current as HTMLElement).queryByText(/its machine rebuilds it/),
 		).toBeNull();
+	});
+
+	test("the Workers card shows each worker's machine and no commands", async () => {
+		renderPage({
+			list: {
+				workers: [
+					{
+						...worker("fodr-mini-1", "2026-11-17T11:59:00+00:00"),
+						machine_name: "mac-mini",
+						slot_kind: "worker",
+						slot_number: 1,
+					},
+					{
+						...worker("fodr-box-2", "2026-11-17T11:59:00+00:00"),
+						machine_name: "build-box",
+						slot_kind: "worker",
+						slot_number: 2,
+						rebuild: "recipe",
+					},
+					{
+						...worker("fodr-setup", "2026-11-17T11:59:00+00:00"),
+						machine_name: "build-box",
+						slot_kind: "setup",
+						slot_number: 1,
+						rebuild: "base_image",
+					},
+				],
+			},
+		});
+
+		const [mini, box, setup] = within(
+			await screen.findByRole("list", { name: "Workers" }),
+		).getAllByRole("listitem");
+		expect(
+			within(mini as HTMLElement).getByText("On mac-mini, worker 1"),
+		).toBeTruthy();
+		expect(
+			within(box as HTMLElement).getByText("On build-box, worker 2"),
+		).toBeTruthy();
+		expect(
+			within(box as HTMLElement).getByText(
+				"Personal-platform's recipe has changed: its machine rebuilds it",
+			),
+		).toBeTruthy();
+		expect(
+			within(setup as HTMLElement).getByText("On build-box, the setup worker"),
+		).toBeTruthy();
+		expect(
+			within(setup as HTMLElement).getByText(
+				"A new base image was released: its machine rebuilds it",
+			),
+		).toBeTruthy();
+
+		// No key and no command: the machine program starts every worker.
+		const card = screen.getByRole("article", { name: "Workers" });
+		for (const name of ["Make a key", "Make a new key", "Start a worker"]) {
+			expect(within(card).queryByRole("button", { name })).toBeNull();
+		}
+		expect(within(card).queryByText(/key/i)).toBeNull();
+		expect(within(card).queryByText(/command/i)).toBeNull();
+		expect(within(card).queryByText(/terminal/i)).toBeNull();
 	});
 
 	test("each is listed with what it runs and when it was last seen", async () => {
@@ -1621,6 +1626,7 @@ describe("where its workers run", () => {
 				state: "setting_up",
 				steps: REGISTERED.steps.map((step) => ({ ...step, done: false })),
 				placed: false,
+				setup_machine: null,
 			},
 		});
 		const setup = await screen.findByRole("article", { name: "Setting it up" });
@@ -1848,6 +1854,7 @@ describe("a project's values", () => {
 				...valuesDue,
 				settings_waits: true,
 				placed: true,
+				setup_machine: "mac-mini",
 				steps: valuesDue.steps.map((each) =>
 					each.step === "settings" ? { ...each, done: false } : each,
 				),
@@ -1970,7 +1977,7 @@ describe("a project's page, cards first", () => {
 		expect(await screen.findByText("1 card: 1 queued.")).toBeTruthy();
 	});
 
-	test("workers are a compact card, and Start a worker shows the commands", async () => {
+	test("workers are a compact card", async () => {
 		renderPage({
 			list: {
 				workers: [worker("fodr-mini-1", "2026-11-17T11:59:00+00:00")],
@@ -1992,21 +1999,6 @@ describe("a project's page, cards first", () => {
 		).getAllByRole("listitem");
 		expect(row?.classList.contains(styles.worker as string)).toBe(true);
 		expect(within(row as HTMLElement).getByText("fodr-mini-1")).toBeTruthy();
-		// The commands are behind "Start a worker".
-		expect(
-			workers.queryByRole("region", { name: "Build and start the worker" }),
-		).toBeNull();
-		const start = workers.getByRole("button", { name: "Start a worker" });
-		expect(start.getAttribute("aria-expanded")).toBe("false");
-		fireEvent.click(start);
-		expect(start.getAttribute("aria-expanded")).toBe("true");
-		const commands = within(
-			workers.getByRole("region", { name: "Start a worker" }),
-		);
-		expect(commands.getByText(PASTE)).toBeTruthy();
-		expect(
-			commands.getByRole("region", { name: "Build and start the worker" }),
-		).toBeTruthy();
 	});
 
 	test("a worker quiet for ten minutes leaves the workers Idle", async () => {

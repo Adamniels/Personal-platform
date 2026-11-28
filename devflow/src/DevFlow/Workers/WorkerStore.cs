@@ -3,7 +3,6 @@ using Dapper;
 using DevFlow.CodeHost;
 
 using DevFlow.Link;
-using DevFlow.Recipes;
 
 using PlatformData;
 
@@ -28,8 +27,6 @@ public sealed record Worker(Guid Id, string Name, string RecipeVersion, string B
 /// <summary>What <c>GET /devflow/api/projects/{id}/workers</c> answers.</summary>
 /// <param name="RecipeVersion">The version of the project's recipe as Dev flow last read it, the
 /// commit; null before it has been read, or when the default branch has none.</param>
-/// <param name="StartCommand">The command that builds and starts the project's worker, which never
-/// holds the key.</param>
 /// <param name="Workers">Every worker that has said hello whose slot is still there, by when it
 /// first did.</param>
 /// <param name="Held">Why the project hands out no work whichever worker asks, the first that
@@ -49,7 +46,7 @@ public sealed record Worker(Guid Id, string Name, string RecipeVersion, string B
 /// <param name="OnTheKey">While the project's jobs carry the API key, alone or continuing on it
 /// while the user's subscription is limited, until when and what the key cost today, by
 /// <see cref="Usage.ApiCap"/>; null while they carry the subscription.</param>
-public sealed record WorkerList(string? RecipeVersion, string StartCommand, IReadOnlyList<Worker> Workers, string? Held, string? CannotRun = null, BudgetHold? Budget = null, KeyState? OnTheKey = null);
+public sealed record WorkerList(string? RecipeVersion, IReadOnlyList<Worker> Workers, string? Held, string? CannotRun = null, BudgetHold? Budget = null, KeyState? OnTheKey = null);
 
 /// <summary>A project whose jobs carry the API key, as its page says it.</summary>
 /// <param name="Until">For one continuing on the key, the subscription's reset, in the user's
@@ -251,13 +248,12 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
         }, cancellationToken);
     }
 
-    /// <summary>The project's workers, the version of its recipe and the command that starts a
-    /// worker, from <paramref name="start"/>; or null when the user has no
+    /// <summary>The project's workers, each judged against <paramref name="image"/>, the base
+    /// image released, and the version of its recipe; or null when the user has no
     /// project by that id, another user's included.</summary>
-    public async Task<WorkerList?> List(Guid userId, Guid projectId, WorkerStart start, CancellationToken cancellationToken) =>
+    public async Task<WorkerList?> List(Guid userId, Guid projectId, string image, CancellationToken cancellationToken) =>
         await database.InUserTransaction(userId, async transaction =>
         {
-            ArgumentNullException.ThrowIfNull(start);
             var project = await transaction.Connection!.QuerySingleOrDefaultAsync<ProjectRow>(new CommandDefinition(
                 $"SELECT p.name AS Name, p.recipe_version AS RecipeVersion, coalesce({Jobs.Pauses.PauseSql}, {Watching.WatchStore.HoldSql}) AS Held FROM projects p WHERE p.id = @projectId",
                 new { projectId, watchedSince = time.GetUtcNow() - Watching.BranchWatch.UnwatchedAfter },
@@ -282,12 +278,11 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
                 WHERE w.project_id = @projectId
                 ORDER BY w.first_seen_at, w.id
                 """,
-                new { projectId, image = start.Image },
+                new { projectId, image },
                 transaction,
                 cancellationToken: cancellationToken));
             return new WorkerList(
                 project.RecipeVersion,
-                start.StartCommand(project.Name),
                 [.. rows.Select(row => new Worker(row.Id, row.Name, row.RecipeVersion, row.BaseImage, GitHubLink.Utc(row.FirstSeenAt), GitHubLink.Utc(row.LastSeenAt), row.Rebuild, row.MachineName, row.SlotKind, row.SlotNumber))],
                 project.Held,
                 Budget: BudgetHold.Of(budget),

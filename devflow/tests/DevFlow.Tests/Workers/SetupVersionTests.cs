@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 
 using DevFlow.CodeHost;
 using DevFlow.Recipes;
+using DevFlow.Settings;
 using DevFlow.Tests.GitHub;
 using DevFlow.Tests.Reading;
 
@@ -120,7 +121,7 @@ public sealed class SetupVersionTests
 
     private static async Task Hello(Routes routes, string key, Guid worker, string recipe)
     {
-        var json = $$"""{"worker_id": "{{worker}}", "name": "fodr-worker-1", "recipe_version": "{{recipe}}", "base_image": "{{WorkerStart.DefaultImage}}"}""";
+        var json = $$"""{"worker_id": "{{worker}}", "name": "fodr-worker-1", "recipe_version": "{{recipe}}", "base_image": "{{DevFlowSettings.DefaultWorkerImage}}"}""";
         var response = await Workers.AsWorker(routes.App, Workers.HelloPath, json, null, Workers.Bearer(key));
         Assert.Equal(StatusCodes.Status204NoContent, response.Response.StatusCode);
     }

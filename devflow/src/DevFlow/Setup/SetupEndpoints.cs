@@ -24,8 +24,8 @@ public static class SetupEndpoints
         ArgumentNullException.ThrowIfNull(routes);
         var setup = routes.MapGroup("/devflow/api/projects/{id:guid}/setup");
 
-        setup.MapGet("", async Task<Results<Ok<ProjectSetup>, ProblemHttpResult>> (Guid id, HttpContext context, [FromServices] UserDb database, [FromServices] Recipes.WorkerStart start) =>
-                await SetupStore.Of(database, context.UserId(), id, start, context.RequestAborted) is { } answer
+        setup.MapGet("", async Task<Results<Ok<ProjectSetup>, ProblemHttpResult>> (Guid id, HttpContext context, [FromServices] UserDb database) =>
+                await SetupStore.Of(database, context.UserId(), id, context.RequestAborted) is { } answer
                     ? TypedResults.Ok(answer)
                     : NoSuchProject())
             .Route("getProjectSetup", "A project's setup",
@@ -89,7 +89,6 @@ public static class SetupEndpoints
         SetupMergeRequest request,
         HttpContext context,
         [FromServices] UserDb database,
-        [FromServices] Recipes.WorkerStart start,
         [FromServices] Workers.WorkerStore workers,
         [FromServices] Watching.WatchStore watch,
         [FromServices] Link.UserTokens tokens,
@@ -100,7 +99,7 @@ public static class SetupEndpoints
     {
         var userId = context.UserId();
         var cancellationToken = context.RequestAborted;
-        if (await SetupStore.Of(database, userId, id, start, cancellationToken) is not { } project
+        if (await SetupStore.Of(database, userId, id, cancellationToken) is not { } project
             || await workers.RepositoryOf(userId, id, cancellationToken) is not { } repository)
         {
             return NoSuchProject();
@@ -167,12 +166,11 @@ public static class SetupEndpoints
         SetupRunAgainRequest request,
         HttpContext context,
         [FromServices] UserDb database,
-        [FromServices] Recipes.WorkerStart start,
         [FromServices] TimeProvider time)
     {
         var userId = context.UserId();
         var cancellationToken = context.RequestAborted;
-        if (await SetupStore.Of(database, userId, id, start, cancellationToken) is not { } project)
+        if (await SetupStore.Of(database, userId, id, cancellationToken) is not { } project)
         {
             return NoSuchProject();
         }
@@ -203,14 +201,13 @@ public static class SetupEndpoints
         SetupSendBackRequest request,
         HttpContext context,
         [FromServices] UserDb database,
-        [FromServices] Recipes.WorkerStart start,
         [FromServices] Workers.WorkerStore workers,
         [FromServices] CodeHost.ICodeHost host,
         [FromServices] TimeProvider time)
     {
         var userId = context.UserId();
         var cancellationToken = context.RequestAborted;
-        if (await SetupStore.Of(database, userId, id, start, cancellationToken) is not { } project
+        if (await SetupStore.Of(database, userId, id, cancellationToken) is not { } project
             || await workers.RepositoryOf(userId, id, cancellationToken) is not { } repository)
         {
             return NoSuchProject();

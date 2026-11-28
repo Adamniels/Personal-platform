@@ -25,7 +25,6 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
-	useId,
 	useState,
 } from "react";
 import { describe } from "./actions";
@@ -91,16 +90,19 @@ export const wantedLine = (workers: number) =>
 	workers === 1 ? "1 worker wanted" : `${workers} workers wanted`;
 const MOST_WORKERS = 8;
 const MEMORY = { least: 1, most: 16 };
-export const PASTE =
-	"Paste these in a terminal on the machine that runs the workers. Running the second again replaces the worker.";
 /** What a worker that needs building again says, by why. */
 export const rebuildNotice = (
 	project: string,
 	rebuild: NonNullable<Worker["rebuild"]>,
 ) =>
 	rebuild === "recipe"
-		? `${project}'s recipe has changed: run the command again`
-		: "A new base image was released: run the command again";
+		? `${project}'s recipe has changed: its machine rebuilds it`
+		: "A new base image was released: its machine rebuilds it";
+/** Where a worker runs: its machine, and its slot there. */
+export const slotLine = (worker: Worker) =>
+	worker.slot_kind === "setup"
+		? `On ${worker.machine_name}, the setup worker`
+		: `On ${worker.machine_name}, worker ${worker.slot_number}`;
 /** The list's held of a pause, the only holds before the daily budget. */
 const PAUSED = ["all_paused", "paused"];
 
@@ -162,8 +164,6 @@ export type ProjectPageProps = ProjectApi & {
 	id: string;
 	/** The time, in milliseconds since the epoch, workers are judged by. */
 	now: () => number;
-	/** Copies text to the clipboard, the browser's by default. */
-	copy?: (text: string) => Promise<void>;
 	/** Goes back to the Projects tab. */
 	back: () => void;
 };
@@ -184,14 +184,11 @@ const PILLS: { group: keyof CardCounts; label: string; tone: string }[] = [
 	{ group: "done", label: "Done", tone: "done" },
 ];
 
-const clipboard = (text: string) => navigator.clipboard.writeText(text);
-
 /** The project's header, its cards column and its side column, or a not found state when the
  * caller has no project by that id. Nothing before the projects answer. */
 export function ProjectPage({
 	id,
 	now,
-	copy = clipboard,
 	back,
 	loadProjects,
 	loadWorkers,
@@ -448,7 +445,6 @@ export function ProjectPage({
 							runSetupAgain={runSetupAgain}
 							sendSetupBack={sendSetupBack}
 							acceptProposal={acceptProposal}
-							copy={copy}
 							reload={reloadSetup}
 							values={{ loadValues, giveValue, removeValue }}
 						/>
@@ -463,7 +459,6 @@ export function ProjectPage({
 						id={id}
 						project={project.name}
 						now={now}
-						copy={copy}
 						loadWorkers={loadWorkers}
 						where={
 							<WhereItRuns
@@ -669,28 +664,24 @@ type WorkersPanelProps = Pick<
 > & {
 	/** The repository's name, as the rebuild notice names the project. */
 	project: string;
-	copy: (text: string) => Promise<void>;
 	/** "Where its workers run", above the workers that said hello. */
 	where: ReactNode;
 };
 
 /** The Workers card: Running while a worker was seen in the last ten
  * minutes, else Idle; why no work is handed out, when none is; how many
- * workers have said hello, in thin numerals, each an inset; and "Start a
- * worker", which shows the command that starts one. */
+ * workers have said hello, in thin numerals, each an inset with its machine
+ * and slot. The machine program starts every worker, so the card holds no
+ * command. */
 function WorkersPanel({
 	id,
 	project,
 	now,
-	copy,
 	loadWorkers,
 	where,
 }: WorkersPanelProps) {
 	const [list, setList] = useState<WorkerList>();
 	const [readFailed, setReadFailed] = useState(false);
-	// Whether "Start a worker" shows its commands.
-	const [starting, setStarting] = useState(false);
-	const commands = useId();
 
 	useEffect(() => {
 		let current = true;
@@ -712,20 +703,6 @@ function WorkersPanel({
 		list?.workers.some(
 			(worker) => at - Date.parse(worker.last_seen_at) < QUIET_MS,
 		) ?? false;
-	const actions =
-		list === undefined ? undefined : (
-			<div className={styles.actions}>
-				<Button
-					kind="secondary"
-					aria-expanded={starting}
-					aria-controls={commands}
-					onClick={() => setStarting((open) => !open)}
-				>
-					Start a worker
-				</Button>
-			</div>
-		);
-
 	return (
 		<Card
 			title="Workers"
@@ -737,7 +714,6 @@ function WorkersPanel({
 					<Status tone="idle">Idle</Status>
 				)
 			}
-			footer={actions}
 		>
 			<div className={styles.body}>
 				{/* The daily budget holds the project after a pause and before
@@ -801,25 +777,6 @@ function WorkersPanel({
 							))}
 						</ul>
 					</>
-				)}
-				{list === undefined || !starting ? null : (
-					<section
-						id={commands}
-						className={styles.start}
-						aria-label="Start a worker"
-					>
-						<p className={styles.line}>
-							A worker holds this project's key, and asks Dev flow for work with
-							it.
-						</p>
-						<p className={styles.line}>{PASTE}</p>
-						<Command
-							label="Build and start the worker"
-							copyLabel="Copy the start command"
-							text={list.start_command}
-							copy={copy}
-						/>
-					</section>
 				)}
 			</div>
 		</Card>
@@ -1096,7 +1053,8 @@ export function Command({
 	);
 }
 
-/** A worker as an inset row: its name, what it runs, when it was last seen,
+/** A worker as an inset row: its name, its machine and slot, what it runs,
+ * when it was last seen,
  * or, quiet for ten minutes, since when it has not been, and, when it needs
  * building again, why. */
 function WorkerRow({
@@ -1113,6 +1071,7 @@ function WorkerRow({
 	return (
 		<li className={styles.worker}>
 			<span className={styles.workerName}>{worker.name}</span>
+			<span className={styles.runs}>{slotLine(worker)}</span>
 			{worker.rebuild ? (
 				<span className={styles.rebuild}>
 					<Status tone="needs-you">Rebuild</Status>

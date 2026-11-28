@@ -9,6 +9,7 @@ using DevFlow.CodeHost;
 using DevFlow.Projects;
 using DevFlow.Protocol;
 using DevFlow.Recipes;
+using DevFlow.Settings;
 using DevFlow.Setup;
 using DevFlow.Watching;
 using DevFlow.Workers;
@@ -75,7 +76,7 @@ public sealed partial class Dispatcher(
     ClaudeLogins logins,
     ApiKeys apiKeys,
     ICodeHost host,
-    WorkerStart start,
+    WorkerImage image,
     TimeProvider time,
     ILogger<Dispatcher> log,
     Values.ProjectValues values)
@@ -132,7 +133,7 @@ public sealed partial class Dispatcher(
     public async Task<NextJob> Next(WorkerCaller caller, Guid workerId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        switch (await workers.Seen(caller, workerId, start.Image, cancellationToken))
+        switch (await workers.Seen(caller, workerId, image.Name, cancellationToken))
         {
             case WorkerState.Unknown:
                 return new NextJob.Unknown();
@@ -142,7 +143,7 @@ public sealed partial class Dispatcher(
                 return new NextJob.None();
         }
 
-        if (await RunDecision.Read(database, caller.UserId, caller.ProjectId, workerId, start.Image, time.GetUtcNow(), cancellationToken) is not { } situation)
+        if (await RunDecision.Read(database, caller.UserId, caller.ProjectId, workerId, image.Name, time.GetUtcNow(), cancellationToken) is not { } situation)
         {
             return new NextJob.None();
         }
@@ -759,7 +760,7 @@ public sealed partial class Dispatcher(
     public async Task<FreshKey> PushKey(WorkerCaller caller, Guid runId, Guid workerId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        if (await workers.Seen(caller, workerId, start.Image, cancellationToken) == WorkerState.Unknown
+        if (await workers.Seen(caller, workerId, image.Name, cancellationToken) == WorkerState.Unknown
             || !await JobStore.HoldsBuild(database, caller.UserId, caller.ProjectId, runId, workerId, cancellationToken)
             || await workers.RepositoryOf(caller, cancellationToken) is not { } repository)
         {

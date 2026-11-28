@@ -1341,18 +1341,6 @@ def _back_to_project(page: Page) -> None:
     expect(page.get_by_role("article", name="Workers", exact=True)).to_be_visible()
 
 
-def _start_a_worker(page: Page) -> Locator:
-    """Shows the commands behind the Workers card's "Start a worker", unless
-    they show already, as they do once a key is made, and answers them."""
-    start = page.get_by_role("article", name="Workers", exact=True).get_by_role(
-        "button", name="Start a worker"
-    )
-    expect(start).to_be_visible()
-    if start.get_attribute("aria-expanded") == "false":
-        start.click()
-    return page.get_by_role("region", name="Start a worker")
-
-
 def _as_machine(playwright, base_url: str, key: str, project: str | None = None):
     """The machine program's two calls as it starts a worker, with the
     machine's key: sync, reporting no container yet, and a fresh key for the
@@ -2073,32 +2061,6 @@ def test_a_feature_is_read_before_it_is_built(
 RECIPE = b"ARG DEVFLOW_BASE\nFROM ${DEVFLOW_BASE}\nRUN apt-get update\n"
 
 
-def test_the_project_page_shows_how_to_start_a_worker(
-    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    page.context.grant_permissions(
-        ["clipboard-read", "clipboard-write"], origin=base_url
-    )
-    _open_project(page, base_url, devflow_world)
-    workers = page.get_by_role("article", name="Workers")
-
-    # Behind "Start a worker", the command that builds and starts a worker.
-    _start_a_worker(page)
-    start = workers.get_by_role("region", name="Build and start the worker")
-    expect(start).to_contain_text("~/.devflow/personal-platform.env")
-    command = start.locator("code").inner_text()
-    assert "dfw_" not in command
-    assert re.search(r"--build-arg DEVFLOW_BASE=\S+ ", command)
-    assert re.search(r"-e DEVFLOW_URL=http\S+ devflow-personal-platform", command)
-    assert f"{base_url}/devflow/api/worker/recipe" in command
-    capture(page, "devflow-start-worker")
-
-    start.get_by_role("button", name="Copy the start command").click()
-    expect(start.get_by_role("button", name="Copied")).to_be_visible()
-    assert page.evaluate("navigator.clipboard.readText()") == command
-
-
 def test_the_page_says_when_a_worker_needs_a_rebuild(
     page: Page,
     invite_code: str,
@@ -2149,7 +2111,7 @@ def test_the_page_says_when_a_worker_needs_a_rebuild(
     listed = page.get_by_role("list", name="Workers")
     expect(listed.get_by_text("fodr-worker-1")).to_be_visible()
     expect(
-        listed.get_by_text("Fodr's recipe has changed: run the command again")
+        listed.get_by_text("Fodr's recipe has changed: its machine rebuilds it")
     ).to_be_visible()
     capture(page, "devflow-worker-rebuild")
 
@@ -8131,6 +8093,110 @@ def test_i_place_workers_on_a_machine(
     ):
         check(page)
     capture(page, "devflow-workers-placed")
+
+
+def _worker_hello(
+    playwright, base_url: str, key: str, worker: str, name: str, recipe: str, image: str
+):
+    """A worker started in a slot saying hello with its slot's key."""
+    context = playwright.request.new_context(
+        base_url=base_url, ignore_https_errors=True
+    )
+    try:
+        hello = context.post(
+            "/devflow/api/worker/hello",
+            data={
+                "worker_id": worker,
+                "name": name,
+                "recipe_version": recipe,
+                "base_image": image,
+            },
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        assert hello.status == 204, hello.text()
+    finally:
+        context.dispose()
+
+
+def test_the_project_page_shows_where_its_workers_run(
+    page: Page,
+    invite_code: str,
+    base_url: str,
+    viewport: str,
+    devflow_world,
+    playwright,
+):
+    register_and_log_in(page, invite_code, base_url)
+    _, mini_key = _new_machine_key(
+        page, playwright, base_url, "mac-mini", "macos", "arm64"
+    )
+    _, box_key = _new_machine_key(
+        page, playwright, base_url, "build-box", "linux", "x64"
+    )
+    world = one_repository(name="Fodr")
+    add_file(world, ".devflow/Dockerfile", RECIPE)
+    _open_project(page, base_url, devflow_world, world)
+
+    # One worker on each machine, placed from the Workers card.
+    workers = page.get_by_role("article", name="Workers")
+    where = workers.get_by_role("region", name="Where its workers run")
+    where.get_by_label("Workers on mac-mini").fill("1")
+    where.get_by_label("Workers on build-box").fill("1")
+    where.get_by_role("button", name="Save").click()
+    expect(
+        where.get_by_role("list", name="Machines").get_by_text("1 worker wanted")
+    ).to_have_count(2)
+
+    # Each machine's program starts its worker with a key of the slot's own:
+    # the Mac mini's on the recipe as read, the build box's on an older one.
+    mini, mini_worker = _as_machine(playwright, base_url, mini_key)
+    box, box_worker = _as_machine(playwright, base_url, box_key)
+    recipe = next(each for each in mini["slots"] if each["kind"] == "worker")[
+        "recipe_version"
+    ]
+    assert re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", recipe)
+    _worker_hello(
+        playwright,
+        base_url,
+        mini_worker,
+        "0190a8f0-0000-7000-8000-0000000000c1",
+        "fodr-mini-1",
+        recipe,
+        mini["base_image"],
+    )
+    _worker_hello(
+        playwright,
+        base_url,
+        box_worker,
+        "0190a8f0-0000-7000-8000-0000000000c2",
+        "fodr-box-1",
+        "0" * 40,
+        box["base_image"],
+    )
+
+    page.reload()
+    listed = page.get_by_role("list", name="Workers")
+    on_mini = listed.get_by_role("listitem").filter(has_text="fodr-mini-1")
+    on_box = listed.get_by_role("listitem").filter(has_text="fodr-box-1")
+    expect(on_mini.get_by_text("On mac-mini, worker 1")).to_be_visible()
+    expect(on_mini.get_by_text("Rebuild")).to_have_count(0)
+    expect(on_box.get_by_text("On build-box, worker 1")).to_be_visible()
+    expect(
+        on_box.get_by_text("Fodr's recipe has changed: its machine rebuilds it")
+    ).to_be_visible()
+
+    # No key and no command anywhere on the card.
+    for name in ("Make a key", "Make a new key", "Start a worker"):
+        expect(workers.get_by_role("button", name=name)).to_have_count(0)
+    expect(workers.get_by_text(re.compile("dfw_|docker|~/.devflow"))).to_have_count(0)
+    listed.scroll_into_view_if_needed()
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    capture(page, "devflow-workers-by-machine")
 
 
 def test_i_add_a_machine(

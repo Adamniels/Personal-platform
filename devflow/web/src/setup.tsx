@@ -21,7 +21,7 @@ import type { GetAnswer } from "./api/client";
 import { StepsBar } from "./cards";
 import { CommentBox } from "./comment-box";
 import { ArrowLink, Detail, Tiles } from "./detail";
-import { Command, EditSettings } from "./project";
+import { EditSettings } from "./project";
 import { sentence } from "./sentence";
 import styles from "./setup.module.css";
 import { type ValuesApi, ValuesSection } from "./values";
@@ -100,7 +100,10 @@ export const AGAIN_ASKED =
 	"Another check was asked for: the next worker on this version runs it.";
 export const NOT_ASKED = "Another check was not asked for. Try again.";
 export const NO_DEVFLOW =
-	"An agent writes this project's .devflow/ on a branch and opens a pull request with it. Start its worker on the machine that runs your workers with this command, after saving the project's key below:";
+	"An agent writes this project's .devflow/ on a branch and opens a pull request with it.";
+/** Where the project's setup worker runs, which its machine starts. */
+export const setupWorkerLine = (machine: string) =>
+	`A setup worker starts on ${machine}.`;
 /** What the setup step says while the project is placed on no machine, so no
  * setup worker is wanted anywhere. */
 export const CHOOSE_WHERE_SETUP =
@@ -112,7 +115,7 @@ export const COMMENT_RUNS_AGAIN = "A comment runs it again.";
 export const COMMENT_ON_PULL =
 	"Comment on its pull request, and it runs again.";
 export const SENT_BACK_RUN =
-	"You sent the failed check back: an agent writes .devflow/ again on a new branch and opens a pull request with it. Start its worker on the machine that runs your workers with this command, after saving the project's key below:";
+	"You sent the failed check back: an agent writes .devflow/ again on a new branch and opens a pull request with it.";
 export const SETTINGS_PROPOSED =
 	"The setup run proposes these settings. Accept them, or change them on the settings page, under Edit settings, and save them there.";
 export const SETTINGS_SAVE_ONCE =
@@ -269,7 +272,6 @@ export function SetupPanel({
 	runSetupAgain,
 	sendSetupBack,
 	acceptProposal,
-	copy,
 	reload,
 	values,
 }: {
@@ -284,8 +286,6 @@ export function SetupPanel({
 	/** Saves the proposed preset's settings and paths through the settings
 	 * route, which does the settings step. */
 	acceptProposal: (proposal: SetupProposal) => Promise<void>;
-	/** Copies the setup command to the clipboard. */
-	copy: (text: string) => Promise<void>;
 	/** Reads the setup again, after another check was asked for. */
 	reload: () => Promise<unknown>;
 }) {
@@ -325,7 +325,6 @@ export function SetupPanel({
 						proposalShown={setup.settings_waits && setup.proposal !== null}
 						mergeSetup={mergeSetup}
 						runSetupAgain={runSetupAgain}
-						copy={copy}
 						reload={reload}
 					/>
 				);
@@ -580,8 +579,8 @@ function SettingsSection({
 	);
 }
 
-/** The setup run's part of the step: why it is due, the command that starts
- * its worker, and its newest run, where it is, its pull request, its review,
+/** The setup run's part of the step: why it is due, the machine its worker
+ * starts on, and its newest run, where it is, its pull request, its review,
  * what it proposes, the values its tests need and what it could not settle,
  * Merge when it waits for the owner, and, when it stopped before it had a pull
  * request, the comment that runs it again. */
@@ -591,7 +590,6 @@ function SetupRunSection({
 	proposalShown,
 	mergeSetup,
 	runSetupAgain,
-	copy,
 	reload,
 }: {
 	id: string;
@@ -601,7 +599,6 @@ function SetupRunSection({
 	proposalShown: boolean;
 	mergeSetup: SetupApi["mergeSetup"];
 	runSetupAgain: SetupApi["runSetupAgain"];
-	copy: (text: string) => Promise<void>;
 	reload: () => Promise<unknown>;
 }) {
 	const [merging, setMerging] = useState(false);
@@ -649,18 +646,16 @@ function SetupRunSection({
 			)}
 			{run === null || run.state !== "done" ? (
 				<>
-					{setup.placed ? null : (
-						<p className={styles.line}>{CHOOSE_WHERE_SETUP}</p>
-					)}
 					<p className={styles.line}>
 						{run?.sent_back ? SENT_BACK_RUN : NO_DEVFLOW}
 					</p>
-					<Command
-						label="Start the setup worker"
-						copyLabel="Copy the command"
-						text={setup.setup_command}
-						copy={copy}
-					/>
+					{!setup.placed ? (
+						<p className={styles.line}>{CHOOSE_WHERE_SETUP}</p>
+					) : setup.setup_machine ? (
+						<p className={styles.line}>
+							{setupWorkerLine(setup.setup_machine)}
+						</p>
+					) : null}
 				</>
 			) : null}
 			{run === null || shown === null ? null : (

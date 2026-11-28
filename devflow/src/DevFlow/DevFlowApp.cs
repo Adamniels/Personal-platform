@@ -87,7 +87,9 @@ public static class DevFlowApp
         // Seals and opens a user's secrets, through the door's transaction. See "The vault" in
         // devflow/README.md.
         builder.Services.AddSingleton(new Vault(settings.Vault));
-        builder.Services.AddSingleton(new WorkerStart(settings.WorkerImage, settings.WorkerUrl, settings.PublicOrigin));
+        // The base image every worker runs on, the one setting the worker routes, the dispatcher and the
+        // fake worker read. See "Starting a worker" in devflow/README.md.
+        builder.Services.AddSingleton(new WorkerImage(settings.WorkerImage));
         // A project's values, sealed in the vault, carried by every job that runs its code and
         // scrubbed from what Dev flow stores and posts. See "Setting up a project" in
         // devflow/README.md.
@@ -103,7 +105,7 @@ public static class DevFlowApp
         // repository" in devflow/README.md.
         builder.Services.AddSingleton(provider => new ProjectStore(
             database, provider.GetRequiredService<UserTokens>(), provider.GetRequiredService<ICodeHost>(), provider.GetRequiredService<TimeProvider>(),
-            provider.GetRequiredService<ClaudeLogins>(), provider.GetRequiredService<WorkerStart>()));
+            provider.GetRequiredService<ClaudeLogins>()));
         // A project's settings, made with it. See "Cards" in devflow/README.md.
         builder.Services.AddSingleton(new ProjectSettingsStore(database));
         // Reading each project into the snapshot the pages read, the one seam that asks for a read,
@@ -182,7 +184,7 @@ public static class DevFlowApp
             provider.GetRequiredService<ClaudeLogins>(),
             provider.GetRequiredService<ApiKeys>(),
             provider.GetRequiredService<ICodeHost>(),
-            provider.GetRequiredService<WorkerStart>(),
+            provider.GetRequiredService<WorkerImage>(),
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<ILogger<Dispatcher>>(),
             provider.GetRequiredService<ProjectValues>()));

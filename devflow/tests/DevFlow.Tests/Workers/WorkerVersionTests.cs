@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 
-using DevFlow.Recipes;
+using DevFlow.Settings;
 using DevFlow.Tests.Reading;
 
 using Microsoft.AspNetCore.Http;
@@ -32,7 +32,7 @@ public sealed class WorkerVersionTests
         RecipeTests.Stage(routes, Workers.User, (".devflow/Dockerfile", "main", Encoding.UTF8.GetBytes(Recipe)));
         Assert.Equal(StatusCodes.Status200OK, (await Workers.GetRecipe(routes, key)).Response.StatusCode);
         var current = Version(Recipe);
-        var image = WorkerStart.DefaultImage;
+        var image = DevFlowSettings.DefaultWorkerImage;
         var worker = Guid.Parse("0190a8f0-0000-7000-8000-0000000000f1");
 
         // On the recipe as read and the image released: no rebuild.
