@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 
+using Dapper;
+
 using DevFlow.CodeHost;
 using DevFlow.Tests.Workers;
 
@@ -89,6 +91,27 @@ public sealed class FakeWorkerTests
 
         // Nothing left to take.
         Assert.Equal(StatusCodes.Status204NoContent, (await Run(jobs, Prepared())).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AMachineTheUserNamedLikeTheFakesIsNotTaken()
+    {
+        await using var jobs = await Jobs.Start();
+        var (real, _) = await Machines.Slots.Machine(jobs.Routes, Jobs.User, DevFlow.Jobs.FakeWorkerEndpoints.MachineName);
+
+        Assert.Equal(StatusCodes.Status200OK, (await Run(jobs, Prepared())).Response.StatusCode);
+
+        // The fake made a machine of its own, and its slot is there, not on the user's machine.
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Jobs.Ct);
+        var machines = (await admin.QueryAsync<Guid>(new CommandDefinition(
+            "SELECT id FROM machines WHERE name = @name ORDER BY id",
+            new { name = DevFlow.Jobs.FakeWorkerEndpoints.MachineName },
+            cancellationToken: Jobs.Ct))).ToList();
+        Assert.Equal(2, machines.Count);
+        Assert.Equal(0, await admin.QuerySingleAsync<int>(new CommandDefinition(
+            "SELECT count(*)::int FROM worker_slots WHERE machine_id = @real",
+            new { real },
+            cancellationToken: Jobs.Ct)));
     }
 
     [Fact]

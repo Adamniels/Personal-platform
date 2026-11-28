@@ -74,6 +74,11 @@ public static class FakeWorkerEndpoints
     /// <summary>The name of its machine, one per user, as the Machines tab lists it.</summary>
     public const string MachineName = "devflow-fake-machine";
 
+    /// <summary>The program version its machine is stored with. It tells the fake's machine apart
+    /// from one the user enrolled under the same name: the fake's has no key, so no hello ever
+    /// replaces it, and the fake never takes the user's.</summary>
+    private const string MachineVersion = "fake";
+
     /// <summary>Why a job ends when the fake's git made no commit on its branch.</summary>
     public const string NoCommit = "The fake's git made no commit on the job's branch";
 
@@ -118,17 +123,17 @@ public static class FakeWorkerEndpoints
                 transaction,
                 cancellationToken: cancellationToken));
             var machine = await transaction.Connection!.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
-                "UPDATE machines SET last_seen_at = @now WHERE name = @name RETURNING id",
-                new { name = MachineName, now },
+                "UPDATE machines SET last_seen_at = @now WHERE name = @name AND program_version = @version RETURNING id",
+                new { name = MachineName, version = MachineVersion, now },
                 transaction,
                 cancellationToken: cancellationToken))
                 ?? await transaction.Connection!.QuerySingleAsync<Guid>(new CommandDefinition(
                     """
                     INSERT INTO machines (id, user_id, name, os, arch, program_version, docker, first_seen_at, last_seen_at)
-                    VALUES (uuidv7(), @userId, @name, 'linux', 'arm64', 'fake', 'running', @now, @now)
+                    VALUES (uuidv7(), @userId, @name, 'linux', 'arm64', @version, 'running', @now, @now)
                     RETURNING id
                     """,
-                    new { userId, name = MachineName, now },
+                    new { userId, name = MachineName, version = MachineVersion, now },
                     transaction,
                     cancellationToken: cancellationToken));
             return await transaction.Connection!.QuerySingleAsync<Guid>(new CommandDefinition(
