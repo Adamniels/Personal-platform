@@ -8116,7 +8116,9 @@ def test_i_place_workers_on_a_machine(
     # One more on the offline box, and 4 GB each, for the picture.
     where.get_by_label("Workers on build-box").fill("1")
     where.get_by_label("Memory per worker, GB").fill("4")
-    where.get_by_role("button", name="Save").click()
+    # The memory is saved after the placements, so the reload waits for it.
+    with page.expect_response(lambda response: "/worker-memory" in response.url):
+        where.get_by_role("button", name="Save").click()
     expect(
         rows.filter(has_text="build-box").get_by_text("1 worker wanted")
     ).to_be_visible()

@@ -727,104 +727,102 @@ function WorkersPanel({
 		);
 
 	return (
-		<>
-			<Card
-				title="Workers"
-				className={styles.card}
-				aside={
-					list === undefined ? undefined : running ? (
-						<Status tone="running">Running</Status>
-					) : (
-						<Status tone="idle">Idle</Status>
-					)
-				}
-				footer={actions}
-			>
-				<div className={styles.body}>
-					{/* The daily budget holds the project after a pause and before
+		<Card
+			title="Workers"
+			className={styles.card}
+			aside={
+				list === undefined ? undefined : running ? (
+					<Status tone="running">Running</Status>
+				) : (
+					<Status tone="idle">Idle</Status>
+				)
+			}
+			footer={actions}
+		>
+			<div className={styles.body}>
+				{/* The daily budget holds the project after a pause and before
 					    every other hold, as the one rule has it, so it is said in
 					    their place. */}
-					{list?.budget && !PAUSED.includes(list.held ?? "") ? (
-						<p className={styles.held}>
-							<Status tone="needs-you">No work</Status>
-							<span>{list.budget.sentence}</span>
-							<RaiseTheBudget id={id} />
-						</p>
-					) : list?.held ? (
-						<p className={styles.held}>
-							<Status tone="needs-you">No work</Status>
-							<span>{heldNotice(list.held)}</span>
-						</p>
-					) : null}
-					{/* While its jobs carry the API key, alone or continuing on it at
+				{list?.budget && !PAUSED.includes(list.held ?? "") ? (
+					<p className={styles.held}>
+						<Status tone="needs-you">No work</Status>
+						<span>{list.budget.sentence}</span>
+						<RaiseTheBudget id={id} />
+					</p>
+				) : list?.held ? (
+					<p className={styles.held}>
+						<Status tone="needs-you">No work</Status>
+						<span>{heldNotice(list.held)}</span>
+					</p>
+				) : null}
+				{/* While its jobs carry the API key, alone or continuing on it at
 					    the subscription's usage limit, until when and what the key
 					    cost today, as the one rule reads it. */}
-					{list?.on_the_key ? (
-						<p className={styles.held} role="status">
-							<span>{list.on_the_key.sentence}</span>
-							<span className={styles.mono}>{list.on_the_key.spend}</span>
-						</p>
-					) : null}
-					{/* Six runs in a row failed outside their cards: a broken machine, a
+				{list?.on_the_key ? (
+					<p className={styles.held} role="status">
+						<span>{list.on_the_key.sentence}</span>
+						<span className={styles.mono}>{list.on_the_key.spend}</span>
+					</p>
+				) : null}
+				{/* Six runs in a row failed outside their cards: a broken machine, a
 					    usage limit or the network, said rather than left silent. See
 					    "Stops" in devflow/README.md. */}
-					{list?.cannot_run ? (
-						<p className={styles.held} role="status">
-							<Status tone="failed">Cannot run</Status>
-							<span>{list.cannot_run}</span>
+				{list?.cannot_run ? (
+					<p className={styles.held} role="status">
+						<Status tone="failed">Cannot run</Status>
+						<span>{list.cannot_run}</span>
+					</p>
+				) : null}
+				{where}
+				{readFailed ? (
+					<p className={styles.error} role="alert">
+						{NOT_READ}
+					</p>
+				) : list === undefined ? null : list.workers.length === 0 ? (
+					<p className={styles.muted}>{NO_WORKER}</p>
+				) : (
+					<>
+						<p className={styles.counted}>
+							<span className={styles.count}>{list.workers.length}</span>
+							<span className={styles.countCaption}>
+								{list.workers.length === 1
+									? "worker has said hello"
+									: "workers have said hello"}
+							</span>
 						</p>
-					) : null}
-					{where}
-					{readFailed ? (
-						<p className={styles.error} role="alert">
-							{NOT_READ}
+						<ul className={styles.workers} aria-label="Workers">
+							{list.workers.map((worker) => (
+								<WorkerRow
+									key={worker.id}
+									worker={worker}
+									project={project}
+									now={at}
+								/>
+							))}
+						</ul>
+					</>
+				)}
+				{list === undefined || !starting ? null : (
+					<section
+						id={commands}
+						className={styles.start}
+						aria-label="Start a worker"
+					>
+						<p className={styles.line}>
+							A worker holds this project's key, and asks Dev flow for work with
+							it.
 						</p>
-					) : list === undefined ? null : list.workers.length === 0 ? (
-						<p className={styles.muted}>{NO_WORKER}</p>
-					) : (
-						<>
-							<p className={styles.counted}>
-								<span className={styles.count}>{list.workers.length}</span>
-								<span className={styles.countCaption}>
-									{list.workers.length === 1
-										? "worker has said hello"
-										: "workers have said hello"}
-								</span>
-							</p>
-							<ul className={styles.workers} aria-label="Workers">
-								{list.workers.map((worker) => (
-									<WorkerRow
-										key={worker.id}
-										worker={worker}
-										project={project}
-										now={at}
-									/>
-								))}
-							</ul>
-						</>
-					)}
-					{list === undefined || !starting ? null : (
-						<section
-							id={commands}
-							className={styles.start}
-							aria-label="Start a worker"
-						>
-							<p className={styles.line}>
-								A worker holds this project's key, and asks Dev flow for work
-								with it.
-							</p>
-							<p className={styles.line}>{PASTE}</p>
-							<Command
-								label="Build and start the worker"
-								copyLabel="Copy the start command"
-								text={list.start_command}
-								copy={copy}
-							/>
-						</section>
-					)}
-				</div>
-			</Card>
-		</>
+						<p className={styles.line}>{PASTE}</p>
+						<Command
+							label="Build and start the worker"
+							copyLabel="Copy the start command"
+							text={list.start_command}
+							copy={copy}
+						/>
+					</section>
+				)}
+			</div>
+		</Card>
 	);
 }
 

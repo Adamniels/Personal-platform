@@ -123,7 +123,8 @@ public sealed partial class Dispatcher(
     }
 
     /// <summary>
-    /// The worker's next job, or none; marks the worker seen. Whether anything runs, and what, is
+    /// The worker's next job, or none; marks the worker seen. A worker whose slot is not wanted
+    /// gets none. Otherwise whether anything runs, and what, is
     /// <see cref="RunDecision"/>'s, read for the worker in one query once it is marked seen: a wait
     /// or nothing to do is no job; a check due hands out that check, a worker built from no recipe
     /// its setup's next job, and any other the cards' next job of the kind the rule names.
@@ -131,9 +132,14 @@ public sealed partial class Dispatcher(
     public async Task<NextJob> Next(WorkerCaller caller, Guid workerId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        if (await workers.Seen(caller, workerId, start.Image, cancellationToken) == WorkerState.Unknown)
+        switch (await workers.Seen(caller, workerId, start.Image, cancellationToken))
         {
-            return new NextJob.Unknown();
+            case WorkerState.Unknown:
+                return new NextJob.Unknown();
+            case WorkerState.NotWanted:
+                // Its slot is not wanted: no new work, as for a worker needing a rebuild, so its
+                // machine can remove it once a run it holds has ended.
+                return new NextJob.None();
         }
 
         if (await RunDecision.Read(database, caller.UserId, caller.ProjectId, workerId, start.Image, time.GetUtcNow(), cancellationToken) is not { } situation)

@@ -415,4 +415,23 @@ public sealed class DispatchTests
         Assert.Equal(ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.User));
         Assert.Equal(1, (int)(await jobs.Job())["card"]!["number"]!);
     }
+
+    [Fact]
+    public async Task AWorkerOfASlotNotWantedGetsNoWork()
+    {
+        await using var jobs = await Jobs.Start([Jobs.Card(1), Jobs.Card(2)]);
+        var taken = await jobs.Job();
+        Assert.Equal(1, (int)taken["card"]!["number"]!);
+
+        // Placed nowhere now: the worker's slot is not wanted.
+        var placed = await jobs.Routes.App.SendJson("PUT", Placements.Placements.PlacementsPath(jobs.Project), Contract.Token, "[]");
+        Assert.Equal(StatusCodes.Status200OK, placed.Response.StatusCode);
+
+        // It is given no work, card 2 stays queued, and the card it holds finishes.
+        Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
+        Assert.Equal("queued", (await jobs.Card(2)).State);
+        var result = await jobs.Post(Protocol.WorkerApi.ResultPath(Guid.Parse((string)taken["job_id"]!)), Jobs.Result(Jobs.FirstWorker, (string)taken["branch"]!));
+        Assert.Equal(StatusCodes.Status204NoContent, result.Response.StatusCode);
+        Assert.Equal("succeeded", Assert.Single(await jobs.Runs()).Result);
+    }
 }

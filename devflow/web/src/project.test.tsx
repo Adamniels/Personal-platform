@@ -100,6 +100,9 @@ const worker = (name: string, lastSeen: string): Worker => ({
 	first_seen_at: "2026-11-17T09:00:00+00:00",
 	last_seen_at: lastSeen,
 	rebuild: null,
+	machine_name: "mac-mini",
+	slot_kind: "worker",
+	slot_number: 1,
 });
 
 const EMPTY: WorkerList = {

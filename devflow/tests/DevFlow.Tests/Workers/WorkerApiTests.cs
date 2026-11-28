@@ -53,7 +53,10 @@ public sealed class WorkerApiTests
                       "base_image": "{{Workers.BaseImage}}",
                       "first_seen_at": "{{first:yyyy-MM-ddTHH:mm:ss}}+00:00",
                       "last_seen_at": "{{first:yyyy-MM-ddTHH:mm:ss}}+00:00",
-                      "rebuild": "base_image"
+                      "rebuild": "base_image",
+                      "machine_name": "mac-mini",
+                      "slot_kind": "worker",
+                      "slot_number": 1
                     }
                   ]
                 }
@@ -336,6 +339,41 @@ public sealed class WorkerApiTests
         Assert.Contains("docker run", (string)list["start_command"]!, StringComparison.Ordinal);
         list.AsObject().Remove("start_command");
         return list;
+    }
+
+    [Fact]
+    public async Task AWorkerIsItsSlotsWorker()
+    {
+        await using var routes = await Routes.Start();
+        var project = await routes.Project(Workers.User, name: "Fodr");
+        await WorkerStore.RecipeRead(routes.Door, Workers.User, project, Placements.Placements.Recipe, Ct);
+        var (miniKey, miniSlot, _, mini) = await Machines.Slots.WorkerKey(routes, Workers.User, project, "mac-mini");
+        var (boxKey, boxSlot, _, box) = await Machines.Slots.WorkerKey(routes, Workers.User, project, "build-box");
+        var onMini = Guid.Parse("0190a8f0-0000-7000-8000-0000000000a1");
+        var onBox = Guid.Parse("0190a8f0-0000-7000-8000-0000000000b1");
+
+        Assert.Equal(StatusCodes.Status204NoContent, (await Workers.SayHello(routes, miniKey, onMini, "fodr-mini-1")).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status204NoContent, (await Workers.SayHello(routes, boxKey, onBox, "fodr-box-1")).Response.StatusCode);
+
+        // Each recorded under the slot its key was made for.
+        await using (var admin = await routes.Database.OpenAdmin(Ct))
+        {
+            var slots = (await admin.QueryAsync<(Guid Id, Guid? Slot)>(new CommandDefinition(
+                "SELECT id, slot_id FROM workers ORDER BY id", cancellationToken: Ct))).ToList();
+            Assert.Equal([(onMini, (Guid?)miniSlot), (onBox, (Guid?)boxSlot)], slots);
+        }
+
+        // And the list says which machine and slot each is.
+        var workers = (await Workers.List(routes, project))["workers"]!.AsArray();
+        var first = Assert.Single(workers, worker => (string)worker!["id"]! == onMini.ToString())!;
+        Assert.Equal("mac-mini", (string)first["machine_name"]!);
+        Assert.Equal("worker", (string)first["slot_kind"]!);
+        Assert.Equal(1, (int)first["slot_number"]!);
+        var second = Assert.Single(workers, worker => (string)worker!["id"]! == onBox.ToString())!;
+        Assert.Equal("build-box", (string)second["machine_name"]!);
+        Assert.Equal("worker", (string)second["slot_kind"]!);
+        Assert.Equal(1, (int)second["slot_number"]!);
+        Assert.NotEqual(mini, box);
     }
 
     private static async Task<List<string>> Names(UserDb door, Guid user) =>
