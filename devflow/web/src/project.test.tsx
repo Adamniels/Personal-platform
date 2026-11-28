@@ -15,16 +15,13 @@ import {
 	heldNotice,
 	MEMORY_RANGE,
 	NO_WORKER,
-	NOT_COPIED,
 	NOT_COPIED_COMMAND,
-	NOT_MADE,
 	NOT_READ,
 	PASTE,
 	type Placement,
 	type PlacementRequest,
 	ProjectPage,
 	type ProjectPageProps,
-	SHOWN_ONCE,
 	type Worker,
 	type WorkerList,
 } from "./project";
@@ -72,8 +69,6 @@ afterEach(cleanup);
 
 const ID = "0190a8f0-0000-7000-8000-000000000001";
 const NOW = Date.parse("2026-11-17T12:00:00Z");
-const KEY = `dfw_${"a".repeat(43)}`;
-const SAVE = `(umask 077 && mkdir -p ~/.devflow && printf 'DEVFLOW_PROJECT_KEY=%s\\n' '${KEY}' > ~/.devflow/personal-platform.env)`;
 const START =
 	"sed -n 's/^DEVFLOW_PROJECT_KEY=/Authorization: Bearer /p' ~/.devflow/personal-platform.env | curl -fsS -H @- … && \\\n  docker run -d --name devflow-personal-platform-1 devflow-personal-platform";
 
@@ -108,7 +103,6 @@ const worker = (name: string, lastSeen: string): Worker => ({
 });
 
 const EMPTY: WorkerList = {
-	key_made_at: null,
 	recipe_version: null,
 	start_command: START,
 	workers: [],
@@ -167,7 +161,7 @@ function renderPage(
 	// When it runs, as Dev flow holds it: a save replaces the mode and the
 	// list, as the route does.
 	let schedules: ProjectSchedules = props.schedules ?? ALWAYS;
-	let list: WorkerList = { ...EMPTY, ...props.list };
+	const list: WorkerList = { ...EMPTY, ...props.list };
 	let setup: ProjectSetup = props.setup ?? REGISTERED;
 	// The values as Dev flow holds them: a given value is answered as its
 	// name and when, never the value, as the route answers it.
@@ -185,10 +179,6 @@ function renderPage(
 			return Promise.resolve(2);
 		}),
 		loadWorkers: vi.fn(() => Promise.resolve(list)),
-		makeKey: vi.fn(() => {
-			list = { ...list, key_made_at: "2026-11-17T12:00:00+00:00" };
-			return Promise.resolve({ key: KEY, save_command: SAVE });
-		}),
 		loadSettings: vi.fn(() =>
 			Promise.resolve({
 				pickup_label: "devflow",
@@ -1246,121 +1236,10 @@ describe("a project's page", () => {
 		// The settings are edited on their own page, never in a panel here.
 		expect(screen.queryByRole("article", { name: "Edit settings" })).toBeNull();
 	});
-
-	test("without a key or a worker, it offers to make the key", async () => {
-		renderPage();
-
-		const workers = within(await panel());
-		expect(await workers.findByText(NO_WORKER)).toBeTruthy();
-		expect(workers.getByText("It has no key yet.")).toBeTruthy();
-		expect(workers.getByRole("button", { name: "Make a key" })).toBeTruthy();
-		expect(
-			workers.queryByRole("button", { name: "Make a new key" }),
-		).toBeNull();
-	});
-});
-
-describe("the worker key", () => {
-	test("is shown once, with a button that copies it", async () => {
-		const { makeKey, copy, loadWorkers } = renderPage();
-		const workers = within(await panel());
-
-		fireEvent.click(await workers.findByRole("button", { name: "Make a key" }));
-
-		const shown = within(
-			await workers.findByRole("region", { name: "The new key" }),
-		);
-		expect(shown.getByText(KEY).tagName).toBe("CODE");
-		expect(shown.getByText(SHOWN_ONCE)).toBeTruthy();
-		expect(makeKey).toHaveBeenCalledWith(ID);
-		// Read again, so the page knows there is a key now.
-		await waitFor(() => expect(loadWorkers).toHaveBeenCalledTimes(2));
-		expect(
-			await workers.findByRole("button", { name: "Make a new key" }),
-		).toBeTruthy();
-
-		fireEvent.click(shown.getByRole("button", { name: "Copy the key" }));
-
-		expect(await shown.findByRole("button", { name: "Copied" })).toBeTruthy();
-		expect(copy).toHaveBeenCalledWith(KEY);
-	});
-
-	test("a key that could not be copied says so", async () => {
-		renderPage({ copy: () => Promise.reject(new Error("denied")) });
-		const workers = within(await panel());
-		fireEvent.click(await workers.findByRole("button", { name: "Make a key" }));
-		const shown = within(
-			await workers.findByRole("region", { name: "The new key" }),
-		);
-
-		fireEvent.click(shown.getByRole("button", { name: "Copy the key" }));
-
-		expect((await shown.findByRole("alert")).textContent).toBe(NOT_COPIED);
-		expect(shown.getByText(KEY)).toBeTruthy();
-	});
-
-	test("once one was made, the page shows when and never the key", async () => {
-		renderPage({
-			list: { key_made_at: "2026-11-17T08:30:00+00:00", workers: [] },
-		});
-		const workers = within(await panel());
-
-		expect(await workers.findByText(/^Key made/)).toBeTruthy();
-		expect(
-			workers
-				.getByText(/^Key made/)
-				.querySelector("time")
-				?.getAttribute("dateTime"),
-		).toBe("2026-11-17T08:30:00+00:00");
-		expect(workers.queryByRole("region", { name: "The new key" })).toBeNull();
-		expect(workers.queryByRole("button", { name: "Make a key" })).toBeNull();
-	});
-
-	test("making a new one warns that the old one stops working, and waits for a yes", async () => {
-		const { makeKey } = renderPage({
-			list: { key_made_at: "2026-11-17T08:30:00+00:00", workers: [] },
-		});
-		const workers = within(await panel());
-
-		fireEvent.click(
-			await workers.findByRole("button", { name: "Make a new key" }),
-		);
-
-		const dialog = within(
-			screen.getByRole("dialog", { name: "Make a new key?" }),
-		);
-		expect(dialog.getByText(/The old key stops working at once/)).toBeTruthy();
-		expect(makeKey).not.toHaveBeenCalled();
-		fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-		expect(makeKey).not.toHaveBeenCalled();
-
-		fireEvent.click(workers.getByRole("button", { name: "Make a new key" }));
-		fireEvent.click(
-			within(screen.getByRole("dialog", { name: "Make a new key?" })).getByRole(
-				"button",
-				{
-					name: "Make a new key",
-				},
-			),
-		);
-
-		expect(await workers.findByText(KEY)).toBeTruthy();
-		expect(makeKey).toHaveBeenCalledOnce();
-	});
-
-	test("a key that was not made says so", async () => {
-		renderPage({ makeKey: () => Promise.reject(new Error("503")) });
-		const workers = within(await panel());
-
-		fireEvent.click(await workers.findByRole("button", { name: "Make a key" }));
-
-		expect((await workers.findByRole("alert")).textContent).toBe(NOT_MADE);
-		expect(workers.queryByRole("region", { name: "The new key" })).toBeNull();
-	});
 });
 
 describe("starting a worker", () => {
-	test("the start command is shown before a key, with a button that copies it", async () => {
+	test("the start command is shown, with a button that copies it", async () => {
 		const { copy } = renderPage();
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Start a worker" }),
@@ -1370,7 +1249,6 @@ describe("starting a worker", () => {
 		);
 
 		expect(start.getByText(PASTE)).toBeTruthy();
-		expect(start.queryByRole("region", { name: "Save the key" })).toBeNull();
 		const command = within(
 			start.getByRole("region", { name: "Build and start the worker" }),
 		);
@@ -1387,26 +1265,6 @@ describe("starting a worker", () => {
 
 		expect(await command.findByRole("button", { name: "Copied" })).toBeTruthy();
 		expect(copy).toHaveBeenCalledWith(START);
-	});
-
-	test("the save command is shown once, after the key is made", async () => {
-		const { copy } = renderPage();
-		const workers = within(await panel());
-		fireEvent.click(await workers.findByRole("button", { name: "Make a key" }));
-
-		const save = within(
-			await workers.findByRole("region", { name: "Save the key" }),
-		);
-		expect(save.getByText(SAVE, { normalizer: (t) => t })).toBeTruthy();
-		fireEvent.click(
-			save.getByRole("button", { name: "Copy the save command" }),
-		);
-		expect(await save.findByRole("button", { name: "Copied" })).toBeTruthy();
-		expect(copy).toHaveBeenCalledWith(SAVE);
-		// The start command stays, after it.
-		expect(
-			workers.getByRole("region", { name: "Build and start the worker" }),
-		).toBeTruthy();
 	});
 
 	test("a command that could not be copied says so", async () => {
@@ -1495,7 +1353,7 @@ describe("a project that hands out no work", () => {
 		// On the subscription it says nothing of the key.
 		renderPage();
 		const plain = within(await panel());
-		await plain.findByText("It has no key yet.");
+		await plain.findByText(NO_WORKER);
 		expect(plain.queryByText(/Running on the API key/)).toBeNull();
 	});
 
@@ -1509,7 +1367,7 @@ describe("a project that hands out no work", () => {
 		renderPage();
 
 		const workers = await panel();
-		await within(workers).findByText("It has no key yet.");
+		await within(workers).findByText(NO_WORKER);
 		expect(within(workers).queryByText(/hands out no work/)).toBeNull();
 	});
 });
@@ -1537,14 +1395,13 @@ describe("the workers", () => {
 	test("a project that hands out work says nothing of it", async () => {
 		renderPage();
 		const workers = within(await panel());
-		await workers.findByText("It has no key yet.");
+		await workers.findByText(NO_WORKER);
 		expect(workers.queryByText("No work")).toBeNull();
 	});
 
 	test("one on an old recipe or base image says to run the command again", async () => {
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [
 					{
 						...worker("old-recipe", "2026-11-17T11:59:00+00:00"),
@@ -1582,7 +1439,6 @@ describe("the workers", () => {
 	test("each is listed with what it runs and when it was last seen", async () => {
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [worker("fodr-worker-1", "2026-11-17T11:57:00+00:00")],
 			},
 		});
@@ -1603,7 +1459,6 @@ describe("the workers", () => {
 	test("one quiet for ten minutes shows as not seen since then", async () => {
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [
 					worker("quiet", "2026-11-17T11:50:00+00:00"),
 					worker("recent", "2026-11-17T11:50:01+00:00"),
@@ -1635,7 +1490,6 @@ describe("the workers", () => {
 		const markup = '<img src=x onerror="window.pwned=1">';
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [
 					{
 						...worker("w", "2026-11-17T11:59:00+00:00"),
@@ -2116,7 +1970,6 @@ describe("a project's page, cards first", () => {
 	test("workers are a compact card, and Start a worker shows the commands", async () => {
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [worker("fodr-mini-1", "2026-11-17T11:59:00+00:00")],
 			},
 		});
@@ -2136,14 +1989,6 @@ describe("a project's page, cards first", () => {
 		).getAllByRole("listitem");
 		expect(row?.classList.contains(styles.worker as string)).toBe(true);
 		expect(within(row as HTMLElement).getByText("fodr-mini-1")).toBeTruthy();
-		// The key's date.
-		expect(
-			workers
-				.getByText(/^Key made/)
-				.querySelector("time")
-				?.getAttribute("dateTime"),
-		).toBe("2026-11-17T08:30:00+00:00");
-
 		// The commands are behind "Start a worker".
 		expect(
 			workers.queryByRole("region", { name: "Build and start the worker" }),
@@ -2159,26 +2004,11 @@ describe("a project's page, cards first", () => {
 		expect(
 			commands.getByRole("region", { name: "Build and start the worker" }),
 		).toBeTruthy();
-		expect(commands.queryByRole("region", { name: "Save the key" })).toBeNull();
-
-		// A new key is still shown once, with the command that saves it.
-		fireEvent.click(workers.getByRole("button", { name: "Make a new key" }));
-		fireEvent.click(
-			within(screen.getByRole("dialog", { name: "Make a new key?" })).getByRole(
-				"button",
-				{ name: "Make a new key" },
-			),
-		);
-		expect(
-			await workers.findByRole("region", { name: "The new key" }),
-		).toBeTruthy();
-		expect(workers.getByRole("region", { name: "Save the key" })).toBeTruthy();
 	});
 
 	test("a worker quiet for ten minutes leaves the workers Idle", async () => {
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [worker("fodr-mini-1", "2026-11-17T11:50:00+00:00")],
 			},
 		});
@@ -2186,22 +2016,6 @@ describe("a project's page, cards first", () => {
 		const workers = within(await panel());
 		expect(await workers.findByText("Idle")).toBeTruthy();
 		expect(workers.queryByText("Running")).toBeNull();
-	});
-
-	test("a new key opens the commands, so its save command is not missed", async () => {
-		renderPage();
-		const workers = within(await panel());
-
-		fireEvent.click(await workers.findByRole("button", { name: "Make a key" }));
-
-		expect(
-			await workers.findByRole("region", { name: "Save the key" }),
-		).toBeTruthy();
-		expect(
-			workers
-				.getByRole("button", { name: "Start a worker" })
-				.getAttribute("aria-expanded"),
-		).toBe("true");
 	});
 
 	test("settings are a summary with Edit settings", async () => {

@@ -60,7 +60,9 @@ public sealed class MachineAuthenticationTests
         }, Machines.Ct);
         Assert.Equal(StatusCodes.Status401Unauthorized, asUser.Response.StatusCode);
 
-        // The machine that answered is the key's: hello changed it, and not the removed one.
-        Assert.Equal([machine], (await Machines.Rows(routes)).Select(row => row.Id));
+        // The machine that answered is the key's: hello changed it, and the removed one is gone.
+        var rows = await Machines.Rows(routes);
+        Assert.Equal("mac-mini", Assert.Single(rows, row => row.Id == machine).Name);
+        Assert.DoesNotContain(rows, row => row.Id == removed);
     }
 }

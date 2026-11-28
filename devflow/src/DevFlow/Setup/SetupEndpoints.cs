@@ -101,7 +101,7 @@ public static class SetupEndpoints
         var userId = context.UserId();
         var cancellationToken = context.RequestAborted;
         if (await SetupStore.Of(database, userId, id, start, cancellationToken) is not { } project
-            || await workers.RepositoryOf(new Workers.WorkerCaller(id, userId), cancellationToken) is not { } repository)
+            || await workers.RepositoryOf(userId, id, cancellationToken) is not { } repository)
         {
             return NoSuchProject();
         }
@@ -211,7 +211,7 @@ public static class SetupEndpoints
         var userId = context.UserId();
         var cancellationToken = context.RequestAborted;
         if (await SetupStore.Of(database, userId, id, start, cancellationToken) is not { } project
-            || await workers.RepositoryOf(new Workers.WorkerCaller(id, userId), cancellationToken) is not { } repository)
+            || await workers.RepositoryOf(userId, id, cancellationToken) is not { } repository)
         {
             return NoSuchProject();
         }

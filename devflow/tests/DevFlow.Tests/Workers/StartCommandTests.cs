@@ -137,14 +137,6 @@ public sealed class StartCommandTests
         Assert.Contains("~/.devflow/fodr.env", command, StringComparison.Ordinal);
         Assert.Contains($"DEVFLOW_URL={WorkerStart.DefaultWorkerUrl}", command, StringComparison.Ordinal);
         Assert.Contains($"DEVFLOW_BASE={WorkerStart.DefaultImage} ", command, StringComparison.Ordinal);
-
-        // Making the key answers the command that saves it, with it, this once.
-        var made = await Workers.MakeKey(routes, project);
-        Assert.Equal(StatusCodes.Status200OK, made.Response.StatusCode);
-        var answer = await Workers.Json(made);
-        var key = (string)answer["key"]!;
-        Assert.Contains($"'{key}' > ~/.devflow/fodr.env", (string)answer["save_command"]!, StringComparison.Ordinal);
-        Assert.DoesNotContain(key, (await Workers.List(routes, project)).ToJsonString(), StringComparison.Ordinal);
     }
 
     private static int Count(string text, string part) => (text.Length - text.Replace(part, "", StringComparison.Ordinal).Length) / part.Length;

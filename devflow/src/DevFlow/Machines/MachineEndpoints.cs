@@ -22,7 +22,8 @@ public sealed record MachineEnrollment(string Code, DateTimeOffset ExpiresAt, st
 /// Machines over HTTP. The user's three, under the <c>Api</c> policy and the origin check: the
 /// list, a new code with its commands, and removing one. The machine's, under
 /// <see cref="MachineAuthentication.Policy"/> and outside the origin check: <c>enroll</c>, which
-/// alone takes no key, since it is how a machine gets one, and <c>hello</c>. The machine's take and
+/// alone takes no key, since it is how a machine gets one, <c>hello</c>, and a new key for one of
+/// its slots. The machine's take and
 /// answer <c>DevFlow.Protocol</c>'s types at <see cref="MachineApi"/>'s paths, which the machine
 /// program sends. See "Machines" in devflow/README.md.
 /// </summary>
@@ -76,7 +77,29 @@ public static class MachineEndpoints
                 "The machine's name, os, macos or linux, arch, arm64 or x64, program_version, the machine program's, and docker, running or why Docker is not. Records them and marks the machine seen now, and answers release, Dev flow's release, DEVFLOW_RELEASE, which the program updates itself to. 422 naming a field that is missing or breaks a rule: every one is required, and each text is 1 to 255 characters, not only spaces.",
                 StatusCodes.Status422UnprocessableEntity);
 
+        routes.MapPost(MachineApi.SlotKeyRoute, SlotKey)
+            .MachineRoute("machineSlotKey", "A machine gets a new key for one of its slots",
+                "A new worker key for the slot, dfw_ and the base64url of 32 random bytes, answered this once as key with Cache-Control: no-store, which the machine program hands the worker it starts there through its environment. Dev flow keeps only its SHA-256. It replaces the slot's last key at once, so a worker holding that one is refused from its next request; another slot's key is untouched. The program asks for one each time it starts a worker. 409 for a slot of the machine's that is not wanted, since no worker is to start in it; 404 for any other slot, another machine's or another user's among them, the same as for none.",
+                StatusCodes.Status404NotFound, StatusCodes.Status409Conflict)
+            .Produces<SlotKeyAnswer>(StatusCodes.Status200OK);
+
         return routes;
+    }
+
+    private static async Task<Results<Ok<SlotKeyAnswer>, ProblemHttpResult>> SlotKey(Guid id, HttpContext context, [FromServices] WorkerKeys keys)
+    {
+        switch (await keys.Make(context.Machine(), id, context.RequestAborted))
+        {
+            case Workers.SlotKey.Made { Key: var key }:
+                // Sent once, and kept by no cache on the way.
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(new SlotKeyAnswer(key));
+            case Workers.SlotKey.NotWanted:
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Slot not wanted",
+                    detail: "this slot is not wanted, so no worker is to start in it");
+            default:
+                return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such slot", detail: "this machine has no such slot");
+        }
     }
 
     private static async Task<Results<Ok<EnrollAnswer>, UnauthorizedHttpResult, ProblemHttpResult>> Enroll(EnrollRequest request, HttpContext context, [FromServices] MachineEnrollments enrollments)

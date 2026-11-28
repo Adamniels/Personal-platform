@@ -22,8 +22,6 @@ namespace DevFlow.Workers;
 public sealed record Worker(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTimeOffset FirstSeenAt, DateTimeOffset LastSeenAt, string? Rebuild);
 
 /// <summary>What <c>GET /devflow/api/projects/{id}/workers</c> answers.</summary>
-/// <param name="KeyMadeAt">When the project's key was made, null before one has been; never the
-/// key.</param>
 /// <param name="RecipeVersion">The version of the project's recipe as Dev flow last read it, the
 /// commit; null before it has been read, or when the default branch has none.</param>
 /// <param name="StartCommand">The command that builds and starts the project's worker, which never
@@ -46,7 +44,7 @@ public sealed record Worker(Guid Id, string Name, string RecipeVersion, string B
 /// <param name="OnTheKey">While the project's jobs carry the API key, alone or continuing on it
 /// while the user's subscription is limited, until when and what the key cost today, by
 /// <see cref="Usage.ApiCap"/>; null while they carry the subscription.</param>
-public sealed record WorkerList(DateTimeOffset? KeyMadeAt, string? RecipeVersion, string StartCommand, IReadOnlyList<Worker> Workers, string? Held, string? CannotRun = null, BudgetHold? Budget = null, KeyState? OnTheKey = null);
+public sealed record WorkerList(string? RecipeVersion, string StartCommand, IReadOnlyList<Worker> Workers, string? Held, string? CannotRun = null, BudgetHold? Budget = null, KeyState? OnTheKey = null);
 
 /// <summary>A project whose jobs carry the API key, as its page says it.</summary>
 /// <param name="Until">For one continuing on the key, the subscription's reset, in the user's
@@ -189,18 +187,23 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
             cancellationToken: cancellationToken)), cancellationToken);
 
     /// <summary>The repository of the worker's project, or null when the project is gone.</summary>
-    public async Task<Repository?> RepositoryOf(WorkerCaller caller, CancellationToken cancellationToken)
+    public Task<Repository?> RepositoryOf(WorkerCaller caller, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        return await database.InUserTransaction(caller.UserId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<Repository>(new CommandDefinition(
+        return RepositoryOf(caller.UserId, caller.ProjectId, cancellationToken);
+    }
+
+    /// <summary>The repository of the user's project, or null when they have no project by that
+    /// id.</summary>
+    public async Task<Repository?> RepositoryOf(Guid userId, Guid projectId, CancellationToken cancellationToken) =>
+        await database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<Repository>(new CommandDefinition(
             """
             SELECT installation_id AS Installation, repository_id AS Id, owner AS Owner, name AS Name
             FROM projects WHERE id = @projectId
             """,
-            new { projectId = caller.ProjectId },
+            new { projectId },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken);
-    }
 
     /// <summary>Records <paramref name="version"/> as the version of the worker's project's recipe,
     /// the commit it was just read at.</summary>
@@ -234,8 +237,8 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
         }, cancellationToken);
     }
 
-    /// <summary>The project's workers, when its key was made, the version of its recipe and the
-    /// command that starts a worker, from <paramref name="start"/>; or null when the user has no
+    /// <summary>The project's workers, the version of its recipe and the command that starts a
+    /// worker, from <paramref name="start"/>; or null when the user has no
     /// project by that id, another user's included.</summary>
     public async Task<WorkerList?> List(Guid userId, Guid projectId, WorkerStart start, CancellationToken cancellationToken) =>
         await database.InUserTransaction(userId, async transaction =>
@@ -254,11 +257,6 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
             var budget = await Usage.DailyBudget.ReachedIn(transaction, projectId, time.GetUtcNow(), cancellationToken);
             var limited = await Stops.SubscriptionLimits.UntilIn(transaction, time.GetUtcNow(), cancellationToken);
             var onTheKey = await Usage.ApiCap.StateIn(transaction, projectId, limited, time.GetUtcNow(), cancellationToken);
-            var made = await transaction.Connection!.QuerySingleOrDefaultAsync<DateTime?>(new CommandDefinition(
-                "SELECT created_at FROM worker_keys WHERE project_id = @projectId",
-                new { projectId },
-                transaction,
-                cancellationToken: cancellationToken));
             var rows = await transaction.Connection!.QueryAsync<Row>(new CommandDefinition(
                 $"""
                 SELECT w.id AS Id, w.name AS Name, w.recipe_version AS RecipeVersion, w.base_image AS BaseImage,
@@ -271,7 +269,6 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
                 transaction,
                 cancellationToken: cancellationToken));
             return new WorkerList(
-                made is { } at ? GitHubLink.Utc(at) : null,
                 project.RecipeVersion,
                 start.StartCommand(project.Name),
                 [.. rows.Select(row => new Worker(row.Id, row.Name, row.RecipeVersion, row.BaseImage, GitHubLink.Utc(row.FirstSeenAt), GitHubLink.Utc(row.LastSeenAt), row.Rebuild))],

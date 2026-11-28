@@ -30,7 +30,6 @@ public sealed class WorkerApiTests
         await using var routes = await Routes.Start();
         var project = await routes.Project(Workers.User);
         var key = await Workers.NewKey(routes, project);
-        var made = routes.Time.GetUtcNow();
         routes.Time.Advance(TimeSpan.FromMinutes(1));
         var first = routes.Time.GetUtcNow();
         var worker = Guid.Parse("0190a8f0-0000-7000-8000-0000000000f1");
@@ -42,7 +41,6 @@ public sealed class WorkerApiTests
         Assert.True(JsonNode.DeepEquals(
             JsonNode.Parse($$"""
                 {
-                  "key_made_at": "{{made:yyyy-MM-ddTHH:mm:ss}}+00:00",
                   "recipe_version": null,
                   "held": "unwatched",
                   "cannot_run": null,
@@ -82,13 +80,13 @@ public sealed class WorkerApiTests
     }
 
     [Fact]
-    public async Task AProjectWithoutAKeyListsNoWorkers()
+    public async Task AProjectWithNoWorkerListsNone()
     {
         await using var routes = await Routes.Start();
         var project = await routes.Project(Workers.User);
 
         Assert.True(JsonNode.DeepEquals(
-            JsonNode.Parse("""{"key_made_at": null, "recipe_version": null, "held": "unwatched", "cannot_run": null, "budget": null, "on_the_key": null, "workers": []}"""),
+            JsonNode.Parse("""{"recipe_version": null, "held": "unwatched", "cannot_run": null, "budget": null, "on_the_key": null, "workers": []}"""),
             WithoutCommand(await Workers.List(routes, project))));
     }
 
@@ -154,8 +152,8 @@ public sealed class WorkerApiTests
     {
         await using var routes = await Routes.Start();
         var project = await routes.Project(Workers.User);
-        var old = await Workers.NewKey(routes, project);
-        var key = await Workers.NewKey(routes, project);
+        var (old, slot, machineKey, _) = await Machines.Slots.WorkerKey(routes, Workers.User, project);
+        var key = await Machines.Slots.NewKey(routes, machineKey, slot);
         var worker = Guid.NewGuid();
         var unknown = "dfw_" + new string('A', 43);
 
@@ -211,7 +209,7 @@ public sealed class WorkerApiTests
             ("GET", "/devflow/api/projects"),
             ("GET", Workers.ListPath(project)),
             ("GET", "/devflow/api/whoami"),
-            ("POST", Workers.KeyPath(project)),
+            ("PUT", $"/devflow/api/projects/{project}/placements"),
             ("DELETE", $"/devflow/api/projects/{project}"),
         })
         {
@@ -302,7 +300,7 @@ public sealed class WorkerApiTests
         var columns = await admin.QueryAsync<(string, string)>(new CommandDefinition(
             "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'worker_key_lookup' ORDER BY column_name",
             cancellationToken: Ct));
-        Assert.Equal([("key_hash", "bytea"), ("project_id", "uuid"), ("user_id", "uuid")], columns);
+        Assert.Equal([("key_hash", "bytea"), ("project_id", "uuid"), ("slot_id", "uuid"), ("user_id", "uuid")], columns);
         var key = await admin.QueryAsync<string>(new CommandDefinition(
             """
             SELECT a.attname FROM pg_index i

@@ -46,13 +46,11 @@ function openAt(path: string, pauses: PausesApi = RUNS) {
 				stopNow: () => Promise.resolve(0),
 				loadWorkers: () =>
 					Promise.resolve({
-						key_made_at: null,
 						recipe_version: null,
 						start_command: "docker run",
 						workers: [],
 						held: null,
 					}),
-				makeKey: () => new Promise(() => {}),
 				loadMachines: () => Promise.resolve([]),
 				loadPlacements: () => Promise.resolve([]),
 				savePlacements: () => new Promise(() => {}),

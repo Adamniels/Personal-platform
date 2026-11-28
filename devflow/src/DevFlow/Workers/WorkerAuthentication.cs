@@ -11,8 +11,8 @@ namespace DevFlow.Workers;
 
 /// <summary>
 /// The second way a request to Dev flow authenticates, beside <c>PlatformAuth</c>: a worker's key,
-/// in <c>Authorization: Bearer dfw_…</c>, which leads to its project and so to that project's
-/// user. A worker route takes <see cref="Policy"/> and nothing else, and a user's route only the
+/// in <c>Authorization: Bearer dfw_…</c>, which leads to its slot, the slot's project and so to
+/// that project's user. A worker route takes <see cref="Policy"/> and nothing else, and a user's route only the
 /// user's token, so neither stands in for the other: a user's token is not the shape of a key, and
 /// a key is not a token the core signed. The cookie is never read, so a browser's session cannot
 /// call a worker route, and worker routes sit outside the <c>Origin</c> check, since a worker is not
@@ -47,7 +47,8 @@ public static class WorkerAuthentication
     public static bool IsWorkerPath(PathString path) =>
         path.StartsWithSegments(RoutePrefix, StringComparison.Ordinal);
 
-    /// <summary>The project and user of the worker making the request, which the scheme set.</summary>
+    /// <summary>The slot, project and user of the worker making the request, which the scheme
+    /// set.</summary>
     public static WorkerCaller Worker(this HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -95,6 +96,7 @@ internal sealed class WorkerAuthenticationHandler(
             [
                 new Claim("sub", caller.UserId.ToString("D")),
                 new Claim("project", caller.ProjectId.ToString("D")),
+                new Claim("slot", caller.SlotId.ToString("D")),
             ],
             Scheme.Name,
             nameType: "sub",

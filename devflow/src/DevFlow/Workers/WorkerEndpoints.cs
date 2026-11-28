@@ -15,15 +15,10 @@ using PlatformData;
 
 namespace DevFlow.Workers;
 
-/// <summary>What making a key answers, the one time the key is ever sent.</summary>
-/// <param name="Key">The key.</param>
-/// <param name="SaveCommand">The command that saves it in the file the start command reads, with
-/// the key in it, so shown this once too.</param>
-public sealed record WorkerKey(string Key, string SaveCommand);
-
 /// <summary>
-/// Workers over HTTP. The user's two, under the <c>Api</c> policy and the origin check: making a
-/// project's key, and listing its workers. The worker's, under
+/// Workers over HTTP. The user's, under the <c>Api</c> policy and the origin check: listing a
+/// project's workers. A worker's key is its slot's, which the machine program asks for, see
+/// <see cref="Machines.MachineEndpoints"/>. The worker's, under
 /// <see cref="WorkerAuthentication.Policy"/> and outside the origin check: <c>hello</c>, asking for
 /// work, and a fresh push key for the job it holds; the job's progress and result are
 /// <see cref="Jobs.JobEndpoints"/>. The worker's take and answer <c>DevFlow.Protocol</c>'s types at
@@ -35,23 +30,6 @@ public static class WorkerEndpoints
     public static IEndpointRouteBuilder MapWorkers(this IEndpointRouteBuilder routes)
     {
         ArgumentNullException.ThrowIfNull(routes);
-
-        routes.MapPost("/devflow/api/projects/{id:guid}/worker-key", async Task<Results<Ok<WorkerKey>, ProblemHttpResult>> (Guid id, HttpContext context, [FromServices] WorkerKeys keys, [FromServices] WorkerStore store, [FromServices] WorkerStart start) =>
-            {
-                var userId = context.UserId();
-                if (await store.ProjectName(userId, id, context.RequestAborted) is not { } name
-                    || await keys.Make(userId, id, context.RequestAborted) is not { } key)
-                {
-                    return NoSuchProject();
-                }
-
-                // Sent once, and kept by no cache on the way.
-                context.Response.Headers.CacheControl = "no-store";
-                return TypedResults.Ok(new WorkerKey(key, start.SaveCommand(name, key)));
-            })
-            .UserRoute("makeWorkerKey", "Make the project's worker key",
-                "A new key for the project's workers, answered this once with save_command, the command that saves it in ~/.devflow/<project>.env for the start command to read: Dev flow keeps only its SHA-256 and never shows it again. It replaces the project's last key at once, so a worker holding that one is refused from then on. 404 for a project the caller does not have.",
-                StatusCodes.Status404NotFound);
 
         routes.MapGet("/devflow/api/projects/{id:guid}/workers", async Task<Results<Ok<WorkerList>, ProblemHttpResult>> (Guid id, HttpContext context, [FromServices] WorkerStore store, [FromServices] WorkerStart start, [FromServices] ClaudeLogins logins, [FromServices] ProjectSettingsStore settings, [FromServices] UserDb database, [FromServices] TimeProvider time) =>
                 await store.List(context.UserId(), id, start, context.RequestAborted) is { } list
@@ -65,7 +43,7 @@ public static class WorkerEndpoints
                     })
                     : NoSuchProject())
             .UserRoute("listWorkers", "The project's workers",
-                "Every worker that has said hello with the project's key, by when it first did, with what it reported, when it was last seen, and rebuild: recipe when it runs another version of the recipe than Dev flow last read, base_image when it runs on another base image than the one released, or null; key_made_at, when the project's key was made, null before one has been; recipe_version, the recipe's version as last read, null before then or when the default branch has none; start_command, the command that builds and starts the project's worker; and held, why the project hands out no work whichever worker asks, the first that applies: all_paused, when the caller paused everything, paused, when the caller paused the project, stopped, when something landed on its default branch that Dev flow did not put there, unwatched, when its default branch has not been read for five minutes, no_claude_login when its user has given no Claude login, claude_login_expired when it is past its renewal, both only for a project whose jobs carry the subscription, on it alone, or continuing on the API key while the caller's subscription is not at its usage limit, or null; cannot_run, once six runs in a row have failed outside their cards, \"Dev flow cannot run <project>'s cards: <the last reason>\", until a run succeeds, or null; and budget, once the project's runs that finished today in the caller's time zone used its daily budget, with used, budget, lifts_at, the next midnight there in its own offset, and sentence, \"Daily budget reached, runs again at <day time>\", the one rule's own, which holds it after a pause and before every other hold in held, or null; and on_the_key, while the project's jobs carry the API key, on it alone or continuing on it while the caller's subscription is at its usage limit, with until, the subscription's reset in the caller's time zone's own offset, null on the key alone, spent, what its runs on the key that finished today cost in US dollars by Claude Code's estimate, cap, its daily cap, sentence, \"Running on the API key until <day time>\" or \"Running on the API key\", and spend, \"<spent> of <cap> USD today\", or null. The key itself is never in it. 404 for a project the caller does not have.",
+                "Every worker that has said hello with a key of one of the project's slots, by when it first did, with what it reported, when it was last seen, and rebuild: recipe when it runs another version of the recipe than Dev flow last read, base_image when it runs on another base image than the one released, or null; recipe_version, the recipe's version as last read, null before then or when the default branch has none; start_command, the command that builds and starts the project's worker; and held, why the project hands out no work whichever worker asks, the first that applies: all_paused, when the caller paused everything, paused, when the caller paused the project, stopped, when something landed on its default branch that Dev flow did not put there, unwatched, when its default branch has not been read for five minutes, no_claude_login when its user has given no Claude login, claude_login_expired when it is past its renewal, both only for a project whose jobs carry the subscription, on it alone, or continuing on the API key while the caller's subscription is not at its usage limit, or null; cannot_run, once six runs in a row have failed outside their cards, \"Dev flow cannot run <project>'s cards: <the last reason>\", until a run succeeds, or null; and budget, once the project's runs that finished today in the caller's time zone used its daily budget, with used, budget, lifts_at, the next midnight there in its own offset, and sentence, \"Daily budget reached, runs again at <day time>\", the one rule's own, which holds it after a pause and before every other hold in held, or null; and on_the_key, while the project's jobs carry the API key, on it alone or continuing on it while the caller's subscription is at its usage limit, with until, the subscription's reset in the caller's time zone's own offset, null on the key alone, spent, what its runs on the key that finished today cost in US dollars by Claude Code's estimate, cap, its daily cap, sentence, \"Running on the API key until <day time>\" or \"Running on the API key\", and spend, \"<spent> of <cap> USD today\", or null. No key is ever in it. 404 for a project the caller does not have.",
                 StatusCodes.Status404NotFound);
 
         routes.MapPost(WorkerApi.HelloPath, Hello)
@@ -212,7 +190,7 @@ public static class WorkerEndpoints
         route.RequireAuthorization(WorkerAuthentication.Policy)
             .WithName(name)
             .WithSummary(summary)
-            .WithDescription(description + " Takes the project's worker key as Authorization: Bearer dfw_…, and nothing else: without a key the project has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.")
+            .WithDescription(description + " Takes the worker's key, its slot's, as Authorization: Bearer dfw_…, and nothing else: without a key a slot has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.")
             .Produces(StatusCodes.Status401Unauthorized);
         foreach (var status in problems)
         {

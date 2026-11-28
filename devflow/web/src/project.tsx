@@ -69,17 +69,11 @@ import { duration } from "./waiting";
 
 export type WorkerList = GetAnswer<"/projects/{id}/workers">;
 export type Worker = WorkerList["workers"][number];
-export type WorkerKey = components["schemas"]["WorkerKey"];
 export type Placement = components["schemas"]["Placement"];
 export type PlacementRequest = components["schemas"]["PlacementRequest"];
 
 export const NO_WORKER = "No worker has said hello yet.";
 export const NOT_READ = "The workers could not be read. Try again.";
-export const NOT_MADE = "The key was not made. Try again.";
-export const NOT_COPIED =
-	"The key could not be copied. Select it and copy it by hand.";
-export const SHOWN_ONCE =
-	"Shown once. Copy it now: Dev flow keeps only a hash of it and cannot show it again.";
 export const NOT_COPIED_COMMAND =
 	"The command could not be copied. Select it and copy it by hand.";
 /** What the Workers card says while the project is placed on no machine,
@@ -144,9 +138,6 @@ export type ProjectApi = SettingsApi &
 	SchedulesApi & {
 		loadProjects: () => Promise<Project[]>;
 		loadWorkers: (id: string) => Promise<WorkerList>;
-		/** Makes the project's key, replacing its last, and answers it with
-		 * the command that saves it. */
-		makeKey: (id: string) => Promise<WorkerKey>;
 		/** The user's machines, as the Machines tab lists them. */
 		loadMachines: () => Promise<Machine[]>;
 		/** Where the project's workers run, each machine placed with its
@@ -204,7 +195,6 @@ export function ProjectPage({
 	back,
 	loadProjects,
 	loadWorkers,
-	makeKey,
 	loadMachines,
 	loadPlacements,
 	savePlacements,
@@ -384,8 +374,6 @@ export function ProjectPage({
 	// step is the owner's.
 	const progress =
 		setup?.state === "setting_up" ? setupProgress(setup) : undefined;
-	// A setup card holds the page's one primary, its current step's, so the
-	// Workers card's offer to make a key steps back to a secondary.
 	const setupShown = setup !== undefined && setup !== null && setupShows(setup);
 	return (
 		<>
@@ -477,8 +465,6 @@ export function ProjectPage({
 						now={now}
 						copy={copy}
 						loadWorkers={loadWorkers}
-						makeKey={makeKey}
-						primary={!setupShown}
 						where={
 							<WhereItRuns
 								id={id}
@@ -679,55 +665,32 @@ export function EditSettings({ id }: { id: string }) {
 
 type WorkersPanelProps = Pick<
 	ProjectPageProps,
-	"id" | "now" | "loadWorkers" | "makeKey"
+	"id" | "now" | "loadWorkers"
 > & {
 	/** The repository's name, as the rebuild notice names the project. */
 	project: string;
 	copy: (text: string) => Promise<void>;
-	/** Whether "Make a key" may be the page's primary: not while a setup
-	 * card holds it. */
-	primary: boolean;
 	/** "Where its workers run", above the workers that said hello. */
 	where: ReactNode;
 };
 
 /** The Workers card: Running while a worker was seen in the last ten
  * minutes, else Idle; why no work is handed out, when none is; how many
- * workers have said hello, in thin numerals, each an inset; the key when it
- * has just been made, or the date it was made; and "Start a worker", which
- * shows the commands that start one, with "Make a key", or "Make a new key"
- * behind a warning once there is one. */
+ * workers have said hello, in thin numerals, each an inset; and "Start a
+ * worker", which shows the command that starts one. */
 function WorkersPanel({
 	id,
 	project,
 	now,
 	copy,
 	loadWorkers,
-	makeKey,
-	primary,
 	where,
 }: WorkersPanelProps) {
 	const [list, setList] = useState<WorkerList>();
 	const [readFailed, setReadFailed] = useState(false);
-	const [key, setKey] = useState<WorkerKey | null>(null);
-	const [making, setMaking] = useState(false);
-	const [confirming, setConfirming] = useState(false);
-	const [error, setError] = useState<string | null>(null);
 	// Whether "Start a worker" shows its commands.
 	const [starting, setStarting] = useState(false);
 	const commands = useId();
-
-	const reload = useCallback(
-		() =>
-			loadWorkers(id).then(
-				(answer) => {
-					setList(answer);
-					setReadFailed(false);
-				},
-				() => setReadFailed(true),
-			),
-		[id, loadWorkers],
-	);
 
 	useEffect(() => {
 		let current = true;
@@ -744,28 +707,11 @@ function WorkersPanel({
 		};
 	}, [id, loadWorkers]);
 
-	const make = async () => {
-		setConfirming(false);
-		setMaking(true);
-		try {
-			setKey(await makeKey(id));
-			// The command that saves the key is shown only now, so the commands
-			// open with it rather than wait behind "Start a worker".
-			setStarting(true);
-			setError(null);
-			await reload();
-		} catch {
-			setError(NOT_MADE);
-		}
-		setMaking(false);
-	};
-
 	const at = now();
 	const running =
 		list?.workers.some(
 			(worker) => at - Date.parse(worker.last_seen_at) < QUIET_MS,
 		) ?? false;
-	const hasKey = key !== null || (list?.key_made_at ?? null) !== null;
 	const actions =
 		list === undefined ? undefined : (
 			<div className={styles.actions}>
@@ -777,23 +723,6 @@ function WorkersPanel({
 				>
 					Start a worker
 				</Button>
-				{hasKey ? (
-					<Button
-						kind="ghost"
-						disabled={making}
-						onClick={() => setConfirming(true)}
-					>
-						Make a new key
-					</Button>
-				) : (
-					<Button
-						kind={primary ? "primary" : "secondary"}
-						disabled={making}
-						onClick={make}
-					>
-						Make a key
-					</Button>
-				)}
 			</div>
 		);
 
@@ -845,11 +774,6 @@ function WorkersPanel({
 							<span>{list.cannot_run}</span>
 						</p>
 					) : null}
-					{error === null ? null : (
-						<p className={styles.error} role="alert">
-							{error}
-						</p>
-					)}
 					{where}
 					{readFailed ? (
 						<p className={styles.error} role="alert">
@@ -879,15 +803,6 @@ function WorkersPanel({
 							</ul>
 						</>
 					)}
-					{key !== null ? (
-						<ShownKey value={key.key} copy={copy} />
-					) : list?.key_made_at ? (
-						<p className={styles.line}>
-							Key made <When at={list.key_made_at} />.
-						</p>
-					) : list ? (
-						<p className={styles.line}>It has no key yet.</p>
-					) : null}
 					{list === undefined || !starting ? null : (
 						<section
 							id={commands}
@@ -899,14 +814,6 @@ function WorkersPanel({
 								with it.
 							</p>
 							<p className={styles.line}>{PASTE}</p>
-							{key !== null ? (
-								<Command
-									label="Save the key"
-									copyLabel="Copy the save command"
-									text={key.save_command}
-									copy={copy}
-								/>
-							) : null}
 							<Command
 								label="Build and start the worker"
 								copyLabel="Copy the start command"
@@ -917,17 +824,6 @@ function WorkersPanel({
 					)}
 				</div>
 			</Card>
-			<Dialog
-				open={confirming}
-				title="Make a new key?"
-				confirmLabel="Make a new key"
-				kind="destructive"
-				onConfirm={make}
-				onCancel={() => setConfirming(false)}
-			>
-				The old key stops working at once. Every worker holding it is refused
-				until it is given the new one.
-			</Dialog>
 		</>
 	);
 }
@@ -1153,45 +1049,6 @@ function MachinesLink() {
 		>
 			Machines tab
 		</a>
-	);
-}
-
-/** The key, the one time it is shown, with a button that copies it. */
-function ShownKey({
-	value,
-	copy,
-}: {
-	value: string;
-	copy: (text: string) => Promise<void>;
-}) {
-	const [copied, setCopied] = useState(false);
-	const [failed, setFailed] = useState(false);
-
-	const copyKey = async () => {
-		try {
-			await copy(value);
-			setCopied(true);
-			setFailed(false);
-		} catch {
-			setFailed(true);
-		}
-	};
-
-	return (
-		<section className={styles.key} aria-label="The new key">
-			<code className={styles.value}>{value}</code>
-			<p className={styles.once}>{SHOWN_ONCE}</p>
-			{failed ? (
-				<p className={styles.error} role="alert">
-					{NOT_COPIED}
-				</p>
-			) : null}
-			<div>
-				<Button kind="secondary" onClick={copyKey}>
-					{copied ? "Copied" : "Copy the key"}
-				</Button>
-			</div>
-		</section>
 	);
 }
 

@@ -1363,42 +1363,6 @@ def _make_key(page: Page) -> str:
     return shown.get_by_text(KEY).inner_text()
 
 
-def test_i_make_a_worker_key_and_see_it_once(
-    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    page.context.grant_permissions(
-        ["clipboard-read", "clipboard-write"], origin=base_url
-    )
-    _open_project(page, base_url, devflow_world)
-    workers = page.get_by_role("article", name="Workers")
-    expect(workers.get_by_text("No worker has said hello yet.")).to_be_visible()
-
-    key = _make_key(page)
-
-    shown = workers.get_by_role("region", name="The new key")
-    expect(shown).to_contain_text(SHOWN_ONCE)
-    capture(page, "devflow-worker-key")
-    shown.get_by_role("button", name="Copy the key").click()
-    expect(shown.get_by_role("button", name="Copied")).to_be_visible()
-    assert page.evaluate("navigator.clipboard.readText()") == key
-
-    # A fresh load shows no key, and offers a new one with a warning first.
-    page.reload()
-    expect(page.get_by_role("article", name="Workers")).to_be_visible()
-    expect(page.get_by_text(KEY)).to_have_count(0)
-    expect(page.get_by_text(SHOWN_ONCE)).to_have_count(0)
-    page.get_by_role("article", name="Workers").get_by_role(
-        "button", name="Make a new key"
-    ).click()
-    dialog = page.get_by_role("dialog", name="Make a new key?")
-    expect(dialog).to_contain_text("The old key stops working at once")
-    dialog.get_by_role("button", name="Make a new key").click()
-    replaced = page.get_by_role("region", name="The new key").get_by_text(KEY)
-    expect(replaced).to_be_visible()
-    assert replaced.inner_text() != key
-
-
 def test_a_worker_that_said_hello_is_listed(
     page: Page,
     invite_code: str,
@@ -2075,24 +2039,10 @@ def test_the_project_page_shows_how_to_start_a_worker(
     _open_project(page, base_url, devflow_world)
     workers = page.get_by_role("article", name="Workers")
 
-    # Before a key, behind "Start a worker", the command that builds and
-    # starts a worker, never the one that saves a key.
+    # Behind "Start a worker", the command that builds and starts a worker.
     _start_a_worker(page)
     start = workers.get_by_role("region", name="Build and start the worker")
     expect(start).to_contain_text("~/.devflow/personal-platform.env")
-    expect(workers.get_by_role("region", name="Save the key")).to_have_count(0)
-
-    key = _make_key(page)
-
-    # Then the command that saves it, with the key, first; the start command
-    # after it, still without.
-    save = workers.get_by_role("region", name="Save the key")
-    expect(save).to_contain_text(f"'{key}' > ~/.devflow/personal-platform.env")
-    regions = workers.get_by_role(
-        "region", name=re.compile("^(Save the key|Build and start the worker)$")
-    )
-    expect(regions).to_have_count(2)
-    assert regions.nth(0).get_attribute("aria-label") == "Save the key"
     command = start.locator("code").inner_text()
     assert "dfw_" not in command
     assert re.search(r"--build-arg DEVFLOW_BASE=\S+ ", command)
@@ -2100,12 +2050,6 @@ def test_the_project_page_shows_how_to_start_a_worker(
     assert f"{base_url}/devflow/api/worker/recipe" in command
     capture(page, "devflow-start-worker")
 
-    save.get_by_role("button", name="Copy the save command").click()
-    expect(save.get_by_role("button", name="Copied")).to_be_visible()
-    assert (
-        page.evaluate("navigator.clipboard.readText()")
-        == save.locator("code").inner_text()
-    )
     start.get_by_role("button", name="Copy the start command").click()
     expect(start.get_by_role("button", name="Copied")).to_be_visible()
     assert page.evaluate("navigator.clipboard.readText()") == command
@@ -8024,9 +7968,15 @@ CODE = re.compile(r"'(dfe_[A-Za-z0-9_-]{22})'")
 
 
 def _enroll(playwright, base_url: str, code: str, name: str, os: str, arch: str):
+    """The machine program enrolling with the code and saying hello. Answers
+    the machine's id."""
+    return _enrolled(playwright, base_url, code, name, os, arch)[0]
+
+
+def _enrolled(playwright, base_url: str, code: str, name: str, os: str, arch: str):
     """The machine program enrolling with the code and saying hello, as it
     calls Dev flow: no cookie and no Origin, from outside the browser, its key
-    in the header once it has one. Answers the machine's id."""
+    in the header once it has one. Answers the machine's id and its key."""
     machine = playwright.request.new_context(
         base_url=base_url, ignore_https_errors=True
     )
@@ -8057,7 +8007,7 @@ def _enroll(playwright, base_url: str, code: str, name: str, os: str, arch: str)
             data={"code": code, "name": name, "os": os, "arch": arch},
         )
         assert again.status == 401
-        return answer["machine_id"]
+        return answer["machine_id"], answer["key"]
     finally:
         machine.dispose()
 
@@ -8077,6 +8027,14 @@ def _add_a_machine(page: Page) -> Locator:
 def _new_machine(page: Page, playwright, base_url: str, name: str, os: str, arch: str):
     """A machine enrolled with a new code from "Add a machine" on the Machines
     tab, as the machine program enrols one. Answers its id."""
+    return _new_machine_key(page, playwright, base_url, name, os, arch)[0]
+
+
+def _new_machine_key(
+    page: Page, playwright, base_url: str, name: str, os: str, arch: str
+):
+    """A machine enrolled as `_new_machine` enrols one. Answers its id and its
+    key."""
     page.goto("/devflow/machines")
     code = CODE.findall(
         _add_a_machine(page)
@@ -8087,7 +8045,7 @@ def _new_machine(page: Page, playwright, base_url: str, name: str, os: str, arch
     page.get_by_role("dialog", name="Add a machine").get_by_role(
         "button", name="Close"
     ).click()
-    return _enroll(playwright, base_url, code, name, os, arch)
+    return _enrolled(playwright, base_url, code, name, os, arch)
 
 
 def test_i_place_workers_on_a_machine(

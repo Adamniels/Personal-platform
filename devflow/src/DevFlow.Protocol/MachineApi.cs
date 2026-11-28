@@ -19,7 +19,20 @@ public static class MachineApi
     /// <summary>A machine says what it is and runs, with a <see cref="MachineHelloRequest"/>,
     /// answered with a <see cref="MachineHelloAnswer"/>.</summary>
     public const string HelloPath = Prefix + "/hello";
+
+    /// <summary>A machine asks for a new key for one of its slots, with an empty body, answered
+    /// with a <see cref="SlotKeyAnswer"/>; the route's template.</summary>
+    public const string SlotKeyRoute = Prefix + "/slots/{id:guid}/key";
+
+    /// <summary>Where a machine asks for a new key for its slot <paramref name="slotId"/>.</summary>
+    public static string SlotKeyPath(Guid slotId) => $"{Prefix}/slots/{slotId:D}/key";
 }
+
+/// <summary>What asking for a slot's key answers, the one time the key is ever sent.</summary>
+/// <param name="Key">The slot's new key, <c>dfw_</c> and 43 characters, which the program hands
+/// the worker it starts in the slot through its environment, and writes to no file. It replaces
+/// the slot's last key at once.</param>
+public sealed record SlotKeyAnswer(string Key);
 
 /// <summary>
 /// What the machine program sends to enrol. Each field is nullable so Dev flow can answer one that
