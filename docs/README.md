@@ -121,7 +121,7 @@ features" in `High-level/docs/platform-architecture.md`.
   their table, watching each project's default branch and each open feature's with the resume
   route and its tables, what waits for the owner, the loop that
   reads it and refreshing a project, merging and sending back from the page and what each refusal
-  means, a project's worker key, the worker scheme and the worker API with their routes and
+  means, a worker's key per slot, minted by its machine, the worker scheme and the worker API with their routes and
   tables, where a project's workers run, with its placements, its slots and the setup slot, memory per
   worker, their routes and tables, machines, with the code a machine enrols with, its key, the machine scheme, its routes,
   its tables and the Machines tab, the pull request Dev flow opens for a built card, with its body, the screenshots the worker
@@ -141,7 +141,7 @@ features" in `High-level/docs/platform-architecture.md`.
   stops, with what stops a card, its mark on GitHub, running it again on the owner's
   comment, running again or dropping what the owner stopped and a project's wait after failures outside its cards, starting a worker, with the base
   image, the format of `.devflow/`, the recipe route, the
-  two commands, the memory rule and when a worker needs a rebuild, the worker program with its
+  address a worker calls, the memory rule and when a worker needs a rebuild, the worker program with its
   settings, its loop, its exit codes, the agent interface, when a run succeeds, a build job step by
   step with the git rules it keeps, publishing it and its tests, the Claude login, its routes and its table, jobs, with handing out a card, a feature's cards one at a time and its branch, the job, a
   fresh push key, a job's progress and result and how each moves its card, a run's log, its heartbeat and its feed, stopping a run and what it leaves, pausing a project or everything and stopping a project now, a project's schedules holding its jobs, running a feature or a card now anyway and its end, a lost run, the brief,

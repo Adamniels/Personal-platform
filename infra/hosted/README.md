@@ -26,8 +26,9 @@ backs up every database each night, see "Backups". The owner sets the real copy 
 
 `devflow-worker` is the image Dev flow's workers are built FROM, and has no replica: the release's
 `docker compose build` builds it at the release's tag beside the rest, and `docker compose up`
-starts nothing of it. A worker is built from it and started by the command on a project's page,
-outside this project, see "Starting a worker" in `devflow/README.md`; Dev flow is given its name as
+starts nothing of it. A worker is built from it and started by the machine program on each machine
+a project is placed on, outside this project, see "Starting a worker" in `devflow/README.md`; the
+address a worker calls is the program's own, so this copy sets none. Dev flow is given its name as
 `DEVFLOW_WORKER_IMAGE`, so a worker on an older one is told to rebuild.
 
 Two more of Dev flow's settings come from this copy rather than its `.env`'s own lines, see

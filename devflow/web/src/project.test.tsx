@@ -643,7 +643,9 @@ describe("a project's setup", () => {
 
 		const card = await screen.findByRole("article", { name: "Setting it up" });
 		expect(within(card).getByText(STEP_NOW.worker as string)).toBeTruthy();
-		expect(within(card).queryByText(/Start a worker|docker|~\/\.devflow/)).toBeNull();
+		expect(
+			within(card).queryByText(/Start a worker|docker|~\/\.devflow/),
+		).toBeNull();
 	});
 
 	test("a project setting up shows its steps in place of its cards, the current one open", async () => {

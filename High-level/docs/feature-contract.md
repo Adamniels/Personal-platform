@@ -243,8 +243,8 @@ it:
 
 **A second way, a worker's key, on a feature's worker routes only.** A worker is a program on one
 of the owner's machines, not a browser and not a user, so it holds no token. Dev flow's workers
-each hold their project's key and send it as `Authorization: Bearer dfw_…`. The key leads to its
-project and so to that project's user, and everything the request does then runs through the door
+each hold a key of their own, their slot's, made when their machine starts them, and send it as
+`Authorization: Bearer dfw_…`. The key leads to its project and so to that project's user, and everything the request does then runs through the door
 as that user, so every query still runs as a user, as "Multi user, and how isolation is enforced"
 in `High-level/docs/platform-architecture.md` requires. The two ways never stand in for each
 other: a worker route accepts only a key and a user's route only the user's token. Worker routes
