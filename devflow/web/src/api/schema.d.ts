@@ -222,6 +222,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/machine/slots/{id}/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A machine gets a new key for one of its slots
+         * @description A new worker key for the slot, dfw_ and the base64url of 32 random bytes, answered this once as key with Cache-Control: no-store, which the machine program hands the worker it starts there through its environment. Dev flow keeps only its SHA-256. It replaces the slot's last key at once, so a worker holding that one is refused from its next request; another slot's key is untouched. The program asks for one each time it starts a worker. 409 for a slot of the machine's that is not wanted, since no worker is to start in it; 404 for any other slot, another machine's or another user's among them, the same as for none. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         */
+        post: operations["machineSlotKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/devflow/api/machine/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A machine reports what it runs and is told its slots
+         * @description containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         */
+        post: operations["machineSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/machines": {
         parameters: {
             query?: never;
@@ -863,7 +903,7 @@ export interface paths {
         };
         /**
          * A project's setup
-         * @description state, setting_up until a check of any version of its .devflow/ has passed and its settings are accepted, then registered, and a project setting up starts no card's work, no reading or build; steps, in their order, each with whether it is done: setup, both files of .devflow/ on its default branch and valid, which a setup run writes when they are not, recipe, a version of .devflow/ read from its default branch, settings, the caller accepted the proposed settings or saved the settings once while the step waited, after the setup's pull request, without which it hands out no reading or build, values, each variable the project's newest setup run that succeeded listed and that can be given has a value, done when it listed none, worker, a worker built from that version said hello, and check, a check of that version passed; check, the newest check of that version, or of any before it is known, with its version, its commit, whether it passed, its exit code, the last 200 lines it printed, the names of its pictures of the project's address, why there are none, when, and whether another was asked for, or null before one ran; checking, whether a check of that version is running; problem, why .devflow/ is not valid as last read, or null; setup_command, the command that starts the project's setup worker from the base image, never holding the key; and setup, its newest setup run or null: its number, branch, state, queued, checking, reviewing, fixing, waiting_for_owner, stopped or done, reason, pull request, whether a run of it is under way, the commit it waits at, its newest report in its form, with what it proposes, the values its tests need and what it could not settle, and the review of that commit; and proposal, the preset, why and the paths its newest setup run that succeeded proposed, which the settings step offers to accept, or null; can_send_back, whether the newest check failed and may be sent back; and settings_waits, whether the settings step waits: not done, .devflow/ valid on the default branch and no sent back setup under way, the only time it is offered and a save does it. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description state, setting_up until a check of any version of its .devflow/ has passed and its settings are accepted, then registered, and a project setting up starts no card's work, no reading or build; steps, in their order, each with whether it is done: setup, both files of .devflow/ on its default branch and valid, which a setup run writes when they are not, recipe, a version of .devflow/ read from its default branch, settings, the caller accepted the proposed settings or saved the settings once while the step waited, after the setup's pull request, without which it hands out no reading or build, values, each variable the project's newest setup run that succeeded listed and that can be given has a value, done when it listed none, worker, a worker built from that version said hello, and check, a check of that version passed; check, the newest check of that version, or of any before it is known, with its version, its commit, whether it passed, its exit code, the last 200 lines it printed, the names of its pictures of the project's address, why there are none, when, and whether another was asked for, or null before one ran; checking, whether a check of that version is running; problem, why .devflow/ is not valid as last read, or null; setup, its newest setup run or null: its number, branch, state, queued, checking, reviewing, fixing, waiting_for_owner, stopped or done, reason, pull request, whether a run of it is under way, the commit it waits at, its newest report in its form, with what it proposes, the values its tests need and what it could not settle, and the review of that commit; proposal, the preset, why and the paths its newest setup run that succeeded proposed, which the settings step offers to accept, or null; can_send_back, whether the newest check failed and may be sent back; settings_waits, whether the settings step waits: not done, .devflow/ valid on the default branch and no sent back setup under way, the only time it is offered and a save does it; placed, whether the project is placed on a machine with at least one worker; and setup_machine, the name of the machine its setup slot is wanted on, whose machine program starts its setup worker, or null when no setup slot is wanted. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         get: operations["getProjectSetup"];
         put?: never;
@@ -1038,26 +1078,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/devflow/api/projects/{id}/worker-key": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Make the project's worker key
-         * @description A new key for the project's workers, answered this once with save_command, the command that saves it in ~/.devflow/<project>.env for the start command to read: Dev flow keeps only its SHA-256 and never shows it again. It replaces the project's last key at once, so a worker holding that one is refused from then on. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
-         */
-        post: operations["makeWorkerKey"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/devflow/api/projects/{id}/worker-memory": {
         parameters: {
             query?: never;
@@ -1087,7 +1107,7 @@ export interface paths {
         };
         /**
          * The project's workers
-         * @description Every worker that has said hello with the project's key, by when it first did, with what it reported, when it was last seen, and rebuild: recipe when it runs another version of the recipe than Dev flow last read, base_image when it runs on another base image than the one released, or null; key_made_at, when the project's key was made, null before one has been; recipe_version, the recipe's version as last read, null before then or when the default branch has none; start_command, the command that builds and starts the project's worker; and held, why the project hands out no work whichever worker asks, the first that applies: all_paused, when the caller paused everything, paused, when the caller paused the project, stopped, when something landed on its default branch that Dev flow did not put there, unwatched, when its default branch has not been read for five minutes, no_claude_login when its user has given no Claude login, claude_login_expired when it is past its renewal, both only for a project whose jobs carry the subscription, on it alone, or continuing on the API key while the caller's subscription is not at its usage limit, or null; cannot_run, once six runs in a row have failed outside their cards, "Dev flow cannot run <project>'s cards: <the last reason>", until a run succeeds, or null; and budget, once the project's runs that finished today in the caller's time zone used its daily budget, with used, budget, lifts_at, the next midnight there in its own offset, and sentence, "Daily budget reached, runs again at <day time>", the one rule's own, which holds it after a pause and before every other hold in held, or null; and on_the_key, while the project's jobs carry the API key, on it alone or continuing on it while the caller's subscription is at its usage limit, with until, the subscription's reset in the caller's time zone's own offset, null on the key alone, spent, what its runs on the key that finished today cost in US dollars by Claude Code's estimate, cap, its daily cap, sentence, "Running on the API key until <day time>" or "Running on the API key", and spend, "<spent> of <cap> USD today", or null. The key itself is never in it. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Every worker that has said hello with a key of one of the project's slots and whose slot is still there, by when it first did, with what it reported, when it was last seen, machine_name, the name of the machine its slot is on, slot_kind, worker or setup, and slot_number, and rebuild: recipe when it runs another version of the recipe than Dev flow last read, base_image when it runs on another base image than the one released, or null; recipe_version, the recipe's version as last read, null before then or when the default branch has none; and held, why the project hands out no work whichever worker asks, the first that applies: all_paused, when the caller paused everything, paused, when the caller paused the project, stopped, when something landed on its default branch that Dev flow did not put there, unwatched, when its default branch has not been read for five minutes, no_claude_login when its user has given no Claude login, claude_login_expired when it is past its renewal, both only for a project whose jobs carry the subscription, on it alone, or continuing on the API key while the caller's subscription is not at its usage limit, or null; cannot_run, once six runs in a row have failed outside their cards, "Dev flow cannot run <project>'s cards: <the last reason>", until a run succeeds, or null; and budget, once the project's runs that finished today in the caller's time zone used its daily budget, with used, budget, lifts_at, the next midnight there in its own offset, and sentence, "Daily budget reached, runs again at <day time>", the one rule's own, which holds it after a pause and before every other hold in held, or null; and on_the_key, while the project's jobs carry the API key, on it alone or continuing on it while the caller's subscription is at its usage limit, with until, the subscription's reset in the caller's time zone's own offset, null on the key alone, spent, what its runs on the key that finished today cost in US dollars by Claude Code's estimate, cap, its daily cap, sentence, "Running on the API key until <day time>" or "Running on the API key", and spend, "<spent> of <cap> USD today", or null. No key is ever in it. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         get: operations["listWorkers"];
         put?: never;
@@ -1313,7 +1333,7 @@ export interface paths {
         put?: never;
         /**
          * A worker introduces itself
-         * @description The worker's id, a UUID it made when it started, its name, the container's hostname, and the recipe version and base image it runs. Records the worker in the key's project, or brings it up to date, and marks it seen. 204. 422 naming a field that is missing or breaks a rule: every one is required, and each text is at most 255 characters. Takes the project's worker key as Authorization: Bearer dfw_…, and nothing else: without a key the project has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         * @description The worker's id, a UUID it made when it started, its name, the container's hostname, and the recipe version and base image it runs. Records the worker in the key's project, or brings it up to date, and marks it seen. 204. 422 naming a field that is missing or breaks a rule: every one is required, and each text is at most 255 characters. Takes the worker's key, its slot's, as Authorization: Bearer dfw_…, and nothing else: without a key a slot has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
          */
         post: operations["workerHello"];
         delete?: never;
@@ -1333,7 +1353,7 @@ export interface paths {
         put?: never;
         /**
          * A worker asks for work
-         * @description Marks the worker seen and answers its next job, 200 with Cache-Control: no-store: the first of its project's queued cards that waits for nothing, by priority, high, none, low, then oldest first, moved to building, with a run recorded for this worker. The job holds the card, the repository, the branch, the brief, the report's schema, the check, credential, what the agent logs in with, kind subscription with the run's user's Claude token or kind api_key with their API key, as the project runs on, a project continuing on the key carrying the key while its user's subscription is at its usage limit and the subscription from the first job after it resets, a push key narrowed to the repository and its expiry, the committer and the limits; and values, the project's values by name, for the environment of the agent, the check and the start, on every job that runs the project's code, a build, a fix, a conflict, a feature's fix, a setup and a check, and empty on a reading and a review. 204 when there is no work for it: a project that is stopped, or whose default branch has not been watched for five minutes, no card to take, a project whose job would carry the subscription and whose user has no Claude login or one past its renewal, one on the subscription alone while its user's subscription is at its usage limit, a project whose job would carry the API key and whose user has given none, a worker that needs a rebuild, running another version of the recipe than Dev flow last read or another base image than the one released, or the code host not answering what a job needs, such as the project's .devflow/project.json. 409 for a worker that has not said hello in the key's project, which says hello and asks again; 422 without worker_id. Takes the project's worker key as Authorization: Bearer dfw_…, and nothing else: without a key the project has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         * @description Marks the worker seen and answers its next job, 200 with Cache-Control: no-store: the first of its project's queued cards that waits for nothing, by priority, high, none, low, then oldest first, moved to building, with a run recorded for this worker. The job holds the card, the repository, the branch, the brief, the report's schema, the check, credential, what the agent logs in with, kind subscription with the run's user's Claude token or kind api_key with their API key, as the project runs on, a project continuing on the key carrying the key while its user's subscription is at its usage limit and the subscription from the first job after it resets, a push key narrowed to the repository and its expiry, the committer and the limits; and values, the project's values by name, for the environment of the agent, the check and the start, on every job that runs the project's code, a build, a fix, a conflict, a feature's fix, a setup and a check, and empty on a reading and a review. 204 when there is no work for it: a project that is stopped, or whose default branch has not been watched for five minutes, no card to take, a project whose job would carry the subscription and whose user has no Claude login or one past its renewal, one on the subscription alone while its user's subscription is at its usage limit, a project whose job would carry the API key and whose user has given none, a worker that needs a rebuild, running another version of the recipe than Dev flow last read or another base image than the one released, a worker whose slot is not wanted, while a run it holds still finishes, or the code host not answering what a job needs, such as the project's .devflow/project.json. 409 for a worker that has not said hello in the key's project, which says hello and asks again; 422 without worker_id. Takes the worker's key, its slot's, as Authorization: Bearer dfw_…, and nothing else: without a key a slot has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
          */
         post: operations["workerNextJob"];
         delete?: never;
@@ -1353,7 +1373,7 @@ export interface paths {
         put?: never;
         /**
          * A running job's log, and its heartbeat
-         * @description What the worker sends from the job's start until its result is sent: every 2 seconds when it has new lines, every 15 with none. lines, at most 500, each with seq, its place in the run's log from 1, a positive whole number; at, a time; kind, one of text, tool, tool_result, check, system; and text, 1 to 4000 characters, a longer one cut to 4000 ending in "… (cut)". Each text has every value of the project scrubbed from it before it is stored. A line whose seq the run already holds is skipped, so a retried post never doubles one, and gaps are allowed. A run keeps at most 20,000 lines; past that one system line, "The rest of this run's log was not kept", and nothing more. usage, optional, the run's token figures so far, input_tokens, cache_creation_input_tokens, cache_read_input_tokens and output_tokens, each a whole number, 0 or more; it sets the run's figures, which its result's usage replaces. Every post, with lines or none, is the run's heartbeat and marks the worker seen: a run whose worker has sent nothing for 2 minutes is lost. 200 with stop, whether the owner marked the run to stop, so the worker ends it now. Only for the worker holding the job, named by worker_id, while it runs; 404 for any other worker, a job that is not one of the project's, or one that has finished. 422 naming a field that is missing or breaks a rule. Takes the project's worker key as Authorization: Bearer dfw_…, and nothing else: without a key the project has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         * @description What the worker sends from the job's start until its result is sent: every 2 seconds when it has new lines, every 15 with none. lines, at most 500, each with seq, its place in the run's log from 1, a positive whole number; at, a time; kind, one of text, tool, tool_result, check, system; and text, 1 to 4000 characters, a longer one cut to 4000 ending in "… (cut)". Each text has every value of the project scrubbed from it before it is stored. A line whose seq the run already holds is skipped, so a retried post never doubles one, and gaps are allowed. A run keeps at most 20,000 lines; past that one system line, "The rest of this run's log was not kept", and nothing more. usage, optional, the run's token figures so far, input_tokens, cache_creation_input_tokens, cache_read_input_tokens and output_tokens, each a whole number, 0 or more; it sets the run's figures, which its result's usage replaces. Every post, with lines or none, is the run's heartbeat and marks the worker seen: a run whose worker has sent nothing for 2 minutes is lost. 200 with stop, whether the owner marked the run to stop, so the worker ends it now. Only for the worker holding the job, named by worker_id, while it runs; 404 for any other worker, a job that is not one of the project's, or one that has finished. 422 naming a field that is missing or breaks a rule. Takes the worker's key, its slot's, as Authorization: Bearer dfw_…, and nothing else: without a key a slot has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
          */
         post: operations["workerJobLog"];
         delete?: never;
@@ -1373,7 +1393,7 @@ export interface paths {
         put?: never;
         /**
          * A running job moves on
-         * @description With state checking, the agent has finished and the check runs: the card moves from building to checking. 204. Only for the worker holding the job, named by worker_id, while it runs; 404 for any other worker, a job that is not one of the project's, or one that has finished. 422 without worker_id, or with a state that is not checking. Takes the project's worker key as Authorization: Bearer dfw_…, and nothing else: without a key the project has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         * @description With state checking, the agent has finished and the check runs: the card moves from building to checking. 204. Only for the worker holding the job, named by worker_id, while it runs; 404 for any other worker, a job that is not one of the project's, or one that has finished. 422 without worker_id, or with a state that is not checking. Takes the worker's key, its slot's, as Authorization: Bearer dfw_…, and nothing else: without a key a slot has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
          */
         post: operations["workerJobProgress"];
         delete?: never;
@@ -1393,7 +1413,7 @@ export interface paths {
         put?: never;
         /**
          * A fresh push key for a running job
-         * @description A new push key for the job's repository, narrowed to fetching and pushing code, with when it expires, 200 with Cache-Control: no-store, since a key lasts an hour and a run up to 90 minutes. Only for the worker holding the job, named by worker_id, while the job runs; 404 for any other worker, a job that is not one of the project's, or one that has finished. 503 when the code host made no key now, which the worker asks for again; 422 without worker_id. Takes the project's worker key as Authorization: Bearer dfw_…, and nothing else: without a key the project has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         * @description A new push key for the job's repository, narrowed to fetching and pushing code, with when it expires, 200 with Cache-Control: no-store, since a key lasts an hour and a run up to 90 minutes. Only for the worker holding the job, named by worker_id, while the job runs; 404 for any other worker, a job that is not one of the project's, or one that has finished. 503 when the code host made no key now, which the worker asks for again; 422 without worker_id. Takes the worker's key, its slot's, as Authorization: Bearer dfw_…, and nothing else: without a key a slot has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
          */
         post: operations["workerPushKey"];
         delete?: never;
@@ -1413,7 +1433,7 @@ export interface paths {
         put?: never;
         /**
          * A job has ended
-         * @description What the worker sends when its job ends, whatever happened: outcome, succeeded with the agent's report, failed with the failure's reason and whether it lies in the card, or stopped, when the owner stopped the run, with report, failure, check and pictures null and the commit a pushing job pushed of what it did, or none; the check's exit code and the last 200 lines of its output, null when it did not run; the branch, which must be the job's, and its head commit; the auth method; Claude's usage as it came, an object; the duration in milliseconds; the last 200 lines of stderr; and permission_denials, the actions the agent was refused, an array or null. Each is stored on the run as it came. A build's report is read against contracts/devflow/report.schema.json, and one that does not match is a failure in the card; a review's report is its verdict, read against contracts/devflow/verdict.schema.json, and one that does not match is a failure in the run, never a verdict. A review's head_commit is the commit it was handed, or null on a failure; any other is 422. A run stopped is stopped_by_owner, never a failure: a card's build, review or fix leaves the card stopped, "Stopped by you", counting nothing; a feature's own run holds the feature; a reading, a setup or a check is put back. A failure outside the card puts the card back in queued, counting nothing against it; a failure in the card, a report that does not match, a report that stopped, a check that did not run or failed stop it with why; otherwise the card waits, checked, for its pull request. A check runs no agent: its report is null, a success means the check ran and carries its result, which is the verdict on the version, and pictures, its address taken at both sizes as PNGs of at most 5 MB, base64, named as screenshots names them; pictures on any other job are 422. A setup's success is validated by Dev flow at the commit it names, its .devflow/Dockerfile by the recipe route's rules and its .devflow/project.json by its schema, as its check; 503 when GitHub did not answer, and the worker sends the result again. 204. Only for the worker holding the job while it runs, and once; 404 otherwise. 422 naming a field that is missing or breaks a rule. Takes the project's worker key as Authorization: Bearer dfw_…, and nothing else: without a key the project has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         * @description What the worker sends when its job ends, whatever happened: outcome, succeeded with the agent's report, failed with the failure's reason and whether it lies in the card, or stopped, when the owner stopped the run, with report, failure, check and pictures null and the commit a pushing job pushed of what it did, or none; the check's exit code and the last 200 lines of its output, null when it did not run; the branch, which must be the job's, and its head commit; the auth method; Claude's usage as it came, an object; the duration in milliseconds; the last 200 lines of stderr; and permission_denials, the actions the agent was refused, an array or null. Each is stored on the run as it came. A build's report is read against contracts/devflow/report.schema.json, and one that does not match is a failure in the card; a review's report is its verdict, read against contracts/devflow/verdict.schema.json, and one that does not match is a failure in the run, never a verdict. A review's head_commit is the commit it was handed, or null on a failure; any other is 422. A run stopped is stopped_by_owner, never a failure: a card's build, review or fix leaves the card stopped, "Stopped by you", counting nothing; a feature's own run holds the feature; a reading, a setup or a check is put back. A failure outside the card puts the card back in queued, counting nothing against it; a failure in the card, a report that does not match, a report that stopped, a check that did not run or failed stop it with why; otherwise the card waits, checked, for its pull request. A check runs no agent: its report is null, a success means the check ran and carries its result, which is the verdict on the version, and pictures, its address taken at both sizes as PNGs of at most 5 MB, base64, named as screenshots names them; pictures on any other job are 422. A setup's success is validated by Dev flow at the commit it names, its .devflow/Dockerfile by the recipe route's rules and its .devflow/project.json by its schema, as its check; 503 when GitHub did not answer, and the worker sends the result again. 204. Only for the worker holding the job while it runs, and once; 404 otherwise. 422 naming a field that is missing or breaks a rule. Takes the worker's key, its slot's, as Authorization: Bearer dfw_…, and nothing else: without a key a slot has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
          */
         post: operations["workerJobResult"];
         delete?: never;
@@ -2125,6 +2145,13 @@ export interface components {
             os: string;
             program_version: null | string;
         };
+        MachineContainer: {
+            base_image: null | string;
+            recipe_version: null | string;
+            /** Format: uuid */
+            slot_id: null | string;
+            state: null | string;
+        };
         MachineEnrollment: {
             code: string;
             command: string;
@@ -2141,6 +2168,28 @@ export interface components {
             name: null | string;
             os: null | string;
             program_version: null | string;
+        };
+        MachineSlot: {
+            busy: boolean;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            /** Format: int32 */
+            memory_gb: number;
+            /** Format: int32 */
+            number: number;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            recipe_version: null | string;
+            wanted: boolean;
+        };
+        MachineSyncAnswer: {
+            base_image: string;
+            slots: components["schemas"]["MachineSlot"][];
+        };
+        MachineSyncRequest: {
+            containers: null | components["schemas"]["MachineContainer"][];
         };
         MergeRequest: {
             head_commit: null | string;
@@ -2316,7 +2365,7 @@ export interface components {
             proposal: null | components["schemas"]["SetupProposal"];
             settings_waits: boolean;
             setup: null | components["schemas"]["SetupRun"];
-            setup_command: string;
+            setup_machine: null | string;
             state: string;
             steps: components["schemas"]["SetupStep"][];
         };
@@ -2701,6 +2750,9 @@ export interface components {
             name: string;
             why: string;
         };
+        SlotKeyAnswer: {
+            key: string;
+        };
         SseItemOfRunLogLine: {
             data?: components["schemas"]["RunLogLine"];
             event_id?: null | string;
@@ -2901,23 +2953,20 @@ export interface components {
             id: string;
             /** Format: date-time */
             last_seen_at: string;
+            machine_name: string;
             name: string;
             rebuild: null | string;
             recipe_version: string;
-        };
-        WorkerKey: {
-            key: string;
-            save_command: string;
+            slot_kind: string;
+            /** Format: int32 */
+            slot_number: number;
         };
         WorkerList: {
             budget?: null | components["schemas"]["BudgetHold"];
             cannot_run?: null | string;
             held: null | string;
-            /** Format: date-time */
-            key_made_at: null | string;
             on_the_key?: null | components["schemas"]["KeyState"];
             recipe_version: null | string;
-            start_command: string;
             workers: components["schemas"]["Worker"][];
         };
         WorkerMemoryAnswer: {
@@ -3450,6 +3499,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MachineHelloAnswer"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
+    machineSlotKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotKeyAnswer"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    machineSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MachineSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineSyncAnswer"];
                 };
             };
             /** @description Unauthorized */
@@ -5684,44 +5820,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    makeWorkerKey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkerKey"];
-                };
             };
             /** @description Unauthorized */
             401: {

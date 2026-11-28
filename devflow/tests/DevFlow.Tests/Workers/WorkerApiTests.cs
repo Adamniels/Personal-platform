@@ -16,7 +16,7 @@ namespace DevFlow.Tests.Workers;
 
 /// <summary>
 /// The worker API, <c>/devflow/api/worker/</c>: a worker introduces itself with <c>hello</c> and
-/// asks for work with <c>jobs/next</c>, holding its project's key, and acts as that project's user
+/// asks for work with <c>jobs/next</c>, holding its slot's key, and acts as that project's user
 /// and no one else; and the project's workers route, the user's, lists them. The worker scheme
 /// and the user's token never stand in for each other. See "Workers" in devflow/README.md.
 /// </summary>
@@ -30,7 +30,6 @@ public sealed class WorkerApiTests
         await using var routes = await Routes.Start();
         var project = await routes.Project(Workers.User);
         var key = await Workers.NewKey(routes, project);
-        var made = routes.Time.GetUtcNow();
         routes.Time.Advance(TimeSpan.FromMinutes(1));
         var first = routes.Time.GetUtcNow();
         var worker = Guid.Parse("0190a8f0-0000-7000-8000-0000000000f1");
@@ -42,7 +41,6 @@ public sealed class WorkerApiTests
         Assert.True(JsonNode.DeepEquals(
             JsonNode.Parse($$"""
                 {
-                  "key_made_at": "{{made:yyyy-MM-ddTHH:mm:ss}}+00:00",
                   "recipe_version": null,
                   "held": "unwatched",
                   "cannot_run": null,
@@ -55,12 +53,15 @@ public sealed class WorkerApiTests
                       "base_image": "{{Workers.BaseImage}}",
                       "first_seen_at": "{{first:yyyy-MM-ddTHH:mm:ss}}+00:00",
                       "last_seen_at": "{{first:yyyy-MM-ddTHH:mm:ss}}+00:00",
-                      "rebuild": "base_image"
+                      "rebuild": "base_image",
+                      "machine_name": "mac-mini",
+                      "slot_kind": "worker",
+                      "slot_number": 1
                     }
                   ]
                 }
                 """),
-            WithoutCommand(await Workers.List(routes, project))));
+            await Workers.List(routes, project)));
         var row = Assert.Single(await Workers.Rows(routes.Database));
         Assert.Equal(new Workers.WorkerRow(project, worker, Workers.User, "fodr-worker-1", Workers.RecipeVersion, Workers.BaseImage), row);
 
@@ -82,14 +83,59 @@ public sealed class WorkerApiTests
     }
 
     [Fact]
-    public async Task AProjectWithoutAKeyListsNoWorkers()
+    public async Task AWorkerIsItsSlotsWorker()
+    {
+        await using var routes = await Routes.Start();
+        var project = await routes.Project(Workers.User);
+        var (miniKey, miniSlot, _, _) = await Machines.Slots.WorkerKey(routes, Workers.User, project, "mac-mini");
+        var (boxKey, boxSlot, _, _) = await Machines.Slots.WorkerKey(routes, Workers.User, project, "build-box");
+        var first = Guid.Parse("0190a8f0-0000-7000-8000-0000000000f1");
+        var second = Guid.Parse("0190a8f0-0000-7000-8000-0000000000f2");
+
+        // Each worker's hello records it under its key's slot.
+        Assert.Equal(StatusCodes.Status204NoContent, (await Workers.SayHello(routes, miniKey, first)).Response.StatusCode);
+        routes.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(StatusCodes.Status204NoContent, (await Workers.SayHello(routes, boxKey, second, name: "fodr-worker-2")).Response.StatusCode);
+        Assert.Equal([(first, miniSlot), (second, boxSlot)], await SlotsOf(routes));
+
+        // And the project's workers say which machine and which slot each one is.
+        Assert.Equal(
+            [(first, "mac-mini", "worker", 1), (second, "build-box", "worker", 1)],
+            await Listed(routes, project));
+
+        // A worker saying hello with another slot's key, as one restarted into that slot with the
+        // same id would, is that slot's worker from then on.
+        Assert.Equal(StatusCodes.Status204NoContent, (await Workers.SayHello(routes, boxKey, first)).Response.StatusCode);
+        Assert.Equal([(first, boxSlot), (second, boxSlot)], await SlotsOf(routes));
+        Assert.Equal(
+            [(first, "build-box", "worker", 1), (second, "build-box", "worker", 1)],
+            await Listed(routes, project));
+    }
+
+    /// <summary>Each worker's id and the slot it is stored under, read as the superuser.</summary>
+    private static async Task<List<(Guid Worker, Guid? Slot)>> SlotsOf(Routes routes)
+    {
+        await using var admin = await routes.Database.OpenAdmin(Ct);
+        return [.. await admin.QueryAsync<(Guid, Guid?)>(new CommandDefinition("SELECT id, slot_id FROM workers ORDER BY id", cancellationToken: Ct))];
+    }
+
+    /// <summary>Each listed worker's id, machine, slot kind and slot number, in the list's order.</summary>
+    private static async Task<List<(Guid Worker, string Machine, string Kind, int Number)>> Listed(Routes routes, Guid project) =>
+        [.. (await Workers.List(routes, project))["workers"]!.AsArray().Select(worker => (
+            Guid.Parse((string)worker!["id"]!),
+            (string)worker["machine_name"]!,
+            (string)worker["slot_kind"]!,
+            (int)worker["slot_number"]!))];
+
+    [Fact]
+    public async Task AProjectWithNoWorkerListsNone()
     {
         await using var routes = await Routes.Start();
         var project = await routes.Project(Workers.User);
 
         Assert.True(JsonNode.DeepEquals(
-            JsonNode.Parse("""{"key_made_at": null, "recipe_version": null, "held": "unwatched", "cannot_run": null, "budget": null, "on_the_key": null, "workers": []}"""),
-            WithoutCommand(await Workers.List(routes, project))));
+            JsonNode.Parse("""{"recipe_version": null, "held": "unwatched", "cannot_run": null, "budget": null, "on_the_key": null, "workers": []}"""),
+            await Workers.List(routes, project)));
     }
 
     [Fact]
@@ -154,8 +200,8 @@ public sealed class WorkerApiTests
     {
         await using var routes = await Routes.Start();
         var project = await routes.Project(Workers.User);
-        var old = await Workers.NewKey(routes, project);
-        var key = await Workers.NewKey(routes, project);
+        var (old, slot, machineKey, _) = await Machines.Slots.WorkerKey(routes, Workers.User, project);
+        var key = await Machines.Slots.NewKey(routes, machineKey, slot);
         var worker = Guid.NewGuid();
         var unknown = "dfw_" + new string('A', 43);
 
@@ -211,7 +257,7 @@ public sealed class WorkerApiTests
             ("GET", "/devflow/api/projects"),
             ("GET", Workers.ListPath(project)),
             ("GET", "/devflow/api/whoami"),
-            ("POST", Workers.KeyPath(project)),
+            ("PUT", $"/devflow/api/projects/{project}/placements"),
             ("DELETE", $"/devflow/api/projects/{project}"),
         })
         {
@@ -302,7 +348,7 @@ public sealed class WorkerApiTests
         var columns = await admin.QueryAsync<(string, string)>(new CommandDefinition(
             "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'worker_key_lookup' ORDER BY column_name",
             cancellationToken: Ct));
-        Assert.Equal([("key_hash", "bytea"), ("project_id", "uuid"), ("user_id", "uuid")], columns);
+        Assert.Equal([("key_hash", "bytea"), ("project_id", "uuid"), ("slot_id", "uuid"), ("user_id", "uuid")], columns);
         var key = await admin.QueryAsync<string>(new CommandDefinition(
             """
             SELECT a.attname FROM pg_index i
@@ -330,14 +376,6 @@ public sealed class WorkerApiTests
             .Select(method => $"{IlScan.Outermost(method.DeclaringType!).Name}.{method.Name}")
             .ToList();
         Assert.Empty(comparing);
-    }
-
-    /// <summary>The list without its start command, which <c>StartCommandTests</c> checks.</summary>
-    private static JsonNode WithoutCommand(JsonNode list)
-    {
-        Assert.Contains("docker run", (string)list["start_command"]!, StringComparison.Ordinal);
-        list.AsObject().Remove("start_command");
-        return list;
     }
 
     private static async Task<List<string>> Names(UserDb door, Guid user) =>

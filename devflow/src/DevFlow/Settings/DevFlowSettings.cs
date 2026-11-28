@@ -40,12 +40,10 @@ namespace DevFlow.Settings;
 /// loop off, as the service's own tests do. See "Reading and the snapshot" in
 /// devflow/docs/devflow-architecture.md.</param>
 /// <param name="WorkerImage">The worker's base image, from <c>DEVFLOW_WORKER_IMAGE</c>,
-/// <see cref="Recipes.WorkerStart.DefaultImage"/> unless set: what the command on a project's page
-/// builds a worker FROM, and what a worker must report to be given work. An image reference of
-/// letters, digits and <c>._/:@-</c>, since the command shows it unquoted.</param>
-/// <param name="WorkerUrl">The address a worker calls Dev flow at from its container, from
-/// <c>DEVFLOW_WORKER_URL</c>, <see cref="Recipes.WorkerStart.DefaultWorkerUrl"/> unless set; a
-/// scheme, a host that is not an IPv6 address and an optional port, nothing after it.</param>
+/// <see cref="DefaultWorkerImage"/> unless set: what a worker must report to be given work, and
+/// what a machine's <c>sync</c> answers for its program to build workers FROM. An image reference
+/// of letters, digits and <c>._/:@-</c>, so the program can pass it to <c>docker</c> as it
+/// is.</param>
 /// <param name="LocalUrl">The address the machine the platform runs on reaches Dev flow at, from
 /// <c>DEVFLOW_LOCAL_URL</c>, <see cref="DefaultLocalUrl"/> unless set: what the second command of
 /// "Add a machine" names, since that machine cannot reach its own public address. A scheme, a host
@@ -67,11 +65,14 @@ public sealed record DevFlowSettings(
     GitHubSettings? GitHub,
     TimeSpan? PollInterval,
     string WorkerImage,
-    Uri WorkerUrl,
     string LocalUrl,
     string Release)
 {
     public const string DefaultListenAddr = "127.0.0.1:8084";
+
+    /// <summary>The base image the hosted copy's compose file builds without a release's
+    /// tag.</summary>
+    public const string DefaultWorkerImage = "platform-hosted/devflow-worker:dev";
 
     /// <summary>Dev flow's own listener, which the machine it runs on reaches on the dev
     /// stack.</summary>
@@ -126,8 +127,7 @@ public sealed record DevFlowSettings(
             GitHubSettings.Load(read, codeHost),
             // Empty is unset, as the hosted copy passes it when its .env leaves it out.
             Setting(read, PollSeconds, "60", ParsePollSeconds, emptyIsUnset: true),
-            Setting(read, "DEVFLOW_WORKER_IMAGE", Recipes.WorkerStart.DefaultImage, ParseWorkerImage),
-            Setting(read, "DEVFLOW_WORKER_URL", Recipes.WorkerStart.DefaultWorkerUrl, ParseWorkerUrl),
+            Setting(read, "DEVFLOW_WORKER_IMAGE", DefaultWorkerImage, ParseWorkerImage),
             Setting(read, "DEVFLOW_LOCAL_URL", DefaultLocalUrl, ParseLocalUrl),
             Setting(read, "DEVFLOW_RELEASE", "dev", ParseRelease));
     }
@@ -136,7 +136,7 @@ public sealed record DevFlowSettings(
     /// GitHub App's secret and key, which it holds.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"DevFlowSettings {{ ListenHost = {ListenHost}, ListenPort = {ListenPort}, CoreUrl = {CoreUrl}, PublicOrigin = {PublicOrigin}, ExposeOpenApi = {ExposeOpenApi}, AppDatabase = {AppDatabase.Username}@{AppDatabase.Host}:{AppDatabase.Port}/{AppDatabase.Database}, CodeHost = {CodeHost}, Vault = {Vault}, GitHub = {GitHub?.ToString() ?? "none"}, PollInterval = {PollInterval?.ToString() ?? "off"}, WorkerImage = {WorkerImage}, WorkerUrl = {WorkerUrl}, LocalUrl = {LocalUrl}, Release = {Release} }}");
+        $"DevFlowSettings {{ ListenHost = {ListenHost}, ListenPort = {ListenPort}, CoreUrl = {CoreUrl}, PublicOrigin = {PublicOrigin}, ExposeOpenApi = {ExposeOpenApi}, AppDatabase = {AppDatabase.Username}@{AppDatabase.Host}:{AppDatabase.Port}/{AppDatabase.Database}, CodeHost = {CodeHost}, Vault = {Vault}, GitHub = {GitHub?.ToString() ?? "none"}, PollInterval = {PollInterval?.ToString() ?? "off"}, WorkerImage = {WorkerImage}, LocalUrl = {LocalUrl}, Release = {Release} }}");
 
     /// <summary>The setting parsed, or <paramref name="fallback"/> parsed when it is unset; with
     /// no fallback, unset is refused. With <paramref name="emptyIsUnset"/>, empty is unset too.</summary>
@@ -244,20 +244,6 @@ public sealed record DevFlowSettings(
         }
 
         return text;
-    }
-
-    /// <summary>A scheme, a host and an optional port, nothing after it, as
-    /// <see cref="ParseCoreUrl"/>, and a host that is not an IPv6 address, whose brackets a shell
-    /// would read as a pattern.</summary>
-    internal static Uri ParseWorkerUrl(string text)
-    {
-        if (Split(text) is not { } parts || parts.Host.StartsWith('['))
-        {
-            throw new FormatException(
-                $"'{text}' is not a URL like http://host.docker.internal:9080: scheme, a host that is not IPv6, and optional port, nothing after it");
-        }
-
-        return new Uri(text, UriKind.Absolute);
     }
 
     /// <summary>A scheme, a host and an optional port, nothing after it, as

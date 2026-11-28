@@ -15,16 +15,11 @@ import {
 	heldNotice,
 	MEMORY_RANGE,
 	NO_WORKER,
-	NOT_COPIED,
-	NOT_COPIED_COMMAND,
-	NOT_MADE,
 	NOT_READ,
-	PASTE,
 	type Placement,
 	type PlacementRequest,
 	ProjectPage,
 	type ProjectPageProps,
-	SHOWN_ONCE,
 	type Worker,
 	type WorkerList,
 } from "./project";
@@ -51,8 +46,10 @@ import {
 	SETTINGS_SAVE_ONCE,
 	type SetupCheck,
 	STEP_DONE,
+	STEP_NOW,
 	STEP_TITLES,
 	STEP_TO_COME,
+	setupWorkerLine,
 } from "./setup";
 import { NOTHING_LISTED, type ProjectValueList, VALUES_LINE } from "./values";
 
@@ -72,10 +69,6 @@ afterEach(cleanup);
 
 const ID = "0190a8f0-0000-7000-8000-000000000001";
 const NOW = Date.parse("2026-11-17T12:00:00Z");
-const KEY = `dfw_${"a".repeat(43)}`;
-const SAVE = `(umask 077 && mkdir -p ~/.devflow && printf 'DEVFLOW_PROJECT_KEY=%s\\n' '${KEY}' > ~/.devflow/personal-platform.env)`;
-const START =
-	"sed -n 's/^DEVFLOW_PROJECT_KEY=/Authorization: Bearer /p' ~/.devflow/personal-platform.env | curl -fsS -H @- … && \\\n  docker run -d --name devflow-personal-platform-1 devflow-personal-platform";
 
 const PLATFORM: Project = {
 	id: ID,
@@ -105,19 +98,16 @@ const worker = (name: string, lastSeen: string): Worker => ({
 	first_seen_at: "2026-11-17T09:00:00+00:00",
 	last_seen_at: lastSeen,
 	rebuild: null,
+	machine_name: "mac-mini",
+	slot_kind: "worker",
+	slot_number: 1,
 });
 
 const EMPTY: WorkerList = {
-	key_made_at: null,
 	recipe_version: null,
-	start_command: START,
 	workers: [],
 	held: null,
 };
-
-/** The command that starts the project's setup worker. */
-const SETUP_COMMAND =
-	"{ docker rm -f devflow-fodr-setup 2>/dev/null; docker run -d --name devflow-fodr-setup --memory 2g --env-file ~/.devflow/fodr.env -e DEVFLOW_URL=http://host.docker.internal:9080 -e DEVFLOW_BASE_IMAGE=devflow-worker:dev devflow-worker:dev; }";
 
 /** A project that runs always, as a new one does. */
 const ALWAYS: ProjectSchedules = {
@@ -142,11 +132,11 @@ const REGISTERED: ProjectSetup = {
 	check: null,
 	checking: false,
 	problem: null,
-	setup_command: SETUP_COMMAND,
 	proposal: null,
 	can_send_back: false,
 	settings_waits: false,
 	placed: true,
+	setup_machine: "mac-mini",
 	setup: null,
 };
 
@@ -167,7 +157,7 @@ function renderPage(
 	// When it runs, as Dev flow holds it: a save replaces the mode and the
 	// list, as the route does.
 	let schedules: ProjectSchedules = props.schedules ?? ALWAYS;
-	let list: WorkerList = { ...EMPTY, ...props.list };
+	const list: WorkerList = { ...EMPTY, ...props.list };
 	let setup: ProjectSetup = props.setup ?? REGISTERED;
 	// The values as Dev flow holds them: a given value is answered as its
 	// name and when, never the value, as the route answers it.
@@ -185,10 +175,6 @@ function renderPage(
 			return Promise.resolve(2);
 		}),
 		loadWorkers: vi.fn(() => Promise.resolve(list)),
-		makeKey: vi.fn(() => {
-			list = { ...list, key_made_at: "2026-11-17T12:00:00+00:00" };
-			return Promise.resolve({ key: KEY, save_command: SAVE });
-		}),
 		loadSettings: vi.fn(() =>
 			Promise.resolve({
 				pickup_label: "devflow",
@@ -295,7 +281,6 @@ function renderPage(
 			return Promise.resolve(placements);
 		}),
 		saveWorkerMemory: vi.fn((_id: string, gb: number) => Promise.resolve(gb)),
-		copy: vi.fn(() => Promise.resolve()),
 		back: vi.fn(),
 	};
 	const {
@@ -339,11 +324,11 @@ describe("a project's setup", () => {
 		check: failedCheck,
 		checking: false,
 		problem: null,
-		setup_command: SETUP_COMMAND,
 		proposal: null,
 		can_send_back: false,
 		settings_waits: false,
 		placed: true,
+		setup_machine: "mac-mini",
 		setup: null,
 	};
 
@@ -363,11 +348,11 @@ describe("a project's setup", () => {
 		check: null,
 		checking: false,
 		problem: ".devflow/Dockerfile is missing.",
-		setup_command: SETUP_COMMAND,
 		proposal: null,
 		can_send_back: false,
 		settings_waits: false,
 		placed: true,
+		setup_machine: "mac-mini",
 		setup: {
 			number: 1,
 			branch: "devflow/setup",
@@ -406,20 +391,18 @@ describe("a project's setup", () => {
 		},
 	};
 
-	test("a project without .devflow/ shows its setup run, its command and what it could not settle", async () => {
-		const { mergeSetup, copy } = renderPage({ setup: waiting });
+	test("a project without .devflow/ shows its setup run, where its worker starts and what it could not settle", async () => {
+		const { mergeSetup } = renderPage({ setup: waiting });
 
 		const panel = await screen.findByRole("article", { name: "Setting it up" });
 		const run = within(panel).getByRole("region", { name: "The setup run" });
-		// Why it is due, and the command that starts its worker, to copy.
+		// Why it is due, and the machine its worker starts on, with no command.
 		expect(
 			within(run).getByText(".devflow/Dockerfile is missing."),
 		).toBeTruthy();
-		expect(within(run).getByText(SETUP_COMMAND)).toBeTruthy();
-		fireEvent.click(
-			within(run).getByRole("button", { name: "Copy the command" }),
-		);
-		expect(copy).toHaveBeenCalledWith(SETUP_COMMAND);
+		expect(within(run).getByText(setupWorkerLine("mac-mini"))).toBeTruthy();
+		expect(within(run).queryByRole("button", { name: /Copy/ })).toBeNull();
+		expect(within(run).queryByText(/key/)).toBeNull();
 		// Where it is, its review, and its pull request.
 		expect(within(run).getByText("Waits for you")).toBeTruthy();
 		expect(
@@ -553,7 +536,7 @@ describe("a project's setup", () => {
 		expect(
 			within(run).getByRole("list", { name: "What it could not settle" }),
 		).toBeTruthy();
-		expect(within(run).getByText(SETUP_COMMAND)).toBeTruthy();
+		expect(within(run).getByText(setupWorkerLine("mac-mini"))).toBeTruthy();
 		const merge = within(run).getByRole("button", { name: "Merge" });
 		expect(merge.className).toMatch(/primary/);
 		await screen.findByRole("article", { name: "Workers" });
@@ -628,6 +611,7 @@ describe("a project's setup", () => {
 		},
 		settings_waits: true,
 		placed: true,
+		setup_machine: "mac-mini",
 		setup: {
 			...(waiting.setup as NonNullable<ProjectSetup["setup"]>),
 			state: "done",
@@ -644,6 +628,25 @@ describe("a project's setup", () => {
 				: (step.textContent ?? "").startsWith("To come: ")
 					? "to come"
 					: "unsaid";
+
+	test("the worker step says its machines start the worker, with no command", async () => {
+		renderPage({
+			setup: {
+				...twoDone,
+				steps: twoDone.steps.map((each) => ({
+					...each,
+					done: each.step !== "worker" && each.step !== "check",
+				})),
+				settings_waits: false,
+			},
+		});
+
+		const card = await screen.findByRole("article", { name: "Setting it up" });
+		expect(within(card).getByText(STEP_NOW.worker as string)).toBeTruthy();
+		expect(
+			within(card).queryByText(/Start a worker|docker|~\/\.devflow/),
+		).toBeNull();
+	});
 
 	test("a project setting up shows its steps in place of its cards, the current one open", async () => {
 		const { loadCards } = renderPage({ setup: twoDone });
@@ -758,6 +761,7 @@ describe("a project's setup", () => {
 				),
 				settings_waits: false,
 				placed: true,
+				setup_machine: "mac-mini",
 				checking: true,
 			},
 		});
@@ -790,6 +794,7 @@ describe("a project's setup", () => {
 		},
 		settings_waits: true,
 		placed: true,
+		setup_machine: "mac-mini",
 	};
 
 	test("the settings step is not offered before the setup's pull request merged", async () => {
@@ -1246,186 +1251,6 @@ describe("a project's page", () => {
 		// The settings are edited on their own page, never in a panel here.
 		expect(screen.queryByRole("article", { name: "Edit settings" })).toBeNull();
 	});
-
-	test("without a key or a worker, it offers to make the key", async () => {
-		renderPage();
-
-		const workers = within(await panel());
-		expect(await workers.findByText(NO_WORKER)).toBeTruthy();
-		expect(workers.getByText("It has no key yet.")).toBeTruthy();
-		expect(workers.getByRole("button", { name: "Make a key" })).toBeTruthy();
-		expect(
-			workers.queryByRole("button", { name: "Make a new key" }),
-		).toBeNull();
-	});
-});
-
-describe("the worker key", () => {
-	test("is shown once, with a button that copies it", async () => {
-		const { makeKey, copy, loadWorkers } = renderPage();
-		const workers = within(await panel());
-
-		fireEvent.click(await workers.findByRole("button", { name: "Make a key" }));
-
-		const shown = within(
-			await workers.findByRole("region", { name: "The new key" }),
-		);
-		expect(shown.getByText(KEY).tagName).toBe("CODE");
-		expect(shown.getByText(SHOWN_ONCE)).toBeTruthy();
-		expect(makeKey).toHaveBeenCalledWith(ID);
-		// Read again, so the page knows there is a key now.
-		await waitFor(() => expect(loadWorkers).toHaveBeenCalledTimes(2));
-		expect(
-			await workers.findByRole("button", { name: "Make a new key" }),
-		).toBeTruthy();
-
-		fireEvent.click(shown.getByRole("button", { name: "Copy the key" }));
-
-		expect(await shown.findByRole("button", { name: "Copied" })).toBeTruthy();
-		expect(copy).toHaveBeenCalledWith(KEY);
-	});
-
-	test("a key that could not be copied says so", async () => {
-		renderPage({ copy: () => Promise.reject(new Error("denied")) });
-		const workers = within(await panel());
-		fireEvent.click(await workers.findByRole("button", { name: "Make a key" }));
-		const shown = within(
-			await workers.findByRole("region", { name: "The new key" }),
-		);
-
-		fireEvent.click(shown.getByRole("button", { name: "Copy the key" }));
-
-		expect((await shown.findByRole("alert")).textContent).toBe(NOT_COPIED);
-		expect(shown.getByText(KEY)).toBeTruthy();
-	});
-
-	test("once one was made, the page shows when and never the key", async () => {
-		renderPage({
-			list: { key_made_at: "2026-11-17T08:30:00+00:00", workers: [] },
-		});
-		const workers = within(await panel());
-
-		expect(await workers.findByText(/^Key made/)).toBeTruthy();
-		expect(
-			workers
-				.getByText(/^Key made/)
-				.querySelector("time")
-				?.getAttribute("dateTime"),
-		).toBe("2026-11-17T08:30:00+00:00");
-		expect(workers.queryByRole("region", { name: "The new key" })).toBeNull();
-		expect(workers.queryByRole("button", { name: "Make a key" })).toBeNull();
-	});
-
-	test("making a new one warns that the old one stops working, and waits for a yes", async () => {
-		const { makeKey } = renderPage({
-			list: { key_made_at: "2026-11-17T08:30:00+00:00", workers: [] },
-		});
-		const workers = within(await panel());
-
-		fireEvent.click(
-			await workers.findByRole("button", { name: "Make a new key" }),
-		);
-
-		const dialog = within(
-			screen.getByRole("dialog", { name: "Make a new key?" }),
-		);
-		expect(dialog.getByText(/The old key stops working at once/)).toBeTruthy();
-		expect(makeKey).not.toHaveBeenCalled();
-		fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-		expect(makeKey).not.toHaveBeenCalled();
-
-		fireEvent.click(workers.getByRole("button", { name: "Make a new key" }));
-		fireEvent.click(
-			within(screen.getByRole("dialog", { name: "Make a new key?" })).getByRole(
-				"button",
-				{
-					name: "Make a new key",
-				},
-			),
-		);
-
-		expect(await workers.findByText(KEY)).toBeTruthy();
-		expect(makeKey).toHaveBeenCalledOnce();
-	});
-
-	test("a key that was not made says so", async () => {
-		renderPage({ makeKey: () => Promise.reject(new Error("503")) });
-		const workers = within(await panel());
-
-		fireEvent.click(await workers.findByRole("button", { name: "Make a key" }));
-
-		expect((await workers.findByRole("alert")).textContent).toBe(NOT_MADE);
-		expect(workers.queryByRole("region", { name: "The new key" })).toBeNull();
-	});
-});
-
-describe("starting a worker", () => {
-	test("the start command is shown before a key, with a button that copies it", async () => {
-		const { copy } = renderPage();
-		fireEvent.click(
-			await screen.findByRole("button", { name: "Start a worker" }),
-		);
-		const start = within(
-			await screen.findByRole("region", { name: "Start a worker" }),
-		);
-
-		expect(start.getByText(PASTE)).toBeTruthy();
-		expect(start.queryByRole("region", { name: "Save the key" })).toBeNull();
-		const command = within(
-			start.getByRole("region", { name: "Build and start the worker" }),
-		);
-		expect(command.getByText(START, { normalizer: (t) => t }).tagName).toBe(
-			"CODE",
-		);
-		expect(
-			command.getByText(START, { normalizer: (t) => t }).textContent,
-		).not.toContain("dfw_");
-
-		fireEvent.click(
-			command.getByRole("button", { name: "Copy the start command" }),
-		);
-
-		expect(await command.findByRole("button", { name: "Copied" })).toBeTruthy();
-		expect(copy).toHaveBeenCalledWith(START);
-	});
-
-	test("the save command is shown once, after the key is made", async () => {
-		const { copy } = renderPage();
-		const workers = within(await panel());
-		fireEvent.click(await workers.findByRole("button", { name: "Make a key" }));
-
-		const save = within(
-			await workers.findByRole("region", { name: "Save the key" }),
-		);
-		expect(save.getByText(SAVE, { normalizer: (t) => t })).toBeTruthy();
-		fireEvent.click(
-			save.getByRole("button", { name: "Copy the save command" }),
-		);
-		expect(await save.findByRole("button", { name: "Copied" })).toBeTruthy();
-		expect(copy).toHaveBeenCalledWith(SAVE);
-		// The start command stays, after it.
-		expect(
-			workers.getByRole("region", { name: "Build and start the worker" }),
-		).toBeTruthy();
-	});
-
-	test("a command that could not be copied says so", async () => {
-		renderPage({ copy: () => Promise.reject(new Error("denied")) });
-		fireEvent.click(
-			await screen.findByRole("button", { name: "Start a worker" }),
-		);
-		const command = within(
-			await screen.findByRole("region", { name: "Build and start the worker" }),
-		);
-
-		fireEvent.click(
-			command.getByRole("button", { name: "Copy the start command" }),
-		);
-
-		expect((await command.findByRole("alert")).textContent).toBe(
-			NOT_COPIED_COMMAND,
-		);
-	});
 });
 
 describe("a project that hands out no work", () => {
@@ -1495,7 +1320,7 @@ describe("a project that hands out no work", () => {
 		// On the subscription it says nothing of the key.
 		renderPage();
 		const plain = within(await panel());
-		await plain.findByText("It has no key yet.");
+		await plain.findByText(NO_WORKER);
 		expect(plain.queryByText(/Running on the API key/)).toBeNull();
 	});
 
@@ -1509,7 +1334,7 @@ describe("a project that hands out no work", () => {
 		renderPage();
 
 		const workers = await panel();
-		await within(workers).findByText("It has no key yet.");
+		await within(workers).findByText(NO_WORKER);
 		expect(within(workers).queryByText(/hands out no work/)).toBeNull();
 	});
 });
@@ -1537,14 +1362,13 @@ describe("the workers", () => {
 	test("a project that hands out work says nothing of it", async () => {
 		renderPage();
 		const workers = within(await panel());
-		await workers.findByText("It has no key yet.");
+		await workers.findByText(NO_WORKER);
 		expect(workers.queryByText("No work")).toBeNull();
 	});
 
-	test("one on an old recipe or base image says to run the command again", async () => {
+	test("one on an old recipe or base image says its machine rebuilds it", async () => {
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [
 					{
 						...worker("old-recipe", "2026-11-17T11:59:00+00:00"),
@@ -1564,25 +1388,85 @@ describe("the workers", () => {
 		).getAllByRole("listitem");
 		expect(
 			within(recipe as HTMLElement).getByText(
-				"Personal-platform's recipe has changed: run the command again",
+				"Personal-platform's recipe has changed: its machine rebuilds it",
 			),
 		).toBeTruthy();
 		expect(within(recipe as HTMLElement).getByText("Rebuild")).toBeTruthy();
 		expect(
 			within(base as HTMLElement).getByText(
-				"A new base image was released: run the command again",
+				"A new base image was released: its machine rebuilds it",
 			),
 		).toBeTruthy();
 		expect(within(current as HTMLElement).queryByText("Rebuild")).toBeNull();
 		expect(
-			within(current as HTMLElement).queryByText(/run the command again/),
+			within(current as HTMLElement).queryByText(/its machine rebuilds it/),
 		).toBeNull();
+	});
+
+	test("the Workers card shows each worker's machine and no commands", async () => {
+		renderPage({
+			list: {
+				workers: [
+					{
+						...worker("fodr-mini-1", "2026-11-17T11:59:00+00:00"),
+						machine_name: "mac-mini",
+						slot_kind: "worker",
+						slot_number: 1,
+					},
+					{
+						...worker("fodr-box-2", "2026-11-17T11:59:00+00:00"),
+						machine_name: "build-box",
+						slot_kind: "worker",
+						slot_number: 2,
+						rebuild: "recipe",
+					},
+					{
+						...worker("fodr-setup", "2026-11-17T11:59:00+00:00"),
+						machine_name: "build-box",
+						slot_kind: "setup",
+						slot_number: 1,
+						rebuild: "base_image",
+					},
+				],
+			},
+		});
+
+		const [mini, box, setup] = within(
+			await screen.findByRole("list", { name: "Workers" }),
+		).getAllByRole("listitem");
+		expect(
+			within(mini as HTMLElement).getByText("On mac-mini, worker 1"),
+		).toBeTruthy();
+		expect(
+			within(box as HTMLElement).getByText("On build-box, worker 2"),
+		).toBeTruthy();
+		expect(
+			within(box as HTMLElement).getByText(
+				"Personal-platform's recipe has changed: its machine rebuilds it",
+			),
+		).toBeTruthy();
+		expect(
+			within(setup as HTMLElement).getByText("On build-box, the setup worker"),
+		).toBeTruthy();
+		expect(
+			within(setup as HTMLElement).getByText(
+				"A new base image was released: its machine rebuilds it",
+			),
+		).toBeTruthy();
+
+		// No key and no command: the machine program starts every worker.
+		const card = screen.getByRole("article", { name: "Workers" });
+		for (const name of ["Make a key", "Make a new key", "Start a worker"]) {
+			expect(within(card).queryByRole("button", { name })).toBeNull();
+		}
+		expect(within(card).queryByText(/key/i)).toBeNull();
+		expect(within(card).queryByText(/command/i)).toBeNull();
+		expect(within(card).queryByText(/terminal/i)).toBeNull();
 	});
 
 	test("each is listed with what it runs and when it was last seen", async () => {
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [worker("fodr-worker-1", "2026-11-17T11:57:00+00:00")],
 			},
 		});
@@ -1603,7 +1487,6 @@ describe("the workers", () => {
 	test("one quiet for ten minutes shows as not seen since then", async () => {
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [
 					worker("quiet", "2026-11-17T11:50:00+00:00"),
 					worker("recent", "2026-11-17T11:50:01+00:00"),
@@ -1635,7 +1518,6 @@ describe("the workers", () => {
 		const markup = '<img src=x onerror="window.pwned=1">';
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [
 					{
 						...worker("w", "2026-11-17T11:59:00+00:00"),
@@ -1764,6 +1646,7 @@ describe("where its workers run", () => {
 				state: "setting_up",
 				steps: REGISTERED.steps.map((step) => ({ ...step, done: false })),
 				placed: false,
+				setup_machine: null,
 			},
 		});
 		const setup = await screen.findByRole("article", { name: "Setting it up" });
@@ -1991,6 +1874,7 @@ describe("a project's values", () => {
 				...valuesDue,
 				settings_waits: true,
 				placed: true,
+				setup_machine: "mac-mini",
 				steps: valuesDue.steps.map((each) =>
 					each.step === "settings" ? { ...each, done: false } : each,
 				),
@@ -2113,10 +1997,9 @@ describe("a project's page, cards first", () => {
 		expect(await screen.findByText("1 card: 1 queued.")).toBeTruthy();
 	});
 
-	test("workers are a compact card, and Start a worker shows the commands", async () => {
+	test("workers are a compact card", async () => {
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [worker("fodr-mini-1", "2026-11-17T11:59:00+00:00")],
 			},
 		});
@@ -2136,49 +2019,11 @@ describe("a project's page, cards first", () => {
 		).getAllByRole("listitem");
 		expect(row?.classList.contains(styles.worker as string)).toBe(true);
 		expect(within(row as HTMLElement).getByText("fodr-mini-1")).toBeTruthy();
-		// The key's date.
-		expect(
-			workers
-				.getByText(/^Key made/)
-				.querySelector("time")
-				?.getAttribute("dateTime"),
-		).toBe("2026-11-17T08:30:00+00:00");
-
-		// The commands are behind "Start a worker".
-		expect(
-			workers.queryByRole("region", { name: "Build and start the worker" }),
-		).toBeNull();
-		const start = workers.getByRole("button", { name: "Start a worker" });
-		expect(start.getAttribute("aria-expanded")).toBe("false");
-		fireEvent.click(start);
-		expect(start.getAttribute("aria-expanded")).toBe("true");
-		const commands = within(
-			workers.getByRole("region", { name: "Start a worker" }),
-		);
-		expect(commands.getByText(PASTE)).toBeTruthy();
-		expect(
-			commands.getByRole("region", { name: "Build and start the worker" }),
-		).toBeTruthy();
-		expect(commands.queryByRole("region", { name: "Save the key" })).toBeNull();
-
-		// A new key is still shown once, with the command that saves it.
-		fireEvent.click(workers.getByRole("button", { name: "Make a new key" }));
-		fireEvent.click(
-			within(screen.getByRole("dialog", { name: "Make a new key?" })).getByRole(
-				"button",
-				{ name: "Make a new key" },
-			),
-		);
-		expect(
-			await workers.findByRole("region", { name: "The new key" }),
-		).toBeTruthy();
-		expect(workers.getByRole("region", { name: "Save the key" })).toBeTruthy();
 	});
 
 	test("a worker quiet for ten minutes leaves the workers Idle", async () => {
 		renderPage({
 			list: {
-				key_made_at: "2026-11-17T08:30:00+00:00",
 				workers: [worker("fodr-mini-1", "2026-11-17T11:50:00+00:00")],
 			},
 		});
@@ -2186,22 +2031,6 @@ describe("a project's page, cards first", () => {
 		const workers = within(await panel());
 		expect(await workers.findByText("Idle")).toBeTruthy();
 		expect(workers.queryByText("Running")).toBeNull();
-	});
-
-	test("a new key opens the commands, so its save command is not missed", async () => {
-		renderPage();
-		const workers = within(await panel());
-
-		fireEvent.click(await workers.findByRole("button", { name: "Make a key" }));
-
-		expect(
-			await workers.findByRole("region", { name: "Save the key" }),
-		).toBeTruthy();
-		expect(
-			workers
-				.getByRole("button", { name: "Start a worker" })
-				.getAttribute("aria-expanded"),
-		).toBe("true");
 	});
 
 	test("settings are a summary with Edit settings", async () => {

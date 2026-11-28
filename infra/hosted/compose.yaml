@@ -179,11 +179,9 @@ services:
       # unset, so its default, a minute, stands.
       DEVFLOW_POLL_SECONDS: ${DEVFLOW_POLL_SECONDS:-}
       # The worker's base image, the devflow-worker service's below at this release's tag, which a
-      # project's worker is built FROM and must report to be given work; and the address a worker
-      # calls Dev flow at from its container on this machine, the proxy's published port, unless
-      # .env says otherwise. See "Starting a worker" in devflow/README.md.
+      # project's worker is built FROM and must report to be given work. A worker's address is the
+      # machine program's own. See "Starting a worker" in devflow/README.md.
       DEVFLOW_WORKER_IMAGE: platform-hosted/devflow-worker:${PLATFORM_RELEASE:-dev}
-      DEVFLOW_WORKER_URL: ${DEVFLOW_WORKER_URL:-http://host.docker.internal:9080}
       # The address the machine this copy runs on reaches Dev flow at, the proxy's published one,
       # which the second command of "Add a machine" names, since this machine cannot reach its own
       # public origin; and the release, which a machine's hello answers. See "Machines" in

@@ -541,10 +541,12 @@ public sealed class SetupRunTests
     {
         await using var jobs = await Unset();
 
-        // Before any run, the step says why it is due and shows the command that starts its worker.
+        // Before any run, the step says why it is due and names the machine its setup worker starts
+        // on, the one the project is placed on, and no command.
         var before = await Steps(jobs);
         Assert.Equal(".devflow/Dockerfile is missing.", (string)before["problem"]!);
-        Assert.Contains("--name devflow-personal-platform-setup", (string)before["setup_command"]!, StringComparison.Ordinal);
+        Assert.Equal("mac-mini", (string?)before["setup_machine"]);
+        Assert.False(before.AsObject().ContainsKey("setup_command"));
         Assert.Null(before["setup"]);
 
         await Approved(jobs);

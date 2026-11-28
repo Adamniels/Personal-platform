@@ -25,7 +25,6 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
-	useId,
 	useState,
 } from "react";
 import { describe } from "./actions";
@@ -69,17 +68,11 @@ import { duration } from "./waiting";
 
 export type WorkerList = GetAnswer<"/projects/{id}/workers">;
 export type Worker = WorkerList["workers"][number];
-export type WorkerKey = components["schemas"]["WorkerKey"];
 export type Placement = components["schemas"]["Placement"];
 export type PlacementRequest = components["schemas"]["PlacementRequest"];
 
 export const NO_WORKER = "No worker has said hello yet.";
 export const NOT_READ = "The workers could not be read. Try again.";
-export const NOT_MADE = "The key was not made. Try again.";
-export const NOT_COPIED =
-	"The key could not be copied. Select it and copy it by hand.";
-export const SHOWN_ONCE =
-	"Shown once. Copy it now: Dev flow keeps only a hash of it and cannot show it again.";
 export const NOT_COPIED_COMMAND =
 	"The command could not be copied. Select it and copy it by hand.";
 /** What the Workers card says while the project is placed on no machine,
@@ -97,16 +90,19 @@ export const wantedLine = (workers: number) =>
 	workers === 1 ? "1 worker wanted" : `${workers} workers wanted`;
 const MOST_WORKERS = 8;
 const MEMORY = { least: 1, most: 16 };
-export const PASTE =
-	"Paste these in a terminal on the machine that runs the workers. Running the second again replaces the worker.";
 /** What a worker that needs building again says, by why. */
 export const rebuildNotice = (
 	project: string,
 	rebuild: NonNullable<Worker["rebuild"]>,
 ) =>
 	rebuild === "recipe"
-		? `${project}'s recipe has changed: run the command again`
-		: "A new base image was released: run the command again";
+		? `${project}'s recipe has changed: its machine rebuilds it`
+		: "A new base image was released: its machine rebuilds it";
+/** Where a worker runs: its machine, and its slot there. */
+export const slotLine = (worker: Worker) =>
+	worker.slot_kind === "setup"
+		? `On ${worker.machine_name}, the setup worker`
+		: `On ${worker.machine_name}, worker ${worker.slot_number}`;
 /** The list's held of a pause, the only holds before the daily budget. */
 const PAUSED = ["all_paused", "paused"];
 
@@ -144,9 +140,6 @@ export type ProjectApi = SettingsApi &
 	SchedulesApi & {
 		loadProjects: () => Promise<Project[]>;
 		loadWorkers: (id: string) => Promise<WorkerList>;
-		/** Makes the project's key, replacing its last, and answers it with
-		 * the command that saves it. */
-		makeKey: (id: string) => Promise<WorkerKey>;
 		/** The user's machines, as the Machines tab lists them. */
 		loadMachines: () => Promise<Machine[]>;
 		/** Where the project's workers run, each machine placed with its
@@ -171,8 +164,6 @@ export type ProjectPageProps = ProjectApi & {
 	id: string;
 	/** The time, in milliseconds since the epoch, workers are judged by. */
 	now: () => number;
-	/** Copies text to the clipboard, the browser's by default. */
-	copy?: (text: string) => Promise<void>;
 	/** Goes back to the Projects tab. */
 	back: () => void;
 };
@@ -193,18 +184,14 @@ const PILLS: { group: keyof CardCounts; label: string; tone: string }[] = [
 	{ group: "done", label: "Done", tone: "done" },
 ];
 
-const clipboard = (text: string) => navigator.clipboard.writeText(text);
-
 /** The project's header, its cards column and its side column, or a not found state when the
  * caller has no project by that id. Nothing before the projects answer. */
 export function ProjectPage({
 	id,
 	now,
-	copy = clipboard,
 	back,
 	loadProjects,
 	loadWorkers,
-	makeKey,
 	loadMachines,
 	loadPlacements,
 	savePlacements,
@@ -384,8 +371,6 @@ export function ProjectPage({
 	// step is the owner's.
 	const progress =
 		setup?.state === "setting_up" ? setupProgress(setup) : undefined;
-	// A setup card holds the page's one primary, its current step's, so the
-	// Workers card's offer to make a key steps back to a secondary.
 	const setupShown = setup !== undefined && setup !== null && setupShows(setup);
 	return (
 		<>
@@ -460,7 +445,6 @@ export function ProjectPage({
 							runSetupAgain={runSetupAgain}
 							sendSetupBack={sendSetupBack}
 							acceptProposal={acceptProposal}
-							copy={copy}
 							reload={reloadSetup}
 							values={{ loadValues, giveValue, removeValue }}
 						/>
@@ -475,10 +459,7 @@ export function ProjectPage({
 						id={id}
 						project={project.name}
 						now={now}
-						copy={copy}
 						loadWorkers={loadWorkers}
-						makeKey={makeKey}
-						primary={!setupShown}
 						where={
 							<WhereItRuns
 								id={id}
@@ -679,55 +660,28 @@ export function EditSettings({ id }: { id: string }) {
 
 type WorkersPanelProps = Pick<
 	ProjectPageProps,
-	"id" | "now" | "loadWorkers" | "makeKey"
+	"id" | "now" | "loadWorkers"
 > & {
 	/** The repository's name, as the rebuild notice names the project. */
 	project: string;
-	copy: (text: string) => Promise<void>;
-	/** Whether "Make a key" may be the page's primary: not while a setup
-	 * card holds it. */
-	primary: boolean;
 	/** "Where its workers run", above the workers that said hello. */
 	where: ReactNode;
 };
 
 /** The Workers card: Running while a worker was seen in the last ten
  * minutes, else Idle; why no work is handed out, when none is; how many
- * workers have said hello, in thin numerals, each an inset; the key when it
- * has just been made, or the date it was made; and "Start a worker", which
- * shows the commands that start one, with "Make a key", or "Make a new key"
- * behind a warning once there is one. */
+ * workers have said hello, in thin numerals, each an inset with its machine
+ * and slot. The machine program starts every worker, so the card holds no
+ * command. */
 function WorkersPanel({
 	id,
 	project,
 	now,
-	copy,
 	loadWorkers,
-	makeKey,
-	primary,
 	where,
 }: WorkersPanelProps) {
 	const [list, setList] = useState<WorkerList>();
 	const [readFailed, setReadFailed] = useState(false);
-	const [key, setKey] = useState<WorkerKey | null>(null);
-	const [making, setMaking] = useState(false);
-	const [confirming, setConfirming] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	// Whether "Start a worker" shows its commands.
-	const [starting, setStarting] = useState(false);
-	const commands = useId();
-
-	const reload = useCallback(
-		() =>
-			loadWorkers(id).then(
-				(answer) => {
-					setList(answer);
-					setReadFailed(false);
-				},
-				() => setReadFailed(true),
-			),
-		[id, loadWorkers],
-	);
 
 	useEffect(() => {
 		let current = true;
@@ -744,191 +698,88 @@ function WorkersPanel({
 		};
 	}, [id, loadWorkers]);
 
-	const make = async () => {
-		setConfirming(false);
-		setMaking(true);
-		try {
-			setKey(await makeKey(id));
-			// The command that saves the key is shown only now, so the commands
-			// open with it rather than wait behind "Start a worker".
-			setStarting(true);
-			setError(null);
-			await reload();
-		} catch {
-			setError(NOT_MADE);
-		}
-		setMaking(false);
-	};
-
 	const at = now();
 	const running =
 		list?.workers.some(
 			(worker) => at - Date.parse(worker.last_seen_at) < QUIET_MS,
 		) ?? false;
-	const hasKey = key !== null || (list?.key_made_at ?? null) !== null;
-	const actions =
-		list === undefined ? undefined : (
-			<div className={styles.actions}>
-				<Button
-					kind="secondary"
-					aria-expanded={starting}
-					aria-controls={commands}
-					onClick={() => setStarting((open) => !open)}
-				>
-					Start a worker
-				</Button>
-				{hasKey ? (
-					<Button
-						kind="ghost"
-						disabled={making}
-						onClick={() => setConfirming(true)}
-					>
-						Make a new key
-					</Button>
-				) : (
-					<Button
-						kind={primary ? "primary" : "secondary"}
-						disabled={making}
-						onClick={make}
-					>
-						Make a key
-					</Button>
-				)}
-			</div>
-		);
-
 	return (
-		<>
-			<Card
-				title="Workers"
-				className={styles.card}
-				aside={
-					list === undefined ? undefined : running ? (
-						<Status tone="running">Running</Status>
-					) : (
-						<Status tone="idle">Idle</Status>
-					)
-				}
-				footer={actions}
-			>
-				<div className={styles.body}>
-					{/* The daily budget holds the project after a pause and before
+		<Card
+			title="Workers"
+			className={styles.card}
+			aside={
+				list === undefined ? undefined : running ? (
+					<Status tone="running">Running</Status>
+				) : (
+					<Status tone="idle">Idle</Status>
+				)
+			}
+		>
+			<div className={styles.body}>
+				{/* The daily budget holds the project after a pause and before
 					    every other hold, as the one rule has it, so it is said in
 					    their place. */}
-					{list?.budget && !PAUSED.includes(list.held ?? "") ? (
-						<p className={styles.held}>
-							<Status tone="needs-you">No work</Status>
-							<span>{list.budget.sentence}</span>
-							<RaiseTheBudget id={id} />
-						</p>
-					) : list?.held ? (
-						<p className={styles.held}>
-							<Status tone="needs-you">No work</Status>
-							<span>{heldNotice(list.held)}</span>
-						</p>
-					) : null}
-					{/* While its jobs carry the API key, alone or continuing on it at
+				{list?.budget && !PAUSED.includes(list.held ?? "") ? (
+					<p className={styles.held}>
+						<Status tone="needs-you">No work</Status>
+						<span>{list.budget.sentence}</span>
+						<RaiseTheBudget id={id} />
+					</p>
+				) : list?.held ? (
+					<p className={styles.held}>
+						<Status tone="needs-you">No work</Status>
+						<span>{heldNotice(list.held)}</span>
+					</p>
+				) : null}
+				{/* While its jobs carry the API key, alone or continuing on it at
 					    the subscription's usage limit, until when and what the key
 					    cost today, as the one rule reads it. */}
-					{list?.on_the_key ? (
-						<p className={styles.held} role="status">
-							<span>{list.on_the_key.sentence}</span>
-							<span className={styles.mono}>{list.on_the_key.spend}</span>
-						</p>
-					) : null}
-					{/* Six runs in a row failed outside their cards: a broken machine, a
+				{list?.on_the_key ? (
+					<p className={styles.held} role="status">
+						<span>{list.on_the_key.sentence}</span>
+						<span className={styles.mono}>{list.on_the_key.spend}</span>
+					</p>
+				) : null}
+				{/* Six runs in a row failed outside their cards: a broken machine, a
 					    usage limit or the network, said rather than left silent. See
 					    "Stops" in devflow/README.md. */}
-					{list?.cannot_run ? (
-						<p className={styles.held} role="status">
-							<Status tone="failed">Cannot run</Status>
-							<span>{list.cannot_run}</span>
+				{list?.cannot_run ? (
+					<p className={styles.held} role="status">
+						<Status tone="failed">Cannot run</Status>
+						<span>{list.cannot_run}</span>
+					</p>
+				) : null}
+				{where}
+				{readFailed ? (
+					<p className={styles.error} role="alert">
+						{NOT_READ}
+					</p>
+				) : list === undefined ? null : list.workers.length === 0 ? (
+					<p className={styles.muted}>{NO_WORKER}</p>
+				) : (
+					<>
+						<p className={styles.counted}>
+							<span className={styles.count}>{list.workers.length}</span>
+							<span className={styles.countCaption}>
+								{list.workers.length === 1
+									? "worker has said hello"
+									: "workers have said hello"}
+							</span>
 						</p>
-					) : null}
-					{error === null ? null : (
-						<p className={styles.error} role="alert">
-							{error}
-						</p>
-					)}
-					{where}
-					{readFailed ? (
-						<p className={styles.error} role="alert">
-							{NOT_READ}
-						</p>
-					) : list === undefined ? null : list.workers.length === 0 ? (
-						<p className={styles.muted}>{NO_WORKER}</p>
-					) : (
-						<>
-							<p className={styles.counted}>
-								<span className={styles.count}>{list.workers.length}</span>
-								<span className={styles.countCaption}>
-									{list.workers.length === 1
-										? "worker has said hello"
-										: "workers have said hello"}
-								</span>
-							</p>
-							<ul className={styles.workers} aria-label="Workers">
-								{list.workers.map((worker) => (
-									<WorkerRow
-										key={worker.id}
-										worker={worker}
-										project={project}
-										now={at}
-									/>
-								))}
-							</ul>
-						</>
-					)}
-					{key !== null ? (
-						<ShownKey value={key.key} copy={copy} />
-					) : list?.key_made_at ? (
-						<p className={styles.line}>
-							Key made <When at={list.key_made_at} />.
-						</p>
-					) : list ? (
-						<p className={styles.line}>It has no key yet.</p>
-					) : null}
-					{list === undefined || !starting ? null : (
-						<section
-							id={commands}
-							className={styles.start}
-							aria-label="Start a worker"
-						>
-							<p className={styles.line}>
-								A worker holds this project's key, and asks Dev flow for work
-								with it.
-							</p>
-							<p className={styles.line}>{PASTE}</p>
-							{key !== null ? (
-								<Command
-									label="Save the key"
-									copyLabel="Copy the save command"
-									text={key.save_command}
-									copy={copy}
+						<ul className={styles.workers} aria-label="Workers">
+							{list.workers.map((worker) => (
+								<WorkerRow
+									key={worker.id}
+									worker={worker}
+									project={project}
+									now={at}
 								/>
-							) : null}
-							<Command
-								label="Build and start the worker"
-								copyLabel="Copy the start command"
-								text={list.start_command}
-								copy={copy}
-							/>
-						</section>
-					)}
-				</div>
-			</Card>
-			<Dialog
-				open={confirming}
-				title="Make a new key?"
-				confirmLabel="Make a new key"
-				kind="destructive"
-				onConfirm={make}
-				onCancel={() => setConfirming(false)}
-			>
-				The old key stops working at once. Every worker holding it is refused
-				until it is given the new one.
-			</Dialog>
-		</>
+							))}
+						</ul>
+					</>
+				)}
+			</div>
+		</Card>
 	);
 }
 
@@ -1156,45 +1007,6 @@ function MachinesLink() {
 	);
 }
 
-/** The key, the one time it is shown, with a button that copies it. */
-function ShownKey({
-	value,
-	copy,
-}: {
-	value: string;
-	copy: (text: string) => Promise<void>;
-}) {
-	const [copied, setCopied] = useState(false);
-	const [failed, setFailed] = useState(false);
-
-	const copyKey = async () => {
-		try {
-			await copy(value);
-			setCopied(true);
-			setFailed(false);
-		} catch {
-			setFailed(true);
-		}
-	};
-
-	return (
-		<section className={styles.key} aria-label="The new key">
-			<code className={styles.value}>{value}</code>
-			<p className={styles.once}>{SHOWN_ONCE}</p>
-			{failed ? (
-				<p className={styles.error} role="alert">
-					{NOT_COPIED}
-				</p>
-			) : null}
-			<div>
-				<Button kind="secondary" onClick={copyKey}>
-					{copied ? "Copied" : "Copy the key"}
-				</Button>
-			</div>
-		</section>
-	);
-}
-
 /** A command to paste, labelled, in the mono font on an inset, with a
  * button that copies it; a feature's page shows its branch's with it. */
 export function Command({
@@ -1241,7 +1053,8 @@ export function Command({
 	);
 }
 
-/** A worker as an inset row: its name, what it runs, when it was last seen,
+/** A worker as an inset row: its name, its machine and slot, what it runs,
+ * when it was last seen,
  * or, quiet for ten minutes, since when it has not been, and, when it needs
  * building again, why. */
 function WorkerRow({
@@ -1258,6 +1071,7 @@ function WorkerRow({
 	return (
 		<li className={styles.worker}>
 			<span className={styles.workerName}>{worker.name}</span>
+			<span className={styles.runs}>{slotLine(worker)}</span>
 			{worker.rebuild ? (
 				<span className={styles.rebuild}>
 					<Status tone="needs-you">Rebuild</Status>

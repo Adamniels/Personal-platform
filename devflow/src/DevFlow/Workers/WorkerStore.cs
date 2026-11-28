@@ -3,7 +3,6 @@ using Dapper;
 using DevFlow.CodeHost;
 
 using DevFlow.Link;
-using DevFlow.Recipes;
 
 using PlatformData;
 
@@ -19,16 +18,17 @@ namespace DevFlow.Workers;
 /// <param name="Rebuild">Why it needs building again, so it is given no work: <c>recipe</c> when
 /// it runs another version of the recipe than Dev flow last read, <c>base_image</c> when it runs on
 /// another base image than <c>DEVFLOW_WORKER_IMAGE</c>; null when it needs neither.</param>
-public sealed record Worker(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTimeOffset FirstSeenAt, DateTimeOffset LastSeenAt, string? Rebuild);
+/// <param name="MachineName">The name of the machine its slot is on.</param>
+/// <param name="SlotKind">Its slot's kind, <c>worker</c> or <c>setup</c>.</param>
+/// <param name="SlotNumber">Its slot's number among the project's slots of that kind on the
+/// machine.</param>
+public sealed record Worker(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTimeOffset FirstSeenAt, DateTimeOffset LastSeenAt, string? Rebuild, string MachineName, string SlotKind, int SlotNumber);
 
 /// <summary>What <c>GET /devflow/api/projects/{id}/workers</c> answers.</summary>
-/// <param name="KeyMadeAt">When the project's key was made, null before one has been; never the
-/// key.</param>
 /// <param name="RecipeVersion">The version of the project's recipe as Dev flow last read it, the
 /// commit; null before it has been read, or when the default branch has none.</param>
-/// <param name="StartCommand">The command that builds and starts the project's worker, which never
-/// holds the key.</param>
-/// <param name="Workers">Every worker that has said hello, by when it first did.</param>
+/// <param name="Workers">Every worker that has said hello whose slot is still there, by when it
+/// first did.</param>
 /// <param name="Held">Why the project hands out no work whichever worker asks, the first that
 /// applies: <c>all_paused</c> when its user paused everything, <c>paused</c> when its user paused
 /// it, both from <see cref="Jobs.Pauses.PauseSql"/>; <c>stopped</c> when something landed on its default branch that Dev flow did not put
@@ -46,7 +46,7 @@ public sealed record Worker(Guid Id, string Name, string RecipeVersion, string B
 /// <param name="OnTheKey">While the project's jobs carry the API key, alone or continuing on it
 /// while the user's subscription is limited, until when and what the key cost today, by
 /// <see cref="Usage.ApiCap"/>; null while they carry the subscription.</param>
-public sealed record WorkerList(DateTimeOffset? KeyMadeAt, string? RecipeVersion, string StartCommand, IReadOnlyList<Worker> Workers, string? Held, string? CannotRun = null, BudgetHold? Budget = null, KeyState? OnTheKey = null);
+public sealed record WorkerList(string? RecipeVersion, IReadOnlyList<Worker> Workers, string? Held, string? CannotRun = null, BudgetHold? Budget = null, KeyState? OnTheKey = null);
 
 /// <summary>A project whose jobs carry the API key, as its page says it.</summary>
 /// <param name="Until">For one continuing on the key, the subscription's reset, in the user's
@@ -97,6 +97,11 @@ public enum WorkerState
 
     /// <summary>It runs an older recipe or another base image, and is given no work.</summary>
     NeedsRebuild,
+
+    /// <summary>Its slot is not wanted, or gone, so it is given no work, as a worker needing a
+    /// rebuild is; a run it holds still finishes. Its machine removes it once that run
+    /// ended.</summary>
+    NotWanted,
 }
 
 /// <summary>What a worker reports when it says hello.</summary>
@@ -112,9 +117,9 @@ public sealed record WorkerHello(Guid WorkerId, string Name, string RecipeVersio
 public sealed class WorkerStore(UserDb database, TimeProvider time)
 {
     /// <summary>
-    /// Records the worker, or brings it up to date when it has said hello before: what it reports
-    /// now, and now as when it was last seen, keeping when it was first. False when the project is
-    /// gone, which a key that was just found makes rare.
+    /// Records the worker under its key's slot, or brings it up to date when it has said hello
+    /// before: its slot, what it reports now, and now as when it was last seen, keeping when it was
+    /// first. False when the project is gone, which a key that was just found makes rare.
     /// </summary>
     public async Task<bool> Hello(WorkerCaller caller, WorkerHello hello, CancellationToken cancellationToken)
     {
@@ -123,38 +128,42 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
         var now = Now();
         return await database.InUserTransaction(caller.UserId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
-            INSERT INTO workers (project_id, id, user_id, name, recipe_version, base_image, first_seen_at, last_seen_at)
-            SELECT id, @workerId, user_id, @name, @recipeVersion, @baseImage, @now, @now FROM projects WHERE id = @projectId
+            INSERT INTO workers (project_id, id, user_id, slot_id, name, recipe_version, base_image, first_seen_at, last_seen_at)
+            SELECT id, @workerId, user_id, @slotId, @name, @recipeVersion, @baseImage, @now, @now FROM projects WHERE id = @projectId
             ON CONFLICT (project_id, id) DO UPDATE SET
+                slot_id = EXCLUDED.slot_id,
                 name = EXCLUDED.name,
                 recipe_version = EXCLUDED.recipe_version,
                 base_image = EXCLUDED.base_image,
                 last_seen_at = EXCLUDED.last_seen_at
             """,
-            new { projectId = caller.ProjectId, hello.WorkerId, hello.Name, hello.RecipeVersion, hello.BaseImage, now },
+            new { projectId = caller.ProjectId, slotId = caller.SlotId, hello.WorkerId, hello.Name, hello.RecipeVersion, hello.BaseImage, now },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken) > 0;
     }
 
-    /// <summary>Marks the worker seen now, and says whether it needs building again, by
-    /// <see cref="RebuildSql"/> with <paramref name="image"/> as the base image released.</summary>
+    /// <summary>Marks the worker seen now, and says whether its key's slot is still wanted, and
+    /// then whether it needs building again, by <see cref="RebuildSql"/> with
+    /// <paramref name="image"/> as the base image released.</summary>
     public async Task<WorkerState> Seen(WorkerCaller caller, Guid workerId, string image, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
         var now = Now();
-        var rebuild = await database.InUserTransaction(caller.UserId, transaction => transaction.Connection!.QueryAsync<string?>(new CommandDefinition(
+        var seen = await database.InUserTransaction(caller.UserId, transaction => transaction.Connection!.QueryAsync<SeenRow>(new CommandDefinition(
             $"""
             UPDATE workers w SET last_seen_at = @now FROM projects p
             WHERE w.project_id = @projectId AND w.id = @workerId AND p.id = w.project_id
-            RETURNING {RebuildSql}
+            RETURNING {RebuildSql},
+                EXISTS (SELECT 1 FROM worker_slots s WHERE s.id = @slotId AND s.wanted) AS Wanted
             """,
-            new { projectId = caller.ProjectId, workerId, now, image },
+            new { projectId = caller.ProjectId, slotId = caller.SlotId, workerId, now, image },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken);
-        return rebuild.ToList() switch
+        return seen.ToList() switch
         {
             [] => WorkerState.Unknown,
-            [null] => WorkerState.Current,
+            [{ Wanted: false }] => WorkerState.NotWanted,
+            [{ Rebuild: null }] => WorkerState.Current,
             _ => WorkerState.NeedsRebuild,
         };
     }
@@ -189,18 +198,23 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
             cancellationToken: cancellationToken)), cancellationToken);
 
     /// <summary>The repository of the worker's project, or null when the project is gone.</summary>
-    public async Task<Repository?> RepositoryOf(WorkerCaller caller, CancellationToken cancellationToken)
+    public Task<Repository?> RepositoryOf(WorkerCaller caller, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        return await database.InUserTransaction(caller.UserId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<Repository>(new CommandDefinition(
+        return RepositoryOf(caller.UserId, caller.ProjectId, cancellationToken);
+    }
+
+    /// <summary>The repository of the user's project, or null when they have no project by that
+    /// id.</summary>
+    public async Task<Repository?> RepositoryOf(Guid userId, Guid projectId, CancellationToken cancellationToken) =>
+        await database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<Repository>(new CommandDefinition(
             """
             SELECT installation_id AS Installation, repository_id AS Id, owner AS Owner, name AS Name
             FROM projects WHERE id = @projectId
             """,
-            new { projectId = caller.ProjectId },
+            new { projectId },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken);
-    }
 
     /// <summary>Records <paramref name="version"/> as the version of the worker's project's recipe,
     /// the commit it was just read at.</summary>
@@ -234,13 +248,12 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
         }, cancellationToken);
     }
 
-    /// <summary>The project's workers, when its key was made, the version of its recipe and the
-    /// command that starts a worker, from <paramref name="start"/>; or null when the user has no
+    /// <summary>The project's workers, each judged against <paramref name="image"/>, the base
+    /// image released, and the version of its recipe; or null when the user has no
     /// project by that id, another user's included.</summary>
-    public async Task<WorkerList?> List(Guid userId, Guid projectId, WorkerStart start, CancellationToken cancellationToken) =>
+    public async Task<WorkerList?> List(Guid userId, Guid projectId, string image, CancellationToken cancellationToken) =>
         await database.InUserTransaction(userId, async transaction =>
         {
-            ArgumentNullException.ThrowIfNull(start);
             var project = await transaction.Connection!.QuerySingleOrDefaultAsync<ProjectRow>(new CommandDefinition(
                 $"SELECT p.name AS Name, p.recipe_version AS RecipeVersion, coalesce({Jobs.Pauses.PauseSql}, {Watching.WatchStore.HoldSql}) AS Held FROM projects p WHERE p.id = @projectId",
                 new { projectId, watchedSince = time.GetUtcNow() - Watching.BranchWatch.UnwatchedAfter },
@@ -254,27 +267,23 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
             var budget = await Usage.DailyBudget.ReachedIn(transaction, projectId, time.GetUtcNow(), cancellationToken);
             var limited = await Stops.SubscriptionLimits.UntilIn(transaction, time.GetUtcNow(), cancellationToken);
             var onTheKey = await Usage.ApiCap.StateIn(transaction, projectId, limited, time.GetUtcNow(), cancellationToken);
-            var made = await transaction.Connection!.QuerySingleOrDefaultAsync<DateTime?>(new CommandDefinition(
-                "SELECT created_at FROM worker_keys WHERE project_id = @projectId",
-                new { projectId },
-                transaction,
-                cancellationToken: cancellationToken));
             var rows = await transaction.Connection!.QueryAsync<Row>(new CommandDefinition(
                 $"""
                 SELECT w.id AS Id, w.name AS Name, w.recipe_version AS RecipeVersion, w.base_image AS BaseImage,
-                       w.first_seen_at AS FirstSeenAt, w.last_seen_at AS LastSeenAt, {RebuildSql}
+                       w.first_seen_at AS FirstSeenAt, w.last_seen_at AS LastSeenAt, {RebuildSql},
+                       m.name AS MachineName, s.kind AS SlotKind, s.number AS SlotNumber
                 FROM workers w JOIN projects p ON p.id = w.project_id
+                JOIN worker_slots s ON s.id = w.slot_id
+                JOIN machines m ON m.id = s.machine_id
                 WHERE w.project_id = @projectId
                 ORDER BY w.first_seen_at, w.id
                 """,
-                new { projectId, image = start.Image },
+                new { projectId, image },
                 transaction,
                 cancellationToken: cancellationToken));
             return new WorkerList(
-                made is { } at ? GitHubLink.Utc(at) : null,
                 project.RecipeVersion,
-                start.StartCommand(project.Name),
-                [.. rows.Select(row => new Worker(row.Id, row.Name, row.RecipeVersion, row.BaseImage, GitHubLink.Utc(row.FirstSeenAt), GitHubLink.Utc(row.LastSeenAt), row.Rebuild))],
+                [.. rows.Select(row => new Worker(row.Id, row.Name, row.RecipeVersion, row.BaseImage, GitHubLink.Utc(row.FirstSeenAt), GitHubLink.Utc(row.LastSeenAt), row.Rebuild, row.MachineName, row.SlotKind, row.SlotNumber))],
                 project.Held,
                 Budget: BudgetHold.Of(budget),
                 OnTheKey: KeyState.Of(onTheKey));
@@ -287,7 +296,9 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
         return now.AddTicks(-(now.Ticks % 10));
     }
 
-    private sealed record Row(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTime FirstSeenAt, DateTime LastSeenAt, string? Rebuild);
+    private sealed record Row(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTime FirstSeenAt, DateTime LastSeenAt, string? Rebuild, string MachineName, string SlotKind, int SlotNumber);
+
+    private sealed record SeenRow(string? Rebuild, bool Wanted);
 
     private sealed record ProjectRow(string Name, string? RecipeVersion, string? Held);
 }

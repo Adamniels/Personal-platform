@@ -64,9 +64,8 @@ program that calls it: everything else the tabs will show arrives with later sli
   page"; and `GET` and `POST /devflow/api/projects/{id}/features/{number}/merge`, what merging the
   feature confirms and the merge itself, into the default branch as the caller on GitHub, see
   "Acting from the page" and "Merging a feature". Without a valid token, `401` with an empty body.
-- `POST /devflow/api/projects/{id}/worker-key`, which makes a project's worker key and answers it
-  once, and `GET /devflow/api/projects/{id}/workers`, the workers that have said hello with it,
-  see "Workers". Without a valid token, `401` with an empty body.
+- `GET /devflow/api/projects/{id}/workers`, the workers that have said hello with a key of one of
+  the project's slots, see "Workers". Without a valid token, `401` with an empty body.
 - `GET /devflow/api/claude-login`, `PUT /devflow/api/claude-login` and
   `DELETE /devflow/api/claude-login`, whether the caller's Claude login is set and when it is due,
   giving or replacing it, and removing it, see "Claude login". None ever answers the token. Without
@@ -244,7 +243,7 @@ himself.
 A project that cannot run yet shows the package's `NeedsYouBanner` in place of the count and the
 ticks, and takes the accent border, with one action, a link to the project's page drawn as a
 secondary button. The first that applies: no worker has said hello, "No worker yet, so no card can
-run.", "Make the project's key, then start a worker with the two commands on its page." and "Set
+run.", "Place it on your machines under Workers, on its page: each starts its workers." and "Set
 up a worker", first since setting up runs on a worker too; setting up, "Setting up: <done> of <total>
 steps done.", "No card runs until it is set up." and "Continue setting up"; `held`, its reason in
 the workers list's words, see "Workers", and "Open the project", but for a pause, which the badge
@@ -284,8 +283,7 @@ the "Setting it up" card in its place, and above the cards the "Check failed" ca
 registered project's newest check failed, as `setupShows` decides, see "Setting up a project". The
 side column holds the Workers
 card, the card "When it runs" and the settings summary. The page has one primary button at most: while a setup card shows,
-its current step's, "Accept", "Merge" or "Check again", and "Make a key" is a secondary; otherwise
-"Make a key" before the project has a key.
+its current step's, "Accept", "Merge" or "Check again"; otherwise none.
 
 The Workers card, the package's `Card` titled "Workers", is read from
 `GET /devflow/api/projects/{id}/workers` as the page loads. Beside its title is the `running`
@@ -303,30 +301,15 @@ daily budget" under "Stops"; when its `cannot_run` is set, the
 `failed` status "Cannot run" and its text, see "Stops". Then how many workers have said hello, in
 thin numerals at `--text-num-l-size`, with "worker has said hello" or "workers have said hello"
 beside it, and the list "Workers", each an inset row, by when it first said hello: its name, in
-`--text` at weight 600, "Recipe <version> on <base image>" in the mono font, and "Last seen <time>
-ago", or, after ten minutes without a word, "Not seen since <date and time>", in `--text` at weight
-600; with none, "No worker has said hello yet." A worker that needs a rebuild shows, under its
-name, the `needs-you` status "Rebuild" and, in `--text` at weight 600, "<repository>'s recipe has
-changed: run the command again" or "A new base image was released: run the command again".
+`--text` at weight 600, where it runs, "On <machine>, worker <n>" or "On <machine>, the setup
+worker", "Recipe <version> on <base image>" in the mono font, and "Last seen <time> ago", or, after
+ten minutes without a word, "Not seen since <date and time>", in `--text` at weight 600; with none,
+"No worker has said hello yet." A worker that needs a rebuild shows, under its name, the
+`needs-you` status "Rebuild" and, in `--text` at weight 600, "<repository>'s recipe has changed:
+its machine rebuilds it" or "A new base image was released: its machine rebuilds it".
 
-Then the key: with none, "It has no key yet."; once made, "Key made <date and time>." The page
-never reads the key back. At the card's foot are a secondary "Start a worker" and, with no key, a
-primary "Make a key", or once there is one a ghost "Make a new key", which opens a destructive
-`Dialog`, "Make a new key?", saying the old key stops working at once and every worker holding it
-is refused until it is given the new one, and makes nothing until it is confirmed. Making one shows
-it once, in the region "The new key", on an inset in the mono font, with "Shown once. Copy it now:
-Dev flow keeps only a hash of it and cannot show it again." and a secondary "Copy the key", which
-copies it and then reads "Copied"; a copy that fails says so as an alert.
-
-"Start a worker", with `aria-expanded`, shows and hides the region "Start a worker": a line saying
-a worker holds the project's key and asks Dev flow for work with it, then that the commands are
-pasted in a terminal on the machine that runs the workers and that running the second again
-replaces the worker; right after "Make a key", the region "Save the key", the command that saves
-it; always, the region "Build and start the worker", the command from `start_command`; each in the
-mono font on an inset that wraps, with a secondary "Copy the save command" or "Copy the start
-command" that reads "Copied" once it has, and an alert when copying fails, see "Starting a worker".
-Making a key opens the region, so the save command, shown only then, is never left behind the
-button.
+The card holds no key and no command: a worker's key is made for its slot when its machine starts
+it, and never reaches a page, see "Workers".
 
 The settings summary, the package's `Card` titled "Settings", read from
 `GET /devflow/api/projects/{id}/settings` as the page loads, is plain label and value rows 36px
@@ -973,15 +956,12 @@ shared, since no service imports from another's directory.
   ASCII digits alone, from `10` to `86400`, a day; or `0`, which turns the loop off, as the
   service's own tests do, see "What waits". Empty is unset, so the hosted copy passes it empty when
   its `.env` leaves it out and the default stands.
-- `DEVFLOW_WORKER_IMAGE`, default `platform-hosted/devflow-worker:dev`: the worker's base image, which
-  the command on a project's page builds a worker FROM, and which a worker must report to be given
-  work, see "Starting a worker". At most 255 characters, beginning with a lowercase letter or a
-  digit, of letters, digits and `._/:@-` alone, since the command shows it unquoted.
-- `DEVFLOW_WORKER_URL`, default `http://host.docker.internal:8084`: the address a worker calls Dev
-  flow at from its container, which the command starts each worker with. A scheme, a host that is
-  not an IPv6 address, whose brackets a shell reads as a pattern, and an optional port, nothing
-  after it. The default is Dev flow on the dev stack as Docker Desktop's containers reach the
-  host.
+- `DEVFLOW_WORKER_IMAGE`, default `platform-hosted/devflow-worker:dev`: the worker's base image,
+  which a machine's `sync` answers for its program to build workers FROM, and which a worker must
+  report to be given work, see "Starting a worker". At most 255 characters, beginning with a
+  lowercase letter or a digit, of letters, digits and `._/:@-` alone, so the program can pass it to
+  `docker` as it is. The address a worker calls is no setting: the machine program derives it from
+  its own Dev flow address, see "Starting a worker".
 - `DEVFLOW_LOCAL_URL`, default `http://127.0.0.1:8084`: the address the machine the platform runs
   on reaches Dev flow at, which the second command of "Add a machine" names, since that machine
   cannot reach its own public address, see "Machines". A scheme, a host and an optional port,
@@ -993,9 +973,7 @@ The defaults are right on the Mac mini and in CI, so neither sets them, the code
 included, except the listen address,
 which the manifest's `start` sets, and the database URLs, which `scripts/agent/services.sh` and
 `.github/workflows/dotnet.yml` build. The hosted copy sets `DEVFLOW_WORKER_IMAGE` to the base image
-of its own release, `platform-hosted/devflow-worker:<PLATFORM_RELEASE>`, `DEVFLOW_WORKER_URL`
-to its `.env`'s, `http://host.docker.internal:9080` unless set, the proxy's published port, so a
-release does not refuse without it, `DEVFLOW_LOCAL_URL` to the proxy's published address,
+of its own release, `platform-hosted/devflow-worker:<PLATFORM_RELEASE>`, `DEVFLOW_LOCAL_URL` to the proxy's published address,
 `http://<HOSTED_HTTP_BIND>`, `http://127.0.0.1:9080` unless set, and `DEVFLOW_RELEASE` to
 `PLATFORM_RELEASE`, its release's tag. It sets the four it needs to serve and passes the
 vault's two, the code host's mode and the GitHub App's settings in `infra/hosted/compose.yaml`, from
@@ -2380,44 +2358,46 @@ each guarded like every scoped table and following its project:
 ## Workers
 
 A worker is a program in a container on one of the owner's machines that builds a project's cards.
-Every worker belongs to one project, and so to that project's user, and calls Dev flow; Dev flow
-never calls it. A project has a key and a worker its calls, which the worker program, "The worker"
-below, makes; the image it runs in and the commands that start it are "Starting a worker". Why it
-is built so is "Workers" in `docs/devflow-architecture.md`.
+Every worker belongs to one project, and so to that project's user, and runs in one of its slots,
+see "Where a project's workers run"; it calls Dev flow, and Dev flow never calls it. Each slot has a
+key, which its machine asks for each time it starts the slot's worker, and a worker its calls,
+which the worker program, "The worker" below, makes; the image it runs in is "Starting a worker".
+Why it is built so is "Workers" in `docs/devflow-architecture.md`.
 
-**As the owner does it.** On the Projects tab, open a project by the arrow on its card, and in its Workers card
-press "Make a key". Copy the key then, or the command that saves it, which "Start a worker" shows
-with it: it is shown once and never again. A worker started with it, as "Starting a worker" says,
-says hello and is listed in the card, with a notice when it needs building again. "Make a new key" replaces it, and every worker holding
-the old one is refused from then on.
+**As the owner does it.** On the Projects tab, open a project by the arrow on its card, and in its
+Workers card place it on his machines, see "Where a project's workers run". Each machine's program
+starts the workers its slots want, each with a key of its slot's own, and each says hello and is
+listed in the card with its machine and slot, and a notice when it needs building again. He never
+sees or handles a key.
 
-**The key.** One per project, shared by every worker of that project: 32 random bytes from .NET's
-`RandomNumberGenerator`, written as `dfw_` and their base64url without padding, 47 characters. Only
-the SHA-256 of that text is stored. There is no way to list a key or show one again, and a key is
-never logged or put in an address. It is `WorkerKeys`, in `src/DevFlow/Workers/`.
+**The key.** One per slot: 32 random bytes from .NET's `RandomNumberGenerator`, written as `dfw_`
+and their base64url without padding, 47 characters. Only the SHA-256 of that text is stored. The
+machine program asks for a new one each time it starts the slot's worker, with
+`POST /devflow/api/machine/slots/{id}/key`, see "Machines", and the new one replaces the slot's last
+at once, so a worker holding that one is refused from its next request, and another slot's key is
+untouched. The program hands it to the worker through its environment and writes it to no file.
+There is no way to list a key or show one again, and a key is never logged or put in an address.
+A slot going, when its machine reports its container gone or the machine or the project is
+removed, takes its key with it. It is `WorkerKeys`, in `src/DevFlow/Workers/`.
 
 **The worker scheme.** A worker sends `Authorization: Bearer dfw_…` and nothing else: no cookie and
 no `Origin`. `WorkerAuthentication` reads the one header, refuses a second one, another scheme or a
 key of the wrong shape, hashes the key, looks the hash up in `worker_key_lookup` through the door's
 `WithoutUser`, and then, as the project's user through `InUserTransaction`, confirms that
-`worker_keys` holds that hash for that project. Everything the request does after that runs as that
-user. Anything else is `401` with an empty body, the same whatever the reason. A worker route takes
+`worker_keys` holds that hash for that slot and project. Everything the request does after that runs
+as that user, and `WorkerCaller` carries the user, the project and the slot. Anything else is `401` with an empty body, the same whatever the reason. A worker route takes
 only this scheme, and a user's route only the user's token: a user's token is not the shape of a
 key, and a key is not a token the core signed.
 
 The routes, in `WorkerEndpoints`:
 
-- `POST /devflow/api/projects/{id}/worker-key`, the user's, origin checked, answers
-  `{"key": "dfw_…", "save_command": "…"}` with `Cache-Control: no-store`, the one time the key is
-  sent, with the command that saves it, see "Starting a worker", and replaces the project's last
-  key at once. `404` for a project the caller does not have, another user's among
-  them, and nothing is stored.
 - `GET /devflow/api/projects/{id}/workers`, the user's, answers
-  `{"key_made_at": "<time>" or null, "recipe_version": "<commit>" or null, "start_command": "…", "held": "all_paused", "paused", "stopped", "unwatched", "no_claude_login", "claude_login_expired" or null, "workers": [{"id", "name", "recipe_version", "base_image", "first_seen_at", "last_seen_at", "rebuild"}]}`,
-  by when each worker first said hello: `recipe_version`, the project's recipe as Dev flow last
-  read it, null before it has been or when the default branch has none; `start_command`, the
-  command that builds and starts a worker; each worker's `rebuild`, `recipe`, `base_image` or
-  null, see "Starting a worker"; and `held`, why no worker of the project is handed work, which the
+  `{"recipe_version": "<commit>" or null, "held": "all_paused", "paused", "stopped", "unwatched", "no_claude_login", "claude_login_expired" or null, "workers": [{"id", "name", "recipe_version", "base_image", "first_seen_at", "last_seen_at", "rebuild", "machine_name", "slot_kind", "slot_number"}]}`,
+  each worker whose slot is still there, by when it first said hello: `recipe_version`, the
+  project's recipe as Dev flow last read it, null before it has been or when the default branch has
+  none; each worker's `rebuild`, `recipe`, `base_image` or null, see "Starting a worker", and
+  `machine_name`, `slot_kind`, `worker` or `setup`, and `slot_number`, the machine and slot its
+  key is of; and `held`, why no worker of the project is handed work, which the
   project's page says, the first that applies: `all_paused` or `paused`, from `Pauses.PauseSql`, see
   "Pausing" under "Jobs", then `stopped` or `unwatched`, see "Watching the default
   branch", then `no_claude_login` or `claude_login_expired`, only for a project on the
@@ -2427,34 +2407,41 @@ The routes, in `WorkerEndpoints`:
   `404` as above.
 - `POST /devflow/api/worker/hello`, the worker's, with
   `{"worker_id": "<uuid>", "name": "<the container's hostname>", "recipe_version", "base_image"}`,
-  records the worker in its key's project, or brings it up to date, keeping when it was first
-  seen, and answers `204`. Each field is required; `worker_id` is a UUID that is not all zeros, and
+  records the worker in its key's project, under its key's slot, or brings it up to date, keeping
+  when it was first seen, and answers `204`. Each field is required; `worker_id` is a UUID that is not all zeros, and
   each text has 1 to 255 characters, not only spaces; otherwise `422` naming the field.
 - `POST /devflow/api/worker/jobs/next`, the worker's, with `{"worker_id"}`, marks the worker seen
   and answers its next job, `200`, or `204` when there is none for it, see "Jobs". A worker that
-  needs a rebuild is never given one, nor is a worker of a project that is stopped or unwatched, see
-  "Watching branches". A worker that has not said hello
+  needs a rebuild is never given one, nor is a worker of a slot not wanted, so its machine can
+  remove it once a run it holds has ended through the run's own routes, nor a worker of a project
+  that is stopped or unwatched, see "Watching branches". A worker that has not said hello
   in the key's project is `409` "Say hello first", and says hello and asks again; no `worker_id`
   is `422`.
 
-The tables, from `migrations/0007_workers.sql`:
+The tables, from `migrations/0007_workers.sql`, with the keys made again by slot in
+`0067_slot_keys.sql`, which dropped every project key, and the worker's slot added in
+`0068_worker_slot.sql`:
 
-- `worker_keys`, guarded like every scoped table: `project_id`, its primary key, `user_id`,
-  `key_hash`, the 32 byte SHA-256, unique, and `created_at`.
-- `worker_key_lookup`: `key_hash`, its primary key, `project_id` and `user_id`, nothing else, and
-  **no** row level security, so a worker's request, which carries no user, can be led to one. A
-  trigger on `worker_keys`, with a `SECURITY DEFINER` function, `sync_worker_key_lookup`, owned by
-  `devflow_owner`, keeps it, so a replaced key and a disconnected project leave nothing behind;
-  `devflow_app` may only `SELECT` it, as with `poll_targets`.
+- `worker_keys`, guarded like every scoped table: `slot_id`, its primary key, `project_id`,
+  `user_id`, `key_hash`, the 32 byte SHA-256, unique, and `created_at`, referencing
+  `worker_slots (id, project_id, user_id)` with `ON DELETE CASCADE`, so a key can only name a slot
+  of its own project and user, and goes with its slot.
+- `worker_key_lookup`: `key_hash`, its primary key, `slot_id`, unique, `project_id` and `user_id`,
+  nothing else, and **no** row level security, so a worker's request, which carries no user, can be
+  led to one. A trigger on `worker_keys`, with a `SECURITY DEFINER` function,
+  `sync_worker_key_lookup`, owned by `devflow_owner`, keeps it, so a replaced key and a slot gone
+  leave nothing behind; `devflow_app` may only `SELECT` it, as with `poll_targets`.
 - `workers`, guarded: `project_id` and `id`, the worker's own, together its primary key, so the
   same id in two projects is two workers and one user's worker never meets another's, `user_id`,
-  `name`, `recipe_version`, `base_image`, each 1 to 255 characters, `first_seen_at` and
-  `last_seen_at`.
+  `name`, `recipe_version`, `base_image`, each 1 to 255 characters, `first_seen_at`,
+  `last_seen_at`, and `slot_id`, the slot whose key it said hello with, referencing
+  `worker_slots (id, project_id, user_id)` with `ON DELETE SET NULL (slot_id)`: a slot going clears
+  it and keeps the worker, whose runs reference it, and a worker with none is listed no more.
 
-`worker_keys` and `workers` reference `projects (id, user_id)`, not `projects (id)` alone, with
-`ON DELETE CASCADE`, so a key or a worker can only belong to its project's own user, whatever a
-query tries, and disconnecting removes them; the migration adds the unique constraint on
-`projects (id, user_id)` they need.
+`workers` references `projects (id, user_id)`, not `projects (id)` alone, with `ON DELETE
+CASCADE`, so a worker can only belong to its project's own user, whatever a query tries, and
+disconnecting removes it; `0007_workers.sql` adds the unique constraint on `projects (id, user_id)`
+it needs, and `0067_slot_keys.sql` the one on `worker_slots (id, project_id, user_id)`.
 
 `migrations/0009_recipe_version.sql` adds `projects.recipe_version`, the version of the project's
 recipe as Dev flow last read it, a full commit id of 40 or 64 lowercase hex digits, or null.
@@ -2470,8 +2457,7 @@ machines from the Machines tab is listed, online or not, with a number of the pr
 run there, 0 to 8, and under it how many it is wanted to run as saved; with no machine, the card
 links to the Machines tab, and placed nowhere it says "Choose where its workers run." "Memory per
 worker, GB" is beside them. "Save" replaces the whole list, a machine at 0 left out, and saves the
-memory when it changed. The commands and "Make a key" below stay until "A key per worker" removes
-them.
+memory when it changed.
 
 **A placement** is a project, one of its user's machines and a count, 0 to 8, in
 `worker_placements`. A project may be placed on several machines.
@@ -2485,7 +2471,8 @@ the same transaction as every change that moves what it wants: a placement, the 
 lost in `WorkerStore.RecipeRead`, and a machine removed in `MachineStore.Remove`. Each takes the
 project's row first, `WorkerSlots.Lock` or the update of `recipe_version`, so two changes follow
 one another, and removing a machine takes all its user's projects first, so it never waits on a
-placement the other way round. The machine reads its slots in "A key per worker".
+placement the other way round. The machine reads its slots with `sync`, and a slot not wanted is
+deleted by the first `sync` of its machine that reports no container for it, see "Machines".
 
 **Memory per worker** is a project setting, `project_settings.worker_memory_gb`, 2 GB for every
 project, 1 to 16 whole GB, the setup worker's too. It is edited in the Workers card rather than on
@@ -2527,8 +2514,8 @@ user, and removing the machine or disconnecting the project removes them:
 A machine is a computer of the owner's that runs the machine program, which a later slice of
 "Dev flow: the machine program" adds: it will start, stop and rebuild a project's workers there as
 the page says. What exists now is the machine's side of Dev flow: enrolling it with a one-time
-code, its key, the scheme its requests authenticate with, `hello`, and the Machines tab, see "The
-pages". Like a worker, a machine calls Dev flow and is never called. Why it is built so is
+code, its key, the scheme its requests authenticate with, `hello`, `sync`, which tells it its
+slots, a new worker key for one of them, and the Machines tab, see "The pages". Like a worker, a machine calls Dev flow and is never called. Why it is built so is
 "Machines" in `docs/devflow-architecture.md`.
 
 **As the owner does it.** On the Machines tab press "Add a machine" and run one of the two commands
@@ -2577,6 +2564,26 @@ The routes, in `MachineEndpoints`:
   `running` or why Docker is not, each text 1 to 255 characters, else `422` naming it. It records
   them and now as when the machine was last seen, and answers `{"release": "<DEVFLOW_RELEASE>"}`,
   which the program updates itself to in a later slice.
+- `POST /devflow/api/machine/sync`, the machine's, with
+  `{"containers": [{"slot_id", "state", "recipe_version", "base_image"}]}`, every container of its
+  own the program runs, at most 256: `slot_id` a UUID that is not all zeros, `state` Docker's,
+  `recipe_version` the recipe it was built from, null for a setup worker, each text 1 to 255
+  characters, else `422` naming the field. It marks the machine seen now, deletes every slot of
+  the machine that is not wanted and for which no container is reported, and answers
+  `{"base_image", "slots": [{"id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy"}]}`:
+  `base_image`, `DEVFLOW_WORKER_IMAGE`; every slot left on the machine, wanted or not, never
+  another machine's; `project_name`, the project's name as containers are named,
+  `ContainerNames.Project` in `DevFlow.Protocol`, its repository's name lowercased with every
+  other run of characters one hyphen, at most 40 characters, `project` if nothing is left;
+  `memory_gb`, the project's memory per worker; `recipe_version`, the project's recipe as last
+  read, for a worker slot, null for a setup slot; and `busy`, whether a worker of the slot holds a
+  run handed out and not ended or found lost, so the program waits for it before replacing or
+  removing the worker. It is `MachineStore.Sync`.
+- `POST /devflow/api/machine/slots/{id}/key`, the machine's, with no body, answers
+  `{"key": "dfw_…"}` with `Cache-Control: no-store` for a wanted slot of the calling machine,
+  replacing its last key at once, see "Workers"; `409` for one of its slots not wanted, since no
+  worker is to start in it; `404` for any other slot, another machine's or another user's among
+  them, the same as for none. The program asks for one each time it starts a worker.
 - `GET /devflow/api/machines`, the user's, answers
   `[{"id", "name", "os", "arch", "program_version", "docker", "online", "last_seen_at"}]`, by when
   each enrolled: `program_version` and `docker` null before its first hello, and `online` when it
@@ -2611,9 +2618,12 @@ The tables, from `migrations/0064_machines.sql`:
 
 A worker runs in a container built in three layers: the **base image**, built by every release of
 the platform; the project's **recipe**, its `.devflow/Dockerfile`, which adds the project's own
-tools on top; and the worker, started from that image with the project's key. The owner builds and
-starts it by pasting two commands from the project's page into a terminal on the machine that
-runs the workers, the Mac mini. Why it is built so is "Workers" in `docs/devflow-architecture.md`.
+tools on top; and the worker, started from that image with a key of its slot's own. The machine
+program builds and starts it, on each machine the project is placed on, as `sync` tells it, see
+"Machines" and "Where a project's workers run"; that part of the program is the later slices
+"Starting and stopping workers" and "Rebuilding and replacing workers" of "Dev flow: the machine
+program", and nothing here starts a worker yet. Why it is built so is "Workers" in
+`docs/devflow-architecture.md`.
 
 **The base image** is `worker.Dockerfile`, built from the repository root like every hosted image,
 and built at each release as the service `devflow-worker` in `infra/hosted/compose.yaml`, never
@@ -2672,7 +2682,8 @@ bash devflow/tests/image/base-image.test.sh
   what `start` must do, is "Screenshots".
 
 **The recipe route**, `GET /devflow/api/worker/recipe`, in `src/DevFlow/Recipes/`, under the
-worker scheme: the key's project's `.devflow/Dockerfile`, from `FolderFile`, read as the app at the
+worker scheme, so reached with a slot's key, which the machine program fetches it with before it
+builds the slot's worker: the key's project's `.devflow/Dockerfile`, from `FolderFile`, read as the app at the
 project's setup version, the newest commit of the default branch that changed anything under
 `.devflow/`, its recipe or its `project.json`, as `text/plain` with
 `X-Devflow-Recipe-Version: <that commit>`, `X-Content-Type-Options: nosniff` and
@@ -2683,41 +2694,18 @@ lines inside them dropped and the `escape` directive honoured, is `422` with `li
 naming it; text that is not UTF-8, or over 64 KB, is `422` too; no file is `404` "This repository
 has no .devflow/Dockerfile"; GitHub not answering is `503`.
 
-**The two commands**, below the key on the project's page, for a project named by its repository,
-lowercased with every other run of characters one hyphen, here `fodr`:
+**The address a worker calls** is no setting: the machine program derives it from its own Dev flow
+address, `host.docker.internal` on the same port when that is the loopback, and that address
+otherwise, as "The address a worker calls" in the feature "Dev flow: the machine program" settles.
 
-1. Saving the key, shown only right after "Make a key", with the key in it, in a subshell so the
-   terminal's own umask is kept:
-
-   ```zsh
-   (umask 077 && mkdir -p ~/.devflow && printf 'DEVFLOW_PROJECT_KEY=%s\n' 'dfw_…' > ~/.devflow/fodr.env)
-   ```
-
-2. Building and starting, shown always, without the key, which it reads from that file:
-
-   ```zsh
-   sed -n 's/^DEVFLOW_PROJECT_KEY=/Authorization: Bearer /p' ~/.devflow/fodr.env | curl -fsS -H @- -D /tmp/devflow-fodr.headers -o /tmp/devflow-fodr.Dockerfile '<DEVFLOW_PUBLIC_ORIGIN>/devflow/api/worker/recipe' && \
-     docker build --build-arg DEVFLOW_BASE=<DEVFLOW_WORKER_IMAGE> --build-arg DEVFLOW_RECIPE_VERSION="$(awk 'tolower($1) == "x-devflow-recipe-version:" { print $2 }' /tmp/devflow-fodr.headers | tr -d '\r')" -t devflow-fodr - < /tmp/devflow-fodr.Dockerfile && \
-     { docker rm -f devflow-fodr-1 2>/dev/null; docker run -d --name devflow-fodr-1 --restart unless-stopped --memory 2g --env-file ~/.devflow/fodr.env -e DEVFLOW_URL=<DEVFLOW_WORKER_URL> devflow-fodr; }
-   ```
-
-The recipe is fetched from the platform's public origin, the address the browser is on, and not
-from `DEVFLOW_WORKER_URL`: Docker Desktop's `host.docker.internal` resolves inside a container and
-not on the Mac itself. The version reaches the build from the response's header, so it is the
-commit the bytes were read at. `curl` reads the key's header on stdin, `-H @-`, and not as an
-argument, since every user on the machine sees a process's arguments in `ps`. Running the second
-again replaces the worker. When `curl` fails, its message names the status: `404` is a repository
-without a recipe, and `422` one that copies files, whose reason the same `curl` without `-f`
-shows. `WorkerStart`, in `src/DevFlow/Recipes/`, writes both.
-
-**Memory.** Each worker is started with `--memory 2g`; one run of a real task peaked at 1.05 GiB.
-On the Mac mini, with Docker's 8 GB, start at most two workers beside the hosted copy until its
-memory has been measured.
+**Memory.** Each worker is given the project's memory per worker, 2 GB unless changed, which
+`sync` answers as `memory_gb`; one run of a real task peaked at 1.05 GiB. On the Mac mini, with
+Docker's 8 GB, run at most two workers beside the hosted copy until its memory has been measured.
 
 **A worker that needs a rebuild** runs another version of the recipe than Dev flow last read, or
 another base image than `DEVFLOW_WORKER_IMAGE`. It gets `204` from `jobs/next`, so no new work, a
-card it is on finishes, and its row on the page shows "<project>'s recipe has changed: run the
-command again" or "A new base image was released: run the command again". The recipe's version,
+card it is on finishes, and its row on the page shows "<project>'s recipe has changed: its machine
+rebuilds it" or "A new base image was released: its machine rebuilds it". The recipe's version,
 the setup version, so a commit changing only `project.json` asks for a rebuild too, is
 recorded by the recipe route and by the loop each time it reads the project; GitHub not answering
 keeps the last, and a default branch without the recipe clears it. A project whose recipe has not
@@ -2738,23 +2726,20 @@ project records whether it is, `projects.devflow_valid`, and why not, `devflow_p
 `migrations/0043_setup_runs.sql`; null before the first read, which hands out no setup on a guess.
 Missing or invalid, the project's first step is the setup run.
 
-**The setup run.** The setup step shows a command, `WorkerStart.SetupCommand`, that starts a worker
-from the base image itself, with no recipe and no build, under the key file "Make a key" saved:
-
-```zsh
-{ docker rm -f devflow-fodr-setup 2>/dev/null; docker run -d --name devflow-fodr-setup --memory 2g --env-file ~/.devflow/fodr.env -e DEVFLOW_URL=<DEVFLOW_WORKER_URL> -e DEVFLOW_BASE_IMAGE=<DEVFLOW_WORKER_IMAGE> <DEVFLOW_WORKER_IMAGE>; }
-```
+**The setup run** is done by a worker started from the base image itself, with no recipe and no
+build, in the project's setup slot: its machine's program starts it with the slot's key, as it
+starts any worker, see "Starting a worker".
 
 **The setup slot.** While the project has no valid `.devflow/` on its default branch, no
 `recipe_version`, it wants one slot of kind `setup`, number 1, on its first placed machine by
 `placed_at`, a placement of 0 not counting, and no worker slot; once it has one, the setup slot is
 kept but not wanted, and its placed workers are. Removing that machine moves it to the next placed
 one. A project placed nowhere wants nothing, its setup answer's `placed` is false, and its setup
-step and its Workers card say to choose where its workers run. See "Where a project's workers run"
-under "Workers". The command below stays until the machine program starts the setup slot.
+step and its Workers card say to choose where its workers run; placed, its setup answer's
+`setup_machine` names the machine the setup slot is wanted on, and the step says "A setup worker
+starts on <machine>." See "Where a project's workers run" under "Workers".
 
-It names its base image so it is not held back for another, and is not restarted with the
-machine. Its image sets no recipe version, so it reports `unset`, `WorkerApi.NoVersion`. A worker
+The setup worker reports the base image it runs. Its image sets no recipe version, so it reports `unset`, `WorkerApi.NoVersion`. A worker
 with no recipe version is handed only a setup's jobs, `SetupRunStore.NextKindSql` as `RunDecision` reads it, while its project's
 `.devflow/` is not valid, and otherwise nothing, needing a rebuild, `recipe`, as a worker on an old
 recipe does; it is never handed a check. Its jobs need the Claude login, as a card's do.
@@ -2920,7 +2905,8 @@ route ever answers a value once given. The code is `src/DevFlow/Values/`.
   version passed. It also answers `proposal`, the
   `preset`, `why` and `paths` the newest setup run that succeeded proposed, or null, and
   `can_send_back`. It also answers `problem`, why `.devflow/` is not valid, or null;
-  `setup_command`; and `setup`, the newest setup run with its state, reason, pull request, head,
+  `placed`, whether it is placed on a machine with at least one worker; `setup_machine`, the machine
+its setup slot is wanted on, or null; and `setup`, the newest setup run with its state, reason, pull request, head,
   newest report in its form and the review of its head, or null. `check` is the newest check of
   the project's version, or of any before it is known, with `id`, `version`, `commit`, `passed`,
   `exit_code`, `output`, `pictures`, `pictures_note`, `checked_at` and `again_asked`; `checking`
@@ -2966,7 +2952,8 @@ you" beside its title and the card's accent border, when it is the settings, the
 run that waits for me or stopped, or a check that failed with no other asked for or running; the
 setup run while it works, the recipe and the worker are not. The current step shows:
 
-- **The setup run**: why it is due, the setup command to copy, and the run, where it is, its pull
+- **The setup run**: why it is due, the machine its setup worker starts on or that where its
+  workers run is to be chosen, and the run, where it is, its pull
   request, its review, what it could not settle by kind, what it proposes, the values its tests
   need, "Merge" as the step's primary when it waits for me, and, when it stopped, "Comment on its
   pull request, and it runs again." or, with no pull request, "Comment to run again", which opens a
@@ -2981,7 +2968,8 @@ setup run while it works, the recipe and the worker are not. The current step sh
   does not keep, with Give, for one missing, and Replace and Remove for one given; and "Add a
   value", with its name and the value. A value is cleared from the field once sent and never shown
   again. Once the step is done it closes to its line, as every done step does.
-- **The worker**: where its commands are.
+- **The worker**: that each machine it is placed on, under Workers, builds a worker from the recipe
+  and starts it.
 - **The check**: that one is running, or who runs it, and the newest check with its output, the
   last 200 lines, and its pictures, with "Check again" as the primary when it failed, and "Send back
   with a comment" when it may be, which opens a box labelled "What should the setup do
@@ -3005,7 +2993,7 @@ setting up turns it off.
 ## The worker
 
 The worker is the program in a worker's container, `src/DevFlow.Worker/`: started with Dev flow's
-address and a project's key, it introduces itself, asks for work in a loop, and runs an agent
+address and its slot's key, it introduces itself, asks for work in a loop, and runs an agent
 behind one narrow interface. What it says to Dev flow is `src/DevFlow.Protocol/`, the worker API's
 paths, its requests and their JSON, which Dev flow's worker routes take too, so a change that breaks
 either side fails to compile. Why it is built so is "Workers" in `docs/devflow-architecture.md`.

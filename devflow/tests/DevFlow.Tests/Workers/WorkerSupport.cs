@@ -18,8 +18,8 @@ using PlatformData.Testing;
 namespace DevFlow.Tests.Workers;
 
 /// <summary>
-/// What the tests of workers' keys and the worker API share: the routes, making a key as the page
-/// does, and a request as a worker sends one, with its key in the <c>Authorization</c> header, no
+/// What the tests of workers' keys and the worker API share: the routes, a slot's key as the
+/// machine program gets one, and a request as a worker sends one, with its key in the <c>Authorization</c> header, no
 /// cookie and no <c>Origin</c>. See "Workers" in devflow/README.md.
 /// </summary>
 internal static class Workers
@@ -35,28 +35,16 @@ internal static class Workers
 
     public static Guid Bob => Routes.Bob;
 
-    public static string KeyPath(Guid project) => $"/devflow/api/projects/{project}/worker-key";
-
     public static string ListPath(Guid project) => $"/devflow/api/projects/{project}/workers";
 
-    /// <summary>Makes the project's key as the page does: a POST from the platform's origin with
-    /// the user's token in its cookie.</summary>
-    public static Task<HttpContext> MakeKey(Routes routes, Guid project) =>
-        routes.App.Send("POST", KeyPath(project), Contract.Token, ("Origin", Linking.Origin));
+    /// <summary>A key for a worker of the fixture's user's project, as the machine program gets
+    /// one for a slot of its machine, see <see cref="Machines.Slots.WorkerKey"/>.</summary>
+    public static Task<string> NewKey(Routes routes, Guid project) => KeyOf(routes, User, project);
 
-    /// <summary>The key making one answered, after checking it answered one.</summary>
-    public static async Task<string> NewKey(Routes routes, Guid project)
-    {
-        var response = await MakeKey(routes, project);
-        Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
-        return (string)(await Json(response))["key"]!;
-    }
-
-    /// <summary>A key for a project of another user than the token's, made by the store as that
-    /// user, since the tests hold no token of theirs.</summary>
+    /// <summary>A key for a worker of <paramref name="user"/>'s project, on a machine of
+    /// theirs.</summary>
     public static async Task<string> KeyOf(Routes routes, Guid user, Guid project) =>
-        await routes.App.Services.GetRequiredService<WorkerKeys>().Make(user, project, Ct)
-        ?? throw new InvalidOperationException("the store made no key for a project the user has");
+        (await Machines.Slots.WorkerKey(routes, user, project)).Key;
 
     /// <summary>The project's workers as the user's page reads them.</summary>
     public static async Task<JsonNode> List(Routes routes, Guid project)

@@ -4,7 +4,6 @@ using DevFlow.ClaudeLogin;
 using DevFlow.CodeHost;
 using DevFlow.Jobs;
 using DevFlow.Link;
-using DevFlow.Recipes;
 using DevFlow.Setup;
 using DevFlow.Stops;
 using DevFlow.Watching;
@@ -77,10 +76,9 @@ public abstract record ProjectOutcome<T>
 /// <see cref="UserTokens.For"/>, so a repository is connected only when they can reach it; a
 /// project is stored with the owner and name the code host gave. Every query goes through the
 /// door as the user, and listing answers each project with its summary, from
-/// <paramref name="logins"/> and <paramref name="start"/> as the workers list and the setup route
-/// answer them. See "Connecting a repository" in devflow/README.md.
+/// <paramref name="logins"/> as the workers list and the setup route answer them. See "Connecting a repository" in devflow/README.md.
 /// </summary>
-public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost host, TimeProvider time, ClaudeLogins logins, WorkerStart start)
+public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost host, TimeProvider time, ClaudeLogins logins)
 {
     /// <summary>The installations the person can reach, each with its repositories, sorted by
     /// account and by owner and name, each marked when it is already a project; and where to
@@ -255,7 +253,7 @@ public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost h
         {
             SetupProgress? settingUp = null;
             if (!row.Registered
-                && await SetupStore.Of(database, userId, row.Id, start, cancellationToken) is { State: SetupStore.SettingUp, Steps: var steps })
+                && await SetupStore.Of(database, userId, row.Id, cancellationToken) is { State: SetupStore.SettingUp, Steps: var steps })
             {
                 settingUp = new SetupProgress(steps.Count(step => step.Done), steps.Count);
             }

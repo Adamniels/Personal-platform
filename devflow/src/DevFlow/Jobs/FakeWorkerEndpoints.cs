@@ -1,5 +1,7 @@
 using System.Globalization;
 
+using Dapper;
+
 using DevFlow.Api;
 using DevFlow.CodeHost;
 using DevFlow.Decisions;
@@ -9,6 +11,7 @@ using DevFlow.Protocol;
 using DevFlow.PullRequests;
 using DevFlow.Recipes;
 using DevFlow.Reviews;
+using DevFlow.Settings;
 using DevFlow.Stops;
 using DevFlow.Workers;
 
@@ -68,6 +71,14 @@ public static class FakeWorkerEndpoints
     /// <summary>Its name, as its project's workers list it.</summary>
     public const string Name = "devflow-fake-worker";
 
+    /// <summary>The name of its machine, one per user, as the Machines tab lists it.</summary>
+    public const string MachineName = "devflow-fake-machine";
+
+    /// <summary>The program version its machine is stored with. It tells the fake's machine apart
+    /// from one the user enrolled under the same name: the fake's has no key, so no hello ever
+    /// replaces it, and the fake never takes the user's.</summary>
+    private const string MachineVersion = "fake";
+
     /// <summary>Why a job ends when the fake's git made no commit on its branch.</summary>
     public const string NoCommit = "The fake's git made no commit on the job's branch";
 
@@ -94,13 +105,56 @@ public static class FakeWorkerEndpoints
         return routes;
     }
 
+    /// <summary>
+    /// The fake worker's slot in the project, on a machine of its own, so it takes jobs as the
+    /// worker of a slot, as every worker does, and the e2e suite needs no machine and no machine
+    /// program. The machine is the user's, made at its first run and seen at each, and the slot,
+    /// worker or setup as the run asks, number 1, is made wanted at each run: no placement wants
+    /// it, so a change to what the project wants marks it not wanted, and the fake's next run
+    /// wants it again. The machine never syncs, so the slot is never deleted. Fake mode only.
+    /// </summary>
+    private static Task<Guid> SlotOf(UserDb database, Guid userId, Guid projectId, bool setup, DateTimeOffset now, CancellationToken cancellationToken) =>
+        database.InUserTransaction(userId, async transaction =>
+        {
+            // One machine per user, however many runs ask for it at once.
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                "SELECT pg_advisory_xact_lock(hashtextextended('devflow-fake-machine:' || @userId::text, 0))",
+                new { userId },
+                transaction,
+                cancellationToken: cancellationToken));
+            var machine = await transaction.Connection!.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
+                "UPDATE machines SET last_seen_at = @now WHERE name = @name AND program_version = @version RETURNING id",
+                new { name = MachineName, version = MachineVersion, now },
+                transaction,
+                cancellationToken: cancellationToken))
+                ?? await transaction.Connection!.QuerySingleAsync<Guid>(new CommandDefinition(
+                    """
+                    INSERT INTO machines (id, user_id, name, os, arch, program_version, docker, first_seen_at, last_seen_at)
+                    VALUES (uuidv7(), @userId, @name, 'linux', 'arm64', @version, 'running', @now, @now)
+                    RETURNING id
+                    """,
+                    new { userId, name = MachineName, version = MachineVersion, now },
+                    transaction,
+                    cancellationToken: cancellationToken));
+            return await transaction.Connection!.QuerySingleAsync<Guid>(new CommandDefinition(
+                """
+                INSERT INTO worker_slots (id, project_id, machine_id, user_id, kind, number, wanted)
+                VALUES (uuidv7(), @projectId, @machine, @userId, @kind, 1, true)
+                ON CONFLICT (project_id, machine_id, kind, number) DO UPDATE SET wanted = true
+                RETURNING id
+                """,
+                new { projectId, machine, userId, kind = setup ? Placements.WorkerSlots.Setup : Placements.WorkerSlots.Worker },
+                transaction,
+                cancellationToken: cancellationToken));
+        }, cancellationToken);
+
     private static async Task<Results<Ok<FakeWorkerRan>, NoContent, ProblemHttpResult>> Run(
         FakeWorkerRun request,
         HttpContext context,
         [FromServices] FakeCodeHost fake,
         [FromServices] Dispatcher dispatcher,
         [FromServices] WorkerStore workers,
-        [FromServices] WorkerStart start,
+        [FromServices] WorkerImage image,
         [FromServices] UserDb database,
         [FromServices] Values.ProjectValues values,
         [FromServices] PullRequestOpener opener,
@@ -133,18 +187,18 @@ public static class FakeWorkerEndpoints
         }
 
         var userId = context.UserId();
-        if (await workers.List(userId, projectId, start, cancellationToken) is not { } list)
+        if (await workers.List(userId, projectId, image.Name, cancellationToken) is not { } list)
         {
             return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such project", detail: "the project does not exist");
         }
 
-        var caller = new WorkerCaller(projectId, userId);
+        var caller = new WorkerCaller(projectId, userId, await SlotOf(database, userId, projectId, request.Setup == true, Now(time), cancellationToken));
         if (request.SettingsWait != true)
         {
             await Projects.ProjectSettingsStore.AcceptAsTheyAre(database, userId, projectId, Now(time), cancellationToken);
         }
 
-        await workers.Hello(caller, new WorkerHello(WorkerId, Name, request.Setup == true ? WorkerApi.NoVersion : list.RecipeVersion ?? "fake", start.Image), cancellationToken);
+        await workers.Hello(caller, new WorkerHello(WorkerId, Name, request.Setup == true ? WorkerApi.NoVersion : list.RecipeVersion ?? "fake", image.Name), cancellationToken);
         // Whether a finished feature needs its review, or is ready, is decided on the minute; a
         // worker asks after a minute has, so the fake decides it first, and a test that reads a
         // project and then asks finds its feature's review as a worker would.

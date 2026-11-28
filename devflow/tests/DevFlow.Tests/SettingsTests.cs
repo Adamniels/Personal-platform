@@ -45,12 +45,9 @@ public sealed class SettingsTests
         Assert.Equal(TimeSpan.FromDays(1), Load(("DEVFLOW_POLL_SECONDS", "86400")).PollInterval);
         Assert.Null(Load(("DEVFLOW_POLL_SECONDS", "0")).PollInterval);
 
-        // The worker's base image and address: the dev stack's unless set.
+        // The worker's base image: the dev stack's unless set.
         Assert.Equal("platform-hosted/devflow-worker:dev", defaults.WorkerImage);
-        Assert.Equal(new Uri("http://host.docker.internal:8084"), defaults.WorkerUrl);
-        var worker = Load(("DEVFLOW_WORKER_IMAGE", "platform-hosted/devflow-worker:2026.11.17"), ("DEVFLOW_WORKER_URL", "http://host.docker.internal:9080"));
-        Assert.Equal("platform-hosted/devflow-worker:2026.11.17", worker.WorkerImage);
-        Assert.Equal(new Uri("http://host.docker.internal:9080"), worker.WorkerUrl);
+        Assert.Equal("platform-hosted/devflow-worker:2026.11.17", Load(("DEVFLOW_WORKER_IMAGE", "platform-hosted/devflow-worker:2026.11.17")).WorkerImage);
         Assert.Equal("registry.example:5000/a_b/worker@sha256:0123abcd", Load(("DEVFLOW_WORKER_IMAGE", "registry.example:5000/a_b/worker@sha256:0123abcd")).WorkerImage);
 
         // The address the platform's own machine reaches Dev flow at, and Dev flow's release: its
@@ -133,12 +130,6 @@ public sealed class SettingsTests
         ("DEVFLOW_WORKER_IMAGE", "worker $(id)"),
         ("DEVFLOW_WORKER_IMAGE", "worker'x"),
         ("DEVFLOW_WORKER_IMAGE", new string('a', 256)),
-        ("DEVFLOW_WORKER_URL", ""),
-        ("DEVFLOW_WORKER_URL", "host.docker.internal:9080"),
-        ("DEVFLOW_WORKER_URL", "http://host.docker.internal:9080/"),
-        ("DEVFLOW_WORKER_URL", "http://[::1]:9080"),
-        ("DEVFLOW_WORKER_URL", "http://host.docker.internal:9080;id"),
-        ("DEVFLOW_WORKER_URL", "ftp://host.docker.internal"),
         // Shown in single quotes in a shell command, so a scheme, a host and a port alone.
         ("DEVFLOW_LOCAL_URL", ""),
         ("DEVFLOW_LOCAL_URL", "127.0.0.1:9080"),

@@ -24,12 +24,12 @@ public static class SetupEndpoints
         ArgumentNullException.ThrowIfNull(routes);
         var setup = routes.MapGroup("/devflow/api/projects/{id:guid}/setup");
 
-        setup.MapGet("", async Task<Results<Ok<ProjectSetup>, ProblemHttpResult>> (Guid id, HttpContext context, [FromServices] UserDb database, [FromServices] Recipes.WorkerStart start) =>
-                await SetupStore.Of(database, context.UserId(), id, start, context.RequestAborted) is { } answer
+        setup.MapGet("", async Task<Results<Ok<ProjectSetup>, ProblemHttpResult>> (Guid id, HttpContext context, [FromServices] UserDb database) =>
+                await SetupStore.Of(database, context.UserId(), id, context.RequestAborted) is { } answer
                     ? TypedResults.Ok(answer)
                     : NoSuchProject())
             .Route("getProjectSetup", "A project's setup",
-                "state, setting_up until a check of any version of its .devflow/ has passed and its settings are accepted, then registered, and a project setting up starts no card's work, no reading or build; steps, in their order, each with whether it is done: setup, both files of .devflow/ on its default branch and valid, which a setup run writes when they are not, recipe, a version of .devflow/ read from its default branch, settings, the caller accepted the proposed settings or saved the settings once while the step waited, after the setup's pull request, without which it hands out no reading or build, values, each variable the project's newest setup run that succeeded listed and that can be given has a value, done when it listed none, worker, a worker built from that version said hello, and check, a check of that version passed; check, the newest check of that version, or of any before it is known, with its version, its commit, whether it passed, its exit code, the last 200 lines it printed, the names of its pictures of the project's address, why there are none, when, and whether another was asked for, or null before one ran; checking, whether a check of that version is running; problem, why .devflow/ is not valid as last read, or null; setup_command, the command that starts the project's setup worker from the base image, never holding the key; and setup, its newest setup run or null: its number, branch, state, queued, checking, reviewing, fixing, waiting_for_owner, stopped or done, reason, pull request, whether a run of it is under way, the commit it waits at, its newest report in its form, with what it proposes, the values its tests need and what it could not settle, and the review of that commit; and proposal, the preset, why and the paths its newest setup run that succeeded proposed, which the settings step offers to accept, or null; can_send_back, whether the newest check failed and may be sent back; and settings_waits, whether the settings step waits: not done, .devflow/ valid on the default branch and no sent back setup under way, the only time it is offered and a save does it. 404 for a project the caller does not have.",
+                "state, setting_up until a check of any version of its .devflow/ has passed and its settings are accepted, then registered, and a project setting up starts no card's work, no reading or build; steps, in their order, each with whether it is done: setup, both files of .devflow/ on its default branch and valid, which a setup run writes when they are not, recipe, a version of .devflow/ read from its default branch, settings, the caller accepted the proposed settings or saved the settings once while the step waited, after the setup's pull request, without which it hands out no reading or build, values, each variable the project's newest setup run that succeeded listed and that can be given has a value, done when it listed none, worker, a worker built from that version said hello, and check, a check of that version passed; check, the newest check of that version, or of any before it is known, with its version, its commit, whether it passed, its exit code, the last 200 lines it printed, the names of its pictures of the project's address, why there are none, when, and whether another was asked for, or null before one ran; checking, whether a check of that version is running; problem, why .devflow/ is not valid as last read, or null; setup, its newest setup run or null: its number, branch, state, queued, checking, reviewing, fixing, waiting_for_owner, stopped or done, reason, pull request, whether a run of it is under way, the commit it waits at, its newest report in its form, with what it proposes, the values its tests need and what it could not settle, and the review of that commit; proposal, the preset, why and the paths its newest setup run that succeeded proposed, which the settings step offers to accept, or null; can_send_back, whether the newest check failed and may be sent back; settings_waits, whether the settings step waits: not done, .devflow/ valid on the default branch and no sent back setup under way, the only time it is offered and a save does it; placed, whether the project is placed on a machine with at least one worker; and setup_machine, the name of the machine its setup slot is wanted on, whose machine program starts its setup worker, or null when no setup slot is wanted. 404 for a project the caller does not have.",
                 StatusCodes.Status404NotFound);
 
         setup.MapPost("/merge", MergeSetup)
@@ -89,7 +89,6 @@ public static class SetupEndpoints
         SetupMergeRequest request,
         HttpContext context,
         [FromServices] UserDb database,
-        [FromServices] Recipes.WorkerStart start,
         [FromServices] Workers.WorkerStore workers,
         [FromServices] Watching.WatchStore watch,
         [FromServices] Link.UserTokens tokens,
@@ -100,8 +99,8 @@ public static class SetupEndpoints
     {
         var userId = context.UserId();
         var cancellationToken = context.RequestAborted;
-        if (await SetupStore.Of(database, userId, id, start, cancellationToken) is not { } project
-            || await workers.RepositoryOf(new Workers.WorkerCaller(id, userId), cancellationToken) is not { } repository)
+        if (await SetupStore.Of(database, userId, id, cancellationToken) is not { } project
+            || await workers.RepositoryOf(userId, id, cancellationToken) is not { } repository)
         {
             return NoSuchProject();
         }
@@ -167,12 +166,11 @@ public static class SetupEndpoints
         SetupRunAgainRequest request,
         HttpContext context,
         [FromServices] UserDb database,
-        [FromServices] Recipes.WorkerStart start,
         [FromServices] TimeProvider time)
     {
         var userId = context.UserId();
         var cancellationToken = context.RequestAborted;
-        if (await SetupStore.Of(database, userId, id, start, cancellationToken) is not { } project)
+        if (await SetupStore.Of(database, userId, id, cancellationToken) is not { } project)
         {
             return NoSuchProject();
         }
@@ -203,15 +201,14 @@ public static class SetupEndpoints
         SetupSendBackRequest request,
         HttpContext context,
         [FromServices] UserDb database,
-        [FromServices] Recipes.WorkerStart start,
         [FromServices] Workers.WorkerStore workers,
         [FromServices] CodeHost.ICodeHost host,
         [FromServices] TimeProvider time)
     {
         var userId = context.UserId();
         var cancellationToken = context.RequestAborted;
-        if (await SetupStore.Of(database, userId, id, start, cancellationToken) is not { } project
-            || await workers.RepositoryOf(new Workers.WorkerCaller(id, userId), cancellationToken) is not { } repository)
+        if (await SetupStore.Of(database, userId, id, cancellationToken) is not { } project
+            || await workers.RepositoryOf(userId, id, cancellationToken) is not { } repository)
         {
             return NoSuchProject();
         }

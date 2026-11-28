@@ -123,11 +123,6 @@ const projectApi: ProjectApi = {
 		client.get(
 			`/projects/${encodeURIComponent(id)}/workers` as "/projects/{id}/workers",
 		),
-	makeKey: (id) =>
-		client.send<components["schemas"]["WorkerKey"]>(
-			"POST",
-			`/projects/${encodeURIComponent(id)}/worker-key`,
-		),
 	loadMachines: () => client.get("/machines"),
 	loadPlacements: (id) =>
 		client.get(

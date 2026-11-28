@@ -6,6 +6,7 @@ using DevFlow.CodeHost;
 using DevFlow.Merging;
 using DevFlow.Protocol;
 using DevFlow.Recipes;
+using DevFlow.Settings;
 using DevFlow.Workers;
 
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -49,7 +50,7 @@ public static partial class JobEndpoints
         return routes;
     }
 
-    private static async Task<Results<Ok<LogAnswer>, ProblemHttpResult>> Log(Guid id, LogRequest request, HttpContext context, [FromServices] UserDb database, [FromServices] Values.ProjectValues values, [FromServices] WorkerStore workers, [FromServices] WorkerStart start, [FromServices] RunLogFeed feed, [FromServices] TimeProvider time)
+    private static async Task<Results<Ok<LogAnswer>, ProblemHttpResult>> Log(Guid id, LogRequest request, HttpContext context, [FromServices] UserDb database, [FromServices] Values.ProjectValues values, [FromServices] WorkerStore workers, [FromServices] WorkerImage image, [FromServices] RunLogFeed feed, [FromServices] TimeProvider time)
     {
         var errors = LogErrors(request);
         if (errors.Count > 0)
@@ -59,7 +60,7 @@ public static partial class JobEndpoints
 
         var caller = context.Worker();
         var worker = request.WorkerId!.Value;
-        if (await workers.Seen(caller, worker, start.Image, context.RequestAborted) == WorkerState.Unknown)
+        if (await workers.Seen(caller, worker, image.Name, context.RequestAborted) == WorkerState.Unknown)
         {
             return WorkerEndpoints.NoSuchJob();
         }
@@ -173,7 +174,7 @@ public static partial class JobEndpoints
         }
     }
 
-    private static async Task<Results<NoContent, ProblemHttpResult>> Progress(Guid id, ProgressRequest request, HttpContext context, [FromServices] UserDb database, [FromServices] WorkerStore workers, [FromServices] WorkerStart start, [FromServices] TimeProvider time)
+    private static async Task<Results<NoContent, ProblemHttpResult>> Progress(Guid id, ProgressRequest request, HttpContext context, [FromServices] UserDb database, [FromServices] WorkerStore workers, [FromServices] WorkerImage image, [FromServices] TimeProvider time)
     {
         var errors = new Dictionary<string, string[]>();
         WorkerEndpoints.CheckId(request.WorkerId, errors);
@@ -189,13 +190,13 @@ public static partial class JobEndpoints
 
         var caller = context.Worker();
         var worker = request.WorkerId!.Value;
-        return await workers.Seen(caller, worker, start.Image, context.RequestAborted) != WorkerState.Unknown
+        return await workers.Seen(caller, worker, image.Name, context.RequestAborted) != WorkerState.Unknown
             && await RunStore.Checking(database, caller.UserId, caller.ProjectId, id, worker, Now(time), context.RequestAborted)
                 ? TypedResults.NoContent()
                 : WorkerEndpoints.NoSuchJob();
     }
 
-    private static async Task<Results<NoContent, ProblemHttpResult>> Result(Guid id, ResultRequest request, HttpContext context, [FromServices] UserDb database, [FromServices] Values.ProjectValues values, [FromServices] WorkerStore workers, [FromServices] WorkerStart start, [FromServices] MergeRequests merges, [FromServices] ICodeHost host, [FromServices] RunLogFeed feed, [FromServices] TimeProvider time)
+    private static async Task<Results<NoContent, ProblemHttpResult>> Result(Guid id, ResultRequest request, HttpContext context, [FromServices] UserDb database, [FromServices] Values.ProjectValues values, [FromServices] WorkerStore workers, [FromServices] WorkerImage image, [FromServices] MergeRequests merges, [FromServices] ICodeHost host, [FromServices] RunLogFeed feed, [FromServices] TimeProvider time)
     {
         var caller = context.Worker();
         // The rules depend on the job's kind, a check's being its own; a run the worker does not
@@ -209,7 +210,7 @@ public static partial class JobEndpoints
         }
 
         var worker = request.WorkerId!.Value;
-        if (await workers.Seen(caller, worker, start.Image, context.RequestAborted) == WorkerState.Unknown)
+        if (await workers.Seen(caller, worker, image.Name, context.RequestAborted) == WorkerState.Unknown)
         {
             return WorkerEndpoints.NoSuchJob();
         }

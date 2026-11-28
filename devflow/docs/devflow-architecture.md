@@ -46,14 +46,15 @@ From the list the owner merges a waiting pull request, after a confirmation, or 
 a comment, both as himself on GitHub, see "Acting from the page" below. Everything else the tabs
 will show arrives with the later slices of the first part.
 
-Each project has a page of its own, under the Projects tab, where the owner makes the project's
-worker key, shown once, and sees the workers that have introduced themselves with it; a worker
-holding the key says hello and asks for work, and is handed its project's next card as a job, see
-"Workers" and "Handing out work" below.
+Each project has a page of its own, under the Projects tab, where the owner places the project's
+workers on his machines and sees the workers that have introduced themselves, each with its
+machine and slot; a worker, holding a key its machine was given for its slot, says hello and asks
+for work, and is handed its project's next card as a job, see "Workers" and "Handing out work"
+below.
 The worker program that does so exists, with the agent it will run behind one narrow interface,
 and publishes as one file for each Linux a worker runs on. Every release builds the image it runs
-in, and the project's page shows the two commands that build a project's worker from its own
-recipe and start it, and says when one needs building again.
+in, a machine is told by `sync` which workers it should run, from what image and recipe, and the
+project's page says when one needs building again.
 On the Projects tab the owner also gives Dev flow his Claude login once, which it keeps sealed and
 warns him about a month before it is due.
 
@@ -680,20 +681,36 @@ never without CI, is "Merging a feature" below.
 
 A worker is a program in a container on one of the owner's machines that takes a project's cards
 and builds them, as the spec's rounds 3 and 9 have it. Every worker belongs to exactly one
-project, and a worker calls Dev flow and is never called. What exists of it: a project's key, the
-scheme a worker's request authenticates with, the worker API, `hello`, which records the worker,
+project, and a worker calls Dev flow and is never called. What exists of it: a key per slot, which
+its machine asks for each time it starts the slot's worker, the scheme a worker's request
+authenticates with, the worker API, `hello`, which records the worker,
 `jobs/next`, which hands it a job, and a job's routes, see "Handing out work" below, and the worker
 program that calls them, with the agent interface it runs a job behind, the base image it runs
-in, the commands the page shows to build and start one, and the build job it carries through,
+in, and the build job it carries through,
 fetching, running the agent, checking and pushing. The routes, the tables and the panel are
-"Workers" and "The pages" in `devflow/README.md`, the image and the commands "Starting a worker",
+"Workers" and "The pages" in `devflow/README.md`, the image "Starting a worker",
 and the program, its settings, loop, exit codes and a build job step by step "The worker" there.
 
-**One key per project, shared by its workers**, as the feature's slice settles. A worker is started
-from a command with its project's key in it, so a key per worker would only add a step to starting
-one; the price is that a key is ended for every worker of the project at once, which is what
-replacing it is for. Removing a single worker, and a key per worker, are left for when a project
-has workers it wants to tell apart.
+**A key per worker, minted at each start**, as the feature "Dev flow: the machine program", #461,
+settles, replacing one key per project shared by its workers. Each slot, the place of one worker of
+a project on a machine, has its own key, and the machine program asks Dev flow for a fresh one each
+time it starts the slot's worker, which replaces the slot's last at once. The shared key was pasted
+into a command, so it sat in the owner's shell history and a file on the machine for as long as it
+lived, and ending it ended every worker of the project at once. A key per slot is made by the
+machine, which already holds a key of its own, and handed to the worker through the program's
+environment, never a file or a command, so no person ever handles one; a leaked key is ended by the
+next start of its worker, and opens only that slot's project, and only until then. Keying it by
+slot rather than by worker is what lets the machine ask for it before the worker exists: the slot
+is what the page made, and the worker is what the program starts in it. Every project key was
+dropped with the change, so a worker started by hand is refused from then on, rather than kept
+working beside the machines' workers. The key's slot is also how a worker is told apart: `hello`
+records the worker under it, so a machine's `sync` can say whether a slot's worker holds a run, and
+the page which machine each worker is on.
+
+**A worker of a slot not wanted gets no work, and finishes what it holds**, as a worker needing a
+rebuild does: `jobs/next` answers it `204`, and the run's own routes still take its progress and
+result, so the machine can remove it once `sync` says its slot is not busy, "Drain before
+replacing" in the feature.
 
 **A key leads to a project and so to a user**, as "Who a worker and the program's own loop act as"
 in the spec has it, and everything a worker's request does runs through the door as that user.
@@ -721,7 +738,7 @@ minute while there is nothing, so idle workers cost Dev flow a request a minute 
 **Three layers make a worker**, as the feature settles. The base image holds what every worker
 needs, the worker program, Node, git and a pinned Claude Code; the project's recipe, its own
 `.devflow/Dockerfile`, adds what that project's check needs on top; and the worker is a container
-of that image with the project's key. The base is the platform's and moves with its releases, the
+of that image with its slot's key. The base is the platform's and moves with its releases, the
 recipe is the project's and moves with its repository, and neither has to know the other's
 contents. A project's packages are not in any layer: its check installs them in each card's
 working copy, so a change to a lockfile never needs a rebuild.
@@ -733,17 +750,17 @@ script is unchanged. A worker started from an image the release did not build wo
 program that may not speak the release's API; built together, the image's tag is the release, and
 `DEVFLOW_WORKER_IMAGE` names it, so a worker on an older one is told apart.
 
-**Dev flow hands out the recipe, and refuses one that copies files.** The terminal that builds a
-worker holds no checkout of the project, so the command fetches the recipe from Dev flow with the
-project's key, read from the default branch as the app, rather than asking the owner to clone the
-repository on the machine; and the image is built with no context. A `COPY` or an `ADD` could then
+**Dev flow hands out the recipe, and refuses one that copies files.** The machine that builds a
+worker holds no checkout of the project, so the program fetches the recipe from Dev flow with the
+slot's key, read from the default branch as the app, rather than cloning the repository on the
+machine; and the image is built with no context. A `COPY` or an `ADD` could then
 only fail, or, with `ADD`'s addresses, fetch something no lockfile pins, so Dev flow refuses it
 naming the line, before Docker gives a stranger error. The recipe's version is the newest commit of
 the default branch that changed anything under `.devflow/`, so it changes when the setup does and
 not with every push; see "Setting up a project" below for why it covers `project.json` too.
 
-**A worker on an old recipe or base image gets no work**, and the page says to run the command
-again. The version Dev flow compares with is the one it last read, by the recipe route or the
+**A worker on an old recipe or base image gets no work**, and the page says its machine rebuilds
+it. The version Dev flow compares with is the one it last read, by the recipe route or the
 loop, so a recipe pushed to the default branch is noticed within a minute; a project whose recipe
 has not been read judges by the base image alone, since holding a worker back for what Dev flow
 does not know would stop work on a guess. Rebuilding itself, and a registry for the images, are
@@ -875,15 +892,15 @@ seconds and makes its machine match them, as Kubernetes does. A command would be
 that is offline when it is sent, and would need retrying, ordering and acknowledging; desired state
 needs none of that, since a machine that comes back simply catches up, and a change on the page is
 one write, checked against the user's own machines, in one transaction with the slots. The slots
-are stored rather than computed when the machine asks, so a slot keeps its id, which its key in "A
-key per worker" will name, and so a slot no longer wanted can be kept.
+are stored rather than computed when the machine asks, so a slot keeps its id, which its key names,
+see "A key per worker, minted at each start" above, and so a slot no longer wanted can be kept.
 
 **A slot not wanted is kept until its machine reports it gone.** Lowering a count, losing a recipe
 or placing a project elsewhere marks slots not wanted rather than deleting them, because a card may
 be under way on one: deleting it would leave a running worker with no place, and the machine would
 have nothing to drain it by. The machine stops a slot only once Dev flow says it has no run in
-progress, "Drain before replacing" in the feature, and the row goes when it reports the container
-gone. A slot wanted again by number is the same row, so raising a count back never doubles a
+progress, "Drain before replacing" in the feature, and the row goes at the first `sync` of its
+machine that reports no container for it, taking its key with it. A slot wanted again by number is the same row, so raising a count back never doubles a
 worker. Removing a machine is the exception: its slots go with it, since nothing is left to report
 them, and its key is already refused.
 
@@ -897,14 +914,14 @@ old value over a newer one.
 
 A machine is one of the owner's computers that runs the machine program, which starts, stops and
 rebuilds workers there as the page says; the feature "Dev flow: the machine program", #461, builds
-it slice by slice, and its first, #462, built what exists: enrolling a machine with a one-time code,
-its key, the machine scheme, `hello`, and the Machines tab. The routes, the tables and the tab are
+it slice by slice. Its first, #462, built enrolling a machine with a one-time code, its key, the
+machine scheme, `hello`, and the Machines tab; its second, #463, where a project's workers run; and
+its third, #464, `sync`, which tells a machine its slots, and a key for each slot's worker. The routes, the tables and the tab are
 "Machines" and "The pages" in `devflow/README.md`.
 
 **A machine is enrolled with a one-time code**, as the feature settles. The program has to come by a
-secret of its own without the owner pasting one, since pasting the worker's key into a command is
-what put it in a shell's history, see the worker key's entry in "Security decisions and accepted
-risks" below. So the page makes a code, valid for an hour and once, and shows the install command
+secret of its own without the owner pasting one, since pasting the project's worker key into a
+command, as was done before a key per worker, put it in a shell's history. So the page makes a code, valid for an hour and once, and shows the install command
 holding it; the program trades it for a key that never appears in a command. What leaks of the
 code, in a history or on a screen, is spent the moment the machine enrols, and useless an hour
 later if it never does. A newer code ends no older one, since a code for one machine should not
@@ -2639,26 +2656,27 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   the built image, checks that `agent` can neither list nor read the folder. Accepted: the agent
   shares the container's network and kernel with the worker; a container per job is a later
   choice, if the agent turns out to need less trust than that.
-- **The key is never in the command that starts a worker.** The page shows the key once, in the
-  command that saves it, to `~/.devflow/<project>.env`, readable by the owner alone; the command
-  that builds and starts a worker has `sed` read the key from that file and pipe it to `curl` as
-  its header on stdin, `-H @-`, and passes it to the container with `--env-file`, so it is never in
-  the command's text, the shell's history, any process's arguments in `ps`, or `docker inspect`'s
-  command line. A `-H "Authorization: Bearer $(…)"` would not do: the shell expands it before
-  `curl` starts, and `curl` hides `-u` from `ps` but not `-H`. `StartCommandTests` checks the start
-  command holds no key, and runs its fetch in a shell with a `curl` that records its arguments, to
-  check the key reaches it on stdin and not in them. The recipe route is the worker scheme's, so only a holder of the project's key reads the
-  project's recipe, and it answers it as `text/plain` with `nosniff` and `no-store`, as the
-  screenshot route hands on a code host's bytes. Accepted: the key is in the container's
-  environment, which `docker inspect` shows to anyone who can run Docker on the machine, who can
-  already read the file.
+- **A worker's key is minted for its slot and handled by no person.** The machine program asks for
+  a slot's key with the machine's own key, each time it starts the slot's worker, and Dev flow
+  answers it once, with `Cache-Control: no-store`, only for a wanted slot of that machine: another
+  machine's slot, another user's included, is `404`, the same as none, so a machine cannot learn
+  which slots exist elsewhere, and a slot not wanted is `409`, so no worker starts where none
+  should. A new key replaces the slot's last in the same statement, so a key that leaked is ended by
+  the worker's next start, and opens only its own project until then. The program hands the key to
+  the container through its environment, `docker run -e DEVFLOW_PROJECT_KEY` with no value, so it is
+  in no command, no shell history and no file. `SlotKeyTests` checks the answer, the replacing and
+  the refusals. The recipe route is the worker scheme's, so only a holder of a key of one of the
+  project's slots reads the project's recipe, and it answers it as `text/plain` with `nosniff` and
+  `no-store`, as the screenshot route hands on a code host's bytes. Accepted: the key is in the
+  container's environment, which `docker inspect` shows to anyone who can run Docker on the
+  machine, who could already run anything the worker runs.
 - **A worker on an old recipe gets no work.** A worker that reports another recipe version than
   Dev flow last read, or another base image than the release's, is answered `204` by `jobs/next`
   whatever work waits, so a worker built before a fix to its recipe or to the worker program does
   not run a card with what the fix replaced. The comparison is in SQL, so the workers' namespace,
   which the constant time test keeps free of string comparisons, stays so. Accepted: a worker
-  reports its versions itself, so one built by hand could claim the current ones; it holds the
-  project's key, which already lets it do anything a worker may.
+  reports its versions itself, so one built by hand could claim the current ones; it holds a
+  slot's key, which already lets it do anything a worker may.
 - **The program asks GitHub for changes; there is no webhook.** The platform is not reachable from
   the internet, by design, so nothing outside can call it, and opening it to receive webhooks would
   add an exposed endpoint for a convenience polling gives without one. When it is reachable, a
@@ -2860,37 +2878,38 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   it.
 - **The worker key lookup is the second table without row level security.** A worker's request
   carries a key and no user, and a key must lead to a user before anything else can run through the
-  door. `worker_key_lookup` holds a key's SHA-256, its project's id and the user's id and nothing
-  else, and is read only through the door's `WithoutUser`, by the hash. It is safe for the reasons
+  door. `worker_key_lookup` holds a key's SHA-256, its slot's id, its project's id and the user's
+  id and nothing else, and is read only through the door's `WithoutUser`, by the hash. It is safe for the reasons
   `poll_targets` is, and kept the same way: `devflow_app` may only read it, and only a trigger on
   `worker_keys`, through a `SECURITY DEFINER` function owned by `devflow_owner` with its
   `search_path` fixed, writes it. What it adds over `poll_targets` is a hash, which gives nothing
   back: a key is 256 random bits, so neither its hash nor the table opens anything to someone who
   reads it. And the lookup alone decides nothing: the request then confirms, as the user it found
-  and under row level security, that the user's own `worker_keys` holds that hash for that
-  project, so a lookup row that disagreed with the keys, by a bug or by someone who could write the
+  and under row level security, that the user's own `worker_keys` holds that hash for that slot
+  and project, so a lookup row that disagreed with the keys, by a bug or by someone who could write the
   table, would open nothing; `WorkerApiTests.AWorkerActsAsItsProjectsUserOnly` points a key's
-  lookup row at another user and at another user's project and sees `401` both times. A key and a
-  worker reference `projects (id, user_id)`, so neither can be stored for a user other than its
-  project's, whatever row level security let through. The alternative, a second database role
+  lookup row at another user and at another user's project and sees `401` both times. A key
+  references `worker_slots (id, project_id, user_id)` and a worker `projects (id, user_id)`, so
+  neither can be stored for a user other than its project's, nor a key for another project's slot,
+  whatever row level security let through. The alternative, a second database role
   that bypasses row level security for the lookup, was decided against with `poll_targets`, for
-  the same reason. `WorkerKeyLookupTests` keeps the table's three columns, the app role's read
+  the same reason. `WorkerKeyLookupTests` keeps the table's four columns, the app role's read
   only access, the trigger and the foreign keys.
 - **A worker key is stored only as a hash, and is replaced, not listed.** A key is 32 bytes from a
   cryptographic generator, written as `dfw_` and their base64url, so a scanner for leaked secrets
-  can recognise one. It is sent once, in the answer that made it, with `Cache-Control: no-store`,
-  and only the SHA-256 of it is stored; nothing lists keys or shows one again, and making a new one
-  replaces the last in the same statement, so the old one is refused from the next request. A
+  can recognise one. It is sent once, to the machine that asked for it, with
+  `Cache-Control: no-store`, and only the SHA-256 of it is stored; nothing lists keys or shows one
+  again, and making a new one replaces the slot's last in the same statement, so the old one is
+  refused from the next request. A
   plain SHA-256 is enough where a password needs a slow hash, since there is nothing to guess in
   256 random bits. The key is never logged, never put in an address and never in a cookie:
   `WorkerKeyTests.TheKeyIsNeverLogged` reads every log line at every level, and
-  `AKeyIsShownOnceAndOnlyItsHashIsStored` searches every table for it. A presented key is never
+  `OnlyTheKeysHashIsStored` searches every table for it. A presented key is never
   compared with a stored value: it is hashed and the hash is looked up, so the time a lookup takes
   says nothing an attacker could use, and `WorkerApiTests.TheKeyIsComparedInConstantTime` reads
   the compiled code of the worker's namespace and fails if anything there compares strings or
-  spans for equality. Accepted: the key sits in the command that starts a worker, and so in that
-  machine's shell history and the container's environment; on the shared Mac mini that is the risk
-  the first entry accepts, and replacing the key ends a leaked one.
+  spans for equality. Accepted: the key sits in the container's environment, see the entry on a key
+  minted for its slot above, and the next start of the worker ends a leaked one.
 - **The machine key lookup and the enrolment code lookup are the third and fourth tables without
   row level security.** A machine's request carries a key and no user, and enrolling carries a code
   and neither, so each must lead to a user before anything runs through the door.
