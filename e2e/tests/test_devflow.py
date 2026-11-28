@@ -6425,8 +6425,8 @@ def test_a_project_is_set_up_by_an_agent(
     )
     assert refreshed.status == 204, refreshed.text()
 
-    # Its step shows why a setup run is due and the command that starts its
-    # worker from the base image.
+    # Its step shows why a setup run is due, and, placed on no machine, that
+    # where its workers run is chosen first; no command to paste.
     page.reload()
     setup = page.get_by_role("article", name="Setting it up", exact=True)
     steps = setup.get_by_role("list", name="Setup steps").locator(":scope > li")
@@ -6436,8 +6436,12 @@ def test_a_project_is_set_up_by_an_agent(
     run = setup.get_by_role("region", name="The setup run")
     expect(run.get_by_text(".devflow/Dockerfile is missing.")).to_be_visible()
     expect(
-        run.get_by_text("--name devflow-fodr-setup --memory 2g", exact=False)
+        run.get_by_text(
+            "Choose where its workers run, under Workers: its setup worker runs on"
+            " the first machine you place it on."
+        )
     ).to_be_visible()
+    expect(run.get_by_text(re.compile("docker|dfw_|~/.devflow"))).to_have_count(0)
 
     # The fake worker's setup opens a pull request, which is reviewed, and
     # waits for me with what it could not settle.
@@ -8136,6 +8140,14 @@ def test_the_project_page_shows_where_its_workers_run(
     world = one_repository(name="Fodr")
     add_file(world, ".devflow/Dockerfile", RECIPE)
     _open_project(page, base_url, devflow_world, world)
+    # Read now, so the recipe's version is known and the placements want worker
+    # slots, not the setup slot a project without a recipe wants.
+    project = page.url.rsplit("/", 1)[1]
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+    page.reload()
 
     # One worker on each machine, placed from the Workers card.
     workers = page.get_by_role("article", name="Workers")

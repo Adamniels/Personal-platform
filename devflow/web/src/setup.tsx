@@ -90,7 +90,7 @@ export const STEP_NOW: Record<string, string> = {
 		"The recipe is not on the default branch yet: Dev flow reads it there on its next read of the project.",
 	settings: STEP_TO_COME.settings as string,
 	worker:
-		"Start a worker on the machine that runs your workers: Start a worker, under Workers, has its commands.",
+		"Each machine it is placed on, under Workers, builds a worker from the recipe and starts it.",
 	check: "The next worker on the recipe runs its check.",
 };
 export const NEWER_FAILED =

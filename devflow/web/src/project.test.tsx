@@ -46,6 +46,7 @@ import {
 	SETTINGS_SAVE_ONCE,
 	type SetupCheck,
 	STEP_DONE,
+	STEP_NOW,
 	STEP_TITLES,
 	STEP_TO_COME,
 	setupWorkerLine,
@@ -627,6 +628,23 @@ describe("a project's setup", () => {
 				: (step.textContent ?? "").startsWith("To come: ")
 					? "to come"
 					: "unsaid";
+
+	test("the worker step says its machines start the worker, with no command", async () => {
+		renderPage({
+			setup: {
+				...twoDone,
+				steps: twoDone.steps.map((each) => ({
+					...each,
+					done: each.step !== "worker" && each.step !== "check",
+				})),
+				settings_waits: false,
+			},
+		});
+
+		const card = await screen.findByRole("article", { name: "Setting it up" });
+		expect(within(card).getByText(STEP_NOW.worker as string)).toBeTruthy();
+		expect(within(card).queryByText(/Start a worker|docker|~\/\.devflow/)).toBeNull();
+	});
 
 	test("a project setting up shows its steps in place of its cards, the current one open", async () => {
 		const { loadCards } = renderPage({ setup: twoDone });
