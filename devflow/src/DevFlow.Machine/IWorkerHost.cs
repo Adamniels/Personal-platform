@@ -1,0 +1,77 @@
+using DevFlow.Protocol;
+
+namespace DevFlow.Machine;
+
+/// <summary>A worker the host runs, as the labels it was started with say.</summary>
+/// <param name="Slot">The slot it was started for.</param>
+/// <param name="Name">Its name on the host, which removing it names.</param>
+/// <param name="State">The host's state of it, such as <c>running</c>, <c>exited</c> or
+/// <c>restarting</c>.</param>
+/// <param name="RecipeVersion">The recipe it was built from; null for a setup worker, which runs
+/// the base image itself.</param>
+/// <param name="BaseImage">The base image it runs on.</param>
+internal sealed record HostedWorker(Guid Slot, string Name, string State, string? RecipeVersion, string BaseImage)
+{
+    /// <summary>The state of a worker that runs.</summary>
+    public const string Running = "running";
+
+    /// <summary>Whether it has stopped for good or keeps failing, so it is removed and started
+    /// again with a new key: exited, dead, restarting, or created and never started.</summary>
+    public bool Dead => State is "exited" or "dead" or "restarting" or "created";
+}
+
+/// <summary>What starting a slot's worker came to.</summary>
+internal abstract record StartOutcome
+{
+    private StartOutcome()
+    {
+    }
+
+    /// <summary>The worker was started; the next list says whether it runs.</summary>
+    public sealed record Started : StartOutcome;
+
+    /// <summary>It was not started: <paramref name="State"/>, <see cref="SlotStates.Waiting"/> for
+    /// something outside it that comes by itself, or <see cref="SlotStates.Failed"/>, and why, for
+    /// the owner.</summary>
+    public sealed record Problem(string State, string Text) : StartOutcome;
+}
+
+/// <summary>The host could not be asked, or did not answer: why, in a line for the log.</summary>
+internal sealed class HostFailedException(string reason) : Exception(reason);
+
+/// <summary>
+/// The one seam for where a worker runs: list the workers this program runs, say whether the base
+/// image is there, start one for a slot with its key, remove one. <see cref="DockerWorkerHost"/>,
+/// containers through <see cref="IDocker"/>, is the one implementation; part 6.1, "workers on a
+/// Mac", adds a second. The <see cref="Reconciler"/> decides what to start and remove and knows
+/// nothing of how. See "The machine program" in devflow/README.md.
+/// </summary>
+internal interface IWorkerHost
+{
+    /// <summary>Every worker this program started and that is still there, running or not, and no
+    /// other. Throws <see cref="HostFailedException"/> when the host cannot say.</summary>
+    Task<IReadOnlyList<HostedWorker>> Workers(CancellationToken cancellationToken);
+
+    /// <summary>Whether <paramref name="image"/>, the base image every worker runs on, is on the
+    /// machine. Throws <see cref="HostFailedException"/> when the host cannot say.</summary>
+    Task<bool> HasBaseImage(string image, CancellationToken cancellationToken);
+
+    /// <summary>Starts the worker of <paramref name="slot"/> on <paramref name="baseImage"/>, with
+    /// <paramref name="key"/>, the slot's key just minted, calling <paramref name="building"/>
+    /// when it begins a build that takes a while. Never throws for the host: a failure is a
+    /// <see cref="StartOutcome.Problem"/>.</summary>
+    Task<StartOutcome> Start(MachineSlot slot, string baseImage, string key, Action building, CancellationToken cancellationToken);
+
+    /// <summary>Removes <paramref name="worker"/>, running or not. Throws
+    /// <see cref="HostFailedException"/> when it could not.</summary>
+    Task Remove(HostedWorker worker, CancellationToken cancellationToken);
+}
+
+/// <summary>Where the program gets a slot's key, each time it starts the slot's worker: Dev flow's
+/// <see cref="MachineApi.SlotKeyPath"/>, through <see cref="MachineClient"/>.</summary>
+internal interface ISlotKeys
+{
+    /// <summary>A new key for <paramref name="slotId"/>, answered as a
+    /// <see cref="SlotKeyAnswer"/>, which replaces the slot's last.</summary>
+    Task<Answer> NewKey(Guid slotId, CancellationToken cancellationToken);
+}

@@ -90,6 +90,42 @@ public sealed record MachineSyncRequest(bool? Listed, IReadOnlyList<MachineConta
     public const int MostContainers = 256;
 }
 
+/// <summary>How one slot stands on its machine, as the machine program reports it in
+/// <c>sync</c>.</summary>
+/// <param name="SlotId">The slot.</param>
+/// <param name="State">One of <see cref="SlotStates"/>.</param>
+/// <param name="Problem">What is wrong, for the owner to read, 1 to
+/// <see cref="SlotStates.MostProblem"/> characters; null when nothing is.</param>
+public sealed record MachineSlotReport(Guid? SlotId, string? State, string? Problem);
+
+/// <summary>The states a slot is reported in, as the Workers card shows them. See "The machine
+/// program" in devflow/README.md.</summary>
+public static class SlotStates
+{
+    /// <summary>Its worker is being started: a key minted and the container run, not yet seen
+    /// running.</summary>
+    public const string Starting = "starting";
+
+    /// <summary>Its project's recipe is being built into the image its worker runs.</summary>
+    public const string Building = "building";
+
+    /// <summary>Its worker's container runs.</summary>
+    public const string Running = "running";
+
+    /// <summary>It waits for something outside it, such as the base image, and starts once that is
+    /// there.</summary>
+    public const string Waiting = "waiting";
+
+    /// <summary>Starting its worker failed, for the reason in the problem.</summary>
+    public const string Failed = "failed";
+
+    /// <summary>Every state, in the order above.</summary>
+    public static readonly IReadOnlyList<string> All = [Starting, Building, Running, Waiting, Failed];
+
+    /// <summary>The most characters a problem has.</summary>
+    public const int MostProblem = 500;
+}
+
 /// <summary>One container the machine program runs, as it reports it.</summary>
 /// <param name="SlotId">The slot it was started for, from its <c>devflow.slot</c> label.</param>
 /// <param name="State">Docker's state of it, such as <c>running</c> or <c>exited</c>, 1 to 255
