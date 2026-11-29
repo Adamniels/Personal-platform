@@ -83,6 +83,15 @@ public sealed class SetupRunTests
         ["handover"] = "The check starts Postgres before the tests.",
     };
 
+    /// <summary>A setup fix's report, <see cref="Report"/> with <paramref name="summary"/>, answering
+    /// each label it was handed, as its fix brief asks.</summary>
+    internal static JsonObject Answering(string summary, params (string To, string Answer)[] replies)
+    {
+        var report = Report(summary);
+        report["replies"] = new JsonArray([.. replies.Select(reply => (JsonNode)new JsonObject { ["to"] = reply.To, ["answer"] = reply.Answer })]);
+        return report;
+    }
+
     /// <summary>A setup's result as its worker sends one: the report, no check, and the commit it
     /// pushed.</summary>
     internal static JsonObject Result(string head, JsonNode? report = null, string branch = "devflow/setup")
@@ -265,7 +274,7 @@ public sealed class SetupRunTests
         // The fix pushes a new commit, valid: reviewed again, of the new head, and the body is
         // written again from the fix's report.
         var second = await Push(jobs, from: "devflow/setup");
-        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, fix, Result(second, Report("Installs Postgres's client only.")))).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, fix, Result(second, Answering("Installs Postgres's client only.", ("B1", "Fixed: only the client is installed."))))).Response.StatusCode);
         Assert.Equal("reviewing", (await Setup(jobs)).State);
         await Tend(jobs);
         var edited = Assert.Single(jobs.Fake.Writes(Jobs.User), write => write.Kind == "pull_request_edited");
@@ -455,7 +464,7 @@ public sealed class SetupRunTests
         var fix = await Next(jobs);
         Assert.Equal(head, (string)fix["to_fix"]!["commit"]!);
         Assert.Contains("Keep the recipe, and open it again.", (string)fix["brief"]!, StringComparison.Ordinal);
-        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, fix, Result(await Push(jobs, from: "devflow/setup")))).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, fix, Result(await Push(jobs, from: "devflow/setup"), Answering("Kept the recipe.", ("C1", "Kept the recipe; its pull request opens again."))))).Response.StatusCode);
         Assert.Equal("checking", (await Setup(jobs)).State);
         await Tend(jobs);
         Assert.Equal(2, jobs.Fake.Writes(Jobs.User).Count(write => write.Kind == "pull_request"));

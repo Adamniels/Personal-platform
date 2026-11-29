@@ -486,6 +486,76 @@ public sealed class FixTests
         Assert.True((bool)story!["runs"]![0]!["in_card"]!);
     }
 
+    /// <summary>
+    /// A fix whose replies miss a blocking finding's label did not answer what it was handed, as
+    /// Settled in the slice "Replies name the finding they answer": its report does not match its
+    /// form, with the reason naming the label, and it takes that path for each kind of fix. Both runs
+    /// here leave the branch where the review left it, so the second is in a row at the same commit:
+    /// a card's and a setup's fix run again once and then stop, and a feature's waits for the owner.
+    /// </summary>
+    [Fact]
+    public async Task AFixMissingAReplyRunsAgainThenStops()
+    {
+        const string Missing = "The report did not match its form: replies: no reply to B1";
+        var unanswered = Fixed.Report();
+        unanswered["replies"] = new JsonArray();
+
+        // A card's fix.
+        await using (var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]))
+        {
+            await Fixed.BuiltAndReviewed(jobs);
+            await Fixed.Fix(jobs, Built.Prepared(unanswered.DeepClone().AsObject()), leaveNoCommit: true);
+            var run = (await jobs.Runs())[2];
+            Assert.Equal(("fix", "report_invalid", Missing), (run.Kind, run.Result, run.Reason));
+            var card = await Built.Card(jobs, 4);
+            Assert.Equal(("fixing", DevFlow.Jobs.RunStore.Again(Missing)), (card.State, card.Reason));
+
+            await Fixed.Fix(jobs, Built.Prepared(unanswered.DeepClone().AsObject()), leaveNoCommit: true);
+            card = await Built.Card(jobs, 4);
+            Assert.Equal(("stopped", DevFlow.Jobs.RunStore.Twice(Missing)), (card.State, card.Reason));
+        }
+
+        // A whole feature's fix.
+        await using (var jobs = await Features.Ending.Feature())
+        {
+            await Features.Reviewing.Published(jobs);
+            await Features.Reviewing.Review(jobs, Built.Verdict("changes"));
+            await Features.FeatureFixing.Fix(jobs, Built.Prepared(unanswered.DeepClone().AsObject()), leaveNoCommit: true);
+            var first = Assert.Single(await Features.FeatureFixing.Runs(jobs));
+            Assert.Equal("report_invalid", first.Result);
+            var row = await Features.FeatureFixing.Row(jobs);
+            Assert.Equal(("fixing", DevFlow.Features.FeatureFix.Again(Missing)), (row.State, row.Reason));
+
+            await Features.FeatureFixing.Fix(jobs, Built.Prepared(unanswered.DeepClone().AsObject()), leaveNoCommit: true);
+            row = await Features.FeatureFixing.Row(jobs);
+            Assert.Equal(("waiting_for_owner", DevFlow.Features.FeatureFix.Failed(DevFlow.Jobs.RunStore.Twice(Missing))), (row.State, row.Reason));
+        }
+
+        // A setup's fix, whose report answers in `replies` too.
+        await using (var jobs = await Setup.SetupRunTests.Unset())
+        {
+            var job = await Setup.SetupRunTests.Next(jobs);
+            Setup.SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", Setup.SetupRunTests.GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.Jobs.ProjectFile()));
+            var head = await Setup.SetupRunTests.Push(jobs);
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, job, Setup.SetupRunTests.Result(head))).Response.StatusCode);
+            await Setup.SetupRunTests.Tend(jobs);
+            var review = await Setup.SetupRunTests.Next(jobs);
+            var changes = Jobs.Jobs.Result(Setup.SetupRunTests.SetupWorker, "devflow/setup", Built.Verdict("changes"), checkExit: null);
+            changes["head_commit"] = head;
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, review, changes)).Response.StatusCode);
+
+            for (var run = 0; run < 2; run++)
+            {
+                var fix = await Setup.SetupRunTests.Next(jobs);
+                Assert.Equal(Job.Setup, (string)fix["kind"]!);
+                Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, fix, Setup.SetupRunTests.Result(head))).Response.StatusCode);
+                var setup = await Setup.SetupRunTests.Setup(jobs);
+                Assert.Equal(run == 0 ? "fixing" : "stopped", setup.State);
+                Assert.Contains(Missing, setup.Reason, StringComparison.Ordinal);
+            }
+        }
+    }
+
     /// <summary>Waits until a query in the test's database waits on a lock, at most ten seconds.</summary>
     private static async Task WaitForALockWait(Jobs.Jobs jobs)
     {

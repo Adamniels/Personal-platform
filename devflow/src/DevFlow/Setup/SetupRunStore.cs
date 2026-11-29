@@ -410,9 +410,10 @@ public static class SetupRunStore
     /// opening next and a fix's going back to review. A review: a failure outside leaves it
     /// reviewing; a failure in it, or a verdict out of its form, stops it, as a card's; changes start
     /// the next fix round, or stop it once its rounds are used; and approve has it wait for the owner,
-    /// always.
+    /// always. A fix's report whose replies do not answer <paramref name="handed"/>, the labels it
+    /// was handed, does not match its form, see <see cref="Fixing.RepliesCheck"/>.
     /// </summary>
-    public static RunEnding Judge(string kind, RunResult result, string? fromCommit, int roundsUsed, int mostRounds)
+    public static RunEnding Judge(string kind, RunResult result, string? fromCommit, int roundsUsed, int mostRounds, Fixing.FindingLabels? handed = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         var back = fromCommit is null ? "queued" : "fixing";
@@ -444,9 +445,14 @@ public static class SetupRunStore
                 : new RunEnding("failed_outside_card", why, back);
         }
 
-        if (!SetupReport.TryRead(result.Report ?? default, out _, out var error))
+        if (!SetupReport.TryRead(result.Report ?? default, out var report, out var error))
         {
             return new RunEnding("report_invalid", RunStore.Cut($"The report did not match its form: {error}"), "stopped", Retry: true);
+        }
+
+        if (handed is not null && Fixing.RepliesCheck.Problem(report.Replies, handed) is { } unanswered)
+        {
+            return new RunEnding("report_invalid", RunStore.Cut($"The report did not match its form: {unanswered}"), "stopped", Retry: true);
         }
 
         if (result.HeadCommit is null)

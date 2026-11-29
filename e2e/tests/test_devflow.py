@@ -2979,16 +2979,16 @@ def test_a_cards_pictures_are_on_its_page_and_the_list(
     capture(page, "devflow-card-waiting-screenshots")
 
 
-def _fix_report() -> dict:
-    """A fix's report in its form, with a reply to B1, the review's one blocking
-    finding."""
+def _fix_report(to: str = "B1") -> dict:
+    """A fix's report in its form, with a reply to `to`: B1, the review's one
+    blocking finding, unless given, or C1 for a fix of my comment alone."""
     report = _report()
     report["summary"] = (
         "Read the empty state on every change, with a test that empties the list."
     )
     report["replies"] = [
         {
-            "to": "B1",
+            "to": to,
             "answer": "Fixed: it is read on every change, and list.test.tsx empties it.",
         }
     ]
@@ -3061,7 +3061,7 @@ def test_i_send_a_card_back_with_a_comment(
 
     # Its fix is the next job, on the card's branch, and leaves a new commit
     # that the reviewer reads next.
-    fixed = _fake_fix(page, base_url, project, _fix_report())
+    fixed = _fake_fix(page, base_url, project, _fix_report(to="C1"))
     assert fixed["branch"] == ran["branch"]
     assert fixed["head_commit"] != ran["head_commit"]
     assert _staged_pull(page, pull["number"])["head_commit"] == fixed["head_commit"]
