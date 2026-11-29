@@ -76,6 +76,71 @@ internal static class Form
         return true;
     }
 
+    /// <summary>
+    /// The first reply in <paramref name="replies"/> whose <c>to</c> is not a label's form, as an
+    /// error, or null when none is; a reply at a place in <paramref name="old"/>, one stored before
+    /// replies named labels, is not held to it.
+    /// </summary>
+    public static string? ReplyProblem(IReadOnlyList<ReportReply> replies, IReadOnlyDictionary<int, string> old)
+    {
+        if (replies.Contains(null))
+        {
+            return "replies: holds a null";
+        }
+
+        for (var at = 0; at < replies.Count; at++)
+        {
+            if (!old.ContainsKey(at) && !ReportReply.IsLabel(replies[at].To))
+            {
+                return $"replies: \"{replies[at].To}\" is not a label; `to` names one the brief gave, such as B1, N1 or C1";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A stored report as the form reads it: each reply stored before replies named labels,
+    /// <c>{finding, answer}</c> with no <c>to</c>, given an empty <c>to</c> and its words kept apart
+    /// by its place; and, with <paramref name="addReplies"/>, an empty <c>replies</c> where a report
+    /// stored before it had them has none. Anything that is not such a report is given back as it is,
+    /// for the read to refuse.
+    /// </summary>
+    public static (JsonElement Current, IReadOnlyDictionary<int, string> Old) Stored(JsonElement stored, bool addReplies)
+    {
+        var old = new Dictionary<int, string>();
+        if (stored.ValueKind != JsonValueKind.Object || JsonNode.Parse(stored.GetRawText()) is not JsonObject report)
+        {
+            return (stored, old);
+        }
+
+        if (!report.ContainsKey("replies") && addReplies)
+        {
+            report["replies"] = new JsonArray();
+        }
+
+        if (report["replies"] is JsonArray replies)
+        {
+            for (var at = 0; at < replies.Count; at++)
+            {
+                if (replies[at] is JsonObject reply && !reply.ContainsKey("to")
+                    && reply["finding"] is JsonValue finding && finding.TryGetValue<string>(out var words))
+                {
+                    reply.Remove("finding");
+                    reply["to"] = "";
+                    old[at] = words;
+                }
+            }
+        }
+
+        return (JsonSerializer.SerializeToElement(report), old);
+    }
+
+    /// <summary><paramref name="replies"/> with each old one's words, by its place in
+    /// <paramref name="old"/>, put back in <see cref="ReportReply.StoredFinding"/>.</summary>
+    public static IReadOnlyList<ReportReply> WithFindings(IReadOnlyList<ReportReply> replies, IReadOnlyDictionary<int, string> old) =>
+        old.Count == 0 ? replies : [.. replies.Select((reply, at) => old.TryGetValue(at, out var words) ? reply with { StoredFinding = words } : reply)];
+
     private static JsonSerializerOptions CreateJson()
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)

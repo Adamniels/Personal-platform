@@ -684,7 +684,7 @@ describe("a feature's page", () => {
 								result: "succeeded",
 								replies: [
 									{
-										finding: "Two cards read the plan",
+										to: "B1",
 										answer: "Fixed: one reader.",
 									},
 								],
@@ -1678,7 +1678,7 @@ describe("the page puts merging and the decisions first", () => {
 							comments: [],
 							result: "succeeded",
 							replies: [
-								{ finding: "Two cards read the plan", answer: "One reader." },
+								{ to: "B1", answer: "One reader." },
 							],
 							fixed_commit: COMMIT,
 							review_after_run_id: "019a0000-0000-7000-8000-0000000000f3",

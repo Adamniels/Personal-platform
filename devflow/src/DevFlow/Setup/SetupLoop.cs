@@ -52,7 +52,7 @@ public sealed partial class SetupLoop(UserDb database, ICodeHost host, TimeProvi
         foreach (var setup in pending)
         {
             using var document = JsonDocument.Parse(setup.Report);
-            if (!SetupReport.TryRead(document.RootElement, out var report, out _))
+            if (!SetupReport.TryReadStored(document.RootElement, out var report))
             {
                 continue;
             }

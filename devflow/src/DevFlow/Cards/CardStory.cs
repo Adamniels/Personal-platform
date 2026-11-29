@@ -433,7 +433,7 @@ public static class CardStory
         }
 
         using var document = JsonDocument.Parse(stored);
-        return Report.TryRead(document.RootElement, out var report, out _) ? report : null;
+        return Report.TryReadStored(document.RootElement, out var report) ? report : null;
     }
 
     private static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));

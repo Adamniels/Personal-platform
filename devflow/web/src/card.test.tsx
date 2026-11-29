@@ -164,7 +164,7 @@ function inRoundTwo(): Partial<CardStory> {
 				result: "succeeded",
 				replies: [
 					{
-						finding: "The empty state is read once",
+						to: "B1",
 						answer: "Fixed: it is read on every `change`.",
 					},
 				],
@@ -899,7 +899,7 @@ describe("a card's page", () => {
 		const replies = within(
 			first.getByRole("list", { name: "The developer's replies" }),
 		);
-		expect(replies.getByText("The empty state is read once")).toBeTruthy();
+		expect(replies.getByText("B1")).toBeTruthy();
 		expect(replies.getByText("change").tagName).toBe("CODE");
 		expect(first.getByText(/^It left/).textContent).toBe(
 			"It left def5678, and the review of it asked for changes.",
@@ -1104,7 +1104,7 @@ function builtFixedApproved(): Partial<CardStory> {
 				result: "succeeded",
 				replies: [
 					{
-						finding: "The empty state is read once",
+						to: "B1",
 						answer: "It is read on every `change` now.",
 					},
 				],

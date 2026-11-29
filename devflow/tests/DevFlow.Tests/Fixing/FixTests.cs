@@ -172,8 +172,8 @@ public sealed class FixTests
         var verdict = Built.Verdict("changes", Built.Finding(), nit);
         var built = await Fixed.BuiltAndReviewed(jobs, verdict);
         var replies = Fixed.Report(
-            ("The empty state is read once", "Fixed: it is read on every change."),
-            ("A colour by hand", "Not changed: the tokens have no such colour yet."));
+            ("B1", "Fixed: it is read on every change."),
+            ("N1", "Not changed: the tokens have no such colour yet."));
         var fixedUp = await Fixed.Fix(jobs, Built.Prepared(replies));
         Fixed.Later(jobs);
 
@@ -265,7 +265,7 @@ public sealed class FixTests
         Assert.Null((await Fixed.FixRun(jobs, (Guid)job["job_id"]!)).Round);
 
         // It did not count as a round: the review after its fix asking for changes is round 1.
-        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, (string)job["branch"]!, Fixed.Report(("Name it EmptyList", "Renamed.")));
+        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, (string)job["branch"]!, Fixed.Report(("C1", "Renamed.")));
         result["head_commit"] = await NewCommit(jobs, (string)job["branch"]!);
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath((Guid)job["job_id"]!), result)).Response.StatusCode);
         await Built.Review(jobs, Built.Verdict("changes"));
@@ -301,7 +301,7 @@ public sealed class FixTests
         Fixed.Later(jobs);
         var fix = await jobs.Job();
         Assert.Equal(Job.Fix, (string)fix["kind"]!);
-        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, (string)fix["branch"]!, Fixed.Report(("The first finding", "Done.")));
+        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, (string)fix["branch"]!, Fixed.Report(("B1", "Done.")));
         result["head_commit"] = await NewCommit(jobs, (string)fix["branch"]!);
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath((Guid)fix["job_id"]!), result)).Response.StatusCode);
         Assert.Equal("reviewing", (await jobs.Card(4)).State);
@@ -383,7 +383,7 @@ public sealed class FixTests
         // comment into a fix of its own.
         Fixed.Label(jobs, 4, labels);
         await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
-        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, claimed.Branch, Fixed.Report(("The first finding", "Done.")));
+        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, claimed.Branch, Fixed.Report(("B1", "Done.")));
         result["head_commit"] = await NewCommit(jobs, claimed.Branch);
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath(claimed.RunId), result)).Response.StatusCode);
         Assert.Equal("reviewing", (await jobs.Card(4)).State);

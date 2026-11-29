@@ -4158,12 +4158,12 @@
           "answer": {
             "type": "string"
           },
-          "finding": {
+          "to": {
             "type": "string"
           }
         },
         "required": [
-          "finding",
+          "to",
           "answer"
         ],
         "type": "object"
@@ -5152,6 +5152,12 @@
           "proposed": {
             "$ref": "#/components/schemas/SetupProposal"
           },
+          "replies": {
+            "items": {
+              "$ref": "#/components/schemas/ReportReply"
+            },
+            "type": "array"
+          },
           "summary": {
             "type": "string"
           },
@@ -5174,6 +5180,7 @@
           "variables",
           "unsettled",
           "decisions",
+          "replies",
           "handover"
         ],
         "type": "object"

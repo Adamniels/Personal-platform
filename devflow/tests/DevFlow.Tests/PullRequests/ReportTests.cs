@@ -51,4 +51,43 @@ public sealed class ReportTests
         Assert.Contains("weigh it", brief, StringComparison.Ordinal);
         Assert.Contains("does not block the commit by itself", brief, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// A reply names the label of what it answers, as Settled in the slice "Replies name the finding
+    /// they answer": it is <c>{to, answer}</c>, <c>to</c> a label's form, and <c>finding</c> is gone
+    /// from the form for new reports. A stored report keeps its old replies, read by
+    /// <see cref="Report.TryReadStored"/>, see <c>CardStoryTests.OldRepliesStillShow</c>.
+    /// </summary>
+    [Fact]
+    public void AReplyNamesALabel()
+    {
+        var json = Jobs.Jobs.GoodReport();
+        json["replies"] = new JsonArray(
+            new JsonObject { ["to"] = "B1", ["answer"] = "Fixed: it is read on every change." },
+            new JsonObject { ["to"] = "N12", ["answer"] = "Left: the name is the codebase's." },
+            new JsonObject { ["to"] = "C1", ["answer"] = "Renamed it EmptyList." });
+        Assert.True(Report.TryRead(JsonSerializer.SerializeToElement(json), out var report, out var error), error);
+        Assert.Equal(
+            [("B1", "Fixed: it is read on every change."), ("N12", "Left: the name is the codebase's."), ("C1", "Renamed it EmptyList.")],
+            report.Replies.Select(reply => (reply.To, reply.Answer)));
+
+        // A `to` that is not a label's form does not match the form.
+        foreach (var to in new[] { "", "B0", "B01", "b1", "X1", "B", "1", " B1", "B1 ", "The empty state is read once" })
+        {
+            json["replies"] = new JsonArray(new JsonObject { ["to"] = to, ["answer"] = "Fixed." });
+            Assert.False(Report.TryRead(JsonSerializer.SerializeToElement(json), out _, out var wrong), to);
+            Assert.StartsWith("replies:", wrong, StringComparison.Ordinal);
+        }
+
+        // Nor does a reply that names its finding in words, as replies did before, with or without a `to`.
+        json["replies"] = new JsonArray(new JsonObject { ["finding"] = "The empty state is read once", ["answer"] = "Fixed." });
+        Assert.False(Report.TryRead(JsonSerializer.SerializeToElement(json), out _, out _));
+        json["replies"] = new JsonArray(new JsonObject { ["to"] = "B1", ["finding"] = "The empty state is read once", ["answer"] = "Fixed." });
+        Assert.False(Report.TryRead(JsonSerializer.SerializeToElement(json), out _, out _));
+
+        // The schema the agent is given asks for `to` and `answer`, and nothing else.
+        var reply = Report.Schema()["properties"]!["replies"]!["items"]!;
+        Assert.Equal(["answer", "to"], reply["properties"]!.AsObject().Select(property => property.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(["answer", "to"], reply["required"]!.AsArray().Select(name => (string)name!).Order(StringComparer.Ordinal));
+    }
 }

@@ -94,7 +94,7 @@ public sealed class CardPageTests
         Assert.Empty(round["comments"]!.AsArray());
         Assert.Equal(runs[2].Id, (Guid)round["run_id"]!);
         Assert.Equal("succeeded", (string)round["result"]!);
-        Assert.Equal("The empty state is read once", (string)round["replies"]![0]!["finding"]!);
+        Assert.Equal("B1", (string)round["replies"]![0]!["to"]!);
         Assert.Equal((string)fixedUp["head_commit"]!, (string)round["fixed_commit"]!);
         Assert.Equal(runs[3].Id, (Guid)round["review_after_run_id"]!);
 

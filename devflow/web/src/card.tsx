@@ -883,7 +883,7 @@ function RoundEntry({
 				{(reply) => (
 					<>
 						<span className={styles.chosen}>
-							<Inline text={reply.finding} />
+							<Inline text={reply.to} />
 						</span>
 						<span className={styles.sub}>
 							<Inline text={reply.answer} />
@@ -1250,7 +1250,7 @@ export function RoundRow({
 			<Section label="Replies" items={round.replies}>
 				{(reply) => (
 					<>
-						<Inline text={reply.finding} />
+						<Inline text={reply.to} />
 						<span className={styles.sub}>
 							<Inline text={reply.answer} />
 						</span>

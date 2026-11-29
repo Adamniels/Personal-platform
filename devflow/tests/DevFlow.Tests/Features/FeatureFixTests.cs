@@ -58,7 +58,7 @@ public sealed class FeatureFixTests
 
         // The worker pushes the fix to the feature's branch, without force, and says so.
         var fixedCommit = await FeatureFixing.PushFix(jobs);
-        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, Ending.Branch, Fixed.Report(("Two cards both read the sub-issues", "Fixed: one reader, in CardPicker.")));
+        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, Ending.Branch, Fixed.Report(("B1", "Fixed: one reader, in CardPicker.")));
         result["head_commit"] = fixedCommit;
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath((Guid)job["job_id"]!), result)).Response.StatusCode);
 
@@ -196,7 +196,7 @@ public sealed class FeatureFixTests
         // Fixed and reviewed again with changes: round 1 starts, his comment not counted, and taken
         // once only.
         var fixedCommit = await FeatureFixing.PushFix(jobs);
-        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, Ending.Branch, Fixed.Report(("Call the list FeatureList", "Renamed.")));
+        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, Ending.Branch, Fixed.Report(("C1", "Renamed.")));
         result["head_commit"] = fixedCommit;
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath(run.Id), result)).Response.StatusCode);
         await Reviewing.Minute(jobs);
@@ -324,7 +324,7 @@ public sealed class FeatureFixTests
         await using var jobs = await Ending.Feature();
         var head = await Reviewing.Published(jobs);
         await Reviewing.Review(jobs, Built.Verdict("changes", Built.Finding(file: "web/src/feature.tsx", line: 7, what: "Two cards both read the sub-issues", why: "One will drift")));
-        var fixedCommit = (string)(await FeatureFixing.Fix(jobs, Built.Prepared(Fixed.Report(("Two cards both read the sub-issues", "Fixed: one reader.")))))["head_commit"]!;
+        var fixedCommit = (string)(await FeatureFixing.Fix(jobs, Built.Prepared(Fixed.Report(("B1", "Fixed: one reader.")))))["head_commit"]!;
         await Reviewing.Minute(jobs);
 
         Fixed.Later(jobs);
@@ -338,7 +338,7 @@ public sealed class FeatureFixTests
         var earlier = Assert.Single(toReview["earlier"]!.AsArray())!;
         Assert.Equal((1, head, "changes", fixedCommit), ((int?)earlier["round"], (string?)earlier["reviewed_commit"], (string?)earlier["verdict"], (string)earlier["fixed_commit"]!));
         Assert.Equal("Two cards both read the sub-issues", (string)earlier["findings"]![0]!["what"]!);
-        Assert.Equal(("Two cards both read the sub-issues", "Fixed: one reader."), ((string)earlier["replies"]![0]!["finding"]!, (string)earlier["replies"]![0]!["answer"]!));
+        Assert.Equal(("B1", "Fixed: one reader."), ((string)earlier["replies"]![0]!["to"]!, (string)earlier["replies"]![0]!["answer"]!));
 
         // The brief says it is not the first review, and to judge the whole again from the merge
         // base, where the diff still starts.

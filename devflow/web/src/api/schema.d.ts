@@ -2541,7 +2541,7 @@ export interface components {
         };
         ReportReply: {
             answer: string;
-            finding: string;
+            to: string;
         };
         ReportTask: {
             done: boolean;
@@ -2765,6 +2765,7 @@ export interface components {
             decisions: components["schemas"]["ReportDecision"][];
             handover: string;
             proposed: components["schemas"]["SetupProposal"];
+            replies: components["schemas"]["ReportReply"][];
             summary: string;
             unsettled: components["schemas"]["SetupUnsettled"][];
             variables: components["schemas"]["SetupVariable"][];

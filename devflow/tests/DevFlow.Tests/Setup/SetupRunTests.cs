@@ -79,6 +79,7 @@ public sealed class SetupRunTests
             new JsonObject { ["kind"] = "real_secret", ["detail"] = "The export tests upload to the real bucket." },
             new JsonObject { ["kind"] = "containers_in_tests", ["detail"] = "The integration tests start Redis with Testcontainers." }),
         ["decisions"] = new JsonArray(),
+        ["replies"] = new JsonArray(),
         ["handover"] = "The check starts Postgres before the tests.",
     };
 

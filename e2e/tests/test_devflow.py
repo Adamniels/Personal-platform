@@ -2980,14 +2980,15 @@ def test_a_cards_pictures_are_on_its_page_and_the_list(
 
 
 def _fix_report() -> dict:
-    """A fix's report in its form, with a reply to the review's finding."""
+    """A fix's report in its form, with a reply to B1, the review's one blocking
+    finding."""
     report = _report()
     report["summary"] = (
         "Read the empty state on every change, with a test that empties the list."
     )
     report["replies"] = [
         {
-            "finding": "The empty state is read once",
+            "to": "B1",
             "answer": "Fixed: it is read on every change, and list.test.tsx empties it.",
         }
     ]
@@ -3110,7 +3111,7 @@ def test_a_card_with_changes_is_fixed_and_reviewed_again(
         f"The review of {ran['head_commit'][:7]} asked for changes."
     )
     replies = one.get_by_role("list", name="The developer's replies")
-    expect(replies).to_contain_text("The empty state is read once")
+    expect(replies).to_contain_text("B1")
     expect(replies).to_contain_text("Fixed: it is read on every change")
     expect(one).to_contain_text(
         f"It left {first['head_commit'][:7]}, and the review of it asked for changes."
@@ -5668,7 +5669,7 @@ def test_a_feature_is_fixed_after_its_review(
     fix = _fix_report()
     fix["replies"] = [
         {
-            "finding": "The card and the end both read the branch's head",
+            "to": "B1",
             "answer": "Fixed: one reader, in FeatureReady.",
         }
     ]
@@ -6368,6 +6369,7 @@ def _setup_report() -> dict:
             },
         ],
         "decisions": [],
+        "replies": [],
         "handover": "The check starts Postgres before the tests.",
     }
 

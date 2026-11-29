@@ -726,7 +726,7 @@ public static class SetupRunStore
         if (row.Report is { } text)
         {
             using var document = JsonDocument.Parse(text);
-            report = SetupReport.TryRead(document.RootElement, out var read, out _) ? read : null;
+            report = SetupReport.TryReadStored(document.RootElement, out var read) ? read : null;
         }
 
         SetupReview? review = null;
@@ -816,7 +816,7 @@ public static class SetupRunStore
         }
 
         using var document = JsonDocument.Parse(text);
-        return SetupReport.TryRead(document.RootElement, out var report, out _) ? report : null;
+        return SetupReport.TryReadStored(document.RootElement, out var report) ? report : null;
     }
 
     private sealed record ToFix(int Number, string Branch, string FromCommit, int? Round, Guid? ReviewId, string Comments, string? Report, string? Verdict);
