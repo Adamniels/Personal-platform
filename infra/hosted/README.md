@@ -22,14 +22,14 @@ backs up every database each night, see "Backups". The owner sets the real copy 
 | `devflow`  | `platform-hosted/devflow`   | 8084       | through the proxy                        |
 | `proxy`    | `platform-hosted/proxy`     | 80         | published, `127.0.0.1:9080` by default   |
 | `backup`   | `platform-hosted/backup`    | nothing    | runs the nightly backup, see "Backups"   |
-| `devflow-worker` | `platform-hosted/devflow-worker` | nothing | built, never started              |
 
-`devflow-worker` is the image Dev flow's workers are built FROM, and has no replica: the release's
-`docker compose build` builds it at the release's tag beside the rest, and `docker compose up`
-starts nothing of it. A worker is built from it and started by the machine program on each machine
-a project is placed on, outside this project, see "Starting a worker" in `devflow/README.md`; the
-address a worker calls is the program's own, so this copy sets none. Dev flow is given its name as
-`DEVFLOW_WORKER_IMAGE`, so a worker on an older one is told to rebuild.
+Dev flow's workers run outside this project, started by the machine program on each machine a
+project is placed on, FROM a base image that no service here builds: each machine builds it from
+the build context Dev flow's image holds, see "The images", and "Starting a worker" in
+`devflow/README.md`. The address a worker calls is the program's own, so this copy sets none. Dev
+flow is given the base image's name as `DEVFLOW_WORKER_IMAGE`,
+`platform-hosted/devflow-worker:${PLATFORM_RELEASE:-dev}`, so each machine builds it under the
+release's tag and a worker on an older one is told to rebuild.
 
 Two more of Dev flow's settings come from this copy rather than its `.env`'s own lines, see
 "Machines" in `devflow/README.md`. `DEVFLOW_LOCAL_URL` is `http://${HOSTED_HTTP_BIND:-127.0.0.1:9080}`,
@@ -95,13 +95,18 @@ Dev flow's final stage also holds git, from Debian's packages, for its fake code
 fake mode it keeps a bare git repository per repository, so `check.sh`'s suite can build a card.
 The real code host never runs git there.
 
-The worker's base image, `devflow/worker.Dockerfile`, is built and never started. Its build stage
-publishes the worker program from the committed `packages.lock.json` files, and its final stage
-installs Claude Code and Playwright with `npm ci` from `devflow/worker/package-lock.json`, with
-Playwright's Chromium, so it is held to the same rules, which `agree.test.sh` checks. It is the one image whose final stage runs as root: the
-worker program keeps a job's secrets from the agent, which runs as `agent`, uid 1000, see "The
-base image" in `devflow/README.md`. Since no container of it runs here, `no_container_runs_as_root`
-leaves it out, and `devflow/tests/image/base-image.test.sh` checks it instead.
+The worker's base image, `devflow/worker.Dockerfile`, is built by no service here but on each
+machine, from its build context, which Dev flow's image holds as `/app/worker-context.tar.gz`,
+packed by the `worker-context` stage of `devflow/Dockerfile`: the Dockerfile and every path it
+copies, sorted, with fixed times, owners and modes, so the same commit packs the same bytes. See
+"The base image" in `devflow/README.md`. Its build stage publishes the worker program from the
+committed `packages.lock.json` files, and its final stage installs Claude Code and Playwright with
+`npm ci` from `devflow/worker/package-lock.json`, with Playwright's Chromium, so it is held to the
+same rules, which `agree.test.sh` checks. Its final stage runs as root, the one that does: the
+worker program keeps a job's secrets from the agent, which runs as `agent`, uid 1000. Since no
+container of it runs here, `no_container_runs_as_root` leaves it out;
+`the_worker_base_context_is_packed` builds it from the packed context, and
+`devflow/tests/image/base-image.test.sh` checks it.
 
 ## Setting it up
 
@@ -576,11 +581,13 @@ It prints `ok <name>` or `FAIL <name>` for each case and exits non zero if any f
   answer `200`, and `/design/DESIGN.md` answers `404`;
 - `nothing_but_the_proxy_is_published`: of the project's containers only the proxy and the front
   publish a port, both on `127.0.0.1`;
-- `the_worker_base_image_is_built_and_never_started`: the release built `devflow-worker`'s image,
-  and no container of it exists;
+- `the_worker_base_context_is_packed`: Dev flow's image, as the release built it, holds
+  `/app/worker-context.tar.gz` with `devflow/worker.Dockerfile` in it, and building it with
+  `docker build -f devflow/worker.Dockerfile -` and the tarball on standard input, as a machine
+  does, gives an image whose worker runs, refusing to start without its settings; built under a tag
+  of its own and removed after;
 - `no_container_runs_as_root`: every process of each service in `compose.yaml` that has replicas
-  runs as a user id other than 0. The front, which is not one of them, runs as Caddy's image does,
-  and `devflow-worker`, which has none, is never started;
+  runs as a user id other than 0. The front, which is not one of them, runs as Caddy's image does;
 - `the_acceptance_suite_passes_against_the_containers`: one `backup now`, so the status file the
   front page's backup line reads exists, then the whole suite in `e2e/`, every test but
   those marked `dev_stack_only`, passes against `https://platform.test:9443`, with invite codes and
@@ -591,7 +598,7 @@ It prints `ok <name>` or `FAIL <name>` for each case and exits non zero if any f
   hosted shape is fixed in the image or the compose file, never marked; see "Markers" in
   `e2e/README.md`. Its screenshots land in `e2e/screenshots/` and are not published;
 - `base_image_test`, `devflow/tests/image/base-image.test.sh` passes: it builds the worker's base
-  image under a tag of its own, from the cache the release's build warmed, and checks the agent
+  image under a tag of its own, from the repository, and checks the agent
   cannot read the worker's files and that the worker, Claude Code, git and node run;
 - `backup_test`, `tests/backup.test.sh` passes, after the suite so the databases it backs up hold
   the suite's data, see "Testing the backups";
@@ -618,6 +625,7 @@ is locked, by the rules in
 `scripts/ci/dockerfile.sh`, which `scripts/ci/workflows-locked.test.sh` also holds every Dockerfile
 to on every pull request, the compose file names no
 project, and `platform-hosted` is in it only as an image's name, a service's or Dev flow's
+`DEVFLOW_WORKER_IMAGE`, the compose file builds no `devflow-worker` and still gives Dev flow
 `DEVFLOW_WORKER_IMAGE`, and each script in `infra/postgres/initdb/` is mounted into the hosted Postgres with the
 backup role's last. Each check also runs on a broken copy, so it cannot pass by matching nothing.
 
