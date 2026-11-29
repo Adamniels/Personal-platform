@@ -89,8 +89,8 @@ public sealed record WaitConditions(bool WhenMarked, bool WhenPaths, bool WhenDe
 /// <param name="Conditions">What "sometimes" waits for, read only on <c>sometimes</c>.</param>
 /// <param name="DecisionForOwner">Whether any build's or fix's report of the card that succeeded
 /// marked a decision for the owner.</param>
-/// <param name="Files">The files its pull request changes, read as the app only when a ticked
-/// condition needs them, a read that was not made otherwise.</param>
+/// <param name="Files">The files its pull request changes, read as the app for every card, a read
+/// that was not made only when its project holds or its pull request could not be read.</param>
 /// <param name="Feature">The card's feature, null for a card on its own.</param>
 /// <param name="Reading">What the card's newest reading read of it, its body's SHA-256 and its
 /// title, with no edit; null for a card with no reading.</param>
