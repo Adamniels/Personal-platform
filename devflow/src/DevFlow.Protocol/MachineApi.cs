@@ -4,8 +4,8 @@ namespace DevFlow.Protocol;
 /// The machine API: where its routes are, and what the machine program sends and reads there, in
 /// the JSON of <see cref="WorkerApi.Json"/>. The program calls <c>enroll</c> with a code and every
 /// other route with its machine's key as <c>Authorization: Bearer dfm_…</c>. Here so the program,
-/// which a later slice adds, and Dev flow share one definition of it, as the worker does. See
-/// "Machines" in devflow/README.md.
+/// <c>devflow-machine</c>, and Dev flow share one definition of it, as the worker does. See
+/// "Machines" and "The machine program" in devflow/README.md.
 /// </summary>
 public static class MachineApi
 {
@@ -62,7 +62,10 @@ public sealed record EnrollAnswer(Guid MachineId, string Key);
 /// <param name="Arch"><c>arm64</c> or <c>x64</c>.</param>
 /// <param name="ProgramVersion">The program's version, its release, 1 to 255 characters.</param>
 /// <param name="Docker"><c>running</c>, or why Docker is not, 1 to 255 characters.</param>
-public sealed record MachineHelloRequest(string? Name, string? Os, string? Arch, string? ProgramVersion, string? Docker);
+/// <param name="DockerMemoryBytes">The memory Docker has, its <c>MemTotal</c> in bytes, more than
+/// zero; null when Docker is not running and so cannot say. The one field that may be
+/// missing.</param>
+public sealed record MachineHelloRequest(string? Name, string? Os, string? Arch, string? ProgramVersion, string? Docker, long? DockerMemoryBytes = null);
 
 /// <summary>What <c>hello</c> answers.</summary>
 /// <param name="Release">Dev flow's release, which the program compares with its own version to

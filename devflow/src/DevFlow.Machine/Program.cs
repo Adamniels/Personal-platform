@@ -16,7 +16,7 @@ using var stopping = new CancellationTokenSource();
 using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
 using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
 
-return await MachineProgram.Run(args, folder, machine, Console.Out, Console.Error, stopping.Token);
+return await MachineProgram.Run(args, folder, machine, new DockerCli(), Console.Out, Console.Error, stopping.Token);
 
 void Stop(PosixSignalContext context)
 {

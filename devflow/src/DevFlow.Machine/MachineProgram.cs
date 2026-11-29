@@ -3,8 +3,8 @@ using DevFlow.Protocol;
 namespace DevFlow.Machine;
 
 /// <summary>
-/// The program, from its command to its exit code: <c>enroll &lt;address&gt; &lt;code&gt;</c> and
-/// nothing else. <c>0</c> is done; <c>1</c> is Dev flow away, worth trying again; <c>2</c> is
+/// The program, from its command to its exit code: <c>enroll &lt;address&gt; &lt;code&gt;</c> or
+/// <c>run</c>, and nothing else. <c>0</c> is done; <c>1</c> is Dev flow away, worth trying again; <c>2</c> is
 /// something to fix first, a wrong command, a refused code or a key file others may read. See "The
 /// machine program" in devflow/README.md.
 /// </summary>
@@ -16,21 +16,26 @@ internal static class MachineProgram
     public const string Usage = """
         Usage:
           devflow-machine enroll <address> <code>   enrol this machine with a code from "Add a machine" in Dev flow
+          devflow-machine run                       say hello and sync with Dev flow until stopped
         """;
 
     /// <param name="args">The command and its arguments.</param>
     /// <param name="folder">Where the program keeps its state, <see cref="StateFolder"/>'s.</param>
     /// <param name="machine">What the program says of the machine.</param>
+    /// <param name="docker">How it asks Docker, <see cref="DockerCli"/> but in tests.</param>
     /// <param name="handler">Dev flow's handler, which tests give; a real connection
     /// otherwise.</param>
+    /// <param name="time">The clock, which tests move; the system's otherwise.</param>
     public static async Task<int> Run(
         IReadOnlyList<string> args,
         string folder,
         ThisMachine machine,
+        IDocker docker,
         TextWriter output,
         TextWriter error,
         CancellationToken stopping,
-        HttpMessageHandler? handler = null)
+        HttpMessageHandler? handler = null,
+        TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(machine);
@@ -41,6 +46,8 @@ internal static class MachineProgram
         {
             case ["enroll", var address, var code]:
                 return await Enroll(address, code, file, machine, output, error, handler, stopping);
+            case ["run"]:
+                return await RunLoop(file, machine, docker, output, error, handler, time ?? TimeProvider.System, stopping);
             default:
                 await error.WriteLineAsync(Usage);
                 return WrongSetting;
@@ -76,5 +83,20 @@ internal static class MachineProgram
                 await error.WriteLineAsync($"{answer.Detail}, at {origin.GetLeftPart(UriPartial.Authority)}. Nothing was saved; check the address and try again.");
                 return Failed;
         }
+    }
+
+    private static async Task<int> RunLoop(MachineFile file, ThisMachine machine, IDocker docker, TextWriter output, TextWriter error, HttpMessageHandler? handler, TimeProvider time, CancellationToken stopping)
+    {
+        ArgumentNullException.ThrowIfNull(docker);
+        if (file.Load(out var problem) is not { } enrolled)
+        {
+            await error.WriteLineAsync(problem);
+            return WrongSetting;
+        }
+
+        var log = new MachineLog(output, time);
+        log.Write($"Dev flow machine {enrolled.MachineId} ({machine.Name}, {machine.Os} {machine.Arch}), program {machine.Version}, for {enrolled.Address.GetLeftPart(UriPartial.Authority)}.");
+        using var http = MachineClient.CreateHttpClient(enrolled.Address, enrolled.Key, handler);
+        return await new MachineLoop(new MachineClient(http), machine, docker, time, log).Run(stopping);
     }
 }

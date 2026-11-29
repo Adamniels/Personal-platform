@@ -67,6 +67,16 @@ internal sealed class MachineClient(HttpClient http)
     public Task<Answer> Enroll(EnrollRequest request, CancellationToken stopping) =>
         Post(MachineApi.EnrollPath, request, stopping);
 
+    /// <summary>Says what the machine is and what Docker does, answered as a
+    /// <see cref="MachineHelloAnswer"/>.</summary>
+    public Task<Answer> Hello(MachineHelloRequest request, CancellationToken stopping) =>
+        Post(MachineApi.HelloPath, request, stopping);
+
+    /// <summary>Reports the containers of the program's own, answered as a
+    /// <see cref="MachineSyncAnswer"/>.</summary>
+    public Task<Answer> Sync(MachineSyncRequest request, CancellationToken stopping) =>
+        Post(MachineApi.SyncPath, request, stopping);
+
     private async Task<Answer> Post<T>(string path, T body, CancellationToken stopping)
     {
         try

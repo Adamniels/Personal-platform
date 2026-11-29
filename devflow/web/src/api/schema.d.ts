@@ -2165,6 +2165,8 @@ export interface components {
         MachineHelloRequest: {
             arch: null | string;
             docker: null | string;
+            /** Format: int64 */
+            docker_memory_bytes?: null | number;
             name: null | string;
             os: null | string;
             program_version: null | string;

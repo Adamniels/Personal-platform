@@ -2882,6 +2882,13 @@
               "string"
             ]
           },
+          "docker_memory_bytes": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "name": {
             "type": [
               "null",

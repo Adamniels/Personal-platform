@@ -25,10 +25,11 @@ public sealed class MachineEnrollTests
     {
         await using var routes = await Routes.Start();
         using var folder = Folder();
+        using var docker = new FakeDocker();
         using var line = new DevFlowLine(routes.App.Server.CreateHandler());
         var code = await MachineRoutes.NewCode(routes);
 
-        var exit = await Program(["enroll", Address(routes), code], folder.State, line, Writer(out var output), Writer(out var error), Ct);
+        var exit = await Program(["enroll", Address(routes), code], folder.State, docker, line, Writer(out var output), Writer(out var error), Ct);
 
         Assert.True(exit == 0, error.ToString());
         // The machine Dev flow made, with what the program said of it.
@@ -56,7 +57,7 @@ public sealed class MachineEnrollTests
 
         // Enrolling again, as the owner does to give the machine a new key, replaces the file,
         // still the user's alone.
-        exit = await Program(["enroll", Address(routes), await MachineRoutes.NewCode(routes)], folder.State, line, Writer(out _), Writer(out error), Ct);
+        exit = await Program(["enroll", Address(routes), await MachineRoutes.NewCode(routes)], folder.State, docker, line, Writer(out _), Writer(out error), Ct);
         Assert.True(exit == 0, error.ToString());
         var again = JsonNode.Parse(await File.ReadAllTextAsync(folder.MachineJson, Ct))!;
         Assert.NotEqual(key, (string)again["key"]!);
@@ -69,13 +70,14 @@ public sealed class MachineEnrollTests
     {
         await using var routes = await Routes.Start();
         using var folder = Folder();
+        using var docker = new FakeDocker();
         using var line = new DevFlowLine(routes.App.Server.CreateHandler());
         var used = await MachineRoutes.NewCode(routes);
         await MachineRoutes.Enrolled(routes, code: used);
 
         foreach (var code in new[] { used, "dfe_AAAAAAAAAAAAAAAAAAAAAA", "not-a-code" })
         {
-            var exit = await Program(["enroll", Address(routes), code], folder.State, line, Writer(out var output), Writer(out var error), Ct);
+            var exit = await Program(["enroll", Address(routes), code], folder.State, docker, line, Writer(out var output), Writer(out var error), Ct);
 
             Assert.Equal(2, exit);
             Assert.Contains("refused the code", error.ToString(), StringComparison.Ordinal);
@@ -92,9 +94,10 @@ public sealed class MachineEnrollTests
     {
         await using var routes = await Routes.Start();
         using var folder = Folder();
+        using var docker = new FakeDocker();
         using var line = new DevFlowLine(routes.App.Server.CreateHandler()) { Away = true };
 
-        var exit = await Program(["enroll", Address(routes), await MachineRoutes.NewCode(routes)], folder.State, line, Writer(out _), Writer(out var error), Ct);
+        var exit = await Program(["enroll", Address(routes), await MachineRoutes.NewCode(routes)], folder.State, docker, line, Writer(out _), Writer(out var error), Ct);
 
         Assert.Equal(1, exit);
         Assert.Contains("could not be reached", error.ToString(), StringComparison.Ordinal);
@@ -111,9 +114,10 @@ public sealed class MachineEnrollTests
     public async Task AWrongCommandIsExit2WithHowToUseIt(params string[] args)
     {
         using var folder = Folder();
+        using var docker = new FakeDocker();
         using var line = new DevFlowLine(new HttpClientHandler());
 
-        var exit = await Program(args, folder.State, line, Writer(out _), Writer(out var error), Ct);
+        var exit = await Program(args, folder.State, docker, line, Writer(out _), Writer(out var error), Ct);
 
         Assert.Equal(2, exit);
         Assert.Contains("devflow-machine enroll <address> <code>", error.ToString(), StringComparison.Ordinal);

@@ -1,8 +1,11 @@
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Threading.Channels;
 
 using DevFlow.Tests.Reading;
+
+using Microsoft.Extensions.Time.Testing;
 
 namespace DevFlow.Machine.Tests;
 
@@ -29,18 +32,20 @@ internal static class Support
     public static Task<int> Program(
         string[] args,
         string folder,
+        FakeDocker docker,
         DevFlowLine line,
         TextWriter output,
         TextWriter error,
-        CancellationToken stopping) =>
-        MachineProgram.Run(args, folder, Mini, output, error, stopping, line);
+        CancellationToken stopping,
+        TimeProvider? time = null) =>
+        MachineProgram.Run(args, folder, Mini, docker.Cli, output, error, stopping, line, time ?? new WatchedClock());
 
     /// <summary>Enrolls the program in <paramref name="folder"/> with a new code of the fixture's
     /// user's, checking it did. Answers the machine's id.</summary>
-    public static async Task<Guid> Enroll(Routes routes, string folder, DevFlowLine line)
+    public static async Task<Guid> Enroll(Routes routes, string folder, FakeDocker docker, DevFlowLine line)
     {
         var code = await DevFlow.Tests.Machines.Machines.NewCode(routes);
-        var exit = await Program(["enroll", Address(routes), code], folder, line, Writer(out _), Writer(out var error), Ct);
+        var exit = await Program(["enroll", Address(routes), code], folder, docker, line, Writer(out _), Writer(out var error), Ct);
         Assert.True(exit == 0, error.ToString());
         return Guid.Parse((string)JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(folder, "machine.json"), Ct))!["machine_id"]!);
     }
@@ -212,5 +217,42 @@ internal sealed class DevFlowLine(HttpMessageHandler inner) : DelegatingHandler(
         {
             _calls.Add(call);
         }
+    }
+}
+
+/// <summary>
+/// A fake clock that says each time something starts waiting on it, and for how long, so a test
+/// moves time only once the program waits, and reads the waits it chose; the worker's tests' own.
+/// </summary>
+internal sealed class WatchedClock : FakeTimeProvider
+{
+    private readonly Channel<TimeSpan> _waits = Channel.CreateUnbounded<TimeSpan>();
+
+    public WatchedClock()
+        : base(new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero))
+    {
+    }
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = base.CreateTimer(callback, state, dueTime, period);
+        if (period == Timeout.InfiniteTimeSpan)
+        {
+            _waits.Writer.TryWrite(dueTime);
+        }
+
+        return timer;
+    }
+
+    /// <summary>The next wait started, at most ten seconds of real time from now.</summary>
+    public async Task<TimeSpan> NextWait() =>
+        await _waits.Reader.ReadAsync(Support.Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Support.Ct);
+
+    /// <summary>Waits for the next wait, checks it is <paramref name="expected"/>, and lets it
+    /// pass.</summary>
+    public async Task Pass(TimeSpan expected)
+    {
+        Assert.Equal(expected, await NextWait());
+        Advance(expected);
     }
 }
