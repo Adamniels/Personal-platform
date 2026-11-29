@@ -8411,13 +8411,9 @@ def test_the_workers_card_shows_a_worker_being_replaced(
     draining = rows.filter(has_text="On mac-mini, worker 1")
     rebuilt = rows.filter(has_text="On mac-mini, worker 2")
     expect(draining.get_by_text("Running", exact=True)).to_be_visible()
-    expect(
-        draining.get_by_text("Finishes its card, then is rebuilt")
-    ).to_be_visible()
+    expect(draining.get_by_text("Finishes its card, then is rebuilt")).to_be_visible()
     expect(rebuilt.get_by_text("Running", exact=True)).to_be_visible()
-    expect(rebuilt.get_by_text("Finishes its card, then is rebuilt")).to_have_count(
-        0
-    )
+    expect(rebuilt.get_by_text("Finishes its card, then is rebuilt")).to_have_count(0)
     workers = page.get_by_role("list", name="Workers").get_by_role("listitem")
     on_old = workers.filter(has_text="devflow-fodr-1")
     on_new = workers.filter(has_text="devflow-fodr-2")
