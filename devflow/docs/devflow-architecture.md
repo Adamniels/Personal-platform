@@ -1904,7 +1904,22 @@ compiled code the check runs and fails if it names an agent, a brief, a report, 
    so the check meets one only once it has started, where it is the owner's to judge, merging it as
    himself or sending it back. A card with no reading, built before reading came, is held to the
    pick's record alone.
-5. *The project's setting lets it merge.* `never` does; `sometimes` does unless a condition the
+5. *Nothing it changes is under `.github/`.* Every path whose first folder is `.github`, whatever
+   its case, and a rename's old path, so moving a file out is seen too; the first named. It is read
+   on every setting, before the setting's own conditions, and nothing turns it off. `.github/` is
+   where a repository's CI and what steers it live: workflows, the composite actions they run,
+   `dependabot.yml`, `CODEOWNERS`, agent instruction files. An agent that changes them can change
+   how its own work is checked, so such a change is never merged unread, even on Fully automatic.
+   It is a fixed rule rather than a preset, a setting or a `wait_paths` entry for that reason: a
+   setting is something the owner can turn off, sometimes without meaning to, by choosing a preset,
+   and the one thing the rule protects is what the checks around a merge rest on. It covers the
+   whole folder rather than `.github/workflows/` alone, the stricter option, since the rest of it
+   steers CI too and a kind of file GitHub adds there later is covered without a change here; issue
+   and pull request templates wait as well, accepted, and the rule can narrow to a list of harmless
+   files if it fires on one in practice. Only a card's merge check needs it, into the default branch
+   or its feature's: the owner always merges a setup and a whole feature himself. The files it needs
+   are read whole or not at all, as below, now for every card, one more call to GitHub per check.
+6. *The project's setting lets it merge.* `never` does; `sometimes` does unless a condition the
    owner ticked holds, see "Sometimes" below; any other value, `always` and one it does not know
    included, waits.
 
@@ -1928,8 +1943,8 @@ want to look, and each errs towards looking:
   past it, so it cannot be judged and waits for the owner, "Too many files to check the paths",
   since the check fails closed. A read that failed is no merge either, and is tried again on the
   next minute like every other read that failed, since it may clear by itself and its reason should
-  say what happened. The files are read only when the condition is
-  ticked and a path is listed, so a project that lists none costs nothing.
+  say what happened. Both hold on every setting, since condition 5 reads the same files, and come
+  before it and the conditions here.
 - *A decision the agent marked for him.* Any build's or fix's report of the card counts, as "A
   decision for the owner" below counts them, through the one SQL rule `DecisionStore.MarkedFrom`,
   so what waits and what a merge records are the same decisions, and the waiting card shows them.
@@ -1948,10 +1963,9 @@ pattern never misses a file by its case. `PathPatterns` holds the matching and t
 settings route checks a pattern against.
 
 **What is tried again, and what is the owner's.** A reason that may clear by itself, CI still
-running or not reported yet, a read that failed, the files of a pull request on `sometimes` among
-them, the watch not read lately, no key or no answer from the merge, keeps the card due, and it is
+running or not reported yet, a read that failed, the files of a pull request among them, the watch not read lately, no key or no answer from the merge, keeps the card due, and it is
 read again on the next minute. Every other is the owner's: a check, CI or review that failed, a
-card no longer valid, `always`, a condition of `sometimes` that held, a stopped project. It
+card no longer valid, a change under `.github/`, `always`, a condition of `sometimes` that held, a stopped project. It
 then waits on "Waiting for you" with the reason in words, as every card that waits does, and he
 merges it as himself or sends it back; a stopped project's card stays his after he resumes, since
 resuming accepts what landed on the default branch, not the card.
