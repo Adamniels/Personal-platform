@@ -2541,8 +2541,8 @@ user, and removing the machine or disconnecting the project removes them:
 ## Machines
 
 A machine is a computer of the owner's that runs the machine program, `devflow-machine`, see "The
-machine program" below, which starts and stops a project's workers there as the page says;
-rebuilding and replacing them is a later slice of "Dev flow: the machine program". This is the
+machine program" below, which starts, stops, rebuilds and replaces a project's workers there as
+the page says, and which the command on the Machines tab installs. This is the
 machine's side of Dev flow: enrolling it with a one-time code, its key, the scheme its requests
 authenticate with, `hello`, `sync`, which tells it its slots and takes how each stands, a new
 worker key for one of them, and the Machines tab, see "The pages". Like a worker, a machine calls Dev flow and is never called. Why it is built so is
@@ -2570,7 +2570,8 @@ does. There is no way to list a key or show one again. Removing the machine remo
 `curl -fsSL '<address>/devflow/machine/install.sh' | sh -s -- '<address>' '<code>'`, once with
 `DEVFLOW_PUBLIC_ORIGIN` and once with `DEVFLOW_LOCAL_URL`, see "Settings". Each part is in single
 quotes and none can hold one: both addresses are a scheme, a host and a port, as their settings
-parse them, and a code is base64url. The script's route comes in "Installing the machine program".
+parse them, and a code is base64url. The script and the program it downloads are served without a
+user, see "Installing it" under "The machine program".
 
 **The machine scheme.** `MachineAuthentication` takes `Authorization: Bearer dfm_…` and nothing
 else on `/devflow/api/machine/`, `enroll` aside: no cookie, no `Origin`, a single header, the
@@ -2679,8 +2680,8 @@ like the worker, a console loop and nothing else, `Program.cs` reading the comma
 `Microsoft.Extensions.Hosting`; why, and why it calls `docker` rather than a library, is "Machines"
 in `docs/devflow-architecture.md`. It shares the routes and their bodies with Dev flow as
 `MachineApi` in `DevFlow.Protocol`. It enrols, says hello, syncs, starts and stops the workers
-its slots want, and rebuilds and replaces one that is not current; installing it and keeping it
-running are the later slices'.
+its slots want, and rebuilds and replaces one that is not current. The command "Add a machine"
+shows installs it and has the system keep it running, see "Installing it" below.
 
 **Where it keeps its state.** `~/Library/Application Support/devflow-machine/` on macOS, and
 `$XDG_DATA_HOME/devflow-machine/`, by default `~/.local/share/devflow-machine/`, on Linux,
@@ -2841,6 +2842,101 @@ enrolling, worth trying again. `2` something to fix first: a wrong command, whic
 it, a refused code, a machine not enrolled, a `machine.json` others may read, no `HOME`, or an OS
 or architecture Dev flow does not take.
 
+**Installing it.** The command "Add a machine" shows,
+`curl -fsSL '<address>/devflow/machine/install.sh' | sh -s -- '<address>' '<code>'`, run as the
+owner on the machine, within the hour of the code, installs the program as that user and has the
+system keep it running, also after a restart. The script is `machine/install.sh`, POSIX `sh` with
+`set -eu`, since it is piped to `sh` on macOS and Linux alike, and everything in it runs from
+`main` at its end, so `sh` has read all of it before it runs any: a download cut short runs
+nothing, and no command it starts can read the rest of it from standard input. In order, it:
+
+1. refuses any machine but macOS arm64 and Linux arm64 and x64, by `uname -s` and `uname -m`, and
+   one without `docker` on `PATH`, before it downloads anything, since the program runs the
+   workers in Docker;
+2. downloads `GET /devflow/machine/devflow-machine-<runtime>` with `curl -fsSL` into a temporary
+   file in the state folder, below, and checks its SHA-256, by `shasum -a 256` on macOS and
+   `sha256sum` on Linux, each always there, against the `X-Devflow-Sha256` Dev flow answered with
+   it, the last one after any redirect; a missing or different one stops it, and nothing it
+   downloaded runs;
+3. makes it mode 755 and, on macOS, signs it ad hoc, `codesign --force --sign -`, since macOS kills
+   an unsigned arm64 binary and the release, built on Linux, cannot sign one;
+4. runs `enroll <address> <code>` with it, still under its temporary name, so a refused code
+   changes nothing that was installed before, and only then moves it into place as
+   `devflow-machine`;
+5. installs the service, below, and says where the program, the service and the log are.
+
+A failure stops it with what failed, on standard error, and leaves nothing half installed. Before
+the machine is enrolled, a first install leaves no state folder, and a run again leaves the
+program, key and service installed before as they were. Once it is enrolled, a failure, such as a
+service that will not start, removes the program, its state folder, the key in it, and the service,
+and says to remove the machine it enrolled on the Machines tab and run the command again with a new
+code.
+
+**What it writes where.** The program and its key in the state folder the program itself uses,
+`StateFolder`, made with mode 700: `~/Library/Application Support/devflow-machine/` on macOS, and
+`$XDG_DATA_HOME/devflow-machine/`, by default `~/.local/share/devflow-machine/`, on Linux, a
+relative `XDG_DATA_HOME` ignored as the program ignores it. The program is `devflow-machine` there,
+and the key `machine.json`, which `enroll` writes. The service runs `devflow-machine run`, with the
+installer's own `PATH`, so `docker` and its credential helper are found as they are in the shell
+that ran the command, and is started again when it fails, but not when it exits `0`, as a machine
+removed on the Machines tab does:
+
+- on macOS, a LaunchAgent, `~/Library/LaunchAgents/devflow.machine.plist`, label
+  `devflow.machine`, `RunAtLoad`, `KeepAlive` with `SuccessfulExit` false, and
+  `EnvironmentVariables` `PATH`, loaded with `launchctl bootout gui/<uid>/devflow.machine`, its
+  failure ignored, then `launchctl bootstrap gui/<uid> <plist>`. It runs while the owner is logged
+  in, which is how Docker Desktop runs too;
+- on Linux, a systemd user unit, `$XDG_CONFIG_HOME/systemd/user/devflow-machine.service`, by default
+  under `~/.config/`, with `ExecStart=<program> run`, `Restart=on-failure`, `RestartSec=10` and
+  `Environment=PATH=<the installer's>`, each quoted for systemd, then
+  `systemctl --user daemon-reload` and `systemctl --user enable --now devflow-machine`. A user unit
+  runs only while its user is logged in unless lingering is on, so the script prints
+  `sudo loginctl enable-linger <user>` to run once, and does not run it, since it needs root.
+
+**Its log.** On macOS `~/Library/Logs/devflow-machine.log`, both of its outputs, the plist's
+`StandardOutPath` and `StandardErrorPath`; on Linux the journal,
+`journalctl --user -u devflow-machine`.
+
+**Running it again**, with a new code from "Add a machine", replaces the program with the one Dev
+flow serves now, enrols with the new code, which writes a new key, and stops the service and
+starts it again on the new program. So it is also how a machine is moved to a new key. Enrolling
+makes a new machine on the Machines tab; the old one stays, offline, until it is removed there,
+which ends its key.
+
+**Uninstalling.** `curl -fsSL '<address>/devflow/machine/install.sh' | sh -s -- uninstall`, or
+`sh install.sh uninstall`, stops and removes the service, the program and the state folder, the
+key with it, and on macOS the log, each step's failure ignored where there is nothing to remove,
+so it also ends well on a machine with nothing installed. It says to remove the machine on the
+Machines tab too, which ends its key and, by its slots, its workers' keys, and that the worker
+containers it started are left, with the command that removes them,
+`docker rm -f $(docker ps -aq --filter label=devflow.managed=true)`.
+
+**Served by Dev flow**, without a user, a key or a cookie, since a machine has no key before it is
+enrolled and neither file holds anything secret; outside `/devflow/api/machine/`, so no machine
+route is ever open without a key. `MachineDownloads` and `MachineDownloadEndpoints`, the paths in
+`MachineApi`:
+
+- `GET /devflow/machine/install.sh`, the script, as `text/x-shellscript`, from
+  `machine/install.sh` beside the app, which Dev flow's project copies there from
+  `devflow/machine/install.sh` on every build and publish, so the dev stack and the tests serve it
+  too;
+- `GET /devflow/machine/devflow-machine-<runtime>`, for `osx-arm64`, `linux-arm64` and `linux-x64`,
+  as `application/octet-stream` with `X-Devflow-Sha256`, its SHA-256 in lowercase hex, computed
+  once when Dev flow starts by reading each file through, and served from disk, since three
+  self-contained programs are too large to hold in memory. Any other name is `404`, and so is a
+  program the build does not hold: only Dev flow's image has them, so a test build and the dev
+  stack answer `404` for all three.
+
+Both with `Cache-Control: no-store`, since both change with every release, and left out of the API
+description, like the page's files. Through the proxy they are reached only where Dev flow is, on
+the tailnet; see "Security decisions and accepted risks" in `docs/devflow-architecture.md`.
+
+**Built with Dev flow.** The `machine` stage of `devflow/Dockerfile` publishes the program for the
+three runtimes, as "Publishing" below does, with `-p:DevFlowRelease=$DEVFLOW_RELEASE`, the build
+argument `infra/hosted/compose.yaml` passes as `${PLATFORM_RELEASE:-dev}`, the same value Dev flow
+is given as `DEVFLOW_RELEASE`, so the program a machine downloads is always its Dev flow's release.
+They land in `/app/machine/` beside the script. The release script is unchanged.
+
 **Publishing.** One self-contained file for each machine it runs on, its version the MSBuild
 property `DevFlowRelease`, `dev` unless given, as its `InformationalVersion`:
 
@@ -2866,7 +2962,14 @@ old ones, against the fake `docker` and the context route in memory, `DockerWork
 way and removing a project's unused images against the fake `docker`, which checks the key reaches its
 environment and none of its arguments, `WorkerUrlTests` the worker's address, and
 `MachinePublishTests` that it publishes as one file for each runtime, by the file's header and
-machine.
+machine, and that Dev flow's image publishes it for the three with the release,
+`DevFlowsImageHoldsThePrograms`. `InstallScriptTests` run `install.sh` with `sh` against
+`FakeInstall/fake`, copied under the name of each command the script runs that touches the machine
+or the network, `uname`, `curl`, `shasum`, `sha256sum`, `codesign`, `launchctl`, `systemctl` and
+`docker`, which answers from files a test writes and records its arguments, on a `PATH` of the
+fakes and the plain tools the script needs, with a `HOME` of the test's own; the program it
+downloads is a script that records how it was run and writes `machine.json` as `enroll` does.
+`MachineDownloadTests`, in Dev flow's own tests, check the two download routes.
 
 ## Starting a worker
 
