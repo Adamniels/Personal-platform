@@ -12,11 +12,12 @@ internal sealed record DockerState(string Docker, long? MemoryBytes)
 
 /// <summary>A container of the program's own, as its labels say.</summary>
 /// <param name="Slot">The slot it was started for, <see cref="DockerLabels.Slot"/>.</param>
+/// <param name="Name">Its name, such as <c>devflow-fodr-1</c>.</param>
 /// <param name="State">Docker's state of it, such as <c>running</c> or <c>exited</c>.</param>
 /// <param name="RecipeVersion">The recipe it was built from, <see cref="DockerLabels.RecipeVersion"/>;
 /// null for a setup worker, which runs the base image itself.</param>
 /// <param name="BaseImage">The base image it runs on, <see cref="DockerLabels.BaseImage"/>.</param>
-internal sealed record DockerContainer(Guid Slot, string State, string? RecipeVersion, string BaseImage);
+internal sealed record DockerContainer(Guid Slot, string Name, string State, string? RecipeVersion, string BaseImage);
 
 /// <summary>Docker could not be asked, or did not answer: why, in a line for the log.</summary>
 internal sealed class DockerFailedException(string reason) : Exception(reason);
@@ -32,13 +33,17 @@ internal static class DockerLabels
     public const string Slot = "devflow.slot";
     public const string RecipeVersion = "devflow.recipe_version";
     public const string BaseImage = "devflow.base_image";
+
+    /// <summary>The recipe label's value for a setup worker, which runs the base image itself and
+    /// so was built from no recipe.</summary>
+    public const string NoRecipe = "none";
 }
 
 /// <summary>
 /// The one seam between the program and Docker: one method per thing the program asks it.
 /// <see cref="DockerCli"/> runs the <c>docker</c> command; the tests run it against a fake
-/// <c>docker</c>. Starting and stopping workers are added here by the slices that need them. See
-/// "The machine program" in devflow/README.md.
+/// <c>docker</c>. <see cref="DockerWorkerHost"/> builds and starts workers through it. See "The
+/// machine program" in devflow/README.md.
 /// </summary>
 internal interface IDocker
 {
@@ -50,4 +55,28 @@ internal interface IDocker
     /// or not, and no other. Throws <see cref="DockerFailedException"/> when Docker cannot
     /// say.</summary>
     Task<IReadOnlyList<DockerContainer>> Containers(CancellationToken cancellationToken);
+
+    /// <summary>Whether the image <paramref name="image"/> is on the machine. Throws
+    /// <see cref="DockerFailedException"/> when Docker cannot say.</summary>
+    Task<bool> ImageExists(string image, CancellationToken cancellationToken);
+
+    /// <summary>Builds <paramref name="recipe"/>, a Dockerfile, from standard input with no
+    /// context, as <paramref name="tag"/>, with <paramref name="buildArgs"/>. Throws
+    /// <see cref="DockerFailedException"/> with why when it fails.</summary>
+    Task Build(string tag, IReadOnlyList<KeyValuePair<string, string>> buildArgs, string recipe, CancellationToken cancellationToken);
+
+    /// <summary>The labels of the container named <paramref name="name"/>, anyone's, or null when
+    /// there is none. Throws <see cref="DockerFailedException"/> when Docker cannot say.</summary>
+    Task<IReadOnlyDictionary<string, string>?> Labels(string name, CancellationToken cancellationToken);
+
+    /// <summary><c>docker run</c> with <paramref name="arguments"/>, the <c>docker</c> process
+    /// started with <paramref name="environment"/> added to its own, so a value given as
+    /// <c>-e NAME</c> is read from there and is in no argument. Throws
+    /// <see cref="DockerFailedException"/> with why when it fails.</summary>
+    Task Run(IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken);
+
+    /// <summary>Removes the container named <paramref name="name"/>, stopping it first if it runs;
+    /// one already gone is no failure. Throws <see cref="DockerFailedException"/> with why when it
+    /// fails.</summary>
+    Task Remove(string name, CancellationToken cancellationToken);
 }

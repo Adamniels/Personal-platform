@@ -366,6 +366,25 @@
 	overflow-wrap: anywhere;
 }
 
+/* A slot's place and its status label, on one line while they fit. */
+.slotLine {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2);
+}
+
+/* What is wrong with a slot, as its machine said it: the owner reads it to
+ * fix the project or the machine, so in --text, and broken anywhere, since it
+ * may hold a path or an image's name. */
+.problem {
+	color: var(--text);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+	overflow-wrap: anywhere;
+}
+
 .runs,
 .seen,
 .quiet {

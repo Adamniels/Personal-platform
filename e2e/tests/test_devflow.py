@@ -8211,6 +8211,99 @@ def test_the_project_page_shows_where_its_workers_run(
     capture(page, "devflow-workers-by-machine")
 
 
+def test_the_workers_card_shows_how_each_slot_stands(
+    page: Page,
+    invite_code: str,
+    base_url: str,
+    viewport: str,
+    devflow_world,
+    playwright,
+):
+    register_and_log_in(page, invite_code, base_url)
+    mini, mini_key = _new_machine_key(
+        page, playwright, base_url, "mac-mini", "macos", "arm64"
+    )
+    world = one_repository(name="Fodr")
+    add_file(world, ".devflow/Dockerfile", RECIPE)
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+    placed = page.request.put(
+        f"/devflow/api/projects/{project}/placements",
+        data=[{"machine_id": mini, "workers": 3}],
+        headers={"Origin": base_url},
+    )
+    assert placed.status == 200, placed.text()
+
+    # The machine program reports its three slots as it reconciled them: one
+    # worker running, one building, and one whose recipe Dev flow refused.
+    machine = playwright.request.new_context(
+        base_url=base_url, ignore_https_errors=True
+    )
+    try:
+        headers = {"Authorization": f"Bearer {mini_key}"}
+        answer = machine.post(
+            "/devflow/api/machine/sync",
+            data={"listed": True, "containers": []},
+            headers=headers,
+        )
+        assert answer.status == 200, answer.text()
+        slots = sorted(answer.json()["slots"], key=lambda each: each["number"])
+        first, second, third = (each["id"] for each in slots)
+        refused = (
+            "Line 3 of .devflow/Dockerfile is COPY . /app. A worker's image is "
+            "built with no files of the project, so a recipe cannot COPY or ADD "
+            "them: install the project's packages in its check instead."
+        )
+        reported = machine.post(
+            "/devflow/api/machine/sync",
+            data={
+                "listed": True,
+                "containers": [
+                    {
+                        "slot_id": first,
+                        "state": "running",
+                        "recipe_version": slots[0]["recipe_version"],
+                        "base_image": answer.json()["base_image"],
+                    }
+                ],
+                "slots": [
+                    {"slot_id": first, "state": "running", "problem": None},
+                    {"slot_id": second, "state": "building", "problem": None},
+                    {"slot_id": third, "state": "failed", "problem": refused},
+                ],
+            },
+            headers=headers,
+        )
+        assert reported.status == 200, reported.text()
+    finally:
+        machine.dispose()
+
+    page.reload()
+    listed = page.get_by_role("list", name="Slots")
+    rows = listed.get_by_role("listitem")
+    expect(rows).to_have_count(3)
+    running = rows.filter(has_text="On mac-mini, worker 1")
+    building = rows.filter(has_text="On mac-mini, worker 2")
+    failed = rows.filter(has_text="On mac-mini, worker 3")
+    expect(running.get_by_text("Running", exact=True)).to_be_visible()
+    expect(building.get_by_text("Building", exact=True)).to_be_visible()
+    expect(failed.get_by_text("Failed", exact=True)).to_be_visible()
+    expect(failed.get_by_text(refused)).to_be_visible()
+    expect(running.get_by_text(refused)).to_have_count(0)
+    listed.scroll_into_view_if_needed()
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    capture(page, "devflow-workers-starting")
+
+
 def test_i_add_a_machine(
     page: Page, invite_code: str, base_url: str, viewport: str, playwright
 ):

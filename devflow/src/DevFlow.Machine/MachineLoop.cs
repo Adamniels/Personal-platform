@@ -3,16 +3,20 @@ using DevFlow.Protocol;
 namespace DevFlow.Machine;
 
 /// <summary>
-/// <c>run</c>'s loop. Each turn reads Docker's state and the containers of the program's own, says
-/// hello when Docker's state or memory changed since it last did, or Dev flow was away, and syncs;
-/// then waits <see cref="SyncEvery"/>. Dev flow away, by no answer, a timeout or a <c>5xx</c>, is a
+/// <c>run</c>'s loop. Each turn reads Docker's state and the workers of the program's own, says
+/// hello when Docker's state or memory changed since it last did, or Dev flow was away, and syncs
+/// them with how each slot stands as the last reconcile left it;
+/// then starts the <see cref="Reconciler"/> on what the sync answered, unless one is still under
+/// way, and waits <see cref="SyncEvery"/>. A reconcile runs beside the loop, so a build that takes
+/// minutes never keeps the machine from syncing, and one starts only when none runs, on a list taken
+/// while none did, so it never acts on a list from before another's changes. Dev flow away, by no answer, a timeout or a <c>5xx</c>, is a
 /// wait from <see cref="FirstWait"/> doubling to <see cref="LongestWait"/>, never an exit, as is any
 /// answer it does not know, logged. A <c>401</c> means the machine was removed on the page, and
 /// ends it with 0, which the service manager does not restart; stopping ends it with 0 too. Time is
 /// the <see cref="TimeProvider"/> given, so tests move it. See "The machine program" in
 /// devflow/README.md.
 /// </summary>
-internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, IDocker docker, TimeProvider time, MachineLog log)
+internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, IDocker docker, IWorkerHost host, Reconciler reconciler, TimeProvider time, MachineLog log)
 {
     public static readonly TimeSpan SyncEvery = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan FirstWait = TimeSpan.FromSeconds(5);
@@ -28,22 +32,32 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
     /// <summary>Why Docker could not list them, as last logged, so the log says it once.</summary>
     private string? _listProblem;
 
+    /// <summary>The reconcile under way, or the last one, ended.</summary>
+    private Task _reconciling = Task.CompletedTask;
+
     /// <summary>Runs until <paramref name="stopping"/> or the machine's removal, and answers the
     /// exit code.</summary>
     public async Task<int> Run(CancellationToken stopping)
     {
+        // Ends a reconcile under way with the loop, a removed machine's too.
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         try
         {
-            return await Loop(stopping);
+            return await Loop(stopping, ending.Token);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
             log.Write("Stopped.");
             return 0;
         }
+        finally
+        {
+            await ending.CancelAsync();
+            await _reconciling;
+        }
     }
 
-    private async Task<int> Loop(CancellationToken stopping)
+    private async Task<int> Loop(CancellationToken stopping, CancellationToken reconciling)
     {
         while (true)
         {
@@ -69,11 +83,19 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
                 }
             }
 
-            var sync = await devFlow.Sync(await Containers(state, stopping), stopping);
+            // Read before listing, so a reconcile is only ever given a list taken while none ran.
+            var idle = _reconciling.IsCompleted;
+            var (request, workers) = await Containers(state, stopping);
+            var sync = await devFlow.Sync(request, stopping);
             switch (sync.Kind)
             {
                 case AnswerKind.Answered:
                     _wait = FirstWait;
+                    if (idle && workers is not null)
+                    {
+                        Reconcile(sync, workers, reconciling);
+                    }
+
                     await Task.Delay(SyncEvery, time, stopping);
                     break;
                 case AnswerKind.Refused:
@@ -88,21 +110,55 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
         }
     }
 
-    /// <summary>The sync to send: the containers as Docker lists them now, or, while it cannot, that
-    /// it could not, and never a list from before or an empty one in its place, so Dev flow
-    /// deletes no slot whose container may still be there.</summary>
-    private async Task<MachineSyncRequest> Containers(DockerState state, CancellationToken stopping)
+    /// <summary>Starts a reconcile on what <paramref name="sync"/> answered, beside the loop. It
+    /// never throws into the loop: what fails is logged, and the next sync starts another.</summary>
+    private void Reconcile(Answer sync, IReadOnlyList<HostedWorker> workers, CancellationToken reconciling)
+    {
+        MachineSyncAnswer answer;
+        try
+        {
+            answer = sync.Read<MachineSyncAnswer>();
+        }
+        catch (System.Text.Json.JsonException e)
+        {
+            log.Write($"Dev flow answered sync with slots this program cannot read ({e.Message}); nothing is started or removed.");
+            return;
+        }
+
+        _reconciling = Task.Run(async () =>
+        {
+            try
+            {
+                await reconciler.Reconcile(answer, workers, reconciling);
+            }
+            catch (OperationCanceledException) when (reconciling.IsCancellationRequested)
+            {
+                // The loop ended.
+            }
+
+            // A reconcile that fails is tried again at the next sync, never the program's end.
+            catch (Exception e)
+            {
+                log.Write($"Reconciling failed ({e.GetType().Name}: {e.Message}); trying again at the next sync.");
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>The sync to send: the workers as the host lists them now, with those workers, or,
+    /// while it cannot, that it could not, with none, and never a list from before or an empty one
+    /// in its place, so Dev flow deletes no slot whose container may still be there.</summary>
+    private async Task<(MachineSyncRequest Request, IReadOnlyList<HostedWorker>? Workers)> Containers(DockerState state, CancellationToken stopping)
     {
         string problem;
         if (state.Docker == DockerState.Running)
         {
             try
             {
-                var containers = await docker.Containers(stopping);
+                var workers = await host.Workers(stopping);
                 _listProblem = null;
-                return new MachineSyncRequest(true, [.. containers.Select(each => new MachineContainer(each.Slot, each.State, each.RecipeVersion, each.BaseImage))]);
+                return (new MachineSyncRequest(true, [.. workers.Select(each => new MachineContainer(each.Slot, each.State, each.RecipeVersion, each.BaseImage))], reconciler.Report()), workers);
             }
-            catch (DockerFailedException e)
+            catch (HostFailedException e)
             {
                 problem = e.Message;
             }
@@ -118,7 +174,7 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
             _listProblem = problem;
         }
 
-        return new MachineSyncRequest(false, []);
+        return (new MachineSyncRequest(false, [], reconciler.Report()), null);
     }
 
     /// <summary>Logs why, waits the current wait, and doubles it for next time, up to

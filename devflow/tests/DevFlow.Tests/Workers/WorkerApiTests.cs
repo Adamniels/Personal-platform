@@ -38,6 +38,16 @@ public sealed class WorkerApiTests
 
         Assert.Equal(StatusCodes.Status204NoContent, hello.Response.StatusCode);
         Assert.Equal("", await Harness.Body(hello));
+        var answer = (await Workers.List(routes, project)).AsObject();
+        // The slot its key was made for, which its machine has not reported yet, beside the setup
+        // slot a project with no recipe read wants.
+        var slots = Assert.IsType<JsonArray>(answer["slots"]);
+        Assert.Equal(["setup", "worker"], slots.Select(each => (string)each!["kind"]!));
+        var slot = slots[1]!.AsObject();
+        Assert.Equal(
+            ("mac-mini", "worker", 1, true, null, null),
+            ((string)slot["machine_name"]!, (string)slot["kind"]!, (int)slot["number"]!, (bool)slot["wanted"]!, (string?)slot["state"], (string?)slot["problem"]));
+        answer.Remove("slots");
         Assert.True(JsonNode.DeepEquals(
             JsonNode.Parse($$"""
                 {
@@ -61,7 +71,7 @@ public sealed class WorkerApiTests
                   ]
                 }
                 """),
-            await Workers.List(routes, project)));
+            answer));
         var row = Assert.Single(await Workers.Rows(routes.Database));
         Assert.Equal(new Workers.WorkerRow(project, worker, Workers.User, "fodr-worker-1", Workers.RecipeVersion, Workers.BaseImage), row);
 
@@ -134,7 +144,7 @@ public sealed class WorkerApiTests
         var project = await routes.Project(Workers.User);
 
         Assert.True(JsonNode.DeepEquals(
-            JsonNode.Parse("""{"recipe_version": null, "held": "unwatched", "cannot_run": null, "budget": null, "on_the_key": null, "workers": []}"""),
+            JsonNode.Parse("""{"recipe_version": null, "held": "unwatched", "cannot_run": null, "budget": null, "on_the_key": null, "workers": [], "slots": []}"""),
             await Workers.List(routes, project)));
     }
 

@@ -16,7 +16,7 @@ internal static class MachineProgram
     public const string Usage = """
         Usage:
           devflow-machine enroll <address> <code>   enrol this machine with a code from "Add a machine" in Dev flow
-          devflow-machine run                       say hello and sync with Dev flow until stopped
+          devflow-machine run                       run the workers Dev flow wants on this machine until stopped
         """;
 
     /// <param name="args">The command and its arguments.</param>
@@ -102,6 +102,10 @@ internal static class MachineProgram
         var log = new MachineLog(output, time);
         log.Write($"Dev flow machine {enrolled.MachineId} ({machine.Name}, {machine.Os} {machine.Arch}), program {machine.Version}, for {enrolled.Address.GetLeftPart(UriPartial.Authority)}.");
         using var http = MachineClient.CreateHttpClient(enrolled.Address, enrolled.Key, handler);
-        return await new MachineLoop(new MachineClient(http), machine, docker, time, log).Run(stopping);
+        var devFlow = new MachineClient(http);
+        var workerUrl = WorkerUrl.For(enrolled.Address);
+        log.Write($"Workers call Dev flow at {workerUrl}.");
+        var host = new DockerWorkerHost(docker, devFlow, workerUrl);
+        return await new MachineLoop(devFlow, machine, docker, host, new Reconciler(host, devFlow, time, log), time, log).Run(stopping);
     }
 }

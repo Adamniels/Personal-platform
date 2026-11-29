@@ -1,18 +1,67 @@
 #!/bin/sh
 # A fake docker for the machine program's tests. It answers from files beside it and records its
-# arguments, so a test says what Docker answers and reads what the program asked. For the command
-# <name>, `info` or `ps`: <name>.out is written to standard output, <name>.err to standard error,
-# and <name>.exit holds the exit code, 0 when missing. Each call appends its arguments to `calls`,
-# one line, each argument followed by a tab. A command it has no answer for exits 125, as docker
-# does for a command it does not know. See FakeDocker in Support.cs.
+# arguments, so a test says what Docker answers and reads what the program asked. Each call appends
+# its arguments to `calls`, one line, each argument followed by a tab. See FakeDocker in Support.cs.
+#
+# - `info`, `ps`: <name>.out is written to standard output, <name>.err to standard error, and
+#   <name>.exit holds the exit code, 0 when missing.
+# - `image inspect <image>`: there when images/<image, with / and : as _> exists, else "No such
+#   image", exit 1, as docker answers.
+# - `build ... -t <tag> -`: reads the recipe from standard input into build.stdin, and makes the
+#   image there; build.err and build.exit fail it, and then no image is made.
+# - `container inspect --format ... <name>`: containers/<name> is its labels as JSON when it
+#   exists, else "No such container", exit 1.
+# - `run ... --name <name> ...`: appends the name, a tab and $DEVFLOW_PROJECT_KEY, the one value it
+#   reads from its environment, to run.keys; run.err and run.exit fail it.
+# - `rm -f <name>`: removes containers/<name>; rm.err and rm.exit fail it.
+#
+# A command it has no answer for exits 125, as docker does for a command it does not know.
 here=$(dirname "$0")
 for argument in "$@"; do printf '%s\t' "$argument"; done >> "$here/calls"
 printf '\n' >> "$here/calls"
+for last in "$@"; do :; done
+file() { printf '%s' "$1" | tr '/:' '__'; }
+answer() {
+  if [ -f "$here/$1.err" ]; then cat "$here/$1.err" >&2; fi
+  if [ -f "$here/$1.out" ]; then cat "$here/$1.out"; fi
+  if [ -f "$here/$1.exit" ]; then exit "$(cat "$here/$1.exit")"; fi
+}
 case "$1" in
-  info | ps) name=$1 ;;
+  info | ps)
+    answer "$1"
+    exit 0 ;;
+  image)
+    if [ -f "$here/images/$(file "$last")" ]; then echo "sha256:4c01db0b339c"; exit 0; fi
+    echo "Error response from daemon: No such image: $last" >&2
+    exit 1 ;;
+  build)
+    cat > "$here/build.stdin"
+    answer build
+    tag=""; previous=""
+    for argument in "$@"; do
+      if [ "$previous" = "-t" ]; then tag=$argument; fi
+      previous=$argument
+    done
+    mkdir -p "$here/images" && : > "$here/images/$(file "$tag")"
+    exit 0 ;;
+  container)
+    if [ -f "$here/containers/$last" ]; then cat "$here/containers/$last"; exit 0; fi
+    echo "Error response from daemon: No such container: $last" >&2
+    exit 1 ;;
+  run)
+    name=""; previous=""
+    for argument in "$@"; do
+      if [ "$previous" = "--name" ]; then name=$argument; fi
+      previous=$argument
+    done
+    printf '%s\t%s\n' "$name" "${DEVFLOW_PROJECT_KEY-}" >> "$here/run.keys"
+    answer run
+    echo "4c01db0b339c"
+    exit 0 ;;
+  rm)
+    answer rm
+    rm -f "$here/containers/$last"
+    echo "$last"
+    exit 0 ;;
   *) echo "fake docker: no answer for $1" >&2; exit 125 ;;
 esac
-if [ -f "$here/$name.err" ]; then cat "$here/$name.err" >&2; fi
-if [ -f "$here/$name.out" ]; then cat "$here/$name.out"; fi
-if [ -f "$here/$name.exit" ]; then exit "$(cat "$here/$name.exit")"; fi
-exit 0

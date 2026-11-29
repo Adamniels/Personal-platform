@@ -82,7 +82,7 @@ public static class MachineEndpoints
 
         routes.MapPost(MachineApi.SyncPath, (MachineSyncRequest request, HttpContext context, [FromServices] MachineStore store) => Sync(request, context, store, image))
             .MachineRoute("machineSync", "A machine reports what it runs and is told its slots",
-                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
+                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false; and slots, how each slot stands on the machine as the program last reconciled it, at most 256, each slot_id, given once, state, starting, building, running, waiting or failed, and problem, 1 to 500 characters, not only spaces, or null. Stores each reported slot's state and problem when it is one of the machine's, a slot it says nothing of keeping what it had, and another machine's changing nothing. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
                 StatusCodes.Status422UnprocessableEntity)
             .Produces<MachineSyncAnswer>(StatusCodes.Status200OK);
 
@@ -136,6 +136,7 @@ public static class MachineEndpoints
             }
         }
 
+        CheckReports(request.Slots, errors);
         if (errors.Count > 0)
         {
             return WorkerEndpoints.Invalid(errors);
@@ -145,9 +146,55 @@ public static class MachineEndpoints
         IReadOnlyCollection<Guid>? reported = request.Listed == true ? [.. request.Containers!.Select(container => container.SlotId!.Value)] : null;
 
         // The machine was removed between finding the key and now, and the key with it.
-        return await store.Sync(context.Machine(), reported, context.RequestAborted) is { } slots
+        return await store.Sync(context.Machine(), reported, request.Slots ?? [], context.RequestAborted) is { } slots
             ? TypedResults.Ok(new MachineSyncAnswer(image, slots))
             : TypedResults.Unauthorized();
+    }
+
+    /// <summary>The checks on a sync's <c>slots</c>, each named by its index; none when it is
+    /// left out.</summary>
+    private static void CheckReports(IReadOnlyList<MachineSlotReport?>? reports, Dictionary<string, string[]> errors)
+    {
+        if (reports is null)
+        {
+            return;
+        }
+
+        if (reports.Count > MachineSyncRequest.MostContainers)
+        {
+            errors["slots"] = [$"must be a list of at most {MachineSyncRequest.MostContainers} slots"];
+            return;
+        }
+
+        var seen = new HashSet<Guid>();
+        for (var index = 0; index < reports.Count; index++)
+        {
+            var field = $"slots[{index}]";
+            if (reports[index] is not { } report)
+            {
+                errors[field] = ["must be a slot"];
+                continue;
+            }
+
+            if (report.SlotId is not { } slot || slot == Guid.Empty)
+            {
+                errors[$"{field}.slot_id"] = ["must be the slot's id, a UUID that is not all zeros"];
+            }
+            else if (!seen.Add(slot))
+            {
+                errors[$"{field}.slot_id"] = ["is given twice: each slot once"];
+            }
+
+            if (report.State is not { } state || !SlotStates.All.Contains(state))
+            {
+                errors[$"{field}.state"] = [$"must be one of {string.Join(", ", SlotStates.All)}"];
+            }
+
+            if (report.Problem is { } problem && (string.IsNullOrWhiteSpace(problem) || problem.Length > SlotStates.MostProblem))
+            {
+                errors[$"{field}.problem"] = [$"must be text of 1 to {SlotStates.MostProblem} characters, not only spaces, or null"];
+            }
+        }
     }
 
     private static async Task<Results<Ok<SlotKeyAnswer>, ProblemHttpResult>> SlotKey(Guid id, HttpContext context, [FromServices] WorkerKeys keys)

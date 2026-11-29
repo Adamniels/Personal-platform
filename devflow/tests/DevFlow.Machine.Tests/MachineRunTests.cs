@@ -97,12 +97,18 @@ public sealed class MachineRunTests
             {"listed":true,"containers":[
               {"slot_id":"{{worker}}","state":"running","recipe_version":"3","base_image":"{{Image}}"},
               {"slot_id":"{{setup}}","state":"exited","recipe_version":null,"base_image":"{{Image}}"}
-            ]}
+            ],"slots":[]}
             """);
         Assert.Equal(reported, JsonNode.Parse(calls[1].Body), JsonNode.DeepEquals);
         Assert.Equal(reported, JsonNode.Parse(calls[2].Body), JsonNode.DeepEquals);
-        // Docker asked only these, and only for its own containers.
-        Assert.Equal([Info, Ps, Info, Ps], docker.Calls);
+        // Docker asked only these, and only for its own containers; and, since Dev flow lists
+        // neither container's slot, the reconciler removed both, beside the loop.
+        Assert.Equal([Info, Ps, Info, Ps], docker.Calls.Where(call => call[0] is "info" or "ps"));
+        await Eventually(() => docker.Calls.Count(call => call[0] == "rm") == 2);
+        Assert.Equal(
+            [["rm", "-f", "fodr-setup-1"], ["rm", "-f", "fodr-worker-1"]],
+            docker.Calls.Where(call => call[0] == "rm").OrderBy(call => call[2], StringComparer.Ordinal));
+        Assert.DoesNotContain(docker.Calls, call => call[0] is "run" or "build");
 
         // The Machines tab shows it online, with what it said.
         var listed = Assert.Single(await MachineRoutes.List(routes))!;
@@ -117,6 +123,76 @@ public sealed class MachineRunTests
         var key = (string)JsonNode.Parse(await File.ReadAllTextAsync(folder.MachineJson, Ct))!["key"]!;
         Assert.DoesNotContain(key[4..12], output.ToString(), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task ItStartsTheWorkersItsSlotsWant()
+    {
+        await using var routes = await Routes.Start(settings: MachineRoutes.Settings(("DEVFLOW_WORKER_IMAGE", Image)));
+        using var folder = Folder();
+        using var docker = new FakeDocker();
+        using var line = new DevFlowLine(routes.App.Server.CreateHandler());
+        var machine = await Enroll(routes, folder.State, docker, line);
+        // Fodr has no recipe read yet, so placed on the machine it wants its setup slot there.
+        var project = await routes.Project(Routes.User, repository: 9001, name: "Fodr");
+        await Slots.Place(routes, Routes.User, project, machine, 1);
+        var setup = await Slots.Slot(routes, project, machine, 1, "setup");
+        docker.HasImage(Image);
+        var clock = new WatchedClock();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var run = Program(["run"], folder.State, docker, line, Writer(out var output), Writer(out var error), stop.Token, clock);
+
+        // After its first sync, it starts the setup worker on the base image, with a key it was
+        // just given for the slot, which Dev flow holds the hash of.
+        Assert.Equal(Every, await clock.NextWait());
+        await Eventually(() => docker.RunKeys.Count == 1);
+        var (name, key) = Assert.Single(docker.RunKeys);
+        Assert.Equal("devflow-fodr-setup", name);
+        var started = Assert.Single(docker.Calls, call => call[0] == "run");
+        Assert.Equal(Image, started[^1]);
+        Assert.Contains($"devflow.slot={setup}", started);
+        Assert.Contains("DEVFLOW_URL=http://host.docker.internal", started);
+        Assert.Contains(line.Calls, call => call.Path == $"/devflow/api/machine/slots/{setup}/key" && call.Answer == "200");
+        await using (var admin = await routes.Database.OpenAdmin(Ct))
+        {
+            Assert.Equal(MachineRoutes.Hash(key), await Dapper.SqlMapper.QuerySingleAsync<byte[]>(admin,
+                new Dapper.CommandDefinition("SELECT key_hash FROM worker_keys WHERE slot_id = @setup", new { setup }, cancellationToken: Ct)));
+        }
+
+        // Docker lists it running from now on, as it would.
+        docker.Containers(FakeDocker.Container("devflow-fodr-setup", "running", Image,
+            ("devflow.managed", "true"), ("devflow.slot", setup.ToString()), ("devflow.recipe_version", "none"), ("devflow.base_image", Image)));
+
+        // The next sync reports the container and the slot starting, as the first reconcile left
+        // it, and the Workers card shows that.
+        await Eventually(() => output.ToString().Contains("fodr's setup slot: starting.", StringComparison.Ordinal));
+        clock.Advance(Every);
+        Assert.Equal(Every, await clock.NextWait());
+        Assert.Equal(setup.ToString(), (string)JsonNode.Parse(line.Calls[^1].Body)!["containers"]![0]!["slot_id"]!);
+        Assert.Equal(
+            JsonNode.Parse($$"""[{"slot_id":"{{setup}}","state":"starting","problem":null}]"""),
+            JsonNode.Parse(line.Calls[^1].Body)!["slots"],
+            JsonNode.DeepEquals);
+        Assert.Equal("starting", await StateShown(routes, project));
+
+        // That sync's reconcile sees it running, and the sync after reports it; it is left alone.
+        await Eventually(() => output.ToString().Contains("fodr's setup slot: running.", StringComparison.Ordinal));
+        clock.Advance(Every);
+        Assert.Equal(Every, await clock.NextWait());
+        Assert.Equal("running", (string)JsonNode.Parse(line.Calls[^1].Body)!["slots"]![0]!["state"]!);
+        Assert.Equal("running", await StateShown(routes, project));
+        Assert.Single(docker.Calls, call => call[0] == "run");
+
+        await stop.CancelAsync();
+        Assert.Equal(0, await run);
+        Assert.Empty(error.ToString());
+        // The key is never in the log.
+        Assert.DoesNotContain(key[4..12], output.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The state the workers route answers for the project's one slot.</summary>
+    private static async Task<string?> StateShown(Routes routes, Guid project) =>
+        (string?)Assert.Single((await DevFlow.Tests.Workers.Workers.List(routes, project))["slots"]!.AsArray())!["state"];
 
     [Fact]
     public async Task DevFlowAwayIsAWait()
@@ -195,7 +271,7 @@ public sealed class MachineRunTests
         var hello = JsonNode.Parse(calls[0].Body)!;
         Assert.Equal(NoDaemon, (string)hello["docker"]!);
         Assert.Null(hello["docker_memory_bytes"]);
-        Assert.All(calls.Skip(1), call => Assert.Equal("""{"listed":false,"containers":[]}""", JsonNode.Parse(call.Body)!.ToJsonString()));
+        Assert.All(calls.Skip(1), call => Assert.Equal("""{"listed":false,"containers":[],"slots":[]}""", JsonNode.Parse(call.Body)!.ToJsonString()));
         Assert.Equal([left], await Slots.All(routes));
         var listed = Assert.Single(await MachineRoutes.List(routes))!;
         Assert.Equal(NoDaemon, (string)listed["docker"]!);
@@ -209,7 +285,7 @@ public sealed class MachineRunTests
         Assert.Equal(Every, await clock.NextWait());
         Assert.Equal(["/devflow/api/machine/hello", "/devflow/api/machine/sync"], line.Calls.TakeLast(2).Select(call => call.Path));
         Assert.Equal(EightGb, (long)JsonNode.Parse(line.Calls[^2].Body)!["docker_memory_bytes"]!);
-        Assert.Equal("""{"listed":true,"containers":[]}""", JsonNode.Parse(line.Calls[^1].Body)!.ToJsonString());
+        Assert.Equal("""{"listed":true,"containers":[],"slots":[]}""", JsonNode.Parse(line.Calls[^1].Body)!.ToJsonString());
         Assert.Equal("running", (string)Assert.Single(await MachineRoutes.List(routes))!["docker"]!);
         Assert.Empty(await Slots.All(routes));
 
@@ -239,7 +315,7 @@ public sealed class MachineRunTests
 
         // Its first turn cannot list: it says so rather than that nothing is there.
         Assert.Equal(Every, await clock.NextWait());
-        Assert.Equal("""{"listed":false,"containers":[]}""", JsonNode.Parse(line.Calls[^1].Body)!.ToJsonString());
+        Assert.Equal("""{"listed":false,"containers":[],"slots":[]}""", JsonNode.Parse(line.Calls[^1].Body)!.ToJsonString());
         Assert.Equal([left], await Slots.All(routes));
 
         // Listed, it reports the container.
@@ -255,7 +331,7 @@ public sealed class MachineRunTests
         Assert.Equal(Every, await clock.NextWait());
         clock.Advance(Every);
         Assert.Equal(Every, await clock.NextWait());
-        Assert.All(line.Calls.TakeLast(2), call => Assert.Equal("""{"listed":false,"containers":[]}""", JsonNode.Parse(call.Body)!.ToJsonString()));
+        Assert.All(line.Calls.TakeLast(2), call => Assert.Equal("""{"listed":false,"containers":[],"slots":[]}""", JsonNode.Parse(call.Body)!.ToJsonString()));
         Assert.Equal([left], await Slots.All(routes));
         // Said once in the log per reason, not every turn.
         Assert.Equal(2, output.ToString().Split(Starting).Length - 1);

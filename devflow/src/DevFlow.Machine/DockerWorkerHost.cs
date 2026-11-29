@@ -1,0 +1,156 @@
+using DevFlow.Protocol;
+
+namespace DevFlow.Machine;
+
+/// <summary>
+/// The worker host over Docker, through <see cref="IDocker"/>, the one implementation of
+/// <see cref="IWorkerHost"/>. A worker slot's recipe is fetched with the slot's key and built FROM
+/// the base image, from standard input with no context, as
+/// <c>devflow-&lt;project&gt;:&lt;first 12 of its version&gt;</c>, skipped when that tag exists, so
+/// every slot of one version shares one build; a setup slot builds nothing and runs the base image
+/// itself. Each worker is started labelled as the program's, with its slot's memory, restarted by
+/// Docker unless stopped, able to reach the machine as <c>host.docker.internal</c>, and with its key
+/// only in the <c>docker</c> process's environment, never in an argument or a file. A container of
+/// its name that the program did not start, or started for another slot, is never removed: the
+/// slot's problem says it is in the way. See "The machine program" in devflow/README.md.
+/// </summary>
+/// <param name="devFlow">Where the recipe is fetched, with the slot's key.</param>
+/// <param name="workerUrl">The address the worker calls Dev flow at, <see cref="WorkerUrl"/>.</param>
+internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, string workerUrl) : IWorkerHost
+{
+    /// <summary>The variable the worker reads its key from, which <c>docker run</c> is given by
+    /// name alone.</summary>
+    public const string KeyVariable = "DEVFLOW_PROJECT_KEY";
+
+    /// <summary>The worker's image tag carries this many characters of its recipe's version.</summary>
+    private const int VersionInTag = 12;
+
+    public async Task<IReadOnlyList<HostedWorker>> Workers(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return [.. (await docker.Containers(cancellationToken)).Select(container =>
+                new HostedWorker(container.Slot, container.Name, container.State, container.RecipeVersion, container.BaseImage))];
+        }
+        catch (DockerFailedException e)
+        {
+            throw new HostFailedException(e.Message);
+        }
+    }
+
+    public async Task<bool> HasBaseImage(string image, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await docker.ImageExists(image, cancellationToken);
+        }
+        catch (DockerFailedException e)
+        {
+            throw new HostFailedException(e.Message);
+        }
+    }
+
+    public async Task<StartOutcome> Start(MachineSlot slot, string baseImage, string key, Action building, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        ArgumentNullException.ThrowIfNull(building);
+        var setup = slot.Kind == "setup";
+        var name = setup
+            ? $"devflow-{slot.ProjectName}-setup"
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"devflow-{slot.ProjectName}-{slot.Number}");
+        try
+        {
+            // First what is in the way, so nothing is built for a worker that cannot start.
+            if (await docker.Labels(name, cancellationToken) is { } labels)
+            {
+                if (labels.GetValueOrDefault(DockerLabels.Managed) != "true")
+                {
+                    return new StartOutcome.Problem(SlotStates.Failed, $"A container named {name} that Dev flow did not start is in the way");
+                }
+
+                // Another slot's worker, such as a project of the same name's on this machine: the
+                // reconcile rules for its own slot decide when it goes, which leave a busy slot's
+                // worker to finish, so it is never removed for this one. One whose slot Dev flow no
+                // longer lists is removed by the next reconcile, and this slot starts after it.
+                if (labels.GetValueOrDefault(DockerLabels.Slot) is { Length: > 0 } owner
+                    && !string.Equals(owner, slot.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                {
+                    return new StartOutcome.Problem(SlotStates.Failed, $"A container named {name} that Dev flow started for another slot is in the way");
+                }
+
+                // This slot's own, left by its last worker, or the program's without a slot's label.
+                await docker.Remove(name, cancellationToken);
+            }
+
+            string image;
+            string version;
+            if (setup)
+            {
+                image = baseImage;
+                version = DockerLabels.NoRecipe;
+            }
+            else
+            {
+                switch (await devFlow.Recipe(key, cancellationToken))
+                {
+                    case RecipeAnswer.Found { Recipe: var recipe, Version: var read }:
+                        version = read;
+                        image = $"devflow-{slot.ProjectName}:{read[..VersionInTag]}";
+                        if (!await docker.ImageExists(image, cancellationToken))
+                        {
+                            building();
+                            await docker.Build(image, [new("DEVFLOW_BASE", baseImage), new("DEVFLOW_RECIPE_VERSION", read)], recipe, cancellationToken);
+                        }
+
+                        break;
+                    case RecipeAnswer.Refused { Detail: var detail }:
+                        return new StartOutcome.Problem(SlotStates.Failed, detail);
+                    case RecipeAnswer.NotNow { Detail: var detail }:
+                        return new StartOutcome.Problem(SlotStates.Waiting, detail);
+                    default:
+                        throw new InvalidOperationException("a recipe answer that is not one of the three");
+                }
+            }
+
+            List<string> arguments =
+            [
+                "-d", "--name", name,
+                "--label", $"{DockerLabels.Managed}=true",
+                "--label", $"{DockerLabels.Slot}={slot.Id:D}",
+                "--label", $"{DockerLabels.RecipeVersion}={version}",
+                "--label", $"{DockerLabels.BaseImage}={baseImage}",
+                "--restart", "unless-stopped",
+                "--memory", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{slot.MemoryGb}g"),
+                "--add-host", $"{WorkerUrl.DockerHost}:host-gateway",
+                "-e", $"DEVFLOW_URL={workerUrl}",
+                "-e", KeyVariable,
+            ];
+            if (setup)
+            {
+                // Not set by an image built FROM the base, so said here: hello reports it.
+                arguments.AddRange(["-e", $"DEVFLOW_BASE_IMAGE={baseImage}"]);
+            }
+
+            arguments.Add(image);
+            await docker.Run(arguments, new Dictionary<string, string> { [KeyVariable] = key }, cancellationToken);
+            return new StartOutcome.Started();
+        }
+        catch (DockerFailedException e)
+        {
+            return new StartOutcome.Problem(SlotStates.Failed, e.Message);
+        }
+    }
+
+    public async Task Remove(HostedWorker worker, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(worker);
+        try
+        {
+            await docker.Remove(worker.Name, cancellationToken);
+        }
+        catch (DockerFailedException e)
+        {
+            throw new HostFailedException(e.Message);
+        }
+    }
+}

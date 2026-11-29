@@ -25,7 +25,7 @@ namespace DevFlow.Recipes;
 public static class RecipeEndpoints
 {
     /// <summary>Where the recipe is.</summary>
-    public const string Path = WorkerApi.Prefix + "/recipe";
+    public const string Path = WorkerApi.RecipePath;
 
     /// <summary>The folder a project keeps its setup in, its recipe and its <c>project.json</c>,
     /// whose newest change on the default branch is the project's setup version.</summary>
@@ -35,7 +35,7 @@ public static class RecipeEndpoints
     public const string RecipePath = ".devflow/Dockerfile";
 
     /// <summary>The header the commit the recipe was read at is in.</summary>
-    public const string VersionHeader = "X-Devflow-Recipe-Version";
+    public const string VersionHeader = WorkerApi.RecipeVersionHeader;
 
     /// <summary>The most bytes a recipe may have, 64 KB, far more than one needs.</summary>
     public const int MostBytes = 64 * 1024;
