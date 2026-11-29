@@ -119,6 +119,31 @@ public sealed class DockerWorkerHostTests : IDisposable
         Assert.Single(Calls("run"));
     }
 
+    [Fact]
+    public async Task AnotherSlotsWorkerUnderTheNameIsInTheWay()
+    {
+        // Two projects of the same name, such as alice/fodr and bob/fodr, on one machine: the
+        // other's worker is the program's, but its slot's to remove by the reconcile rules, never
+        // this one's, even while it holds a run.
+        var other = Guid.CreateVersion7();
+        _docker.Named("devflow-fodr-1", ("devflow.managed", "true"), ("devflow.slot", other.ToString()));
+
+        var outcome = await Start(Worker(1), "dfw_key");
+
+        Assert.Equal(new StartOutcome.Problem(SlotStates.Failed, "A container named devflow-fodr-1 that Dev flow started for another slot is in the way"), outcome);
+        Assert.Empty(Calls("rm"));
+        Assert.Empty(Calls("run"));
+        Assert.Equal(0, _building);
+
+        // One left by this slot's own last worker is replaced.
+        var slot = Worker(1);
+        _docker.Named("devflow-fodr-1", ("devflow.managed", "true"), ("devflow.slot", slot.Id.ToString()));
+
+        Assert.IsType<StartOutcome.Started>(await Start(slot, "dfw_key"));
+        Assert.Equal(["rm", "-f", "devflow-fodr-1"], Assert.Single(Calls("rm")));
+        Assert.Single(Calls("run"));
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.UnprocessableEntity, "Line 3 of .devflow/Dockerfile is COPY . /app.")]
     [InlineData(HttpStatusCode.NotFound, "This repository has no .devflow/Dockerfile")]

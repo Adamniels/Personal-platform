@@ -11,8 +11,8 @@ namespace DevFlow.Machine;
 /// itself. Each worker is started labelled as the program's, with its slot's memory, restarted by
 /// Docker unless stopped, able to reach the machine as <c>host.docker.internal</c>, and with its key
 /// only in the <c>docker</c> process's environment, never in an argument or a file. A container of
-/// its name that the program did not start is never removed: the slot's problem says it is in the
-/// way, and the owner removes it. See "The machine program" in devflow/README.md.
+/// its name that the program did not start, or started for another slot, is never removed: the
+/// slot's problem says it is in the way. See "The machine program" in devflow/README.md.
 /// </summary>
 /// <param name="devFlow">Where the recipe is fetched, with the slot's key.</param>
 /// <param name="workerUrl">The address the worker calls Dev flow at, <see cref="WorkerUrl"/>.</param>
@@ -68,7 +68,17 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
                     return new StartOutcome.Problem(SlotStates.Failed, $"A container named {name} that Dev flow did not start is in the way");
                 }
 
-                // The program's own, left by a run before, such as one without its slot's label.
+                // Another slot's worker, such as a project of the same name's on this machine: the
+                // reconcile rules for its own slot decide when it goes, which leave a busy slot's
+                // worker to finish, so it is never removed for this one. One whose slot Dev flow no
+                // longer lists is removed by the next reconcile, and this slot starts after it.
+                if (labels.GetValueOrDefault(DockerLabels.Slot) is { Length: > 0 } owner
+                    && !string.Equals(owner, slot.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                {
+                    return new StartOutcome.Problem(SlotStates.Failed, $"A container named {name} that Dev flow started for another slot is in the way");
+                }
+
+                // This slot's own, left by its last worker, or the program's without a slot's label.
                 await docker.Remove(name, cancellationToken);
             }
 

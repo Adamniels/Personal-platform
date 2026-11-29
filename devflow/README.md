@@ -2731,9 +2731,14 @@ named `devflow-<project>-setup` for a setup slot, whose recipe version label is 
 also gets `-e DEVFLOW_BASE_IMAGE=<base_image>`, since no recipe's `ONBUILD` sets it. `<project>` is
 `project_name` from `sync`. The key is only in the environment the `docker` process is started
 with, never in an argument, a file or the log. Before building, the host reads the labels of any
-container already named so: one of the program's own, left by a run before, is removed; one
-without `devflow.managed=true` is never removed or changed, and the slot is `failed`, "A container
-named devflow-fodr-1 that Dev flow did not start is in the way", for the owner to remove.
+container already named so: one of the program's own whose `devflow.slot` is this slot, or that
+has none, left by a run before, is removed; one without `devflow.managed=true` is never removed or
+changed, and the slot is `failed`, "A container named devflow-fodr-1 that Dev flow did not start is
+in the way", for the owner to remove. One the program started for another slot, such as the worker
+of another project with the same name placed on the same machine, is left to its own slot's rules
+and the slot is `failed`, "A container named devflow-fodr-1 that Dev flow started for another slot
+is in the way"; when that slot is gone from Dev flow, the next reconcile removes it and this slot
+starts after it.
 
 **The worker's address**, its `DEVFLOW_URL`, is the program's own Dev flow address from
 `machine.json`, with a loopback host, `127.0.0.1`, `localhost` or `::1`, replaced by

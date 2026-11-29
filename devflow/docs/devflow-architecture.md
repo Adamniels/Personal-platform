@@ -984,7 +984,12 @@ that carries the label without a slot is dropped as well, since it cannot be mat
 Dev flow wants. A bug in the program can then at worst disturb a worker, never the owner's work.
 The same holds for a name: a container in a worker's way without the label is reported on the
 slot, never removed, since removing by name alone would make any container called
-`devflow-<project>-1` the program's to delete; the owner, who knows what it is, removes it.
+`devflow-<project>-1` the program's to delete; the owner, who knows what it is, removes it. The
+label alone does not make a container this slot's either: one started for another slot, which two
+projects of the same name placed on one machine give, is left in the way rather than removed, since
+removing it would cut off a run the other slot's own rules let finish, and the two slots would keep
+replacing each other at every sync. Only one whose slot label is this slot, or that has none, is
+replaced.
 
 **It reconciles, rather than acting on changes.** After each sync the program compares what
 Dev flow wants with what Docker lists and closes the difference, as Kubernetes' controllers do,
