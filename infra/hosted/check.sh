@@ -278,7 +278,7 @@ stack() {
   fi
   if [ "$reached" -ne 1 ]; then
     for line in the_stack_builds_and_every_service_answers the_design_files_and_the_gallery_are_served \
-      nothing_but_the_proxy_is_published the_worker_base_image_is_built_and_never_started \
+      nothing_but_the_proxy_is_published the_worker_base_context_is_packed \
       no_container_runs_as_root the_acceptance_suite_passes_against_the_containers base_image_test \
       backup_test; do
       bad "$line" "not reached, a step above failed"
@@ -330,25 +330,38 @@ stack() {
     bad nothing_but_the_proxy_is_published "$bad_lines"
   fi
 
-  # the_worker_base_image_is_built_and_never_started: the release built devflow-worker's image,
-  # and, with no replica, no container of it exists. Its name is read from the compose file, so it
-  # is this run's tag.
+  # the_worker_base_context_is_packed: Dev flow's image, as the release built it, holds the worker's
+  # base image's build context with devflow/worker.Dockerfile in it, and building that from standard
+  # input, as a machine does, gives an image whose worker runs, refusing to start without its
+  # settings, exit 2. Dev flow's image is read from the compose file, so it is this run's; the
+  # built image has a tag of its own, removed after, never the hosted copy's name.
+  context_image="devflow-worker-contexttest:$project"
   got="$(docker compose -p "$project" --env-file "$env_file" -f "$here/compose.yaml" config --format json |
-    jq -r '.services["devflow-worker"].image // empty')"
+    jq -r '.services.devflow.image // empty')"
   if [ -z "$got" ]; then
-    bad the_worker_base_image_is_built_and_never_started "the compose file has no devflow-worker image"
-  elif ! docker image inspect "$got" > /dev/null 2>&1; then
-    bad the_worker_base_image_is_built_and_never_started "the release did not build $got"
-  elif [ -n "$(compose ps -a -q devflow-worker)" ]; then
-    bad the_worker_base_image_is_built_and_never_started "a devflow-worker container exists"
+    bad the_worker_base_context_is_packed "the compose file has no devflow image"
+  elif ! docker run --rm --entrypoint cat "$got" /app/worker-context.tar.gz > "$tmp/worker-context.tar.gz" 2> "$tmp/context.err"; then
+    bad the_worker_base_context_is_packed "$got holds no /app/worker-context.tar.gz: $(head -c 300 "$tmp/context.err")"
+  elif ! tar -tzf "$tmp/worker-context.tar.gz" 2> /dev/null | grep -qx devflow/worker.Dockerfile; then
+    bad the_worker_base_context_is_packed "the context holds no devflow/worker.Dockerfile"
+  elif ! docker build -f devflow/worker.Dockerfile -t "$context_image" - < "$tmp/worker-context.tar.gz" > "$tmp/context-build.log" 2>&1; then
+    tail -n 30 "$tmp/context-build.log" >&2
+    bad the_worker_base_context_is_packed "building the context failed, its log is above"
   else
-    ok the_worker_base_image_is_built_and_never_started
+    got="$(docker run --rm "$context_image" 2>&1)"
+    code=$?
+    if [ "$code" -eq 2 ] && printf '%s' "$got" | grep -q 'DEVFLOW_URL is not set'; then
+      ok the_worker_base_context_is_packed
+    else
+      bad the_worker_base_context_is_packed "the built worker exited $code: $got"
+    fi
   fi
+  docker image rm -f "$context_image" > /dev/null 2>&1
 
   # no_container_runs_as_root: every process of each service of the hosted compose file that has
-  # replicas, the front not among them, runs as a user id other than 0. A service with none, the
-  # worker's base image, is never started, and the worker it is built into runs as root by design,
-  # outside this project; see "The base image" in devflow/README.md. docker top needs the pid
+  # replicas, the front not among them, runs as a user id other than 0. A worker runs as root by
+  # design, outside this project, started by a machine program; see "The base image" in
+  # devflow/README.md. docker top needs the pid
   # column; a container it lists no process for fails, so the case cannot pass by reading nothing.
   bad_lines=""
   for service in $(docker compose -p "$project" --env-file "$env_file" -f "$here/compose.yaml" config --format json |
@@ -387,8 +400,8 @@ stack() {
   fi
 
   # base_image_test: devflow/tests/image/base-image.test.sh passes, its output shown as it runs. It
-  # builds the worker's base image under a tag of its own, from the cache the release's build
-  # warmed, so it never names the hosted copy's image.
+  # builds the worker's base image under a tag of its own, from the repository, so it never names
+  # the hosted copy's image.
   echo "-- devflow/tests/image/base-image.test.sh"
   if bash "$repo/devflow/tests/image/base-image.test.sh" | tee "$tmp/base-image.log"; then
     ok base_image_test

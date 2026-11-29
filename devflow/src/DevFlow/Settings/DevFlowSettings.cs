@@ -70,8 +70,8 @@ public sealed record DevFlowSettings(
 {
     public const string DefaultListenAddr = "127.0.0.1:8084";
 
-    /// <summary>The base image the hosted copy's compose file builds without a release's
-    /// tag.</summary>
+    /// <summary>The base image's name on the hosted copy without a release's tag, which each
+    /// machine builds from the context Dev flow serves.</summary>
     public const string DefaultWorkerImage = "platform-hosted/devflow-worker:dev";
 
     /// <summary>Dev flow's own listener, which the machine it runs on reaches on the dev
