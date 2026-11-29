@@ -942,7 +942,9 @@ machine scheme, `hello`, and the Machines tab; its second, #463, where a project
 its third, #464, `sync`, which tells a machine its slots, and a key for each slot's worker; and
 its fourth, #465, the program itself, `devflow-machine`, which enrols, says hello with Docker's
 state and memory, and syncs; and its fifth, #466, starting and stopping workers, which the program
-reconciles after each sync, and how each slot stands, shown in the Workers card. The routes, the tables, the tab and the program are "Machines", "The
+reconciles after each sync, and how each slot stands, shown in the Workers card; and #470, the
+program updating itself to Dev flow's release, with the Machines tab showing a machine on an older
+version and why it could not update. The routes, the tables, the tab and the program are "Machines", "The
 pages" and "The machine program" in `devflow/README.md`.
 
 **A machine is enrolled with a one-time code**, as the feature settles. The program has to come by a
@@ -1059,6 +1061,27 @@ first instruction, and the release builds on Linux, which cannot sign one. So th
 macOS program unsigned and the install script signs it ad hoc, `codesign --force --sign -`, which
 every Mac has and which needs no certificate. An ad hoc signature says only that the file is
 whole, which is all launchd needs of a program the owner chose to run.
+
+**The program updates itself on a release**, as "The program updates itself" in the feature
+settles. Dev flow serves the program of its own release, so the release hello answers is the one
+version a machine should run, and comparing the two at each hello is all it takes to follow a
+release without a step on the machine. It compares for equality, not order: a release is a commit,
+with no order a machine could read, and rolling back is releasing the earlier commit, which the
+machines then follow the same way. The program replaces its own file by a rename in the state
+folder, which is atomic on one file system and leaves the running process its open file, and then
+exits `75`, so the service manager that already keeps it alive starts the new one; no second
+process, updater or package manager is needed. Hello is said every hour as well as on a change,
+so a machine that missed a release, or whose update failed, comes right within the hour without
+being restarted. A failure keeps the running file, since a program that runs is worth more than
+one half replaced, and is said in hello and shown on the Machines tab, where the owner looks,
+rather than only in the machine's log. It replaces only the file the install command put in the
+state folder, so a build being tried by hand never overwrites what started it.
+
+**An update leaves the workers alone.** The program finds its workers by their labels, never by
+what it remembers, so the new program, started a moment later, lists the same containers and goes
+on reconciling them as the old one would have. Stopping them for an update would cut off the
+cards they are building for no gain; a worker that is not current after a release, by its base
+image, is replaced on the usual rule, once it is idle, see "Idle before removing".
 
 **Installed so that a failure leaves nothing half installed.** The script enrols with the
 downloaded program under its temporary name, and moves it into place only once the code was
