@@ -1,0 +1,49 @@
+<!--
+  The machine program, devflow-machine: enrolled once with a code from "Add a machine", it keeps its
+  machine's key, says hello and syncs with Dev flow in a loop, and reports what Docker on the
+  machine runs. Published as one file carrying its own .NET runtime, so a machine needs no .NET:
+
+    dotnet publish src/DevFlow.Machine -c Release -r osx-arm64 -p:DevFlowRelease=<release>
+
+  See "The machine program" in devflow/README.md.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The file is the command the owner types, as "The machine program" in the README names it. -->
+    <AssemblyName>devflow-machine</AssemblyName>
+    <RootNamespace>DevFlow.Machine</RootNamespace>
+    <!-- The machines it runs on: a Mac, the Mac mini's, and arm64 and x64 Linux. -->
+    <RuntimeIdentifiers>osx-arm64;linux-arm64;linux-x64</RuntimeIdentifiers>
+    <!-- It formats nothing by culture, so a machine needs no ICU. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Off, for the reason src/DevFlow.Worker/DevFlow.Worker.csproj gives: the analyzer's implicit
+         package differs between a source-built SDK and nuget.org, so a lock file holding it would
+         fail restore on one machine or the other. -->
+    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
+    <!-- Never signed by the build. Dev flow's image builds it on Linux, which cannot sign, and the
+         machine signs it ad hoc as it installs it, "Signed on the machine" in the feature; so a
+         build on a Mac makes the same file as one on Linux. -->
+    <EnableMacOSCodeSign>false</EnableMacOSCodeSign>
+  </PropertyGroup>
+  <!-- Its version is Dev flow's release, which hello reports and a later slice updates it to;
+       dev unless the release names one. No commit is added to it, so it is exactly the release. -->
+  <PropertyGroup>
+    <DevFlowRelease Condition="'$(DevFlowRelease)' == ''">dev</DevFlowRelease>
+    <InformationalVersion>$(DevFlowRelease)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <!-- Self-contained and one file only when a runtime is named, as publishing names one; a build
+       without one, as CI's and the tests' are, cannot be self-contained. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DevFlow.Protocol/DevFlow.Protocol.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DevFlow.Machine.Tests" />
+  </ItemGroup>
+</Project>

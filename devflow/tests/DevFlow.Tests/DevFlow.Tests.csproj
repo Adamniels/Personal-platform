@@ -26,7 +26,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The worker's tests run it against Dev flow on this harness, see that project. -->
+    <!-- The worker's tests and the machine program's run each against Dev flow on this harness,
+         see those projects. -->
     <InternalsVisibleTo Include="DevFlow.Worker.Tests" />
+    <InternalsVisibleTo Include="DevFlow.Machine.Tests" />
   </ItemGroup>
 </Project>
