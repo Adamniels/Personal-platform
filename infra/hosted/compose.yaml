@@ -155,6 +155,11 @@ services:
     build:
       context: ../..
       dockerfile: devflow/Dockerfile
+      # The release the machine program is published with, the same value Dev flow is given as
+      # DEVFLOW_RELEASE below, so the program a machine downloads is always this Dev flow's. See
+      # "Installing it" in devflow/README.md.
+      args:
+        DEVFLOW_RELEASE: ${PLATFORM_RELEASE:-dev}
     restart: unless-stopped
     depends_on:
       postgres:

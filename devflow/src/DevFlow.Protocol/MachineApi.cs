@@ -51,6 +51,29 @@ public static class MachineApi
     /// <summary>The Dockerfile in the base context, at its path in the repository, which the
     /// machine builds with <c>-f</c>.</summary>
     public const string BaseContextDockerfile = "devflow/worker.Dockerfile";
+
+    /// <summary>Where the install script and the program are downloaded, without a user or a key,
+    /// since a machine has none before it is enrolled and neither file holds a secret; outside
+    /// <see cref="Prefix"/>, so no machine route is ever open without a key.</summary>
+    public const string DownloadPrefix = "/devflow/machine";
+
+    /// <summary>The install script, devflow/machine/install.sh, which "Add a machine"'s commands
+    /// pipe to <c>sh</c>.</summary>
+    public const string InstallScriptPath = DownloadPrefix + "/install.sh";
+
+    /// <summary>The runtimes the program is published for, a Mac and arm64 and x64 Linux, as its
+    /// project's <c>RuntimeIdentifiers</c> lists them.</summary>
+    public static readonly IReadOnlyList<string> ProgramRuntimes = ["osx-arm64", "linux-arm64", "linux-x64"];
+
+    /// <summary>The file name the program for <paramref name="runtime"/> is served under.</summary>
+    public static string ProgramFile(string runtime) => "devflow-machine-" + runtime;
+
+    /// <summary>Where the program for <paramref name="runtime"/> is downloaded.</summary>
+    public static string ProgramPath(string runtime) => $"{DownloadPrefix}/{ProgramFile(runtime)}";
+
+    /// <summary>The header the program is answered with, its SHA-256 in lowercase hex, which what
+    /// was downloaded is checked against before it runs.</summary>
+    public const string ProgramSha256Header = "X-Devflow-Sha256";
 }
 
 /// <summary>What asking for a slot's key answers, the one time the key is ever sent.</summary>

@@ -94,6 +94,9 @@ public static class DevFlowApp
         // here; none in a test build or on the dev stack. A test's comes first. See "The base
         // image" in devflow/README.md.
         builder.Services.TryAddSingleton(_ => BaseContext.Load(AppContext.BaseDirectory));
+        // The install script and the machine program, beside the app; the programs only in Dev
+        // flow's image. A test's comes first. See "Installing it" in devflow/README.md.
+        builder.Services.TryAddSingleton(_ => MachineDownloads.Load(AppContext.BaseDirectory));
         // A project's values, sealed in the vault, carried by every job that runs its code and
         // scrubbed from what Dev flow stores and posts. See "Setting up a project" in
         // devflow/README.md.
@@ -253,6 +256,8 @@ public static class DevFlowApp
         }
 
         var app = builder.Build();
+        // Hashed now, at start, rather than on the first machine's download.
+        app.Services.GetRequiredService<MachineDownloads>();
         app.UseExceptionHandler();
         // In front of routing, so every route, one added later included, is covered, but the
         // worker's and the machine's: neither is a browser, sends an Origin, or has a route that
@@ -277,6 +282,7 @@ public static class DevFlowApp
         app.MapAttention();
         app.MapWorkers();
         app.MapMachines(settings.Release, new MachineInstall(settings.PublicOrigin, settings.LocalUrl), settings.WorkerImage);
+        app.MapMachineDownloads();
         app.MapPlacements();
         app.MapWatch();
         app.MapJobs();

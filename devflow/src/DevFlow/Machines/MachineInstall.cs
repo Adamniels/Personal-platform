@@ -1,3 +1,5 @@
+using DevFlow.Protocol;
+
 namespace DevFlow.Machines;
 
 /// <summary>
@@ -7,15 +9,15 @@ namespace DevFlow.Machines;
 /// machine; <see cref="LocalCommand"/> names <c>DEVFLOW_LOCAL_URL</c>, for the machine the platform
 /// runs on, which cannot reach its own public address. Each part is in single quotes, and none can
 /// hold one: the origin and the address are a scheme, a host and a port, as their settings parse
-/// them, and a code is base64url. The script's route comes in a later slice, "Installing the
-/// machine program". See "Machines" in devflow/README.md.
+/// them, and a code is base64url. The script is served by <see cref="MachineDownloadEndpoints"/>.
+/// See "Machines" and "Installing it" in devflow/README.md.
 /// </summary>
 /// <param name="publicOrigin"><c>DEVFLOW_PUBLIC_ORIGIN</c>.</param>
 /// <param name="localUrl"><c>DEVFLOW_LOCAL_URL</c>.</param>
 public sealed class MachineInstall(string publicOrigin, string localUrl)
 {
     /// <summary>Where the install script is, under an address.</summary>
-    public const string ScriptPath = "/devflow/machine/install.sh";
+    public const string ScriptPath = MachineApi.InstallScriptPath;
 
     /// <summary>The command for any machine, at the public origin.</summary>
     public string Command(string code) => For(publicOrigin, code);
