@@ -3069,6 +3069,67 @@ def test_i_send_a_card_back_with_a_comment(
     expect(page.get_by_text("Reviewing", exact=True).first).to_be_visible()
 
 
+def test_a_round_shows_each_reply_under_its_finding(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    read_once = {
+        "blocking": True,
+        "file": "web/src/list.tsx",
+        "line": 42,
+        "what": "The empty state is read once",
+        "why": "A list emptied later shows nothing",
+    }
+    by_hand = {
+        "blocking": False,
+        "file": "web/src/list.css",
+        "line": 3,
+        "what": "A colour by hand",
+        "why": "The tokens hold it",
+    }
+    project, _ = _built_card(
+        page,
+        base_url,
+        devflow_world,
+        verdict=_verdict("changes", [read_once, by_hand]),
+    )
+
+    # Round 1's fix replies to B1, the blocking finding, and N1, the nit, by
+    # their labels; the review of its commit asks for changes again.
+    report = _fix_report()
+    report["replies"].append(
+        {"to": "N1", "answer": "Left: the tokens have no such colour yet."}
+    )
+    _fake_fix(page, base_url, project, report)
+    _fake_review(page, base_url, project, _verdict("changes", [read_once]))
+
+    # Each reply on the card's page: its label, the finding it names, and the
+    # answer.
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+    one = page.get_by_role("listitem", name="Fix, round 1 of 3")
+    replies = one.get_by_role("list", name="The developer's replies").get_by_role(
+        "listitem"
+    )
+    expect(replies).to_have_count(2)
+    expect(replies.nth(0).locator("code").first).to_have_text("B1")
+    expect(replies.nth(0)).to_contain_text("B1 The empty state is read once")
+    expect(replies.nth(0)).to_contain_text("Fixed: it is read on every change")
+    expect(replies.nth(1).locator("code").first).to_have_text("N1")
+    expect(replies.nth(1)).to_contain_text("N1 A colour by hand")
+    expect(replies.nth(1)).to_contain_text("Left: the tokens have no such colour yet.")
+
+    page.evaluate("document.fonts.ready.then(() => null)")
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_active_is_inverted,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    assert _axe_violations(page) == []
+    capture(page, "devflow-card-rounds-labels")
+
+
 def test_a_card_with_changes_is_fixed_and_reviewed_again(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):

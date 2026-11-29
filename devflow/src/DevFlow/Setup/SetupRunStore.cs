@@ -379,7 +379,7 @@ public static class SetupRunStore
             """
             SELECT f.fix_round AS Round, v.head_commit AS ReviewedCommit, v.report->>'verdict' AS Verdict, v.report->>'summary' AS Summary,
                    (v.report->'findings')::text AS Findings, coalesce(f.owner_comments, '[]'::jsonb)::text AS Comments,
-                   '[]' AS Replies, f.head_commit AS FixedCommit
+                   coalesce(f.report->'replies', '[]'::jsonb)::text AS Replies, f.head_commit AS FixedCommit
             FROM runs f
             LEFT JOIN runs v ON v.project_id = f.project_id AND v.id = f.fix_review_id
             WHERE f.project_id = @projectId AND f.setup_number = @number AND f.kind = 'setup' AND f.from_commit IS NOT NULL AND f.result = 'succeeded'

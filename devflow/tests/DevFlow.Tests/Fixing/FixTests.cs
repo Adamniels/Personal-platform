@@ -186,7 +186,10 @@ public sealed class FixTests
         Assert.Equal((string)built["head_commit"]!, (string)earlier["reviewed_commit"]!);
         Assert.Equal("changes", (string)earlier["verdict"]!);
         Assert.Equal((string)verdict["summary"]!, (string)earlier["summary"]!);
-        Assert.True(JsonNode.DeepEquals(verdict["findings"], earlier["findings"]), earlier["findings"]!.ToJsonString());
+        // Each finding as the review gave it, under its label: B1 the blocking one, N1 the nit.
+        Assert.Equal(
+            [("B1", true, "The empty state is read once"), ("N1", false, "A colour by hand")],
+            earlier["findings"]!.AsArray().Select(finding => ((string)finding!["label"]!, (bool)finding["blocking"]!, (string)finding["what"]!)));
         Assert.Empty(earlier["comments"]!.AsArray());
         Assert.True(JsonNode.DeepEquals(replies["replies"], earlier["replies"]), earlier["replies"]!.ToJsonString());
         Assert.Equal((string)fixedUp["head_commit"]!, (string)earlier["fixed_commit"]!);

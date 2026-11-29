@@ -441,6 +441,31 @@
         ],
         "type": "object"
       },
+      "CardReply": {
+        "properties": {
+          "about": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answer": {
+            "type": "string"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "to",
+          "about",
+          "answer"
+        ],
+        "type": "object"
+      },
       "CardReview": {
         "properties": {
           "commit": {
@@ -508,7 +533,7 @@
           },
           "replies": {
             "items": {
-              "$ref": "#/components/schemas/ReportReply"
+              "$ref": "#/components/schemas/CardReply"
             },
             "type": "array"
           },
@@ -2461,12 +2486,15 @@
         "properties": {
           "comments": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/JobRoundComment"
             },
             "type": "array"
           },
           "findings": {
-            "$ref": "#/components/schemas/JsonElement"
+            "items": {
+              "$ref": "#/components/schemas/JobRoundFinding"
+            },
+            "type": "array"
           },
           "fixed_commit": {
             "type": "string"
@@ -2509,6 +2537,53 @@
           "comments",
           "replies",
           "fixed_commit"
+        ],
+        "type": "object"
+      },
+      "JobRoundComment": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text"
+        ],
+        "type": "object"
+      },
+      "JobRoundFinding": {
+        "properties": {
+          "blocking": {
+            "type": "boolean"
+          },
+          "file": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "line": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "what": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "blocking",
+          "file",
+          "line",
+          "what",
+          "why"
         ],
         "type": "object"
       },

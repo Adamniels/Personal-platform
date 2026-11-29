@@ -233,4 +233,91 @@ public sealed class ReviewJobTests
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(path, result)).Response.StatusCode);
         Assert.Equal("waiting_for_owner", (await jobs.Card(4)).State);
     }
+
+    /// <summary>
+    /// A re-review's <c>review/earlier.json</c>, the job's earlier rounds written as they come, gives
+    /// each finding its label and each comment its label beside its text, made by the one function
+    /// the fix brief and the check use, and each reply its <c>to</c>, for a card's, a whole
+    /// feature's and a setup's re-review alike; and each reviewer's brief says a reply names a label.
+    /// As Settled in the slice "Replies name the finding they answer".
+    /// </summary>
+    [Fact]
+    public async Task EarlierRoundsCarryTheLabels()
+    {
+        // A card's round: a nit then a blocking finding, N1 and B1, answered by their labels.
+        await using (var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]))
+        {
+            var nit = Built.Finding(blocking: false, file: "web/src/list.css", line: 3, what: "A colour by hand", why: "The tokens hold it");
+            await Fixing.Fixed.BuiltAndReviewed(jobs, Built.Verdict("changes", nit, Built.Finding()));
+            await Fixing.Fixed.Fix(jobs, Built.Prepared(Fixing.Fixed.Report(("B1", "Fixed."), ("N1", "Left: no token yet."))));
+            Later(jobs);
+            var job = await jobs.Job();
+            Assert.Equal(Job.Review, (string)job["kind"]!);
+            var earlier = Assert.Single(job["to_review"]!["earlier"]!.AsArray())!;
+            Assert.Equal([("N1", "A colour by hand"), ("B1", "The empty state is read once")], Labelled(earlier["findings"]!, "what"));
+            Assert.Equal(["B1", "N1"], earlier["replies"]!.AsArray().Select(reply => (string)reply!["to"]!));
+            Assert.Contains("`to`", (string)job["brief"]!, StringComparison.Ordinal);
+            Assert.Contains("label", (string)job["brief"]!, StringComparison.Ordinal);
+        }
+
+        // A card's round started by the owner's comment: C1 beside his words.
+        await using (var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]))
+        {
+            await Fixing.Fixed.BuiltAndReviewed(jobs, Built.Verdict("approve"));
+            var pull = (await Built.Card(jobs, 4)).PullRequestNumber!.Value;
+            Later(jobs);
+            Fixing.Fixed.Comment(jobs, pull, Jobs.Jobs.Owner, "Name it EmptyList.");
+            await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+            await Fixing.Fixed.Fix(jobs, Built.Prepared(Fixing.Fixed.Report(("C1", "Renamed."))));
+            Later(jobs);
+            var earlier = Assert.Single((await jobs.Job())["to_review"]!["earlier"]!.AsArray())!;
+            Assert.Equal([("C1", "Name it EmptyList.")], Labelled(earlier["comments"]!, "text"));
+            Assert.Equal("C1", (string)earlier["replies"]![0]!["to"]!);
+        }
+
+        // A whole feature's round.
+        await using (var jobs = await Features.Ending.Feature())
+        {
+            await Features.Reviewing.Published(jobs);
+            await Features.Reviewing.Review(jobs, Built.Verdict("changes", Built.Finding(what: "Two cards both read the sub-issues")));
+            await Features.FeatureFixing.Fix(jobs, Built.Prepared(Fixing.Fixed.Report(("B1", "Fixed: one reader."))));
+            await Features.Reviewing.Minute(jobs);
+            Later(jobs);
+            var job = await jobs.Job();
+            Assert.Equal(Job.FeatureReview, (string)job["kind"]!);
+            var earlier = Assert.Single(job["to_review_feature"]!["earlier"]!.AsArray())!;
+            Assert.Equal([("B1", "Two cards both read the sub-issues")], Labelled(earlier["findings"]!, "what"));
+            Assert.Equal("B1", (string)earlier["replies"]![0]!["to"]!);
+            Assert.Contains("`to`", (string)job["brief"]!, StringComparison.Ordinal);
+        }
+
+        // A setup's round, whose report now carries its replies too.
+        await using (var jobs = await Setup.SetupRunTests.Unset())
+        {
+            var job = await Setup.SetupRunTests.Next(jobs);
+            Setup.SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", Setup.SetupRunTests.GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.Jobs.ProjectFile()));
+            var head = await Setup.SetupRunTests.Push(jobs);
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, job, Setup.SetupRunTests.Result(head))).Response.StatusCode);
+            await Setup.SetupRunTests.Tend(jobs);
+            var review = await Setup.SetupRunTests.Next(jobs);
+            var changes = Jobs.Jobs.Result(Setup.SetupRunTests.SetupWorker, "devflow/setup", Built.Verdict("changes", Built.Finding(file: ".devflow/Dockerfile", line: 3, what: "The recipe installs the server")), checkExit: null);
+            changes["head_commit"] = head;
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, review, changes)).Response.StatusCode);
+            var fix = await Setup.SetupRunTests.Next(jobs);
+            var fixedHead = await Setup.SetupRunTests.Push(jobs, from: "devflow/setup");
+            var answered = Setup.SetupRunTests.Answering("Installs the client only.", ("B1", "Fixed: the client only."));
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, fix, Setup.SetupRunTests.Result(fixedHead, answered))).Response.StatusCode);
+            await Setup.SetupRunTests.Tend(jobs);
+            var again = await Setup.SetupRunTests.Next(jobs);
+            Assert.Equal(Job.Review, (string)again["kind"]!);
+            var earlier = Assert.Single(again["to_review"]!["earlier"]!.AsArray())!;
+            Assert.Equal([("B1", "The recipe installs the server")], Labelled(earlier["findings"]!, "what"));
+            Assert.Equal([("B1", "Fixed: the client only.")], earlier["replies"]!.AsArray().Select(reply => ((string)reply!["to"]!, (string)reply["answer"]!)));
+            Assert.Contains("`to`", (string)again["brief"]!, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>Each item's <c>label</c> beside its <paramref name="text"/> field.</summary>
+    private static List<(string, string)> Labelled(JsonNode items, string text) =>
+        [.. items.AsArray().Select(item => ((string)item!["label"]!, (string)item[text]!))];
 }

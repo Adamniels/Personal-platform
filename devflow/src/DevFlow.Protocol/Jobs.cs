@@ -182,29 +182,51 @@ public sealed record JobCredential(string Kind, string Secret)
 public sealed record JobReview(string Commit, JsonElement Report, CheckResult Check, IReadOnlyList<JobRound> Earlier, ResultScreenshots? Screenshots = null);
 
 /// <summary>
-/// An earlier round of a card, as a re-review reads it: what sent the card back, the review that
-/// asked for changes or the owner's comment, the developer's reply to each finding, and the commit
-/// its fix left. Every text is the reviewer's, the owner's or the developer's, and data.
+/// An earlier round of a card, a feature or a setup, as a re-review reads it in
+/// <c>review/earlier.json</c>: what sent it back, the review that asked for changes or the owner's
+/// comment, each finding and comment under the label its fix brief gave it, the developer's reply
+/// to each naming that label, and the commit its fix left. Every text is the reviewer's, the
+/// owner's or the developer's, and data. See "The re-review" in devflow/README.md.
 /// </summary>
 /// <param name="Round">The fix round, 1 to the project's fix rounds, or null when the owner's comment started it.</param>
 /// <param name="ReviewedCommit">The commit the review it answered was for, null when it answered
 /// none.</param>
 /// <param name="Verdict">That review's verdict, null when it answered none.</param>
 /// <param name="Summary">That review's summary, null when it answered none.</param>
-/// <param name="Findings">That review's findings, as the verdict's form holds them; empty when it
-/// answered none.</param>
-/// <param name="Comments">The owner's comments it answered, each exactly as he wrote it.</param>
-/// <param name="Replies">The fix's replies, as its report holds them.</param>
+/// <param name="Findings">That review's findings, in its order, each under its label; empty when
+/// it answered none.</param>
+/// <param name="Comments">The owner's comments it answered, each exactly as he wrote it, under its
+/// label.</param>
+/// <param name="Replies">The fix's replies, as its report holds them, each naming a label in
+/// <c>to</c>; one stored before replies named labels holds its <c>finding</c> in its own words
+/// instead.</param>
 /// <param name="FixedCommit">The commit the fix left on the branch.</param>
 public sealed record JobRound(
     int? Round,
     string? ReviewedCommit,
     string? Verdict,
     string? Summary,
-    JsonElement Findings,
-    IReadOnlyList<string> Comments,
+    IReadOnlyList<JobRoundFinding> Findings,
+    IReadOnlyList<JobRoundComment> Comments,
     JsonElement Replies,
     string FixedCommit);
+
+/// <summary>A review's finding in an earlier round, under the label its fix brief gave it,
+/// <c>B1</c> or <c>N1</c> and so on, with the finding's fields as the verdict's form holds
+/// them.</summary>
+/// <param name="Label">Its label, which a reply names in <c>to</c>.</param>
+/// <param name="Blocking">Whether it blocks.</param>
+/// <param name="File">The file it is about, empty when none.</param>
+/// <param name="Line">The line it is about, 0 when none.</param>
+/// <param name="What">What is wrong.</param>
+/// <param name="Why">Why it matters.</param>
+public sealed record JobRoundFinding(string Label, bool Blocking, string File, int Line, string What, string Why);
+
+/// <summary>One of the owner's comments in an earlier round, exactly as he wrote it, under the
+/// label its fix brief gave it, <c>C1</c> and so on.</summary>
+/// <param name="Label">Its label, which a reply names in <c>to</c>.</param>
+/// <param name="Text">His words.</param>
+public sealed record JobRoundComment(string Label, string Text);
 
 /// <summary>
 /// Where a fix job starts: the commit the card's branch must be at, the newest one a build or a fix

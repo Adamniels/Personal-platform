@@ -880,16 +880,7 @@ function RoundEntry({
 				{(comment) => <span className={styles.said}>{comment}</span>}
 			</Section>
 			<Section level={4} label="The developer's replies" items={round.replies}>
-				{(reply) => (
-					<>
-						<span className={styles.chosen}>
-							<Inline text={reply.to} />
-						</span>
-						<span className={styles.sub}>
-							<Inline text={reply.answer} />
-						</span>
-					</>
-				)}
+				{(reply) => <Reply reply={reply} />}
 			</Section>
 			<Failure run={run} />
 			{round.fixed_commit === null ? null : (
@@ -1203,6 +1194,30 @@ export function RunRow({
 	);
 }
 
+/** A fix's reply under what it answers: the label it names, `B1`, `N1` or
+ * `C1`, then the finding or comment that label is, as Dev flow resolved it,
+ * then the answer. A reply stored before replies named labels has no label
+ * and shows the finding in its own words. Every text is shown as text. */
+function Reply({ reply }: { reply: Round["replies"][number] }) {
+	return (
+		<>
+			{reply.to === null ? null : (
+				<>
+					<code className={styles.code}>{reply.to}</code>{" "}
+				</>
+			)}
+			{reply.about === null ? null : (
+				<span className={styles.chosen}>
+					<Inline text={reply.about} />
+				</span>
+			)}
+			<span className={styles.sub}>
+				<Inline text={reply.answer} />
+			</span>
+		</>
+	);
+}
+
 /** One round on an inset: a fix round or the owner's comment, how its fix
  * went, what sent the card back, his words as he wrote them, the developer's
  * reply to each finding, and the commit the fix left with the review of it. */
@@ -1248,14 +1263,7 @@ export function RoundRow({
 				{(comment) => <span className={styles.said}>{comment}</span>}
 			</Section>
 			<Section label="Replies" items={round.replies}>
-				{(reply) => (
-					<>
-						<Inline text={reply.to} />
-						<span className={styles.sub}>
-							<Inline text={reply.answer} />
-						</span>
-					</>
-				)}
+				{(reply) => <Reply reply={reply} />}
 			</Section>
 			{round.fixed_commit === null ? null : (
 				<span className={styles.text}>

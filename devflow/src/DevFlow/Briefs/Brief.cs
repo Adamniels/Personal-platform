@@ -577,7 +577,7 @@ public static class Brief
             ["base"] = facts.Base,
             ["earlier"] = facts.EarlierRounds == 0
                 ? "This is the card's first review.\n"
-                : string.Create(CultureInfo.InvariantCulture, $"This is not the card's first review: it was sent back {facts.EarlierRounds} {(facts.EarlierRounds == 1 ? "time" : "times")} before, and `review/earlier.json` holds each round. Judge the whole change again, from `{facts.Base}` to the commit, not only what changed since: a finding that still holds is still blocking, a reply that argues one is weighed on its merits, and a new finding counts as any other.\n"),
+                : string.Create(CultureInfo.InvariantCulture, $"This is not the card's first review: it was sent back {facts.EarlierRounds} {(facts.EarlierRounds == 1 ? "time" : "times")} before, and `review/earlier.json` holds each round. Judge the whole change again, from `{facts.Base}` to the commit, not only what changed since: a finding that still holds is still blocking, each reply is read against the finding or comment its `to` names, one that argues a finding is weighed on its merits, and a new finding counts as any other.\n"),
         });
     }
 
@@ -656,7 +656,7 @@ public static class Brief
             ["base"] = facts.Base,
             ["earlier"] = facts.EarlierRounds == 0
                 ? "This is the setup's first review.\n"
-                : string.Create(CultureInfo.InvariantCulture, $"This is not the setup's first review: it was sent back {facts.EarlierRounds} {(facts.EarlierRounds == 1 ? "time" : "times")} before, and `review/earlier.json` holds each round. Judge the whole change again, not only what changed since.\n"),
+                : string.Create(CultureInfo.InvariantCulture, $"This is not the setup's first review: it was sent back {facts.EarlierRounds} {(facts.EarlierRounds == 1 ? "time" : "times")} before, and `review/earlier.json` holds each round. Judge the whole change again, not only what changed since, and read each reply against the finding or comment its `to` names.\n"),
         });
     }
 
@@ -684,7 +684,7 @@ public static class Brief
                 : "  - No conflict was resolved since the feature's last review, so there is no `review/remerge.patch`.\n",
             ["earlier"] = facts.EarlierRounds == 0
                 ? "This is the feature's first review.\n"
-                : string.Create(CultureInfo.InvariantCulture, $"This is not the feature's first review: it was sent back to be fixed {facts.EarlierRounds} {(facts.EarlierRounds == 1 ? "time" : "times")} before, and `review/earlier.json` holds each round. Judge the whole feature again, from where its branch and `{facts.DefaultBranch}` last met to the commit, not only what changed since: a finding that still holds is still blocking, a reply that argues one is weighed on its merits, and a new finding counts as any other.\n"),
+                : string.Create(CultureInfo.InvariantCulture, $"This is not the feature's first review: it was sent back to be fixed {facts.EarlierRounds} {(facts.EarlierRounds == 1 ? "time" : "times")} before, and `review/earlier.json` holds each round. Judge the whole feature again, from where its branch and `{facts.DefaultBranch}` last met to the commit, not only what changed since: a finding that still holds is still blocking, each reply is read against the finding or comment its `to` names, one that argues a finding is weighed on its merits, and a new finding counts as any other.\n"),
         });
     }
 
