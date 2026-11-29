@@ -302,6 +302,89 @@ public sealed class MergeCheckTests
     /// <summary>Where an agent, its brief, its report, a worker and a job live.</summary>
     private static readonly string[] Forbidden = ["DevFlow.Briefs", "DevFlow.Protocol", "DevFlow.Jobs", "DevFlow.Workers", "DevFlow.ClaudeLogin", "DevFlow.Recipes"];
 
+    /// <summary>A change under .github/ is the owner's whatever the setting, the first such file
+    /// named, before the setting's own rows decide, and it is not tried again.</summary>
+    [Theory]
+    [MemberData(nameof(Merged.Presets), MemberType = typeof(Merged))]
+    public async Task AChangeUnderDotGithubWaitsOnEveryPreset(string preset)
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        await Merged.ApprovedChanging(
+            jobs,
+            preset,
+            new ChangedFile("src/lib.rs", null),
+            new ChangedFile(".github/actions/build/action.yml", null),
+            new ChangedFile(".github/dependabot.yml", null));
+
+        Assert.Equal(
+            ("waiting_for_owner", "It changes .github/actions/build/action.yml, which is under .github/: a change there always waits for you"),
+            await State(jobs));
+        Assert.False(await Merged.Due(jobs));
+        Assert.Empty(Merged.AppMerges(jobs));
+    }
+
+    /// <summary>A file moved out of .github/ changes it too, and the old path is named.</summary>
+    [Fact]
+    public async Task ARenameOutOfDotGithubWaits()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        await Merged.ApprovedChanging(jobs, "never", new ChangedFile("docs/dependabot.yml", ".github/dependabot.yml"));
+
+        Assert.Equal(("waiting_for_owner", MergeCheck.UnderDotGithub(".github/dependabot.yml")), await State(jobs));
+        Assert.False(await Merged.Due(jobs));
+        Assert.Empty(Merged.AppMerges(jobs));
+    }
+
+    /// <summary>Only a path whose first folder is .github counts, whatever its case: one that only
+    /// starts with the name, or holds a .github folder further down, merges as before.</summary>
+    [Theory]
+    [InlineData(".githubrc", false)]
+    [InlineData("src/.github/x", false)]
+    [InlineData(".github-ci/build.yml", false)]
+    [InlineData(".GitHub/CODEOWNERS", true)]
+    [InlineData(".GITHUB/workflows/ci.yml", true)]
+    public async Task APathOnlyStartingWithDotGithubDoesNotWait(string path, bool waits)
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        await Merged.ApprovedChanging(jobs, "never", new ChangedFile(path, null));
+
+        if (waits)
+        {
+            Assert.Equal(("waiting_for_owner", MergeCheck.UnderDotGithub(path)), await State(jobs));
+            Assert.Empty(Merged.AppMerges(jobs));
+        }
+        else
+        {
+            Assert.Equal("done", (await State(jobs)).State);
+            Assert.Single(Merged.AppMerges(jobs));
+        }
+    }
+
+    /// <summary>The files are needed on every preset now, so files not read wait and are tried
+    /// again, and files at GitHub's limit, which may not be all, are the owner's.</summary>
+    [Theory]
+    [MemberData(nameof(Merged.Presets), MemberType = typeof(Merged))]
+    public async Task UnreadFilesWaitAndAreTriedAgainOnEveryPreset(string preset)
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        jobs.Routes.Host.Unavailable["PullRequestFiles"] = true;
+        await Merged.ApprovedChanging(jobs, preset, new ChangedFile("src/lib.rs", null));
+
+        Assert.Equal(("waiting_for_owner", "Dev flow could not read the files of its pull request; it tries again each minute"), await State(jobs));
+        Assert.True(await Merged.Due(jobs));
+        Assert.Empty(Merged.AppMerges(jobs));
+
+        // The next minute they are read, and are at GitHub's limit.
+        jobs.Routes.Host.Unavailable.Clear();
+        var limit = Enumerable.Range(0, ICodeHost.MostPullRequestFiles).Select(index => new ChangedFile(FormattableString.Invariant($"web/{index}.ts"), null)).ToList();
+        Merged.Files(jobs, await Merged.PullNumber(jobs), limit);
+        await Merged.Check(jobs);
+
+        Assert.Equal(("waiting_for_owner", "Too many files to check the paths"), await State(jobs));
+        Assert.False(await Merged.Due(jobs));
+        Assert.Empty(Merged.AppMerges(jobs));
+    }
+
     private static async Task<(string State, string? Reason)> State(Jobs.Jobs jobs)
     {
         var card = await Built.Card(jobs, Merged.Card);

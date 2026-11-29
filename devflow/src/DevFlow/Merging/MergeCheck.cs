@@ -223,6 +223,8 @@ public static class MergeCheck
 
     public static string PathListed(string path, string pattern) => $"It changes {path}, which matches {pattern} on this project's list of paths";
 
+    public static string UnderDotGithub(string path) => $"It changes {path}, which is under .github/: a change there always waits for you";
+
     public static string FeatureChangedUnseen(int feature) => Invariant($"Its feature, #{feature}, changed since it was picked, and its history does not say by whom");
 
     /// <summary>
@@ -235,7 +237,9 @@ public static class MergeCheck
     /// one a trusted account put on and only someone untrusted took off, and edited by nobody
     /// outside the list since it was picked, where for a card of a feature the parent is held to
     /// all of it and the card is an open sub-issue of it, held to all of it but the pick-up label,
-    /// and the card as it is now still what its newest reading read, when it has one; the setting, <c>never</c> going on, <c>sometimes</c> going on unless a ticked condition
+    /// and the card as it is now still what its newest reading read, when it has one; the pull
+    /// request's files, on every setting, read, fewer than GitHub's limit, and none under
+    /// <c>.github/</c>, see <see cref="FirstUnderDotGithub"/>; the setting, <c>never</c> going on, <c>sometimes</c> going on unless a ticked condition
     /// holds, see <see cref="Sometimes"/>, and anything else waiting; and CI, every check run and
     /// status on the commit completed and succeeded. Only a wait that can clear by itself is tried
     /// again: a branch unread, a read that failed, CI running or not reported yet. Everything else
@@ -301,13 +305,31 @@ public static class MergeCheck
             return invalid;
         }
 
+        // Read on every setting, before the setting's own rows: a change under .github/ can change
+        // CI or what steers the repository, so no setting lets it through. Files that cannot all be
+        // judged wait too, since the check fails closed.
+        if (facts.Files is not CodeHostResult<IReadOnlyList<ChangedFile>>.Found { Value: var files })
+        {
+            return Again(CouldNotRead("the files of its pull request"));
+        }
+
+        if (files.Count >= ICodeHost.MostPullRequestFiles)
+        {
+            return Final(TooManyFiles);
+        }
+
+        if (FirstUnderDotGithub(files) is { } steering)
+        {
+            return Final(UnderDotGithub(steering));
+        }
+
         // Anything but never or sometimes, a value it does not know included, waits for the owner.
         switch (facts.WaitsForOwner)
         {
             case "never":
                 break;
             case "sometimes":
-                if (Sometimes(facts) is { } wait)
+                if (Sometimes(facts, files) is { } wait)
                 {
                     return wait;
                 }
@@ -394,12 +416,11 @@ public static class MergeCheck
     /// holds deciding: the review label counts on the card, or for a card of a feature on its parent
     /// or on the card, read by <see cref="LabelActors.Judge"/> as one that holds back, so anyone may
     /// put it on and only a trusted account take it off; a file the pull request changes, by its new
-    /// or its old name, matches a listed path, where files at GitHub's limit cannot be known to
-    /// match none and wait too, and files not read are tried again; and a decision marked for the
-    /// owner in any report of the card. Called once the card was found valid, so what it looks up
-    /// was read and is there.
+    /// or its old name, matches a listed path; and a decision marked for the owner in any report of
+    /// the card. Called once the card was found valid and its files read, all of them, so what it
+    /// looks up was read and is there.
     /// </summary>
-    private static MergeDecision.Wait? Sometimes(MergeFacts facts)
+    private static MergeDecision.Wait? Sometimes(MergeFacts facts, IReadOnlyList<ChangedFile> files)
     {
         var conditions = facts.Conditions;
         if (conditions.WhenMarked && MarkedFor(facts) is { } marked)
@@ -407,25 +428,25 @@ public static class MergeCheck
             return marked;
         }
 
-        if (conditions.WhenPaths && conditions.Paths.Count > 0)
+        if (conditions.WhenPaths && PathPatterns.FirstMatch(conditions.Paths, files) is { } match)
         {
-            if (facts.Files is not CodeHostResult<IReadOnlyList<ChangedFile>>.Found { Value: var files })
-            {
-                return Again(CouldNotRead("the files of its pull request"));
-            }
-
-            if (files.Count >= ICodeHost.MostPullRequestFiles)
-            {
-                return Final(TooManyFiles);
-            }
-
-            if (PathPatterns.FirstMatch(conditions.Paths, files) is { } match)
-            {
-                return Final(PathListed(match.Path, match.Pattern));
-            }
+            return Final(PathListed(match.Path, match.Pattern));
         }
 
         return conditions.WhenDecision && facts.DecisionForOwner ? Final(Decision) : null;
+    }
+
+    /// <summary>The first path of <paramref name="files"/>, in their order, a file's path then a
+    /// rename's old one, whose first folder is <c>.github</c>, whatever its case, the stricter of
+    /// the two, as listed paths are matched; or null when none is. A path that only starts with the
+    /// name, <c>.githubrc</c>, or holds such a folder further down does not count. See "The merge
+    /// check" in devflow/docs/devflow-architecture.md.</summary>
+    public static string? FirstUnderDotGithub(IReadOnlyList<ChangedFile> files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        return files
+            .SelectMany(file => file.PreviousPath is { } previous ? new[] { file.Path, previous } : [file.Path])
+            .FirstOrDefault(path => path.StartsWith(".github/", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Why the review label marks the card, or null when it does not: on a card of a
