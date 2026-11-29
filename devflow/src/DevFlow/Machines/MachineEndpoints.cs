@@ -47,7 +47,7 @@ public static class MachineEndpoints
         routes.MapGet("/devflow/api/machines", async (HttpContext context, [FromServices] MachineStore store) =>
                 TypedResults.Ok(await store.List(context.UserId(), context.RequestAborted)))
             .UserRoute("listMachines", "The caller's machines",
-                "Every machine the caller enrolled, by when it did, with its name, os, arch, program_version and docker as it last said hello, both null before its first, last_seen_at, when it enrolled or last said hello, and online, whether that was less than 60 seconds ago. Never its key, and never another user's machine.");
+                "Every machine the caller enrolled, by when it did, with its name, os, arch, program_version and docker as it last said hello, both null before its first, docker_memory_bytes, Docker's memory as it last said, null before its first hello and while Docker was not running, memory_placed_gb, the sum over its wanted slots of each project's memory per worker, last_seen_at, when it enrolled or last said hello, and online, whether that was less than 60 seconds ago. Never its key, and never another user's machine.");
 
         routes.MapPost("/devflow/api/machines/enrollment", async (HttpContext context, [FromServices] MachineEnrollments enrollments) =>
             {
@@ -77,7 +77,7 @@ public static class MachineEndpoints
 
         routes.MapPost(MachineApi.HelloPath, (MachineHelloRequest request, HttpContext context, [FromServices] MachineStore store) => Hello(request, context, store, release))
             .MachineRoute("machineHello", "A machine says what it is and runs",
-                "The machine's name, os, macos or linux, arch, arm64 or x64, program_version, the machine program's, and docker, running or why Docker is not. Records them and marks the machine seen now, and answers release, Dev flow's release, DEVFLOW_RELEASE, which the program updates itself to. 422 naming a field that is missing or breaks a rule: every one is required, and each text is 1 to 255 characters, not only spaces.",
+                "The machine's name, os, macos or linux, arch, arm64 or x64, program_version, the machine program's, docker, running or why Docker is not, and docker_memory_bytes, Docker's MemTotal in bytes, more than zero, which alone may be left out or null, when Docker is not running. Records them and marks the machine seen now, and answers release, Dev flow's release, DEVFLOW_RELEASE, which the program updates itself to. 422 naming a field that is missing or breaks a rule: every one but docker_memory_bytes is required, and each text is 1 to 255 characters, not only spaces.",
                 StatusCodes.Status422UnprocessableEntity);
 
         routes.MapPost(MachineApi.SyncPath, (MachineSyncRequest request, HttpContext context, [FromServices] MachineStore store) => Sync(request, context, store, image))
@@ -184,12 +184,17 @@ public static class MachineEndpoints
         CheckArch(request.Arch, errors);
         CheckText("program_version", request.ProgramVersion, errors);
         CheckText("docker", request.Docker, errors);
+        if (request.DockerMemoryBytes is <= 0)
+        {
+            errors["docker_memory_bytes"] = ["must be Docker's memory in bytes, more than zero, or left out"];
+        }
+
         if (errors.Count > 0)
         {
             return WorkerEndpoints.Invalid(errors);
         }
 
-        var report = new MachineReport(request.Name!, request.Os!, request.Arch!, request.ProgramVersion!, request.Docker!);
+        var report = new MachineReport(request.Name!, request.Os!, request.Arch!, request.ProgramVersion!, request.Docker!, request.DockerMemoryBytes);
         // The machine was removed between finding the key and now, and the key with it.
         return await store.Hello(context.Machine(), report, context.RequestAborted)
             ? TypedResults.Ok(new MachineHelloAnswer(release))

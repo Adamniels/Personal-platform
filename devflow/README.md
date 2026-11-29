@@ -797,8 +797,11 @@ The Machines tab, `src/machines.tsx`, the last, lists the owner's machines from
 enrols or goes quiet shows without a reload. They are a `Card`, "Machines", with "1 of 2 online"
 as its caption, each machine an inset row: its name with a ghost "Remove" on the right; `Status`
 "Online", or "Offline" with "Not seen since <date and time>"; "macOS · arm64 · Program
-<version>", or "Not said hello yet" before its first hello; and "Docker running", or `Status`
-"No Docker", in the attention style since it needs the owner, with the reason the program gave.
+<version>", or "Not said hello yet" before its first hello; and "Docker running · <placed> of <Docker's> GB placed", the memory placed on the machine
+against Docker's, shown to one decimal, in `--danger` at weight 500 and followed by ", more than
+Docker has" when it is more; or `Status` "No Docker", in the attention style since it needs the
+owner, with the reason the program gave, and "<placed> GB placed" when anything is, since Docker
+cannot say its memory then.
 "Remove" asks first, in a destructive `Dialog`, "Remove <name>?": "Its key stops working at once.
 The program on it reaches Dev flow again only once the machine is added again." With no machine,
 the `EmptyState` "No machine yet", "Add a machine, and it shows here once the program on it has
@@ -2511,11 +2514,12 @@ user, and removing the machine or disconnecting the project removes them:
 
 ## Machines
 
-A machine is a computer of the owner's that runs the machine program, which a later slice of
-"Dev flow: the machine program" adds: it will start, stop and rebuild a project's workers there as
-the page says. What exists now is the machine's side of Dev flow: enrolling it with a one-time
-code, its key, the scheme its requests authenticate with, `hello`, `sync`, which tells it its
-slots, a new worker key for one of them, and the Machines tab, see "The pages". Like a worker, a machine calls Dev flow and is never called. Why it is built so is
+A machine is a computer of the owner's that runs the machine program, `devflow-machine`, see "The
+machine program" below; later slices of "Dev flow: the machine program" make it start, stop and
+rebuild a project's workers there as the page says. What exists now is the machine's side of
+Dev flow: enrolling it with a one-time code, its key, the scheme its requests authenticate with,
+`hello`, `sync`, which tells it its slots, a new worker key for one of them, and the Machines tab,
+see "The pages"; and the program, which enrols, says hello and syncs. Like a worker, a machine calls Dev flow and is never called. Why it is built so is
 "Machines" in `docs/devflow-architecture.md`.
 
 **As the owner does it.** On the Machines tab press "Add a machine" and run one of the two commands
@@ -2560,8 +2564,10 @@ The routes, in `MachineEndpoints`:
   missing, of the wrong shape, not made, used, or made an hour ago or more is `401` with an empty
   body.
 - `POST /devflow/api/machine/hello`, the machine's, with
-  `{"name", "os", "arch", "program_version", "docker"}`: `os` and `arch` as above, `docker`
-  `running` or why Docker is not, each text 1 to 255 characters, else `422` naming it. It records
+  `{"name", "os", "arch", "program_version", "docker", "docker_memory_bytes"}`: `os` and `arch` as
+  above, `docker` `running` or why Docker is not, each text 1 to 255 characters, and
+  `docker_memory_bytes`, Docker's `MemTotal` in bytes, more than zero, the one field that may be
+  left out or null, as it is while Docker is not running, else `422` naming it. It records
   them and now as when the machine was last seen, and answers `{"release": "<DEVFLOW_RELEASE>"}`,
   which the program updates itself to in a later slice.
 - `POST /devflow/api/machine/sync`, the machine's, with
@@ -2585,9 +2591,12 @@ The routes, in `MachineEndpoints`:
   worker is to start in it; `404` for any other slot, another machine's or another user's among
   them, the same as for none. The program asks for one each time it starts a worker.
 - `GET /devflow/api/machines`, the user's, answers
-  `[{"id", "name", "os", "arch", "program_version", "docker", "online", "last_seen_at"}]`, by when
-  each enrolled: `program_version` and `docker` null before its first hello, and `online` when it
-  was seen less than 60 seconds ago. Never a key, and never another user's machine.
+  `[{"id", "name", "os", "arch", "program_version", "docker", "docker_memory_bytes", "memory_placed_gb", "online", "last_seen_at"}]`,
+  by when each enrolled: `program_version` and `docker` null before its first hello,
+  `docker_memory_bytes` as the last hello said it, null before the first and while Docker was not
+  running; `memory_placed_gb`, the memory placed on the machine, the sum over its wanted slots,
+  setup slots included, of each one's project's memory per worker, as `sync` answers it; and
+  `online` when it was seen less than 60 seconds ago. Never a key, and never another user's machine.
 - `POST /devflow/api/machines/enrollment`, the user's, origin checked, answers
   `{"code", "expires_at", "command", "local_command"}` with `Cache-Control: no-store`, the one time
   the code is sent.
@@ -2595,11 +2604,12 @@ The routes, in `MachineEndpoints`:
   `204`, so the key is refused from its next request; `404` for a machine the caller does not
   have, another user's among them.
 
-The tables, from `migrations/0064_machines.sql`:
+The tables, from `migrations/0064_machines.sql` and `0069_docker_memory.sql`:
 
 - `machines`, guarded like every scoped table: `id`, `user_id`, `name`, `os`, `arch`,
-  `program_version` and `docker`, both null until the first hello and set together, `first_seen_at`
-  and `last_seen_at`, with the unique `(id, user_id)` its key references.
+  `program_version` and `docker`, both null until the first hello and set together,
+  `docker_memory_bytes`, more than zero or null, set by each hello, `first_seen_at` and
+  `last_seen_at`, with the unique `(id, user_id)` its key references.
 - `machine_keys`, guarded: `machine_id`, its primary key, `user_id`, `key_hash`, the 32 byte
   SHA-256, unique, and `created_at`, referencing `machines (id, user_id)` with `ON DELETE CASCADE`,
   so a key belongs to its machine's own user whatever a query tries.
@@ -2613,6 +2623,74 @@ The tables, from `migrations/0064_machines.sql`:
   level security, kept by `sync_machine_enrollment_lookup` the same way. Enrolling is the one
   machine request that carries neither a user nor a key, so the code leads to its user here, and
   its age and use are read from `machine_enrollments` as that user.
+
+## The machine program
+
+`devflow-machine`, `src/DevFlow.Machine/`, is the program that runs on each machine. It is built
+like the worker, a console loop and nothing else, `Program.cs` reading the command, with no
+`Microsoft.Extensions.Hosting`; why, and why it calls `docker` rather than a library, is "Machines"
+in `docs/devflow-architecture.md`. It shares the routes and their bodies with Dev flow as
+`MachineApi` in `DevFlow.Protocol`. Today it enrols, says hello and syncs; starting and stopping
+workers, and installing and keeping it running, are the later slices'.
+
+**Where it keeps its state.** `~/Library/Application Support/devflow-machine/` on macOS, and
+`$XDG_DATA_HOME/devflow-machine/`, by default `~/.local/share/devflow-machine/`, on Linux,
+`StateFolder`. It holds `machine.json`, `{"address", "machine_id", "key"}`, `MachineFile`: written
+with mode 600 in a folder of mode 700, through a file of its own renamed over the last, so it never
+holds half a file. `run` refuses a `machine.json` the group or others may read, naming the file and
+its mode, as SSH refuses a private key.
+
+**`devflow-machine enroll <address> <code>`** calls `POST /devflow/api/machine/enroll` with the code
+from "Add a machine", the machine's host name as its name, and its OS and architecture, saves the
+address, the machine id and the key it is answered, and prints nothing of the key. Enrolling again
+overwrites `machine.json`, which moves the machine to a new key. A refused code writes nothing.
+
+**`devflow-machine run`** says hello with `name`, `os`, `arch`, `program_version` and `docker` and
+`docker_memory_bytes`, from `docker info --format '{{json .}}'`, whose `MemTotal` is the memory,
+or, when that fails, why, as `docker`, with no memory. Then it calls `sync` every 10 seconds with
+every container of its own, and says hello again first whenever Docker's state or memory changed,
+or Dev flow was away. While Docker cannot list its containers it reports them as it last listed
+them, so Dev flow deletes no slot whose container may still be there. Dev flow away, by no answer,
+a timeout or a `5xx`, is a wait from 5 seconds doubling to a minute, never an exit, and an answer it
+does not know is logged and waited on the same way. A `401` means the machine was removed on the
+Machines tab: it logs "This machine was removed from Dev flow" and exits `0`, which the service
+manager does not restart. SIGTERM and SIGINT end it with `0` too. It logs to standard output, a time
+and a line, in the worker's `WorkerLog` format, which launchd and systemd keep; never its key.
+`MachineLoop`.
+
+**Docker** is asked through one seam, `IDocker`, one method per thing the program asks it, with
+`DockerCli` running `docker` as a process found on `PATH`, 30 seconds a call. It only ever lists
+containers labelled `devflow.managed=true`,
+`docker ps --all --filter label=devflow.managed=true --format '{{json .}}'`, and reads each one's
+slot, recipe version and base image from its labels, `devflow.slot`, `devflow.recipe_version` and
+`devflow.base_image`, dropping one that lacks them. Every other container on the machine is the
+owner's and is left alone.
+
+**Its exit codes.** `0` done: enrolled, stopped, or removed from Dev flow. `1` Dev flow away while
+enrolling, worth trying again. `2` something to fix first: a wrong command, which prints how to use
+it, a refused code, a machine not enrolled, a `machine.json` others may read, no `HOME`, or an OS
+or architecture Dev flow does not take.
+
+**Publishing.** One self-contained file for each machine it runs on, its version the MSBuild
+property `DevFlowRelease`, `dev` unless given, as its `InformationalVersion`:
+
+```zsh
+dotnet publish src/DevFlow.Machine -c Release -r osx-arm64 -p:DevFlowRelease=<release> -o <folder>
+dotnet publish src/DevFlow.Machine -c Release -r linux-arm64 -p:DevFlowRelease=<release> -o <folder>
+dotnet publish src/DevFlow.Machine -c Release -r linux-x64 -p:DevFlowRelease=<release> -o <folder>
+```
+
+The project file is the worker's, `RuntimeIdentifiers`, invariant globalization and the single
+file analyzer off, for the reasons in "Publishing" under "The worker".
+
+**Its tests** are `tests/DevFlow.Machine.Tests/`, run by the same `dotnet test` as Dev flow's own,
+with the same two database strings. They run the program in process against Dev flow's routes, a
+`DevFlowLine` between them recording each call and able to make Dev flow away, on a fake clock,
+`WatchedClock`, that a test moves only once the program waits; and against `FakeDocker/docker`, a
+script put first on the program's `PATH` that answers from files a test writes and records its
+arguments. `MachineEnrollTests` checks `enroll` and the key file, `MachineRunTests` `run`, its
+waits and its exits, `DockerCliTests` the seam, and `MachinePublishTests` that it publishes as one
+file for each runtime, by the file's header and machine.
 
 ## Starting a worker
 

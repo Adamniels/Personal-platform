@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
 
+using Dapper;
+
 using DevFlow.Tests.Reading;
 
 using Microsoft.AspNetCore.Http;
@@ -37,6 +39,70 @@ public sealed class MachineHelloTests
         var mac = Assert.Single(await Machines.Rows(routes));
         Assert.Equal(("macos", "arm64", "running"), (mac.Os, mac.Arch, mac.Docker));
     }
+
+    [Fact]
+    public async Task MemoryIsReportedAndShown()
+    {
+        const long eightGb = 8L * 1024 * 1024 * 1024;
+        await using var routes = await Routes.Start();
+        var user = Machines.User;
+        var fodr = await routes.Project(user, repository: 9001, name: "Fodr");
+        var platform = await routes.Project(user, repository: 9002, name: "Personal-platform");
+        await DevFlow.Workers.WorkerStore.RecipeRead(routes.Door, user, fodr, Placements.Placements.Recipe, Ct);
+        await using (var admin = await routes.Database.OpenAdmin(Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                "UPDATE project_settings SET worker_memory_gb = 3 WHERE project_id = @fodr", new { fodr }, cancellationToken: Ct));
+        }
+
+        var (mini, miniKey) = await Slots.Machine(routes, user, "mac-mini");
+        routes.Time.Advance(TimeSpan.FromSeconds(1));
+        var (box, boxKey) = await Slots.Machine(routes, user, "build-box");
+        // Fodr has a recipe: two workers of 3 GB on the Mac mini, then down to one, so its second
+        // slot is kept but not wanted and counts for nothing. Personal-platform has none, so its
+        // setup slot, of the default 2 GB, is wanted on its first placed machine, the Mac mini.
+        await Slots.Place(routes, user, fodr, mini, 2);
+        await Slots.Place(routes, user, platform, mini, 1);
+        await Slots.Place(routes, user, fodr, mini, 1);
+        await Slots.Place(routes, user, fodr, box, 3);
+        await Slots.Place(routes, user, platform, box, 1);
+
+        var hello = JsonNode.Parse(Machines.Hello())!.AsObject();
+        hello["docker_memory_bytes"] = eightGb;
+        Assert.Equal(StatusCodes.Status200OK, (await Machines.SayHello(routes, hello.ToJsonString(), Machines.Bearer(miniKey))).Response.StatusCode);
+        // Docker not running: no memory, which hello may leave out.
+        Assert.Equal(StatusCodes.Status200OK, (await Machines.SayHello(routes, Machines.Hello(docker: "Cannot connect to the Docker daemon"), Machines.Bearer(boxKey))).Response.StatusCode);
+
+        await using (var admin = await routes.Database.OpenAdmin(Ct))
+        {
+            Assert.Equal(
+                [(mini, (long?)eightGb), (box, null)],
+                (await admin.QueryAsync<(Guid, long?)>(new CommandDefinition(
+                    "SELECT id, docker_memory_bytes FROM machines ORDER BY first_seen_at, id", cancellationToken: Ct))).ToList());
+        }
+
+        var listed = await Machines.List(routes);
+        Assert.Equal([mini.ToString(), box.ToString()], listed.Select(machine => (string)machine!["id"]!));
+        Assert.Equal(eightGb, (long)listed[0]!["docker_memory_bytes"]!);
+        Assert.Equal(3 + 2, (int)listed[0]!["memory_placed_gb"]!);
+        Assert.Null(listed[1]!["docker_memory_bytes"]);
+        Assert.Equal(3 * 3, (int)listed[1]!["memory_placed_gb"]!);
+
+        // Said again without it, the memory is forgotten, as Docker stopped.
+        Assert.Equal(StatusCodes.Status200OK, (await Machines.SayHello(routes, Machines.Hello(docker: "Cannot connect to the Docker daemon"), Machines.Bearer(miniKey))).Response.StatusCode);
+        Assert.Null((await Machines.List(routes))[0]!["docker_memory_bytes"]);
+
+        // Memory that is not more than zero is refused, naming it.
+        foreach (var bad in new long[] { 0, -1 })
+        {
+            hello["docker_memory_bytes"] = bad;
+            var refused = await Machines.SayHello(routes, hello.ToJsonString(), Machines.Bearer(miniKey));
+            Assert.Equal(StatusCodes.Status422UnprocessableEntity, refused.Response.StatusCode);
+            Assert.Equal(["docker_memory_bytes"], (await Machines.Json(refused))["errors"]!.AsObject().Select(pair => pair.Key));
+        }
+    }
+
+    private static CancellationToken Ct => Machines.Ct;
 
     [Fact]
     public async Task TheReleaseIsDevUnlessSet()

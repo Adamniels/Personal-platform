@@ -124,7 +124,7 @@ features" in `High-level/docs/platform-architecture.md`.
   means, a worker's key per slot, minted by its machine, the worker scheme and the worker API with their routes and
   tables, where a project's workers run, with its placements, its slots and the setup slot, memory per
   worker, their routes and tables, machines, with the code a machine enrols with, its key, the machine scheme, its routes,
-  its tables and the Machines tab, the pull request Dev flow opens for a built card, with its body, the screenshots the worker
+  its tables and the Machines tab, the machine program, `devflow-machine`, with `enroll`, `run`, its state, its exit codes and its tests, the pull request Dev flow opens for a built card, with its body, the screenshots the worker
   takes of a built card's pages, with `start`, `url` and `DEVFLOW=1`, and the developer's own look at
   its pages before it reports, a card's page, a feature's page with sending a landed card back
   from it, and
@@ -161,7 +161,7 @@ features" in `High-level/docs/platform-architecture.md`.
   and how a worker's key leads to its project's user, why the page says what should exist rather
   than sending commands, why a slot not wanted is kept until its machine reports it gone, machines, with why one is enrolled with a
   one-time code, why its key and its scheme copy the worker's, outbound only and the platform's own
-  machine, the worker
+  machine, the machine program as a console loop calling `docker`, touching only its own containers, and Docker's memory set against what is placed, the worker
   program, the agent interface and the rule a run succeeds by, setting up a project, with why it is a
   worker's job, why every version of `.devflow/` is checked once and first and why the version covers
   `project.json`, why a project's values are a step that holds nothing back, sealed in their project's own table and scrubbed in two places with one function, a build job's two users, why its

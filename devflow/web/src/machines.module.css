@@ -88,6 +88,13 @@
 	font-weight: 600;
 }
 
+/* More memory placed than Docker has: --danger at weight 500, as an overdue
+ * date is, and said in words too. */
+.over {
+	color: var(--danger);
+	font-weight: 500;
+}
+
 /* The dialog's commands, under the line saying where they go. */
 .commands {
 	display: flex;

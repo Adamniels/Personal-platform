@@ -916,8 +916,10 @@ A machine is one of the owner's computers that runs the machine program, which s
 rebuilds workers there as the page says; the feature "Dev flow: the machine program", #461, builds
 it slice by slice. Its first, #462, built enrolling a machine with a one-time code, its key, the
 machine scheme, `hello`, and the Machines tab; its second, #463, where a project's workers run; and
-its third, #464, `sync`, which tells a machine its slots, and a key for each slot's worker. The routes, the tables and the tab are
-"Machines" and "The pages" in `devflow/README.md`.
+its third, #464, `sync`, which tells a machine its slots, and a key for each slot's worker; and
+its fourth, #465, the program itself, `devflow-machine`, which enrols, says hello with Docker's
+state and memory, and syncs. The routes, the tables, the tab and the program are "Machines", "The
+pages" and "The machine program" in `devflow/README.md`.
 
 **A machine is enrolled with a one-time code**, as the feature settles. The program has to come by a
 secret of its own without the owner pasting one, since pasting the project's worker key into a
@@ -950,6 +952,37 @@ that was off catch up when it comes back, the desired state the later slices bui
 address, as the feature's first card found, so "Add a machine" shows the install command twice:
 with the public origin, for any machine, and with `DEVFLOW_LOCAL_URL`, the proxy's published
 address on the hosted copy, for the machine the platform runs on.
+
+**The program is a console loop, as the worker is.** It reads its command, `enroll` or `run`, and
+runs one loop until it is stopped or removed; launchd or systemd keeps it alive and restarts it,
+so it needs nothing of `Microsoft.Extensions.Hosting`: no host, no configuration providers, no
+dependency injection, and no package beyond `DevFlow.Protocol`, as the feature settles under "No
+new dependency". It is one self-contained file per machine, like the worker, so a machine needs no
+.NET. A run that ends because the machine was removed, a `401`, exits `0`, which neither service
+manager restarts, rather than knocking forever with a dead key; Dev flow away is a wait that grows
+to a minute and never an exit, so a machine outlives a release of Dev flow or a night offline
+without anyone restarting it.
+
+**It calls `docker`, never a library**, as the feature settles. The CLI is there wherever Docker
+is, on macOS with Docker Desktop as on Linux, and speaks to whichever daemon the user's context
+names, which a library would have to find for itself; Docker.DotNet would be a new dependency, and
+is barely maintained. Every call goes through one seam, `IDocker`, one method per question, so the
+tests put a fake `docker` script first on the program's `PATH`, and the later slices add starting
+and stopping there, beside a second implementation for workers run as processes on a Mac.
+
+**It only ever touches its own containers.** Every container it starts carries
+`devflow.managed=true` and `devflow.slot`, and every list it makes is filtered by that label in
+Docker itself, so the owner's own containers, the platform's Postgres among them on the Mac mini,
+are never reported, and so never stopped or removed by a later slice's reconciling. A container
+that carries the label without a slot is dropped as well, since it cannot be matched to anything
+Dev flow wants. A bug in the program can then at worst disturb a worker, never the owner's work.
+
+**Docker's memory is reported, and set against what is placed.** Hello carries `MemTotal`, the
+memory Docker has, which on a Mac is the Docker Desktop setting rather than the machine's, and the
+Machines tab shows the memory placed on the machine, its wanted slots' memory per worker summed,
+against it, red when it is more. Dev flow does not refuse a placement that does not fit: Docker's
+memory changes with a setting and is unknown while Docker is not running, so the page says it and
+the owner decides.
 
 **Online is a minute.** A machine is online while it was seen less than 60 seconds ago, by
 enrolling or by `hello`; the program says hello every few seconds, so a minute is several missed in

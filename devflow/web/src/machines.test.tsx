@@ -48,6 +48,7 @@ afterAll(() => {
 const MINI = "0190a8f0-0000-7000-8000-0000000000a1";
 const BOX = "0190a8f0-0000-7000-8000-0000000000b2";
 const CODE = "dfe_AAAAAAAAAAAAAAAAAAAAAA";
+const GIB = 1024 ** 3;
 
 function machines(): Machine[] {
 	return [
@@ -58,6 +59,8 @@ function machines(): Machine[] {
 			arch: "arm64",
 			program_version: "4f2a9c1b7e30",
 			docker: "running",
+			docker_memory_bytes: 8 * GIB,
+			memory_placed_gb: 0,
 			online: true,
 			last_seen_at: "2026-11-28T12:00:00+00:00",
 		},
@@ -68,6 +71,8 @@ function machines(): Machine[] {
 			arch: "x64",
 			program_version: "4f2a9c1b7e20",
 			docker: "Cannot connect to the Docker daemon",
+			docker_memory_bytes: null,
+			memory_placed_gb: 0,
 			online: false,
 			last_seen_at: "2026-11-27T09:30:00+00:00",
 		},
@@ -239,6 +244,58 @@ describe("Machines", () => {
 		await waitFor(() =>
 			expect(loadMachines.mock.calls.length).toBeGreaterThan(1),
 		);
+	});
+
+	test("a machine shows Docker's state and memory placed of Docker's", async () => {
+		const [mini, box] = machines() as [Machine, Machine];
+		open(
+			"/devflow/machines",
+			api({
+				loadMachines: () =>
+					Promise.resolve([
+						{ ...mini, memory_placed_gb: 4 },
+						// Docker's own figure is rarely whole: 7.65 GB shows as 7.7.
+						{
+							...mini,
+							id: "0190a8f0-0000-7000-8000-0000000000c3",
+							name: "laptop",
+							docker_memory_bytes: Math.round(7.65 * GIB),
+							memory_placed_gb: 8,
+						},
+						{ ...box, memory_placed_gb: 2 },
+						{
+							...box,
+							id: "0190a8f0-0000-7000-8000-0000000000d4",
+							name: "spare",
+							memory_placed_gb: 0,
+						},
+					]),
+			}),
+		);
+
+		const list = await screen.findByRole("list", { name: "Machines" });
+		const [first, over, quiet, spare] = within(list).getAllByRole(
+			"listitem",
+		) as HTMLElement[];
+		// Running, with room: Docker's memory and what is placed of it.
+		expect(first?.textContent).toContain("Docker running · 4 of 8 GB placed");
+		const placed = first?.querySelector("[data-over]");
+		expect(placed?.textContent).toBe("4 of 8 GB placed");
+		expect(placed?.getAttribute("data-over")).toBe("false");
+		expect(first?.textContent).not.toContain("more than Docker has");
+		// More placed than Docker has: said in words, in the danger colour.
+		expect(over?.textContent).toContain(
+			"8 of 7.7 GB placed, more than Docker has",
+		);
+		expect(over?.querySelector("[data-over]")?.getAttribute("data-over")).toBe(
+			"true",
+		);
+		// Docker not running cannot say its memory: what is placed alone, beside
+		// why Docker is not running; with nothing placed, nothing.
+		expect(within(quiet as HTMLElement).getByText("No Docker")).toBeDefined();
+		expect(quiet?.textContent).toContain("2 GB placed");
+		expect(quiet?.textContent).not.toContain(" of ");
+		expect(spare?.textContent).not.toContain("GB placed");
 	});
 
 	test("says when there is no machine, or the list cannot be read", async () => {

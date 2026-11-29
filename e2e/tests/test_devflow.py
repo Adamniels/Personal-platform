@@ -8297,3 +8297,81 @@ def test_i_add_a_machine(
     expect(asking).to_contain_text("Its key stops working at once.")
     asking.get_by_role("button", name="Remove").click()
     expect(rows).to_have_count(1)
+
+
+def _say_hello(
+    playwright, base_url: str, key: str, name: str, docker: str, memory: int | None
+):
+    """The machine program's hello as it says Docker's state and memory."""
+    machine = playwright.request.new_context(
+        base_url=base_url, ignore_https_errors=True
+    )
+    try:
+        hello = machine.post(
+            "/devflow/api/machine/hello",
+            data={
+                "name": name,
+                "os": "macos",
+                "arch": "arm64",
+                "program_version": "4f2a9c1b7e30",
+                "docker": docker,
+                "docker_memory_bytes": memory,
+            },
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        assert hello.status == 200, hello.text()
+    finally:
+        machine.dispose()
+
+
+def test_a_machine_shows_docker_and_memory_placed(
+    page: Page,
+    invite_code: str,
+    base_url: str,
+    viewport: str,
+    devflow_world,
+    playwright,
+):
+    register_and_log_in(page, invite_code, base_url)
+    _, mini_key = _new_machine_key(
+        page, playwright, base_url, "mac-mini", "macos", "arm64"
+    )
+    _, box_key = _new_machine_key(
+        page, playwright, base_url, "build-box", "macos", "arm64"
+    )
+    _say_hello(playwright, base_url, mini_key, "mac-mini", "running", 8 * 1024**3)
+    no_daemon = (
+        "Cannot connect to the Docker daemon at unix:///var/run/docker.sock."
+        " Is the docker daemon running?"
+    )
+    _say_hello(playwright, base_url, box_key, "build-box", no_daemon, None)
+
+    # A project with no recipe yet wants its setup worker on the Mac mini, of
+    # 4 GB.
+    _open_project(page, base_url, devflow_world, one_repository(name="Fodr"))
+    where = page.get_by_role("article", name="Workers").get_by_role(
+        "region", name="Where its workers run"
+    )
+    where.get_by_label("Workers on mac-mini").fill("1")
+    where.get_by_label("Memory per worker, GB").fill("4")
+    with page.expect_response(lambda response: "/worker-memory" in response.url):
+        where.get_by_role("button", name="Save").click()
+
+    page.goto("/devflow/machines")
+    rows = page.get_by_role("list", name="Machines").get_by_role("listitem")
+    expect(rows).to_have_count(2)
+    mini = rows.filter(has_text="mac-mini")
+    expect(mini).to_contain_text("Docker running · 4 of 8 GB placed")
+    expect(mini).not_to_contain_text("more than Docker has")
+    box = rows.filter(has_text="build-box")
+    expect(box.get_by_text("No Docker", exact=True)).to_be_visible()
+    expect(box.get_by_text(no_daemon)).to_be_visible()
+    expect(box).not_to_contain_text("GB placed")
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_active_is_inverted,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    capture(page, "devflow-machine-docker")

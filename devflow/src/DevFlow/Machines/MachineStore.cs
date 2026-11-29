@@ -7,7 +7,9 @@ using PlatformData;
 namespace DevFlow.Machines;
 
 /// <summary>What a machine reports when it says hello, each already checked by the route.</summary>
-public sealed record MachineReport(string Name, string Os, string Arch, string ProgramVersion, string Docker);
+/// <param name="DockerMemoryBytes">Docker's memory, its <c>MemTotal</c>; null when Docker is not
+/// running and so cannot say.</param>
+public sealed record MachineReport(string Name, string Os, string Arch, string ProgramVersion, string Docker, long? DockerMemoryBytes);
 
 /// <summary>A machine as the user's list answers it.</summary>
 /// <param name="Id">The machine's id.</param>
@@ -16,10 +18,14 @@ public sealed record MachineReport(string Name, string Os, string Arch, string P
 /// <param name="Arch"><c>arm64</c> or <c>x64</c>.</param>
 /// <param name="ProgramVersion">The machine program's version, null before its first hello.</param>
 /// <param name="Docker"><c>running</c>, or why Docker is not, null before its first hello.</param>
+/// <param name="DockerMemoryBytes">Docker's memory as the machine last said, null before its first
+/// hello and while Docker was not running then.</param>
+/// <param name="MemoryPlacedGb">The memory placed on the machine, in GB: over its wanted slots, each
+/// project's memory per worker, setup slots included.</param>
 /// <param name="Online">Whether it was seen less than <see cref="MachineStore.OnlineFor"/>
 /// ago.</param>
 /// <param name="LastSeenAt">When it enrolled or last said hello.</param>
-public sealed record Machine(Guid Id, string Name, string Os, string Arch, string? ProgramVersion, string? Docker, bool Online, DateTimeOffset LastSeenAt);
+public sealed record Machine(Guid Id, string Name, string Os, string Arch, string? ProgramVersion, string? Docker, long? DockerMemoryBytes, int MemoryPlacedGb, bool Online, DateTimeOffset LastSeenAt);
 
 /// <summary>
 /// Each user's machines: a machine saying hello as its user, through the door, from the
@@ -34,20 +40,25 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
     public static readonly TimeSpan OnlineFor = TimeSpan.FromSeconds(60);
 
     /// <summary>The user's machines, by when each enrolled, each online when seen less than
-    /// <see cref="OnlineFor"/> ago.</summary>
+    /// <see cref="OnlineFor"/> ago, with the memory placed on it: the sum, over its wanted slots,
+    /// of each one's project's memory per worker, as <see cref="Sync"/> answers it.</summary>
     public async Task<IReadOnlyList<Machine>> List(Guid userId, CancellationToken cancellationToken)
     {
         var since = time.GetUtcNow() - OnlineFor;
         var rows = await database.InUserTransaction(userId, transaction => transaction.Connection!.QueryAsync<Row>(new CommandDefinition(
             """
-            SELECT id AS Id, name AS Name, os AS Os, arch AS Arch, program_version AS ProgramVersion, docker AS Docker,
-                last_seen_at > @since AS Online, last_seen_at AS LastSeenAt
-            FROM machines ORDER BY first_seen_at, id
+            SELECT m.id AS Id, m.name AS Name, m.os AS Os, m.arch AS Arch, m.program_version AS ProgramVersion, m.docker AS Docker,
+                m.docker_memory_bytes AS DockerMemoryBytes,
+                (SELECT coalesce(sum(coalesce(ps.worker_memory_gb, @memory)), 0)::int
+                 FROM worker_slots s LEFT JOIN project_settings ps ON ps.project_id = s.project_id
+                 WHERE s.machine_id = m.id AND s.wanted) AS MemoryPlacedGb,
+                m.last_seen_at > @since AS Online, m.last_seen_at AS LastSeenAt
+            FROM machines m ORDER BY m.first_seen_at, m.id
             """,
-            new { since },
+            new { since, memory = Projects.WorkerMemory.Default },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken);
-        return [.. rows.Select(row => new Machine(row.Id, row.Name, row.Os, row.Arch, row.ProgramVersion, row.Docker, row.Online, GitHubLink.Utc(row.LastSeenAt)))];
+        return [.. rows.Select(row => new Machine(row.Id, row.Name, row.Os, row.Arch, row.ProgramVersion, row.Docker, row.DockerMemoryBytes, row.MemoryPlacedGb, row.Online, GitHubLink.Utc(row.LastSeenAt)))];
     }
 
     /// <summary>
@@ -98,10 +109,11 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
         var now = Now();
         return await database.InUserTransaction(caller.UserId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
-            UPDATE machines SET name = @name, os = @os, arch = @arch, program_version = @programVersion, docker = @docker, last_seen_at = @now
+            UPDATE machines SET name = @name, os = @os, arch = @arch, program_version = @programVersion, docker = @docker,
+                docker_memory_bytes = @dockerMemoryBytes, last_seen_at = @now
             WHERE id = @machineId
             """,
-            new { caller.MachineId, report.Name, report.Os, report.Arch, report.ProgramVersion, report.Docker, now },
+            new { caller.MachineId, report.Name, report.Os, report.Arch, report.ProgramVersion, report.Docker, report.DockerMemoryBytes, now },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken) > 0;
     }
@@ -169,5 +181,5 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
 
     private sealed record SlotRow(Guid Id, Guid ProjectId, string Repository, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy);
 
-    private sealed record Row(Guid Id, string Name, string Os, string Arch, string? ProgramVersion, string? Docker, bool Online, DateTime LastSeenAt);
+    private sealed record Row(Guid Id, string Name, string Os, string Arch, string? ProgramVersion, string? Docker, long? DockerMemoryBytes, int MemoryPlacedGb, bool Online, DateTime LastSeenAt);
 }
