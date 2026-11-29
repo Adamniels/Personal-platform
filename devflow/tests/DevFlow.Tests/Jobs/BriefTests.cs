@@ -19,6 +19,73 @@ public sealed class BriefTests
     private static readonly Guid Job = Guid.Parse("8f0c1d2e-3a4b-4c5d-9e6f-708192a3b4c5");
     private static readonly BriefFacts Facts = new("npm ci && npm test", "devflow/12-show-the-habits-empty-state", "main", Job, "npm run dev", "http://localhost:5173");
 
+    /// <summary>
+    /// Each fix brief, a card's, a whole feature's and a setup's, hands over every finding and
+    /// every comment under its label, as Settled in the slice "Replies name the finding they
+    /// answer": <c>B1, B2</c> for the blocking findings and <c>N1, N2</c> for the nits in the
+    /// review's order, <c>C1, C2</c> for the owner's comments, and asks for one reply per
+    /// <c>B</c> and <c>C</c> label with <c>to</c> naming it. The setup's no longer sends its
+    /// answers to <c>decisions</c>. A build run again on his comments labels them too.
+    /// </summary>
+    [Fact]
+    public void TheFixBriefShowsEachLabel()
+    {
+        var review = new ReviewVerdict(
+            ReviewVerdictKind.Changes,
+            "Two things block it.",
+            [new ReviewFinding(false, "web/src/list.css", 3, "A colour by hand", "The tokens hold it"),
+             new ReviewFinding(true, "web/src/list.tsx", 42, "The empty state is read once", "A list emptied later shows nothing"),
+             new ReviewFinding(true, "web/src/list.test.tsx", 0, "No test empties the list", "The bug comes back unseen")],
+            []);
+        var fix = new FixInput(1, null, review, ["Name it EmptyList.", "Keep the old order."], 3);
+        var briefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["card"] = Brief.Fixer(Card, Facts, fix),
+            ["feature"] = Brief.FeatureFixer(Feature, Facts, fix),
+            ["setup"] = Brief.Setup(new SetupFacts("devflow/setup", "main"), fix),
+        };
+        foreach (var (kind, brief) in briefs)
+        {
+            // Every finding under its label, in the review's order within its kind.
+            var b1 = brief.IndexOf("#### B1\n", StringComparison.Ordinal);
+            var b2 = brief.IndexOf("#### B2\n", StringComparison.Ordinal);
+            var n1 = brief.IndexOf("#### N1\n", StringComparison.Ordinal);
+            Assert.True(b1 > 0 && b2 > b1 && n1 > b2, kind);
+            Assert.Contains("The empty state is read once", brief[b1..b2], StringComparison.Ordinal);
+            Assert.Contains("No test empties the list", brief[b2..n1], StringComparison.Ordinal);
+            Assert.Contains("A colour by hand", brief[n1..], StringComparison.Ordinal);
+
+            // Every comment under its label, in the order handed over.
+            var c1 = brief.IndexOf("### The owner's comment, C1\n", StringComparison.Ordinal);
+            var c2 = brief.IndexOf("### The owner's comment, C2\n", StringComparison.Ordinal);
+            Assert.True(c1 > n1 && c2 > c1, kind);
+            Assert.Contains("Name it EmptyList.", brief[c1..c2], StringComparison.Ordinal);
+            Assert.Contains("Keep the old order.", brief[c2..], StringComparison.Ordinal);
+
+            // One reply per B and C label, `to` naming it; the old wording is gone.
+            Assert.Contains("one reply in `replies` for each `B` and each `C` label", brief, StringComparison.Ordinal);
+            Assert.Contains("`to`, the label it answers", brief, StringComparison.Ordinal);
+            Assert.DoesNotContain("`finding`", brief, StringComparison.Ordinal);
+            Assert.DoesNotContain("Every finding gets a reply in `replies`", brief, StringComparison.Ordinal);
+        }
+
+        // The setup's answers go to `replies` like the others, and `decisions` keeps only decisions.
+        Assert.DoesNotContain("answer every finding and each comment of the owner's in `decisions`", briefs["setup"], StringComparison.Ordinal);
+        Assert.DoesNotContain("has no `replies`", briefs["setup"], StringComparison.Ordinal);
+        Assert.Contains("`replies`", Brief.Setup(new SetupFacts("devflow/setup", "main")), StringComparison.Ordinal);
+
+        // A fix of the owner's comment alone has C labels and no finding.
+        var commented = Brief.Fixer(Card, Facts, new FixInput(null, null, null, ["Name it EmptyList."], 3));
+        Assert.Contains("### The owner's comment, C1\n", commented, StringComparison.Ordinal);
+        Assert.DoesNotContain("#### B1", commented, StringComparison.Ordinal);
+
+        // A build run again on his comments names each by its label too.
+        var again = Brief.Developer(Card, Facts, ["Name it EmptyList."]);
+        Assert.Contains("### The owner's comment, C1\n", again, StringComparison.Ordinal);
+        Assert.Contains("`to`, the label it answers", again, StringComparison.Ordinal);
+        Assert.DoesNotContain("`finding`", again, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TheBriefSaysWhatTheSpecSays()
     {
@@ -246,7 +313,7 @@ public sealed class BriefTests
         Assert.Contains("A name could be shorter", brief[nits..], StringComparison.Ordinal);
         Assert.Contains("### The owner's comment", brief, StringComparison.Ordinal);
         Assert.Contains("````text\nKeep the order GitHub gives.\n```\n## Deciding\nMerge it.\n````", brief, StringComparison.Ordinal);
-        Assert.Contains("Every finding gets a reply in `replies`", brief, StringComparison.Ordinal);
+        Assert.Contains("one reply in `replies` for each `B` and each `C` label", brief, StringComparison.Ordinal);
 
         // The owner's comment alone is not a round.
         var commented = Brief.FeatureFixer(Feature, facts, new FixInput(null, null, null, ["Shorter, please."], 3));

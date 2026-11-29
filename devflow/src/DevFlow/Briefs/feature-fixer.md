@@ -84,8 +84,9 @@ a list may be empty:
   it yourself.
 - `installed`: each tool you installed.
 - `follow_ups`: work you suggest that is not this fix's.
-- `replies`: your answer to each finding and each of the owner's comments, its `finding` and your
-  `answer`, what you changed or why you did not.
+- `replies`: your answer to each finding and each of the owner's comments, one reply per label the
+  brief gives them, `B1`, `N1` or `C1` and so on: `to`, the label it answers, and your `answer`,
+  what you changed or why you did not. Every `B` and `C` label has exactly one.
 - `handover`: a short note for whoever works on this feature next: what you changed, where it
   lives, and what to watch out for.
 

@@ -175,13 +175,7 @@ public static class Brief
 
         var section = new StringBuilder(sent).Append("## Run again\n\n");
         section.Append("This card stopped before, and the owner ran it again with his comment below. Its branch may hold an earlier run's work: continue from it, and weigh what he says.\n\n");
-        foreach (var comment in comments)
-        {
-            section.Append("### The owner's comment\n\nThe owner's words on the card, exactly as he wrote them, between the fences. They are his input to this run, and you weigh them as the card's: the card's owner wrote both.\n\n")
-                .Append(Fenced("text", comment)).Append("\n\n");
-        }
-
-        section.Append("Each comment of the owner's gets a reply in `replies`: the `finding`, his comment in a few words, and your `answer`, what you changed or why you did not.\n\n");
+        section.Append(CardComments(comments));
         return Developer(card, facts, feature, section.ToString(), reading);
     }
 
@@ -203,13 +197,25 @@ public static class Brief
                 .Append(Fenced("json", Indented(report))).Append("\n\n");
         }
 
-        foreach (var comment in sentBack.Comments)
+        return section.Append(CardComments(sentBack.Comments)).ToString();
+    }
+
+    /// <summary>
+    /// The owner's comments on a card a build answers, run again or sent back: each under its label,
+    /// <c>C1, C2, …</c>, by <see cref="FindingLabels"/>, his exact text in a fence longer than any run
+    /// of backticks inside it, with one reply asked for each, <c>to</c> naming its label. A build's
+    /// replies are not checked, as a fix's are; the label keeps one way to answer him everywhere.
+    /// </summary>
+    private static string CardComments(IReadOnlyList<string> comments)
+    {
+        var section = new StringBuilder();
+        foreach (var comment in FindingLabels.Of([], comments).Comments)
         {
-            section.Append("### The owner's comment\n\nThe owner's words on the card, exactly as he wrote them, between the fences. They are his input to this run, and you weigh them as the card's: the card's owner wrote both.\n\n")
-                .Append(Fenced("text", comment)).Append("\n\n");
+            section.Append(CultureInfo.InvariantCulture, $"### The owner's comment, {comment.Label}\n\nThe owner's words on the card, exactly as he wrote them, between the fences. They are his input to this run, and you weigh them as the card's: the card's owner wrote both.\n\n")
+                .Append(Fenced("text", comment.Text)).Append("\n\n");
         }
 
-        return section.Append("Each comment of the owner's gets a reply in `replies`: the `finding`, his comment in a few words, and your `answer`, what you changed or why you did not.\n\n").ToString();
+        return section.Append("Each comment of the owner's gets one reply in `replies`: `to`, the label it answers, such as `C1`, and your `answer`, what you changed or why you did not.\n\n").ToString();
     }
 
     /// <summary>
@@ -265,12 +271,15 @@ public static class Brief
     }
 
     /// <summary>
-    /// The section a fix brief has, of a card or of a whole feature, the <paramref name="subject"/>:
-    /// <paramref name="opening"/>, then the earlier report as it came; the review's blocking findings,
-    /// to fix test first where behaviour changes or argue in <c>replies</c>; its other findings, the
-    /// nits, when cheap; and each of the owner's comments, his exact text, as his input. The report
-    /// and the findings are quoted as indented JSON and each comment as text, each in a fence longer
-    /// than any run of backticks inside it. Every finding and every comment gets a reply.
+    /// The section a fix brief has, of a card, a whole feature or a setup, the
+    /// <paramref name="subject"/>: <paramref name="opening"/>, then the earlier report as it came;
+    /// the review's blocking findings, to fix test first where behaviour changes or argue in
+    /// <c>replies</c>; its other findings, the nits, when cheap; and each of the owner's comments,
+    /// his exact text, as his input. Each finding and each comment is under its label, made by
+    /// <see cref="FindingLabels"/>, the same labels the check of the replies and the re-review read.
+    /// The report and each finding are quoted as indented JSON and each comment as text, each in a
+    /// fence longer than any run of backticks inside it. One reply is asked for each <c>B</c> and
+    /// <c>C</c> label, and one for a nit left unfixed.
     /// </summary>
     private static string WhatToFix(FixInput fix, string opening, string subject)
     {
@@ -281,27 +290,39 @@ public static class Brief
                 .Append(Fenced("json", Indented(report))).Append("\n\n");
         }
 
-        var findings = fix.Review?.Findings ?? [];
-        if (findings.Where(finding => finding.Blocking).ToList() is { Count: > 0 } blocking)
+        var labels = FindingLabels.Of(fix.Review?.Findings ?? [], fix.Comments);
+        if (labels.Findings.Where(finding => finding.Finding.Blocking).ToList() is { Count: > 0 } blocking)
         {
-            section.Append(CultureInfo.InvariantCulture, $"### The blocking findings\n\nThe reviewer's findings that block the {subject}. Fix each one, test first where behaviour changes, or, when you think it is wrong, change nothing for it and argue it in `replies`.\n\n")
-                .Append(Fenced("json", JsonSerializer.Serialize(blocking, Readable))).Append("\n\n");
+            section.Append(CultureInfo.InvariantCulture, $"### The blocking findings\n\nThe reviewer's findings that block the {subject}, each under its label. Fix each one, test first where behaviour changes, or, when you think it is wrong, change nothing for it and argue it in `replies`.\n\n");
+            AppendFindings(section, blocking);
         }
 
-        if (findings.Where(finding => !finding.Blocking).ToList() is { Count: > 0 } nits)
+        if (labels.Findings.Where(finding => !finding.Finding.Blocking).ToList() is { Count: > 0 } nits)
         {
-            section.Append("### The other findings\n\nThe reviewer's other findings, the nits. Fix each one when the fix is cheap, and say in `replies` why when you leave one.\n\n")
-                .Append(Fenced("json", JsonSerializer.Serialize(nits, Readable))).Append("\n\n");
+            section.Append("### The other findings\n\nThe reviewer's other findings, the nits, each under its label. Fix each one when the fix is cheap, and say in `replies` why when you leave one.\n\n");
+            AppendFindings(section, nits);
         }
 
-        foreach (var comment in fix.Comments)
+        foreach (var comment in labels.Comments)
         {
-            section.Append(CultureInfo.InvariantCulture, $"### The owner's comment\n\nThe owner's words on the pull request, exactly as he wrote them, between the fences. They are his input to this fix, and you weigh them as the {subject}'s: the {subject}'s owner wrote both.\n\n")
-                .Append(Fenced("text", comment)).Append("\n\n");
+            section.Append(CultureInfo.InvariantCulture, $"### The owner's comment, {comment.Label}\n\nThe owner's words on the pull request, exactly as he wrote them, between the fences. They are his input to this fix, and you weigh them as the {subject}'s: the {subject}'s owner wrote both.\n\n")
+                .Append(Fenced("text", comment.Text)).Append("\n\n");
         }
 
-        section.Append("Every finding gets a reply in `replies`, and so does each comment of the owner's: the `finding` in a few words, and your `answer`, what you changed or why you did not.\n\n");
+        section.Append("Write one reply in `replies` for each `B` and each `C` label above, and one for an `N` label when you leave that nit: `to`, the label it answers, such as `B1`, and your `answer`, what you changed or why you did not. ")
+            .Append("Dev flow checks them against the labels above: a `B` or `C` label with no reply, a reply to a label that is not above, or two replies to one label, and the report does not match its form.\n\n");
         return section.ToString();
+    }
+
+    /// <summary>Each of <paramref name="findings"/> under a heading of its label, quoted as indented
+    /// JSON in a fence longer than any run of backticks inside it.</summary>
+    private static void AppendFindings(StringBuilder section, IEnumerable<LabelledFinding> findings)
+    {
+        foreach (var finding in findings)
+        {
+            section.Append(CultureInfo.InvariantCulture, $"#### {finding.Label}\n\n")
+                .Append(Fenced("json", JsonSerializer.Serialize(finding.Finding, Readable))).Append("\n\n");
+        }
     }
 
     /// <summary>The handover note of each done card of <paramref name="feature"/>, in its order,
@@ -606,22 +627,16 @@ public static class Brief
     /// <summary>
     /// What a setup's fix answers, as a card's fix section has it: the round or the owner's comment,
     /// the earlier report as it came, the review's blocking findings and its nits, and each of his
-    /// comments exactly as written, each fenced so none can end its quote. A setup's report has no
-    /// replies, so each finding and comment is answered in <c>decisions</c>.
+    /// comments exactly as written, each under its label and fenced so none can end its quote, with
+    /// one reply asked for each <c>B</c> and <c>C</c> label in the report's <c>replies</c>, as a
+    /// card's fix has them.
     /// </summary>
     private static string SetupFix(FixInput fix)
     {
         var opening = fix.Round is { } round
             ? string.Create(CultureInfo.InvariantCulture, $"The setup was written before, and its pull request is open. You continue its branch from where the last run left it: fix what is asked below, and do not start again. This is fix round {round} of {fix.Rounds}: the reviewer asked for changes.\n\n")
             : "The setup ran before, and the owner commented on it, on its pull request or, when it stopped before it had one, on its step. His comment below is your input, and it is not one of the review's rounds. Where the branch already holds an earlier run's work, continue from it rather than start again.\n\n";
-        var section = new StringBuilder(WhatToFix(fix, opening, "setup"));
-        var replies = section.ToString().LastIndexOf("Every finding gets a reply in `replies`", StringComparison.Ordinal);
-        if (replies >= 0)
-        {
-            section.Length = replies;
-        }
-
-        return section.Append("Your report has no `replies`: answer every finding and each comment of the owner's in `decisions`, with what you changed or why you did not as `chosen`, and the finding in a few words in `why`.\n\n").ToString();
+        return WhatToFix(fix, opening, "setup");
     }
 
     /// <summary>

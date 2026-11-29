@@ -99,7 +99,7 @@ public sealed class FixTests
         Assert.DoesNotContain("A colour by hand", brief[blocking..nits], StringComparison.Ordinal);
         Assert.Contains("A colour by hand", brief[nits..], StringComparison.Ordinal);
         Assert.Contains("test first where behaviour changes", brief, StringComparison.Ordinal);
-        Assert.Contains("Every finding gets a reply in `replies`", brief, StringComparison.Ordinal);
+        Assert.Contains("one reply in `replies` for each `B` and each `C` label", brief, StringComparison.Ordinal);
         Assert.DoesNotContain("### The owner's comment", brief, StringComparison.Ordinal);
 
         // The owner's comment is quoted exactly, in a fence longer than any run of backticks in it,
@@ -115,7 +115,7 @@ public sealed class FixTests
 
         var commented = (string)(await other.Job())["brief"]!;
 
-        Assert.Contains($"### The owner's comment\n\n", commented, StringComparison.Ordinal);
+        Assert.Contains("### The owner's comment, C1\n\n", commented, StringComparison.Ordinal);
         Assert.Contains($"`````text\n{Said}\n`````", commented, StringComparison.Ordinal);
         Assert.DoesNotContain("round 1 of 3", commented, StringComparison.Ordinal);
     }

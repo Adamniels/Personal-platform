@@ -73,8 +73,10 @@ a list may be empty:
   it yourself.
 - `installed`: each tool you installed.
 - `follow_ups`: work you suggest that is not this card's.
-- `replies`: your answer to each finding of a review, its `finding` and your `answer`; empty when
-  you are building a card for the first time.
+- `replies`: your answer to each finding of a review and each of the owner's comments, one reply
+  per label the brief gives them, `B1`, `N1` or `C1` and so on: `to`, the label it answers, and your
+  `answer`, what you changed or why you did not; empty when you are building a card for the first
+  time.
 - `handover`: a short note for whoever works on this card next, and on the feature's next cards
   when it belongs to one: what you built, where it lives, and what to watch out for.
 
