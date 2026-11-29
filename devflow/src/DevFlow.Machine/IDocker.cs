@@ -70,6 +70,12 @@ internal interface IDocker
     /// <see cref="DockerCli.BuildLines"/> lines it wrote, at most a slot's problem.</summary>
     Task Build(string tag, IReadOnlyList<KeyValuePair<string, string>> buildArgs, string recipe, CancellationToken cancellationToken);
 
+    /// <summary>Builds <paramref name="dockerfile"/>, a path inside <paramref name="context"/>, a
+    /// gzipped tarball given on standard input, as <paramref name="tag"/>. Throws
+    /// <see cref="DockerFailedException"/> with why when it fails: the last
+    /// <see cref="DockerCli.BuildLines"/> lines it wrote, at most a slot's problem.</summary>
+    Task BuildContext(string tag, string dockerfile, ReadOnlyMemory<byte> context, CancellationToken cancellationToken);
+
     /// <summary>Every tag of <paramref name="repository"/>, such as
     /// <c>devflow-fodr:0123456789ab-9ed505509bcb</c>, and no image of another repository, nor one
     /// without a tag. Throws <see cref="DockerFailedException"/> when Docker cannot say.</summary>

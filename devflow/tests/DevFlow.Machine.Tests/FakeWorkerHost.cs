@@ -36,6 +36,13 @@ internal sealed class FakeWorkerHost : IWorkerHost
     /// <summary>Each build ahead, in order: the slot, as it stood then, and the base image.</summary>
     public List<(MachineSlot Slot, string BaseImage)> Builds { get; } = [];
 
+    /// <summary>Each base image built, in order, and the context it was built from.</summary>
+    public List<(string Image, byte[] Context)> BaseBuilds { get; } = [];
+
+    /// <summary>Each removal of the old base images asked, in order: the current one and those
+    /// kept.</summary>
+    public List<(string Image, IReadOnlySet<string> Kept)> OldBasesRemoved { get; } = [];
+
     /// <summary>Each project whose unused images were removed, in order.</summary>
     public List<string> ImagesRemoved { get; } = [];
 
@@ -96,6 +103,20 @@ internal sealed class FakeWorkerHost : IWorkerHost
         return Task.FromResult(BuildOutcome(slot));
     }
 
+    public Task<string?> BuildBaseImage(string image, ReadOnlyMemory<byte> context, CancellationToken cancellationToken)
+    {
+        BaseBuilds.Add((image, context.ToArray()));
+        Events.Add($"build base {image}");
+        HasBase = true;
+        return Task.FromResult<string?>(null);
+    }
+
+    public Task<OldBaseImages> RemoveOldBaseImages(string image, IReadOnlySet<string> kept, CancellationToken cancellationToken)
+    {
+        OldBasesRemoved.Add((image, kept));
+        return Task.FromResult(new OldBaseImages([], [], Done: true));
+    }
+
     public Task RemoveUnusedImages(string projectName, CancellationToken cancellationToken)
     {
         ImagesRemoved.Add(projectName);
@@ -130,6 +151,21 @@ internal sealed class FakeSlotKeys : ISlotKeys
 
         made.Add(key);
         return Task.FromResult(new Answer(AnswerKind.Answered, "200", JsonSerializer.SerializeToElement(new SlotKeyAnswer(key), WorkerApi.Json)));
+    }
+}
+
+/// <summary>Dev flow with no packed base context, as on the dev stack, unless a test gives
+/// one.</summary>
+internal sealed class FakeBaseContexts : IBaseContexts
+{
+    public BaseContextAnswer Answer { get; set; } = new BaseContextAnswer.NotPacked("Dev flow has no packed base context");
+
+    public int Fetched { get; private set; }
+
+    public Task<BaseContextAnswer> BaseContext(CancellationToken cancellationToken)
+    {
+        Fetched++;
+        return Task.FromResult(Answer);
     }
 }
 

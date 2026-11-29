@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 
 using DevFlow.Protocol;
@@ -14,7 +15,12 @@ namespace DevFlow.Machine;
 /// slot is not busy, the old worker removed and a new one started with a new key, and the
 /// project's images no container uses removed. A build that failed keeps the old worker, and is
 /// tried again only for another version or base, or when the owner presses "Try again". With the
-/// base image missing nothing starts, and every slot waiting to says so. A start that failed is
+/// base image missing nothing starts, and every slot waiting to says so, while the program builds
+/// it from the build context Dev flow serves, checked against its SHA-256, one build at a time,
+/// since one reconcile runs at a time; a build that failed is said on every slot waiting for it and
+/// tried again after <see cref="RetryBaseAfter"/>, at once for another base image, or on "Try
+/// again". Once the base image is there, every other tag of its repository that no container uses
+/// is removed, a base image of a release before. A start that failed is
 /// tried again only after <see cref="RetryFailedAfter"/>, or on "Try again", since each try reads
 /// the recipe from GitHub. It keeps how each slot stands, which the next <c>sync</c> reports
 /// through <see cref="Report"/>. It knows nothing of Docker: everything goes through
@@ -25,12 +31,23 @@ namespace DevFlow.Machine;
 /// runs. See "The machine program" in devflow/README.md, and "Machines" in
 /// devflow/docs/devflow-architecture.md for why.
 /// </summary>
-internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, TimeProvider time, MachineLog log)
+/// <param name="contexts">Where the base image's build context is fetched, Dev flow's
+/// <see cref="MachineApi.BaseContextPath"/>.</param>
+internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts contexts, TimeProvider time, MachineLog log)
 {
     /// <summary>How long a slot whose start failed waits before it is tried again.</summary>
     public static readonly TimeSpan RetryFailedAfter = TimeSpan.FromMinutes(1);
 
+    /// <summary>How long a base image that failed to build waits before it is built again, unless
+    /// Dev flow's base image changes first; and how long removing the old ones waits, while one is
+    /// kept, before it is tried again with nothing changed.</summary>
+    public static readonly TimeSpan RetryBaseAfter = TimeSpan.FromMinutes(10);
+
     public const string WaitingForBaseImage = "Waiting for the base image";
+
+    /// <summary>What every slot waiting for the base image says when it failed to build, followed by
+    /// the build's last lines.</summary>
+    public const string BaseFailedToBuild = "The base image failed to build";
 
     /// <summary>How each slot stands, by slot, as last reconciled. Locked, since the loop reads it
     /// while a reconcile runs.</summary>
@@ -47,6 +64,21 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, TimeProvider 
     /// same until the owner presses "Try again".</summary>
     private readonly Dictionary<Guid, Target> _buildFailed = [];
 
+    /// <summary>The base image that last failed to build, when and why, until one builds or is
+    /// found there.</summary>
+    private BaseFailure? _baseFailed;
+
+    /// <summary>The base image Dev flow had no packed context for when last asked, so the log says
+    /// it once.</summary>
+    private string? _notPackedFor;
+
+    /// <summary>The base image every other tag of whose repository is gone, so they are not asked
+    /// for again.</summary>
+    private string? _cleanedFor;
+
+    /// <summary>The last try at removing the old base images, while one was kept.</summary>
+    private CleanTry? _cleanTried;
+
     /// <summary>How each slot stands, for the next <c>sync</c>.</summary>
     public IReadOnlyList<MachineSlotReport> Report()
     {
@@ -62,12 +94,21 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, TimeProvider 
     {
         ArgumentNullException.ThrowIfNull(answer);
         ArgumentNullException.ThrowIfNull(workers);
+        // First, so starting a worker is the last a reconcile does.
+        await RemoveOldBaseImages(answer.BaseImage, workers, cancellationToken);
+        await ReconcileSlots(answer, workers, cancellationToken);
+    }
+
+    /// <summary>Starts, replaces and removes the workers as <paramref name="answer"/> says.</summary>
+    private async Task ReconcileSlots(MachineSyncAnswer answer, IReadOnlyList<HostedWorker> workers, CancellationToken cancellationToken)
+    {
         var slots = answer.Slots.ToDictionary(slot => slot.Id);
         foreach (var slot in answer.Slots.Where(slot => slot.Retry))
         {
-            // "Try again": what failed is tried again now, whatever it was.
+            // "Try again": what failed is tried again now, whatever it was, the base image too.
             _failedAt.Remove(slot.Id);
             _buildFailed.Remove(slot.Id);
+            _baseFailed = null;
         }
 
         // The workers left as they are, by slot, and the wanted slots whose dead worker could not
@@ -108,7 +149,14 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, TimeProvider 
         }
 
         Forget(slots, live);
-        var baseImage = new BaseImage(host, answer.BaseImage);
+
+        // The slots that wait for the base image while it is built: those to start, and those whose
+        // worker is replaced on a new image.
+        var needBase = answer.Slots
+            .Where(slot => slot.Wanted && !stuck.Contains(slot.Id)
+                && (!live.TryGetValue(slot.Id, out var worker) || Stale(worker, slot, answer.BaseImage) is { NeedsImage: true }))
+            .ToList();
+        var baseImage = new BaseImage(answer.BaseImage, token => EnsureBase(answer.BaseImage, needBase, token));
 
         // Each live worker of a wanted slot that is not current is replaced, which may remove it;
         // the slots whose worker was, to start again on the new.
@@ -179,6 +227,147 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, TimeProvider 
             {
                 log.Write($"Could not remove {project}'s images no worker uses ({e.Message}); trying again after its next replacement.");
             }
+        }
+    }
+
+    /// <summary>
+    /// Whether the base image <paramref name="image"/> is there, building it when it is not: its
+    /// build context fetched from Dev flow, checked against the SHA-256 it was answered with, and
+    /// built, while <paramref name="waiting"/> say they wait for it. Not built again for the same
+    /// image within <see cref="RetryBaseAfter"/> of a failure, which is answered instead. With no
+    /// context to fetch, as from the dev stack's Dev flow, or none now, it is not there.
+    /// </summary>
+    private async Task<Presence> EnsureBase(string image, IReadOnlyList<MachineSlot> waiting, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await host.HasBaseImage(image, cancellationToken))
+            {
+                _baseFailed = null;
+                return new Presence(true, null);
+            }
+        }
+        catch (HostFailedException e)
+        {
+            return new Presence(false, e.Message);
+        }
+
+        if (_baseFailed is { } failed && failed.Image == image && time.GetUtcNow() - failed.At < RetryBaseAfter)
+        {
+            return new Presence(false, failed.Problem);
+        }
+
+        foreach (var slot in waiting)
+        {
+            Set(slot, SlotStates.Waiting, WaitingForBaseImage);
+        }
+
+        switch (await contexts.BaseContext(cancellationToken))
+        {
+            case BaseContextAnswer.Found { Image: var named } when named != image:
+                // Released again since the sync: the next one names the new image.
+                log.Write($"Dev flow's base image build context is for {named}, not {image}; waiting for the next sync.");
+                return new Presence(false, null);
+            case BaseContextAnswer.Found { Context: var context, Sha256: var said }:
+                var read = Convert.ToHexStringLower(SHA256.HashData(context.Span));
+                if (read != said)
+                {
+                    return BaseFailed(image, $"The base image's build context did not match its SHA-256: Dev flow said {said}, this machine read {read}.");
+                }
+
+                log.Write($"Building the base image {image} from Dev flow's build context, {context.Length} bytes.");
+                if (await host.BuildBaseImage(image, context, cancellationToken) is { } problem)
+                {
+                    return BaseFailed(image, FailedToBuild(problem));
+                }
+
+                _baseFailed = null;
+                log.Write($"Built the base image {image}.");
+                return new Presence(true, null);
+            case BaseContextAnswer.NotPacked { Detail: var detail }:
+                if (_notPackedFor != image)
+                {
+                    _notPackedFor = image;
+                    log.Write($"Dev flow has no build context for the base image {image} ({detail}); waiting for it to be built on this machine.");
+                }
+
+                return new Presence(false, null);
+            case BaseContextAnswer.NotNow { Detail: var detail }:
+                log.Write($"Could not fetch the base image's build context ({detail}); trying again at the next sync.");
+                return new Presence(false, null);
+            default:
+                throw new InvalidOperationException("a base context answer that is not one of the three");
+        }
+    }
+
+    /// <summary>Records that <paramref name="image"/> failed to build, for
+    /// <see cref="RetryBaseAfter"/>, and answers it as the slots say it.</summary>
+    private Presence BaseFailed(string image, string problem)
+    {
+        _baseFailed = new BaseFailure(image, time.GetUtcNow(), problem);
+        log.Write($"{problem.Split('\n')[0]} Trying again in {RetryBaseAfter.TotalMinutes:0} minutes, or at once on another base image or \"Try again\".");
+        return new Presence(false, problem);
+    }
+
+    /// <summary><see cref="BaseFailedToBuild"/> and the build's last lines, its end kept when
+    /// they are longer than a problem leaves room for.</summary>
+    private static string FailedToBuild(string lines)
+    {
+        var prefix = BaseFailedToBuild + ":\n";
+        var room = SlotStates.MostProblem - prefix.Length;
+        return prefix + (lines.Length > room ? lines[^room..] : lines);
+    }
+
+    /// <summary>
+    /// Removes every tag of the base image's repository but the current one that no container uses,
+    /// the program's own by their base image's label, as <paramref name="workers"/> lists them: a
+    /// base image of a release before. Only once the current one is there, and only while one is left: tried again when the base image, or
+    /// those its workers run on, changed, or after <see cref="RetryBaseAfter"/>. Never fails the
+    /// reconcile.
+    /// </summary>
+    private async Task RemoveOldBaseImages(string baseImage, IReadOnlyList<HostedWorker> workers, CancellationToken cancellationToken)
+    {
+        if (_cleanedFor == baseImage)
+        {
+            return;
+        }
+
+        var kept = new SortedSet<string>(workers.Select(worker => worker.BaseImage), StringComparer.Ordinal);
+        var key = string.Join('\n', kept);
+        if (_cleanTried is { } tried && tried.Image == baseImage && tried.Kept == key && time.GetUtcNow() - tried.At < RetryBaseAfter)
+        {
+            return;
+        }
+
+        try
+        {
+            // Never built here, only asked.
+            if (!await host.HasBaseImage(baseImage, cancellationToken))
+            {
+                return;
+            }
+
+            _cleanTried = new CleanTry(baseImage, key, time.GetUtcNow());
+            var outcome = await host.RemoveOldBaseImages(baseImage, kept, cancellationToken);
+            foreach (var removed in outcome.Removed)
+            {
+                log.Write($"Removed the old base image {removed}: no container uses it.");
+            }
+
+            foreach (var (image, why) in outcome.Failed)
+            {
+                log.Write($"Could not remove the old base image {image} ({why}); trying again in {RetryBaseAfter.TotalMinutes:0} minutes.");
+            }
+
+            if (outcome.Done)
+            {
+                _cleanedFor = baseImage;
+                _cleanTried = null;
+            }
+        }
+        catch (HostFailedException e)
+        {
+            log.Write($"Could not list the old base images ({e.Message}); trying again in {RetryBaseAfter.TotalMinutes:0} minutes.");
         }
     }
 
@@ -368,32 +557,25 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, TimeProvider 
     /// <summary>What a slot's new image is built for: its recipe's version and the base.</summary>
     private sealed record Target(string? RecipeVersion, string BaseImage);
 
-    /// <summary>Whether the base image is there, asked of the host once a reconcile, when
-    /// something needs it.</summary>
-    private sealed class BaseImage(IWorkerHost host, string name)
+    /// <summary>Whether the base image is there, made sure of once a reconcile, when something
+    /// needs it, which builds it when it is not: <see cref="EnsureBase"/>.</summary>
+    private sealed class BaseImage(string name, Func<CancellationToken, Task<Presence>> ensure)
     {
         private Presence? _known;
 
         public string Name => name;
 
-        public async Task<Presence> There(CancellationToken cancellationToken)
-        {
-            if (_known is null)
-            {
-                try
-                {
-                    _known = new Presence(await host.HasBaseImage(name, cancellationToken), null);
-                }
-                catch (HostFailedException e)
-                {
-                    _known = new Presence(false, e.Message);
-                }
-            }
 
-            return _known;
-        }
+        public async Task<Presence> There(CancellationToken cancellationToken) => _known ??= await ensure(cancellationToken);
     }
 
-    /// <summary>Whether the base image is there, or why the host could not say.</summary>
+    /// <summary>Whether the base image is there, or why it is not when that is a failure the slots
+    /// say: the host could not say, or it failed to build.</summary>
     private sealed record Presence(bool Found, string? Failure);
+
+    /// <summary>A base image that failed to build, when, and the problem the slots say.</summary>
+    private sealed record BaseFailure(string Image, DateTimeOffset At, string Problem);
+
+    /// <summary>A try at removing the old base images: for which, keeping which, and when.</summary>
+    private sealed record CleanTry(string Image, string Kept, DateTimeOffset At);
 }

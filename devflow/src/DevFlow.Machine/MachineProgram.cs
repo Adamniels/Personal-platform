@@ -106,6 +106,6 @@ internal static class MachineProgram
         var workerUrl = WorkerUrl.For(enrolled.Address);
         log.Write($"Workers call Dev flow at {workerUrl}.");
         var host = new DockerWorkerHost(docker, devFlow, workerUrl);
-        return await new MachineLoop(devFlow, machine, docker, host, new Reconciler(host, devFlow, time, log), time, log).Run(stopping);
+        return await new MachineLoop(devFlow, machine, docker, host, new Reconciler(host, devFlow, devFlow, time, log), time, log).Run(stopping);
     }
 }

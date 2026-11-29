@@ -38,6 +38,14 @@ internal abstract record StartOutcome
     public sealed record Problem(string State, string Text) : StartOutcome;
 }
 
+/// <summary>What removing the old base images came to.</summary>
+/// <param name="Removed">Each removed.</param>
+/// <param name="Failed">Each the host would not remove, and why, such as a container that uses it
+/// and that the list before did not show.</param>
+/// <param name="Done">Whether no tag of the repository is left but the current one and those
+/// kept.</param>
+internal sealed record OldBaseImages(IReadOnlyList<string> Removed, IReadOnlyList<(string Image, string Why)> Failed, bool Done);
+
 /// <summary>The host could not be asked, or did not answer: why, in a line for the log.</summary>
 internal sealed class HostFailedException(string reason) : Exception(reason);
 
@@ -71,6 +79,19 @@ internal interface IWorkerHost
     /// for a setup slot, which runs the base image itself. Never throws for the host: a failure is
     /// a <see cref="StartOutcome.Problem"/>.</summary>
     Task<StartOutcome.Problem?> Build(MachineSlot slot, string baseImage, Action building, CancellationToken cancellationToken);
+
+    /// <summary>Builds the base image <paramref name="image"/> from <paramref name="context"/>, its
+    /// build context as Dev flow serves it, a gzipped tarball holding
+    /// <see cref="MachineApi.BaseContextDockerfile"/>. Null once it is built, else why it failed:
+    /// the build's last lines. Never throws for the host.</summary>
+    Task<string?> BuildBaseImage(string image, ReadOnlyMemory<byte> context, CancellationToken cancellationToken);
+
+    /// <summary>Removes every other tag of the repository of <paramref name="image"/>, the base image
+    /// every worker runs on now, that no container uses and that is not in <paramref name="kept"/>,
+    /// the base images the program's workers run on: a base image of a release before. Nothing for
+    /// an image named with no tag. Throws <see cref="HostFailedException"/> when the host cannot
+    /// list them.</summary>
+    Task<OldBaseImages> RemoveOldBaseImages(string image, IReadOnlySet<string> kept, CancellationToken cancellationToken);
 
     /// <summary>Removes every image of the project <paramref name="projectName"/>'s workers that
     /// no container uses, after one of them was replaced; never the base image. Throws

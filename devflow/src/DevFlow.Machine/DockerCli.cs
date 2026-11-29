@@ -122,6 +122,15 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
         }
     }
 
+    public async Task BuildContext(string tag, string dockerfile, ReadOnlyMemory<byte> context, CancellationToken cancellationToken)
+    {
+        var outcome = await Run(["build", "-f", dockerfile, "-t", tag, "-"], cancellationToken, bytes: context, limit: BuildLimit);
+        if (outcome.ExitCode != 0)
+        {
+            throw new DockerFailedException(outcome.LastLines("docker build", BuildLines, DevFlow.Protocol.SlotStates.MostProblem));
+        }
+    }
+
     public async Task<IReadOnlyList<string>> Images(string repository, CancellationToken cancellationToken)
     {
         var outcome = await Run(["image", "ls", "--format", "{{.Repository}}:{{.Tag}}", repository], cancellationToken);
@@ -279,7 +288,8 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
     private static string Cut(string text) => text.Length > MaxReason ? text[..MaxReason] : text;
 
     /// <summary>Runs <c>docker</c> with <paramref name="arguments"/>, writing
-    /// <paramref name="input"/> to its standard input, with <paramref name="environment"/> added
+    /// <paramref name="input"/>, or <paramref name="bytes"/>, to its standard input, with
+    /// <paramref name="environment"/> added
     /// to the program's own, for at most <paramref name="limit"/>, by default
     /// <see cref="CallLimit"/>.</summary>
     private async Task<Outcome> Run(
@@ -287,7 +297,8 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
         CancellationToken cancellationToken,
         string? input = null,
         IReadOnlyDictionary<string, string>? environment = null,
-        TimeSpan? limit = null)
+        TimeSpan? limit = null,
+        ReadOnlyMemory<byte>? bytes = null)
     {
         var start = new ProcessStartInfo(docker)
         {
@@ -330,6 +341,11 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
                     if (input is not null)
                     {
                         await process.StandardInput.WriteAsync(input.AsMemory(), ending.Token);
+                    }
+                    else if (bytes is { } raw)
+                    {
+                        await process.StandardInput.BaseStream.WriteAsync(raw, ending.Token);
+                        await process.StandardInput.BaseStream.FlushAsync(ending.Token);
                     }
 
                     process.StandardInput.Close();
