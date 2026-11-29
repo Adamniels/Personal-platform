@@ -4,8 +4,8 @@ namespace DevFlow.Protocol;
 /// The machine API: where its routes are, and what the machine program sends and reads there, in
 /// the JSON of <see cref="WorkerApi.Json"/>. The program calls <c>enroll</c> with a code and every
 /// other route with its machine's key as <c>Authorization: Bearer dfm_…</c>. Here so the program,
-/// which a later slice adds, and Dev flow share one definition of it, as the worker does. See
-/// "Machines" in devflow/README.md.
+/// <c>devflow-machine</c>, and Dev flow share one definition of it, as the worker does. See
+/// "Machines" and "The machine program" in devflow/README.md.
 /// </summary>
 public static class MachineApi
 {
@@ -62,7 +62,10 @@ public sealed record EnrollAnswer(Guid MachineId, string Key);
 /// <param name="Arch"><c>arm64</c> or <c>x64</c>.</param>
 /// <param name="ProgramVersion">The program's version, its release, 1 to 255 characters.</param>
 /// <param name="Docker"><c>running</c>, or why Docker is not, 1 to 255 characters.</param>
-public sealed record MachineHelloRequest(string? Name, string? Os, string? Arch, string? ProgramVersion, string? Docker);
+/// <param name="DockerMemoryBytes">The memory Docker has, its <c>MemTotal</c> in bytes, more than
+/// zero; null when Docker is not running and so cannot say. The one field that may be
+/// missing.</param>
+public sealed record MachineHelloRequest(string? Name, string? Os, string? Arch, string? ProgramVersion, string? Docker, long? DockerMemoryBytes = null);
 
 /// <summary>What <c>hello</c> answers.</summary>
 /// <param name="Release">Dev flow's release, which the program compares with its own version to
@@ -71,12 +74,16 @@ public sealed record MachineHelloAnswer(string Release);
 
 /// <summary>
 /// What the machine program reports each time it syncs: every container of its own it runs, those
-/// it labelled with their slot. Each field is nullable so Dev flow can answer one that is missing
-/// with <c>422</c> naming it.
+/// it labelled with their slot, or that Docker could not list them. Each field is nullable so Dev
+/// flow can answer one that is missing with <c>422</c> naming it.
 /// </summary>
-/// <param name="Containers">The containers, empty when it runs none; at most
-/// <see cref="MostContainers"/>.</param>
-public sealed record MachineSyncRequest(IReadOnlyList<MachineContainer>? Containers)
+/// <param name="Listed">Whether Docker listed the containers this time. False while it cannot, such
+/// as before Docker has started, and then <paramref name="Containers"/> is empty and Dev flow
+/// deletes no slot, since its container may still be there. Required, so a sync that does not say
+/// is refused rather than read as a machine running nothing.</param>
+/// <param name="Containers">The containers, empty when it runs none or Docker could not list them;
+/// at most <see cref="MostContainers"/>.</param>
+public sealed record MachineSyncRequest(bool? Listed, IReadOnlyList<MachineContainer>? Containers)
 {
     /// <summary>The most containers one sync reports: eight workers of a project on a machine
     /// leave room for many projects.</summary>

@@ -1535,6 +1535,7 @@ describe("the workers", () => {
 });
 
 describe("where its workers run", () => {
+	const GIB = 1024 ** 3;
 	const machine = (id: string, name: string, online: boolean): Machine => ({
 		id,
 		name,
@@ -1542,6 +1543,8 @@ describe("where its workers run", () => {
 		arch: "arm64",
 		program_version: "2026.11.28",
 		docker: "running",
+		docker_memory_bytes: 8 * GIB,
+		memory_placed_gb: 0,
 		online,
 		last_seen_at: "2026-11-17T11:59:00+00:00",
 	});

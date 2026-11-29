@@ -47,7 +47,7 @@ public static class MachineEndpoints
         routes.MapGet("/devflow/api/machines", async (HttpContext context, [FromServices] MachineStore store) =>
                 TypedResults.Ok(await store.List(context.UserId(), context.RequestAborted)))
             .UserRoute("listMachines", "The caller's machines",
-                "Every machine the caller enrolled, by when it did, with its name, os, arch, program_version and docker as it last said hello, both null before its first, last_seen_at, when it enrolled or last said hello, and online, whether that was less than 60 seconds ago. Never its key, and never another user's machine.");
+                "Every machine the caller enrolled, by when it did, with its name, os, arch, program_version and docker as it last said hello, both null before its first, docker_memory_bytes, Docker's memory as it last said, null before its first hello and while Docker was not running, memory_placed_gb, the sum over its wanted slots of each project's memory per worker, last_seen_at, when it enrolled or last said hello, and online, whether that was less than 60 seconds ago. Never its key, and never another user's machine.");
 
         routes.MapPost("/devflow/api/machines/enrollment", async (HttpContext context, [FromServices] MachineEnrollments enrollments) =>
             {
@@ -77,12 +77,12 @@ public static class MachineEndpoints
 
         routes.MapPost(MachineApi.HelloPath, (MachineHelloRequest request, HttpContext context, [FromServices] MachineStore store) => Hello(request, context, store, release))
             .MachineRoute("machineHello", "A machine says what it is and runs",
-                "The machine's name, os, macos or linux, arch, arm64 or x64, program_version, the machine program's, and docker, running or why Docker is not. Records them and marks the machine seen now, and answers release, Dev flow's release, DEVFLOW_RELEASE, which the program updates itself to. 422 naming a field that is missing or breaks a rule: every one is required, and each text is 1 to 255 characters, not only spaces.",
+                "The machine's name, os, macos or linux, arch, arm64 or x64, program_version, the machine program's, docker, running or why Docker is not, and docker_memory_bytes, Docker's MemTotal in bytes, more than zero, which alone may be left out or null, when Docker is not running. Records them and marks the machine seen now, and answers release, Dev flow's release, DEVFLOW_RELEASE, which the program updates itself to. 422 naming a field that is missing or breaks a rule: every one but docker_memory_bytes is required, and each text is 1 to 255 characters, not only spaces.",
                 StatusCodes.Status422UnprocessableEntity);
 
         routes.MapPost(MachineApi.SyncPath, (MachineSyncRequest request, HttpContext context, [FromServices] MachineStore store) => Sync(request, context, store, image))
             .MachineRoute("machineSync", "A machine reports what it runs and is told its slots",
-                "containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
+                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
                 StatusCodes.Status422UnprocessableEntity)
             .Produces<MachineSyncAnswer>(StatusCodes.Status200OK);
 
@@ -98,9 +98,18 @@ public static class MachineEndpoints
     private static async Task<Results<Ok<MachineSyncAnswer>, UnauthorizedHttpResult, ProblemHttpResult>> Sync(MachineSyncRequest request, HttpContext context, MachineStore store, string image)
     {
         var errors = new Dictionary<string, string[]>();
+        if (request.Listed is null)
+        {
+            errors["listed"] = ["must be true, Docker listed the containers, or false, it could not"];
+        }
+
         if (request.Containers is not { } containers || containers.Count > MachineSyncRequest.MostContainers)
         {
             errors["containers"] = [$"must be a list of at most {MachineSyncRequest.MostContainers} containers"];
+        }
+        else if (request.Listed == false && containers.Count > 0)
+        {
+            errors["containers"] = ["must be empty when Docker could not list them"];
         }
         else
         {
@@ -132,8 +141,11 @@ public static class MachineEndpoints
             return WorkerEndpoints.Invalid(errors);
         }
 
+        // Not listed, nothing is known gone, so nothing is deleted.
+        IReadOnlyCollection<Guid>? reported = request.Listed == true ? [.. request.Containers!.Select(container => container.SlotId!.Value)] : null;
+
         // The machine was removed between finding the key and now, and the key with it.
-        return await store.Sync(context.Machine(), [.. request.Containers!.Select(container => container.SlotId!.Value)], context.RequestAborted) is { } slots
+        return await store.Sync(context.Machine(), reported, context.RequestAborted) is { } slots
             ? TypedResults.Ok(new MachineSyncAnswer(image, slots))
             : TypedResults.Unauthorized();
     }
@@ -184,12 +196,17 @@ public static class MachineEndpoints
         CheckArch(request.Arch, errors);
         CheckText("program_version", request.ProgramVersion, errors);
         CheckText("docker", request.Docker, errors);
+        if (request.DockerMemoryBytes is <= 0)
+        {
+            errors["docker_memory_bytes"] = ["must be Docker's memory in bytes, more than zero, or left out"];
+        }
+
         if (errors.Count > 0)
         {
             return WorkerEndpoints.Invalid(errors);
         }
 
-        var report = new MachineReport(request.Name!, request.Os!, request.Arch!, request.ProgramVersion!, request.Docker!);
+        var report = new MachineReport(request.Name!, request.Os!, request.Arch!, request.ProgramVersion!, request.Docker!, request.DockerMemoryBytes);
         // The machine was removed between finding the key and now, and the key with it.
         return await store.Hello(context.Machine(), report, context.RequestAborted)
             ? TypedResults.Ok(new MachineHelloAnswer(release))

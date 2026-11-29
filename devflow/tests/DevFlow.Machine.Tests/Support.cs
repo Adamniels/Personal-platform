@@ -1,0 +1,267 @@
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+
+using DevFlow.Tests.Reading;
+
+using Microsoft.Extensions.Time.Testing;
+
+namespace DevFlow.Machine.Tests;
+
+/// <summary>What the machine program's tests share.</summary>
+internal static class Support
+{
+    public static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>The machine as the tests' program says it is.</summary>
+    public static ThisMachine Mini { get; } = new("mac-mini", "macos", "arm64", "2026.11.29");
+
+    /// <summary>8 GB, as Docker Desktop's <c>MemTotal</c> reports a machine given 8 GB.</summary>
+    public const long EightGb = 8L * 1024 * 1024 * 1024;
+
+    /// <summary>A synchronized writer, so a test reads what the program writes while it runs.</summary>
+    public static TextWriter Writer(out StringBuilder text)
+    {
+        text = new StringBuilder();
+        return TextWriter.Synchronized(new StringWriter(text));
+    }
+
+    /// <summary>The program with its arguments, its state in <paramref name="folder"/>, against
+    /// Dev flow in process through <paramref name="line"/>.</summary>
+    public static Task<int> Program(
+        string[] args,
+        string folder,
+        FakeDocker docker,
+        DevFlowLine line,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken stopping,
+        TimeProvider? time = null) =>
+        MachineProgram.Run(args, folder, Mini, docker.Cli, output, error, stopping, line, time ?? new WatchedClock());
+
+    /// <summary>Enrolls the program in <paramref name="folder"/> with a new code of the fixture's
+    /// user's, checking it did. Answers the machine's id.</summary>
+    public static async Task<Guid> Enroll(Routes routes, string folder, FakeDocker docker, DevFlowLine line)
+    {
+        var code = await DevFlow.Tests.Machines.Machines.NewCode(routes);
+        var exit = await Program(["enroll", Address(routes), code], folder, docker, line, Writer(out _), Writer(out var error), Ct);
+        Assert.True(exit == 0, error.ToString());
+        return Guid.Parse((string)JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(folder, "machine.json"), Ct))!["machine_id"]!);
+    }
+
+    /// <summary>Dev flow's address as the test server has it.</summary>
+    public static string Address(Routes routes) => routes.App.Server.BaseAddress.ToString().TrimEnd('/');
+
+    /// <summary>A folder of the test's own for the program's state, deleted when it ends.</summary>
+    public static TempFolder Folder() => new();
+}
+
+/// <summary>A folder of the test's own, deleted when disposed.</summary>
+internal sealed class TempFolder : IDisposable
+{
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("devflow-machine-");
+
+    /// <summary>Where the program keeps its state, not made yet, as on a new machine.</summary>
+    public string State => Path.Combine(_root.FullName, "devflow-machine");
+
+    public string MachineJson => Path.Combine(State, "machine.json");
+
+    public void Dispose() => _root.Delete(recursive: true);
+}
+
+/// <summary>
+/// The fake <c>docker</c>, <c>FakeDocker/docker</c>, copied to a folder of its own, where the test
+/// writes what Docker answers and reads what the program asked. See the script.
+/// </summary>
+internal sealed class FakeDocker : IDisposable
+{
+    private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("devflow-fake-docker-");
+
+    public FakeDocker()
+    {
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "FakeDocker", "docker"), Program);
+        File.SetUnixFileMode(Program,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        Running();
+    }
+
+    public string Program => Path.Combine(_folder.FullName, "docker");
+
+    public DockerCli Cli => new(Program);
+
+    /// <summary>Docker running with <paramref name="memory"/> bytes, as <c>docker info --format
+    /// '{{json .}}'</c> prints it, trimmed to what matters, and listing what
+    /// <see cref="Containers"/> last said.</summary>
+    public FakeDocker Running(long memory = Support.EightGb)
+    {
+        Write("info.out", $$"""{"ID":"6b1a","Containers":3,"MemTotal":{{memory}},"NCPU":8,"OperatingSystem":"Docker Desktop","ServerVersion":"29.1.2","ServerErrors":null}""" + "\n");
+        Delete("info.err", "info.exit", "ps.err", "ps.exit");
+        return this;
+    }
+
+    /// <summary>Docker not running: <c>docker info</c> prints the client's half and the server's
+    /// error and exits 1, as the CLI does, and <c>docker ps</c> fails with it.</summary>
+    public FakeDocker NotRunning(string reason)
+    {
+        Write("info.out", new JsonObject
+        {
+            ["ID"] = "",
+            ["Containers"] = 0,
+            ["MemTotal"] = 0,
+            ["ServerErrors"] = new JsonArray(reason),
+            ["ClientInfo"] = new JsonObject { ["Version"] = "29.1.2" },
+        }.ToJsonString() + "\n");
+        Write("info.err", $"ERROR: {reason}\n");
+        Write("info.exit", "1");
+        Write("ps.err", $"{reason}\n");
+        Write("ps.exit", "1");
+        return this;
+    }
+
+    /// <summary>Docker running, but <c>docker ps</c> failing with <paramref name="reason"/>, as it
+    /// does while Docker Desktop is still starting.</summary>
+    public FakeDocker ListFails(string reason)
+    {
+        Write("ps.err", $"{reason}\n");
+        Write("ps.exit", "1");
+        return this;
+    }
+
+    /// <summary>What <c>docker ps</c> lists, one <c>{{json .}}</c> line each.</summary>
+    public FakeDocker Containers(params string[] lines)
+    {
+        Write("ps.out", string.Concat(lines.Select(line => line + "\n")));
+        return this;
+    }
+
+    /// <summary>A container as <c>docker ps --format '{{json .}}'</c> prints one: its labels as one
+    /// text, <c>key=value</c> joined by commas.</summary>
+    public static string Container(string name, string state, string image, params (string Key, string Value)[] labels) =>
+        new JsonObject
+        {
+            ["Command"] = "\"/usr/local/bin/devflow-worker\"",
+            ["CreatedAt"] = "2026-11-29 09:00:00 +0000 UTC",
+            ["ID"] = "4c01db0b339c",
+            ["Image"] = image,
+            ["Labels"] = string.Join(',', labels.Select(label => $"{label.Key}={label.Value}")),
+            ["Names"] = name,
+            ["State"] = state,
+            ["Status"] = state == "running" ? "Up 2 hours" : "Exited (0) 5 minutes ago",
+        }.ToJsonString();
+
+    /// <summary>Every call so far, each its arguments.</summary>
+    public IReadOnlyList<string[]> Calls
+    {
+        get
+        {
+            var path = Path.Combine(_folder.FullName, "calls");
+            return File.Exists(path)
+                ? [.. File.ReadAllLines(path).Select(line => line.Split('\t')[..^1])]
+                : [];
+        }
+    }
+
+    public void Dispose() => _folder.Delete(recursive: true);
+
+    private void Write(string name, string text) => File.WriteAllText(Path.Combine(_folder.FullName, name), text);
+
+    private void Delete(params string[] names)
+    {
+        foreach (var name in names)
+        {
+            File.Delete(Path.Combine(_folder.FullName, name));
+        }
+    }
+}
+
+/// <summary>A call the program made, and what it was answered: the status, or the failure.</summary>
+internal sealed record Call(string Path, string Body, string Answer);
+
+/// <summary>
+/// The line to Dev flow in process: passes every call on and records it with its status, unless
+/// <see cref="Away"/>, when each fails as a connection refused does.
+/// </summary>
+internal sealed class DevFlowLine(HttpMessageHandler inner) : DelegatingHandler(inner)
+{
+    private readonly List<Call> _calls = [];
+    private volatile bool _away;
+
+    public bool Away
+    {
+        get => _away;
+        set => _away = value;
+    }
+
+    public IReadOnlyList<Call> Calls
+    {
+        get
+        {
+            lock (_calls)
+            {
+                return [.. _calls];
+            }
+        }
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+        var path = request.RequestUri!.AbsolutePath;
+        if (Away)
+        {
+            Record(new Call(path, body, "refused"));
+            throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused", new SocketException((int)SocketError.ConnectionRefused));
+        }
+
+        var response = await base.SendAsync(request, cancellationToken);
+        Record(new Call(path, body, ((int)response.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        return response;
+    }
+
+    private void Record(Call call)
+    {
+        lock (_calls)
+        {
+            _calls.Add(call);
+        }
+    }
+}
+
+/// <summary>
+/// A fake clock that says each time something starts waiting on it, and for how long, so a test
+/// moves time only once the program waits, and reads the waits it chose; the worker's tests' own.
+/// </summary>
+internal sealed class WatchedClock : FakeTimeProvider
+{
+    private readonly Channel<TimeSpan> _waits = Channel.CreateUnbounded<TimeSpan>();
+
+    public WatchedClock()
+        : base(new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero))
+    {
+    }
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = base.CreateTimer(callback, state, dueTime, period);
+        if (period == Timeout.InfiniteTimeSpan)
+        {
+            _waits.Writer.TryWrite(dueTime);
+        }
+
+        return timer;
+    }
+
+    /// <summary>The next wait started, at most ten seconds of real time from now.</summary>
+    public async Task<TimeSpan> NextWait() =>
+        await _waits.Reader.ReadAsync(Support.Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Support.Ct);
+
+    /// <summary>Waits for the next wait, checks it is <paramref name="expected"/>, and lets it
+    /// pass.</summary>
+    public async Task Pass(TimeSpan expected)
+    {
+        Assert.Equal(expected, await NextWait());
+        Advance(expected);
+    }
+}

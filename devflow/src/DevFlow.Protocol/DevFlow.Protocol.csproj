@@ -1,14 +1,15 @@
 <!--
-  What a worker and Dev flow say to each other: the worker API's paths, its requests and how they
-  are written as JSON. Dev flow's worker routes take these types and the worker sends them, so a
-  change that breaks either side fails to compile. See "The worker" in devflow/README.md.
+  What a worker, the machine program and Dev flow say to each other: the worker API's and the
+  machine API's paths, their requests and how they are written as JSON. Dev flow's routes take
+  these types and the programs send them, so a change that breaks either side fails to compile. See
+  "The worker" and "The machine program" in devflow/README.md.
 -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- The worker's runtimes, which publishing it restores this project for too, so the lock file
-         holds them. -->
-    <RuntimeIdentifiers>linux-arm64;linux-x64</RuntimeIdentifiers>
-    <!-- Its symbols inside the assembly, so the worker publishes as one file and nothing beside it. -->
+    <!-- The worker's runtimes and the machine program's, which publishing either restores this
+         project for too, so the lock file holds them. -->
+    <RuntimeIdentifiers>osx-arm64;linux-arm64;linux-x64</RuntimeIdentifiers>
+    <!-- Its symbols inside the assembly, so each program publishes as one file and nothing beside it. -->
     <DebugType>embedded</DebugType>
   </PropertyGroup>
 </Project>

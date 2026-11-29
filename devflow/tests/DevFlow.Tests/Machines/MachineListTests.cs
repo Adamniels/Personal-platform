@@ -29,7 +29,7 @@ public sealed class MachineListTests
         // is not there.
         Assert.Equal([mini.ToString(), box.ToString()], listed.Select(machine => (string)machine!["id"]!));
         var first = listed[0]!.AsObject();
-        Assert.Equal(["id", "name", "os", "arch", "program_version", "docker", "online", "last_seen_at"], first.Select(pair => pair.Key));
+        Assert.Equal(["id", "name", "os", "arch", "program_version", "docker", "docker_memory_bytes", "memory_placed_gb", "online", "last_seen_at"], first.Select(pair => pair.Key));
         Assert.Equal("mac-mini", (string)first["name"]!);
         Assert.Equal("macos", (string)first["os"]!);
         Assert.Equal("arm64", (string)first["arch"]!);

@@ -213,7 +213,7 @@ export interface paths {
         put?: never;
         /**
          * A machine says what it is and runs
-         * @description The machine's name, os, macos or linux, arch, arm64 or x64, program_version, the machine program's, and docker, running or why Docker is not. Records them and marks the machine seen now, and answers release, Dev flow's release, DEVFLOW_RELEASE, which the program updates itself to. 422 naming a field that is missing or breaks a rule: every one is required, and each text is 1 to 255 characters, not only spaces. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         * @description The machine's name, os, macos or linux, arch, arm64 or x64, program_version, the machine program's, docker, running or why Docker is not, and docker_memory_bytes, Docker's MemTotal in bytes, more than zero, which alone may be left out or null, when Docker is not running. Records them and marks the machine seen now, and answers release, Dev flow's release, DEVFLOW_RELEASE, which the program updates itself to. 422 naming a field that is missing or breaks a rule: every one but docker_memory_bytes is required, and each text is 1 to 255 characters, not only spaces. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
          */
         post: operations["machineHello"];
         delete?: never;
@@ -253,7 +253,7 @@ export interface paths {
         put?: never;
         /**
          * A machine reports what it runs and is told its slots
-         * @description containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         * @description listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
          */
         post: operations["machineSync"];
         delete?: never;
@@ -271,7 +271,7 @@ export interface paths {
         };
         /**
          * The caller's machines
-         * @description Every machine the caller enrolled, by when it did, with its name, os, arch, program_version and docker as it last said hello, both null before its first, last_seen_at, when it enrolled or last said hello, and online, whether that was less than 60 seconds ago. Never its key, and never another user's machine. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Every machine the caller enrolled, by when it did, with its name, os, arch, program_version and docker as it last said hello, both null before its first, docker_memory_bytes, Docker's memory as it last said, null before its first hello and while Docker was not running, memory_placed_gb, the sum over its wanted slots of each project's memory per worker, last_seen_at, when it enrolled or last said hello, and online, whether that was less than 60 seconds ago. Never its key, and never another user's machine. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         get: operations["listMachines"];
         put?: never;
@@ -2136,10 +2136,14 @@ export interface components {
         Machine: {
             arch: string;
             docker: null | string;
+            /** Format: int64 */
+            docker_memory_bytes: null | number;
             /** Format: uuid */
             id: string;
             /** Format: date-time */
             last_seen_at: string;
+            /** Format: int32 */
+            memory_placed_gb: number;
             name: string;
             online: boolean;
             os: string;
@@ -2165,6 +2169,8 @@ export interface components {
         MachineHelloRequest: {
             arch: null | string;
             docker: null | string;
+            /** Format: int64 */
+            docker_memory_bytes?: null | number;
             name: null | string;
             os: null | string;
             program_version: null | string;
@@ -2190,6 +2196,7 @@ export interface components {
         };
         MachineSyncRequest: {
             containers: null | components["schemas"]["MachineContainer"][];
+            listed: null | boolean;
         };
         MergeRequest: {
             head_commit: null | string;

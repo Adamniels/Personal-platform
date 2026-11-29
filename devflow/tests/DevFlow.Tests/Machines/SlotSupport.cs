@@ -98,9 +98,29 @@ internal static class Slots
     public static JsonObject Container(Guid slot, string state = "running", string? recipe = "0123456789abcdef0123456789abcdef01234567", string image = "platform-hosted/devflow-worker:2026.11.28") =>
         new() { ["slot_id"] = slot, ["state"] = state, ["recipe_version"] = recipe, ["base_image"] = image };
 
-    /// <summary>The machine's <c>sync</c>, reporting <paramref name="containers"/>.</summary>
+    /// <summary>The machine's <c>sync</c>, reporting <paramref name="containers"/> as Docker listed
+    /// them.</summary>
     public static Task<HttpContext> Sync(Routes routes, string machineKey, params JsonObject[] containers) =>
-        Workers.Workers.AsWorker(routes.App, SyncPath, new JsonObject { ["containers"] = new JsonArray([.. containers]) }.ToJsonString(), null, Machines.Bearer(machineKey));
+        Workers.Workers.AsWorker(routes.App, SyncPath, new JsonObject { ["listed"] = true, ["containers"] = new JsonArray([.. containers]) }.ToJsonString(), null, Machines.Bearer(machineKey));
+
+    /// <summary>The machine's <c>sync</c> when Docker could not list its containers.</summary>
+    public static Task<HttpContext> SyncNotListed(Routes routes, string machineKey) =>
+        Workers.Workers.AsWorker(routes.App, SyncPath, """{"listed": false, "containers": []}""", null, Machines.Bearer(machineKey));
+
+    /// <summary>A slot of the project's on the machine that is not wanted, as one is left once its
+    /// project is placed elsewhere, inserted as the superuser.</summary>
+    public static async Task<Guid> NotWanted(Routes routes, Guid user, Guid project, Guid machine)
+    {
+        await using var admin = await routes.Database.OpenAdmin(Ct);
+        return await admin.QuerySingleAsync<Guid>(new CommandDefinition(
+            """
+            INSERT INTO worker_slots (id, project_id, machine_id, user_id, kind, number, wanted)
+            VALUES (uuidv7(), @project, @machine, @user, 'worker', 1, false)
+            RETURNING id
+            """,
+            new { project, machine, user },
+            cancellationToken: Ct));
+    }
 
     /// <summary>What <c>sync</c> answered, after checking it did.</summary>
     public static async Task<JsonObject> Synced(Routes routes, string machineKey, params JsonObject[] containers)

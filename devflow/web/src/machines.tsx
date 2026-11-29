@@ -1,6 +1,6 @@
 // The "Machines" tab: the owner's machines that run the machine program, each online or since when
-// it has not been seen, with its OS, architecture, program version and Docker's state, and
-// "Remove", which asks first. "Add a machine" makes a one-time code and shows the two commands
+// it has not been seen, with its OS, architecture, program version, Docker's state and the memory
+// placed on it of Docker's, and "Remove", which asks first. "Add a machine" makes a one-time code and shows the two commands
 // that install the program with it, for any machine and for the machine the platform runs on. The
 // list is GET /devflow/api/machines, read again every ten seconds while the tab is open, so a
 // machine that enrols, or goes quiet, shows without a reload. See "The pages" and "Machines" in
@@ -38,6 +38,10 @@ export const RUN_ONE =
 	"Run one of these in a terminal on the machine. Its code enrols one machine, once.";
 
 const OS: Record<string, string> = { macos: "macOS", linux: "Linux" };
+
+/** A gigabyte as a worker's memory counts it, and as Docker's is shown. */
+const GIB = 1024 ** 3;
+const GB = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
 
 const TIME = new Intl.DateTimeFormat("en-GB", { timeStyle: "short" });
 const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
@@ -237,13 +241,46 @@ function MachineRow({
 				)}
 			</span>
 			{machine.docker === null ? null : machine.docker === "running" ? (
-				<span className={styles.meta}>Docker running</span>
+				<span className={styles.meta}>
+					<span>Docker running</span>
+					{machine.docker_memory_bytes === null ? null : (
+						<>
+							{" "}
+							· <Placed machine={machine} />
+						</>
+					)}
+				</span>
 			) : (
 				<span className={styles.docker}>
 					<Status tone="needs-you">No Docker</Status>
 					<span>{machine.docker}</span>
+					{machine.memory_placed_gb === 0 ? null : (
+						<span className={styles.meta}>
+							<Placed machine={machine} />
+						</span>
+					)}
 				</span>
 			)}
 		</li>
+	);
+}
+
+/** The memory placed on the machine, "<placed> of <Docker's> GB placed", in
+ * the danger colour and said in words when it is more than Docker has; just
+ * "<placed> GB placed" while Docker cannot say its memory. */
+function Placed({ machine }: { machine: Machine }) {
+	const docker = machine.docker_memory_bytes;
+	const over = docker !== null && machine.memory_placed_gb * GIB > docker;
+	return (
+		<span className={over ? styles.over : undefined} data-over={over}>
+			<span className={styles.mono}>{machine.memory_placed_gb}</span>
+			{docker === null ? null : (
+				<>
+					{" "}
+					of <span className={styles.mono}>{GB.format(docker / GIB)}</span>
+				</>
+			)}{" "}
+			GB placed{over ? ", more than Docker has" : null}
+		</span>
 	);
 }
