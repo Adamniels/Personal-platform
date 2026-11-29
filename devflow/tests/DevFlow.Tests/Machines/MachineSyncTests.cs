@@ -214,6 +214,93 @@ public sealed class MachineSyncTests
         Assert.Subset((await Slots.All(routes)).ToHashSet(), before.ToHashSet());
     }
 
+    [Fact]
+    public async Task ASlotsStateIsStoredAndShown()
+    {
+        await using var routes = await Routes.Start();
+        var user = Machines.User;
+        var project = await routes.Project(user, repository: 9001, name: "Fodr");
+        await WorkerStore.RecipeRead(routes.Door, user, project, Recipe, Ct);
+        var (mini, miniKey) = await Slots.Machine(routes, user, "mac-mini");
+        var (box, boxKey) = await Slots.Machine(routes, user, "build-box");
+        await Slots.Place(routes, user, project, mini, 3);
+        await Slots.Place(routes, user, project, box, 1);
+        var first = await Slots.Slot(routes, project, mini, 1);
+        var second = await Slots.Slot(routes, project, mini, 2);
+        var third = await Slots.Slot(routes, project, mini, 3);
+        var onBox = await Slots.Slot(routes, project, box, 1);
+        const string Refused = "Line 3 of .devflow/Dockerfile is COPY . /app. A worker's image is built with no files of the project.";
+
+        // Before any report, each slot is listed with no state.
+        var before = Assert.IsType<JsonArray>((await Workers.Workers.List(routes, project))["slots"]);
+        Assert.Equal(4, before.Count);
+        Assert.All(before, slot => Assert.Null(slot!["state"]));
+
+        Assert.Equal(StatusCodes.Status200OK, (await Report(routes, miniKey,
+            Slots.Container(first),
+            new JsonObject { ["slot_id"] = first, ["state"] = "running", ["problem"] = null },
+            new JsonObject { ["slot_id"] = second, ["state"] = "building", ["problem"] = null },
+            new JsonObject { ["slot_id"] = third, ["state"] = "failed", ["problem"] = Refused },
+            // Another machine's slot, which this machine cannot report.
+            new JsonObject { ["slot_id"] = onBox, ["state"] = "failed", ["problem"] = "not this machine's" })).Response.StatusCode);
+
+        var slots = Assert.IsType<JsonArray>((await Workers.Workers.List(routes, project))["slots"]).Select(slot => slot!.AsObject()).ToList();
+        foreach (var slot in slots)
+        {
+            Assert.Equal(["id", "machine_name", "kind", "number", "wanted", "state", "problem"], slot.Select(pair => pair.Key));
+        }
+
+        // By machine as the Machines tab orders them, then kind and number.
+        Assert.Equal(
+            [
+                (first.ToString(), "mac-mini", 1, "running", null),
+                (second.ToString(), "mac-mini", 2, "building", null),
+                (third.ToString(), "mac-mini", 3, "failed", Refused),
+                (onBox.ToString(), "build-box", 1, null, null),
+            ],
+            slots.Select(slot => ((string)slot["id"]!, (string)slot["machine_name"]!, (int)slot["number"]!, (string?)slot["state"], (string?)slot["problem"])));
+        Assert.All(slots, slot => Assert.Equal(("worker", true), ((string)slot["kind"]!, (bool)slot["wanted"]!)));
+
+        // A sync that says nothing of a slot keeps what it last said; one that does replaces it.
+        Assert.Equal(StatusCodes.Status200OK, (await Report(routes, miniKey, Slots.Container(first),
+            new JsonObject { ["slot_id"] = second, ["state"] = "starting", ["problem"] = null })).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status200OK, (await Slots.Sync(routes, boxKey)).Response.StatusCode);
+        slots = [.. Assert.IsType<JsonArray>((await Workers.Workers.List(routes, project))["slots"]).Select(slot => slot!.AsObject())];
+        Assert.Equal(["running", "starting", "failed", null], slots.Select(slot => (string?)slot["state"]));
+        Assert.Equal(Refused, (string?)slots[2]["problem"]);
+
+        // What breaks a rule is 422 naming it, and stores nothing.
+        foreach (var (report, field) in new[]
+        {
+            (new JsonObject { ["state"] = "running", ["problem"] = null }, "slots[0].slot_id"),
+            (new JsonObject { ["slot_id"] = first, ["state"] = "sleeping", ["problem"] = null }, "slots[0].state"),
+            (new JsonObject { ["slot_id"] = first, ["problem"] = null }, "slots[0].state"),
+            (new JsonObject { ["slot_id"] = first, ["state"] = "failed", ["problem"] = new string('x', 501) }, "slots[0].problem"),
+            (new JsonObject { ["slot_id"] = first, ["state"] = "failed", ["problem"] = " " }, "slots[0].problem"),
+        })
+        {
+            var response = await Report(routes, miniKey, Slots.Container(first), report);
+            Assert.Equal(StatusCodes.Status422UnprocessableEntity, response.Response.StatusCode);
+            Assert.Equal([field], (await Machines.Json(response))["errors"]!.AsObject().Select(pair => pair.Key));
+        }
+
+        Assert.Equal("running", (string?)Assert.IsType<JsonArray>((await Workers.Workers.List(routes, project))["slots"])[0]!["state"]);
+
+        // 500 characters, the most, is kept whole.
+        var longest = new string('y', 500);
+        await Report(routes, miniKey, Slots.Container(first), new JsonObject { ["slot_id"] = third, ["state"] = "failed", ["problem"] = longest });
+        Assert.Equal(longest, (string?)Assert.IsType<JsonArray>((await Workers.Workers.List(routes, project))["slots"])[2]!["problem"]);
+    }
+
+    /// <summary>The machine's sync, reporting the container it runs and how its slots stand.</summary>
+    private static Task<HttpContext> Report(Routes routes, string machineKey, JsonObject container, params JsonObject[] slots) =>
+        Workers.Workers.AsWorker(
+            routes.App,
+            Slots.SyncPath,
+            new JsonObject { ["listed"] = true, ["containers"] = new JsonArray(container), ["slots"] = new JsonArray([.. slots]) }.ToJsonString(),
+            null,
+            Machines.Bearer(machineKey));
+
     private static async Task<bool> Busy(Routes routes, string machineKey, Guid slot) =>
         (bool)Assert.Single((await Slots.Synced(routes, machineKey, Slots.Container(slot)))["slots"]!.AsArray(), each => (string)each!["id"]! == slot.ToString())!["busy"]!;
 }

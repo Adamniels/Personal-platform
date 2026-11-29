@@ -122,15 +122,17 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
     /// The machine's sync, as its user, through the door: marks it seen now, deletes every slot of
     /// it that is not wanted and whose container is not in <paramref name="reported"/>, since
     /// nothing runs there any more, unless <paramref name="reported"/> is null, Docker could not
-    /// list the containers, when nothing is known gone and nothing is deleted; and answers every slot left on it, each with its project's name
+    /// list the containers, when nothing is known gone and nothing is deleted; stores how each slot
+    /// in <paramref name="reports"/> stands, when it is the machine's; and answers every slot left on it, each with its project's name
     /// as containers are named, its memory, the recipe version a worker slot is built from, and
     /// whether a worker of it holds a run in progress. Only the machine's own slots are read or
     /// deleted; a reported id of another machine's slot changes nothing. Null when the machine is
     /// gone, which a key that was just found makes rare. See "Workers" in devflow/README.md.
     /// </summary>
-    public async Task<IReadOnlyList<Protocol.MachineSlot>?> Sync(MachineCaller caller, IReadOnlyCollection<Guid>? reported, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Protocol.MachineSlot>?> Sync(MachineCaller caller, IReadOnlyCollection<Guid>? reported, IReadOnlyList<Protocol.MachineSlotReport> reports, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(reports);
         var now = Now();
         var rows = await database.InUserTransaction(caller.UserId, async transaction =>
         {
@@ -141,6 +143,26 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
                     cancellationToken: cancellationToken)) == 0)
             {
                 return null;
+            }
+
+            // Only the machine's own slots: an id of another's matches no row.
+            if (reports.Count > 0)
+            {
+                await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                    """
+                    UPDATE worker_slots s SET state = r.state, problem = r.problem
+                    FROM unnest(@ids, @states, @problems) AS r(id, state, problem)
+                    WHERE s.id = r.id AND s.machine_id = @machineId
+                    """,
+                    new
+                    {
+                        caller.MachineId,
+                        ids = reports.Select(report => report.SlotId!.Value).ToArray(),
+                        states = reports.Select(report => report.State!).ToArray(),
+                        problems = reports.Select(report => report.Problem).ToArray(),
+                    },
+                    transaction,
+                    cancellationToken: cancellationToken));
             }
 
             // A slot wanted again meanwhile is not deleted: the delete reads each row as it is once

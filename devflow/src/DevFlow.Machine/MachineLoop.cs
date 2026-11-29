@@ -4,7 +4,8 @@ namespace DevFlow.Machine;
 
 /// <summary>
 /// <c>run</c>'s loop. Each turn reads Docker's state and the workers of the program's own, says
-/// hello when Docker's state or memory changed since it last did, or Dev flow was away, and syncs;
+/// hello when Docker's state or memory changed since it last did, or Dev flow was away, and syncs
+/// them with how each slot stands as the last reconcile left it;
 /// then starts the <see cref="Reconciler"/> on what the sync answered, unless one is still under
 /// way, and waits <see cref="SyncEvery"/>. A reconcile runs beside the loop, so a build that takes
 /// minutes never keeps the machine from syncing, and one starts only when none runs, on a list taken
@@ -155,7 +156,7 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
             {
                 var workers = await host.Workers(stopping);
                 _listProblem = null;
-                return (new MachineSyncRequest(true, [.. workers.Select(each => new MachineContainer(each.Slot, each.State, each.RecipeVersion, each.BaseImage))]), workers);
+                return (new MachineSyncRequest(true, [.. workers.Select(each => new MachineContainer(each.Slot, each.State, each.RecipeVersion, each.BaseImage))], reconciler.Report()), workers);
             }
             catch (HostFailedException e)
             {
@@ -173,7 +174,7 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
             _listProblem = problem;
         }
 
-        return (new MachineSyncRequest(false, []), null);
+        return (new MachineSyncRequest(false, [], reconciler.Report()), null);
     }
 
     /// <summary>Logs why, waits the current wait, and doubles it for next time, up to

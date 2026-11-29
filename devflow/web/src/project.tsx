@@ -6,11 +6,12 @@
 // runs", with its windows' switches and when it runs next, and the settings summary, whose "Edit
 // settings" opens the project's settings page. The Workers card shows, under "Where its workers
 // run", each of the user's machines with how many of the project's workers it should run and the
-// memory each gets, which the machine program makes so; then the workers that have said hello with
-// the project's key, each saying when it needs building again, why no work is handed out when none
-// is, and, behind "Start a worker", the two commands that start one. The key is shown once, as the answer that made it, with the command that saves
-// it, and never read back: after a reload the page knows only when it was made. See "The pages",
-// "Workers" and "Starting a worker" in devflow/README.md.
+// memory each gets, which the machine program makes so; then each slot as its machine program
+// last reported it, starting, building, running, waiting or failed, with what is wrong; then the
+// workers that have said hello with a key of one of the project's slots, each saying when it needs
+// building again, and why no work is handed out when none is. No key and no command is on the
+// page: the machine program starts every worker. See "The pages", "Workers" and "Starting a
+// worker" in devflow/README.md.
 import {
 	Badge,
 	Button,
@@ -18,6 +19,7 @@ import {
 	Dialog,
 	EmptyState,
 	Status,
+	type StatusTone,
 	TextField,
 } from "@platform/ui";
 import {
@@ -68,6 +70,7 @@ import { duration } from "./waiting";
 
 export type WorkerList = GetAnswer<"/projects/{id}/workers">;
 export type Worker = WorkerList["workers"][number];
+export type Slot = WorkerList["slots"][number];
 export type Placement = components["schemas"]["Placement"];
 export type PlacementRequest = components["schemas"]["PlacementRequest"];
 
@@ -98,11 +101,33 @@ export const rebuildNotice = (
 	rebuild === "recipe"
 		? `${project}'s recipe has changed: its machine rebuilds it`
 		: "A new base image was released: its machine rebuilds it";
+/** Where a slot is: its machine, and which of the project's slots there. */
+const placeLine = (machine: string, kind: string, number: number) =>
+	kind === "setup"
+		? `On ${machine}, the setup worker`
+		: `On ${machine}, worker ${number}`;
+
 /** Where a worker runs: its machine, and its slot there. */
 export const slotLine = (worker: Worker) =>
-	worker.slot_kind === "setup"
-		? `On ${worker.machine_name}, the setup worker`
-		: `On ${worker.machine_name}, worker ${worker.slot_number}`;
+	placeLine(worker.machine_name, worker.slot_kind, worker.slot_number);
+
+/** How a slot stands on its machine, as its machine program last reported
+ * it: the word and its tone. Amber is kept for what needs the owner, so a
+ * start under way is running and a wait is idle. */
+const SLOT_STATES: Record<string, { word: string; tone: StatusTone }> = {
+	starting: { word: "Starting", tone: "running" },
+	building: { word: "Building", tone: "running" },
+	running: { word: "Running", tone: "running" },
+	waiting: { word: "Waiting", tone: "idle" },
+	failed: { word: "Failed", tone: "failed" },
+};
+
+/** What a slot its machine has not reported yet says. */
+export const NOT_STARTED = "Not started";
+
+/** What a slot no longer wanted says, whose worker its machine removes once
+ * idle. */
+export const NOT_WANTED = "No longer wanted: removed once its run ends";
 /** The list's held of a pause, the only holds before the daily budget. */
 const PAUSED = ["all_paused", "paused"];
 
@@ -750,6 +775,16 @@ function WorkersPanel({
 					</p>
 				) : null}
 				{where}
+				{/* Each slot as its machine program last reported it, before
+					    any worker has said hello from it, so a build, a wait or a
+					    refused recipe is seen where it happens. */}
+				{list && list.slots.length > 0 ? (
+					<ul className={styles.workers} aria-label="Slots">
+						{list.slots.map((slot) => (
+							<SlotRow key={slot.id} slot={slot} />
+						))}
+					</ul>
+				) : null}
 				{readFailed ? (
 					<p className={styles.error} role="alert">
 						{NOT_READ}
@@ -1050,6 +1085,29 @@ export function Command({
 				</Button>
 			</div>
 		</section>
+	);
+}
+
+/** A slot as an inset row: where it is, how it stands as a status label,
+ * what is wrong, as text, when something is, and, no longer wanted, that its
+ * worker goes once its run ends. */
+function SlotRow({ slot }: { slot: Slot }) {
+	const state = slot.state ? SLOT_STATES[slot.state] : undefined;
+	return (
+		<li className={styles.worker}>
+			<span className={styles.slotLine}>
+				<span className={styles.workerName}>
+					{placeLine(slot.machine_name, slot.kind, slot.number)}
+				</span>
+				<Status tone={state?.tone ?? "idle"}>
+					{state?.word ?? NOT_STARTED}
+				</Status>
+			</span>
+			{slot.problem ? (
+				<span className={styles.problem}>{slot.problem}</span>
+			) : null}
+			{slot.wanted ? null : <span className={styles.runs}>{NOT_WANTED}</span>}
+		</li>
 	);
 }
 

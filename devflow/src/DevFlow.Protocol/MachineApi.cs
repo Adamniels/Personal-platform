@@ -83,10 +83,13 @@ public sealed record MachineHelloAnswer(string Release);
 /// is refused rather than read as a machine running nothing.</param>
 /// <param name="Containers">The containers, empty when it runs none or Docker could not list them;
 /// at most <see cref="MostContainers"/>.</param>
-public sealed record MachineSyncRequest(bool? Listed, IReadOnlyList<MachineContainer>? Containers)
+/// <param name="Slots">How each slot stands on the machine, as the program last reconciled it, at
+/// most <see cref="MostContainers"/>; a slot it says nothing of keeps what it last said. Null or
+/// left out is none, as from a program from before it reconciled.</param>
+public sealed record MachineSyncRequest(bool? Listed, IReadOnlyList<MachineContainer>? Containers, IReadOnlyList<MachineSlotReport>? Slots = null)
 {
     /// <summary>The most containers one sync reports: eight workers of a project on a machine
-    /// leave room for many projects.</summary>
+    /// leave room for many projects. The most slots it reports, too.</summary>
     public const int MostContainers = 256;
 }
 

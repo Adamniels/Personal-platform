@@ -24,11 +24,26 @@ namespace DevFlow.Workers;
 /// machine.</param>
 public sealed record Worker(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTimeOffset FirstSeenAt, DateTimeOffset LastSeenAt, string? Rebuild, string MachineName, string SlotKind, int SlotNumber);
 
+/// <summary>A slot of the project's, the place of one of its workers on a machine, and how it
+/// stands there as the machine program last reported it.</summary>
+/// <param name="Id">The slot's id.</param>
+/// <param name="MachineName">The name of the machine it is on, as it last said.</param>
+/// <param name="Kind"><c>worker</c> or <c>setup</c>.</param>
+/// <param name="Number">Its number among the project's slots of that kind on the machine.</param>
+/// <param name="Wanted">Whether a worker should run in it; one not wanted is removed once its run
+/// has ended.</param>
+/// <param name="State">One of <see cref="Protocol.SlotStates"/>, as last reported; null before its
+/// machine first reported it.</param>
+/// <param name="Problem">What is wrong, as last reported; null when nothing is.</param>
+public sealed record SlotStatus(Guid Id, string MachineName, string Kind, int Number, bool Wanted, string? State, string? Problem);
+
 /// <summary>What <c>GET /devflow/api/projects/{id}/workers</c> answers.</summary>
 /// <param name="RecipeVersion">The version of the project's recipe as Dev flow last read it, the
 /// commit; null before it has been read, or when the default branch has none.</param>
 /// <param name="Workers">Every worker that has said hello whose slot is still there, by when it
 /// first did.</param>
+/// <param name="Slots">Every slot of the project, wanted or not, by machine in the Machines tab's
+/// order, then kind and number, with how each stands on its machine.</param>
 /// <param name="Held">Why the project hands out no work whichever worker asks, the first that
 /// applies: <c>all_paused</c> when its user paused everything, <c>paused</c> when its user paused
 /// it, both from <see cref="Jobs.Pauses.PauseSql"/>; <c>stopped</c> when something landed on its default branch that Dev flow did not put
@@ -46,7 +61,7 @@ public sealed record Worker(Guid Id, string Name, string RecipeVersion, string B
 /// <param name="OnTheKey">While the project's jobs carry the API key, alone or continuing on it
 /// while the user's subscription is limited, until when and what the key cost today, by
 /// <see cref="Usage.ApiCap"/>; null while they carry the subscription.</param>
-public sealed record WorkerList(string? RecipeVersion, IReadOnlyList<Worker> Workers, string? Held, string? CannotRun = null, BudgetHold? Budget = null, KeyState? OnTheKey = null);
+public sealed record WorkerList(string? RecipeVersion, IReadOnlyList<Worker> Workers, IReadOnlyList<SlotStatus> Slots, string? Held, string? CannotRun = null, BudgetHold? Budget = null, KeyState? OnTheKey = null);
 
 /// <summary>A project whose jobs carry the API key, as its page says it.</summary>
 /// <param name="Until">For one continuing on the key, the subscription's reset, in the user's
@@ -281,9 +296,21 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
                 new { projectId, image },
                 transaction,
                 cancellationToken: cancellationToken));
+            var slots = await transaction.Connection!.QueryAsync<SlotStatus>(new CommandDefinition(
+                """
+                SELECT s.id AS Id, m.name AS MachineName, s.kind AS Kind, s.number AS Number, s.wanted AS Wanted,
+                       s.state AS State, s.problem AS Problem
+                FROM worker_slots s JOIN machines m ON m.id = s.machine_id
+                WHERE s.project_id = @projectId
+                ORDER BY m.first_seen_at, m.id, s.kind, s.number
+                """,
+                new { projectId },
+                transaction,
+                cancellationToken: cancellationToken));
             return new WorkerList(
                 project.RecipeVersion,
                 [.. rows.Select(row => new Worker(row.Id, row.Name, row.RecipeVersion, row.BaseImage, GitHubLink.Utc(row.FirstSeenAt), GitHubLink.Utc(row.LastSeenAt), row.Rebuild, row.MachineName, row.SlotKind, row.SlotNumber))],
+                [.. slots],
                 project.Held,
                 Budget: BudgetHold.Of(budget),
                 OnTheKey: KeyState.Of(onTheKey));

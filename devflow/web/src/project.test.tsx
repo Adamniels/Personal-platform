@@ -20,6 +20,7 @@ import {
 	type PlacementRequest,
 	ProjectPage,
 	type ProjectPageProps,
+	type Slot,
 	type Worker,
 	type WorkerList,
 } from "./project";
@@ -106,8 +107,26 @@ const worker = (name: string, lastSeen: string): Worker => ({
 const EMPTY: WorkerList = {
 	recipe_version: null,
 	workers: [],
+	slots: [],
 	held: null,
 };
+
+/** A slot on a machine, wanted, as its machine program last reported it. */
+const slot = (
+	number: number,
+	state: Slot["state"],
+	problem: string | null = null,
+	more: Partial<Slot> = {},
+): Slot => ({
+	id: `0190a8f0-0000-7000-8000-00000000050${number}`,
+	machine_name: "mac-mini",
+	kind: "worker",
+	number,
+	wanted: true,
+	state,
+	problem,
+	...more,
+});
 
 /** A project that runs always, as a new one does. */
 const ALWAYS: ProjectSchedules = {
@@ -1340,6 +1359,56 @@ describe("a project that hands out no work", () => {
 });
 
 describe("the workers", () => {
+	test("each slot shows how it stands on its machine", async () => {
+		const refused =
+			"Line 3 of .devflow/Dockerfile is COPY . /app. A worker's image is built with no files of the project.";
+		renderPage({
+			list: {
+				slots: [
+					slot(1, "running"),
+					slot(2, "building"),
+					slot(3, "failed", refused),
+					slot(1, "waiting", "Waiting for the base image", {
+						machine_name: "build-box",
+					}),
+					slot(1, null, null, { machine_name: "old-box", kind: "setup" }),
+					slot(4, "running", null, { wanted: false }),
+				],
+			},
+		});
+
+		const rows = within(
+			await screen.findByRole("list", { name: "Slots" }),
+		).getAllByRole("listitem") as HTMLElement[];
+		const shown = rows.map((row) => within(row));
+		expect(rows).toHaveLength(6);
+		const [running, building, failed, waiting, unreported, draining] = shown;
+		expect(running?.getByText("On mac-mini, worker 1")).toBeTruthy();
+		expect(running?.getByText("Running")).toBeTruthy();
+		expect(building?.getByText("On mac-mini, worker 2")).toBeTruthy();
+		expect(building?.getByText("Building")).toBeTruthy();
+		expect(failed?.getByText("Failed")).toBeTruthy();
+		// The problem as text, whatever it holds.
+		expect(failed?.getByText(refused)).toBeTruthy();
+		expect(waiting?.getByText("On build-box, worker 1")).toBeTruthy();
+		expect(waiting?.getByText("Waiting")).toBeTruthy();
+		expect(waiting?.getByText("Waiting for the base image")).toBeTruthy();
+		expect(unreported?.getByText("On old-box, the setup worker")).toBeTruthy();
+		expect(unreported?.getByText("Not started")).toBeTruthy();
+		expect(draining?.getByText("Running")).toBeTruthy();
+		expect(
+			draining?.getByText("No longer wanted: removed once its run ends"),
+		).toBeTruthy();
+		expect(running?.queryByText(/No longer wanted/)).toBeNull();
+	});
+
+	test("a project with no slot lists none", async () => {
+		renderPage();
+		const workers = within(await panel());
+		await workers.findByText(NO_WORKER);
+		expect(workers.queryByRole("list", { name: "Slots" })).toBeNull();
+	});
+
 	test("a project that hands out no work for the Claude login says why", async () => {
 		renderPage({ list: { held: "no_claude_login" } });
 		const workers = within(await panel());
