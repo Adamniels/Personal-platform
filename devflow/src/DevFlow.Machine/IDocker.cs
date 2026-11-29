@@ -66,8 +66,24 @@ internal interface IDocker
 
     /// <summary>Builds <paramref name="recipe"/>, a Dockerfile, from standard input with no
     /// context, as <paramref name="tag"/>, with <paramref name="buildArgs"/>. Throws
-    /// <see cref="DockerFailedException"/> with why when it fails.</summary>
+    /// <see cref="DockerFailedException"/> with why when it fails: the last
+    /// <see cref="DockerCli.BuildLines"/> lines it wrote, at most a slot's problem.</summary>
     Task Build(string tag, IReadOnlyList<KeyValuePair<string, string>> buildArgs, string recipe, CancellationToken cancellationToken);
+
+    /// <summary>Every tag of <paramref name="repository"/>, such as
+    /// <c>devflow-fodr:0123456789ab-9ed505509bcb</c>, and no image of another repository, nor one
+    /// without a tag. Throws <see cref="DockerFailedException"/> when Docker cannot say.</summary>
+    Task<IReadOnlyList<string>> Images(string repository, CancellationToken cancellationToken);
+
+    /// <summary>The image of every container on the machine, running or not, the owner's too, as
+    /// it was named when it was started. Throws <see cref="DockerFailedException"/> when Docker
+    /// cannot say.</summary>
+    Task<IReadOnlySet<string>> ImagesInUse(CancellationToken cancellationToken);
+
+    /// <summary>Removes the tag <paramref name="image"/>, never by force, so Docker refuses one a
+    /// container uses; one already gone is no failure. Throws
+    /// <see cref="DockerFailedException"/> with why when it fails.</summary>
+    Task RemoveImage(string image, CancellationToken cancellationToken);
 
     /// <summary>The labels of the container named <paramref name="name"/>, anyone's, or null when
     /// there is none. Throws <see cref="DockerFailedException"/> when Docker cannot say.</summary>

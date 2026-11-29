@@ -208,7 +208,27 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         public sealed record Unbuilt(StartOutcome.Problem Problem) : ImageOutcome;
     }
 
-    public Task RemoveUnusedImages(string projectName, CancellationToken cancellationToken) => Task.CompletedTask;
+    public async Task RemoveUnusedImages(string projectName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // The images first, then what the containers use, so one that came into use between
+            // the two lists is kept.
+            var images = await docker.Images(Repository(projectName), cancellationToken);
+            var used = await docker.ImagesInUse(cancellationToken);
+            foreach (var image in images)
+            {
+                if (!used.Contains(image))
+                {
+                    await docker.RemoveImage(image, cancellationToken);
+                }
+            }
+        }
+        catch (DockerFailedException e)
+        {
+            throw new HostFailedException(e.Message);
+        }
+    }
 
     public async Task Remove(HostedWorker worker, CancellationToken cancellationToken)
     {

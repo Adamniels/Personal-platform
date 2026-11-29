@@ -124,8 +124,9 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
     /// nothing runs there any more, unless <paramref name="reported"/> is null, Docker could not
     /// list the containers, when nothing is known gone and nothing is deleted; stores how each slot
     /// in <paramref name="reports"/> stands, when it is the machine's; and answers every slot left on it, each with its project's name
-    /// as containers are named, its memory, the recipe version a worker slot is built from, and
-    /// whether a worker of it holds a run in progress. Only the machine's own slots are read or
+    /// as containers are named, its memory, the recipe version a worker slot is built from,
+    /// whether a worker of it holds a run in progress, and whether the owner pressed "Try again"
+    /// on it since the last sync, which it clears. Only the machine's own slots are read or
     /// deleted; a reported id of another machine's slot changes nothing. Null when the machine is
     /// gone, which a key that was just found makes rare. See "Workers" in devflow/README.md.
     /// </summary>
@@ -134,7 +135,7 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(reports);
         var now = Now();
-        var rows = await database.InUserTransaction(caller.UserId, async transaction =>
+        var rows = await database.InUserTransaction<(List<SlotRow> Slots, HashSet<Guid> Retried)?>(caller.UserId, async transaction =>
         {
             if (await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                     "UPDATE machines SET last_seen_at = @now WHERE id = @machineId",
@@ -176,7 +177,15 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
                     cancellationToken: cancellationToken));
             }
 
-            return (await transaction.Connection!.QueryAsync<SlotRow>(new CommandDefinition(
+            // "Try again", answered once: cleared first and answered for the rows it cleared,
+            // so one pressed while this sync runs waits for the next rather than being lost.
+            var retried = (await transaction.Connection!.QueryAsync<Guid>(new CommandDefinition(
+                "UPDATE worker_slots SET retry = false WHERE machine_id = @machineId AND retry RETURNING id",
+                new { caller.MachineId },
+                transaction,
+                cancellationToken: cancellationToken))).ToHashSet();
+
+            var slots = (await transaction.Connection!.QueryAsync<SlotRow>(new CommandDefinition(
                 $"""
                 SELECT s.id AS Id, s.project_id AS ProjectId, p.name AS Repository, s.kind AS Kind, s.number AS Number, s.wanted AS Wanted,
                        coalesce(ps.worker_memory_gb, @memory) AS MemoryGb,
@@ -192,9 +201,11 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
                 new { caller.MachineId, memory = Projects.WorkerMemory.Default },
                 transaction,
                 cancellationToken: cancellationToken))).ToList();
+            return (Slots: slots, Retried: retried);
         }, cancellationToken);
-        return rows?.Select(row => new Protocol.MachineSlot(
-            row.Id, row.ProjectId, Protocol.ContainerNames.Project(row.Repository), row.Kind, row.Number, row.Wanted, row.MemoryGb, row.RecipeVersion, row.Busy)).ToList();
+        return rows?.Slots.Select(row => new Protocol.MachineSlot(
+            row.Id, row.ProjectId, Protocol.ContainerNames.Project(row.Repository), row.Kind, row.Number, row.Wanted, row.MemoryGb, row.RecipeVersion, row.Busy,
+            rows.Value.Retried.Contains(row.Id))).ToList();
     }
 
     /// <summary>The project of the machine's worker slot <paramref name="slotId"/>, as its user,

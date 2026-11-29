@@ -13,8 +13,8 @@ namespace DevFlow.Machine.Tests;
 /// The worker host over Docker, against the fake <c>docker</c> and a recipe route of its own: a
 /// worker slot's recipe fetched with its key and built FROM the base image once per version and
 /// base, or ahead of a replacement with the machine's key, the worker started with its labels, its
-/// memory and its key in the environment alone, and a container in the way that is not the
-/// program's left alone. See "The machine program" in
+/// memory and its key in the environment alone, a container in the way that is not the program's
+/// left alone, and a project's images no container uses removed. See "The machine program" in
 /// devflow/README.md.
 /// </summary>
 public sealed class DockerWorkerHostTests : IDisposable
@@ -175,16 +175,25 @@ public sealed class DockerWorkerHostTests : IDisposable
     }
 
     [Fact]
-    public async Task AFailedBuildIsTheSlotsProblemWithItsLastLine()
+    public async Task AFailedBuildIsTheSlotsProblemWithItsLastLines()
     {
-        _docker.Fails("build", "#5 [2/2] RUN apt-get install -y ripgrep\nERROR: failed to build: process \"/bin/sh -c apt-get install -y ripgrep\" did not complete successfully: exit code: 100");
+        // BuildKit's progress, then its error: 24 lines, of which the last 20 are kept.
+        var lines = Enumerable.Range(1, 22).Select(line => $"#5 {line}.0 step {line}").Append("#5 ERROR: process did not complete").Append("ERROR: failed to build: exit code: 100").ToList();
+        _docker.Fails("build", string.Join('\n', lines));
 
         var outcome = await Start(Worker(1), "dfw_key");
 
-        Assert.Equal(
-            new StartOutcome.Problem(SlotStates.Failed, "failed to build: process \"/bin/sh -c apt-get install -y ripgrep\" did not complete successfully: exit code: 100"),
-            outcome);
+        Assert.Equal(new StartOutcome.Problem(SlotStates.Failed, string.Join('\n', lines.TakeLast(20))), outcome);
         Assert.Empty(Calls("run"));
+
+        // Longer than a problem holds, its end is kept, where the error is.
+        var long_ = Enumerable.Range(1, 20).Select(line => $"#5 {line}.0 {new string('x', 40)}").Append("ERROR: failed to build").ToList();
+        _docker.Fails("build", string.Join('\n', long_));
+
+        var cut = Assert.IsType<StartOutcome.Problem>(await Start(Worker(1), "dfw_key"));
+
+        Assert.Equal(SlotStates.MostProblem, cut.Text.Length);
+        Assert.EndsWith("\nERROR: failed to build", cut.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -226,7 +235,7 @@ public sealed class DockerWorkerHostTests : IDisposable
 
         var problem = await _host.Build(Worker(1), Base, () => _building++, Ct);
 
-        Assert.Equal(new StartOutcome.Problem(SlotStates.Failed, "failed to build: exit code: 100"), problem);
+        Assert.Equal(new StartOutcome.Problem(SlotStates.Failed, "#5 [2/2] RUN apt-get install -y ripgrep\nERROR: failed to build: exit code: 100"), problem);
 
         // A refused recipe too, and Dev flow away is a wait.
         _recipes.Status = HttpStatusCode.UnprocessableEntity;
@@ -243,6 +252,33 @@ public sealed class DockerWorkerHostTests : IDisposable
 
         Assert.Empty(_recipes.Keys);
         Assert.Empty(_docker.Calls);
+    }
+
+    [Fact]
+    public async Task OldImagesOfAProjectAreRemoved()
+    {
+        const string Old = "devflow-fodr:fedcba987654-9ed505509bcb";
+        const string OldBase = "devflow-fodr:0123456789ab-ceae12d75a08";
+        const string Another = "devflow-fodr-web:fedcba987654-9ed505509bcb";
+        _docker.HasImage(Tag).HasImage(Old).HasImage(OldBase).HasImage(Another);
+        // The worker just started runs Tag; a container of the owner's runs OldBase.
+        _docker.ImagesInUse(Tag, OldBase, "postgres:18");
+
+        await _host.RemoveUnusedImages("fodr", Ct);
+
+        // Only the project's own tag that no container uses, never another project's, and never
+        // the base image.
+        Assert.Equal([["image", "rm", Old]], Calls("image").Where(call => call[1] == "rm"));
+        Assert.False(await _docker.Cli.ImageExists(Old, Ct));
+        Assert.True(await _docker.Cli.ImageExists(Tag, Ct));
+        Assert.True(await _docker.Cli.ImageExists(OldBase, Ct));
+        Assert.True(await _docker.Cli.ImageExists(Another, Ct));
+        Assert.True(await _docker.Cli.ImageExists(Base, Ct));
+
+        // Docker failing is the host failing, with why.
+        _docker.HasImage(Old).Fails("image-rm", "Error response from daemon: conflict: unable to remove repository reference");
+        var failed = await Assert.ThrowsAsync<HostFailedException>(() => _host.RemoveUnusedImages("fodr", Ct));
+        Assert.Contains("conflict", failed.Message, StringComparison.Ordinal);
     }
 
     [Fact]
