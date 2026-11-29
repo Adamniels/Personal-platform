@@ -63,6 +63,11 @@ internal static class MachineProgram
             return WrongSetting;
         }
 
+        if (ThisMachine.InTheClear(origin))
+        {
+            await error.WriteLineAsync($"Warning: {origin.GetLeftPart(UriPartial.Authority)} is plain http to another machine, so this machine's key will travel in the clear. Use Dev flow's https address unless the network between them is trusted.");
+        }
+
         using var http = MachineClient.CreateHttpClient(origin, key: null, handler);
         var answer = await new MachineClient(http).Enroll(new EnrollRequest(code.Trim(), machine.Name, machine.Os, machine.Arch), stopping);
         switch (answer.Kind)

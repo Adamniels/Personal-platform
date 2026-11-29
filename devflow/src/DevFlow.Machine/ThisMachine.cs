@@ -49,4 +49,10 @@ internal sealed record ThisMachine(string Name, string Os, string Arch, string V
         && uri.AbsolutePath == "/" && uri.Query.Length == 0 && uri.Fragment.Length == 0 && uri.UserInfo.Length == 0
             ? uri
             : null;
+
+    /// <summary>Whether calls to <paramref name="origin"/> carry the key in the clear beyond this
+    /// machine: <c>http</c> to a host that is not loopback. Allowed, since the local command of "Add
+    /// a machine" names <c>DEVFLOW_LOCAL_URL</c>, which may be such an address, but warned of.</summary>
+    public static bool InTheClear(Uri origin) =>
+        origin.Scheme == Uri.UriSchemeHttp && !origin.IsLoopback;
 }

@@ -65,6 +65,29 @@ public sealed class MachineEnrollTests
         Assert.Equal(["machine.json"], Directory.GetFiles(folder.State).Select(Path.GetFileName));
     }
 
+    [Theory]
+    [InlineData("http://192.168.1.20:9080", true)]
+    [InlineData("http://mini.example", true)]
+    [InlineData("http://localhost", false)]
+    [InlineData("http://127.0.0.1:8084", false)]
+    [InlineData("http://[::1]:8084", false)]
+    [InlineData("https://mini.example", false)]
+    public async Task PlainHttpBeyondThisMachineIsWarnedOf(string address, bool warned)
+    {
+        await using var routes = await Routes.Start();
+        using var folder = Folder();
+        using var docker = new FakeDocker();
+        using var line = new DevFlowLine(routes.App.Server.CreateHandler());
+
+        var exit = await Program(["enroll", address, await MachineRoutes.NewCode(routes)], folder.State, docker, line, Writer(out _), Writer(out var error), Ct);
+
+        // Enrolled either way, since the local command may name such an address, but told the key
+        // would travel in the clear.
+        Assert.Equal(0, exit);
+        Assert.True(File.Exists(folder.MachineJson));
+        Assert.Equal(warned, error.ToString().Contains("in the clear", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AWrongCodeSavesNothing()
     {

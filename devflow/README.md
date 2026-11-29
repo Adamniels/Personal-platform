@@ -2647,6 +2647,9 @@ its mode, as SSH refuses a private key.
 from "Add a machine", the machine's host name as its name, and its OS and architecture, saves the
 address, the machine id and the key it is answered, and prints nothing of the key. Enrolling again
 overwrites `machine.json`, which moves the machine to a new key. A refused code writes nothing.
+An `http` address to a host that is not loopback is enrolled but warned of on standard error,
+since the key would travel in the clear: it is not refused, because `DEVFLOW_LOCAL_URL`, which the
+local command names, is `http` and may be set to such an address.
 
 **`devflow-machine run`** says hello with `name`, `os`, `arch`, `program_version` and `docker` and
 `docker_memory_bytes`, from `docker info --format '{{json .}}'`, whose `MemTotal` is the memory,
