@@ -169,6 +169,15 @@ internal sealed class FakeDocker : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(_folder.FullName, "images"));
         File.WriteAllText(Path.Combine(_folder.FullName, "images", image.Replace('/', '_').Replace(':', '_')), "");
+        File.AppendAllText(Path.Combine(_folder.FullName, "images.list"), image + "\n");
+        return this;
+    }
+
+    /// <summary>The image of each container on the machine, the owner's too, as <c>docker ps
+    /// --all --format '{{.Image}}'</c> prints them.</summary>
+    public FakeDocker ImagesInUse(params string[] images)
+    {
+        Write("ps-images.out", string.Concat(images.Select(image => image + "\n")));
         return this;
     }
 
@@ -187,8 +196,8 @@ internal sealed class FakeDocker : IDisposable
         return this;
     }
 
-    /// <summary><c>docker <paramref name="command"/></c>, <c>build</c>, <c>run</c> or <c>rm</c>,
-    /// failing with <paramref name="error"/> on standard error.</summary>
+    /// <summary><c>docker <paramref name="command"/></c>, <c>build</c>, <c>run</c>, <c>rm</c> or
+    /// <c>image-rm</c>, failing with <paramref name="error"/> on standard error.</summary>
     public FakeDocker Fails(string command, string error)
     {
         Write($"{command}.err", error.EndsWith('\n') ? error : error + "\n");

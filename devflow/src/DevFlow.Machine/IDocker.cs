@@ -17,7 +17,10 @@ internal sealed record DockerState(string Docker, long? MemoryBytes)
 /// <param name="RecipeVersion">The recipe it was built from, <see cref="DockerLabels.RecipeVersion"/>;
 /// null for a setup worker, which runs the base image itself.</param>
 /// <param name="BaseImage">The base image it runs on, <see cref="DockerLabels.BaseImage"/>.</param>
-internal sealed record DockerContainer(Guid Slot, string Name, string State, string? RecipeVersion, string BaseImage);
+/// <param name="MemoryGb">The memory it was started with in whole gigabytes,
+/// <see cref="DockerLabels.MemoryGb"/>; null when it has no such label, or one that is no
+/// number.</param>
+internal sealed record DockerContainer(Guid Slot, string Name, string State, string? RecipeVersion, string BaseImage, int? MemoryGb = null);
 
 /// <summary>Docker could not be asked, or did not answer: why, in a line for the log.</summary>
 internal sealed class DockerFailedException(string reason) : Exception(reason);
@@ -33,6 +36,7 @@ internal static class DockerLabels
     public const string Slot = "devflow.slot";
     public const string RecipeVersion = "devflow.recipe_version";
     public const string BaseImage = "devflow.base_image";
+    public const string MemoryGb = "devflow.memory_gb";
 
     /// <summary>The recipe label's value for a setup worker, which runs the base image itself and
     /// so was built from no recipe.</summary>

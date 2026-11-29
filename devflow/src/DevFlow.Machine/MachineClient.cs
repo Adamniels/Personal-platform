@@ -113,6 +113,25 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys
         using var request = new HttpRequestMessage(HttpMethod.Get, WorkerApi.RecipePath);
         // A header on the request is sent instead of the client's own, the machine's key.
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        return await FetchRecipe(request, "Dev flow refused the slot's key, replaced since; it is started again with a new one.", stopping);
+    }
+
+    /// <summary>
+    /// The recipe of the machine's worker slot <paramref name="slotId"/>, fetched with the
+    /// machine's own key at <see cref="MachineApi.SlotRecipePath"/>, as <see cref="Recipe"/>
+    /// answers it: to build a worker's new image while the slot's old worker still holds a run,
+    /// which a new slot key would end. Never throws for Dev flow being away.
+    /// </summary>
+    public async Task<RecipeAnswer> SlotRecipe(Guid slotId, CancellationToken stopping)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, MachineApi.SlotRecipePath(slotId));
+        return await FetchRecipe(request, "Dev flow refused the machine's key for the recipe.", stopping);
+    }
+
+    /// <summary>Sends <paramref name="request"/> for a recipe and reads what it answered, a
+    /// <c>401</c> as <paramref name="refused"/>, which passes by itself.</summary>
+    private async Task<RecipeAnswer> FetchRecipe(HttpRequestMessage request, string refused, CancellationToken stopping)
+    {
         try
         {
             using var response = await http.SendAsync(request, stopping);
@@ -128,7 +147,7 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys
                 case HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity:
                     return new RecipeAnswer.Refused(await ProblemDetail(response, stopping) ?? $"Dev flow refused the recipe ({status}).");
                 case HttpStatusCode.Unauthorized:
-                    return new RecipeAnswer.NotNow("Dev flow refused the slot's key, replaced since; it is started again with a new one.");
+                    return new RecipeAnswer.NotNow(refused);
                 case >= HttpStatusCode.InternalServerError:
                     return new RecipeAnswer.NotNow($"Dev flow answered {status} for the recipe{(await ProblemDetail(response, stopping) is { } detail ? $": {detail}" : ".")}");
                 default:

@@ -239,6 +239,11 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
         await RecipeRead(database, caller.UserId, caller.ProjectId, version, cancellationToken);
     }
 
+    /// <summary>Records <paramref name="version"/> as the version of the project's recipe, the
+    /// commit it was just read at, as its user.</summary>
+    public Task RecipeRead(Guid userId, Guid projectId, string version, CancellationToken cancellationToken) =>
+        RecipeRead(database, userId, projectId, version, cancellationToken);
+
     /// <summary>Records the version of the project's recipe as last read, through the door as its
     /// user: the commit it was read at, or null when its default branch has none. The loop's reader
     /// records it too, see <see cref="Reading.ProjectReader"/>. A change brings the project's slots

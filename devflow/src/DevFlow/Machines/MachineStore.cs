@@ -197,6 +197,19 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
             row.Id, row.ProjectId, Protocol.ContainerNames.Project(row.Repository), row.Kind, row.Number, row.Wanted, row.MemoryGb, row.RecipeVersion, row.Busy)).ToList();
     }
 
+    /// <summary>The project of the machine's worker slot <paramref name="slotId"/>, as its user,
+    /// through the door; null for a slot that is not the machine's, or is its setup slot, which
+    /// runs the base image and so has no recipe.</summary>
+    public async Task<Guid?> WorkerSlotProject(MachineCaller caller, Guid slotId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        return await database.InUserTransaction(caller.UserId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
+            "SELECT project_id FROM worker_slots WHERE id = @slotId AND machine_id = @machineId AND kind = @kind",
+            new { slotId, caller.MachineId, kind = Placements.WorkerSlots.Worker },
+            transaction,
+            cancellationToken: cancellationToken)), cancellationToken);
+    }
+
     /// <summary>Now, to the microsecond Postgres keeps, so a time is stored as the page reads
     /// it.</summary>
     private DateTimeOffset Now()

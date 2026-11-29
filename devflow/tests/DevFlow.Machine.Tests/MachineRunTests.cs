@@ -161,7 +161,7 @@ public sealed class MachineRunTests
 
         // Docker lists it running from now on, as it would.
         docker.Containers(FakeDocker.Container("devflow-fodr-setup", "running", Image,
-            ("devflow.managed", "true"), ("devflow.slot", setup.ToString()), ("devflow.recipe_version", "none"), ("devflow.base_image", Image)));
+            ("devflow.managed", "true"), ("devflow.slot", setup.ToString()), ("devflow.recipe_version", "none"), ("devflow.base_image", Image), ("devflow.memory_gb", "2")));
 
         // The next sync reports the container and the slot starting, as the first reconcile left
         // it, and the Workers card shows that.

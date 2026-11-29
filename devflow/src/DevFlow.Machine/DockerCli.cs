@@ -206,12 +206,14 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
             var name = Text(container, "Names").Split(',')[0];
             var recipe = labels.GetValueOrDefault(DockerLabels.RecipeVersion);
             var image = labels.GetValueOrDefault(DockerLabels.BaseImage) is { Length: > 0 } labelled ? labelled : Text(container, "Image");
+            int? memory = int.TryParse(labels.GetValueOrDefault(DockerLabels.MemoryGb), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var gb) && gb > 0 ? gb : null;
             return new DockerContainer(
                 slot,
                 name,
                 state.Length > 0 ? Cut(state) : "unknown",
                 string.IsNullOrEmpty(recipe) || recipe == DockerLabels.NoRecipe ? null : Cut(recipe),
-                image.Length > 0 ? Cut(image) : "unknown");
+                image.Length > 0 ? Cut(image) : "unknown",
+                memory);
         }
         catch (JsonException)
         {

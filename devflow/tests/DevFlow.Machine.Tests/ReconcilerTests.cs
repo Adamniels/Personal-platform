@@ -194,4 +194,223 @@ public sealed class ReconcilerTests
         Assert.Empty(_keys.Made);
         Assert.Equal(new MachineSlotReport(slot.Id, SlotStates.Running, null), Reported(reconciler, slot));
     }
+
+    [Fact]
+    public async Task AWorkerOnAnOldRecipeIsReplacedWhenIdle()
+    {
+        var reconciler = New();
+        var slot = Worker(1, busy: true) with { RecipeVersion = NewRecipe };
+        var old = _host.Add(slot.Id);
+
+        // Busy, it is left to finish its card: nothing removed, started or minted.
+        await Reconcile(reconciler, slot);
+
+        Assert.Equal([old], _host.Listed);
+        Assert.Empty(_host.Removed);
+        Assert.Empty(_host.Started);
+        Assert.Empty(_keys.Made);
+        Assert.Equal(new MachineSlotReport(slot.Id, SlotStates.Replacing, null), Reported(reconciler, slot));
+
+        // Busy still, it stays.
+        await Reconcile(reconciler, slot);
+        Assert.Equal([old], _host.Listed);
+
+        // Its run ended: the new image was built first, then the old worker is removed and a new
+        // one started with a key minted for it, and the project's images no worker uses removed.
+        await Reconcile(reconciler, slot with { Busy = false });
+
+        Assert.Equal(["build worker 1", "remove devflow-fodr-1", "start worker 1"], _host.Events);
+        Assert.Equal([old], _host.Removed);
+        var started = Assert.Single(_host.Started);
+        Assert.Equal(Assert.Single(_keys.Made[slot.Id]), started.Key);
+        Assert.Equal(NewRecipe, Assert.Single(_host.Listed).RecipeVersion);
+        Assert.Equal(["fodr"], _host.ImagesRemoved);
+        Assert.Equal(new MachineSlotReport(slot.Id, SlotStates.Starting, null), Reported(reconciler, slot));
+
+        // Current, it is left as it is.
+        await Reconcile(reconciler, slot with { Busy = false });
+        Assert.Single(_host.Started);
+        Assert.Equal(new MachineSlotReport(slot.Id, SlotStates.Running, null), Reported(reconciler, slot));
+    }
+
+    [Fact]
+    public async Task TheNewImageIsBuiltWhileTheOldWorkerFinishes()
+    {
+        var reconciler = New();
+        var slot = Worker(1, busy: true) with { RecipeVersion = NewRecipe };
+        var old = _host.Add(slot.Id);
+        MachineSlotReport? whileBuilding = null;
+        _host.WhileBuilding = () => whileBuilding = Reported(reconciler, slot);
+
+        await Reconcile(reconciler, slot);
+
+        // Built at once, while the slot is busy, on the base the sync named, and said so.
+        var build = Assert.Single(_host.Builds);
+        Assert.Equal((slot.Id, true, NewRecipe, Base), (build.Slot.Id, build.Slot.Busy, build.Slot.RecipeVersion, build.BaseImage));
+        Assert.Equal(new MachineSlotReport(slot.Id, SlotStates.Rebuilding, null), whileBuilding);
+        Assert.Equal([old], _host.Listed);
+        Assert.Equal(new MachineSlotReport(slot.Id, SlotStates.Replacing, null), Reported(reconciler, slot));
+
+        // Built once: the next syncs, still busy, build nothing.
+        await Reconcile(reconciler, slot);
+        Assert.Single(_host.Builds);
+
+        // So the replacement waits only for the swap: no build once the run ended.
+        await Reconcile(reconciler, slot with { Busy = false });
+        Assert.Single(_host.Builds);
+        Assert.Equal(["build worker 1", "remove devflow-fodr-1", "start worker 1"], _host.Events);
+    }
+
+    [Fact]
+    public async Task ANewBaseImageReplacesEveryWorker()
+    {
+        var reconciler = New();
+        var first = Worker(1);
+        var second = Worker(2, busy: true);
+        var setup = SetupSlot();
+        _host.Add(first.Id, name: "devflow-fodr-1", baseImage: OldBase);
+        var busy = _host.Add(second.Id, name: "devflow-fodr-2", baseImage: OldBase);
+        _host.Add(setup.Id, name: "devflow-fodr-setup", recipe: null, baseImage: OldBase);
+
+        // The sync names a new base: the idle ones, the setup worker among them, are replaced at
+        // once, each one's image built first, which for the setup worker is the host's to say is
+        // nothing; the busy one waits on its new image.
+        await Reconcile(reconciler, first, second, setup);
+
+        Assert.Equal(
+            ["build worker 1", "remove devflow-fodr-1", "build worker 2", "build setup 1", "remove devflow-fodr-setup", "start worker 1", "start setup 1"],
+            _host.Events);
+        Assert.All(_host.Builds, build => Assert.Equal(Base, build.BaseImage));
+        Assert.Equal(OldBase, _host.Listed.Single(worker => worker.Slot == second.Id).BaseImage);
+        Assert.Equal(new MachineSlotReport(second.Id, SlotStates.Replacing, null), Reported(reconciler, second));
+
+        // Once idle, it is replaced too, and every worker runs on the new base.
+        await Reconcile(reconciler, first, second with { Busy = false }, setup);
+
+        Assert.Contains(busy, _host.Removed);
+        Assert.Equal(3, _host.Started.Count);
+        Assert.Equal(3, _host.Listed.Count);
+        Assert.All(_host.Listed, worker => Assert.Equal(Base, worker.BaseImage));
+        Assert.All([first, second, setup], slot => Assert.Single(_keys.Made[slot.Id]));
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(null)]
+    public async Task ChangedMemoryReplacesTheWorker(int? labelled)
+    {
+        var reconciler = New();
+        var slot = Worker(1, busy: true) with { MemoryGb = 4 };
+        var old = _host.Add(slot.Id, memoryGb: labelled);
+
+        // Busy, it finishes its card; nothing is built, since the image is the same.
+        await Reconcile(reconciler, slot);
+
+        Assert.Equal([old], _host.Listed);
+        Assert.Empty(_host.Builds);
+        Assert.Equal(new MachineSlotReport(slot.Id, SlotStates.Replacing, null), Reported(reconciler, slot));
+
+        // Idle, it is replaced with its new memory.
+        await Reconcile(reconciler, slot with { Busy = false });
+
+        Assert.Equal([old], _host.Removed);
+        Assert.Equal(4, Assert.Single(_host.Listed).MemoryGb);
+        Assert.Single(_keys.Made[slot.Id]);
+    }
+
+    [Fact]
+    public async Task AFailedBuildKeepsTheOldWorker()
+    {
+        var reconciler = New();
+        var slot = Worker(1) with { RecipeVersion = NewRecipe };
+        var old = _host.Add(slot.Id);
+        const string Lines = "#6 [2/2] RUN apt-get install -y ripgrep\n#6 0.412 E: Unable to locate package ripgrep\nERROR: failed to solve: process \"/bin/sh -c apt-get install -y ripgrep\" did not complete successfully: exit code: 100";
+        _host.BuildOutcome = _ => new StartOutcome.Problem(SlotStates.Failed, Lines);
+
+        await Reconcile(reconciler, slot);
+
+        // Idle, but kept: never removed for an image that is not there, and no key minted, so it
+        // keeps the one it has while Dev flow gives it no work.
+        Assert.Equal([old], _host.Listed);
+        Assert.Empty(_host.Removed);
+        Assert.Empty(_host.Started);
+        Assert.Empty(_keys.Made);
+        Assert.Empty(_host.ImagesRemoved);
+        Assert.Equal(new MachineSlotReport(slot.Id, SlotStates.Failed, Lines), Reported(reconciler, slot));
+
+        // Not built again at each sync, however long, while the version and the base are the same.
+        _time.Advance(TimeSpan.FromHours(1));
+        await Reconcile(reconciler, slot);
+        Assert.Single(_host.Builds);
+        Assert.Equal([old], _host.Listed);
+        Assert.Equal(new MachineSlotReport(slot.Id, SlotStates.Failed, Lines), Reported(reconciler, slot));
+    }
+
+    [Fact]
+    public async Task AFailedBuildIsTriedAgainOnTryAgainOrANewVersion()
+    {
+        var reconciler = New();
+        var slot = Worker(1) with { RecipeVersion = NewRecipe };
+        _host.Add(slot.Id);
+        _host.BuildOutcome = _ => new StartOutcome.Problem(SlotStates.Failed, "failed to solve");
+        await Reconcile(reconciler, slot);
+
+        // "Try again", which the sync answers once.
+        await Reconcile(reconciler, slot with { Retry = true });
+        Assert.Equal(2, _host.Builds.Count);
+        await Reconcile(reconciler, slot);
+        Assert.Equal(2, _host.Builds.Count);
+
+        // A new version of the recipe, which builds.
+        const string Fixed = "fedcba9876543210fedcba9876543210fedcba98";
+        _host.BuildOutcome = _ => null;
+        await Reconcile(reconciler, slot with { RecipeVersion = Fixed });
+
+        Assert.Equal(3, _host.Builds.Count);
+        Assert.Equal(Fixed, Assert.Single(_host.Listed).RecipeVersion);
+    }
+
+    [Fact]
+    public async Task AStartThatFailedIsTriedAgainAtOnceOnTryAgain()
+    {
+        var reconciler = New();
+        var slot = Worker(1);
+        _host.Outcome = _ => new StartOutcome.Problem(SlotStates.Failed, "Line 3 of .devflow/Dockerfile is COPY . /app.");
+        await Reconcile(reconciler, slot);
+
+        // Within the minute, but asked.
+        _host.Outcome = _ => new StartOutcome.Started();
+        await Reconcile(reconciler, slot with { Retry = true });
+
+        Assert.Equal(2, _host.Started.Count);
+        Assert.Equal(new MachineSlotReport(slot.Id, SlotStates.Starting, null), Reported(reconciler, slot));
+    }
+
+    [Fact]
+    public async Task AWorkerNotWantedIsNotRebuilt()
+    {
+        var reconciler = New();
+        var slot = Worker(1, wanted: false, busy: true) with { RecipeVersion = NewRecipe };
+        _host.Add(slot.Id);
+
+        await Reconcile(reconciler, slot);
+
+        Assert.Empty(_host.Builds);
+        Assert.Empty(_host.Started);
+    }
+
+    [Fact]
+    public async Task ANewBaseNotOnTheMachineKeepsTheOldWorkerWaiting()
+    {
+        var reconciler = New();
+        var slot = Worker(1);
+        var old = _host.Add(slot.Id, baseImage: OldBase);
+        _host.HasBase = false;
+
+        await Reconcile(reconciler, slot);
+
+        Assert.Equal([old], _host.Listed);
+        Assert.Empty(_host.Builds);
+        Assert.Equal(new MachineSlotReport(slot.Id, SlotStates.Waiting, "Waiting for the base image"), Reported(reconciler, slot));
+    }
 }

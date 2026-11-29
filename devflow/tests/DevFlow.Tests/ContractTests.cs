@@ -92,6 +92,7 @@ public sealed class ContractTests
             ("/devflow/api/worker/jobs/next", "post", "workerNextJob"),
             ("/devflow/api/machine/sync", "post", "machineSync"),
             ("/devflow/api/machine/slots/{id}/key", "post", "machineSlotKey"),
+            ("/devflow/api/machine/slots/{id}/recipe", "get", "machineSlotRecipe"),
         })
         {
             Assert.Equal(operation, (string?)paths[path]?[method]?["operationId"]);

@@ -7,7 +7,8 @@ namespace DevFlow.Machine.Tests;
 /// <summary>
 /// A worker host in memory, for the reconciler's tests: the workers it lists, whether it has the
 /// base image, and what it was asked to start and remove. A worker it starts is listed from then
-/// on, <c>running</c> unless a test says otherwise, as Docker would list it.
+/// on, <c>running</c> unless a test says otherwise, as Docker would list it. It records what it
+/// was asked in <see cref="Events"/>, in order, so a test reads that a build came first.
 /// </summary>
 internal sealed class FakeWorkerHost : IWorkerHost
 {
@@ -25,13 +26,38 @@ internal sealed class FakeWorkerHost : IWorkerHost
     /// <summary>Each worker removed, in order.</summary>
     public List<HostedWorker> Removed { get; } = [];
 
+    /// <summary>What building a slot's image ahead comes to; built, null, by default.</summary>
+    public Func<MachineSlot, StartOutcome.Problem?> BuildOutcome { get; set; } = _ => null;
+
+    /// <summary>Called while a build runs, once it said it is building, as a test reads how the
+    /// slot stands meanwhile.</summary>
+    public Action WhileBuilding { get; set; } = () => { };
+
+    /// <summary>Each build ahead, in order: the slot, as it stood then, and the base image.</summary>
+    public List<(MachineSlot Slot, string BaseImage)> Builds { get; } = [];
+
+    /// <summary>Each project whose unused images were removed, in order.</summary>
+    public List<string> ImagesRemoved { get; } = [];
+
+    /// <summary>Everything it was asked that changes the machine, in order: <c>build</c>,
+    /// <c>remove</c> and <c>start</c>, each with the slot's number or the worker's name.</summary>
+    public List<string> Events { get; } = [];
+
     /// <summary>The workers it lists now.</summary>
     public IReadOnlyList<HostedWorker> Listed => [.. _workers];
 
-    /// <summary>Adds a worker for <paramref name="slot"/>, as one left from before.</summary>
-    public HostedWorker Add(Guid slot, string state = HostedWorker.Running, string name = "devflow-fodr-1")
+    /// <summary>Adds a worker for <paramref name="slot"/>, as one left from before, on
+    /// <see cref="Reconciling.Recipe"/>, <see cref="Reconciling.Base"/> and 2 GB unless
+    /// said.</summary>
+    public HostedWorker Add(
+        Guid slot,
+        string state = HostedWorker.Running,
+        string name = "devflow-fodr-1",
+        string? recipe = Reconciling.Recipe,
+        string baseImage = Reconciling.Base,
+        int? memoryGb = 2)
     {
-        var worker = new HostedWorker(slot, name, state, "0123456789abcdef0123456789abcdef01234567", Reconciling.Base);
+        var worker = new HostedWorker(slot, name, state, recipe, baseImage, memoryGb);
         _workers.Add(worker);
         return worker;
     }
@@ -50,18 +76,36 @@ internal sealed class FakeWorkerHost : IWorkerHost
     public Task<StartOutcome> Start(MachineSlot slot, string baseImage, string key, Action building, CancellationToken cancellationToken)
     {
         Started.Add((slot, baseImage, key));
+        Events.Add($"start {slot.Kind} {slot.Number}");
         var outcome = Outcome(slot);
         if (outcome is StartOutcome.Started)
         {
-            _workers.Add(new HostedWorker(slot.Id, $"devflow-{slot.ProjectName}-{slot.Number}", HostedWorker.Running, slot.RecipeVersion, baseImage));
+            var name = slot.Kind == "setup" ? $"devflow-{slot.ProjectName}-setup" : $"devflow-{slot.ProjectName}-{slot.Number}";
+            _workers.Add(new HostedWorker(slot.Id, name, HostedWorker.Running, slot.RecipeVersion, baseImage, slot.MemoryGb));
         }
 
         return Task.FromResult(outcome);
     }
 
+    public Task<StartOutcome.Problem?> Build(MachineSlot slot, string baseImage, Action building, CancellationToken cancellationToken)
+    {
+        Builds.Add((slot, baseImage));
+        Events.Add($"build {slot.Kind} {slot.Number}");
+        building();
+        WhileBuilding();
+        return Task.FromResult(BuildOutcome(slot));
+    }
+
+    public Task RemoveUnusedImages(string projectName, CancellationToken cancellationToken)
+    {
+        ImagesRemoved.Add(projectName);
+        return Task.CompletedTask;
+    }
+
     public Task Remove(HostedWorker worker, CancellationToken cancellationToken)
     {
         Removed.Add(worker);
+        Events.Add($"remove {worker.Name}");
         _workers.Remove(worker);
         return Task.CompletedTask;
     }
@@ -95,6 +139,12 @@ internal static class Reconciling
     public const string Base = "platform-hosted/devflow-worker:2026.11.29";
 
     public const string Recipe = "0123456789abcdef0123456789abcdef01234567";
+
+    /// <summary>The recipe after a change to <c>.devflow/</c>.</summary>
+    public const string NewRecipe = "89abcdef0123456789abcdef0123456789abcdef";
+
+    /// <summary>The base image of the release before.</summary>
+    public const string OldBase = "platform-hosted/devflow-worker:2026.11.22";
 
     public static readonly Guid Fodr = Guid.CreateVersion7();
 
