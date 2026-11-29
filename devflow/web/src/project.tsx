@@ -117,6 +117,8 @@ export const slotLine = (worker: Worker) =>
 const SLOT_STATES: Record<string, { word: string; tone: StatusTone }> = {
 	starting: { word: "Starting", tone: "running" },
 	building: { word: "Building", tone: "running" },
+	rebuilding: { word: "Rebuilding", tone: "running" },
+	replacing: { word: "Running", tone: "running" },
 	running: { word: "Running", tone: "running" },
 	waiting: { word: "Waiting", tone: "idle" },
 	failed: { word: "Failed", tone: "failed" },
@@ -128,6 +130,14 @@ export const NOT_STARTED = "Not started";
 /** What a slot no longer wanted says, whose worker its machine removes once
  * idle. */
 export const NOT_WANTED = "No longer wanted: removed once its run ends";
+
+/** What a slot whose worker is on an old recipe, base image or memory says
+ * while that worker finishes the card it is on, before it is rebuilt. */
+export const FINISHES_FIRST = "Finishes its card, then is rebuilt";
+
+/** What a failed slot says once "Try again" was asked. */
+export const RETRY_ASKED = "Its machine tries again at its next sync.";
+export const RETRY_FAILED = "Try again could not be asked. Try once more.";
 /** The list's held of a pause, the only holds before the daily budget. */
 const PAUSED = ["all_paused", "paused"];
 
@@ -178,6 +188,9 @@ export type ProjectApi = SettingsApi &
 		/** Sets the memory each of its workers is given, in GB, answering it
 		 * as saved. */
 		saveWorkerMemory: (id: string, gb: number) => Promise<number>;
+		/** "Try again" on one of its slots, whose machine's next sync tries
+		 * again what failed. */
+		retrySlot: (id: string, slot: string) => Promise<void>;
 		/** Pauses the project, or continues it. */
 		pauseProject: (id: string, paused: boolean) => Promise<void>;
 		/** Pauses the project and stops every run of it under way, answering
@@ -221,6 +234,7 @@ export function ProjectPage({
 	loadPlacements,
 	savePlacements,
 	saveWorkerMemory,
+	retrySlot,
 	pauseProject,
 	stopNow,
 	loadSettings,
@@ -485,6 +499,7 @@ export function ProjectPage({
 						project={project.name}
 						now={now}
 						loadWorkers={loadWorkers}
+						retrySlot={retrySlot}
 						where={
 							<WhereItRuns
 								id={id}
@@ -685,7 +700,7 @@ export function EditSettings({ id }: { id: string }) {
 
 type WorkersPanelProps = Pick<
 	ProjectPageProps,
-	"id" | "now" | "loadWorkers"
+	"id" | "now" | "loadWorkers" | "retrySlot"
 > & {
 	/** The repository's name, as the rebuild notice names the project. */
 	project: string;
@@ -703,6 +718,7 @@ function WorkersPanel({
 	project,
 	now,
 	loadWorkers,
+	retrySlot,
 	where,
 }: WorkersPanelProps) {
 	const [list, setList] = useState<WorkerList>();
@@ -781,7 +797,11 @@ function WorkersPanel({
 				{list && list.slots.length > 0 ? (
 					<ul className={styles.workers} aria-label="Slots">
 						{list.slots.map((slot) => (
-							<SlotRow key={slot.id} slot={slot} />
+							<SlotRow
+								key={slot.id}
+								slot={slot}
+								retry={() => retrySlot(id, slot.id)}
+							/>
 						))}
 					</ul>
 				) : null}
@@ -1089,10 +1109,21 @@ export function Command({
 }
 
 /** A slot as an inset row: where it is, how it stands as a status label,
- * what is wrong, as text, when something is, and, no longer wanted, that its
- * worker goes once its run ends. */
-function SlotRow({ slot }: { slot: Slot }) {
+ * what is wrong, as text, when something is, with "Try again" when it failed;
+ * no longer wanted, that its worker goes once its run ends; and, waiting to be
+ * replaced, that its worker finishes its card first. */
+function SlotRow({ slot, retry }: { slot: Slot; retry: () => Promise<void> }) {
 	const state = slot.state ? SLOT_STATES[slot.state] : undefined;
+	// Asked once: the next sync answers it, and the card read again then shows
+	// how the slot stands.
+	const [asked, setAsked] = useState<"asking" | "asked" | "failed">();
+	const tryAgain = () => {
+		setAsked("asking");
+		retry().then(
+			() => setAsked("asked"),
+			() => setAsked("failed"),
+		);
+	};
 	return (
 		<li className={styles.worker}>
 			<span className={styles.slotLine}>
@@ -1105,6 +1136,31 @@ function SlotRow({ slot }: { slot: Slot }) {
 			</span>
 			{slot.problem ? (
 				<span className={styles.problem}>{slot.problem}</span>
+			) : null}
+			{slot.state === "replacing" ? (
+				<span className={styles.runs}>{FINISHES_FIRST}</span>
+			) : null}
+			{slot.state === "failed" ? (
+				asked === "asked" ? (
+					<span className={styles.runs} role="status">
+						{RETRY_ASKED}
+					</span>
+				) : (
+					<span className={styles.retry}>
+						<Button
+							kind="secondary"
+							onClick={tryAgain}
+							disabled={asked === "asking"}
+						>
+							Try again
+						</Button>
+						{asked === "failed" ? (
+							<span className={styles.error} role="alert">
+								{RETRY_FAILED}
+							</span>
+						) : null}
+					</span>
+				)
 			) : null}
 			{slot.wanted ? null : <span className={styles.runs}>{NOT_WANTED}</span>}
 		</li>

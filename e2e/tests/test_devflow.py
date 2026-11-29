@@ -8304,6 +8304,137 @@ def test_the_workers_card_shows_how_each_slot_stands(
     capture(page, "devflow-workers-starting")
 
 
+def test_the_workers_card_shows_a_worker_being_replaced(
+    page: Page,
+    invite_code: str,
+    base_url: str,
+    viewport: str,
+    devflow_world,
+    playwright,
+):
+    register_and_log_in(page, invite_code, base_url)
+    mini, mini_key = _new_machine_key(
+        page, playwright, base_url, "mac-mini", "macos", "arm64"
+    )
+    world = one_repository(name="Fodr")
+    add_file(world, ".devflow/Dockerfile", RECIPE)
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+    placed = page.request.put(
+        f"/devflow/api/projects/{project}/placements",
+        data=[{"machine_id": mini, "workers": 2}],
+        headers={"Origin": base_url},
+    )
+    assert placed.status == 200, placed.text()
+
+    # The recipe changed under two running workers. The machine program rebuilt
+    # the one that was idle, which said hello on the new recipe, and left the
+    # other on the old one to finish its card, as it reports in sync.
+    old = "0123456789abcdef0123456789abcdef01234567"
+    machine = playwright.request.new_context(
+        base_url=base_url, ignore_https_errors=True
+    )
+    try:
+        headers = {"Authorization": f"Bearer {mini_key}"}
+        answer = machine.post(
+            "/devflow/api/machine/sync",
+            data={"listed": True, "containers": []},
+            headers=headers,
+        )
+        assert answer.status == 200, answer.text()
+        base = answer.json()["base_image"]
+        slots = sorted(answer.json()["slots"], key=lambda each: each["number"])
+        first, second = (each["id"] for each in slots)
+        version = slots[0]["recipe_version"]
+        assert version != old
+        keys = []
+        for slot in (first, second):
+            made = machine.post(
+                f"/devflow/api/machine/slots/{slot}/key", data={}, headers=headers
+            )
+            assert made.status == 200, made.text()
+            keys.append(made.json()["key"])
+        _worker_hello(
+            playwright,
+            base_url,
+            keys[0],
+            "0190a8f0-0000-7000-8000-0000000000f1",
+            "devflow-fodr-1",
+            old,
+            base,
+        )
+        _worker_hello(
+            playwright,
+            base_url,
+            keys[1],
+            "0190a8f0-0000-7000-8000-0000000000f2",
+            "devflow-fodr-2",
+            version,
+            base,
+        )
+        reported = machine.post(
+            "/devflow/api/machine/sync",
+            data={
+                "listed": True,
+                "containers": [
+                    {
+                        "slot_id": first,
+                        "state": "running",
+                        "recipe_version": old,
+                        "base_image": base,
+                    },
+                    {
+                        "slot_id": second,
+                        "state": "running",
+                        "recipe_version": version,
+                        "base_image": base,
+                    },
+                ],
+                "slots": [
+                    {"slot_id": first, "state": "replacing", "problem": None},
+                    {"slot_id": second, "state": "running", "problem": None},
+                ],
+            },
+            headers=headers,
+        )
+        assert reported.status == 200, reported.text()
+    finally:
+        machine.dispose()
+
+    page.reload()
+    rows = page.get_by_role("list", name="Slots").get_by_role("listitem")
+    expect(rows).to_have_count(2)
+    draining = rows.filter(has_text="On mac-mini, worker 1")
+    rebuilt = rows.filter(has_text="On mac-mini, worker 2")
+    expect(draining.get_by_text("Running", exact=True)).to_be_visible()
+    expect(
+        draining.get_by_text("Finishes its card, then is rebuilt")
+    ).to_be_visible()
+    expect(rebuilt.get_by_text("Running", exact=True)).to_be_visible()
+    expect(rebuilt.get_by_text("Finishes its card, then is rebuilt")).to_have_count(
+        0
+    )
+    workers = page.get_by_role("list", name="Workers").get_by_role("listitem")
+    on_old = workers.filter(has_text="devflow-fodr-1")
+    on_new = workers.filter(has_text="devflow-fodr-2")
+    expect(
+        on_old.get_by_text(re.compile(r"recipe has changed: its machine rebuilds it"))
+    ).to_be_visible()
+    expect(on_new.get_by_text(re.compile(r"recipe has changed"))).to_have_count(0)
+    rows.first.scroll_into_view_if_needed()
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    capture(page, "devflow-workers-replacing")
+
+
 def test_i_add_a_machine(
     page: Page, invite_code: str, base_url: str, viewport: str, playwright
 ):

@@ -12,6 +12,7 @@ import type { Card as CardView, Feature as FeatureView } from "./cards";
 import type { Machine } from "./machines";
 import {
 	CHOOSE_WHERE,
+	FINISHES_FIRST,
 	heldNotice,
 	MEMORY_RANGE,
 	NO_WORKER,
@@ -20,6 +21,8 @@ import {
 	type PlacementRequest,
 	ProjectPage,
 	type ProjectPageProps,
+	RETRY_ASKED,
+	RETRY_FAILED,
 	type Slot,
 	type Worker,
 	type WorkerList,
@@ -194,6 +197,7 @@ function renderPage(
 			return Promise.resolve(2);
 		}),
 		loadWorkers: vi.fn(() => Promise.resolve(list)),
+		retrySlot: vi.fn((_id: string, _slot: string) => Promise.resolve()),
 		loadSettings: vi.fn(() =>
 			Promise.resolve({
 				pickup_label: "devflow",
@@ -1400,6 +1404,78 @@ describe("the workers", () => {
 			draining?.getByText("No longer wanted: removed once its run ends"),
 		).toBeTruthy();
 		expect(running?.queryByText(/No longer wanted/)).toBeNull();
+	});
+
+	test("a worker waiting to be replaced says it finishes its card first", async () => {
+		renderPage({
+			list: {
+				slots: [
+					slot(1, "replacing"),
+					slot(2, "rebuilding"),
+					slot(3, "running"),
+				],
+			},
+		});
+
+		const rows = within(
+			await screen.findByRole("list", { name: "Slots" }),
+		).getAllByRole("listitem") as HTMLElement[];
+		const [draining, rebuilding, rebuilt] = rows.map((row) => within(row));
+		// Busy on the old one, it runs on and says what follows.
+		expect(draining?.getByText("Running")).toBeTruthy();
+		expect(draining?.getByText(FINISHES_FIRST)).toBeTruthy();
+		expect(FINISHES_FIRST).toBe("Finishes its card, then is rebuilt");
+		// While its new image builds.
+		expect(rebuilding?.getByText("Rebuilding")).toBeTruthy();
+		expect(rebuilding?.queryByText(FINISHES_FIRST)).toBeNull();
+		expect(rebuilt?.getByText("Running")).toBeTruthy();
+		expect(rebuilt?.queryByText(FINISHES_FIRST)).toBeNull();
+		// Nothing failed, so nothing to try again.
+		expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+	});
+
+	test("a failed slot is tried again once asked", async () => {
+		const lines =
+			"#6 0.412 E: Unable to locate package ripgrep\nERROR: failed to solve: exit code: 100";
+		const api = renderPage({
+			list: { slots: [slot(1, "failed", lines), slot(2, "running")] },
+		});
+
+		const rows = within(
+			await screen.findByRole("list", { name: "Slots" }),
+		).getAllByRole("listitem") as HTMLElement[];
+		const failed = within(rows[0] as HTMLElement);
+		// The build's lines as they are.
+		expect(
+			failed.getByText((_, element) => element?.textContent === lines),
+		).toBeTruthy();
+		expect(
+			within(rows[1] as HTMLElement).queryByRole("button", {
+				name: "Try again",
+			}),
+		).toBeNull();
+
+		fireEvent.click(failed.getByRole("button", { name: "Try again" }));
+
+		expect(await failed.findByText(RETRY_ASKED)).toBeTruthy();
+		expect(api.retrySlot).toHaveBeenCalledTimes(1);
+		expect(api.retrySlot).toHaveBeenCalledWith(
+			ID,
+			"0190a8f0-0000-7000-8000-000000000501",
+		);
+		expect(failed.queryByRole("button", { name: "Try again" })).toBeNull();
+	});
+
+	test("a try again that could not be asked says so", async () => {
+		const api = renderPage({
+			list: { slots: [slot(1, "failed", "failed to solve")] },
+		});
+		api.retrySlot.mockImplementation(() => Promise.reject(new Error("503")));
+
+		fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+		expect((await screen.findByRole("alert")).textContent).toBe(RETRY_FAILED);
+		expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 	});
 
 	test("a project with no slot lists none", async () => {
