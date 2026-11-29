@@ -51,7 +51,7 @@ public sealed class DecideTests
         Found<IReadOnlyList<LabelEvent>>([new LabelEvent("devflow", LabelChange.Added, "octo-owner", Pushed.AddDays(-1))]),
         WaitConditions.Defaults,
         DecisionForOwner: false,
-        Down<IReadOnlyList<ChangedFile>>());
+        Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/lib.rs", null)]));
 
     [Fact]
     public void EverythingHoldsAndItMergesTheHead() =>
@@ -492,12 +492,65 @@ public sealed class DecideTests
             new MergeDecision.Wait(MergeCheck.CouldNotRead("the files of its pull request"), TryAgain: true),
             MergeCheck.Decide(GoodSometimes with { Files = new CodeHostResult<IReadOnlyList<ChangedFile>>.NotFound() }));
 
-        // Not ticked, a listed path merges, with nothing read.
+        // Not ticked, a listed path merges.
         Assert.Equal(new MergeDecision.Merge(Head), MergeCheck.Decide(GoodSometimes with
         {
             Conditions = GoodSometimes.Conditions with { WhenPaths = false },
-            Files = Down<IReadOnlyList<ChangedFile>>(),
+            Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/auth/login.rs", null)]),
         }));
+    }
+
+    /// <summary>A change under .github/ waits on every setting, sometimes with nothing of its own
+    /// ticked among them, before the setting's own rows and always; the first such path named, a
+    /// rename's old one too, whatever its case; files not read or at GitHub's limit decide first,
+    /// on every setting. See "The merge check" in devflow/README.md.</summary>
+    [Fact]
+    public void DotGithubIsAFixedRule()
+    {
+        var steering = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/lib.rs", null), new ChangedFile(".github/CODEOWNERS", null), new ChangedFile(".github/dependabot.yml", null)]);
+        var reason = Owners(MergeCheck.UnderDotGithub(".github/CODEOWNERS"));
+        var nothingTicked = new WaitConditions(false, false, false, "devflow-review", []);
+
+        Assert.Equal(reason, MergeCheck.Decide(Good with { Files = steering }));
+        Assert.Equal(reason, MergeCheck.Decide(Good with { WaitsForOwner = "sometimes", Conditions = nothingTicked, Files = steering }));
+        Assert.Equal(reason, MergeCheck.Decide(Good with { WaitsForOwner = "always", Files = steering }));
+        Assert.Equal(reason, MergeCheck.Decide(GoodFeature with { Files = steering }));
+
+        // Before sometimes' own rows: a marked card, a listed path and a decision all hold too.
+        Assert.Equal(reason, MergeCheck.Decide(GoodSometimes with
+        {
+            Labelled = Found<IReadOnlyList<Issue>>([CardIssue with { Labels = ["devflow", "devflow-review"] }]),
+            Conditions = GoodSometimes.Conditions with { Paths = [".github/**"] },
+            DecisionForOwner = true,
+            Files = steering,
+        }));
+
+        // After the card's own rows: an unapproved card is still that.
+        Assert.Equal(Owners(MergeCheck.NotApproved), MergeCheck.Decide(Good with { Review = null, Files = steering }));
+
+        // A rename out names the old path, and the case does not matter.
+        Assert.Equal(
+            Owners(MergeCheck.UnderDotGithub(".github/dependabot.yml")),
+            MergeCheck.Decide(Good with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("docs/dependabot.yml", ".github/dependabot.yml")]) }));
+        Assert.Equal(
+            Owners(MergeCheck.UnderDotGithub(".GitHub/actions/build/action.yml")),
+            MergeCheck.Decide(Good with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile(".GitHub/actions/build/action.yml", null)]) }));
+
+        // Only the top folder counts.
+        Assert.Equal(new MergeDecision.Merge(Head), MergeCheck.Decide(Good with
+        {
+            Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile(".githubrc", null), new ChangedFile("src/.github/x", null), new ChangedFile(".github-ci/x.yml", null)]),
+        }));
+
+        // Files that cannot all be judged, on never as on sometimes.
+        Assert.Equal(
+            new MergeDecision.Wait(MergeCheck.CouldNotRead("the files of its pull request"), TryAgain: true),
+            MergeCheck.Decide(Good with { Files = Down<IReadOnlyList<ChangedFile>>() }));
+        Assert.Equal(
+            new MergeDecision.Wait(MergeCheck.CouldNotRead("the files of its pull request"), TryAgain: true),
+            MergeCheck.Decide(Good with { WaitsForOwner = "always", Files = Down<IReadOnlyList<ChangedFile>>() }));
+        var limit = Enumerable.Range(0, ICodeHost.MostPullRequestFiles).Select(index => new ChangedFile(FormattableString.Invariant($"web/{index}.ts"), null)).ToList();
+        Assert.Equal(Owners(MergeCheck.TooManyFiles), MergeCheck.Decide(Good with { Files = Found<IReadOnlyList<ChangedFile>>(limit) }));
     }
 
     /// <summary>With the decision condition ticked, a card whose build or fix reports marked a
@@ -515,7 +568,7 @@ public sealed class DecideTests
     }
 
     /// <summary>With nothing holding it merges as with never: every condition ticked and none
-    /// holding, none ticked, and a list of paths that is empty, which needs no files read.</summary>
+    /// holding, none ticked, and a list of paths that is empty.</summary>
     [Fact]
     public void SometimesMergesWhenNothingHolds()
     {
@@ -523,7 +576,7 @@ public sealed class DecideTests
         Assert.Equal(new MergeDecision.Merge(Head), MergeCheck.Decide(GoodSometimes with
         {
             Conditions = WaitConditions.Defaults,
-            Files = Down<IReadOnlyList<ChangedFile>>(),
+            Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/auth/login.rs", null)]),
         }));
 
         // The other conditions still decide first: an unapproved card is not merged, and CI still

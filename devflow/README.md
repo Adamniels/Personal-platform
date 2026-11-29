@@ -1165,7 +1165,7 @@ does. Its read side:
   failure, never part of it; at most 3000, GitHub's limit, `ICodeHost.MostPullRequestFiles`. On
   GitHub it is `GET /repos/{owner}/{repo}/pulls/{number}/files?per_page=100`, paged to the end,
   each file's `filename` and `previous_filename`; in the fake, what the world stages for the pull
-  request. The merge check reads it for the paths of "sometimes", see "The merge check";
+  request. The merge check reads it for every card it checks, see "The merge check";
 - `Activity(user, repository, branch, since)`: what changed the branch, newest first, each a
   `BranchActivity` with the host's id, the commit before and after, when, its `ActivityKind`,
   `Push`, `ForcePush`, `BranchCreation`, `BranchDeletion`, `PullRequestMerge` or
@@ -1890,8 +1890,9 @@ presets are not stored is "Projects" in `docs/devflow-architecture.md`.
 **Paths.** `wait_paths` is a list of glob patterns, as `Microsoft.Extensions.FileSystemGlobbing`'s
 `Matcher` reads them, each from the repository's top: `*` within one folder, so `*.sql` is a file
 at the top and `**/*.sql` one anywhere; `**` across folders, as in `src/auth/**`; and a pattern
-ending in `/` meaning everything under that folder, as `.github/` does. A path is matched whatever
-its case. There is no negation. A pattern is written, at most 200 characters, with no space at
+ending in `/` meaning everything under that folder, as `migrations/` does. A path is matched
+whatever its case. A change under `.github/` needs no pattern: it waits on every setting, whatever
+the list holds, see "The merge check". There is no negation. A pattern is written, at most 200 characters, with no space at
 either end and no control character, does not start with `!` or `/`, separates folders with `/`,
 never `\`, and holds no empty, `.` or `..` folder; the list holds at most 100, and a pattern given
 twice is kept once, in its first place. `PathPatterns` in `src/DevFlow/Merging/` holds the rules and
@@ -5280,7 +5281,7 @@ five minutes, as handing out reads it; its setting, labels and trusted accounts,
 record of what was picked, and of what its newest reading in its form was handed; what its newest build or fix that succeeded left, its commit, the
 check's exit code and when it came back, which is when it was pushed; its latest review in
 `reviews`; and as the app the pull request, the statuses and check runs on its head, the open
-issues with the pick-up label, the card's edits and its label events, `ICodeHost.LabelEvents`, and, only on `sometimes` with `wait_when_paths` ticked and a path listed, the pull request's files, `ICodeHost.PullRequestFiles`. It answers `Merge(commit)`, the pull request's
+issues with the pick-up label, the card's edits and its label events, `ICodeHost.LabelEvents`, and the pull request's files, `ICodeHost.PullRequestFiles`, on every setting. It answers `Merge(commit)`, the pull request's
 head, or `Wait(reason, try_again)`, the first that holds deciding:
 
 | Order | What is read | No merge, the card's reason | Tried again |
@@ -5305,17 +5306,18 @@ head, or `Wait(reason, try_again)`, the first that holds deciding:
 | 18 | A login that is not a trusted account edited it | "The card was edited by <login> since it was picked" | no |
 | 19 | Its body or title differ from the record with no newer edit to say who | "The card changed since it was picked, and its history does not say by whom" | no |
 | 20 | It has a reading, and its body, by its SHA-256, or its title as read now differ from what its newest reading in its form was handed | "The card changed since it was read, and it was built from what was read" | no |
-| 21 | The setting is `sometimes` with `wait_when_marked` ticked, and the review label counts on the card, by its timeline | "This card is marked for your review" | no |
-| 22 | The same, with `wait_when_paths` ticked and a path listed, and the pull request's files not read | "Dev flow could not read the files of its pull request; it tries again each minute" | yes |
-| 23 | They are read, and are 3000 or more, GitHub's limit, so they may not be all | "Too many files to check the paths" | no |
-| 24 | A file, by its path or a rename's old path, matches a listed pattern, the first file and the first pattern named | "It changes <path>, which matches <pattern> on this project's list of paths" | no |
-| 25 | The same, with `wait_when_decision` ticked, and any build's or fix's report of the card marked a decision for the owner | "The agent made a decision for you" | no |
-| 26 | The setting is anything but `never` or `sometimes` | "This project waits for you on every pull request" | no |
-| 27 | CI not read | "Dev flow could not read CI on its commit; it tries again each minute" | yes |
-| 28 | A check run completed with any conclusion but `success`, or a status `failure` or `error`, the first by name | "CI failed: <name>" | no |
-| 29 | A check run queued or in progress, or a status pending | "CI is still running on its commit" | yes |
-| 30 | No check run and no status, less than 30 minutes after the push | "Waiting for CI to report on its commit" | yes |
-| 31 | None, 30 minutes or more after it | "CI did not report" | no |
+| 21 | The pull request's files not read, on every setting | "Dev flow could not read the files of its pull request; it tries again each minute" | yes |
+| 22 | They are read, and are 3000 or more, GitHub's limit, so they may not be all | "Too many files to check the paths" | no |
+| 23 | A file, by its path or a rename's old path, is under `.github/`, its first folder `.github` whatever its case, on every setting, the first such path named | "It changes <path>, which is under .github/: a change there always waits for you" | no |
+| 24 | The setting is `sometimes` with `wait_when_marked` ticked, and the review label counts on the card, by its timeline | "This card is marked for your review" | no |
+| 25 | The same, with `wait_when_paths` ticked, and a file, by its path or a rename's old path, matches a listed pattern, the first file and the first pattern named | "It changes <path>, which matches <pattern> on this project's list of paths" | no |
+| 26 | The same, with `wait_when_decision` ticked, and any build's or fix's report of the card marked a decision for the owner | "The agent made a decision for you" | no |
+| 27 | The setting is anything but `never` or `sometimes` | "This project waits for you on every pull request" | no |
+| 28 | CI not read | "Dev flow could not read CI on its commit; it tries again each minute" | yes |
+| 29 | A check run completed with any conclusion but `success`, or a status `failure` or `error`, the first by name | "CI failed: <name>" | no |
+| 30 | A check run queued or in progress, or a status pending | "CI is still running on its commit" | yes |
+| 31 | No check run and no status, less than 30 minutes after the push | "Waiting for CI to report on its commit" | yes |
+| 32 | None, 30 minutes or more after it | "CI did not report" | no |
 
 Logins and labels are compared whatever their case, as GitHub's are, and branches exactly, as git's
 are. An edit by a trusted account since the card was picked is fine, so is a change to its body or
@@ -5323,7 +5325,10 @@ title their edits explain, but not since it was read: row 20 holds the card to i
 reading's record, the body SHA-256 and title the reading was handed, since that is what it was
 built from, so a trusted edit after the reading, which can only come once the card has started,
 since one before reads it again, is the owner's to judge. A card with no reading, built before
-reading came, skips row 20. Rows 15, 17 and 21 read the labels by `LabelActors.Judge`, as picking does,
+reading came, skips row 20. Rows 21 to 23 hold on every setting, before the setting's own rows,
+since a change under `.github/` can change the project's CI or what steers the repository, so no
+setting lets one through; why it is a fixed rule and not a preset or a listed path is "The merge
+check" in `docs/devflow-architecture.md`. Rows 15, 17 and 24 read the labels by `LabelActors.Judge`, as picking does,
 see "Cards" above: the review label as one that holds back, so it counts while it is on, whoever put
 it there, and while a trusted account put it on and only someone untrusted took it off since.
 Patterns are matched as "Paths" under "Settings" above has them. Screenshots, whether tests were written and the agent's report are not on the list,
@@ -5344,7 +5349,8 @@ and "Its feature, #<parent>, changed since it was picked, and its history does n
 then the card is an open sub-issue of it in the project's repository, "The card is no longer an open
 sub-issue of its feature, #<parent>"; then the card itself, rows 14 and 16 to 20, as a card on its
 own, row 15 left out since it carries no pick-up label. None
-of these is tried again. Row 21 reads the parent first, "Its feature, #<parent>, is marked for your
+of these is tried again. Rows 21 to 23 hold for a card of a feature as for one on its own, into
+its feature's branch as into the default branch. Row 24 reads the parent first, "Its feature, #<parent>, is marked for your
 review", so the review label on a feature's parent marks every card of it, and then the card's own
 label. With `never` it merges into the feature's branch, with `sometimes` it does unless a ticked
 condition holds, and with `always` it waits on "Waiting for you" with its feature's branch as its
@@ -5406,7 +5412,7 @@ merge whose answer was lost is found merged by the next read, which records the 
 with "This project waits for you on every pull request", and the owner merges it from there as
 himself, through `POST /devflow/api/projects/{id}/cards/{number}/merge`, see "Acting from the
 page". With `sometimes`, one waits there the same way with the reason of the condition that held,
-rows 21 to 25, and none but row 22's, files not read, is tried again: a label taken off or a
+rows 24 to 26, and none of them is tried again: a label taken off or a
 setting changed later does not release it, which only his merge or his sending it back does. The setting is read fresh each
 time, so a change applies at the next check.
 

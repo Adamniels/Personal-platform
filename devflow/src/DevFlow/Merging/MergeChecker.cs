@@ -38,8 +38,6 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         var repository = new Repository(project.Installation, project.RepositoryId, project.Owner, project.Name);
         var hold = WatchStore.Read(project.Hold);
         var setting = project.Setting;
-        // The files are read only when a ticked condition needs them.
-        var readsFiles = setting is { WaitsForOwner: "sometimes", Conditions: { WhenPaths: true, Paths.Count: > 0 } };
         // Read once for the project's cards, and only when anything is read at all.
         CodeHostResult<IReadOnlyList<Issue>>? labelled = null;
         foreach (var card in due)
@@ -65,7 +63,9 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                     var subIssues = card.FeatureNumber is { } feature ? await host.SubIssues(userId, repository, feature, cancellationToken) : Unread<IReadOnlyList<SubIssue>>();
                     var featureEdits = card.FeatureNumber is { } parent ? await host.Edits(userId, repository, parent, cancellationToken) : Unread<IReadOnlyList<IssueEdit>>();
                     var featureLabelEvents = card.FeatureNumber is { } labelledParent ? await host.LabelEvents(userId, repository, labelledParent, cancellationToken) : Unread<IReadOnlyList<LabelEvent>>();
-                    var files = readsFiles && head is not null ? await host.PullRequestFiles(userId, repository, card.PullRequest, cancellationToken) : Unread<IReadOnlyList<ChangedFile>>();
+                    // The files are read for every card, whatever the setting: a change under
+                    // .github/ always waits for the owner.
+                    var files = head is not null ? await host.PullRequestFiles(userId, repository, card.PullRequest, cancellationToken) : Unread<IReadOnlyList<ChangedFile>>();
                     facts = Facts(project, card, hold, pull, statuses, checkRuns, labelled, edits, labelEvents, subIssues, featureEdits, featureLabelEvents, files);
                 }
 

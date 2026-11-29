@@ -91,6 +91,43 @@ internal static class Merged
             cancellationToken: Ct));
     }
 
+    /// <summary>The three presets, <c>waits_for_owner</c>'s values.</summary>
+    public static TheoryData<string> Presets() => ["never", "sometimes", "always"];
+
+    /// <summary>The project on one of the three presets. <c>sometimes</c> is set so that none of its
+    /// own conditions can hold: the review label and decisions not ticked, and paths ticked with no
+    /// path listed, since the table refuses <c>sometimes</c> with nothing ticked.</summary>
+    public static Task Preset(Jobs.Jobs jobs, string preset) => preset == "sometimes"
+        ? Sql(jobs, "UPDATE project_settings SET waits_for_owner = 'sometimes', wait_when_marked = false, wait_when_paths = true, wait_when_decision = false, wait_paths = '{}' WHERE project_id = @project")
+        : Waits(jobs, preset);
+
+    /// <summary>The card built on <paramref name="preset"/>, its pull request changing
+    /// <paramref name="files"/>, CI green on its head and its review an approve, the merge check
+    /// running after the approve as the fake worker runs it.</summary>
+    public static async Task ApprovedChanging(Jobs.Jobs jobs, string preset, params ChangedFile[] files)
+    {
+        await Preset(jobs, preset);
+        var built = await Built.Run(jobs, Built.Prepared(Built.Report()));
+        Ci(jobs, (string)built["head_commit"]!, GreenRuns, GreenStatuses);
+        Files(jobs, await PullNumber(jobs), files);
+        await Built.Review(jobs, Built.Verdict("approve"));
+    }
+
+    /// <summary>Stages the files the pull request changes, as GitHub lists them.</summary>
+    public static void Files(Jobs.Jobs jobs, int number, IReadOnlyList<ChangedFile> files) =>
+        Change(jobs, repository => repository with { PullRequestFiles = [new FakePullRequestFiles(number, files)] });
+
+    /// <summary>Whether the card is still due for the merge check, so tried again on the next
+    /// minute.</summary>
+    public static async Task<bool> Due(Jobs.Jobs jobs)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        return await admin.QuerySingleAsync<bool>(new CommandDefinition(
+            "SELECT merge_check_due FROM cards WHERE project_id = @project AND number = @number",
+            new { project = jobs.Project, number = Card },
+            cancellationToken: Ct));
+    }
+
     /// <summary>The project stopped, as the watch stops it for something that landed on main.</summary>
     public static async Task Stop(Jobs.Jobs jobs)
     {
