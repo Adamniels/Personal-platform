@@ -133,7 +133,9 @@ public sealed class MachineHelloTests
         Assert.Equal(("2026.11.30", true), ((string)listed[1]!["program_version"]!, (bool)listed[1]!["program_current"]!));
         Assert.Null(listed[1]!["update_problem"]);
 
-        // A machine before its first hello runs no version, so it is neither.
+        // A machine before its first hello runs no version, so it is neither. Enrolled a second
+        // later, so it lists last rather than by its id.
+        routes.Time.Advance(TimeSpan.FromSeconds(1));
         await Machines.Enrolled(routes, "new-box");
         Assert.Null((await Machines.List(routes))[2]!["program_current"]);
 

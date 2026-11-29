@@ -349,7 +349,9 @@ describe("Machines", () => {
 		expect(failed?.textContent).toContain(
 			"Program 4f2a9c1b7e20 · Older than Dev flow's",
 		);
-		expect(within(failed as HTMLElement).getByText("Not updated")).toBeDefined();
+		expect(
+			within(failed as HTMLElement).getByText("Not updated"),
+		).toBeDefined();
 		expect(within(failed as HTMLElement).getByText(problem)).toBeDefined();
 		// Older with no problem is on its way: marked, and nothing to do.
 		expect(updating?.textContent).toContain("Older than Dev flow's");
