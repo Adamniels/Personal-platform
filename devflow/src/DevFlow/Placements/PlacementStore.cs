@@ -47,6 +47,16 @@ public sealed class PlacementStore(UserDb database, TimeProvider time)
     /// <summary>The most workers of a project one machine runs.</summary>
     public const int MostWorkers = 8;
 
+    /// <summary>Marks the project's slot <paramref name="slotId"/> for "Try again", which its
+    /// machine's next <c>sync</c> answers once; false when the user has no such slot of the
+    /// project, another user's among them.</summary>
+    public async Task<bool> Retry(Guid userId, Guid projectId, Guid slotId, CancellationToken cancellationToken) =>
+        await database.InUserTransaction(userId, async transaction => await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            "UPDATE worker_slots SET retry = true WHERE id = @slotId AND project_id = @projectId",
+            new { slotId, projectId },
+            transaction,
+            cancellationToken: cancellationToken)) > 0, cancellationToken);
+
     /// <summary>The project's placements, by when each was placed and then the machines' order on
     /// the Machines tab; or null when the user has no such project.</summary>
     public async Task<IReadOnlyList<Placement>?> List(Guid userId, Guid projectId, CancellationToken cancellationToken) =>

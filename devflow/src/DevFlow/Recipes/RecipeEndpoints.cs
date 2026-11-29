@@ -62,22 +62,36 @@ public static class RecipeEndpoints
         return routes;
     }
 
-    private static async Task<Results<ContentHttpResult, ProblemHttpResult>> Serve(
+    private static Task<Results<ContentHttpResult, ProblemHttpResult>> Serve(
         HttpContext context, [FromServices] WorkerStore store, [FromServices] ICodeHost host, [FromServices] TimeProvider time)
     {
+        var caller = context.Worker();
+        return Answer(context, caller.UserId, caller.ProjectId, store, host, time);
+    }
+
+    /// <summary>The recipe of <paramref name="projectId"/>, read as <paramref name="userId"/>, as
+    /// the recipe route answers it, and the version it was read at recorded: the worker's route,
+    /// with the project of its key, and the machine's for one of its slots, with the slot's, see
+    /// <see cref="Machines.MachineEndpoints"/>.</summary>
+    public static async Task<Results<ContentHttpResult, ProblemHttpResult>> Answer(
+        HttpContext context, Guid userId, Guid projectId, WorkerStore store, ICodeHost host, TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(time);
         var headers = context.Response.Headers;
         headers.XContentTypeOptions = "nosniff";
         headers.CacheControl = "no-store";
 
-        var caller = context.Worker();
         var cancellationToken = context.RequestAborted;
-        if (await store.RepositoryOf(caller, cancellationToken) is not { } repository)
+        if (await store.RepositoryOf(userId, projectId, cancellationToken) is not { } repository)
         {
             // The project went between finding the key and now.
             return NotFound("The key's project is gone.");
         }
 
-        switch (await host.FolderFile(caller.UserId, repository, SetupFolder, RecipePath, cancellationToken))
+        switch (await host.FolderFile(userId, repository, SetupFolder, RecipePath, cancellationToken))
         {
             case CodeHostResult<FileAtCommit>.Found { Value: var file }:
                 if (file.Content.Length > MostBytes || Text(file.Content) is not { } text)
@@ -93,7 +107,7 @@ public static class RecipeEndpoints
                         refused.Line);
                 }
 
-                await store.RecipeRead(caller, file.Commit, cancellationToken);
+                await store.RecipeRead(userId, projectId, file.Commit, cancellationToken);
                 headers[VersionHeader] = file.Commit;
                 return TypedResults.Text(text, "text/plain", Encoding.UTF8);
             case CodeHostResult<FileAtCommit>.NotFound:

@@ -4,9 +4,13 @@
 # its arguments to `calls`, one line, each argument followed by a tab. See FakeDocker in Support.cs.
 #
 # - `info`, `ps`: <name>.out is written to standard output, <name>.err to standard error, and
-#   <name>.exit holds the exit code, 0 when missing.
+#   <name>.exit holds the exit code, 0 when missing. `ps ... --format {{.Image}}` answers
+#   ps-images the same way, the image of every container, the owner's too.
 # - `image inspect <image>`: there when images/<image, with / and : as _> exists, else "No such
 #   image", exit 1, as docker answers.
+# - `image ls --format ... <repository>`: each line of images.list, every image made, that starts
+#   with <repository>: and is still there.
+# - `image rm <image>`: removes images/<image>; image-rm.err and image-rm.exit fail it.
 # - `build ... -t <tag> -`: reads the recipe from standard input into build.stdin, and makes the
 #   image there; build.err and build.exit fail it, and then no image is made.
 # - `container inspect --format ... <name>`: containers/<name> is its labels as JSON when it
@@ -27,10 +31,32 @@ answer() {
   if [ -f "$here/$1.exit" ]; then exit "$(cat "$here/$1.exit")"; fi
 }
 case "$1" in
-  info | ps)
+  info)
     answer "$1"
     exit 0 ;;
+  ps)
+    for argument in "$@"; do
+      if [ "$argument" = "{{.Image}}" ]; then answer ps-images; exit 0; fi
+    done
+    answer ps
+    exit 0 ;;
   image)
+    case "$2" in
+      ls)
+        if [ -f "$here/images.list" ]; then
+          sort -u "$here/images.list" | while IFS= read -r image; do
+            case "$image" in
+              "$last":*) if [ -f "$here/images/$(file "$image")" ]; then echo "$image"; fi ;;
+            esac
+          done
+        fi
+        exit 0 ;;
+      rm)
+        answer image-rm
+        rm -f "$here/images/$(file "$last")"
+        echo "Untagged: $last"
+        exit 0 ;;
+    esac
     if [ -f "$here/images/$(file "$last")" ]; then echo "sha256:4c01db0b339c"; exit 0; fi
     echo "Error response from daemon: No such image: $last" >&2
     exit 1 ;;
@@ -43,6 +69,7 @@ case "$1" in
       previous=$argument
     done
     mkdir -p "$here/images" && : > "$here/images/$(file "$tag")"
+    echo "$tag" >> "$here/images.list"
     exit 0 ;;
   container)
     if [ -f "$here/containers/$last" ]; then cat "$here/containers/$last"; exit 0; fi

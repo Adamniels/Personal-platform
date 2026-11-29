@@ -142,6 +142,12 @@ const projectApi: ProjectApi = {
 				{ worker_memory_gb: gb },
 			)
 		).worker_memory_gb,
+	retrySlot: async (id, slot) => {
+		await client.send(
+			"POST",
+			`/projects/${encodeURIComponent(id)}/slots/${encodeURIComponent(slot)}/retry`,
+		);
+	},
 	pauseProject: async (id, paused) => {
 		await client.send("PUT", `/projects/${encodeURIComponent(id)}/paused`, {
 			paused,

@@ -763,8 +763,16 @@ not with every push; see "Setting up a project" below for why it covers `project
 it. The version Dev flow compares with is the one it last read, by the recipe route or the
 loop, so a recipe pushed to the default branch is noticed within a minute; a project whose recipe
 has not been read judges by the base image alone, since holding a worker back for what Dev flow
-does not know would stop work on a guess. Rebuilding itself, and a registry for the images, are
-part 9 of the feature.
+does not know would stop work on a guess. Its machine rebuilds and replaces it, and builds before
+it drains: the new image is built at once, while the old worker finishes its card, and the old one
+is swapped for a new one only once its slot holds no run. A build takes minutes and a card can take
+an hour, so building first makes the wait for the card the only wait, rather than a card's time and
+then a build's with the slot doing nothing; and since the old worker is never removed before its
+new image is there, a build that fails leaves the slot with a worker that holds back no card it is
+on, rather than with none. The image is fetched with the machine's own key, which may already make
+slot keys, rather than a new one for the slot, which would refuse the busy worker's next call. How
+it is done is "Replacing" under "The machine program" in `devflow/README.md`; a registry for the
+images is not built, see "The base image built on each machine" in the feature.
 
 **The agent runs behind one narrow interface**, `IAgent`, as the spec's round 4 has it: given the
 working copy, the brief, the report's schema, the limits and the credential, it answers a success
@@ -1006,7 +1014,9 @@ only in the machine's log.
 wanted is removed only once `sync` says the slot is not busy, so lowering a count, losing a recipe
 or moving a project never cuts a card off half built and leaves its branch and its run for a
 person to tidy; `jobs/next` gives that worker no new work meanwhile, so it drains by itself. A
-slot Dev flow no longer lists at all is past that: its row is gone, so it holds no run Dev flow
+worker that is not current is replaced on the same rule, its new image built first, see "A worker
+on an old recipe or base image gets no work" under "Workers". A slot Dev flow no longer lists at
+all is past that: its row is gone, so it holds no run Dev flow
 knows of, and its worker is removed at once. A dead worker is removed and started again with a new
 key, since the old key may have leaked with whatever killed it, and minting one at each start
 makes that free.

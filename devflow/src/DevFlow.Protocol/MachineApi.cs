@@ -30,6 +30,14 @@ public static class MachineApi
 
     /// <summary>Where a machine asks for a new key for its slot <paramref name="slotId"/>.</summary>
     public static string SlotKeyPath(Guid slotId) => $"{Prefix}/slots/{slotId:D}/key";
+
+    /// <summary>A machine fetches the recipe of one of its worker slots with its own key, as the
+    /// worker's <see cref="WorkerApi.RecipePath"/> answers it, to build a worker's new image while
+    /// the slot's old worker still holds a run and its key; the route's template.</summary>
+    public const string SlotRecipeRoute = Prefix + "/slots/{id:guid}/recipe";
+
+    /// <summary>Where a machine fetches the recipe of its slot <paramref name="slotId"/>.</summary>
+    public static string SlotRecipePath(Guid slotId) => $"{Prefix}/slots/{slotId:D}/recipe";
 }
 
 /// <summary>What asking for a slot's key answers, the one time the key is ever sent.</summary>
@@ -112,6 +120,14 @@ public static class SlotStates
     /// <summary>Its project's recipe is being built into the image its worker runs.</summary>
     public const string Building = "building";
 
+    /// <summary>Its worker is on an old recipe, base image or memory, and the image of the new one
+    /// is being built while the old worker still runs, so the swap waits only for its run.</summary>
+    public const string Rebuilding = "rebuilding";
+
+    /// <summary>Its worker is on an old recipe, base image or memory and holds a run: it finishes
+    /// that run, and is then removed and started again on the new one.</summary>
+    public const string Replacing = "replacing";
+
     /// <summary>Its worker's container runs.</summary>
     public const string Running = "running";
 
@@ -123,7 +139,7 @@ public static class SlotStates
     public const string Failed = "failed";
 
     /// <summary>Every state, in the order above.</summary>
-    public static readonly IReadOnlyList<string> All = [Starting, Building, Running, Waiting, Failed];
+    public static readonly IReadOnlyList<string> All = [Starting, Building, Rebuilding, Replacing, Running, Waiting, Failed];
 
     /// <summary>The most characters a problem has.</summary>
     public const int MostProblem = 500;
@@ -161,4 +177,7 @@ public sealed record MachineSyncAnswer(string BaseImage, IReadOnlyList<MachineSl
 /// Dev flow last read it; null for a setup slot, and for a project whose recipe is not read.</param>
 /// <param name="Busy">Whether a worker of the slot holds a run in progress, handed out and not
 /// ended or found lost, so the program waits for it before replacing or removing it.</param>
-public sealed record MachineSlot(Guid Id, Guid ProjectId, string ProjectName, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy);
+/// <param name="Retry">Whether the owner pressed "Try again" on the slot since the last
+/// <c>sync</c>, answered once: the program then tries again a build or a start that failed, at
+/// once.</param>
+public sealed record MachineSlot(Guid Id, Guid ProjectId, string ProjectName, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy, bool Retry = false);

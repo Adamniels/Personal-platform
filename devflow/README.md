@@ -311,10 +311,16 @@ its machine rebuilds it" or "A new base image was released: its machine rebuilds
 Under "Where its workers run", before the workers, the list "Slots" holds each of the project's
 slots from the route's `slots`, by machine, each an inset row: "On <machine>, worker <n>" or "On
 <machine>, the setup worker" in `--text` at weight 600, beside the package's `Status` for how it
-stands as its machine last reported it, "Starting", "Building" and "Running" `running`, "Waiting"
-`idle`, "Failed" `failed`, and "Not started" `idle` before its machine has reported it; under it the
-`problem` as text in `--text` at caption size, broken anywhere, when there is one; and, for a slot
-not wanted, "No longer wanted: removed once its run ends". With no slot the list is not shown.
+stands as its machine last reported it, "Starting", "Building", "Rebuilding" and "Running"
+`running`, "Waiting" `idle`, "Failed" `failed`, and "Not started" `idle` before its machine has
+reported it; under it the `problem` as text in `--text` at caption size, broken anywhere and with
+its line breaks kept, so a failed build's last lines read as Docker wrote them, when there is one;
+for a slot `replacing`, shown "Running" since its old worker runs on, "Finishes its card, then is
+rebuilt"; for a `failed` slot, the secondary button "Try again", which calls
+`POST /devflow/api/projects/{id}/slots/{slot}/retry` and is then replaced by "Its machine tries again
+at its next sync.", or, when the call failed, keeps its place with "Try again could not be asked.
+Try once more." as an alert; and, for a slot not wanted, "No longer wanted: removed once its run
+ends". With no slot the list is not shown. See "Replacing" under "The machine program".
 
 The card holds no key and no command: a worker's key is made for its slot when its machine starts
 it, and never reaches a page, see "Workers".
@@ -2508,6 +2514,11 @@ The routes, every one the user's, origin checked, in `PlacementEndpoints` and `P
   was placed, unless it rises from 0. `404` as above.
 - `PUT /devflow/api/projects/{id}/worker-memory` takes `{"worker_memory_gb"}`, a whole number from
   1 to 16, else `422` naming it, and answers it as saved. `404` as above.
+- `POST /devflow/api/projects/{id}/slots/{slot}/retry`, "Try again" on a slot, with no body, marks
+  the slot, so its machine's next `sync` answers it as `retry: true`, once, and the machine program
+  tries again at once a build or a start of its worker that failed, see "Replacing" under "The
+  machine program". Pressed again before that sync, it is still once. `204`; `404` for a slot that
+  is not the project's, or a project the caller does not have, the same for both.
 - `GET /devflow/api/projects/{id}/settings` answers `worker_memory_gb` with the others, and its
   `PUT` leaves it as it is whatever the body holds, answering it as stored.
 
@@ -2521,8 +2532,8 @@ user, and removing the machine or disconnecting the project removes them:
   first placed machine.
 - `worker_slots`: `id`, `project_id`, `machine_id`, `user_id`, `kind`, `worker` or `setup`, `number`,
   1 to 8 and always 1 for `setup`, and `wanted`, unique on `(project_id, machine_id, kind, number)`;
-  and, from `0070_slot_state.sql`, `state`, `starting`, `building`, `running`, `waiting` or
-  `failed`, and `problem`, 1 to 500 characters, not only spaces, both null until the machine first
+  and, from `0070_slot_state.sql` and `0071_slot_replacing.sql`, `state`, `starting`, `building`,
+  `rebuilding`, `replacing`, `running`, `waiting` or `failed`, and `problem`, 1 to 500 characters, not only spaces, both null until the machine first
   reports the slot in `sync` and kept when a sync says nothing of it.
 - `project_settings.worker_memory_gb`, 1 to 16, 2 by default.
 
@@ -2591,26 +2602,36 @@ The routes, in `MachineEndpoints`:
   not all zeros, `state` Docker's, `recipe_version` the recipe it was built from, null for a setup
   worker, each text 1 to 255 characters; and `slots`, how each slot stands as the program last
   reconciled it, at most 256, left out or null as none: `slot_id` given once, `state` `starting`,
-  `building`, `running`, `waiting` or `failed`, and `problem` 1 to 500 characters, not only
-  spaces, or null; else `422` naming the field. It stores each reported slot's state and problem
+  `building`, `rebuilding`, `replacing`, `running`, `waiting` or `failed`, and `problem` 1 to 500
+  characters, not only spaces, or null; else `422` naming the field. It stores each reported slot's state and problem
   when the slot is the machine's, another machine's changing nothing and a slot it says nothing of
   keeping what it had, marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is
   reported, only when `listed` is true, since a machine whose Docker could not list may still
   have every container, and answers
-  `{"base_image", "slots": [{"id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy"}]}`:
+  `{"base_image", "slots": [{"id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy", "retry"}]}`:
   `base_image`, `DEVFLOW_WORKER_IMAGE`; every slot left on the machine, wanted or not, never
   another machine's; `project_name`, the project's name as containers are named,
   `ContainerNames.Project` in `DevFlow.Protocol`, its repository's name lowercased with every
   other run of characters one hyphen, at most 40 characters, `project` if nothing is left;
   `memory_gb`, the project's memory per worker; `recipe_version`, the project's recipe as last
-  read, for a worker slot, null for a setup slot; and `busy`, whether a worker of the slot holds a
+  read, for a worker slot, null for a setup slot; `busy`, whether a worker of the slot holds a
   run handed out and not ended or found lost, so the program waits for it before replacing or
-  removing the worker. It is `MachineStore.Sync`.
+  removing the worker; and `retry`, true once after the owner pressed "Try again" on the slot,
+  which this sync clears in the same transaction, `worker_slots.retry` from
+  `0072_slot_retry.sql`. It is `MachineStore.Sync`.
 - `POST /devflow/api/machine/slots/{id}/key`, the machine's, with no body, answers
   `{"key": "dfw_…"}` with `Cache-Control: no-store` for a wanted slot of the calling machine,
   replacing its last key at once, see "Workers"; `409` for one of its slots not wanted, since no
   worker is to start in it; `404` for any other slot, another machine's or another user's among
   them, the same as for none. The program asks for one each time it starts a worker.
+- `GET /devflow/api/machine/slots/{id}/recipe`, the machine's, answers what
+  `GET /devflow/api/worker/recipe` answers a worker of the slot, read and recorded the same way,
+  see "Starting a worker", with the machine's own key: the program builds the image of a worker it
+  replaces while the slot's old worker still holds a run, and minting a slot key for it would
+  refuse that worker's next call. No slot key is made or replaced. `404` for a slot that is not one
+  of the machine's worker slots, its setup slot among them, which has no recipe, and another
+  machine's or another user's, the same as for none. It is `MachineEndpoints.SlotRecipe`, sharing
+  `RecipeEndpoints.Answer`.
 - `GET /devflow/api/machines`, the user's, answers
   `[{"id", "name", "os", "arch", "program_version", "docker", "docker_memory_bytes", "memory_placed_gb", "online", "last_seen_at"}]`,
   by when each enrolled: `program_version` and `docker` null before its first hello,
@@ -2651,9 +2672,9 @@ The tables, from `migrations/0064_machines.sql` and `0069_docker_memory.sql`:
 like the worker, a console loop and nothing else, `Program.cs` reading the command, with no
 `Microsoft.Extensions.Hosting`; why, and why it calls `docker` rather than a library, is "Machines"
 in `docs/devflow-architecture.md`. It shares the routes and their bodies with Dev flow as
-`MachineApi` in `DevFlow.Protocol`. It enrols, says hello, syncs, and starts and stops the
-workers its slots want; rebuilding and replacing a worker on an old recipe or base image, and
-installing and keeping it running, are the later slices'.
+`MachineApi` in `DevFlow.Protocol`. It enrols, says hello, syncs, starts and stops the workers
+its slots want, and rebuilds and replaces one that is not current; installing it and keeping it
+running are the later slices'.
 
 **Where it keeps its state.** `~/Library/Application Support/devflow-machine/` on macOS, and
 `$XDG_DATA_HOME/devflow-machine/`, by default `~/.local/share/devflow-machine/`, on Linux,
@@ -2689,11 +2710,15 @@ and a line, in the worker's `WorkerLog` format, which launchd and systemd keep; 
 `DockerCli` running `docker` as a process found on `PATH`, 30 seconds a call. It only ever lists
 containers labelled `devflow.managed=true`,
 `docker ps --all --filter label=devflow.managed=true --format '{{json .}}'`, and reads each one's
-slot, recipe version and base image from its labels, `devflow.slot`, `devflow.recipe_version` and
-`devflow.base_image`, dropping one that lacks them. Every other container on the machine is the
-owner's and is left alone. Beside listing it runs `docker image inspect` to ask whether an image is
-there, `docker build`, `docker container inspect` for the labels of a container in a worker's way,
-`docker run` and `docker rm -f`.
+slot, recipe version, base image and memory from its labels, `devflow.slot`,
+`devflow.recipe_version`, `devflow.base_image` and `devflow.memory_gb`, dropping one that lacks a
+slot; one without a memory label, or one that is no number, has none, and so is not its slot's.
+Every other container on the machine is the owner's and is left alone. Beside listing it runs
+`docker image inspect` to ask whether an image is there, `docker build`, `docker container inspect`
+for the labels of a container in a worker's way, `docker run`, `docker rm -f`, and, to remove a
+project's old images, `docker image ls --format '{{.Repository}}:{{.Tag}}' devflow-<project>`,
+`docker ps --all --format '{{.Image}}'` for the images every container uses, the owner's too, and
+`docker image rm`, never forced, so Docker refuses an image a container uses.
 
 **Reconciling.** After each answered `sync`, `Reconciler` makes the machine run what the answer
 says, on the containers the turn listed just before it. For each wanted slot with no live
@@ -2708,25 +2733,57 @@ since each try reads the recipe from GitHub. One reconcile runs at a time, besid
 starts the next only once the last has ended, so a build of several minutes never keeps the
 machine from syncing and is never started twice. The reconciler knows nothing of Docker: it asks
 `IWorkerHost`, which lists the workers the program runs, says whether the base image is there,
-starts a slot's worker with its key and removes one; `DockerWorkerHost`, over `IDocker`, is the
-one implementation, and workers run as processes on a Mac will be a second.
+starts a slot's worker with its key, builds a slot's image ahead, removes one, and removes a
+project's unused images; `DockerWorkerHost`, over `IDocker`, is the one implementation, and workers
+run as processes on a Mac will be a second.
+
+**Replacing.** A live worker of a wanted slot is current when its `devflow.recipe_version` is the
+slot's `recipe_version`, for a worker slot whose recipe Dev flow has read, its `devflow.base_image`
+is `sync`'s `base_image`, and its `devflow.memory_gb` is the slot's `memory_gb`; one that is not is
+replaced, setup workers included, in three steps. First the new image is built, at once, while the
+slot is still `busy` if it is, so the replacement waits only for the swap: the host fetches the
+recipe with the machine's own key, `GET /devflow/api/machine/slots/{id}/recipe`, since a new slot
+key would refuse the busy worker's next call, and the slot is `rebuilding` meanwhile. It is built
+once per version and base: the next syncs build nothing for the same. A change of memory alone
+builds nothing, since the image is the same, and a setup slot builds nothing, but waits like any
+start for the base image, `waiting` while it is not on the machine, the old worker kept. Then,
+while the slot is `busy`, the old worker is kept, and the slot is `replacing`: Dev flow already
+gives a worker on an old recipe or base image no work, so the card it is on finishes and no new one
+starts, while one whose memory alone changed is replaced at its next idle moment without being held
+back. Once the slot is not `busy`, the old container is removed and a new one started like any
+other, with a key minted for it. After a replacement whose worker started, every
+`devflow-<project>:` tag no container on the machine uses is removed, `RemoveUnusedImages`; the
+base image is never touched. A removal that fails is logged and tried after the project's next
+replacement.
+
+**A build that failed** keeps the old container where it is, which Dev flow keeps giving no work,
+and the slot is `failed` with the build's last 20 lines, its end kept when they are longer than a
+problem holds. It is not built again for the same recipe version and base image, however many syncs
+pass: it is tried again at the next change of either, or when the owner presses "Try again" on the
+slot, which `sync` answers once as `retry: true`. "Try again" also starts again at once a slot whose
+start failed, which is otherwise tried a minute later.
 
 **How each slot stands** is kept by the reconciler and sent in the next `sync` as `slots`:
 `starting` from the key until Docker lists the worker running, `building` while its recipe builds,
-`running`, `waiting` for something that comes by itself, the base image, Dev flow away or a key not
-given, and `failed` for what the owner fixes, with its `problem`, at most 500 characters. Dev
+`rebuilding` while the image of a worker it replaces builds, `replacing` while the old worker
+finishes its run, `running`, `waiting` for something that comes by itself, the base image, Dev flow
+away or a key not given, and `failed` for what the owner fixes, with its `problem`, at most 500
+characters. Dev
 flow stores both on the slot and the Workers card shows them, see "The pages".
 
 **Building.** For a `worker` slot the host fetches `GET /devflow/api/worker/recipe` with the slot's
 fresh key, see "Starting a worker", and builds it from standard input with no context:
-`docker build --build-arg DEVFLOW_BASE=<base_image> --build-arg DEVFLOW_RECIPE_VERSION=<X-Devflow-Recipe-Version> -t devflow-<project>:<first 12 of the version> -`,
-skipped when that tag exists, so every slot of one version shares one build. A refused recipe,
-`404` or `422`, is the slot's `failed` problem with Dev flow's detail, such as the line that
-copies files; a `5xx` or no answer is `waiting`. A `setup` slot builds nothing and runs the base
-image itself.
+`docker build --build-arg DEVFLOW_BASE=<base_image> --build-arg DEVFLOW_RECIPE_VERSION=<X-Devflow-Recipe-Version> -t devflow-<project>:<first 12 of the version>-<first 12 of the base> -`,
+skipped when that tag exists, so every slot of one version and base shares one build. The base is
+the first 12 hex digits of the SHA-256 of the base image's name, since a name holds characters no
+tag may; it is in the tag so a new base image builds a new image even of the same recipe, rather
+than finding the old one under the version's tag. A refused recipe, `404` or `422`, is the slot's
+`failed` problem with Dev flow's detail, such as the line that copies files; a `5xx` or no answer
+is `waiting`; a build that fails is `failed` with its last 20 lines. A `setup` slot builds nothing
+and runs the base image itself.
 
 **Starting.**
-`docker run -d --name devflow-<project>-<number> --label devflow.managed=true --label devflow.slot=<id> --label devflow.recipe_version=<version> --label devflow.base_image=<base_image> --restart unless-stopped --memory <memory_gb>g --add-host host.docker.internal:host-gateway -e DEVFLOW_URL=<the worker's address> -e DEVFLOW_PROJECT_KEY <image>`,
+`docker run -d --name devflow-<project>-<number> --label devflow.managed=true --label devflow.slot=<id> --label devflow.recipe_version=<version> --label devflow.base_image=<base_image> --label devflow.memory_gb=<memory_gb> --restart unless-stopped --memory <memory_gb>g --add-host host.docker.internal:host-gateway -e DEVFLOW_URL=<the worker's address> -e DEVFLOW_PROJECT_KEY <image>`,
 named `devflow-<project>-setup` for a setup slot, whose recipe version label is `none` and which
 also gets `-e DEVFLOW_BASE_IMAGE=<base_image>`, since no recipe's `ONBUILD` sets it. `<project>` is
 `project_name` from `sync`. The key is only in the environment the `docker` process is started
@@ -2769,8 +2826,9 @@ with the same two database strings. They run the program in process against Dev 
 script put first on the program's `PATH` that answers from files a test writes and records its
 arguments. `MachineEnrollTests` checks `enroll` and the key file, `MachineRunTests` `run`, its
 waits and its exits and that a slot's state reaches the Workers card, `DockerCliTests` the seam,
-`ReconcilerTests` the reconciler against `FakeWorkerHost`, `DockerWorkerHostTests` building,
-starting and a container in the way against the fake `docker`, which checks the key reaches its
+`ReconcilerTests` the reconciler against `FakeWorkerHost`, replacing a worker that is not
+current among it, `DockerWorkerHostTests` building, building ahead, starting, a container in the
+way and removing a project's unused images against the fake `docker`, which checks the key reaches its
 environment and none of its arguments, `WorkerUrlTests` the worker's address, and
 `MachinePublishTests` that it publishes as one file for each runtime, by the file's header and
 machine.
@@ -2785,9 +2843,10 @@ program builds and starts it, on each machine the project is placed on, as `sync
 workers run". Nobody starts a worker by hand: placing the project in its Workers card is all, and
 the card shows each slot as it starts, builds, runs, waits or fails. A container of the worker's
 name that the program did not start, without `devflow.managed=true`, is never touched; the slot
-says it is in the way, and the owner removes it, `docker rm -f <name>`, on that machine. Replacing a worker
-on an old recipe or base image is the later slice "Rebuilding and replacing workers". Why it is
-built so is "Workers" in `docs/devflow-architecture.md`.
+says it is in the way, and the owner removes it, `docker rm -f <name>`, on that machine. A worker
+on an old recipe, base image or memory is rebuilt and replaced by its machine, once it has finished
+its card, see "Replacing" under "The machine program". Why it is built so is "Workers" in
+`docs/devflow-architecture.md`.
 
 **The base image** is `worker.Dockerfile`, built from the repository root like every hosted image,
 and built at each release as the service `devflow-worker` in `infra/hosted/compose.yaml`, never
@@ -2868,7 +2927,9 @@ Docker's 8 GB, run at most two workers beside the hosted copy until its memory h
 **A worker that needs a rebuild** runs another version of the recipe than Dev flow last read, or
 another base image than `DEVFLOW_WORKER_IMAGE`. It gets `204` from `jobs/next`, so no new work, a
 card it is on finishes, and its row on the page shows "<project>'s recipe has changed: its machine
-rebuilds it" or "A new base image was released: its machine rebuilds it". The recipe's version,
+rebuilds it" or "A new base image was released: its machine rebuilds it". Nobody runs anything:
+its machine has built the new image meanwhile, and once the card is done it removes the worker and
+starts a new one on the new image, see "Replacing" under "The machine program". The recipe's version,
 the setup version, so a commit changing only `project.json` asks for a rebuild too, is
 recorded by the recipe route and by the loop each time it reads the project; GitHub not answering
 keeps the last, and a default branch without the recipe clears it. A project whose recipe has not

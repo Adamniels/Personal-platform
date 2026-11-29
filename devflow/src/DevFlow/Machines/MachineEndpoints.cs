@@ -22,8 +22,8 @@ public sealed record MachineEnrollment(string Code, DateTimeOffset ExpiresAt, st
 /// Machines over HTTP. The user's three, under the <c>Api</c> policy and the origin check: the
 /// list, a new code with its commands, and removing one. The machine's, under
 /// <see cref="MachineAuthentication.Policy"/> and outside the origin check: <c>enroll</c>, which
-/// alone takes no key, since it is how a machine gets one, <c>hello</c>, <c>sync</c>, and a new
-/// key for one of its slots. The machine's take and
+/// alone takes no key, since it is how a machine gets one, <c>hello</c>, <c>sync</c>, a new
+/// key for one of its slots, and the recipe of one of its worker slots. The machine's take and
 /// answer <c>DevFlow.Protocol</c>'s types at <see cref="MachineApi"/>'s paths, which the machine
 /// program sends. See "Machines" in devflow/README.md.
 /// </summary>
@@ -82,7 +82,7 @@ public static class MachineEndpoints
 
         routes.MapPost(MachineApi.SyncPath, (MachineSyncRequest request, HttpContext context, [FromServices] MachineStore store) => Sync(request, context, store, image))
             .MachineRoute("machineSync", "A machine reports what it runs and is told its slots",
-                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false; and slots, how each slot stands on the machine as the program last reconciled it, at most 256, each slot_id, given once, state, starting, building, running, waiting or failed, and problem, 1 to 500 characters, not only spaces, or null. Stores each reported slot's state and problem when it is one of the machine's, a slot it says nothing of keeping what it had, and another machine's changing nothing. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
+                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false; and slots, how each slot stands on the machine as the program last reconciled it, at most 256, each slot_id, given once, state, starting, building, rebuilding, replacing, running, waiting or failed, and problem, 1 to 500 characters, not only spaces, or null. Stores each reported slot's state and problem when it is one of the machine's, a slot it says nothing of keeping what it had, and another machine's changing nothing. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost, and retry, true once after the owner pressed \"Try again\" on the slot, which this sync clears, so the program tries again at once a build or a start that failed. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
                 StatusCodes.Status422UnprocessableEntity)
             .Produces<MachineSyncAnswer>(StatusCodes.Status200OK);
 
@@ -91,6 +91,13 @@ public static class MachineEndpoints
                 "A new worker key for the slot, dfw_ and the base64url of 32 random bytes, answered this once as key with Cache-Control: no-store, which the machine program hands the worker it starts there through its environment. Dev flow keeps only its SHA-256. It replaces the slot's last key at once, so a worker holding that one is refused from its next request; another slot's key is untouched. The program asks for one each time it starts a worker. 409 for a slot of the machine's that is not wanted, since no worker is to start in it; 404 for any other slot, another machine's or another user's among them, the same as for none.",
                 StatusCodes.Status404NotFound, StatusCodes.Status409Conflict)
             .Produces<SlotKeyAnswer>(StatusCodes.Status200OK);
+
+        routes.MapGet(MachineApi.SlotRecipeRoute, SlotRecipe)
+            .MachineRoute("machineSlotRecipe", "A machine fetches the recipe of one of its worker slots",
+                $"What GET {Protocol.WorkerApi.RecipePath} answers a worker of the slot, read and recorded the same way: the file {Recipes.RecipeEndpoints.RecipePath} of the slot's project, as text/plain with the commit it was read at in {Recipes.RecipeEndpoints.VersionHeader}, X-Content-Type-Options: nosniff and Cache-Control: no-store; 404 when the repository has none; 422 naming the line when it copies files into the image; 503 when GitHub did not answer. With the machine's own key, so the machine program builds the image of a worker it replaces while the slot's old worker still holds a run, and no slot key is made or replaced. 404 for a slot that is not one of the machine's worker slots, its setup slot, which has no recipe, another machine's and another user's among them, the same as for none.",
+                StatusCodes.Status404NotFound, StatusCodes.Status503ServiceUnavailable)
+            .Produces<string>(StatusCodes.Status200OK, "text/plain")
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         return routes;
     }
@@ -211,6 +218,19 @@ public static class MachineEndpoints
             default:
                 return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such slot", detail: "this machine has no such slot");
         }
+    }
+
+    private static async Task<Results<ContentHttpResult, ProblemHttpResult>> SlotRecipe(
+        Guid id, HttpContext context, [FromServices] MachineStore machines, [FromServices] WorkerStore store, [FromServices] CodeHost.ICodeHost host, [FromServices] TimeProvider time)
+    {
+        var caller = context.Machine();
+        if (await machines.WorkerSlotProject(caller, id, context.RequestAborted) is not { } project)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such slot", detail: "this machine has no such worker slot");
+        }
+
+        return await Recipes.RecipeEndpoints.Answer(context, caller.UserId, project, store, host, time);
     }
 
     private static async Task<Results<Ok<EnrollAnswer>, UnauthorizedHttpResult, ProblemHttpResult>> Enroll(EnrollRequest request, HttpContext context, [FromServices] MachineEnrollments enrollments)

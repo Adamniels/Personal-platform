@@ -10,7 +10,9 @@ namespace DevFlow.Machine;
 /// <param name="RecipeVersion">The recipe it was built from; null for a setup worker, which runs
 /// the base image itself.</param>
 /// <param name="BaseImage">The base image it runs on.</param>
-internal sealed record HostedWorker(Guid Slot, string Name, string State, string? RecipeVersion, string BaseImage)
+/// <param name="MemoryGb">The memory it was started with, in whole gigabytes; null for one started
+/// before the program labelled it, which is then not the slot's.</param>
+internal sealed record HostedWorker(Guid Slot, string Name, string State, string? RecipeVersion, string BaseImage, int? MemoryGb = null)
 {
     /// <summary>The state of a worker that runs.</summary>
     public const string Running = "running";
@@ -61,6 +63,19 @@ internal interface IWorkerHost
     /// when it begins a build that takes a while. Never throws for the host: a failure is a
     /// <see cref="StartOutcome.Problem"/>.</summary>
     Task<StartOutcome> Start(MachineSlot slot, string baseImage, string key, Action building, CancellationToken cancellationToken);
+
+    /// <summary>Builds the image the worker of <paramref name="slot"/> runs on
+    /// <paramref name="baseImage"/>, ahead of starting it, while the slot's old worker may still
+    /// hold a run, so its key is neither needed nor replaced; calls <paramref name="building"/>
+    /// when the build takes a while. Null once the image is there, built now or before; nothing
+    /// for a setup slot, which runs the base image itself. Never throws for the host: a failure is
+    /// a <see cref="StartOutcome.Problem"/>.</summary>
+    Task<StartOutcome.Problem?> Build(MachineSlot slot, string baseImage, Action building, CancellationToken cancellationToken);
+
+    /// <summary>Removes every image of the project <paramref name="projectName"/>'s workers that
+    /// no container uses, after one of them was replaced; never the base image. Throws
+    /// <see cref="HostFailedException"/> when it could not.</summary>
+    Task RemoveUnusedImages(string projectName, CancellationToken cancellationToken);
 
     /// <summary>Removes <paramref name="worker"/>, running or not. Throws
     /// <see cref="HostFailedException"/> when it could not.</summary>

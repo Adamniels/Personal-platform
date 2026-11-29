@@ -20,6 +20,9 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
     /// minutes.</summary>
     public static readonly TimeSpan BuildLimit = TimeSpan.FromMinutes(30);
 
+    /// <summary>How many of a failed build's last lines are its problem.</summary>
+    public const int BuildLines = 20;
+
     /// <summary>The most Dev flow keeps of a reason, as its checks say.</summary>
     private const int MaxReason = 255;
 
@@ -113,10 +116,47 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
         var outcome = await Run([.. arguments], cancellationToken, input: recipe, limit: BuildLimit);
         if (outcome.ExitCode != 0)
         {
-            // BuildKit writes its progress to standard error and its error last.
-            throw new DockerFailedException(Reason(outcome.LastProblem("docker build")));
+            // BuildKit writes its progress to standard error and its error last: the lines before
+            // it say which step failed and how.
+            throw new DockerFailedException(outcome.LastLines("docker build", BuildLines, DevFlow.Protocol.SlotStates.MostProblem));
         }
     }
+
+    public async Task<IReadOnlyList<string>> Images(string repository, CancellationToken cancellationToken)
+    {
+        var outcome = await Run(["image", "ls", "--format", "{{.Repository}}:{{.Tag}}", repository], cancellationToken);
+        if (outcome.ExitCode != 0)
+        {
+            throw new DockerFailedException(Reason(outcome.Problem("docker image ls")));
+        }
+
+        // docker matches the repository whole; checked again, as the list of containers is.
+        return [.. Lines(outcome.Stdout).Where(image => image.StartsWith(repository + ":", StringComparison.Ordinal) && !image.EndsWith(":<none>", StringComparison.Ordinal))];
+    }
+
+    public async Task<IReadOnlySet<string>> ImagesInUse(CancellationToken cancellationToken)
+    {
+        var outcome = await Run(["ps", "--all", "--format", "{{.Image}}"], cancellationToken);
+        if (outcome.ExitCode != 0)
+        {
+            throw new DockerFailedException(Reason(outcome.Problem("docker ps")));
+        }
+
+        return new HashSet<string>(Lines(outcome.Stdout), StringComparer.Ordinal);
+    }
+
+    public async Task RemoveImage(string image, CancellationToken cancellationToken)
+    {
+        var outcome = await Run(["image", "rm", image], cancellationToken);
+        if (outcome.ExitCode != 0 && !NoSuch(outcome, "image"))
+        {
+            throw new DockerFailedException(Reason(outcome.Problem("docker image rm")));
+        }
+    }
+
+    /// <summary>The lines of <paramref name="text"/> that hold something, trimmed.</summary>
+    private static string[] Lines(string text) =>
+        text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     public async Task<IReadOnlyDictionary<string, string>?> Labels(string name, CancellationToken cancellationToken)
     {
@@ -206,12 +246,14 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
             var name = Text(container, "Names").Split(',')[0];
             var recipe = labels.GetValueOrDefault(DockerLabels.RecipeVersion);
             var image = labels.GetValueOrDefault(DockerLabels.BaseImage) is { Length: > 0 } labelled ? labelled : Text(container, "Image");
+            int? memory = int.TryParse(labels.GetValueOrDefault(DockerLabels.MemoryGb), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var gb) && gb > 0 ? gb : null;
             return new DockerContainer(
                 slot,
                 name,
                 state.Length > 0 ? Cut(state) : "unknown",
                 string.IsNullOrEmpty(recipe) || recipe == DockerLabels.NoRecipe ? null : Cut(recipe),
-                image.Length > 0 ? Cut(image) : "unknown");
+                image.Length > 0 ? Cut(image) : "unknown",
+                memory);
         }
         catch (JsonException)
         {
@@ -316,10 +358,19 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
             Stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault()
             ?? $"{command} exited {ExitCode}";
 
-        /// <summary>Why the command failed: the last line of its standard error, or its exit
-        /// code.</summary>
-        public string LastProblem(string command) =>
-            Stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault()
-            ?? $"{command} exited {ExitCode}";
+        /// <summary>Why the command failed: the last <paramref name="count"/> lines of its
+        /// standard error, one per line, its end kept when they are longer than
+        /// <paramref name="most"/> characters; or its exit code.</summary>
+        public string LastLines(string command, int count, int most)
+        {
+            var lines = Stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (lines.Length == 0)
+            {
+                return $"{command} exited {ExitCode}";
+            }
+
+            var text = string.Join('\n', lines.TakeLast(count));
+            return text.Length > most ? text[^most..] : text;
+        }
     }
 }

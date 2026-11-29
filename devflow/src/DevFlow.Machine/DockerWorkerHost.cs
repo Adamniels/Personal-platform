@@ -6,9 +6,10 @@ namespace DevFlow.Machine;
 /// The worker host over Docker, through <see cref="IDocker"/>, the one implementation of
 /// <see cref="IWorkerHost"/>. A worker slot's recipe is fetched with the slot's key and built FROM
 /// the base image, from standard input with no context, as
-/// <c>devflow-&lt;project&gt;:&lt;first 12 of its version&gt;</c>, skipped when that tag exists, so
-/// every slot of one version shares one build; a setup slot builds nothing and runs the base image
-/// itself. Each worker is started labelled as the program's, with its slot's memory, restarted by
+/// <c>devflow-&lt;project&gt;:&lt;first 12 of its version&gt;-&lt;first 12 of the base's
+/// SHA-256&gt;</c>, skipped when that tag exists, so every slot of one version and base shares one
+/// build; ahead of a replacement, <see cref="Build"/> fetches it with the machine's key instead, so
+/// the old worker keeps its own. A setup slot builds nothing and runs the base image itself. Each worker is started labelled as the program's, with its slot's memory, restarted by
 /// Docker unless stopped, able to reach the machine as <c>host.docker.internal</c>, and with its key
 /// only in the <c>docker</c> process's environment, never in an argument or a file. A container of
 /// its name that the program did not start, or started for another slot, is never removed: the
@@ -30,7 +31,7 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         try
         {
             return [.. (await docker.Containers(cancellationToken)).Select(container =>
-                new HostedWorker(container.Slot, container.Name, container.State, container.RecipeVersion, container.BaseImage))];
+                new HostedWorker(container.Slot, container.Name, container.State, container.RecipeVersion, container.BaseImage, container.MemoryGb))];
         }
         catch (DockerFailedException e)
         {
@@ -91,24 +92,16 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
             }
             else
             {
-                switch (await devFlow.Recipe(key, cancellationToken))
+                switch (await Image(slot, baseImage, await devFlow.Recipe(key, cancellationToken), building, cancellationToken))
                 {
-                    case RecipeAnswer.Found { Recipe: var recipe, Version: var read }:
+                    case ImageOutcome.Built { Image: var built, Version: var read }:
+                        image = built;
                         version = read;
-                        image = $"devflow-{slot.ProjectName}:{read[..VersionInTag]}";
-                        if (!await docker.ImageExists(image, cancellationToken))
-                        {
-                            building();
-                            await docker.Build(image, [new("DEVFLOW_BASE", baseImage), new("DEVFLOW_RECIPE_VERSION", read)], recipe, cancellationToken);
-                        }
-
                         break;
-                    case RecipeAnswer.Refused { Detail: var detail }:
-                        return new StartOutcome.Problem(SlotStates.Failed, detail);
-                    case RecipeAnswer.NotNow { Detail: var detail }:
-                        return new StartOutcome.Problem(SlotStates.Waiting, detail);
+                    case ImageOutcome.Unbuilt { Problem: var problem }:
+                        return problem;
                     default:
-                        throw new InvalidOperationException("a recipe answer that is not one of the three");
+                        throw new InvalidOperationException("an image outcome that is not one of the two");
                 }
             }
 
@@ -119,6 +112,7 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
                 "--label", $"{DockerLabels.Slot}={slot.Id:D}",
                 "--label", $"{DockerLabels.RecipeVersion}={version}",
                 "--label", $"{DockerLabels.BaseImage}={baseImage}",
+                "--label", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{DockerLabels.MemoryGb}={slot.MemoryGb}"),
                 "--restart", "unless-stopped",
                 "--memory", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{slot.MemoryGb}g"),
                 "--add-host", $"{WorkerUrl.DockerHost}:host-gateway",
@@ -138,6 +132,101 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         catch (DockerFailedException e)
         {
             return new StartOutcome.Problem(SlotStates.Failed, e.Message);
+        }
+    }
+
+    public async Task<StartOutcome.Problem?> Build(MachineSlot slot, string baseImage, Action building, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        ArgumentNullException.ThrowIfNull(building);
+        if (slot.Kind == "setup")
+        {
+            return null;
+        }
+
+        try
+        {
+            return await Image(slot, baseImage, await devFlow.SlotRecipe(slot.Id, cancellationToken), building, cancellationToken) is ImageOutcome.Unbuilt { Problem: var problem }
+                ? problem
+                : null;
+        }
+        catch (DockerFailedException e)
+        {
+            return new StartOutcome.Problem(SlotStates.Failed, e.Message);
+        }
+    }
+
+    /// <summary>The image of a worker slot, <c>devflow-&lt;project&gt;:&lt;first 12 of the
+    /// version&gt;-&lt;first 12 of the SHA-256 of the base image's name&gt;</c>, built from
+    /// <paramref name="answer"/> FROM <paramref name="baseImage"/> unless that tag is there: a
+    /// <see cref="ImageOutcome.Built"/>, or the problem that kept it from being one. The base is in the tag, so
+    /// a new base image builds a new image even of the same recipe, and the old one stays its
+    /// own tag, for <see cref="RemoveUnusedImages"/> to find. Throws
+    /// <see cref="DockerFailedException"/> when Docker fails.</summary>
+    private async Task<ImageOutcome> Image(MachineSlot slot, string baseImage, RecipeAnswer answer, Action building, CancellationToken cancellationToken)
+    {
+        switch (answer)
+        {
+            case RecipeAnswer.Found { Recipe: var recipe, Version: var version }:
+                var image = $"{Repository(slot.ProjectName)}:{version[..VersionInTag]}-{BaseInTag(baseImage)}";
+                if (!await docker.ImageExists(image, cancellationToken))
+                {
+                    building();
+                    await docker.Build(image, [new("DEVFLOW_BASE", baseImage), new("DEVFLOW_RECIPE_VERSION", version)], recipe, cancellationToken);
+                }
+
+                return new ImageOutcome.Built(image, version);
+            case RecipeAnswer.Refused { Detail: var detail }:
+                return new ImageOutcome.Unbuilt(new StartOutcome.Problem(SlotStates.Failed, detail));
+            case RecipeAnswer.NotNow { Detail: var detail }:
+                return new ImageOutcome.Unbuilt(new StartOutcome.Problem(SlotStates.Waiting, detail));
+            default:
+                throw new InvalidOperationException("a recipe answer that is not one of the three");
+        }
+    }
+
+    /// <summary>The repository every image of <paramref name="projectName"/>'s workers is tagged
+    /// in.</summary>
+    private static string Repository(string projectName) => $"devflow-{projectName}";
+
+    /// <summary>The base image in a worker's tag: the first 12 of the SHA-256 of its name, in
+    /// lowercase hex, since a name holds characters no tag may.</summary>
+    private static string BaseInTag(string baseImage) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(baseImage)))[..VersionInTag];
+
+    /// <summary>What making sure of a worker's image came to.</summary>
+    private abstract record ImageOutcome
+    {
+        private ImageOutcome()
+        {
+        }
+
+        /// <summary>The image is there, built from the recipe at <paramref name="Version"/>.</summary>
+        public sealed record Built(string Image, string Version) : ImageOutcome;
+
+        /// <summary>It is not, for <paramref name="Problem"/>.</summary>
+        public sealed record Unbuilt(StartOutcome.Problem Problem) : ImageOutcome;
+    }
+
+    public async Task RemoveUnusedImages(string projectName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // The images first, then what the containers use, so one that came into use between
+            // the two lists is kept.
+            var images = await docker.Images(Repository(projectName), cancellationToken);
+            var used = await docker.ImagesInUse(cancellationToken);
+            foreach (var image in images)
+            {
+                if (!used.Contains(image))
+                {
+                    await docker.RemoveImage(image, cancellationToken);
+                }
+            }
+        }
+        catch (DockerFailedException e)
+        {
+            throw new HostFailedException(e.Message);
         }
     }
 

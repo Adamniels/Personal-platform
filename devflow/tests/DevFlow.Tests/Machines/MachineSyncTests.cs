@@ -68,7 +68,7 @@ public sealed class MachineSyncTests
         var slots = answer["slots"]!.AsArray().Select(slot => slot!.AsObject()).ToList();
         foreach (var slot in slots)
         {
-            Assert.Equal(["id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy"], slot.Select(pair => pair.Key));
+            Assert.Equal(["id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy", "retry"], slot.Select(pair => pair.Key));
         }
 
         // Every slot on the Mac mini, and none on the build box or Bob's.
@@ -82,6 +82,7 @@ public sealed class MachineSyncTests
         Assert.Equal(4, (int)fodrFirst["memory_gb"]!);
         Assert.Equal(Recipe, (string)fodrFirst["recipe_version"]!);
         Assert.False((bool)fodrFirst["busy"]!);
+        Assert.False((bool)fodrFirst["retry"]!);
         var fodrSecond = Assert.Single(slots, slot => (string)slot["id"]! == second.ToString());
         Assert.Equal(2, (int)fodrSecond["number"]!);
         Assert.False((bool)fodrSecond["wanted"]!);
@@ -271,6 +272,19 @@ public sealed class MachineSyncTests
         slots = [.. Assert.IsType<JsonArray>((await Workers.Workers.List(routes, project))["slots"]).Select(slot => slot!.AsObject())];
         Assert.Equal(["running", "starting", "failed", null], slots.Select(slot => (string?)slot["state"]));
         Assert.Equal(Refused, (string?)slots[2]["problem"]);
+
+        // Every state the program reports is stored, as the table's check allows it, and a problem
+        // of several lines, such as a build's last, is kept as it is.
+        foreach (var state in SlotStates.All)
+        {
+            Assert.Equal(StatusCodes.Status200OK, (await Report(routes, miniKey, Slots.Container(first),
+                new JsonObject { ["slot_id"] = second, ["state"] = state, ["problem"] = null })).Response.StatusCode);
+            Assert.Equal(state, (string?)Assert.IsType<JsonArray>((await Workers.Workers.List(routes, project))["slots"])[1]!["state"]);
+        }
+
+        const string Lines = "#6 0.412 E: Unable to locate package ripgrep\nERROR: failed to solve: exit code: 100";
+        await Report(routes, miniKey, Slots.Container(first), new JsonObject { ["slot_id"] = second, ["state"] = "failed", ["problem"] = Lines });
+        Assert.Equal(Lines, (string?)Assert.IsType<JsonArray>((await Workers.Workers.List(routes, project))["slots"])[1]!["problem"]);
 
         // What breaks a rule is 422 naming it, and stores nothing.
         foreach (var (report, field) in new[]
