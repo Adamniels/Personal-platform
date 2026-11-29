@@ -26,6 +26,9 @@
     <!-- The fake docker, a shell script each test copies to a folder of its own; see FakeDocker in
          Support.cs. -->
     <None Include="FakeDocker/docker" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The fake of each command install.sh runs, copied under each name; see InstallMachine in
+         InstallScriptTests.cs. -->
+    <None Include="FakeInstall/fake" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
