@@ -23,9 +23,9 @@ public sealed record MachineEnrollment(string Code, DateTimeOffset ExpiresAt, st
 /// list, a new code with its commands, and removing one. The machine's, under
 /// <see cref="MachineAuthentication.Policy"/> and outside the origin check: <c>enroll</c>, which
 /// alone takes no key, since it is how a machine gets one, <c>hello</c>, <c>sync</c>, a new
-/// key for one of its slots, and the recipe of one of its worker slots. The machine's take and
-/// answer <c>DevFlow.Protocol</c>'s types at <see cref="MachineApi"/>'s paths, which the machine
-/// program sends. See "Machines" in devflow/README.md.
+/// key for one of its slots, the recipe of one of its worker slots, and the base image's build
+/// context. The machine's take and answer <c>DevFlow.Protocol</c>'s types at
+/// <see cref="MachineApi"/>'s paths, which the machine program sends. See "Machines" in devflow/README.md.
 /// </summary>
 public static class MachineEndpoints
 {
@@ -99,7 +99,26 @@ public static class MachineEndpoints
             .Produces<string>(StatusCodes.Status200OK, "text/plain")
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        routes.MapGet(MachineApi.BaseContextPath, (HttpContext context, [FromServices] BaseContext packed) => BaseContextAnswer(context, packed, image))
+            .MachineRoute("machineBaseContext", "A machine fetches the base image's build context",
+                $"The build context of the base image every worker runs on: {MachineApi.BaseContextDockerfile} and every path it copies, at their paths in the repository, as a gzipped tarball packed into Dev flow's image at its release, so a machine that lacks the image builds it with docker build -f {MachineApi.BaseContextDockerfile} -t <image> - and the tarball on standard input. Answered as application/gzip with {MachineApi.BaseImageHeader}, the image it builds, DEVFLOW_WORKER_IMAGE, the same base_image sync answers; ETag, the tarball's SHA-256 in lowercase hex in double quotes, which the program checks what it read against; and Cache-Control: no-store. 404 when Dev flow has no packed context, as in a test build and on the dev stack, which build the base image themselves.",
+                StatusCodes.Status404NotFound)
+            .Produces<Stream>(StatusCodes.Status200OK, "application/gzip");
+
         return routes;
+    }
+
+    private static Results<FileContentHttpResult, ProblemHttpResult> BaseContextAnswer(HttpContext context, BaseContext packed, string image)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!packed.Packed)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No base context",
+                detail: "Dev flow has no packed base context, so the base image is built where Dev flow runs");
+        }
+
+        context.Response.Headers[MachineApi.BaseImageHeader] = image;
+        return TypedResults.Bytes(packed.Bytes, "application/gzip", entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{packed.Sha256}\""));
     }
 
     private static async Task<Results<Ok<MachineSyncAnswer>, UnauthorizedHttpResult, ProblemHttpResult>> Sync(MachineSyncRequest request, HttpContext context, MachineStore store, string image)

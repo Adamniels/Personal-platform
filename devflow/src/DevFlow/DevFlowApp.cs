@@ -90,6 +90,10 @@ public static class DevFlowApp
         // The base image every worker runs on, the one setting the worker routes, the dispatcher and the
         // fake worker read. See "Starting a worker" in devflow/README.md.
         builder.Services.AddSingleton(new WorkerImage(settings.WorkerImage));
+        // The base image's build context, packed beside the app by devflow/Dockerfile and read once
+        // here; none in a test build or on the dev stack. A test's comes first. See "The base
+        // image" in devflow/README.md.
+        builder.Services.TryAddSingleton(_ => BaseContext.Load(AppContext.BaseDirectory));
         // A project's values, sealed in the vault, carried by every job that runs its code and
         // scrubbed from what Dev flow stores and posts. See "Setting up a project" in
         // devflow/README.md.

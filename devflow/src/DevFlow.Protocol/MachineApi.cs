@@ -38,6 +38,19 @@ public static class MachineApi
 
     /// <summary>Where a machine fetches the recipe of its slot <paramref name="slotId"/>.</summary>
     public static string SlotRecipePath(Guid slotId) => $"{Prefix}/slots/{slotId:D}/recipe";
+
+    /// <summary>Where a machine fetches the base image's build context, a gzipped tarball of
+    /// <see cref="BaseContextDockerfile"/> and what it copies, to build
+    /// <see cref="MachineSyncAnswer.BaseImage"/> itself when it lacks it.</summary>
+    public const string BaseContextPath = Prefix + "/base-context";
+
+    /// <summary>The header the base context is answered with, naming the image it builds,
+    /// <c>DEVFLOW_WORKER_IMAGE</c>.</summary>
+    public const string BaseImageHeader = "X-Devflow-Base-Image";
+
+    /// <summary>The Dockerfile in the base context, at its path in the repository, which the
+    /// machine builds with <c>-f</c>.</summary>
+    public const string BaseContextDockerfile = "devflow/worker.Dockerfile";
 }
 
 /// <summary>What asking for a slot's key answers, the one time the key is ever sent.</summary>

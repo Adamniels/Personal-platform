@@ -33,6 +33,22 @@ RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked \
     dotnet restore src/DevFlow/DevFlow.csproj --locked-mode && \
     dotnet publish src/DevFlow/DevFlow.csproj -c Release --no-restore -o /out
 
+# --- Pack: the worker's base image's build context, which Dev flow serves to machines. ---
+# devflow/worker.Dockerfile and every path it copies, at their paths in the repository, so a machine
+# builds the base image with `docker build -f devflow/worker.Dockerfile -` and the tarball on
+# standard input. Sorted, with fixed times, owners and modes and gzip without a name or a time, so
+# the same commit packs the same bytes. BaseContextTests holds this list to worker.Dockerfile's
+# COPY sources; see "The base image" in devflow/README.md.
+FROM node:26-trixie-slim AS worker-context
+WORKDIR /context
+COPY devflow/worker.Dockerfile devflow/worker.Dockerfile
+COPY devflow/global.json devflow/Directory.Build.props devflow/Directory.Packages.props devflow/.editorconfig devflow/
+COPY devflow/src/DevFlow.Protocol devflow/src/DevFlow.Protocol
+COPY devflow/src/DevFlow.Worker devflow/src/DevFlow.Worker
+COPY devflow/worker/package.json devflow/worker/package-lock.json devflow/worker/
+RUN tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w -cf /worker-context.tar devflow && \
+    gzip -n -9 /worker-context.tar
+
 # --- Run: the app and its page, as the image's own user that is not root, app. ---
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # git, for the fake code host only: in the fake mode it keeps a bare git repository per repository
@@ -44,6 +60,8 @@ WORKDIR /app
 COPY --chmod=a+rX --from=build /out /app
 # Dev flow serves web/dist from its working directory.
 COPY --chmod=a+rX --from=web /src/devflow/web/dist /app/web/dist
+# Read once at start and served at /devflow/api/machine/base-context; see BaseContext.
+COPY --chmod=a+r --from=worker-context /worker-context.tar.gz /app/worker-context.tar.gz
 USER app
 # Serves with no arguments; `migrate` as the command.
 ENTRYPOINT ["dotnet", "DevFlow.dll"]
