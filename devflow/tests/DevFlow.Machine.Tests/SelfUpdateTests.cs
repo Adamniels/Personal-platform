@@ -118,13 +118,16 @@ public sealed class SelfUpdateTests
         Assert.Equal(1, Downloads(machine));
         Assert.Equal(Protocol.MachineApi.SyncPath, machine.Line.Calls[^1].Path);
 
-        // Its next turn says why in hello, and does not try again.
+        // Its next turn says why in hello, which the Machines tab shows, and does not try again.
         clock.Advance(Every);
         Assert.Equal(Every, await clock.NextWait());
         var hello = machine.Line.Calls.Last(call => call.Path == Protocol.MachineApi.HelloPath);
         var problem = (string)JsonNode.Parse(hello.Body)!["update_problem"]!;
         Assert.Contains(expected, problem, StringComparison.Ordinal);
         Assert.InRange(problem.Length, 1, 500);
+        var listed = Assert.Single(await MachineRoutes.List(machine.Routes))!;
+        Assert.Equal(problem, (string)listed["update_problem"]!);
+        Assert.False((bool)listed["program_current"]!);
         Assert.Contains(expected, output.ToString(), StringComparison.Ordinal);
         Assert.Equal(1, Downloads(machine));
 

@@ -63,6 +63,8 @@ function machines(): Machine[] {
 			memory_placed_gb: 0,
 			online: true,
 			last_seen_at: "2026-11-28T12:00:00+00:00",
+			program_current: true,
+			update_problem: null,
 		},
 		{
 			id: BOX,
@@ -75,6 +77,8 @@ function machines(): Machine[] {
 			memory_placed_gb: 0,
 			online: false,
 			last_seen_at: "2026-11-27T09:30:00+00:00",
+			program_current: true,
+			update_problem: null,
 		},
 	];
 }
@@ -296,6 +300,63 @@ describe("Machines", () => {
 		expect(quiet?.textContent).toContain("2 GB placed");
 		expect(quiet?.textContent).not.toContain(" of ");
 		expect(spare?.textContent).not.toContain("GB placed");
+	});
+
+	test("a machine on an older version shows that, and why it could not update", async () => {
+		const [mini, box] = machines() as [Machine, Machine];
+		const problem =
+			"Signing the program for 4f2a9c1b7e30 failed: the codesign_allocate helper tool cannot be found or used.";
+		open(
+			"/devflow/machines",
+			api({
+				loadMachines: () =>
+					Promise.resolve([
+						mini,
+						{
+							...box,
+							program_version: "4f2a9c1b7e20",
+							program_current: false,
+							update_problem: problem,
+						},
+						{
+							...box,
+							id: "0190a8f0-0000-7000-8000-0000000000c3",
+							name: "laptop",
+							program_version: "4f2a9c1b7e20",
+							program_current: false,
+						},
+						{
+							...box,
+							id: "0190a8f0-0000-7000-8000-0000000000d4",
+							name: "new-box",
+							program_version: null,
+							docker: null,
+							program_current: null,
+						},
+					]),
+			}),
+		);
+
+		const list = await screen.findByRole("list", { name: "Machines" });
+		const [current, failed, updating, fresh] = within(list).getAllByRole(
+			"listitem",
+		) as HTMLElement[];
+		// On Dev flow's release: its version, and nothing more.
+		expect(current?.textContent).toContain("Program 4f2a9c1b7e30");
+		expect(current?.textContent).not.toContain("Older");
+		expect(current?.textContent).not.toContain("Not updated");
+		// On another: marked, with why it could not update.
+		expect(failed?.textContent).toContain(
+			"Program 4f2a9c1b7e20 · Older than Dev flow's",
+		);
+		expect(within(failed as HTMLElement).getByText("Not updated")).toBeDefined();
+		expect(within(failed as HTMLElement).getByText(problem)).toBeDefined();
+		// Older with no problem is on its way: marked, and nothing to do.
+		expect(updating?.textContent).toContain("Older than Dev flow's");
+		expect(updating?.textContent).not.toContain("Not updated");
+		// Before its first hello it runs no version to compare.
+		expect(fresh?.textContent).toContain("Not said hello yet");
+		expect(fresh?.textContent).not.toContain("Older");
 	});
 
 	test("says when there is no machine, or the list cannot be read", async () => {
