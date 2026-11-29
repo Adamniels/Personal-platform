@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs Dev flow's machine program, devflow-machine, on this Mac, as the user
+# Installs Dev flow's machine program, devflow-machine, on this Mac or Linux machine, as the user
 # who runs it, and has the system keep it running, also after a restart. "Add a machine" on Dev
 # flow's Machines tab shows the command that runs it, with Dev flow's address and a one-time code:
 #
@@ -7,8 +7,13 @@
 #
 # It refuses a machine without docker on PATH, downloads the program for this machine from Dev
 # flow, checks its SHA-256 against the one Dev flow sends with it, signs it ad hoc on macOS, which
-# kills an unsigned arm64 binary, enrols the machine with the code, and installs it as a
-# LaunchAgent. A failure stops it with what failed and leaves nothing half installed.
+# kills an unsigned arm64 binary, enrols the machine with the code, and installs it as a LaunchAgent
+# on macOS or a systemd user unit on Linux. Run again, it replaces the program and the service and
+# enrols with the new code. A failure stops it with what failed and leaves nothing half installed.
+#
+#   sh install.sh uninstall
+#
+# stops and removes the service, the program and its state folder, the machine's key with it.
 #
 # POSIX sh, since it is piped to sh on macOS and Linux alike. Everything runs from main, at the
 # end, so sh has read the whole script before it runs any of it: a download cut short runs
@@ -16,13 +21,15 @@
 # "Installing it" in devflow/README.md.
 set -eu
 
-# The LaunchAgent's label.
+# The LaunchAgent's label and the systemd unit's name.
 label=devflow.machine
+unit=devflow-machine
 
 usage() {
   cat >&2 <<'EOF'
 Usage:
   sh install.sh <address> <code>   install the machine program and enrol this machine with a code from "Add a machine" in Dev flow
+  sh install.sh uninstall          stop and remove the program, its service and its state, this machine's key with it
 EOF
   exit 2
 }
@@ -41,12 +48,15 @@ platform() {
   arch=$(uname -m)
   case "$os/$arch" in
     Darwin/arm64) runtime=osx-arm64 ;;
-    *) fail "this machine is $os $arch, and the program runs on macOS arm64" ;;
+    Linux/aarch64 | Linux/arm64) runtime=linux-arm64 ;;
+    Linux/x86_64 | Linux/amd64) runtime=linux-x64 ;;
+    *) fail "this machine is $os $arch, and the program runs on macOS arm64 and on Linux arm64 and x64" ;;
   esac
 }
 
 # state, program and the service's files, where the program's own StateFolder puts its state:
-# ~/Library/Application Support/devflow-machine/ on macOS.
+# ~/Library/Application Support/devflow-machine/ on macOS, $XDG_DATA_HOME/devflow-machine/, by
+# default ~/.local/share/devflow-machine/, on Linux, a relative XDG value ignored, as XDG says.
 paths() {
   case "${HOME:-}" in
     /*) ;;
@@ -58,13 +68,24 @@ paths() {
       plist="$HOME/Library/LaunchAgents/$label.plist"
       log="$HOME/Library/Logs/devflow-machine.log"
       ;;
-    *) fail "this machine runs $os, and the program runs on macOS" ;;
+    Linux)
+      data=${XDG_DATA_HOME:-}
+      case "$data" in /*) ;; *) data="$HOME/.local/share" ;; esac
+      config=${XDG_CONFIG_HOME:-}
+      case "$config" in /*) ;; *) config="$HOME/.config" ;; esac
+      state="$data/devflow-machine"
+      service="$config/systemd/user/$unit.service"
+      ;;
+    *) fail "this machine runs $os, and the program runs on macOS and Linux" ;;
   esac
   program="$state/devflow-machine"
 }
 
 # The text, escaped for an XML string, a plist's.
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+# The text as one quoted word of a systemd unit, its specifiers and variables kept literal.
+quoted() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g' -e 's/\$/$$/g')"; }
 
 # Stops the service and removes it, when there is one; each step's failure ignored, since there
 # may be nothing to stop.
@@ -73,6 +94,13 @@ remove_service() {
     Darwin)
       launchctl bootout "gui/$(id -u)/$label" > /dev/null 2>&1 || true
       rm -f "$plist"
+      ;;
+    Linux)
+      systemctl --user disable --now "$unit" > /dev/null 2>&1 || true
+      if [ -f "$service" ]; then
+        rm -f "$service"
+        systemctl --user daemon-reload > /dev/null 2>&1 || true
+      fi
       ;;
   esac
 }
@@ -116,6 +144,26 @@ install_service() {
 </plist>
 EOF
       launchctl bootstrap "gui/$(id -u)" "$plist" || fail "launchctl could not start $plist"
+      ;;
+    Linux)
+      mkdir -p "$(dirname "$service")"
+      cat > "$service" <<EOF
+[Unit]
+Description=Dev flow's machine program, which runs the workers Dev flow wants on this machine
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=$(quoted "$program") run
+Restart=on-failure
+RestartSec=10
+Environment=$(quoted "PATH=$PATH")
+
+[Install]
+WantedBy=default.target
+EOF
+      systemctl --user daemon-reload || fail "systemctl --user could not reload its units"
+      systemctl --user enable --now "$unit" || fail "systemctl --user could not start $unit"
       ;;
   esac
 }
@@ -178,7 +226,10 @@ install_program() {
     "" | *[!0-9a-f]*) fail "Dev flow sent no SHA-256 with the program, so it cannot be checked" ;;
   esac
   [ "${#expected}" -eq 64 ] || fail "Dev flow sent no SHA-256 with the program, so it cannot be checked"
-  actual=$(shasum -a 256 "$download" | cut -d ' ' -f 1)
+  case "$os" in
+    Darwin) actual=$(shasum -a 256 "$download" | cut -d ' ' -f 1) ;;
+    *) actual=$(sha256sum "$download" | cut -d ' ' -f 1) ;;
+  esac
   [ "$actual" = "$expected" ] \
     || fail "the program downloaded has the SHA-256 $actual, not the $expected Dev flow sent, so it was not run"
 
@@ -203,11 +254,30 @@ install_program() {
     Darwin)
       say "It runs as the LaunchAgent $label, $plist, started at login, and logs to $log."
       ;;
+    Linux)
+      say "It runs as the systemd user unit $unit, $service; see its log with: journalctl --user -u $unit"
+      say "It runs while you are logged in. To keep it running without a login, and after a restart, run once: sudo loginctl enable-linger $(id -un)"
+      ;;
   esac
+}
+
+uninstall_program() {
+  os=$(uname -s)
+  paths
+  remove_service
+  rm -rf "$state"
+  if [ "$os" = Darwin ]; then rm -f "$log"; fi
+  say "Removed the machine program, its service and its state from this machine."
+  say "Remove the machine on the Machines tab in Dev flow too, which ends its key and its workers' keys."
+  say "The workers it started are left as containers; remove them with: docker rm -f \$(docker ps -aq --filter label=devflow.managed=true)"
 }
 
 main() {
   case "${1:-}" in
+    uninstall)
+      [ "$#" -eq 1 ] || usage
+      uninstall_program
+      ;;
     *)
       [ "$#" -eq 2 ] || usage
       install_program "$1" "$2"

@@ -71,6 +71,45 @@ public sealed class InstallScriptTests
         Assert.Contains(log, run.Output, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("x86_64", "linux-x64")]
+    [InlineData("aarch64", "linux-arm64")]
+    public async Task OnLinuxItWritesAUserUnit(string arch, string runtime)
+    {
+        using var machine = new InstallMachine("Linux", arch);
+        var program = machine.Serve("2026.11.29");
+
+        var run = await machine.Run(Address, "dfe_first");
+
+        Assert.True(run.Exit == 0, run.Error);
+        var state = Path.Combine(machine.Home, ".local", "share", "devflow-machine");
+        Assert.Equal(machine.State("Linux"), state);
+        var curl = Assert.Single(machine.Calls("curl"));
+        Assert.Equal($"{Address}/devflow/machine/devflow-machine-{runtime}", curl[^1]);
+        var download = curl[Array.IndexOf(curl, "-o") + 1];
+        Assert.Equal([download], Assert.Single(machine.Calls("sha256sum")));
+        Assert.Empty(machine.Calls("shasum"));
+        Assert.Empty(machine.Calls("codesign"));
+        Assert.Empty(machine.Calls("launchctl"));
+
+        Assert.Equal([$"enroll {Address} dfe_first"], machine.ProgramCalls);
+        var installed = Path.Combine(state, "devflow-machine");
+        Assert.Equal(program, await File.ReadAllBytesAsync(installed, Ct));
+        Assert.Equal(Mode("755"), File.GetUnixFileMode(installed));
+
+        var unit = await File.ReadAllLinesAsync(Path.Combine(machine.Home, ".config", "systemd", "user", "devflow-machine.service"), Ct);
+        Assert.Contains($"ExecStart=\"{installed}\" run", unit);
+        Assert.Contains("Restart=on-failure", unit);
+        Assert.Contains($"Environment=\"PATH={machine.Path}\"", unit);
+        Assert.Contains("WantedBy=default.target", unit);
+
+        // Any unit before stopped, then loaded, enabled and started.
+        Assert.Equal(
+            [["--user", "disable", "--now", "devflow-machine"], ["--user", "daemon-reload"], ["--user", "enable", "--now", "devflow-machine"]],
+            machine.Calls("systemctl"));
+        Assert.Contains($"loginctl enable-linger {Environment.UserName}", run.Output, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ABadChecksumInstallsNothing()
     {
@@ -147,6 +186,49 @@ public sealed class InstallScriptTests
     }
 
     [Fact]
+    public async Task RunningItAgainReplacesTheProgram()
+    {
+        using var machine = new InstallMachine("Darwin", "arm64");
+        machine.Serve("2026.11.28");
+        Assert.Equal(0, (await machine.Run(Address, "dfe_first")).Exit);
+        var newer = machine.Serve("2026.11.29");
+
+        var run = await machine.Run(Address, "dfe_second");
+
+        Assert.True(run.Exit == 0, run.Error);
+        var state = machine.State("Darwin");
+        Assert.Equal(newer, await File.ReadAllBytesAsync(Path.Combine(state, "devflow-machine"), Ct));
+        Assert.Equal([$"enroll {Address} dfe_first", $"enroll {Address} dfe_second"], machine.ProgramCalls);
+        Assert.Contains("dfm_dfe_second", await File.ReadAllTextAsync(Path.Combine(state, "machine.json"), Ct), StringComparison.Ordinal);
+        Assert.Equal(["devflow-machine", "machine.json"], Files(state));
+        // The service stopped and started again on the new program.
+        Assert.Equal(["bootout", "bootstrap", "bootout", "bootstrap"], machine.Calls("launchctl").Select(call => call[0]));
+        Assert.True(File.Exists(Path.Combine(machine.Home, "Library", "LaunchAgents", "devflow.machine.plist")));
+    }
+
+    [Fact]
+    public async Task ARefusedCodeOnARunAgainKeepsTheEarlierInstall()
+    {
+        using var machine = new InstallMachine("Linux", "x86_64");
+        var first = machine.Serve("2026.11.28");
+        Assert.Equal(0, (await machine.Run(Address, "dfe_first")).Exit);
+        machine.Serve("2026.11.29");
+        machine.EnrollFails();
+
+        var run = await machine.Run(Address, "dfe_used");
+
+        Assert.NotEqual(0, run.Exit);
+        Assert.Contains("as they were", run.Error, StringComparison.Ordinal);
+        var state = machine.State("Linux");
+        Assert.Equal(first, await File.ReadAllBytesAsync(Path.Combine(state, "devflow-machine"), Ct));
+        Assert.Contains("dfm_dfe_first", await File.ReadAllTextAsync(Path.Combine(state, "machine.json"), Ct), StringComparison.Ordinal);
+        Assert.Equal(["devflow-machine", "machine.json"], Files(state));
+        Assert.True(File.Exists(Path.Combine(machine.Home, ".config", "systemd", "user", "devflow-machine.service")));
+        // Its service never stopped.
+        Assert.Equal(3, machine.Calls("systemctl").Count);
+    }
+
+    [Fact]
     public async Task AServiceThatDoesNotStartRemovesEverything()
     {
         using var machine = new InstallMachine("Darwin", "arm64");
@@ -160,6 +242,44 @@ public sealed class InstallScriptTests
         Assert.Contains("Remove the machine it enrolled", run.Error, StringComparison.Ordinal);
         Assert.False(Directory.Exists(machine.State("Darwin")));
         Assert.False(File.Exists(Path.Combine(machine.Home, "Library", "LaunchAgents", "devflow.machine.plist")));
+    }
+
+    [Theory]
+    [InlineData("Darwin", "arm64")]
+    [InlineData("Linux", "x86_64")]
+    public async Task UninstallRemovesEverything(string os, string arch)
+    {
+        using var machine = new InstallMachine(os, arch);
+        machine.Serve("2026.11.29");
+        Assert.Equal(0, (await machine.Run(Address, "dfe_first")).Exit);
+        // As the program would leave it running: a log on the Mac.
+        var log = Path.Combine(machine.Home, "Library", "Logs", "devflow-machine.log");
+        if (os == "Darwin")
+        {
+            await File.WriteAllTextAsync(log, "a line\n", Ct);
+        }
+
+        var run = await machine.Run("uninstall");
+
+        Assert.True(run.Exit == 0, run.Error);
+        Assert.False(Directory.Exists(machine.State(os)));
+        Assert.Contains("Machines tab", run.Output, StringComparison.Ordinal);
+        if (os == "Darwin")
+        {
+            Assert.False(File.Exists(Path.Combine(machine.Home, "Library", "LaunchAgents", "devflow.machine.plist")));
+            Assert.False(File.Exists(log));
+            Assert.Equal(["bootout", $"gui/{await InstallMachine.Uid()}/devflow.machine"], machine.Calls("launchctl")[^1]);
+        }
+        else
+        {
+            Assert.False(File.Exists(Path.Combine(machine.Home, ".config", "systemd", "user", "devflow-machine.service")));
+            Assert.Equal(
+                [["--user", "disable", "--now", "devflow-machine"], ["--user", "daemon-reload"]],
+                machine.Calls("systemctl").TakeLast(2));
+        }
+
+        // Nothing there, it still ends well.
+        Assert.Equal(0, (await machine.Run("uninstall")).Exit);
     }
 
     /// <summary>The names of the files in <paramref name="folder"/>, in order.</summary>
