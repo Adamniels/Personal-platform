@@ -182,6 +182,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/machine/base-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A machine fetches the base image's build context
+         * @description The build context of the base image every worker runs on: devflow/worker.Dockerfile and every path it copies, at their paths in the repository, as a gzipped tarball packed into Dev flow's image at its release, so a machine that lacks the image builds it with docker build -f devflow/worker.Dockerfile -t <image> - and the tarball on standard input. Answered as application/gzip with X-Devflow-Base-Image, the image it builds, DEVFLOW_WORKER_IMAGE, the same base_image sync answers; ETag, the tarball's SHA-256 in lowercase hex in double quotes, which the program checks what it read against; and Cache-Control: no-store. 404 when Dev flow has no packed context, as in a test build and on the dev stack, which build the base image themselves. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         */
+        get: operations["machineBaseContext"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/machine/enroll": {
         parameters: {
             query?: never;
@@ -3503,6 +3523,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    machineBaseContext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/gzip": components["schemas"]["Stream"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

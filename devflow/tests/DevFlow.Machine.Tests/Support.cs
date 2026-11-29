@@ -205,6 +205,14 @@ internal sealed class FakeDocker : IDisposable
         return this;
     }
 
+    /// <summary><c>docker <paramref name="command"/></c> succeeding again, after
+    /// <see cref="Fails"/>.</summary>
+    public FakeDocker Succeeds(string command)
+    {
+        Delete($"{command}.err", $"{command}.exit");
+        return this;
+    }
+
     /// <summary>What each <c>docker run</c> read as <c>DEVFLOW_PROJECT_KEY</c> from its
     /// environment, by the container's name, in order.</summary>
     public IReadOnlyList<(string Name, string Key)> RunKeys
@@ -220,6 +228,10 @@ internal sealed class FakeDocker : IDisposable
 
     /// <summary>What the last <c>docker build</c> read from standard input.</summary>
     public string BuildInput => File.ReadAllText(Path.Combine(_folder.FullName, "build.stdin"));
+
+    /// <summary>What the last <c>docker build</c> of <paramref name="tag"/> read from standard
+    /// input, as bytes, as a build context is.</summary>
+    public byte[] BuildBytes(string tag) => File.ReadAllBytes(Path.Combine(_folder.FullName, "builds", tag.Replace('/', '_').Replace(':', '_')));
 
     /// <summary>Every file the fake holds, but its record of the keys <c>docker run</c> read, with
     /// what each holds.</summary>

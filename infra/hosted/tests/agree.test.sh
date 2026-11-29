@@ -245,6 +245,18 @@ check_no_project() {
   return 0
 }
 
+# Each machine builds the worker's base image from the build context Dev flow's image holds, so the
+# compose file builds no devflow-worker: no such service, and nothing built from
+# devflow/worker.Dockerfile. Dev flow is still given DEVFLOW_WORKER_IMAGE, the image's name.
+check_no_worker_build() {
+  local compose="$1/infra/hosted/compose.yaml"
+  grep -Eq '^  devflow-worker:' "$compose" && echo "compose.yaml has a devflow-worker service"
+  grep -Eq 'dockerfile: devflow/worker\.Dockerfile' "$compose" && echo "compose.yaml builds devflow/worker.Dockerfile"
+  block "$compose" devflow | grep -Eq '^ +DEVFLOW_WORKER_IMAGE: platform-hosted/devflow-worker:' ||
+    echo "Dev flow is not given DEVFLOW_WORKER_IMAGE"
+  return 0
+}
+
 # run <case> <check>: the check on the repository's own files.
 run() {
   local name="$1" got
@@ -281,6 +293,7 @@ run the_proxy_image_holds_every_design_path_it_serves check_proxy_files
 run every_variable_the_compose_file_reads_is_in_the_example check_env
 run no_dockerfile_installs_unlocked check_locked
 run the_compose_file_names_no_project check_no_project
+run the_compose_file_builds_no_devflow_worker check_no_worker_build
 run every_init_script_is_mounted_and_the_backup_role_last check_initdb
 
 expect "a service missing from compose" check_services "canary: no compose service" \
@@ -333,6 +346,12 @@ expect "a dev init script not mounted" check_initdb "infra/postgres/initdb/brain
 expect "an init script after the backup role's" check_initdb "the last init script is .*zzz-late.sh" \
   infra/hosted/compose.yaml 's#(/docker-entrypoint-initdb.d/zz-backup-role.sh:ro)#\1\
       - ./x.sh:/docker-entrypoint-initdb.d/zzz-late.sh:ro#'
+expect "a devflow-worker service" check_no_worker_build "has a devflow-worker service" \
+  infra/hosted/compose.yaml 's/^  devflow-migrate:$/  devflow-worker:/'
+expect "a build of the worker's Dockerfile" check_no_worker_build "builds devflow/worker.Dockerfile" \
+  infra/hosted/compose.yaml 's#dockerfile: devflow/Dockerfile#dockerfile: devflow/worker.Dockerfile#'
+expect "Dev flow without DEVFLOW_WORKER_IMAGE" check_no_worker_build "not given DEVFLOW_WORKER_IMAGE" \
+  infra/hosted/compose.yaml '/DEVFLOW_WORKER_IMAGE:/d'
 expect "a top level name" check_no_project "has a top level name" \
   infra/hosted/compose.yaml '1i\
 name: hosted'

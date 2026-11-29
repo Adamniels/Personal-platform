@@ -54,16 +54,51 @@ internal abstract record RecipeAnswer
     public sealed record NotNow(string Detail) : RecipeAnswer;
 }
 
+/// <summary>What fetching the base image's build context came to.</summary>
+internal abstract record BaseContextAnswer
+{
+    private BaseContextAnswer()
+    {
+    }
+
+    /// <summary>The context, the image Dev flow says it builds, from
+    /// <see cref="MachineApi.BaseImageHeader"/>, and the SHA-256 it says it has, from its
+    /// <c>ETag</c>, which the caller checks.</summary>
+    public sealed record Found(ReadOnlyMemory<byte> Context, string Image, string Sha256) : BaseContextAnswer;
+
+    /// <summary>Dev flow has none, <c>404</c>, as on the dev stack, whose base image is built where
+    /// it runs.</summary>
+    public sealed record NotPacked(string Detail) : BaseContextAnswer;
+
+    /// <summary>None now, for a reason that passes by itself, such as Dev flow away, or an answer
+    /// this program cannot read.</summary>
+    public sealed record NotNow(string Detail) : BaseContextAnswer;
+}
+
+/// <summary>Where the program gets the base image's build context when the machine lacks the
+/// base image: Dev flow's <see cref="MachineApi.BaseContextPath"/>, through
+/// <see cref="MachineClient"/>.</summary>
+internal interface IBaseContexts
+{
+    /// <summary>The base image's build context, with the machine's key. Never throws for Dev flow
+    /// being away.</summary>
+    Task<BaseContextAnswer> BaseContext(CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// The program's calls to Dev flow, at <see cref="MachineApi"/>'s paths, over one
 /// <see cref="HttpClient"/> that carries the machine's key once it has one. Never throws for Dev
 /// flow being away: every failure to reach it is an <see cref="AnswerKind.Away"/>, so the caller
 /// decides what follows. Only stopping, through the token, ends a call with an exception.
 /// </summary>
-internal sealed class MachineClient(HttpClient http) : ISlotKeys
+internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts
 {
     /// <summary>How long one call may take before Dev flow counts as away.</summary>
     public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>The most of a base context the program reads: the worker's sources gzipped are well
+    /// under a megabyte, so anything near this is not one.</summary>
+    public const int MostBaseContext = 64 * 1024 * 1024;
 
     /// <summary>A client for Dev flow at <paramref name="address"/>, with <paramref name="key"/> as
     /// <c>Authorization: Bearer</c> when there is one, over <paramref name="handler"/> when a test
@@ -161,6 +196,61 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys
         catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
         {
             return new RecipeAnswer.NotNow($"Dev flow did not answer the recipe in time ({CallTimeout.TotalSeconds:0} seconds).");
+        }
+    }
+
+    public async Task<BaseContextAnswer> BaseContext(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await http.GetAsync(MachineApi.BaseContextPath, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            var status = ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture);
+            switch (response.StatusCode)
+            {
+                case HttpStatusCode.OK:
+                    var image = response.Headers.TryGetValues(MachineApi.BaseImageHeader, out var images) ? images.FirstOrDefault() : null;
+                    var tag = response.Headers.ETag?.Tag is { Length: 66 } quoted ? quoted[1..^1] : null;
+                    if (string.IsNullOrEmpty(image) || tag is null || !tag.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f'))
+                    {
+                        return new BaseContextAnswer.NotNow($"Dev flow answered the base context without the image in {MachineApi.BaseImageHeader} or its SHA-256 as its ETag");
+                    }
+
+                    if (response.Content.Headers.ContentLength > MostBaseContext)
+                    {
+                        return new BaseContextAnswer.NotNow($"Dev flow answered a base context of {response.Content.Headers.ContentLength} bytes, more than {MostBaseContext}");
+                    }
+
+                    using (var body = await response.Content.ReadAsStreamAsync(cancellationToken))
+                    {
+                        using var read = new MemoryStream();
+                        var buffer = new byte[81920];
+                        int count;
+                        while ((count = await body.ReadAsync(buffer, cancellationToken)) > 0)
+                        {
+                            if (read.Length + count > MostBaseContext)
+                            {
+                                return new BaseContextAnswer.NotNow($"Dev flow answered a base context of more than {MostBaseContext} bytes");
+                            }
+
+                            read.Write(buffer, 0, count);
+                        }
+
+                        return new BaseContextAnswer.Found(read.ToArray(), image, tag);
+                    }
+
+                case HttpStatusCode.NotFound:
+                    return new BaseContextAnswer.NotPacked(await ProblemDetail(response, cancellationToken) ?? "Dev flow answered 404");
+                default:
+                    return new BaseContextAnswer.NotNow($"Dev flow answered {status} for the base context");
+            }
+        }
+        catch (HttpRequestException e)
+        {
+            return new BaseContextAnswer.NotNow($"Dev flow could not be reached for the base context ({e.HttpRequestError})");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new BaseContextAnswer.NotNow($"Dev flow did not answer the base context in time ({CallTimeout.TotalSeconds:0} seconds)");
         }
     }
 

@@ -974,8 +974,9 @@ shared, since no service imports from another's directory.
   service's own tests do, see "What waits". Empty is unset, so the hosted copy passes it empty when
   its `.env` leaves it out and the default stands.
 - `DEVFLOW_WORKER_IMAGE`, default `platform-hosted/devflow-worker:dev`: the worker's base image,
-  which a machine's `sync` answers for its program to build workers FROM, and which a worker must
-  report to be given work, see "Starting a worker". At most 255 characters, beginning with a
+  which a machine's `sync` answers for its program to build workers FROM, and to build itself from
+  the context Dev flow serves when the machine lacks it, and which a worker must report to be given
+  work, see "Starting a worker". At most 255 characters, beginning with a
   lowercase letter or a digit, of letters, digits and `._/:@-` alone, so the program can pass it to
   `docker` as it is. The address a worker calls is no setting: the machine program derives it from
   its own Dev flow address, see "Starting a worker".
@@ -2632,6 +2633,11 @@ The routes, in `MachineEndpoints`:
   of the machine's worker slots, its setup slot among them, which has no recipe, and another
   machine's or another user's, the same as for none. It is `MachineEndpoints.SlotRecipe`, sharing
   `RecipeEndpoints.Answer`.
+- `GET /devflow/api/machine/base-context`, the machine's, answers the base image's build context,
+  the tarball Dev flow's image holds, as `application/gzip` with `X-Devflow-Base-Image`, the image
+  it builds, `ETag`, its SHA-256, and `Cache-Control: no-store`; `404` when Dev flow has none
+  packed, as in a test build and on the dev stack. See "The base image" under "The machine
+  program". It is `MachineEndpoints.BaseContextAnswer`, from `BaseContext`.
 - `GET /devflow/api/machines`, the user's, answers
   `[{"id", "name", "os", "arch", "program_version", "docker", "docker_memory_bytes", "memory_placed_gb", "online", "last_seen_at"}]`,
   by when each enrolled: `program_version` and `docker` null before its first hello,
@@ -2714,11 +2720,13 @@ slot, recipe version, base image and memory from its labels, `devflow.slot`,
 `devflow.recipe_version`, `devflow.base_image` and `devflow.memory_gb`, dropping one that lacks a
 slot; one without a memory label, or one that is no number, has none, and so is not its slot's.
 Every other container on the machine is the owner's and is left alone. Beside listing it runs
-`docker image inspect` to ask whether an image is there, `docker build`, `docker container inspect`
+`docker image inspect` to ask whether an image is there, `docker build`, from a recipe or from the
+base image's context, `docker container inspect`
 for the labels of a container in a worker's way, `docker run`, `docker rm -f`, and, to remove a
 project's old images, `docker image ls --format '{{.Repository}}:{{.Tag}}' devflow-<project>`,
 `docker ps --all --format '{{.Image}}'` for the images every container uses, the owner's too, and
-`docker image rm`, never forced, so Docker refuses an image a container uses.
+`docker image rm`, never forced, so Docker refuses an image a container uses; the old base images
+are listed the same way, by the base image's repository.
 
 **Reconciling.** After each answered `sync`, `Reconciler` makes the machine run what the answer
 says, on the containers the turn listed just before it. For each wanted slot with no live
@@ -2727,15 +2735,41 @@ worker with it. A container whose slot is not wanted is removed once the slot is
 run under way always ends first; one whose slot Dev flow no longer lists is removed at once. A
 container that has exited, is dead, was created and never started, or keeps restarting is removed
 and started again with a new key. With the base image not on the machine nothing starts, and every
-slot that would is reported `waiting`, "Waiting for the base image"; building it is "The base
-image built on each machine". A start that failed is tried again after a minute, not every turn,
+slot that would is reported `waiting`, "Waiting for the base image", while the program builds it,
+see "The base image" below. A start that failed is tried again after a minute, not every turn,
 since each try reads the recipe from GitHub. One reconcile runs at a time, beside the loop: a turn
 starts the next only once the last has ended, so a build of several minutes never keeps the
 machine from syncing and is never started twice. The reconciler knows nothing of Docker: it asks
 `IWorkerHost`, which lists the workers the program runs, says whether the base image is there,
-starts a slot's worker with its key, builds a slot's image ahead, removes one, and removes a
-project's unused images; `DockerWorkerHost`, over `IDocker`, is the one implementation, and workers
+builds it from its context, starts a slot's worker with its key, builds a slot's image ahead,
+removes one, removes a project's unused images, and removes the old base images; `DockerWorkerHost`, over `IDocker`, is the one implementation, and workers
 run as processes on a Mac will be a second.
+
+**The base image.** Before a reconcile starts a worker, or builds the image of one it replaces,
+it asks `docker image inspect <base_image>`, `sync`'s `base_image`, once. When the machine lacks
+it, each slot waiting for it is `waiting`, "Waiting for the base image", and the program fetches
+its build context with the machine's key, `GET /devflow/api/machine/base-context`. Dev flow
+answers it, read once at start from `/app/worker-context.tar.gz`, as `application/gzip` with
+`X-Devflow-Base-Image`, the image it builds, `DEVFLOW_WORKER_IMAGE`, `ETag`, its SHA-256 in
+lowercase hex in double quotes, and `Cache-Control: no-store`; or `404` when it has none packed, as
+in a test build and on the dev stack, whose base image is built where Dev flow runs, and then the
+slots keep waiting. `BaseContext` and `MachineEndpoints`. A context for another image than `sync`
+named, from a release between the two calls, is not built, and the next sync names the new one. One
+whose SHA-256 is not its `ETag` is not built either, and fails as a build does. Otherwise the
+program builds `docker build -f devflow/worker.Dockerfile -t <base_image> -` with the tarball on
+standard input, BuildKit being Docker's default builder on Docker Desktop and Engine 23 and later,
+in at most 30 minutes, as any build; one at a time, since one reconcile runs at a time; and the
+slots then start as they would have. A build that fails is reported on every slot waiting for it,
+`failed`, "The base image failed to build:" and its last 20 lines, its end kept when they are longer
+than a problem holds. It is tried again 10 minutes after it failed, at once when `sync` names
+another base image, or when the owner presses "Try again" on any slot. Once the base image is
+there, every other tag of its repository, the name before its tag, `platform-hosted/devflow-worker`
+on the hosted copy, is removed when no container uses it, as `docker ps` lists their images or a
+worker of the program's by its `devflow.base_image`: a base image of a release before goes once its
+last worker was replaced. That is asked again only when the base image, or those the program's
+workers run on, change, or 10 minutes after a try that kept one; one Docker refuses is logged and
+tried again with it. A base image named by digest, or without a tag, has no others removed.
+`Reconciler`, through `IWorkerHost.BuildBaseImage` and `RemoveOldBaseImages`.
 
 **Replacing.** A live worker of a wanted slot is current when its `devflow.recipe_version` is the
 slot's `recipe_version`, for a worker slot whose recipe Dev flow has read, its `devflow.base_image`
@@ -2827,7 +2861,8 @@ script put first on the program's `PATH` that answers from files a test writes a
 arguments. `MachineEnrollTests` checks `enroll` and the key file, `MachineRunTests` `run`, its
 waits and its exits and that a slot's state reaches the Workers card, `DockerCliTests` the seam,
 `ReconcilerTests` the reconciler against `FakeWorkerHost`, replacing a worker that is not
-current among it, `DockerWorkerHostTests` building, building ahead, starting, a container in the
+current among it, `BaseImageTests` building the base image from Dev flow's context and removing the
+old ones, against the fake `docker` and the context route in memory, `DockerWorkerHostTests` building, building ahead, starting, a container in the
 way and removing a project's unused images against the fake `docker`, which checks the key reaches its
 environment and none of its arguments, `WorkerUrlTests` the worker's address, and
 `MachinePublishTests` that it publishes as one file for each runtime, by the file's header and
@@ -2835,8 +2870,8 @@ machine.
 
 ## Starting a worker
 
-A worker runs in a container built in three layers: the **base image**, built by every release of
-the platform; the project's **recipe**, its `.devflow/Dockerfile`, which adds the project's own
+A worker runs in a container built in three layers: the **base image**, built on each machine from
+what every release of the platform packs; the project's **recipe**, its `.devflow/Dockerfile`, which adds the project's own
 tools on top; and the worker, started from that image with a key of its slot's own. The machine
 program builds and starts it, on each machine the project is placed on, as `sync` tells it, see
 "Reconciling", "Building" and "Starting" under "The machine program", and "Where a project's
@@ -2848,9 +2883,16 @@ on an old recipe, base image or memory is rebuilt and replaced by its machine, o
 its card, see "Replacing" under "The machine program". Why it is built so is "Workers" in
 `docs/devflow-architecture.md`.
 
-**The base image** is `worker.Dockerfile`, built from the repository root like every hosted image,
-and built at each release as the service `devflow-worker` in `infra/hosted/compose.yaml`, never
-started: it has no replica. Its build stage publishes `DevFlow.Worker` as one self-contained file
+**The base image** is `worker.Dockerfile`, named `DEVFLOW_WORKER_IMAGE`. Each machine builds it
+itself, the first time a slot there needs it, from the build context Dev flow serves: the
+`worker-context` stage of `devflow/Dockerfile` packs `worker.Dockerfile` and every path it copies,
+at their paths in the repository, into Dev flow's image at each release, as
+`/app/worker-context.tar.gz`, so it is built from the same commit as the Dev flow that names it; see
+"The base image" under "The machine program". The release builds no image of it. On the dev stack,
+whose Dev flow packs no context, it is built from the repository root,
+`docker build -f devflow/worker.Dockerfile -t platform-hosted/devflow-worker:dev .`. The packed
+paths are held to the Dockerfile's `COPY` sources by `BaseContextTests`, so adding a `COPY` to
+`worker.Dockerfile` without adding its source to the stage fails there. Its build stage publishes `DevFlow.Worker` as one self-contained file
 for the build's architecture. Its final stage is `node:26-trixie-slim` with `git`,
 `ca-certificates`, `jq`, `procps`, `util-linux` and Claude Code 2.1.325, installed with `npm ci`
 from `worker/package-lock.json`, which pins it with its integrity, and on `PATH` as `claude`; and

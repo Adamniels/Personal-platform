@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 # The worker's base image, built from the repository root, which is the context every image shares:
 #   docker build -f devflow/worker.Dockerfile .
-# infra/hosted/compose.yaml builds it at every release, as the service devflow-worker, and never
-# starts it. A project's worker is built FROM it by the project's own .devflow/Dockerfile, which the
-# command on the project's page fetches and builds; see "Starting a worker" and "The base image" in
-# devflow/README.md, and "Workers" in devflow/docs/devflow-architecture.md.
+# No release builds it: each machine builds it from the build context Dev flow's image holds, packed
+# by the worker-context stage of devflow/Dockerfile, which must copy every source a COPY below names
+# (BaseContextTests checks it). A project's worker is built FROM it by the project's own
+# .devflow/Dockerfile, which the machine program fetches and builds; see "Starting a worker" and
+# "The base image" in devflow/README.md, and "Workers" in devflow/docs/devflow-architecture.md.
 #
 # Two users: the worker program runs as root, the entrypoint, and keeps a job's secrets in
 # /run/devflow/, which only root can read, and the bundles it hands the agent in
@@ -79,8 +80,8 @@ RUN install -d -m 700 -o root -g root /run/devflow && \
 
 COPY --chmod=755 --from=build /out/DevFlow.Worker /usr/local/bin/devflow-worker
 
-# What the worker reports in hello, from the build of a project's image FROM this one: the command
-# on the project's page passes the base image's name and the recipe's version, the commit Dev flow
+# What the worker reports in hello, from the build of a project's image FROM this one: the machine
+# program passes the base image's name and the recipe's version, the commit Dev flow
 # read the recipe at, as build arguments, and these turn them into the variables the worker reads.
 ONBUILD ARG DEVFLOW_BASE
 ONBUILD ARG DEVFLOW_RECIPE_VERSION

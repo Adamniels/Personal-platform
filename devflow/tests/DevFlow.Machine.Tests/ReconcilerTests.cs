@@ -17,9 +17,10 @@ public sealed class ReconcilerTests
 {
     private readonly FakeWorkerHost _host = new();
     private readonly FakeSlotKeys _keys = new();
+    private readonly FakeBaseContexts _contexts = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero));
 
-    private Reconciler New() => new(_host, _keys, _time, new MachineLog(Writer(out _), _time));
+    private Reconciler New() => new(_host, _keys, _contexts, _time, new MachineLog(Writer(out _), _time));
 
     private Task Reconcile(Reconciler reconciler, params MachineSlot[] slots) =>
         reconciler.Reconcile(Answer(slots), _host.Listed, Ct);
@@ -135,7 +136,7 @@ public sealed class ReconcilerTests
         using var recipes = new RecipeServer();
         using var http = MachineClient.CreateHttpClient(new Uri("http://127.0.0.1:9080"), "dfm_the_machines_own_key", recipes);
         docker.HasImage(Base);
-        var reconciler = new Reconciler(new DockerWorkerHost(docker.Cli, new MachineClient(http), "http://host.docker.internal:9080"), _keys, _time, new MachineLog(Writer(out _), _time));
+        var reconciler = new Reconciler(new DockerWorkerHost(docker.Cli, new MachineClient(http), "http://host.docker.internal:9080"), _keys, _contexts, _time, new MachineLog(Writer(out _), _time));
         var setup = SetupSlot();
 
         await reconciler.Reconcile(Answer(setup), [], Ct);

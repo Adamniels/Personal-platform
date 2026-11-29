@@ -743,12 +743,23 @@ recipe is the project's and moves with its repository, and neither has to know t
 contents. A project's packages are not in any layer: its check installs them in each card's
 working copy, so a change to a lockfile never needs a rebuild.
 
-**The release builds the base image, and never starts it.** It is `devflow-worker` in the hosted
-compose file with no replica, so the release's `compose build` builds it at the release's tag
-beside every other image, from the same commit, and `compose up` starts nothing; the release
-script is unchanged. A worker started from an image the release did not build would run a worker
-program that may not speak the release's API; built together, the image's tag is the release, and
-`DEVFLOW_WORKER_IMAGE` names it, so a worker on an older one is told apart.
+**Each machine builds the base image.** Dev flow's image holds the base image's build context,
+`worker.Dockerfile` and the worker's sources, packed at each release from the same commit as Dev
+flow itself, and serves it to a machine, whose program builds `DEVFLOW_WORKER_IMAGE` from it when
+the machine lacks it; the release builds no base image. A worker on an image built from another
+commit could run a worker program that does not speak the release's API; built from the context of
+the Dev flow that names it, the worker program in it is the release's, and the name, at the
+release's tag, tells a worker on an older one apart. The context is packed sorted, with fixed times,
+owners and modes, so the same commit packs the same bytes and the SHA-256 the program checks it
+against, its `ETag`, is the commit's.
+
+What this trades: no registry, no image of several GB sent to each machine, and nothing changed
+under `scripts/`, which the merge gate never merges; for a few minutes of building per machine per
+release, and two machines' base images differing in what Debian and npm served on the day each
+built it, while the worker program in them is the same. A registry, when one is worth running, is a
+change of the image's name and of where the program gets it, not of how a worker is told apart, so
+the name stays a setting. The spec served the built image to each machine; the feature,
+"Dev flow: the machine program", replaced that with this, under "Decisions that span the slices".
 
 **Dev flow hands out the recipe, and refuses one that copies files.** The machine that builds a
 worker holds no checkout of the project, so the program fetches the recipe from Dev flow with the
@@ -772,7 +783,7 @@ new image is there, a build that fails leaves the slot with a worker that holds 
 on, rather than with none. The image is fetched with the machine's own key, which may already make
 slot keys, rather than a new one for the slot, which would refuse the busy worker's next call. How
 it is done is "Replacing" under "The machine program" in `devflow/README.md`; a registry for the
-images is not built, see "The base image built on each machine" in the feature.
+images is not built, see "Each machine builds the base image" above.
 
 **The agent runs behind one narrow interface**, `IAgent`, as the spec's round 4 has it: given the
 working copy, the brief, the report's schema, the limits and the credential, it answers a success

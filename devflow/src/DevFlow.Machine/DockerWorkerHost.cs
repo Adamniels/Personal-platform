@@ -230,6 +230,61 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         }
     }
 
+    public async Task<string?> BuildBaseImage(string image, ReadOnlyMemory<byte> context, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await docker.BuildContext(image, MachineApi.BaseContextDockerfile, context, cancellationToken);
+            return null;
+        }
+        catch (DockerFailedException e)
+        {
+            return e.Message;
+        }
+    }
+
+    public async Task<OldBaseImages> RemoveOldBaseImages(string image, IReadOnlySet<string> kept, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(kept);
+
+        // The repository is what comes before the tag: a colon after the last slash, so a
+        // registry's port is never taken for one. One named by digest, or with no tag, has none.
+        var colon = image.LastIndexOf(':');
+        if (colon <= image.LastIndexOf('/') || image.Contains('@', StringComparison.Ordinal))
+        {
+            return new OldBaseImages([], [], Done: true);
+        }
+
+        try
+        {
+            // The images first, then what the containers use, so one that came into use between
+            // the two lists is kept.
+            var tags = await docker.Images(image[..colon], cancellationToken);
+            var used = await docker.ImagesInUse(cancellationToken);
+            var removed = new List<string>();
+            var failed = new List<(string, string)>();
+            foreach (var tag in tags.Where(tag => tag != image && !kept.Contains(tag) && !used.Contains(tag)))
+            {
+                try
+                {
+                    await docker.RemoveImage(tag, cancellationToken);
+                    removed.Add(tag);
+                }
+                catch (DockerFailedException e)
+                {
+                    failed.Add((tag, e.Message));
+                }
+            }
+
+            return new OldBaseImages(removed, failed, Done: tags.All(tag => tag == image || removed.Contains(tag)));
+        }
+        catch (DockerFailedException e)
+        {
+            throw new HostFailedException(e.Message);
+        }
+    }
+
     public async Task Remove(HostedWorker worker, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(worker);

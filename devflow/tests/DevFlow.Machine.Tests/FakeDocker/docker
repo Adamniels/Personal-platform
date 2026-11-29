@@ -11,8 +11,9 @@
 # - `image ls --format ... <repository>`: each line of images.list, every image made, that starts
 #   with <repository>: and is still there.
 # - `image rm <image>`: removes images/<image>; image-rm.err and image-rm.exit fail it.
-# - `build ... -t <tag> -`: reads the recipe from standard input into build.stdin, and makes the
-#   image there; build.err and build.exit fail it, and then no image is made.
+# - `build ... -t <tag> -`: reads the recipe, or a context, from standard input into build.stdin
+#   and builds/<tag, with / and : as _>, and makes the image there; build.err and build.exit fail
+#   it, and then no image is made.
 # - `container inspect --format ... <name>`: containers/<name> is its labels as JSON when it
 #   exists, else "No such container", exit 1.
 # - `run ... --name <name> ...`: appends the name, a tab and $DEVFLOW_PROJECT_KEY, the one value it
@@ -61,13 +62,14 @@ case "$1" in
     echo "Error response from daemon: No such image: $last" >&2
     exit 1 ;;
   build)
-    cat > "$here/build.stdin"
-    answer build
     tag=""; previous=""
     for argument in "$@"; do
       if [ "$previous" = "-t" ]; then tag=$argument; fi
       previous=$argument
     done
+    cat > "$here/build.stdin"
+    mkdir -p "$here/builds" && cp "$here/build.stdin" "$here/builds/$(file "$tag")"
+    answer build
     mkdir -p "$here/images" && : > "$here/images/$(file "$tag")"
     echo "$tag" >> "$here/images.list"
     exit 0 ;;
