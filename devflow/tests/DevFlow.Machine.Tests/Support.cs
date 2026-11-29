@@ -50,6 +50,18 @@ internal static class Support
         return Guid.Parse((string)JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(folder, "machine.json"), Ct))!["machine_id"]!);
     }
 
+    /// <summary>Waits until <paramref name="done"/>, checking every 20 ms for at most ten seconds,
+    /// for what the program does beside its loop.</summary>
+    public static async Task Eventually(Func<bool> done)
+    {
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!done())
+        {
+            Assert.True(DateTime.UtcNow < until, "it did not happen within ten seconds");
+            await Task.Delay(20, Ct);
+        }
+    }
+
     /// <summary>Dev flow's address as the test server has it.</summary>
     public static string Address(Routes routes) => routes.App.Server.BaseAddress.ToString().TrimEnd('/');
 
@@ -150,6 +162,62 @@ internal sealed class FakeDocker : IDisposable
             ["State"] = state,
             ["Status"] = state == "running" ? "Up 2 hours" : "Exited (0) 5 minutes ago",
         }.ToJsonString();
+
+    /// <summary>The image <paramref name="image"/> on the machine, as a build or a pull leaves
+    /// it.</summary>
+    public FakeDocker HasImage(string image)
+    {
+        Directory.CreateDirectory(Path.Combine(_folder.FullName, "images"));
+        File.WriteAllText(Path.Combine(_folder.FullName, "images", image.Replace('/', '_').Replace(':', '_')), "");
+        return this;
+    }
+
+    /// <summary>A container named <paramref name="name"/> with <paramref name="labels"/>, as
+    /// <c>docker container inspect --format '{{json .Config.Labels}}'</c> prints them.</summary>
+    public FakeDocker Named(string name, params (string Key, string Value)[] labels)
+    {
+        Directory.CreateDirectory(Path.Combine(_folder.FullName, "containers"));
+        var json = new JsonObject();
+        foreach (var (key, value) in labels)
+        {
+            json[key] = value;
+        }
+
+        File.WriteAllText(Path.Combine(_folder.FullName, "containers", name), json.ToJsonString() + "\n");
+        return this;
+    }
+
+    /// <summary><c>docker <paramref name="command"/></c>, <c>build</c>, <c>run</c> or <c>rm</c>,
+    /// failing with <paramref name="error"/> on standard error.</summary>
+    public FakeDocker Fails(string command, string error)
+    {
+        Write($"{command}.err", error.EndsWith('\n') ? error : error + "\n");
+        Write($"{command}.exit", "1");
+        return this;
+    }
+
+    /// <summary>What each <c>docker run</c> read as <c>DEVFLOW_PROJECT_KEY</c> from its
+    /// environment, by the container's name, in order.</summary>
+    public IReadOnlyList<(string Name, string Key)> RunKeys
+    {
+        get
+        {
+            var path = Path.Combine(_folder.FullName, "run.keys");
+            return File.Exists(path)
+                ? [.. File.ReadAllLines(path).Select(line => line.Split('\t')).Select(parts => (parts[0], parts[1]))]
+                : [];
+        }
+    }
+
+    /// <summary>What the last <c>docker build</c> read from standard input.</summary>
+    public string BuildInput => File.ReadAllText(Path.Combine(_folder.FullName, "build.stdin"));
+
+    /// <summary>Every file the fake holds, but its record of the keys <c>docker run</c> read, with
+    /// what each holds.</summary>
+    public IEnumerable<(string Path, string Text)> Files =>
+        Directory.EnumerateFiles(_folder.FullName, "*", SearchOption.AllDirectories)
+            .Where(path => Path.GetFileName(path) != "run.keys")
+            .Select(path => (path, File.ReadAllText(path)));
 
     /// <summary>Every call so far, each its arguments.</summary>
     public IReadOnlyList<string[]> Calls

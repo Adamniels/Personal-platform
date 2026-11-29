@@ -16,10 +16,16 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
     /// <summary>How long one docker command may take before it is ended.</summary>
     public static readonly TimeSpan CallLimit = TimeSpan.FromSeconds(30);
 
+    /// <summary>How long a build may take: a recipe installs a project's tools, which can take
+    /// minutes.</summary>
+    public static readonly TimeSpan BuildLimit = TimeSpan.FromMinutes(30);
+
     /// <summary>The most Dev flow keeps of a reason, as its checks say.</summary>
     private const int MaxReason = 255;
 
     private const string NotFound = "docker was not found on PATH";
+
+    private static readonly IReadOnlyDictionary<string, string> NoEnvironment = new Dictionary<string, string>();
 
     public async Task<DockerState> Info(CancellationToken cancellationToken)
     {
@@ -83,6 +89,88 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
         return containers;
     }
 
+    public async Task<bool> ImageExists(string image, CancellationToken cancellationToken)
+    {
+        var outcome = await Run(["image", "inspect", "--format", "{{.Id}}", image], cancellationToken);
+        if (outcome.ExitCode == 0)
+        {
+            return true;
+        }
+
+        return NoSuch(outcome, "image") ? false : throw new DockerFailedException(Reason(outcome.Problem("docker image inspect")));
+    }
+
+    public async Task Build(string tag, IReadOnlyList<KeyValuePair<string, string>> buildArgs, string recipe, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(buildArgs);
+        List<string> arguments = ["build"];
+        foreach (var (name, value) in buildArgs)
+        {
+            arguments.AddRange(["--build-arg", $"{name}={value}"]);
+        }
+
+        arguments.AddRange(["-t", tag, "-"]);
+        var outcome = await Run([.. arguments], cancellationToken, input: recipe, limit: BuildLimit);
+        if (outcome.ExitCode != 0)
+        {
+            // BuildKit writes its progress to standard error and its error last.
+            throw new DockerFailedException(Reason(outcome.LastProblem("docker build")));
+        }
+    }
+
+    public async Task<IReadOnlyDictionary<string, string>?> Labels(string name, CancellationToken cancellationToken)
+    {
+        var outcome = await Run(["container", "inspect", "--format", "{{json .Config.Labels}}", name], cancellationToken);
+        if (outcome.ExitCode != 0)
+        {
+            return NoSuch(outcome, "container") ? null : throw new DockerFailedException(Reason(outcome.Problem("docker container inspect")));
+        }
+
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            using var parsed = JsonDocument.Parse(outcome.Stdout);
+            if (parsed.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var label in parsed.RootElement.EnumerateObject())
+                {
+                    labels[label.Name] = label.Value.ValueKind == JsonValueKind.String ? label.Value.GetString()! : label.Value.ToString();
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // A container with no labels prints null, or nothing that is an object: none.
+        }
+
+        return labels;
+    }
+
+    public async Task Run(IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        var outcome = await Run(["run", .. arguments], cancellationToken, environment: environment);
+        if (outcome.ExitCode != 0)
+        {
+            throw new DockerFailedException(Reason(outcome.Problem("docker run")));
+        }
+    }
+
+    public async Task Remove(string name, CancellationToken cancellationToken)
+    {
+        var outcome = await Run(["rm", "-f", name], cancellationToken);
+        if (outcome.ExitCode != 0 && !NoSuch(outcome, "container"))
+        {
+            throw new DockerFailedException(Reason(outcome.Problem("docker rm")));
+        }
+    }
+
+    /// <summary>Whether docker failed because there is no such <paramref name="thing"/>, as it
+    /// says, "No such image" or "No such container", whatever comes before it.</summary>
+    private static bool NoSuch(Outcome outcome, string thing) =>
+        outcome.Stderr.Contains($"No such {thing}", StringComparison.OrdinalIgnoreCase)
+        || outcome.Stderr.Contains($"no such object", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>One line of <c>docker ps --format '{{json .}}'</c> as a container of the program's
     /// own; null for one that is not, or for a line that is no container. Its labels are one text,
     /// <c>key=value</c> joined by commas, which none of the program's values hold.</summary>
@@ -115,12 +203,14 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
             }
 
             var state = Text(container, "State");
+            var name = Text(container, "Names").Split(',')[0];
             var recipe = labels.GetValueOrDefault(DockerLabels.RecipeVersion);
             var image = labels.GetValueOrDefault(DockerLabels.BaseImage) is { Length: > 0 } labelled ? labelled : Text(container, "Image");
             return new DockerContainer(
                 slot,
+                name,
                 state.Length > 0 ? Cut(state) : "unknown",
-                string.IsNullOrEmpty(recipe) ? null : Cut(recipe),
+                string.IsNullOrEmpty(recipe) || recipe == DockerLabels.NoRecipe ? null : Cut(recipe),
                 image.Length > 0 ? Cut(image) : "unknown");
         }
         catch (JsonException)
@@ -146,7 +236,16 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
 
     private static string Cut(string text) => text.Length > MaxReason ? text[..MaxReason] : text;
 
-    private async Task<Outcome> Run(string[] arguments, CancellationToken cancellationToken)
+    /// <summary>Runs <c>docker</c> with <paramref name="arguments"/>, writing
+    /// <paramref name="input"/> to its standard input, with <paramref name="environment"/> added
+    /// to the program's own, for at most <paramref name="limit"/>, by default
+    /// <see cref="CallLimit"/>.</summary>
+    private async Task<Outcome> Run(
+        string[] arguments,
+        CancellationToken cancellationToken,
+        string? input = null,
+        IReadOnlyDictionary<string, string>? environment = null,
+        TimeSpan? limit = null)
     {
         var start = new ProcessStartInfo(docker)
         {
@@ -158,6 +257,11 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
         foreach (var argument in arguments)
         {
             start.ArgumentList.Add(argument);
+        }
+
+        foreach (var (name, value) in environment ?? NoEnvironment)
+        {
+            start.Environment[name] = value;
         }
 
         Process process;
@@ -172,21 +276,34 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
 
         using (process)
         {
-            process.StandardInput.Close();
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            limit.CancelAfter(CallLimit);
-            var stdout = process.StandardOutput.ReadToEndAsync(limit.Token);
-            var stderr = process.StandardError.ReadToEndAsync(limit.Token);
+            var allowed = limit ?? CallLimit;
+            using var ending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            ending.CancelAfter(allowed);
+            var stdout = process.StandardOutput.ReadToEndAsync(ending.Token);
+            var stderr = process.StandardError.ReadToEndAsync(ending.Token);
             try
             {
-                await process.WaitForExitAsync(limit.Token);
+                try
+                {
+                    if (input is not null)
+                    {
+                        await process.StandardInput.WriteAsync(input.AsMemory(), ending.Token);
+                    }
+
+                    process.StandardInput.Close();
+                }
+                catch (IOException)
+                {
+                    // docker ended before it read it all; its exit code and error say why.
+                }
+                await process.WaitForExitAsync(ending.Token);
                 return new Outcome(process.ExitCode, await stdout, await stderr);
             }
             catch (OperationCanceledException)
             {
                 process.Kill(entireProcessTree: true);
                 cancellationToken.ThrowIfCancellationRequested();
-                throw new DockerFailedException($"docker {arguments[0]} did not answer in {CallLimit.TotalSeconds:0} seconds");
+                throw new DockerFailedException($"docker {arguments[0]} did not answer in {allowed.TotalSeconds:0} seconds");
             }
         }
     }
@@ -197,6 +314,12 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
         /// code.</summary>
         public string Problem(string command) =>
             Stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault()
+            ?? $"{command} exited {ExitCode}";
+
+        /// <summary>Why the command failed: the last line of its standard error, or its exit
+        /// code.</summary>
+        public string LastProblem(string command) =>
+            Stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault()
             ?? $"{command} exited {ExitCode}";
     }
 }

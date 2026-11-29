@@ -128,6 +128,31 @@ public sealed class ReconcilerTests
     }
 
     [Fact]
+    public async Task ASetupSlotRunsTheBaseImage()
+    {
+        // Over Docker, since what a setup worker runs is the host's to say.
+        using var docker = new FakeDocker();
+        using var recipes = new RecipeServer();
+        using var http = MachineClient.CreateHttpClient(new Uri("http://127.0.0.1:9080"), "dfm_the_machines_own_key", recipes);
+        docker.HasImage(Base);
+        var reconciler = new Reconciler(new DockerWorkerHost(docker.Cli, new MachineClient(http), "http://host.docker.internal:9080"), _keys, _time, new MachineLog(Writer(out _), _time));
+        var setup = SetupSlot();
+
+        await reconciler.Reconcile(Answer(setup), [], Ct);
+
+        // No recipe fetched and nothing built: the base image itself, named in its environment.
+        Assert.Empty(recipes.Keys);
+        Assert.DoesNotContain(docker.Calls, call => call[0] == "build");
+        var run = Assert.Single(docker.Calls, call => call[0] == "run");
+        Assert.Equal("devflow-fodr-setup", run[Array.IndexOf(run, "--name") + 1]);
+        Assert.Contains($"devflow.recipe_version=none", run);
+        Assert.Contains($"DEVFLOW_BASE_IMAGE={Base}", run);
+        Assert.Equal(Base, run[^1]);
+        Assert.Equal([("devflow-fodr-setup", Assert.Single(_keys.Made[setup.Id]))], docker.RunKeys);
+        Assert.Equal(new MachineSlotReport(setup.Id, SlotStates.Starting, null), Reported(reconciler, setup));
+    }
+
+    [Fact]
     public async Task AFailedStartIsReportedAndTriedAgainAfterAMinute()
     {
         var reconciler = New();

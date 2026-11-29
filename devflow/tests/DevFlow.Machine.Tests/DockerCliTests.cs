@@ -20,9 +20,9 @@ public sealed class DockerCliTests
         docker.Containers(
             FakeDocker.Container("fodr-worker-1", "running", "devflow/fodr:3",
                 ("devflow.managed", "true"), ("devflow.slot", worker.ToString()), ("devflow.recipe_version", "3"), ("devflow.base_image", Image)),
-            // A setup worker's: an empty recipe label, or none, is no recipe.
+            // A setup worker's: its recipe label none, empty or missing is no recipe.
             FakeDocker.Container("fodr-setup-1", "exited", Image,
-                ("devflow.managed", "true"), ("devflow.slot", setup.ToString()), ("devflow.recipe_version", ""), ("devflow.base_image", Image)),
+                ("devflow.managed", "true"), ("devflow.slot", setup.ToString()), ("devflow.recipe_version", "none"), ("devflow.base_image", Image)),
             // Without its base image label, the image it runs is its base.
             FakeDocker.Container("old-worker-1", "created", Image,
                 ("devflow.managed", "true"), ("devflow.slot", noImageLabel.ToString())),
@@ -37,9 +37,9 @@ public sealed class DockerCliTests
         Assert.Equal(["ps", "--all", "--filter", "label=devflow.managed=true", "--format", "{{json .}}"], Assert.Single(docker.Calls));
         Assert.Equal(
             [
-                new DockerContainer(worker, "running", "3", Image),
-                new DockerContainer(setup, "exited", null, Image),
-                new DockerContainer(noImageLabel, "created", null, Image),
+                new DockerContainer(worker, "fodr-worker-1", "running", "3", Image),
+                new DockerContainer(setup, "fodr-setup-1", "exited", null, Image),
+                new DockerContainer(noImageLabel, "old-worker-1", "created", null, Image),
             ],
             containers);
     }

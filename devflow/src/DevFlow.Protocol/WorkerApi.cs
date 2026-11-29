@@ -21,6 +21,14 @@ public static class WorkerApi
     /// </summary>
     public const string NoVersion = "unset";
 
+    /// <summary>The project's recipe, its <c>.devflow/Dockerfile</c>, as text, which the machine
+    /// program fetches with a slot's key to build the slot's worker.</summary>
+    public const string RecipePath = Prefix + "/recipe";
+
+    /// <summary>The header the recipe's answer carries the commit it was read at in, the version
+    /// the worker built from it reports.</summary>
+    public const string RecipeVersionHeader = "X-Devflow-Recipe-Version";
+
     /// <summary>A worker introduces itself, with a <see cref="HelloRequest"/>.</summary>
     public const string HelloPath = Prefix + "/hello";
 
