@@ -2919,6 +2919,12 @@
               "null",
               "string"
             ]
+          },
+          "update_problem": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [

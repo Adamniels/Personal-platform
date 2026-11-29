@@ -4,8 +4,11 @@ namespace DevFlow.Machine;
 
 /// <summary>
 /// <c>run</c>'s loop. Each turn reads Docker's state and the workers of the program's own, says
-/// hello when Docker's state or memory changed since it last did, or Dev flow was away, and syncs
-/// them with how each slot stands as the last reconcile left it;
+/// hello when Docker's state or memory changed since it last did, Dev flow was away, an update's
+/// problem changed, or <see cref="HelloEvery"/> passed, and gives the release it answers to
+/// <see cref="SelfUpdate"/>, ending with <see cref="MachineProgram.Updated"/> once the program's
+/// file is that release's; then syncs the workers with how each slot stands as the last reconcile
+/// left it;
 /// then starts the <see cref="Reconciler"/> on what the sync answered, unless one is still under
 /// way, and waits <see cref="SyncEvery"/>. A reconcile runs beside the loop, so a build that takes
 /// minutes never keeps the machine from syncing, and one starts only when none runs, on a list taken
@@ -16,9 +19,13 @@ namespace DevFlow.Machine;
 /// the <see cref="TimeProvider"/> given, so tests move it. See "The machine program" in
 /// devflow/README.md.
 /// </summary>
-internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, IDocker docker, IWorkerHost host, Reconciler reconciler, TimeProvider time, MachineLog log)
+internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, IDocker docker, IWorkerHost host, Reconciler reconciler, SelfUpdate update, TimeProvider time, MachineLog log)
 {
     public static readonly TimeSpan SyncEvery = TimeSpan.FromSeconds(10);
+
+    /// <summary>How often hello is said when nothing else calls for it, so a release Dev flow
+    /// made without going away, or one the program could not update to, is seen within it.</summary>
+    public static readonly TimeSpan HelloEvery = TimeSpan.FromHours(1);
     public static readonly TimeSpan FirstWait = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(60);
 
@@ -28,6 +35,9 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
 
     /// <summary>What hello last told Dev flow of Docker; null when hello is due.</summary>
     private DockerState? _said;
+
+    /// <summary>When hello was last answered.</summary>
+    private DateTimeOffset _saidAt;
 
     /// <summary>Why Docker could not list them, as last logged, so the log says it once.</summary>
     private string? _listProblem;
@@ -63,16 +73,22 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
         {
             stopping.ThrowIfCancellationRequested();
             var state = await docker.Info(stopping);
-            if (_said != state)
+            if (_said != state || time.GetUtcNow() - _saidAt >= HelloEvery)
             {
-                var hello = await devFlow.Hello(new MachineHelloRequest(machine.Name, machine.Os, machine.Arch, machine.Version, state.Docker, state.MemoryBytes), stopping);
+                var hello = await devFlow.Hello(new MachineHelloRequest(machine.Name, machine.Os, machine.Arch, machine.Version, state.Docker, state.MemoryBytes, update.Problem), stopping);
                 switch (hello.Kind)
                 {
                     case AnswerKind.Answered:
                         _said = state;
+                        _saidAt = time.GetUtcNow();
                         log.Write(state.Docker == DockerState.Running
                             ? $"Said hello to Dev flow: Docker running, with {state.MemoryBytes?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"} bytes of memory."
                             : $"Said hello to Dev flow: Docker is not running ({state.Docker}).");
+                        if (await Update(hello, stopping))
+                        {
+                            return MachineProgram.Updated;
+                        }
+
                         break;
                     case AnswerKind.Refused:
                         log.Write(Removed);
@@ -108,6 +124,42 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
                     break;
             }
         }
+    }
+
+    /// <summary>Gives the release <paramref name="hello"/> answered to the update. True when the
+    /// program is to exit for the new one; when the update's problem changed, the next turn says
+    /// hello again, so the Machines tab shows it now rather than in an hour.</summary>
+    private async Task<bool> Update(Answer hello, CancellationToken stopping)
+    {
+        string release;
+        try
+        {
+            release = hello.Read<MachineHelloAnswer>().Release;
+        }
+        catch (System.Text.Json.JsonException e)
+        {
+            log.Write($"Dev flow answered hello with a release this program cannot read ({e.Message}); it does not update.");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(release))
+        {
+            log.Write("Dev flow answered hello with no release; this program does not update.");
+            return false;
+        }
+
+        var before = update.Problem;
+        if (await update.Check(release, stopping))
+        {
+            return true;
+        }
+
+        if (!string.Equals(before, update.Problem, StringComparison.Ordinal))
+        {
+            _said = null;
+        }
+
+        return false;
     }
 
     /// <summary>Starts a reconcile on what <paramref name="sync"/> answered, beside the loop. It

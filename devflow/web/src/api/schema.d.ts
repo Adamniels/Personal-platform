@@ -2234,6 +2234,7 @@ export interface components {
             name: null | string;
             os: null | string;
             program_version: null | string;
+            update_problem?: null | string;
         };
         MachineSlot: {
             busy: boolean;

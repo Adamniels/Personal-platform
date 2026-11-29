@@ -14,8 +14,10 @@ internal static class Support
 {
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>The machine as the tests' program says it is.</summary>
-    public static ThisMachine Mini { get; } = new("mac-mini", "macos", "arm64", "2026.11.29");
+    /// <summary>The machine as the tests' program says it is, on <c>dev</c>, the release the tests'
+    /// Dev flow answers unless a test sets one, so it updates itself only where a test means it
+    /// to.</summary>
+    public static ThisMachine Mini { get; } = new("mac-mini", "macos", "arm64", "dev");
 
     /// <summary>8 GB, as Docker Desktop's <c>MemTotal</c> reports a machine given 8 GB.</summary>
     public const long EightGb = 8L * 1024 * 1024 * 1024;
@@ -28,7 +30,9 @@ internal static class Support
     }
 
     /// <summary>The program with its arguments, its state in <paramref name="folder"/>, against
-    /// Dev flow in process through <paramref name="line"/>.</summary>
+    /// Dev flow in process through <paramref name="line"/>; as <paramref name="machine"/>, by
+    /// default <see cref="Mini"/>, run from <paramref name="program"/>, the test host otherwise, and
+    /// signing with <paramref name="codesign"/>'s.</summary>
     public static Task<int> Program(
         string[] args,
         string folder,
@@ -37,8 +41,12 @@ internal static class Support
         TextWriter output,
         TextWriter error,
         CancellationToken stopping,
-        TimeProvider? time = null) =>
-        MachineProgram.Run(args, folder, Mini, docker.Cli, output, error, stopping, line, time ?? new WatchedClock());
+        TimeProvider? time = null,
+        ThisMachine? machine = null,
+        string? program = null,
+        FakeCodesign? codesign = null) =>
+        MachineProgram.Run(args, folder, machine ?? Mini, docker.Cli, output, error, stopping, line, time ?? new WatchedClock(),
+            program, codesign?.Program ?? "codesign");
 
     /// <summary>Enrolls the program in <paramref name="folder"/> with a new code of the fixture's
     /// user's, checking it did. Answers the machine's id.</summary>
@@ -265,22 +273,82 @@ internal sealed class FakeDocker : IDisposable
     }
 }
 
+/// <summary>
+/// The fake <c>codesign</c>, <c>FakeCodesign/codesign</c>, copied to a folder of its own: it
+/// records each call, and signs by appending "signed ad hoc" to the file, or fails with what
+/// <see cref="Fails"/> set. See the script.
+/// </summary>
+internal sealed class FakeCodesign : IDisposable
+{
+    /// <summary>What a signed file ends with.</summary>
+    public const string Signed = "signed ad hoc";
+
+    private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("devflow-fake-codesign-");
+
+    public FakeCodesign()
+    {
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "FakeCodesign", "codesign"), Program);
+        File.SetUnixFileMode(Program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    public string Program => Path.Combine(_folder.FullName, "codesign");
+
+    /// <summary>Signing fails from now on, with <paramref name="error"/> on standard error.</summary>
+    public FakeCodesign Fails(string error)
+    {
+        File.WriteAllText(Path.Combine(_folder.FullName, "codesign.err"), error + "\n");
+        return this;
+    }
+
+    /// <summary>Every call so far, each its arguments.</summary>
+    public IReadOnlyList<string[]> Calls
+    {
+        get
+        {
+            var path = Path.Combine(_folder.FullName, "calls");
+            return File.Exists(path)
+                ? [.. File.ReadAllLines(path).Select(line => line.Split('\t')[..^1])]
+                : [];
+        }
+    }
+
+    public void Dispose() => _folder.Delete(recursive: true);
+}
+
 /// <summary>A call the program made, and what it was answered: the status, or the failure.</summary>
 internal sealed record Call(string Path, string Body, string Answer);
 
 /// <summary>
 /// The line to Dev flow in process: passes every call on and records it with its status, unless
-/// <see cref="Away"/>, when each fails as a connection refused does.
+/// <see cref="Away"/>, or its path is <see cref="AwayFor"/>, when each fails as a connection
+/// refused does. With <see cref="Release"/> set, <c>hello</c> is answered that release in place of
+/// the one Dev flow was started with, as a Dev flow released since would answer.
 /// </summary>
 internal sealed class DevFlowLine(HttpMessageHandler inner) : DelegatingHandler(inner)
 {
     private readonly List<Call> _calls = [];
     private volatile bool _away;
+    private volatile string? _awayFor;
+    private volatile string? _release;
 
     public bool Away
     {
         get => _away;
         set => _away = value;
+    }
+
+    /// <summary>A path whose calls fail, as Dev flow going away just after an answer does.</summary>
+    public string? AwayFor
+    {
+        get => _awayFor;
+        set => _awayFor = value;
+    }
+
+    /// <summary>The release <c>hello</c> answers, when set.</summary>
+    public string? Release
+    {
+        get => _release;
+        set => _release = value;
     }
 
     public IReadOnlyList<Call> Calls
@@ -298,13 +366,18 @@ internal sealed class DevFlowLine(HttpMessageHandler inner) : DelegatingHandler(
     {
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
         var path = request.RequestUri!.AbsolutePath;
-        if (Away)
+        if (Away || path == AwayFor)
         {
             Record(new Call(path, body, "refused"));
             throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused", new SocketException((int)SocketError.ConnectionRefused));
         }
 
         var response = await base.SendAsync(request, cancellationToken);
+        if (Release is { } release && path == Protocol.MachineApi.HelloPath && response.IsSuccessStatusCode)
+        {
+            response.Content = new StringContent(new JsonObject { ["release"] = release }.ToJsonString(), Encoding.UTF8, "application/json");
+        }
+
         Record(new Call(path, body, ((int)response.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         return response;
     }

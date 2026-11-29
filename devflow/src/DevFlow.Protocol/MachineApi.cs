@@ -109,11 +109,18 @@ public sealed record EnrollAnswer(Guid MachineId, string Key);
 /// <param name="DockerMemoryBytes">The memory Docker has, its <c>MemTotal</c> in bytes, more than
 /// zero; null when Docker is not running and so cannot say. The one field that may be
 /// missing.</param>
-public sealed record MachineHelloRequest(string? Name, string? Os, string? Arch, string? ProgramVersion, string? Docker, long? DockerMemoryBytes = null);
+/// <param name="UpdateProblem">Why the program could not update itself to Dev flow's release when
+/// it last tried, 1 to <see cref="MostUpdateProblem"/> characters; null when it did not fail, as
+/// every hello of a program on Dev flow's release says. May be left out.</param>
+public sealed record MachineHelloRequest(string? Name, string? Os, string? Arch, string? ProgramVersion, string? Docker, long? DockerMemoryBytes = null, string? UpdateProblem = null)
+{
+    /// <summary>The most characters an update's problem has.</summary>
+    public const int MostUpdateProblem = 500;
+}
 
 /// <summary>What <c>hello</c> answers.</summary>
-/// <param name="Release">Dev flow's release, which the program compares with its own version to
-/// update itself, in a later slice.</param>
+/// <param name="Release">Dev flow's release, which the program compares with its own version, and
+/// updates itself to when they differ.</param>
 public sealed record MachineHelloAnswer(string Release);
 
 /// <summary>
