@@ -222,6 +222,9 @@ public sealed class MachineSyncTests
         var project = await routes.Project(user, repository: 9001, name: "Fodr");
         await WorkerStore.RecipeRead(routes.Door, user, project, Recipe, Ct);
         var (mini, miniKey) = await Slots.Machine(routes, user, "mac-mini");
+        // Enrolled a second later, so the Machines tab's order, by when each enrolled, puts it
+        // second; on the frozen clock the two would tie and fall to their ids.
+        routes.Time.Advance(TimeSpan.FromSeconds(1));
         var (box, boxKey) = await Slots.Machine(routes, user, "build-box");
         await Slots.Place(routes, user, project, mini, 3);
         await Slots.Place(routes, user, project, box, 1);
