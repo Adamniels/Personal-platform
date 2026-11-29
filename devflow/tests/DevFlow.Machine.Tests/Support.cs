@@ -14,6 +14,9 @@ internal static class Support
     /// <summary>The machine as the tests' program says it is.</summary>
     public static ThisMachine Mini { get; } = new("mac-mini", "macos", "arm64", "2026.11.29");
 
+    /// <summary>8 GB, as Docker Desktop's <c>MemTotal</c> reports a machine given 8 GB.</summary>
+    public const long EightGb = 8L * 1024 * 1024 * 1024;
+
     /// <summary>A synchronized writer, so a test reads what the program writes while it runs.</summary>
     public static TextWriter Writer(out StringBuilder text)
     {
@@ -60,6 +63,103 @@ internal sealed class TempFolder : IDisposable
     public string MachineJson => Path.Combine(State, "machine.json");
 
     public void Dispose() => _root.Delete(recursive: true);
+}
+
+/// <summary>
+/// The fake <c>docker</c>, <c>FakeDocker/docker</c>, copied to a folder of its own, where the test
+/// writes what Docker answers and reads what the program asked. See the script.
+/// </summary>
+internal sealed class FakeDocker : IDisposable
+{
+    private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("devflow-fake-docker-");
+
+    public FakeDocker()
+    {
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "FakeDocker", "docker"), Program);
+        File.SetUnixFileMode(Program,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        Running();
+    }
+
+    public string Program => Path.Combine(_folder.FullName, "docker");
+
+    public DockerCli Cli => new(Program);
+
+    /// <summary>Docker running with <paramref name="memory"/> bytes, as <c>docker info --format
+    /// '{{json .}}'</c> prints it, trimmed to what matters, and listing what
+    /// <see cref="Containers"/> last said.</summary>
+    public FakeDocker Running(long memory = Support.EightGb)
+    {
+        Write("info.out", $$"""{"ID":"6b1a","Containers":3,"MemTotal":{{memory}},"NCPU":8,"OperatingSystem":"Docker Desktop","ServerVersion":"29.1.2","ServerErrors":null}""" + "\n");
+        Delete("info.err", "info.exit", "ps.err", "ps.exit");
+        return this;
+    }
+
+    /// <summary>Docker not running: <c>docker info</c> prints the client's half and the server's
+    /// error and exits 1, as the CLI does, and <c>docker ps</c> fails with it.</summary>
+    public FakeDocker NotRunning(string reason)
+    {
+        Write("info.out", new JsonObject
+        {
+            ["ID"] = "",
+            ["Containers"] = 0,
+            ["MemTotal"] = 0,
+            ["ServerErrors"] = new JsonArray(reason),
+            ["ClientInfo"] = new JsonObject { ["Version"] = "29.1.2" },
+        }.ToJsonString() + "\n");
+        Write("info.err", $"ERROR: {reason}\n");
+        Write("info.exit", "1");
+        Write("ps.err", $"{reason}\n");
+        Write("ps.exit", "1");
+        return this;
+    }
+
+    /// <summary>What <c>docker ps</c> lists, one <c>{{json .}}</c> line each.</summary>
+    public FakeDocker Containers(params string[] lines)
+    {
+        Write("ps.out", string.Concat(lines.Select(line => line + "\n")));
+        return this;
+    }
+
+    /// <summary>A container as <c>docker ps --format '{{json .}}'</c> prints one: its labels as one
+    /// text, <c>key=value</c> joined by commas.</summary>
+    public static string Container(string name, string state, string image, params (string Key, string Value)[] labels) =>
+        new JsonObject
+        {
+            ["Command"] = "\"/usr/local/bin/devflow-worker\"",
+            ["CreatedAt"] = "2026-11-29 09:00:00 +0000 UTC",
+            ["ID"] = "4c01db0b339c",
+            ["Image"] = image,
+            ["Labels"] = string.Join(',', labels.Select(label => $"{label.Key}={label.Value}")),
+            ["Names"] = name,
+            ["State"] = state,
+            ["Status"] = state == "running" ? "Up 2 hours" : "Exited (0) 5 minutes ago",
+        }.ToJsonString();
+
+    /// <summary>Every call so far, each its arguments.</summary>
+    public IReadOnlyList<string[]> Calls
+    {
+        get
+        {
+            var path = Path.Combine(_folder.FullName, "calls");
+            return File.Exists(path)
+                ? [.. File.ReadAllLines(path).Select(line => line.Split('\t')[..^1])]
+                : [];
+        }
+    }
+
+    public void Dispose() => _folder.Delete(recursive: true);
+
+    private void Write(string name, string text) => File.WriteAllText(Path.Combine(_folder.FullName, name), text);
+
+    private void Delete(params string[] names)
+    {
+        foreach (var name in names)
+        {
+            File.Delete(Path.Combine(_folder.FullName, name));
+        }
+    }
 }
 
 /// <summary>A call the program made, and what it was answered: the status, or the failure.</summary>

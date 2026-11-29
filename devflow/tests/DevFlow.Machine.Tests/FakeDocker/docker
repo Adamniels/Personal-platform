@@ -1,0 +1,18 @@
+#!/bin/sh
+# A fake docker for the machine program's tests. It answers from files beside it and records its
+# arguments, so a test says what Docker answers and reads what the program asked. For the command
+# <name>, `info` or `ps`: <name>.out is written to standard output, <name>.err to standard error,
+# and <name>.exit holds the exit code, 0 when missing. Each call appends its arguments to `calls`,
+# one line, each argument followed by a tab. A command it has no answer for exits 125, as docker
+# does for a command it does not know. See FakeDocker in Support.cs.
+here=$(dirname "$0")
+for argument in "$@"; do printf '%s\t' "$argument"; done >> "$here/calls"
+printf '\n' >> "$here/calls"
+case "$1" in
+  info | ps) name=$1 ;;
+  *) echo "fake docker: no answer for $1" >&2; exit 125 ;;
+esac
+if [ -f "$here/$name.err" ]; then cat "$here/$name.err" >&2; fi
+if [ -f "$here/$name.out" ]; then cat "$here/$name.out"; fi
+if [ -f "$here/$name.exit" ]; then exit "$(cat "$here/$name.exit")"; fi
+exit 0

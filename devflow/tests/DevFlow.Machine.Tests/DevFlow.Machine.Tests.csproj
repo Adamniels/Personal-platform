@@ -23,6 +23,11 @@
     <ProjectReference Include="../DevFlow.Tests/DevFlow.Tests.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The fake docker, a shell script each test copies to a folder of its own; see FakeDocker in
+         Support.cs. -->
+    <None Include="FakeDocker/docker" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
