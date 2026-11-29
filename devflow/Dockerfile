@@ -24,6 +24,8 @@ COPY libs/dotnet/PlatformAuth libs/dotnet/PlatformAuth
 COPY libs/dotnet/PlatformData libs/dotnet/PlatformData
 COPY devflow/global.json devflow/Directory.Build.props devflow/Directory.Packages.props devflow/.editorconfig devflow/
 COPY devflow/migrations devflow/migrations
+# The machine program's install script, which the app's project publishes to /out/machine/.
+COPY devflow/machine devflow/machine
 COPY devflow/src/DevFlow devflow/src/DevFlow
 COPY devflow/src/DevFlow.Protocol devflow/src/DevFlow.Protocol
 WORKDIR /src/devflow
@@ -49,6 +51,29 @@ COPY devflow/worker/package.json devflow/worker/package-lock.json devflow/worker
 RUN tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w -cf /worker-context.tar devflow && \
     gzip -n -9 /worker-context.tar
 
+# --- Build: the machine program, one self-contained file for each machine it runs on. ---
+# A Mac and arm64 and x64 Linux, the runtimes DevFlow.Machine.csproj lists, with the release as its
+# version, DEVFLOW_RELEASE, which infra/hosted/compose.yaml passes as the release Dev flow is given,
+# so the program a machine downloads is always Dev flow's own. Unsigned: Linux cannot sign a Mac's
+# file, so install.sh signs it on the Mac. Restored once from the committed packages.lock.json,
+# which holds all three runtimes; sharing=locked, as above. See "Installing it" in
+# devflow/README.md.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS machine
+ARG DEVFLOW_RELEASE=dev
+WORKDIR /src
+COPY devflow/global.json devflow/Directory.Build.props devflow/Directory.Packages.props devflow/.editorconfig devflow/
+COPY devflow/src/DevFlow.Protocol devflow/src/DevFlow.Protocol
+COPY devflow/src/DevFlow.Machine devflow/src/DevFlow.Machine
+WORKDIR /src/devflow
+RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked \
+    dotnet restore src/DevFlow.Machine/DevFlow.Machine.csproj --locked-mode
+RUN --mount=type=cache,target=/root/.nuget/packages,sharing=locked \
+    mkdir -p /machine && \
+    for runtime in osx-arm64 linux-arm64 linux-x64; do \
+      dotnet publish src/DevFlow.Machine/DevFlow.Machine.csproj -c Release --no-restore -r "$runtime" -p:DevFlowRelease=$DEVFLOW_RELEASE -o "/publish/$runtime" && \
+      mv "/publish/$runtime/devflow-machine" "/machine/devflow-machine-$runtime" || exit 1; \
+    done
+
 # --- Run: the app and its page, as the image's own user that is not root, app. ---
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # git, for the fake code host only: in the fake mode it keeps a bare git repository per repository
@@ -60,6 +85,9 @@ WORKDIR /app
 COPY --chmod=a+rX --from=build /out /app
 # Dev flow serves web/dist from its working directory.
 COPY --chmod=a+rX --from=web /src/devflow/web/dist /app/web/dist
+# The machine program for each runtime, beside install.sh from the app's publish, hashed once at
+# start and served at /devflow/machine/; see MachineDownloads.
+COPY --chmod=a+rX --from=machine /machine /app/machine
 # Read once at start and served at /devflow/api/machine/base-context; see BaseContext.
 COPY --chmod=a+r --from=worker-context /worker-context.tar.gz /app/worker-context.tar.gz
 USER app

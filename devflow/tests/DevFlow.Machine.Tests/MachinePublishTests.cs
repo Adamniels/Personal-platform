@@ -1,5 +1,7 @@
 using System.Diagnostics;
 
+using DevFlow.Protocol;
+
 using DevFlow.Tests;
 
 using static DevFlow.Machine.Tests.Support;
@@ -70,5 +72,46 @@ public sealed class MachinePublishTests
         {
             work.Delete(recursive: true);
         }
+    }
+
+    /// <summary>
+    /// Dev flow's image holds the program for each runtime, published by its <c>machine</c> stage
+    /// with the release as its version, beside the install script, where Dev flow serves them from:
+    /// <c>/app/machine/</c>. The release reaches the stage as the build argument
+    /// <c>DEVFLOW_RELEASE</c>, which infra/hosted/compose.yaml passes as the same value Dev flow is
+    /// given as its setting <c>DEVFLOW_RELEASE</c>.
+    /// </summary>
+    [Fact]
+    public void DevFlowsImageHoldsThePrograms()
+    {
+        var devflow = Dockerfile.Read(Repository.Path("devflow", "Dockerfile"));
+        var stage = Assert.Single(devflow, stage => stage.Name == "machine");
+        Assert.Contains(stage.Args, arg => arg.StartsWith("DEVFLOW_RELEASE", StringComparison.Ordinal));
+        var publish = Assert.Single(stage.Runs, run => run.Contains("dotnet publish", StringComparison.Ordinal));
+        Assert.Contains("src/DevFlow.Machine/DevFlow.Machine.csproj", publish, StringComparison.Ordinal);
+        Assert.Contains("-p:DevFlowRelease=$DEVFLOW_RELEASE", publish, StringComparison.Ordinal);
+        Assert.Contains("--no-restore", publish, StringComparison.Ordinal);
+        foreach (var runtime in MachineApi.ProgramRuntimes)
+        {
+            Assert.Contains(runtime, publish, StringComparison.Ordinal);
+        }
+
+        // Each published file named for its runtime, in the folder Dev flow serves them from.
+        Assert.Contains("devflow-machine-$runtime", publish, StringComparison.Ordinal);
+        var last = devflow[^1];
+        Assert.Contains(last.Copies, copy => copy.FromStage && copy.Line.Contains("--from=machine", StringComparison.Ordinal)
+            && copy.Destination.TrimEnd('/') == "/app/machine");
+
+        // The install script reaches /app/machine/ with the app, published beside it, so the build
+        // stage copies devflow/machine/.
+        var build = Assert.Single(devflow, stage => stage.Name == "build");
+        Assert.Contains(build.Copies, copy => copy.Sources.Contains("devflow/machine"));
+
+        // And the hosted copy's build passes the release, the same value Dev flow is given.
+        var compose = File.ReadAllText(Repository.Path("infra", "hosted", "compose.yaml"));
+        var service = compose[compose.IndexOf("\n  devflow:\n", StringComparison.Ordinal)..];
+        var serviceBuild = service[..service.IndexOf("    restart:", StringComparison.Ordinal)];
+        Assert.Contains("      args:\n        DEVFLOW_RELEASE: ${PLATFORM_RELEASE:-dev}\n", serviceBuild, StringComparison.Ordinal);
+        Assert.Contains("      DEVFLOW_RELEASE: ${PLATFORM_RELEASE:-dev}\n", service, StringComparison.Ordinal);
     }
 }

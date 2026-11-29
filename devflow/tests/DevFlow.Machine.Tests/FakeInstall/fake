@@ -1,0 +1,50 @@
+#!/bin/sh
+# The fake of each command devflow/machine/install.sh runs that the tests stand in for: uname,
+# curl, shasum, sha256sum, codesign, launchctl, systemctl and docker. InstallScriptTests copies it
+# to a folder of its own under each of those names, and it acts by the name it was run as,
+# answering from files the test writes beside it. Each call appends its name and arguments to
+# `calls`, one line, each followed by a tab. <name>.exit, when there, is the exit code.
+#
+# - `uname -s` and `uname -m` print uname-s and uname-m.
+# - `curl ... -D <headers> -o <file> <url>` copies `program` to <file> and writes the headers, with
+#   `X-Devflow-Sha256:` and `sent.sha256`; with curl.exit it writes neither and fails as -f does.
+# - `shasum -a 256 <file>` and `sha256sum <file>` print `computed.sha256`, two spaces and the file.
+here=$(dirname "$0")
+name=$(basename "$0")
+{
+  printf '%s\t' "$name"
+  for argument in "$@"; do printf '%s\t' "$argument"; done
+  printf '\n'
+} >> "$here/calls"
+code=0
+if [ -f "$here/$name.exit" ]; then code=$(cat "$here/$name.exit"); fi
+for last in "$@"; do :; done
+case "$name" in
+  uname)
+    case "$1" in
+      -s) cat "$here/uname-s" ;;
+      -m) cat "$here/uname-m" ;;
+    esac
+    ;;
+  curl)
+    if [ "$code" -ne 0 ]; then
+      echo "curl: (22) The requested URL returned error: 404" >&2
+      exit "$code"
+    fi
+    out=""
+    headers=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        -o) out=$2; shift ;;
+        -D) headers=$2; shift ;;
+      esac
+      shift
+    done
+    cp "$here/program" "$out"
+    printf 'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nX-Devflow-Sha256: %s\r\nCache-Control: no-store\r\n\r\n' "$(cat "$here/sent.sha256")" > "$headers"
+    ;;
+  shasum | sha256sum)
+    printf '%s  %s\n' "$(cat "$here/computed.sha256")" "$last"
+    ;;
+esac
+exit "$code"

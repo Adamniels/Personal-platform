@@ -38,6 +38,13 @@
     <ProjectReference Include="../DevFlow.Protocol/DevFlow.Protocol.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The machine program's install script, served at /devflow/machine/install.sh from beside the
+         app, so the build, the tests and the published image all hold it in the same place. The
+         programs themselves are published there by devflow/Dockerfile's machine stage alone. See
+         "Installing it" in devflow/README.md. -->
+    <None Include="../../machine/install.sh" Link="machine/install.sh" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="DevFlow.Tests" />
   </ItemGroup>
 </Project>

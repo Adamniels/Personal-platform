@@ -1043,6 +1043,29 @@ the owner decides.
 enrolling or by `hello`; the program says hello every few seconds, so a minute is several missed in
 a row rather than one slow request.
 
+**Dev flow serves the program, rather than a feed**, as "Dev flow serves the program" in the
+feature settles. The spec said "a published package"; this is that package, published by Dev flow
+rather than by GitHub Releases or a NuGet feed. Built into Dev flow's image at each release, the
+program a machine downloads is always the version of the Dev flow it talks to, with no second
+place to publish to and keep in step, and no machine needs a GitHub or NuGet login to fetch it.
+Its price is an image larger by the three programs, about 240 MB, and a few more minutes of
+building per release. The install script is served beside it, so the one command "Add a machine"
+shows needs nothing but Dev flow's address. A SHA-256 sent with the program, checked before it
+runs, catches a download cut short or changed on the way; it is no signature, since it comes from
+the same server, which the owner trusts as he trusts the script itself.
+
+**Signed on the machine**, as the feature settles. macOS kills an unsigned arm64 binary at its
+first instruction, and the release builds on Linux, which cannot sign one. So the image holds the
+macOS program unsigned and the install script signs it ad hoc, `codesign --force --sign -`, which
+every Mac has and which needs no certificate. An ad hoc signature says only that the file is
+whole, which is all launchd needs of a program the owner chose to run.
+
+**Installed so that a failure leaves nothing half installed.** The script enrols with the
+downloaded program under its temporary name, and moves it into place only once the code was
+taken, so a run again with a used or old code leaves the earlier install working. Once enrolled, a
+failure removes all of it rather than leave a key no service uses. How, and what it writes where,
+is "Installing it" in `devflow/README.md`.
+
 ## Setting up a project
 
 A project hands out no card until its setup has been tried, the feature "Dev flow: setup run and
@@ -3037,6 +3060,16 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   is refused from its next request. Accepted: anyone who can read the owner's files on that machine
   can act as that machine until it is removed, which is the same trust as the owner's own session
   there.
+- **The install script and the machine program are served without a user.** A machine has no
+  key before it is enrolled, so `GET /devflow/machine/install.sh` and
+  `GET /devflow/machine/devflow-machine-<runtime>` take none, and neither holds anything secret:
+  the script is this repository's, and the program holds no key or setting, being given its
+  address and code on its command line. They are outside `/devflow/api/machine/`, so no route that
+  acts as a machine is open without a key, and both are GETs that change nothing, which
+  `MachineDownloadTests` keeps. Through the proxy they are reached only where Dev flow is, on the
+  tailnet. Accepted: anyone who can reach Dev flow can download the program and read which release
+  runs, as they could read the page's own files; it opens nothing without a code from "Add a
+  machine".
 - **An enrolment code is short lived, used once, and refused alike whatever the reason.** 128 random
   bits, stored as its SHA-256, enrolling one machine within an hour of being made. Marking it used,
   creating the machine and storing its key are one transaction, and the update that marks it takes

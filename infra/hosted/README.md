@@ -108,6 +108,14 @@ container of it runs here, `no_container_runs_as_root` leaves it out;
 `the_worker_base_context_is_packed` builds it from the packed context, and
 `devflow/tests/image/base-image.test.sh` checks it.
 
+Dev flow's image also holds the machine program, one self-contained file for each of `osx-arm64`,
+`linux-arm64` and `linux-x64` in `/app/machine/`, published by the `machine` stage of
+`devflow/Dockerfile` from the committed `packages.lock.json` files, beside the install script
+Dev flow serves with them; see "Installing it" in `devflow/README.md`. The compose file passes
+that stage the build argument `DEVFLOW_RELEASE`, `${PLATFORM_RELEASE:-dev}`, the same value it
+gives Dev flow as its setting `DEVFLOW_RELEASE`, so the program a machine downloads is this
+release's. The release script needs nothing more, since it builds with this compose file.
+
 ## Setting it up
 
 Once, by the owner, over SSH on the Mac mini unless a step says otherwise. Every command is written
