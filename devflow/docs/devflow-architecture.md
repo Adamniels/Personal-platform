@@ -887,8 +887,8 @@ decisions and accepted risks" below; how they are given and carried is "A projec
 
 **The page says what should exist, not what to do.** Where a project's workers run is stored as
 desired state, a placement per machine with its count, and the slots that follow from it, rather
-than sent as "start" and "stop". The machine program, a later slice, asks for its slots every few
-seconds and makes its machine match them, as Kubernetes does. A command would be lost on a machine
+than sent as "start" and "stop". The machine program asks for its slots every few
+seconds and makes its machine match them, see "It reconciles" under "Machines", as Kubernetes does. A command would be lost on a machine
 that is offline when it is sent, and would need retrying, ordering and acknowledging; desired state
 needs none of that, since a machine that comes back simply catches up, and a change on the page is
 one write, checked against the user's own machines, in one transaction with the slots. The slots
@@ -922,7 +922,8 @@ it slice by slice. Its first, #462, built enrolling a machine with a one-time co
 machine scheme, `hello`, and the Machines tab; its second, #463, where a project's workers run; and
 its third, #464, `sync`, which tells a machine its slots, and a key for each slot's worker; and
 its fourth, #465, the program itself, `devflow-machine`, which enrols, says hello with Docker's
-state and memory, and syncs. The routes, the tables, the tab and the program are "Machines", "The
+state and memory, and syncs; and its fifth, #466, starting and stopping workers, which the program
+reconciles after each sync, and how each slot stands, shown in the Workers card. The routes, the tables, the tab and the program are "Machines", "The
 pages" and "The machine program" in `devflow/README.md`.
 
 **A machine is enrolled with a one-time code**, as the feature settles. The program has to come by a
@@ -971,15 +972,39 @@ without anyone restarting it.
 is, on macOS with Docker Desktop as on Linux, and speaks to whichever daemon the user's context
 names, which a library would have to find for itself; Docker.DotNet would be a new dependency, and
 is barely maintained. Every call goes through one seam, `IDocker`, one method per question, so the
-tests put a fake `docker` script first on the program's `PATH`, and the later slices add starting
-and stopping there, beside a second implementation for workers run as processes on a Mac.
+tests put a fake `docker` script first on the program's `PATH`. Starting and stopping workers sit
+one seam higher, `IWorkerHost`, so the reconciler never names Docker and a second implementation,
+for workers run as processes on a Mac, slots in beside `DockerWorkerHost` without touching it.
 
 **It only ever touches its own containers.** Every container it starts carries
 `devflow.managed=true` and `devflow.slot`, and every list it makes is filtered by that label in
 Docker itself, so the owner's own containers, the platform's Postgres among them on the Mac mini,
-are never reported, and so never stopped or removed by a later slice's reconciling. A container
+are never reported, and so never stopped or removed by reconciling. A container
 that carries the label without a slot is dropped as well, since it cannot be matched to anything
 Dev flow wants. A bug in the program can then at worst disturb a worker, never the owner's work.
+The same holds for a name: a container in a worker's way without the label is reported on the
+slot, never removed, since removing by name alone would make any container called
+`devflow-<project>-1` the program's to delete; the owner, who knows what it is, removes it.
+
+**It reconciles, rather than acting on changes.** After each sync the program compares what
+Dev flow wants with what Docker lists and closes the difference, as Kubernetes' controllers do,
+instead of reacting to a slot that appeared or went. A reconcile reads whole state each time, so a
+missed sync, a crash half way through a start, a reboot or a worker that died all come right on the
+next turn with no history to replay, which is what desired state on the page was chosen for, see
+"The page says what should exist, not what to do" under "Workers". It runs one at a time, beside
+the loop rather than in it, so a build of minutes never stops the machine from being seen, and a
+build under way is never started a second time. How each slot stands goes back in the next sync,
+so the page shows a refused recipe or a container in the way where the owner looks, rather than
+only in the machine's log.
+
+**Idle before removing**, "Drain before replacing" in the feature. A worker whose slot is not
+wanted is removed only once `sync` says the slot is not busy, so lowering a count, losing a recipe
+or moving a project never cuts a card off half built and leaves its branch and its run for a
+person to tidy; `jobs/next` gives that worker no new work meanwhile, so it drains by itself. A
+slot Dev flow no longer lists at all is past that: its row is gone, so it holds no run Dev flow
+knows of, and its worker is removed at once. A dead worker is removed and started again with a new
+key, since the old key may have leaked with whatever killed it, and minting one at each start
+makes that free.
 
 **Docker's memory is reported, and set against what is placed.** Hello carries `MemTotal`, the
 memory Docker has, which on a Mac is the Docker Desktop setting rather than the machine's, and the
@@ -990,7 +1015,7 @@ the owner decides.
 
 **Online is a minute.** A machine is online while it was seen less than 60 seconds ago, by
 enrolling or by `hello`; the program says hello every few seconds, so a minute is several missed in
-a row rather than one slow request. What runs on a machine, its workers, is the later slices'.
+a row rather than one slow request.
 
 ## Setting up a project
 
@@ -2704,9 +2729,20 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   in no command, no shell history and no file. `SlotKeyTests` checks the answer, the replacing and
   the refusals. The recipe route is the worker scheme's, so only a holder of a key of one of the
   project's slots reads the project's recipe, and it answers it as `text/plain` with `nosniff` and
-  `no-store`, as the screenshot route hands on a code host's bytes. Accepted: the key is in the
-  container's environment, which `docker inspect` shows to anyone who can run Docker on the
-  machine, who could already run anything the worker runs.
+  `no-store`, as the screenshot route hands on a code host's bytes. Where the key then sits, and
+  the risk accepted, is the next entry.
+- **A worker's key is in its container's environment, and nowhere else on the machine.** The
+  program passes it to `docker run` as `-e DEVFLOW_PROJECT_KEY` with no value and the key in the
+  environment of the `docker` process alone, so it is in no argument, which `ps` would show to
+  every user of the machine, no file, no shell history and no log line;
+  `DockerWorkerHostTests.AWorkerIsStartedLabelledWithItsKeyInTheEnvironment` checks the arguments,
+  the environment and that no file holds it. The program never removes or changes a container
+  without `devflow.managed=true`, so it cannot be steered into deleting the owner's own by naming
+  one like a worker. Accepted: the key is in the container's configuration, which `docker inspect`
+  reads to anyone who can run Docker on that machine. Access to Docker is already root on that
+  machine's workers, able to run anything a worker runs and read its memory, so the key adds nothing
+  to what such a person holds; it opens only its slot's project, and the worker's next start ends
+  it.
 - **A worker on an old recipe gets no work.** A worker that reports another recipe version than
   Dev flow last read, or another base image than the release's, is answered `204` by `jobs/next`
   whatever work waits, so a worker built before a fix to its recipe or to the worker program does
@@ -2946,7 +2982,7 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   says nothing an attacker could use, and `WorkerApiTests.TheKeyIsComparedInConstantTime` reads
   the compiled code of the worker's namespace and fails if anything there compares strings or
   spans for equality. Accepted: the key sits in the container's environment, see the entry on a key
-  minted for its slot above, and the next start of the worker ends a leaked one.
+  in its container's environment above, and the next start of the worker ends a leaked one.
 - **The machine key lookup and the enrolment code lookup are the third and fourth tables without
   row level security.** A machine's request carries a key and no user, and enrolling carries a code
   and neither, so each must lead to a user before anything runs through the door.

@@ -308,6 +308,14 @@ ten minutes without a word, "Not seen since <date and time>", in `--text` at wei
 `needs-you` status "Rebuild" and, in `--text` at weight 600, "<repository>'s recipe has changed:
 its machine rebuilds it" or "A new base image was released: its machine rebuilds it".
 
+Under "Where its workers run", before the workers, the list "Slots" holds each of the project's
+slots from the route's `slots`, by machine, each an inset row: "On <machine>, worker <n>" or "On
+<machine>, the setup worker" in `--text` at weight 600, beside the package's `Status` for how it
+stands as its machine last reported it, "Starting", "Building" and "Running" `running`, "Waiting"
+`idle`, "Failed" `failed`, and "Not started" `idle` before its machine has reported it; under it the
+`problem` as text in `--text` at caption size, broken anywhere, when there is one; and, for a slot
+not wanted, "No longer wanted: removed once its run ends". With no slot the list is not shown.
+
 The card holds no key and no command: a worker's key is made for its slot when its machine starts
 it, and never reaches a page, see "Workers".
 
@@ -2395,8 +2403,11 @@ key, and a key is not a token the core signed.
 The routes, in `WorkerEndpoints`:
 
 - `GET /devflow/api/projects/{id}/workers`, the user's, answers
-  `{"recipe_version": "<commit>" or null, "held": "all_paused", "paused", "stopped", "unwatched", "no_claude_login", "claude_login_expired" or null, "workers": [{"id", "name", "recipe_version", "base_image", "first_seen_at", "last_seen_at", "rebuild", "machine_name", "slot_kind", "slot_number"}]}`,
-  each worker whose slot is still there, by when it first said hello: `recipe_version`, the
+  `{"recipe_version": "<commit>" or null, "held": "all_paused", "paused", "stopped", "unwatched", "no_claude_login", "claude_login_expired" or null, "workers": [{"id", "name", "recipe_version", "base_image", "first_seen_at", "last_seen_at", "rebuild", "machine_name", "slot_kind", "slot_number"}], "slots": [{"id", "machine_name", "kind", "number", "wanted", "state", "problem"}]}`,
+  each worker whose slot is still there, by when it first said hello; `slots`, every slot of the
+  project, wanted or not, by machine in the Machines tab's order, then kind and number, with
+  `state` and `problem` as its machine program last reported them in `sync`, both null before it
+  first did, see "Machines"; `recipe_version`, the
   project's recipe as Dev flow last read it, null before it has been or when the default branch has
   none; each worker's `rebuild`, `recipe`, `base_image` or null, see "Starting a worker", and
   `machine_name`, `slot_kind`, `worker` or `setup`, and `slot_number`, the machine and slot its
@@ -2451,8 +2462,8 @@ recipe as Dev flow last read it, a full commit id of 40 or 64 lowercase hex digi
 
 ### Where a project's workers run
 
-The page says what should exist, and the machine program, a later slice of "Dev flow: the machine
-program", makes its machine match it; nothing here starts a worker yet. Why it is desired state and
+The page says what should exist, and the machine program makes its machine match it, see
+"Reconciling" under "The machine program". Why it is desired state and
 not commands is "Workers" in `docs/devflow-architecture.md`. The code is `src/DevFlow/Placements/`.
 
 **As the owner does it.** In a project's Workers card, under "Where its workers run", each of his
@@ -2509,17 +2520,20 @@ user, and removing the machine or disconnecting the project removes them:
   `workers`, 0 to 8, and `placed_at`, since when it has had at least one worker, which decides the
   first placed machine.
 - `worker_slots`: `id`, `project_id`, `machine_id`, `user_id`, `kind`, `worker` or `setup`, `number`,
-  1 to 8 and always 1 for `setup`, and `wanted`, unique on `(project_id, machine_id, kind, number)`.
+  1 to 8 and always 1 for `setup`, and `wanted`, unique on `(project_id, machine_id, kind, number)`;
+  and, from `0070_slot_state.sql`, `state`, `starting`, `building`, `running`, `waiting` or
+  `failed`, and `problem`, 1 to 500 characters, not only spaces, both null until the machine first
+  reports the slot in `sync` and kept when a sync says nothing of it.
 - `project_settings.worker_memory_gb`, 1 to 16, 2 by default.
 
 ## Machines
 
 A machine is a computer of the owner's that runs the machine program, `devflow-machine`, see "The
-machine program" below; later slices of "Dev flow: the machine program" make it start, stop and
-rebuild a project's workers there as the page says. What exists now is the machine's side of
-Dev flow: enrolling it with a one-time code, its key, the scheme its requests authenticate with,
-`hello`, `sync`, which tells it its slots, a new worker key for one of them, and the Machines tab,
-see "The pages"; and the program, which enrols, says hello and syncs. Like a worker, a machine calls Dev flow and is never called. Why it is built so is
+machine program" below, which starts and stops a project's workers there as the page says;
+rebuilding and replacing them is a later slice of "Dev flow: the machine program". This is the
+machine's side of Dev flow: enrolling it with a one-time code, its key, the scheme its requests
+authenticate with, `hello`, `sync`, which tells it its slots and takes how each stands, a new
+worker key for one of them, and the Machines tab, see "The pages". Like a worker, a machine calls Dev flow and is never called. Why it is built so is
 "Machines" in `docs/devflow-architecture.md`.
 
 **As the owner does it.** On the Machines tab press "Add a machine" and run one of the two commands
@@ -2571,12 +2585,16 @@ The routes, in `MachineEndpoints`:
   them and now as when the machine was last seen, and answers `{"release": "<DEVFLOW_RELEASE>"}`,
   which the program updates itself to in a later slice.
 - `POST /devflow/api/machine/sync`, the machine's, with
-  `{"listed", "containers": [{"slot_id", "state", "recipe_version", "base_image"}]}`: `listed`,
+  `{"listed", "containers": [{"slot_id", "state", "recipe_version", "base_image"}], "slots": [{"slot_id", "state", "problem"}]}`: `listed`,
   required, whether Docker listed the containers this time, and `containers`, every container of
   its own the program runs, at most 256, and none when `listed` is false: `slot_id` a UUID that is
   not all zeros, `state` Docker's, `recipe_version` the recipe it was built from, null for a setup
-  worker, each text 1 to 255 characters, else `422` naming the field. It marks the machine seen
-  now, deletes every slot of the machine that is not wanted and for which no container is
+  worker, each text 1 to 255 characters; and `slots`, how each slot stands as the program last
+  reconciled it, at most 256, left out or null as none: `slot_id` given once, `state` `starting`,
+  `building`, `running`, `waiting` or `failed`, and `problem` 1 to 500 characters, not only
+  spaces, or null; else `422` naming the field. It stores each reported slot's state and problem
+  when the slot is the machine's, another machine's changing nothing and a slot it says nothing of
+  keeping what it had, marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is
   reported, only when `listed` is true, since a machine whose Docker could not list may still
   have every container, and answers
   `{"base_image", "slots": [{"id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy"}]}`:
@@ -2633,8 +2651,9 @@ The tables, from `migrations/0064_machines.sql` and `0069_docker_memory.sql`:
 like the worker, a console loop and nothing else, `Program.cs` reading the command, with no
 `Microsoft.Extensions.Hosting`; why, and why it calls `docker` rather than a library, is "Machines"
 in `docs/devflow-architecture.md`. It shares the routes and their bodies with Dev flow as
-`MachineApi` in `DevFlow.Protocol`. Today it enrols, says hello and syncs; starting and stopping
-workers, and installing and keeping it running, are the later slices'.
+`MachineApi` in `DevFlow.Protocol`. It enrols, says hello, syncs, and starts and stops the
+workers its slots want; rebuilding and replacing a worker on an old recipe or base image, and
+installing and keeping it running, are the later slices'.
 
 **Where it keeps its state.** `~/Library/Application Support/devflow-machine/` on macOS, and
 `$XDG_DATA_HOME/devflow-machine/`, by default `~/.local/share/devflow-machine/`, on Linux,
@@ -2672,7 +2691,54 @@ containers labelled `devflow.managed=true`,
 `docker ps --all --filter label=devflow.managed=true --format '{{json .}}'`, and reads each one's
 slot, recipe version and base image from its labels, `devflow.slot`, `devflow.recipe_version` and
 `devflow.base_image`, dropping one that lacks them. Every other container on the machine is the
-owner's and is left alone.
+owner's and is left alone. Beside listing it runs `docker image inspect` to ask whether an image is
+there, `docker build`, `docker container inspect` for the labels of a container in a worker's way,
+`docker run` and `docker rm -f`.
+
+**Reconciling.** After each answered `sync`, `Reconciler` makes the machine run what the answer
+says, on the containers the turn listed just before it. For each wanted slot with no live
+container of its own it mints a key, `POST /devflow/api/machine/slots/{id}/key`, and starts a
+worker with it. A container whose slot is not wanted is removed once the slot is not `busy`, so a
+run under way always ends first; one whose slot Dev flow no longer lists is removed at once. A
+container that has exited, is dead, was created and never started, or keeps restarting is removed
+and started again with a new key. With the base image not on the machine nothing starts, and every
+slot that would is reported `waiting`, "Waiting for the base image"; building it is "The base
+image built on each machine". A start that failed is tried again after a minute, not every turn,
+since each try reads the recipe from GitHub. One reconcile runs at a time, beside the loop: a turn
+starts the next only once the last has ended, so a build of several minutes never keeps the
+machine from syncing and is never started twice. The reconciler knows nothing of Docker: it asks
+`IWorkerHost`, which lists the workers the program runs, says whether the base image is there,
+starts a slot's worker with its key and removes one; `DockerWorkerHost`, over `IDocker`, is the
+one implementation, and workers run as processes on a Mac will be a second.
+
+**How each slot stands** is kept by the reconciler and sent in the next `sync` as `slots`:
+`starting` from the key until Docker lists the worker running, `building` while its recipe builds,
+`running`, `waiting` for something that comes by itself, the base image, Dev flow away or a key not
+given, and `failed` for what the owner fixes, with its `problem`, at most 500 characters. Dev
+flow stores both on the slot and the Workers card shows them, see "The pages".
+
+**Building.** For a `worker` slot the host fetches `GET /devflow/api/worker/recipe` with the slot's
+fresh key, see "Starting a worker", and builds it from standard input with no context:
+`docker build --build-arg DEVFLOW_BASE=<base_image> --build-arg DEVFLOW_RECIPE_VERSION=<X-Devflow-Recipe-Version> -t devflow-<project>:<first 12 of the version> -`,
+skipped when that tag exists, so every slot of one version shares one build. A refused recipe,
+`404` or `422`, is the slot's `failed` problem with Dev flow's detail, such as the line that
+copies files; a `5xx` or no answer is `waiting`. A `setup` slot builds nothing and runs the base
+image itself.
+
+**Starting.**
+`docker run -d --name devflow-<project>-<number> --label devflow.managed=true --label devflow.slot=<id> --label devflow.recipe_version=<version> --label devflow.base_image=<base_image> --restart unless-stopped --memory <memory_gb>g --add-host host.docker.internal:host-gateway -e DEVFLOW_URL=<the worker's address> -e DEVFLOW_PROJECT_KEY <image>`,
+named `devflow-<project>-setup` for a setup slot, whose recipe version label is `none` and which
+also gets `-e DEVFLOW_BASE_IMAGE=<base_image>`, since no recipe's `ONBUILD` sets it. `<project>` is
+`project_name` from `sync`. The key is only in the environment the `docker` process is started
+with, never in an argument, a file or the log. Before building, the host reads the labels of any
+container already named so: one of the program's own, left by a run before, is removed; one
+without `devflow.managed=true` is never removed or changed, and the slot is `failed`, "A container
+named devflow-fodr-1 that Dev flow did not start is in the way", for the owner to remove.
+
+**The worker's address**, its `DEVFLOW_URL`, is the program's own Dev flow address from
+`machine.json`, with a loopback host, `127.0.0.1`, `localhost` or `::1`, replaced by
+`host.docker.internal` on the same scheme and port, which `--add-host` makes the machine on Linux
+as on Docker Desktop; any other address is given as it is. It is `WorkerUrl`.
 
 **Its exit codes.** `0` done: enrolled, stopped, or removed from Dev flow. `1` Dev flow away while
 enrolling, worth trying again. `2` something to fix first: a wrong command, which prints how to use
@@ -2697,8 +2763,12 @@ with the same two database strings. They run the program in process against Dev 
 `WatchedClock`, that a test moves only once the program waits; and against `FakeDocker/docker`, a
 script put first on the program's `PATH` that answers from files a test writes and records its
 arguments. `MachineEnrollTests` checks `enroll` and the key file, `MachineRunTests` `run`, its
-waits and its exits, `DockerCliTests` the seam, and `MachinePublishTests` that it publishes as one
-file for each runtime, by the file's header and machine.
+waits and its exits and that a slot's state reaches the Workers card, `DockerCliTests` the seam,
+`ReconcilerTests` the reconciler against `FakeWorkerHost`, `DockerWorkerHostTests` building,
+starting and a container in the way against the fake `docker`, which checks the key reaches its
+environment and none of its arguments, `WorkerUrlTests` the worker's address, and
+`MachinePublishTests` that it publishes as one file for each runtime, by the file's header and
+machine.
 
 ## Starting a worker
 
@@ -2706,10 +2776,13 @@ A worker runs in a container built in three layers: the **base image**, built by
 the platform; the project's **recipe**, its `.devflow/Dockerfile`, which adds the project's own
 tools on top; and the worker, started from that image with a key of its slot's own. The machine
 program builds and starts it, on each machine the project is placed on, as `sync` tells it, see
-"Machines" and "Where a project's workers run"; that part of the program is the later slices
-"Starting and stopping workers" and "Rebuilding and replacing workers" of "Dev flow: the machine
-program", and nothing here starts a worker yet. Why it is built so is "Workers" in
-`docs/devflow-architecture.md`.
+"Reconciling", "Building" and "Starting" under "The machine program", and "Where a project's
+workers run". Nobody starts a worker by hand: placing the project in its Workers card is all, and
+the card shows each slot as it starts, builds, runs, waits or fails. A container of the worker's
+name that the program did not start, without `devflow.managed=true`, is never touched; the slot
+says it is in the way, and the owner removes it, `docker rm -f <name>`, on that machine. Replacing a worker
+on an old recipe or base image is the later slice "Rebuilding and replacing workers". Why it is
+built so is "Workers" in `docs/devflow-architecture.md`.
 
 **The base image** is `worker.Dockerfile`, built from the repository root like every hosted image,
 and built at each release as the service `devflow-worker` in `infra/hosted/compose.yaml`, never
@@ -2781,8 +2854,7 @@ naming it; text that is not UTF-8, or over 64 KB, is `422` too; no file is `404`
 has no .devflow/Dockerfile"; GitHub not answering is `503`.
 
 **The address a worker calls** is no setting: the machine program derives it from its own Dev flow
-address, `host.docker.internal` on the same port when that is the loopback, and that address
-otherwise, as "The address a worker calls" in the feature "Dev flow: the machine program" settles.
+address, see "The worker's address" under "The machine program".
 
 **Memory.** Each worker is given the project's memory per worker, 2 GB unless changed, which
 `sync` answers as `memory_gb`; one run of a real task peaked at 1.05 GiB. On the Mac mini, with
