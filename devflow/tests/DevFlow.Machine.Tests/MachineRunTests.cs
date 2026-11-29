@@ -5,6 +5,7 @@ using DevFlow.Tests.Reading;
 using static DevFlow.Machine.Tests.Support;
 
 using MachineRoutes = DevFlow.Tests.Machines.Machines;
+using Slots = DevFlow.Tests.Machines.Slots;
 
 namespace DevFlow.Machine.Tests;
 
@@ -93,7 +94,7 @@ public sealed class MachineRunTests
             JsonNode.Parse(calls[0].Body),
             JsonNode.DeepEquals);
         var reported = JsonNode.Parse($$"""
-            {"containers":[
+            {"listed":true,"containers":[
               {"slot_id":"{{worker}}","state":"running","recipe_version":"3","base_image":"{{Image}}"},
               {"slot_id":"{{setup}}","state":"exited","recipe_version":null,"base_image":"{{Image}}"}
             ]}
@@ -174,14 +175,18 @@ public sealed class MachineRunTests
         using var folder = Folder();
         using var docker = new FakeDocker();
         using var line = new DevFlowLine(routes.App.Server.CreateHandler());
-        await Enroll(routes, folder.State, docker, line);
+        var machine = await Enroll(routes, folder.State, docker, line);
+        // A slot not wanted whose container may survive Docker being down, as after a reboot.
+        var project = await routes.Project(Routes.User);
+        var left = await Slots.NotWanted(routes, Routes.User, project, machine);
         docker.NotRunning(NoDaemon);
         var clock = new WatchedClock();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
 
         var run = Program(["run"], folder.State, docker, line, Writer(out var output), Writer(out _), stop.Token, clock);
 
-        // Hello says why, with no memory, and it keeps syncing, reporting no container.
+        // Hello says why, with no memory, and it keeps syncing, saying it could not list, so the
+        // slot is kept.
         await clock.Pass(Every);
         Assert.Equal(Every, await clock.NextWait());
         var calls = line.Calls.Skip(1).ToList();
@@ -190,17 +195,70 @@ public sealed class MachineRunTests
         var hello = JsonNode.Parse(calls[0].Body)!;
         Assert.Equal(NoDaemon, (string)hello["docker"]!);
         Assert.Null(hello["docker_memory_bytes"]);
-        Assert.Equal("""{"containers":[]}""", JsonNode.Parse(calls[1].Body)!.ToJsonString());
-        Assert.Equal(NoDaemon, (string)Assert.Single(await MachineRoutes.List(routes))!["docker"]!);
+        Assert.All(calls.Skip(1), call => Assert.Equal("""{"listed":false,"containers":[]}""", JsonNode.Parse(call.Body)!.ToJsonString()));
+        Assert.Equal([left], await Slots.All(routes));
+        var listed = Assert.Single(await MachineRoutes.List(routes))!;
+        Assert.Equal(NoDaemon, (string)listed["docker"]!);
+        Assert.True((bool)listed["online"]!);
         Assert.Contains(NoDaemon, output.ToString(), StringComparison.Ordinal);
 
-        // Docker started, the next sync says hello again first, so the tab shows it running.
+        // Docker started, the next sync says hello again first, so the tab shows it running, and
+        // reports what Docker lists: nothing, so the slot is deleted.
         docker.Running(EightGb);
         clock.Advance(Every);
         Assert.Equal(Every, await clock.NextWait());
         Assert.Equal(["/devflow/api/machine/hello", "/devflow/api/machine/sync"], line.Calls.TakeLast(2).Select(call => call.Path));
         Assert.Equal(EightGb, (long)JsonNode.Parse(line.Calls[^2].Body)!["docker_memory_bytes"]!);
+        Assert.Equal("""{"listed":true,"containers":[]}""", JsonNode.Parse(line.Calls[^1].Body)!.ToJsonString());
         Assert.Equal("running", (string)Assert.Single(await MachineRoutes.List(routes))!["docker"]!);
+        Assert.Empty(await Slots.All(routes));
+
+        await stop.CancelAsync();
+        Assert.Equal(0, await run);
+    }
+
+    [Fact]
+    public async Task ItNeverReportsAListDockerDidNotGive()
+    {
+        await using var routes = await Routes.Start();
+        using var folder = Folder();
+        using var docker = new FakeDocker();
+        using var line = new DevFlowLine(routes.App.Server.CreateHandler());
+        var machine = await Enroll(routes, folder.State, docker, line);
+        var project = await routes.Project(Routes.User);
+        var left = await Slots.NotWanted(routes, Routes.User, project, machine);
+        const string Starting = "Error response from daemon: Docker Desktop is starting";
+        docker.Running(EightGb).Containers(
+            FakeDocker.Container("fodr-worker-1", "exited", "devflow/fodr:3",
+                ("devflow.managed", "true"), ("devflow.slot", left.ToString()), ("devflow.recipe_version", "3"), ("devflow.base_image", Image)))
+            .ListFails(Starting);
+        var clock = new WatchedClock();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var run = Program(["run"], folder.State, docker, line, Writer(out var output), Writer(out _), stop.Token, clock);
+
+        // Its first turn cannot list: it says so rather than that nothing is there.
+        Assert.Equal(Every, await clock.NextWait());
+        Assert.Equal("""{"listed":false,"containers":[]}""", JsonNode.Parse(line.Calls[^1].Body)!.ToJsonString());
+        Assert.Equal([left], await Slots.All(routes));
+
+        // Listed, it reports the container.
+        docker.Running(EightGb);
+        clock.Advance(Every);
+        Assert.Equal(Every, await clock.NextWait());
+        Assert.True((bool)JsonNode.Parse(line.Calls[^1].Body)!["listed"]!);
+        Assert.Equal(left.ToString(), (string)JsonNode.Parse(line.Calls[^1].Body)!["containers"]![0]!["slot_id"]!);
+
+        // Failing again, it says it could not list, never a list from before.
+        docker.ListFails(Starting);
+        clock.Advance(Every);
+        Assert.Equal(Every, await clock.NextWait());
+        clock.Advance(Every);
+        Assert.Equal(Every, await clock.NextWait());
+        Assert.All(line.Calls.TakeLast(2), call => Assert.Equal("""{"listed":false,"containers":[]}""", JsonNode.Parse(call.Body)!.ToJsonString()));
+        Assert.Equal([left], await Slots.All(routes));
+        // Said once in the log per reason, not every turn.
+        Assert.Equal(2, output.ToString().Split(Starting).Length - 1);
 
         await stop.CancelAsync();
         Assert.Equal(0, await run);

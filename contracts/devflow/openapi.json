@@ -3008,9 +3008,16 @@
               "null",
               "array"
             ]
+          },
+          "listed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "required": [
+          "listed",
           "containers"
         ],
         "type": "object"
@@ -6832,7 +6839,7 @@
     },
     "/devflow/api/machine/sync": {
       "post": {
-        "description": "containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.",
+        "description": "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.",
         "operationId": "machineSync",
         "requestBody": {
           "content": {

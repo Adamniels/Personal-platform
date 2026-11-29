@@ -120,6 +120,15 @@ internal sealed class FakeDocker : IDisposable
         return this;
     }
 
+    /// <summary>Docker running, but <c>docker ps</c> failing with <paramref name="reason"/>, as it
+    /// does while Docker Desktop is still starting.</summary>
+    public FakeDocker ListFails(string reason)
+    {
+        Write("ps.err", $"{reason}\n");
+        Write("ps.exit", "1");
+        return this;
+    }
+
     /// <summary>What <c>docker ps</c> lists, one <c>{{json .}}</c> line each.</summary>
     public FakeDocker Containers(params string[] lines)
     {

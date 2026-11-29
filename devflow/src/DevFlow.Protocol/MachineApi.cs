@@ -74,12 +74,16 @@ public sealed record MachineHelloAnswer(string Release);
 
 /// <summary>
 /// What the machine program reports each time it syncs: every container of its own it runs, those
-/// it labelled with their slot. Each field is nullable so Dev flow can answer one that is missing
-/// with <c>422</c> naming it.
+/// it labelled with their slot, or that Docker could not list them. Each field is nullable so Dev
+/// flow can answer one that is missing with <c>422</c> naming it.
 /// </summary>
-/// <param name="Containers">The containers, empty when it runs none; at most
-/// <see cref="MostContainers"/>.</param>
-public sealed record MachineSyncRequest(IReadOnlyList<MachineContainer>? Containers)
+/// <param name="Listed">Whether Docker listed the containers this time. False while it cannot, such
+/// as before Docker has started, and then <paramref name="Containers"/> is empty and Dev flow
+/// deletes no slot, since its container may still be there. Required, so a sync that does not say
+/// is refused rather than read as a machine running nothing.</param>
+/// <param name="Containers">The containers, empty when it runs none or Docker could not list them;
+/// at most <see cref="MostContainers"/>.</param>
+public sealed record MachineSyncRequest(bool? Listed, IReadOnlyList<MachineContainer>? Containers)
 {
     /// <summary>The most containers one sync reports: eight workers of a project on a machine
     /// leave room for many projects.</summary>

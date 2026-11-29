@@ -153,6 +153,32 @@ public sealed class MachineSyncTests
     }
 
     [Fact]
+    public async Task ASyncThatCouldNotListDeletesNothing()
+    {
+        await using var routes = await Routes.Start();
+        var user = Machines.User;
+        var project = await routes.Project(user);
+        var (mini, miniKey) = await Slots.Machine(routes, user);
+        var gone = await Slots.NotWanted(routes, user, project, mini);
+        await using (var admin = await routes.Database.OpenAdmin(Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition("UPDATE machines SET last_seen_at = last_seen_at - interval '10 minutes'", cancellationToken: Ct));
+        }
+
+        // Docker could not list: the machine is seen, told its slots, and nothing is deleted, since
+        // its container may still be there.
+        var response = await Slots.SyncNotListed(routes, miniKey);
+        Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
+        Assert.Equal([gone], (await Machines.Json(response))["slots"]!.AsArray().Select(slot => Guid.Parse((string)slot!["id"]!)));
+        Assert.Equal([gone], await Slots.All(routes));
+        Assert.True((bool)Assert.Single(await Machines.List(routes))!["online"]!);
+
+        // Listed, and its container not there: deleted.
+        await Slots.Synced(routes, miniKey);
+        Assert.Empty(await Slots.All(routes));
+    }
+
+    [Fact]
     public async Task ASyncBreakingARuleIs422AndDeletesNothing()
     {
         await using var routes = await Routes.Start();
@@ -166,12 +192,14 @@ public sealed class MachineSyncTests
 
         foreach (var (json, field) in new[]
         {
-            ("{}", "containers"),
-            ("""{"containers": [{"state": "running", "recipe_version": null, "base_image": "b"}]}""", "containers[0].slot_id"),
-            ($$"""{"containers": [{"slot_id": "{{Guid.Empty}}", "state": "running", "recipe_version": null, "base_image": "b"}]}""", "containers[0].slot_id"),
-            ($$"""{"containers": [{"slot_id": "{{Guid.NewGuid()}}", "state": " ", "recipe_version": null, "base_image": "b"}]}""", "containers[0].state"),
-            ($$"""{"containers": [{"slot_id": "{{Guid.NewGuid()}}", "state": "running", "recipe_version": "", "base_image": "b"}]}""", "containers[0].recipe_version"),
-            ($$"""{"containers": [{"slot_id": "{{Guid.NewGuid()}}", "state": "running", "recipe_version": null}]}""", "containers[0].base_image"),
+            ("""{"listed": true}""", "containers"),
+            ("""{"containers": []}""", "listed"),
+            ($$"""{"listed": false, "containers": [{"slot_id": "{{Guid.NewGuid()}}", "state": "running", "recipe_version": null, "base_image": "b"}]}""", "containers"),
+            ("""{"listed": true, "containers": [{"state": "running", "recipe_version": null, "base_image": "b"}]}""", "containers[0].slot_id"),
+            ($$"""{"listed": true, "containers": [{"slot_id": "{{Guid.Empty}}", "state": "running", "recipe_version": null, "base_image": "b"}]}""", "containers[0].slot_id"),
+            ($$"""{"listed": true, "containers": [{"slot_id": "{{Guid.NewGuid()}}", "state": " ", "recipe_version": null, "base_image": "b"}]}""", "containers[0].state"),
+            ($$"""{"listed": true, "containers": [{"slot_id": "{{Guid.NewGuid()}}", "state": "running", "recipe_version": "", "base_image": "b"}]}""", "containers[0].recipe_version"),
+            ($$"""{"listed": true, "containers": [{"slot_id": "{{Guid.NewGuid()}}", "state": "running", "recipe_version": null}]}""", "containers[0].base_image"),
         })
         {
             var response = await Workers.Workers.AsWorker(routes.App, Slots.SyncPath, json, null, Machines.Bearer(miniKey));
@@ -180,9 +208,9 @@ public sealed class MachineSyncTests
         }
 
         // No key, or a worker's, is refused; and nothing was deleted.
-        Assert.Equal(StatusCodes.Status401Unauthorized, (await Workers.Workers.AsWorker(routes.App, Slots.SyncPath, """{"containers": []}""")).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status401Unauthorized, (await Workers.Workers.AsWorker(routes.App, Slots.SyncPath, """{"listed": true, "containers": []}""")).Response.StatusCode);
         var workerKey = await Workers.Workers.NewKey(routes, project);
-        Assert.Equal(StatusCodes.Status401Unauthorized, (await Workers.Workers.AsWorker(routes.App, Slots.SyncPath, """{"containers": []}""", null, Workers.Workers.Bearer(workerKey))).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status401Unauthorized, (await Workers.Workers.AsWorker(routes.App, Slots.SyncPath, """{"listed": true, "containers": []}""", null, Workers.Workers.Bearer(workerKey))).Response.StatusCode);
         Assert.Subset((await Slots.All(routes)).ToHashSet(), before.ToHashSet());
     }
 

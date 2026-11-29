@@ -2571,11 +2571,14 @@ The routes, in `MachineEndpoints`:
   them and now as when the machine was last seen, and answers `{"release": "<DEVFLOW_RELEASE>"}`,
   which the program updates itself to in a later slice.
 - `POST /devflow/api/machine/sync`, the machine's, with
-  `{"containers": [{"slot_id", "state", "recipe_version", "base_image"}]}`, every container of its
-  own the program runs, at most 256: `slot_id` a UUID that is not all zeros, `state` Docker's,
-  `recipe_version` the recipe it was built from, null for a setup worker, each text 1 to 255
-  characters, else `422` naming the field. It marks the machine seen now, deletes every slot of
-  the machine that is not wanted and for which no container is reported, and answers
+  `{"listed", "containers": [{"slot_id", "state", "recipe_version", "base_image"}]}`: `listed`,
+  required, whether Docker listed the containers this time, and `containers`, every container of
+  its own the program runs, at most 256, and none when `listed` is false: `slot_id` a UUID that is
+  not all zeros, `state` Docker's, `recipe_version` the recipe it was built from, null for a setup
+  worker, each text 1 to 255 characters, else `422` naming the field. It marks the machine seen
+  now, deletes every slot of the machine that is not wanted and for which no container is
+  reported, only when `listed` is true, since a machine whose Docker could not list may still
+  have every container, and answers
   `{"base_image", "slots": [{"id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy"}]}`:
   `base_image`, `DEVFLOW_WORKER_IMAGE`; every slot left on the machine, wanted or not, never
   another machine's; `project_name`, the project's name as containers are named,
@@ -2649,8 +2652,10 @@ overwrites `machine.json`, which moves the machine to a new key. A refused code 
 `docker_memory_bytes`, from `docker info --format '{{json .}}'`, whose `MemTotal` is the memory,
 or, when that fails, why, as `docker`, with no memory. Then it calls `sync` every 10 seconds with
 every container of its own, and says hello again first whenever Docker's state or memory changed,
-or Dev flow was away. While Docker cannot list its containers it reports them as it last listed
-them, so Dev flow deletes no slot whose container may still be there. Dev flow away, by no answer,
+or Dev flow was away. A turn when Docker cannot list its containers, not running or `docker ps`
+failing, as after a reboot before Docker Desktop is up, syncs with `"listed": false` and no
+container, never a list from before nor an empty one in its place, so the machine stays seen and
+Dev flow deletes no slot whose container may still be there. Dev flow away, by no answer,
 a timeout or a `5xx`, is a wait from 5 seconds doubling to a minute, never an exit, and an answer it
 does not know is logged and waited on the same way. A `401` means the machine was removed on the
 Machines tab: it logs "This machine was removed from Dev flow" and exits `0`, which the service

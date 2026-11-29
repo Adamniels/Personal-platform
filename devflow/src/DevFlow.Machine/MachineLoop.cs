@@ -25,10 +25,6 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
     /// <summary>What hello last told Dev flow of Docker; null when hello is due.</summary>
     private DockerState? _said;
 
-    /// <summary>The containers as Docker last listed them, which a sync reports while Docker cannot
-    /// list them, so Dev flow deletes no slot whose container may still be there.</summary>
-    private IReadOnlyList<DockerContainer> _containers = [];
-
     /// <summary>Why Docker could not list them, as last logged, so the log says it once.</summary>
     private string? _listProblem;
 
@@ -73,7 +69,7 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
                 }
             }
 
-            var sync = await devFlow.Sync(new MachineSyncRequest(await Containers(state, stopping)), stopping);
+            var sync = await devFlow.Sync(await Containers(state, stopping), stopping);
             switch (sync.Kind)
             {
                 case AnswerKind.Answered:
@@ -92,28 +88,37 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
         }
     }
 
-    /// <summary>The containers to report: as Docker lists them now, or, while it cannot, as it last
-    /// did.</summary>
-    private async Task<IReadOnlyList<MachineContainer>> Containers(DockerState state, CancellationToken stopping)
+    /// <summary>The sync to send: the containers as Docker lists them now, or, while it cannot, that
+    /// it could not, and never a list from before or an empty one in its place, so Dev flow
+    /// deletes no slot whose container may still be there.</summary>
+    private async Task<MachineSyncRequest> Containers(DockerState state, CancellationToken stopping)
     {
+        string problem;
         if (state.Docker == DockerState.Running)
         {
             try
             {
-                _containers = await docker.Containers(stopping);
+                var containers = await docker.Containers(stopping);
                 _listProblem = null;
+                return new MachineSyncRequest(true, [.. containers.Select(each => new MachineContainer(each.Slot, each.State, each.RecipeVersion, each.BaseImage))]);
             }
             catch (DockerFailedException e)
             {
-                if (_listProblem != e.Message)
-                {
-                    log.Write($"Docker could not list this program's containers ({e.Message}); reporting them as last listed.");
-                    _listProblem = e.Message;
-                }
+                problem = e.Message;
             }
         }
+        else
+        {
+            problem = state.Docker;
+        }
 
-        return [.. _containers.Select(each => new MachineContainer(each.Slot, each.State, each.RecipeVersion, each.BaseImage))];
+        if (_listProblem != problem)
+        {
+            log.Write($"Docker could not list this program's containers ({problem}); telling Dev flow so, which keeps every slot.");
+            _listProblem = problem;
+        }
+
+        return new MachineSyncRequest(false, []);
     }
 
     /// <summary>Logs why, waits the current wait, and doubles it for next time, up to

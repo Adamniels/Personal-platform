@@ -82,7 +82,7 @@ public static class MachineEndpoints
 
         routes.MapPost(MachineApi.SyncPath, (MachineSyncRequest request, HttpContext context, [FromServices] MachineStore store) => Sync(request, context, store, image))
             .MachineRoute("machineSync", "A machine reports what it runs and is told its slots",
-                "containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
+                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, and busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
                 StatusCodes.Status422UnprocessableEntity)
             .Produces<MachineSyncAnswer>(StatusCodes.Status200OK);
 
@@ -98,9 +98,18 @@ public static class MachineEndpoints
     private static async Task<Results<Ok<MachineSyncAnswer>, UnauthorizedHttpResult, ProblemHttpResult>> Sync(MachineSyncRequest request, HttpContext context, MachineStore store, string image)
     {
         var errors = new Dictionary<string, string[]>();
+        if (request.Listed is null)
+        {
+            errors["listed"] = ["must be true, Docker listed the containers, or false, it could not"];
+        }
+
         if (request.Containers is not { } containers || containers.Count > MachineSyncRequest.MostContainers)
         {
             errors["containers"] = [$"must be a list of at most {MachineSyncRequest.MostContainers} containers"];
+        }
+        else if (request.Listed == false && containers.Count > 0)
+        {
+            errors["containers"] = ["must be empty when Docker could not list them"];
         }
         else
         {
@@ -132,8 +141,11 @@ public static class MachineEndpoints
             return WorkerEndpoints.Invalid(errors);
         }
 
+        // Not listed, nothing is known gone, so nothing is deleted.
+        IReadOnlyCollection<Guid>? reported = request.Listed == true ? [.. request.Containers!.Select(container => container.SlotId!.Value)] : null;
+
         // The machine was removed between finding the key and now, and the key with it.
-        return await store.Sync(context.Machine(), [.. request.Containers!.Select(container => container.SlotId!.Value)], context.RequestAborted) is { } slots
+        return await store.Sync(context.Machine(), reported, context.RequestAborted) is { } slots
             ? TypedResults.Ok(new MachineSyncAnswer(image, slots))
             : TypedResults.Unauthorized();
     }

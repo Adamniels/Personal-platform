@@ -1352,7 +1352,7 @@ def _as_machine(playwright, base_url: str, key: str, project: str | None = None)
     try:
         synced = machine.post(
             "/devflow/api/machine/sync",
-            data={"containers": []},
+            data={"listed": True, "containers": []},
             headers={"Authorization": f"Bearer {key}"},
         )
         assert synced.status == 200, synced.text()

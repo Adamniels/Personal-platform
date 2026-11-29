@@ -121,16 +121,16 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
     /// <summary>
     /// The machine's sync, as its user, through the door: marks it seen now, deletes every slot of
     /// it that is not wanted and whose container is not in <paramref name="reported"/>, since
-    /// nothing runs there any more, and answers every slot left on it, each with its project's name
+    /// nothing runs there any more, unless <paramref name="reported"/> is null, Docker could not
+    /// list the containers, when nothing is known gone and nothing is deleted; and answers every slot left on it, each with its project's name
     /// as containers are named, its memory, the recipe version a worker slot is built from, and
     /// whether a worker of it holds a run in progress. Only the machine's own slots are read or
     /// deleted; a reported id of another machine's slot changes nothing. Null when the machine is
     /// gone, which a key that was just found makes rare. See "Workers" in devflow/README.md.
     /// </summary>
-    public async Task<IReadOnlyList<Protocol.MachineSlot>?> Sync(MachineCaller caller, IReadOnlyCollection<Guid> reported, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Protocol.MachineSlot>?> Sync(MachineCaller caller, IReadOnlyCollection<Guid>? reported, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        ArgumentNullException.ThrowIfNull(reported);
         var now = Now();
         var rows = await database.InUserTransaction(caller.UserId, async transaction =>
         {
@@ -145,11 +145,15 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
 
             // A slot wanted again meanwhile is not deleted: the delete reads each row as it is once
             // it may take it.
-            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
-                "DELETE FROM worker_slots WHERE machine_id = @machineId AND NOT wanted AND NOT (id = ANY(@reported))",
-                new { caller.MachineId, reported = reported.ToArray() },
-                transaction,
-                cancellationToken: cancellationToken));
+            if (reported is not null)
+            {
+                await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                    "DELETE FROM worker_slots WHERE machine_id = @machineId AND NOT wanted AND NOT (id = ANY(@reported))",
+                    new { caller.MachineId, reported = reported.ToArray() },
+                    transaction,
+                    cancellationToken: cancellationToken));
+            }
+
             return (await transaction.Connection!.QueryAsync<SlotRow>(new CommandDefinition(
                 $"""
                 SELECT s.id AS Id, s.project_id AS ProjectId, p.name AS Repository, s.kind AS Kind, s.number AS Number, s.wanted AS Wanted,

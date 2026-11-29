@@ -900,7 +900,11 @@ or placing a project elsewhere marks slots not wanted rather than deleting them,
 be under way on one: deleting it would leave a running worker with no place, and the machine would
 have nothing to drain it by. The machine stops a slot only once Dev flow says it has no run in
 progress, "Drain before replacing" in the feature, and the row goes at the first `sync` of its
-machine that reports no container for it, taking its key with it. A slot wanted again by number is the same row, so raising a count back never doubles a
+machine that reports no container for it, taking its key with it. Only a sync whose containers
+Docker listed counts: while Docker cannot list, the program says so with `listed` false, which
+deletes nothing, since an empty list there would read a machine just rebooted, its containers
+stopped but still there, as one where they are gone. `listed` is required for the same reason, so
+a sync that does not say is refused rather than read as nothing running. A slot wanted again by number is the same row, so raising a count back never doubles a
 worker. Removing a machine is the exception: its slots go with it, since nothing is left to report
 them, and its key is already refused.
 
