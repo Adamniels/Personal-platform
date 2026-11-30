@@ -1,4 +1,5 @@
 using DevFlow.CodeHost;
+using DevFlow.Protocol;
 
 namespace DevFlow.Projects;
 
@@ -35,4 +36,18 @@ public static class CiGrant
             _ => Unread,
         };
     }
+
+    /// <summary>
+    /// Whether a run may push changes to its project's <c>.github/workflows/</c>, one of
+    /// <see cref="CiChanges.Values"/>, from "Agents may change CI", <paramref name="agentsChangeCi"/>,
+    /// and the installation's <paramref name="grant"/> as read when its job is handed out:
+    /// <see cref="CiChanges.Allowed"/> only for both, <see cref="CiChanges.NotGranted"/> for the
+    /// setting on with the grant not granted or unread, and <see cref="CiChanges.Off"/> otherwise.
+    /// </summary>
+    public static string ChangesFor(bool agentsChangeCi, string grant) => (agentsChangeCi, grant) switch
+    {
+        (false, _) => CiChanges.Off,
+        (true, Granted) => CiChanges.Allowed,
+        _ => CiChanges.NotGranted,
+    };
 }

@@ -919,6 +919,19 @@ public static class JobStore
             cancellationToken: cancellationToken));
     }
 
+    /// <summary>Records on the run, in the transaction that takes its work, whether it may push changes
+    /// to the project's <c>.github/workflows/</c>, as its job carries it, so every push key it is
+    /// given follows what it was handed, see <see cref="HeldPush"/>.</summary>
+    public static async Task RecordCiChanges(NpgsqlTransaction transaction, Guid runId, string ciChanges, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            "UPDATE runs SET ci_changes = @ciChanges WHERE id = @runId",
+            new { runId, ciChanges },
+            transaction,
+            cancellationToken: cancellationToken));
+    }
+
     /// <summary>
     /// Takes the project's first card to hand out, by <see cref="CardStore.QueueOrder"/>, inside
     /// <paramref name="transaction"/>, which runs as the project's user: locks its row with

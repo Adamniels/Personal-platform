@@ -14,6 +14,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 using PlatformData.Testing;
 
+using CiChangesOf = DevFlow.Protocol.CiChanges;
+
 namespace DevFlow.Tests.Jobs;
 
 /// <summary>
@@ -258,7 +260,7 @@ public sealed class DispatchTests
         var job = await jobs.Job();
 
         Assert.Equal(
-            ["base", "branch", "brief", "card", "check", "committer", "credential", "job_id", "kind", "limits", "model", "push_key", "push_key_expires_at", "report_schema", "repository", "start", "to_check", "to_fix", "to_read", "to_resolve", "to_review", "to_review_feature", "url", "values"],
+            ["base", "branch", "brief", "card", "check", "ci_changes", "committer", "credential", "job_id", "kind", "limits", "model", "push_key", "push_key_expires_at", "report_schema", "repository", "start", "to_check", "to_fix", "to_read", "to_resolve", "to_review", "to_review_feature", "url", "values"],
             job.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         // The project has no values, so a build carries an empty list of them.
         Assert.Empty(job["values"]!.AsArray());
@@ -314,6 +316,119 @@ public sealed class DispatchTests
 
         // There was one card, and it is taken.
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AJobSaysWhetherItMayChangeCi()
+    {
+        // The rule, the grant as the settings read it: allowed only for the setting on with the
+        // grant granted; not granted for the setting on with the grant not granted or unread, as when
+        // GitHub did not answer; off otherwise, whatever the grant.
+        Assert.Equal(CiChangesOf.Allowed, DevFlow.Projects.CiGrant.ChangesFor(true, DevFlow.Projects.CiGrant.Granted));
+        Assert.Equal(CiChangesOf.NotGranted, DevFlow.Projects.CiGrant.ChangesFor(true, DevFlow.Projects.CiGrant.NotGranted));
+        Assert.Equal(CiChangesOf.NotGranted, DevFlow.Projects.CiGrant.ChangesFor(true, DevFlow.Projects.CiGrant.Unread));
+        Assert.All(DevFlow.Projects.CiGrant.Values, grant => Assert.Equal(CiChangesOf.Off, DevFlow.Projects.CiGrant.ChangesFor(false, grant)));
+
+        // A build, by the setting and the grant as read when it is handed out, recorded on its run.
+        await using (var jobs = await Jobs.Start([Jobs.Card(1), Jobs.Card(2), Jobs.Card(3), Jobs.Card(4)]))
+        {
+            Assert.Equal(CiChangesOf.Off, await Handed(jobs));
+
+            Grant(jobs, FakeInstallation.Write);
+            Assert.Equal(CiChangesOf.Off, await Handed(jobs));
+
+            await CiSetting(jobs, true);
+            Assert.Equal(CiChangesOf.Allowed, await Handed(jobs));
+
+            Grant(jobs, FakeInstallation.Read);
+            Assert.Equal(CiChangesOf.NotGranted, await Handed(jobs));
+        }
+
+        // A card's fix, the same way.
+        await using (var jobs = await Jobs.Start([Jobs.Card(4)]))
+        {
+            await Fixing.Fixed.BuiltAndReviewed(jobs);
+            await CiSetting(jobs, true);
+            Grant(jobs, FakeInstallation.Write);
+            Fixing.Fixed.Later(jobs);
+            var fix = await jobs.Job();
+            Assert.Equal(DevFlow.Protocol.Job.Fix, (string)fix["kind"]!);
+            Assert.Equal(CiChangesOf.Allowed, (string)fix["ci_changes"]!);
+            Assert.Equal(CiChangesOf.Allowed, await Recorded(jobs, (Guid)fix["job_id"]!));
+        }
+
+        // A setup, and its fix, which is a setup job too.
+        await using (var jobs = await Setup.SetupRunTests.Unset())
+        {
+            await CiSetting(jobs, true);
+            var job = await Setup.SetupRunTests.Next(jobs);
+            Assert.Equal(DevFlow.Protocol.Job.Setup, (string)job["kind"]!);
+            Assert.Equal(CiChangesOf.NotGranted, (string)job["ci_changes"]!);
+            Assert.Equal(CiChangesOf.NotGranted, await Recorded(jobs, (Guid)job["job_id"]!));
+
+            Setup.SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", Setup.SetupRunTests.GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.ProjectFile()));
+            var first = await Setup.SetupRunTests.Push(jobs);
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, job, Setup.SetupRunTests.Result(first))).Response.StatusCode);
+            await Setup.SetupRunTests.Tend(jobs);
+            var review = await Setup.SetupRunTests.Next(jobs);
+            Assert.Equal(CiChangesOf.Off, (string)review["ci_changes"]!);
+            var changes = Jobs.Result(Setup.SetupRunTests.SetupWorker, "devflow/setup", PullRequests.Built.Verdict("changes", PullRequests.Built.Finding(file: ".devflow/Dockerfile", line: 3, what: "Too much", why: "Only the client")), checkExit: null);
+            changes["head_commit"] = first;
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, review, changes)).Response.StatusCode);
+
+            Grant(jobs, FakeInstallation.Write);
+            var fix = await Setup.SetupRunTests.Next(jobs);
+            Assert.Equal(DevFlow.Protocol.Job.Setup, (string)fix["kind"]!);
+            Assert.NotNull(fix["to_fix"]);
+            Assert.Equal(CiChangesOf.Allowed, (string)fix["ci_changes"]!);
+            Assert.Equal(CiChangesOf.Allowed, await Recorded(jobs, (Guid)fix["job_id"]!));
+        }
+
+        // A conflict carries off, and is recorded so, whatever the setting and the grant.
+        await using (var jobs = await Features.Ending.Feature())
+        {
+            await CiSetting(jobs, true);
+            Grant(jobs, FakeInstallation.Write);
+            await Features.ConflictJobTests.Conflicting(jobs);
+            var conflict = await jobs.Job();
+            Assert.Equal(DevFlow.Protocol.Job.Conflict, (string)conflict["kind"]!);
+            Assert.Equal(CiChangesOf.Off, (string)conflict["ci_changes"]!);
+            Assert.Equal(CiChangesOf.Off, await Recorded(jobs, (Guid)conflict["job_id"]!));
+        }
+    }
+
+    /// <summary>The next build handed out: what its job carries, which its run recorded too.</summary>
+    private static async Task<string> Handed(Jobs jobs)
+    {
+        var job = await jobs.Job();
+        Assert.Equal(DevFlow.Protocol.Job.Build, (string)job["kind"]!);
+        var carried = (string)job["ci_changes"]!;
+        Assert.Equal(carried, await Recorded(jobs, (Guid)job["job_id"]!));
+        return carried;
+    }
+
+    /// <summary>The project's installation granting the app <paramref name="workflows"/>, the rest of
+    /// its world as it is.</summary>
+    internal static void Grant(Jobs jobs, string workflows)
+    {
+        var world = jobs.Fake.World(Jobs.User);
+        jobs.Fake.Replace(Jobs.User, world with { Installations = [.. world.Installations.Select(installation => installation with { Workflows = workflows })] });
+    }
+
+    /// <summary>"Agents may change CI" set, as the settings route stores it.</summary>
+    internal static async Task CiSetting(Jobs jobs, bool on)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        await admin.ExecuteAsync(new CommandDefinition(
+            "UPDATE project_settings SET agents_change_ci = @on WHERE project_id = @project", new { on, project = jobs.Project }, cancellationToken: Ct));
+    }
+
+    /// <summary>What the run recorded, read past row level security.</summary>
+    private static async Task<string> Recorded(Jobs jobs, Guid id)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        return await admin.ExecuteScalarAsync<string>(new CommandDefinition(
+            "SELECT ci_changes FROM runs WHERE id = @id", new { id }, cancellationToken: Ct)) ?? "";
     }
 
     [Fact]

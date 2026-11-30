@@ -186,6 +186,11 @@ public sealed partial class Dispatcher(
             return new NextJob.None();
         }
 
+        // Whether the work may change the project's CI is decided from the installation's grant read
+        // now, outside the lock, as GitHub is asked for nothing under it, and the setting read under
+        // the lock with the rest, for the kinds the worker checks; a conflict is never checked.
+        var grant = CarriesCiChanges(kind) ? await CiGrant.Read(host, userId, repository, cancellationToken) : null;
+
         // A feature's first card is built on the feature's branch, so the app makes it first, with
         // the job's push key, outside the lock as every read for a job is.
         if (kind == Job.Build && !await FeatureBranch(projectId, userId, repository, facts.DefaultBranch, key, outside, cancellationToken))
@@ -249,7 +254,9 @@ public sealed partial class Dispatcher(
             }
 
             await JobStore.RecordModel(transaction, handed.JobId, handed.Model, credential, cancellationToken);
-            return handed with { Values = carried };
+            var ciChanges = grant is null ? CiChanges.Off : CiGrant.ChangesFor(run.AgentsChangeCi, grant);
+            await JobStore.RecordCiChanges(transaction, handed.JobId, ciChanges, cancellationToken);
+            return handed with { Values = carried, CiChanges = ciChanges };
         }, cancellationToken);
         if (job is null)
         {
@@ -353,6 +360,9 @@ public sealed partial class Dispatcher(
             return new NextJob.None();
         }
 
+        // A setup's run and its fix are checked before their push as a card's build is, so whether they
+        // may change the project's CI is decided as for a build; a review pushes nothing.
+        var grant = kind == SetupRunStore.ReviewKind ? null : await CiGrant.Read(host, userId, repository, cancellationToken);
         var now = Now();
         var where = new JobRepository(repository.Owner, repository.Name, clone, defaultBranch);
         var by = new JobCommitter(committer.Name, committer.Email);
@@ -393,6 +403,8 @@ public sealed partial class Dispatcher(
                 ? new FixInput(claimed.FromCommit is null ? null : claimed.Round, claimed.Report, claimed.Review, claimed.Comments, run.FixRoundsCard)
                 : null;
             await JobStore.RecordModel(transaction, claimed.RunId, run.ModelFor(Job.Setup), credential, cancellationToken);
+            var ciChanges = CiGrant.ChangesFor(run.AgentsChangeCi, grant!);
+            await JobStore.RecordCiChanges(transaction, claimed.RunId, ciChanges, cancellationToken);
             return new Job(
                 claimed.RunId,
                 Job.Setup,
@@ -410,7 +422,8 @@ public sealed partial class Dispatcher(
                 run.Limits,
                 run.ModelFor(Job.Setup),
                 ToFix: claimed.FromCommit is { } from ? new JobFix(from, claimed.Round) : null,
-                Values: await values.Open(transaction, userId, projectId, cancellationToken));
+                Values: await values.Open(transaction, userId, projectId, cancellationToken),
+                CiChanges: ciChanges);
         }, cancellationToken);
         if (job is null)
         {
@@ -831,6 +844,12 @@ public sealed partial class Dispatcher(
 
         return [.. feature.Intersect(landed, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
+
+    /// <summary>Whether a job of <paramref name="kind"/> carries a decided <see cref="CiChanges"/>:
+    /// a build, a card's fix and a feature's fix, whose push the worker checks; every other kind
+    /// carries <see cref="CiChanges.Off"/>, a conflict's because its merge can bring in what the
+    /// default branch changed in its workflows, which this check does not judge.</summary>
+    private static bool CarriesCiChanges(string kind) => kind is Job.Build or Job.Fix or Job.FeatureFix;
 
     /// <summary>A key for the repository, narrowed to <paramref name="purpose"/>,
     /// <see cref="WritePurpose.Push"/> for a build, <see cref="WritePurpose.PushCi"/> for the push of
