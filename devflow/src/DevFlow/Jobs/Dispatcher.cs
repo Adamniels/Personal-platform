@@ -755,19 +755,23 @@ public sealed partial class Dispatcher(
     }
 
     /// <summary>A fresh push key for the job, only for the worker holding it while it runs, and
-    /// only for a build, a fix, a conflict or a feature's fix: a review is given no key that pushes. Marks the worker
-    /// seen.</summary>
+    /// only for a build, a fix, a conflict, a feature's fix or a setup: a review is given no key that
+    /// pushes. Its purpose follows what the run recorded when it was handed out, never the setting
+    /// as it is now: <see cref="WritePurpose.PushCi"/> for a run recorded
+    /// <see cref="CiChanges.Allowed"/>, and <see cref="WritePurpose.Push"/> for any other. Marks the
+    /// worker seen.</summary>
     public async Task<FreshKey> PushKey(WorkerCaller caller, Guid runId, Guid workerId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
         if (await workers.Seen(caller, workerId, image.Name, cancellationToken) == WorkerState.Unknown
-            || !await JobStore.HoldsBuild(database, caller.UserId, caller.ProjectId, runId, workerId, cancellationToken)
+            || await JobStore.HeldPush(database, caller.UserId, caller.ProjectId, runId, workerId, cancellationToken) is not { } ciChanges
             || await workers.RepositoryOf(caller, cancellationToken) is not { } repository)
         {
             return new FreshKey.NotHeld();
         }
 
-        return await Key(caller.ProjectId, caller.UserId, repository, WritePurpose.Push, cancellationToken) is { } key
+        var purpose = ciChanges == CiChanges.Allowed ? WritePurpose.PushCi : WritePurpose.Push;
+        return await Key(caller.ProjectId, caller.UserId, repository, purpose, cancellationToken) is { } key
             ? new FreshKey.Made(new PushKeyAnswer(key.Value, key.ExpiresAt))
             : new FreshKey.Unavailable();
     }
@@ -829,7 +833,8 @@ public sealed partial class Dispatcher(
     }
 
     /// <summary>A key for the repository, narrowed to <paramref name="purpose"/>,
-    /// <see cref="WritePurpose.Push"/> for a build or <see cref="WritePurpose.Fetch"/> for a
+    /// <see cref="WritePurpose.Push"/> for a build, <see cref="WritePurpose.PushCi"/> for the push of
+    /// a run recorded <see cref="CiChanges.Allowed"/>, or <see cref="WritePurpose.Fetch"/> for a
     /// review, or null when the code host made none.</summary>
     private async Task<AppWriteToken?> Key(Guid projectId, Guid userId, Repository repository, WritePurpose purpose, CancellationToken cancellationToken)
     {
@@ -838,7 +843,12 @@ public sealed partial class Dispatcher(
             return key;
         }
 
-        LogNotRead(log, projectId, purpose == WritePurpose.Push ? "a push key" : "a fetch key");
+        LogNotRead(log, projectId, purpose switch
+        {
+            WritePurpose.Push => "a push key",
+            WritePurpose.PushCi => "a push key that may change CI",
+            _ => "a fetch key",
+        });
         return null;
     }
 
