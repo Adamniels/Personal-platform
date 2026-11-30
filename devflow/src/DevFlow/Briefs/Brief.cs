@@ -39,6 +39,35 @@ public sealed record BriefHandover(int Number, string Title, string Note);
 /// <param name="Comments">The owner's comments that sent it back, each exactly as he wrote it.</param>
 public sealed record BriefSentBack(int PullRequest, string? Report, IReadOnlyList<string> Comments);
 
+/// <summary>What the earlier try of a card or a setup left, when its newest finished run, of the kind
+/// that pushes its work, failed in it and ran on the branch now handed out: see "The brief" in
+/// devflow/README.md.</summary>
+/// <param name="Kind">The run's kind: <see cref="Build"/>, <see cref="Fix"/>, <see cref="Setup"/>
+/// or <see cref="SetupFix"/>.</param>
+/// <param name="Result">How it ended, its <c>result</c>: <c>failed_in_card</c>,
+/// <c>report_invalid</c> or <c>check_failed</c>.</param>
+/// <param name="Reason">Why, as it was stored: a worker's or an agent's words, and so data.</param>
+/// <param name="Start">Where its work starts: the commit a fix was handed, or
+/// <c>origin/&lt;base&gt;</c> for a build or a setup, as the agent's copy names its base.</param>
+/// <param name="Head">The commit it pushed, null when it pushed nothing.</param>
+public sealed record BriefEarlierTry(string Kind, string Result, string Reason, string Start, string? Head)
+{
+    /// <summary>A card's build.</summary>
+    public const string Build = "build";
+
+    /// <summary>A card's fix.</summary>
+    public const string Fix = "fix";
+
+    /// <summary>A setup's first run, or one run again from no commit.</summary>
+    public const string Setup = "setup";
+
+    /// <summary>A setup's fix, from the commit its branch was at.</summary>
+    public const string SetupFix = "setup_fix";
+
+    /// <summary>Whether it left no commits: it pushed nothing, or its head is where it started.</summary>
+    public bool LeftNothing => Head is null || string.Equals(Head, Start, StringComparison.Ordinal);
+}
+
 /// <summary>The project's facts a brief names: the check from its <c>.devflow/project.json</c>, the
 /// branch the work goes on and the branch that is made from; the job, whose folder for the agent's
 /// own pictures the brief names; the project's <c>start</c> and <c>url</c> from the same file,

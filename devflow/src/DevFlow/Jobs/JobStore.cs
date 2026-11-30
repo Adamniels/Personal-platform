@@ -33,7 +33,9 @@ namespace DevFlow.Jobs;
 /// for a card never sent back.</param>
 /// <param name="Reading">What its reading gives its brief: the note of the code its work touches and
 /// the answers to its questions.</param>
-public sealed record ClaimedCard(Guid RunId, int Number, string Title, string Body, string Branch, IReadOnlyList<string> Comments, string Base, BriefFeature? Feature = null, BriefSentBack? SentBack = null, BriefReading? Reading = null);
+/// <param name="Earlier">What its earlier try on the same branch left, when it failed in the card,
+/// by <see cref="EarlierTries.OfCard"/>; null for none.</param>
+public sealed record ClaimedCard(Guid RunId, int Number, string Title, string Body, string Branch, IReadOnlyList<string> Comments, string Base, BriefFeature? Feature = null, BriefSentBack? SentBack = null, BriefReading? Reading = null, BriefEarlierTry? Earlier = null);
 
 /// <summary>A card taken for its review, with the run made for it and what the review reads of the
 /// build that made the commit.</summary>
@@ -83,7 +85,9 @@ public sealed record EarlierRound(int? Round, string? ReviewedCommit, string? Ve
 /// <param name="Feature">The feature it is a card of, with what its done cards left, null for a
 /// card on its own.</param>
 /// <param name="Reading">The note of the code its work touches, from its reading.</param>
-public sealed record ClaimedFix(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptReview? Review, IReadOnlyList<string> Comments, BriefFeature? Feature = null, BriefReading? Reading = null);
+/// <param name="Earlier">What its earlier try on the same branch left, when it failed in the card,
+/// by <see cref="EarlierTries.OfCard"/>; null for none.</param>
+public sealed record ClaimedFix(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptReview? Review, IReadOnlyList<string> Comments, BriefFeature? Feature = null, BriefReading? Reading = null, BriefEarlierTry? Earlier = null);
 
 /// <summary>A feature taken to resolve its conflict with the default branch, with the run made for
 /// it.</summary>
@@ -525,7 +529,8 @@ public static class JobStore
     /// one to build: locks its row with <c>FOR UPDATE SKIP LOCKED</c>, and records a fix run for the
     /// worker, on the card's branch and base, from the commit the branch is at, with the round, the
     /// review and the owner's comments the card's move to fixing set, and the
-    /// <paramref name="check"/> its job carries. The
+    /// <paramref name="check"/> its job carries, and what its earlier try left when its newest build
+    /// or fix on the branch failed in the card, by <see cref="EarlierTries.OfCard"/>. The
     /// card stays <c>fixing</c>, the run under way holding it. Null when there is none.
     /// </summary>
     public static async Task<ClaimedFix?> ClaimFix(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, RunSettings run, string check, DateTimeOffset now, bool runNowOnly, CancellationToken cancellationToken)
@@ -566,7 +571,8 @@ public static class JobStore
         var comments = JsonSerializer.Deserialize<List<string>>(card.Comments) ?? [];
         var claimed = new ClaimedFix(Guid.CreateVersion7(now), card.Number, card.Title, card.Body, card.Branch, card.Base, card.FromCommit, card.Round, card.Report, review, comments,
             await FeatureOf(transaction, projectId, card.Number, cancellationToken),
-            new BriefReading(await Readings.ReadingStore.NoteOfCard(transaction, projectId, card.Number, cancellationToken), []));
+            new BriefReading(await Readings.ReadingStore.NoteOfCard(transaction, projectId, card.Number, cancellationToken), []),
+            await EarlierTries.OfCard(transaction, projectId, card.Number, card.Branch, cancellationToken));
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, check_command, from_commit, fix_round,
@@ -968,7 +974,9 @@ public static class JobStore
     /// Null when there is none, a card another transaction holds included, so two workers asking at
     /// once never get the same card and neither waits for the other. A card sent back after it
     /// landed goes on a new branch, by <see cref="Branch"/>, and carries the pull request it landed
-    /// in, the report it landed with and the owner's comments that sent it back.
+    /// in, the report it landed with and the owner's comments that sent it back. A card whose newest
+    /// build or fix on that branch failed in the card carries what that try left, by
+    /// <see cref="EarlierTries.OfCard"/>.
     /// </summary>
     public static async Task<ClaimedCard?> Claim(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, RunSettings run, string baseBranch, string check, DateTimeOffset now, bool runNowOnly, CancellationToken cancellationToken)
     {
@@ -1007,12 +1015,14 @@ public static class JobStore
             ? new BriefSentBack(from, card.Report, JsonSerializer.Deserialize<List<string>>(card.SentBackComments) ?? [])
             : null;
         var reading = await Readings.ReadingStore.Of(transaction, projectId, card.Number, cancellationToken);
-        var claimed = new ClaimedCard(Guid.CreateVersion7(now), card.Number, card.Title, card.Body, Branch(card.Number, card.Title, card.SentBacks), comments, card.FeatureBranch ?? baseBranch,
+        var branch = Branch(card.Number, card.Title, card.SentBacks);
+        var claimed = new ClaimedCard(Guid.CreateVersion7(now), card.Number, card.Title, card.Body, branch, comments, card.FeatureBranch ?? baseBranch,
             await FeatureOf(transaction, projectId, card.Number, cancellationToken), sentBack,
             new BriefReading(
                 await Readings.ReadingStore.NoteOfCard(transaction, projectId, card.Number, cancellationToken),
                 reading?.Questions ?? [],
-                reading?.Answered ?? false));
+                reading?.Answered ?? false),
+            await EarlierTries.OfCard(transaction, projectId, card.Number, branch, cancellationToken));
         // The run keeps every comment of his its brief quotes as his input: what sent it back, then
         // what ran it again.
         List<string> input = [.. sentBack?.Comments ?? [], .. comments];
