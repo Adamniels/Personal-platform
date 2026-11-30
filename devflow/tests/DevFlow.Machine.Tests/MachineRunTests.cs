@@ -90,7 +90,7 @@ public sealed class MachineRunTests
         Assert.Equal(["/devflow/api/machine/hello", "/devflow/api/machine/sync", "/devflow/api/machine/sync"], calls.Select(call => call.Path));
         Assert.All(calls, call => Assert.Equal("200", call.Answer));
         Assert.Equal(
-            JsonNode.Parse($$"""{"name":"mac-mini","os":"macos","arch":"arm64","program_version":"2026.11.29","docker":"running","docker_memory_bytes":{{EightGb}}}"""),
+            JsonNode.Parse($$"""{"name":"mac-mini","os":"macos","arch":"arm64","program_version":"dev","docker":"running","docker_memory_bytes":{{EightGb}},"update_problem":null}"""),
             JsonNode.Parse(calls[0].Body),
             JsonNode.DeepEquals);
         var reported = JsonNode.Parse($$"""
@@ -114,7 +114,7 @@ public sealed class MachineRunTests
         var listed = Assert.Single(await MachineRoutes.List(routes))!;
         Assert.Equal(machine.ToString(), (string)listed["id"]!);
         Assert.True((bool)listed["online"]!);
-        Assert.Equal(("2026.11.29", "running"), ((string)listed["program_version"]!, (string)listed["docker"]!));
+        Assert.Equal(("dev", "running"), ((string)listed["program_version"]!, (string)listed["docker"]!));
 
         await stop.CancelAsync();
         Assert.Equal(0, await run);

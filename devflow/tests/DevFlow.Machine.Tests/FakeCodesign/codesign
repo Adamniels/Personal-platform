@@ -1,0 +1,15 @@
+#!/bin/sh
+# A fake codesign for the machine program's self-update tests. Each call appends its arguments to
+# `calls`, one line, each argument followed by a tab. With `codesign.err` beside it, it writes that
+# to standard error and exits 1, as codesign does when it cannot sign; otherwise it appends
+# "signed ad hoc" to the file named last, so a test can tell the file swapped in was signed. See
+# FakeCodesign in Support.cs.
+here=$(dirname "$0")
+for argument in "$@"; do printf '%s\t' "$argument"; done >> "$here/calls"
+printf '\n' >> "$here/calls"
+for last in "$@"; do :; done
+if [ -f "$here/codesign.err" ]; then
+  cat "$here/codesign.err" >&2
+  exit 1
+fi
+printf 'signed ad hoc' >> "$last"

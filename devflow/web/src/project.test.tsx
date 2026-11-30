@@ -1696,6 +1696,8 @@ describe("where its workers run", () => {
 		memory_placed_gb: 0,
 		online,
 		last_seen_at: "2026-11-17T11:59:00+00:00",
+		program_current: true,
+		update_problem: null,
 	});
 	const MINI = machine(
 		"0190a8f0-0000-7000-8000-0000000000a1",

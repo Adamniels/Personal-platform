@@ -75,6 +75,22 @@ internal abstract record BaseContextAnswer
     public sealed record NotNow(string Detail) : BaseContextAnswer;
 }
 
+/// <summary>What downloading the program came to.</summary>
+internal abstract record ProgramDownload
+{
+    private ProgramDownload()
+    {
+    }
+
+    /// <summary>Written whole to the file given: the SHA-256 Dev flow sent in
+    /// <see cref="MachineApi.ProgramSha256Header"/>, and the one of what was read, both lowercase
+    /// hex, which the caller compares.</summary>
+    public sealed record Written(string Sent, string Read) : ProgramDownload;
+
+    /// <summary>Not downloaded, for the reason given; the file may hold part of it.</summary>
+    public sealed record Failed(string Problem) : ProgramDownload;
+}
+
 /// <summary>Where the program gets the base image's build context when the machine lacks the
 /// base image: Dev flow's <see cref="MachineApi.BaseContextPath"/>, through
 /// <see cref="MachineClient"/>.</summary>
@@ -99,6 +115,14 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts
     /// <summary>The most of a base context the program reads: the worker's sources gzipped are well
     /// under a megabyte, so anything near this is not one.</summary>
     public const int MostBaseContext = 64 * 1024 * 1024;
+
+    /// <summary>The most of a program the program downloads to update itself: a self-contained
+    /// program is about 80 MB, so anything near this is not one, and the disk is not filled.</summary>
+    public const long MostProgram = 512L * 1024 * 1024;
+
+    /// <summary>How long downloading the program may take, its body included, which
+    /// <see cref="CallTimeout"/> does not cover once the headers are read.</summary>
+    public static readonly TimeSpan DownloadLimit = TimeSpan.FromMinutes(10);
 
     /// <summary>A client for Dev flow at <paramref name="address"/>, with <paramref name="key"/> as
     /// <c>Authorization: Bearer</c> when there is one, over <paramref name="handler"/> when a test
@@ -251,6 +275,81 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return new BaseContextAnswer.NotNow($"Dev flow did not answer the base context in time ({CallTimeout.TotalSeconds:0} seconds)");
+        }
+    }
+
+    /// <summary>
+    /// Downloads the program for <paramref name="runtime"/>, <see cref="MachineApi.ProgramPath"/>,
+    /// into <paramref name="path"/>, a new file of mode 700, hashing what it writes, in at most
+    /// <see cref="DownloadLimit"/> and <see cref="MostProgram"/> bytes. Never throws for Dev flow
+    /// being away; a file it cannot write throws, for the caller to report.
+    /// </summary>
+    public async Task<ProgramDownload> DownloadProgram(string runtime, string path, CancellationToken stopping)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        limit.CancelAfter(DownloadLimit);
+        try
+        {
+            using var response = await http.GetAsync(MachineApi.ProgramPath(runtime), HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                var status = ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture);
+                return new ProgramDownload.Failed($"Dev flow answered {status} for the program for {runtime}{(await ProblemDetail(response, limit.Token) is { } detail ? $": {detail}" : "")}.");
+            }
+
+            var sent = response.Headers.TryGetValues(MachineApi.ProgramSha256Header, out var values) ? values.FirstOrDefault() : null;
+            if (sent is not { Length: 64 } || !sent.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f'))
+            {
+                return new ProgramDownload.Failed($"Dev flow answered the program for {runtime} without its SHA-256 in {MachineApi.ProgramSha256Header}.");
+            }
+
+            if (response.Content.Headers.ContentLength > MostProgram)
+            {
+                return new ProgramDownload.Failed($"Dev flow answered a program of {response.Content.Headers.ContentLength} bytes, more than {MostProgram}.");
+            }
+
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            await using (var body = await response.Content.ReadAsStreamAsync(limit.Token))
+            await using (var file = new FileStream(path, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+            }))
+            {
+                var buffer = new byte[81920];
+                long written = 0;
+                int count;
+                while ((count = await body.ReadAsync(buffer, limit.Token)) > 0)
+                {
+                    written += count;
+                    if (written > MostProgram)
+                    {
+                        return new ProgramDownload.Failed($"Dev flow answered a program of more than {MostProgram} bytes.");
+                    }
+
+                    hash.AppendData(buffer, 0, count);
+                    await file.WriteAsync(buffer.AsMemory(0, count), limit.Token);
+                }
+
+                await file.FlushAsync(limit.Token);
+                file.Flush(flushToDisk: true);
+            }
+
+            return new ProgramDownload.Written(sent, Convert.ToHexStringLower(hash.GetHashAndReset()));
+        }
+        catch (HttpRequestException e)
+        {
+            return new ProgramDownload.Failed($"Dev flow could not be reached for the program ({e.HttpRequestError}).");
+        }
+        catch (HttpIOException e)
+        {
+            // The connection broke while the body was read.
+            return new ProgramDownload.Failed($"The program's download broke off ({e.HttpRequestError}).");
+        }
+        catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
+        {
+            return new ProgramDownload.Failed($"Dev flow did not send the program in time ({DownloadLimit.TotalMinutes:0} minutes).");
         }
     }
 

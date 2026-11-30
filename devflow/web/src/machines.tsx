@@ -1,6 +1,7 @@
 // The "Machines" tab: the owner's machines that run the machine program, each online or since when
-// it has not been seen, with its OS, architecture, program version, Docker's state and the memory
-// placed on it of Docker's, and "Remove", which asks first. "Add a machine" makes a one-time code and shows the two commands
+// it has not been seen, with its OS, architecture, program version, marked when it is not Dev flow's
+// release and with why it could not update, Docker's state and the memory placed on it of Docker's,
+// and "Remove", which asks first. "Add a machine" makes a one-time code and shows the two commands
 // that install the program with it, for any machine and for the machine the platform runs on. The
 // list is GET /devflow/api/machines, read again every ten seconds while the tab is open, so a
 // machine that enrols, or goes quiet, shows without a reload. See "The pages" and "Machines" in
@@ -34,6 +35,8 @@ export const NO_MACHINE_DETAIL =
 export const NOT_READ = "The machines could not be read. Try again.";
 export const NO_CODE = "No code was made. Try again.";
 export const NOT_REMOVED = "The machine was not removed. Try again.";
+export const OLDER = "Older than Dev flow's";
+export const NOT_UPDATED = "Not updated";
 export const RUN_ONE =
 	"Run one of these in a terminal on the machine. Its code enrols one machine, once.";
 
@@ -192,7 +195,9 @@ function Online({ machines }: { machines: Machine[] }) {
 }
 
 /** A machine as an inset row: its name and Remove; online, or since when it
- * has not been seen; and what it runs, or that it has not said hello yet. */
+ * has not been seen; what it runs, or that it has not said hello yet, with its
+ * program marked when it is not Dev flow's release; and why it could not
+ * update, when it could not. */
 function MachineRow({
 	machine,
 	remove,
@@ -237,9 +242,16 @@ function MachineRow({
 						{" "}
 						· Program{" "}
 						<span className={styles.mono}>{machine.program_version}</span>
+						{machine.program_current === false ? <> · {OLDER}</> : null}
 					</>
 				)}
 			</span>
+			{machine.update_problem === null ? null : (
+				<span className={styles.problem}>
+					<Status tone="needs-you">{NOT_UPDATED}</Status>
+					<span>{machine.update_problem}</span>
+				</span>
+			)}
 			{machine.docker === null ? null : machine.docker === "running" ? (
 				<span className={styles.meta}>
 					<span>Docker running</span>

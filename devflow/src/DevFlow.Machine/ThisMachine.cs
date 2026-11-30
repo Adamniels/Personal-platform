@@ -35,6 +35,10 @@ internal sealed record ThisMachine(string Name, string Os, string Arch, string V
         return new ThisMachine(Environment.MachineName, os, arch, ProgramVersion);
     }
 
+    /// <summary>The .NET runtime the program for this machine is published for, such as
+    /// <c>osx-arm64</c>, and so the one it downloads to update itself.</summary>
+    public string Runtime => $"{(Os == MacOs ? "osx" : "linux")}-{Arch}";
+
     /// <summary>The program's version, its <c>InformationalVersion</c>, the MSBuild property
     /// <c>DevFlowRelease</c>.</summary>
     public static string ProgramVersion { get; } =

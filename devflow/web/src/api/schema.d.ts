@@ -233,7 +233,7 @@ export interface paths {
         put?: never;
         /**
          * A machine says what it is and runs
-         * @description The machine's name, os, macos or linux, arch, arm64 or x64, program_version, the machine program's, docker, running or why Docker is not, and docker_memory_bytes, Docker's MemTotal in bytes, more than zero, which alone may be left out or null, when Docker is not running. Records them and marks the machine seen now, and answers release, Dev flow's release, DEVFLOW_RELEASE, which the program updates itself to. 422 naming a field that is missing or breaks a rule: every one but docker_memory_bytes is required, and each text is 1 to 255 characters, not only spaces. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         * @description The machine's name, os, macos or linux, arch, arm64 or x64, program_version, the machine program's, docker, running or why Docker is not, docker_memory_bytes, Docker's MemTotal in bytes, more than zero, which may be left out or null, when Docker is not running, and update_problem, why the program could not update itself to Dev flow's release, 1 to 500 characters, not only spaces, which may be left out or null, when it did not fail. Records them, a hello without update_problem clearing the last, and marks the machine seen now, and answers release, Dev flow's release, DEVFLOW_RELEASE, which the program updates itself to when it is not its own. 422 naming a field that is missing or breaks a rule: every one but docker_memory_bytes and update_problem is required, and each other text is 1 to 255 characters, not only spaces. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
          */
         post: operations["machineHello"];
         delete?: never;
@@ -311,7 +311,7 @@ export interface paths {
         };
         /**
          * The caller's machines
-         * @description Every machine the caller enrolled, by when it did, with its name, os, arch, program_version and docker as it last said hello, both null before its first, docker_memory_bytes, Docker's memory as it last said, null before its first hello and while Docker was not running, memory_placed_gb, the sum over its wanted slots of each project's memory per worker, last_seen_at, when it enrolled or last said hello, and online, whether that was less than 60 seconds ago. Never its key, and never another user's machine. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Every machine the caller enrolled, by when it did, with its name, os, arch, program_version and docker as it last said hello, both null before its first, docker_memory_bytes, Docker's memory as it last said, null before its first hello and while Docker was not running, memory_placed_gb, the sum over its wanted slots of each project's memory per worker, last_seen_at, when it enrolled or last said hello, online, whether that was less than 60 seconds ago, program_current, whether program_version is Dev flow's release, DEVFLOW_RELEASE, null before its first hello, and update_problem, why its program could not update itself to that release, as its last hello said, null when it did not say. Never its key, and never another user's machine. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         get: operations["listMachines"];
         put?: never;
@@ -2209,7 +2209,9 @@ export interface components {
             name: string;
             online: boolean;
             os: string;
+            program_current: null | boolean;
             program_version: null | string;
+            update_problem: null | string;
         };
         MachineContainer: {
             base_image: null | string;
@@ -2236,6 +2238,7 @@ export interface components {
             name: null | string;
             os: null | string;
             program_version: null | string;
+            update_problem?: null | string;
         };
         MachineSlot: {
             busy: boolean;

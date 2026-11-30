@@ -57,8 +57,10 @@
 	overflow-wrap: anywhere;
 }
 
+/* Online or not; Docker not running, and why; an update that failed, and why. */
 .state,
-.docker {
+.docker,
+.problem {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -66,7 +68,8 @@
 	min-width: 0;
 }
 
-.docker > span:last-child {
+.docker > span:last-child,
+.problem > span:last-child {
 	min-width: 0;
 	overflow-wrap: anywhere;
 }

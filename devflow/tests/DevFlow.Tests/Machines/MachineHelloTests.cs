@@ -105,6 +105,59 @@ public sealed class MachineHelloTests
     private static CancellationToken Ct => Machines.Ct;
 
     [Fact]
+    public async Task AnUpdateProblemIsShown()
+    {
+        const string Problem = "Signing the program for 2026.11.30 failed: codesign exited 1 (the codesign_allocate helper tool cannot be found or used).";
+        await using var routes = await Routes.Start(settings: Machines.Settings(("DEVFLOW_RELEASE", "2026.11.30")));
+        var (old, oldKey) = await Machines.Enrolled(routes, "mac-mini");
+        routes.Time.Advance(TimeSpan.FromSeconds(1));
+        var (current, currentKey) = await Machines.Enrolled(routes, "build-box");
+
+        // One on an older version that could not update, one on Dev flow's release.
+        var failed = JsonNode.Parse(Machines.Hello("mac-mini", programVersion: "2026.11.29"))!.AsObject();
+        failed["update_problem"] = Problem;
+        Assert.Equal(StatusCodes.Status200OK, (await Machines.SayHello(routes, failed.ToJsonString(), Machines.Bearer(oldKey))).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status200OK, (await Machines.SayHello(routes, Machines.Hello("build-box", "linux", "x64", "2026.11.30"), Machines.Bearer(currentKey))).Response.StatusCode);
+
+        // Stored, and answered with whether each runs Dev flow's release.
+        await using (var admin = await routes.Database.OpenAdmin(Ct))
+        {
+            Assert.Equal(
+                [(old, Problem), (current, null)],
+                (await admin.QueryAsync<(Guid, string?)>(new CommandDefinition(
+                    "SELECT id, update_problem FROM machines ORDER BY first_seen_at, id", cancellationToken: Ct))).ToList());
+        }
+
+        var listed = await Machines.List(routes);
+        Assert.Equal(("2026.11.29", false, Problem), ((string)listed[0]!["program_version"]!, (bool)listed[0]!["program_current"]!, (string)listed[0]!["update_problem"]!));
+        Assert.Equal(("2026.11.30", true), ((string)listed[1]!["program_version"]!, (bool)listed[1]!["program_current"]!));
+        Assert.Null(listed[1]!["update_problem"]);
+
+        // A machine before its first hello runs no version, so it is neither. Enrolled a second
+        // later, so it lists last rather than by its id.
+        routes.Time.Advance(TimeSpan.FromSeconds(1));
+        await Machines.Enrolled(routes, "new-box");
+        Assert.Null((await Machines.List(routes))[2]!["program_current"]);
+
+        // A hello without it clears it.
+        Assert.Equal(StatusCodes.Status200OK, (await Machines.SayHello(routes, Machines.Hello("mac-mini", programVersion: "2026.11.29"), Machines.Bearer(oldKey))).Response.StatusCode);
+        Assert.Null((await Machines.List(routes))[0]!["update_problem"]);
+
+        // One that is empty, only spaces or longer than 500 characters is refused, naming it.
+        foreach (var bad in new[] { "", "  ", new string('p', 501) })
+        {
+            failed["update_problem"] = bad;
+            var refused = await Machines.SayHello(routes, failed.ToJsonString(), Machines.Bearer(oldKey));
+            Assert.Equal(StatusCodes.Status422UnprocessableEntity, refused.Response.StatusCode);
+            Assert.Equal(["update_problem"], (await Machines.Json(refused))["errors"]!.AsObject().Select(pair => pair.Key));
+        }
+
+        // At the limit it is taken.
+        failed["update_problem"] = new string('p', 500);
+        Assert.Equal(StatusCodes.Status200OK, (await Machines.SayHello(routes, failed.ToJsonString(), Machines.Bearer(oldKey))).Response.StatusCode);
+    }
+
+    [Fact]
     public async Task TheReleaseIsDevUnlessSet()
     {
         await using var routes = await Routes.Start();
