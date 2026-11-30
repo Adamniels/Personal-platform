@@ -25,7 +25,10 @@ namespace DevFlow.Projects;
 /// <param name="FixRoundsFeature">The fix rounds a whole feature's reviews may start.</param>
 /// <param name="RunsOn">What the project's runs log in with, one of <see cref="Projects.RunsOn.Values"/>,
 /// so a job carries the credential the project runs on as it was when the job was handed out.</param>
-public sealed record RunSettings(string ModelReading, string ModelBuilding, string ModelReviewing, int Minutes, int Turns, int BudgetUsd, int FixRoundsCard, int FixRoundsFeature, string RunsOn)
+/// <param name="AgentsChangeCi">Whether agents may push changes to the project's
+/// <c>.github/workflows/</c>, "Agents may change CI", read here so handing out a job reads it fresh
+/// with the rest; nothing reads it yet, see <see cref="ProjectSettings.AgentsChangeCi"/>.</param>
+public sealed record RunSettings(string ModelReading, string ModelBuilding, string ModelReviewing, int Minutes, int Turns, int BudgetUsd, int FixRoundsCard, int FixRoundsFeature, string RunsOn, bool AgentsChangeCi)
 {
     /// <summary>The models a setting takes, Claude Code's aliases.</summary>
     public static readonly IReadOnlyList<string> Models = ["opus", "sonnet", "haiku"];
@@ -43,7 +46,7 @@ public sealed record RunSettings(string ModelReading, string ModelBuilding, stri
     public static readonly Range RoundsRange = new(0, 10);
 
     /// <summary>A new project's, as the table's defaults make them.</summary>
-    public static RunSettings Defaults { get; } = new("opus", "opus", "opus", 90, 200, 25, 3, 3, Projects.RunsOn.Subscription);
+    public static RunSettings Defaults { get; } = new("opus", "opus", "opus", 90, 200, 25, 3, 3, Projects.RunsOn.Subscription, AgentsChangeCi: false);
 
     /// <summary>The model a job of <paramref name="kind"/> runs on.</summary>
     public string ModelFor(string kind) => kind switch
@@ -66,7 +69,7 @@ public sealed record RunSettings(string ModelReading, string ModelBuilding, stri
             """
             SELECT model_reading AS ModelReading, model_building AS ModelBuilding, model_reviewing AS ModelReviewing,
                    run_minutes AS Minutes, run_turns AS Turns, run_budget_usd AS BudgetUsd, fix_rounds_card AS FixRoundsCard, fix_rounds_feature AS FixRoundsFeature,
-                   runs_on AS RunsOn
+                   runs_on AS RunsOn, agents_change_ci AS AgentsChangeCi
             FROM project_settings WHERE project_id = @projectId
             """,
             new { projectId },

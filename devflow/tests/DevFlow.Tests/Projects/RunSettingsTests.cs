@@ -53,6 +53,7 @@ public sealed class RunSettingsTests
             ["daily_token_budget"] = null,
             ["runs_on"] = "subscription",
             ["api_daily_usd"] = null,
+            ["agents_change_ci"] = false,
         };
         foreach (var (field, value) in changes)
         {

@@ -49,6 +49,7 @@ public sealed class SettingsTests
         ["daily_token_budget"] = null,
         ["runs_on"] = "subscription",
         ["api_daily_usd"] = null,
+        ["agents_change_ci"] = false,
     };
 
     /// <summary>What the route answers for <paramref name="body"/>: the settings, and the preset

@@ -61,6 +61,7 @@ const DEFAULTS: ProjectSettings = {
 	daily_token_budget: null,
 	runs_on: "subscription",
 	api_daily_usd: null,
+	agents_change_ci: false,
 	worker_memory_gb: 2,
 	preset: "custom",
 };
@@ -96,6 +97,7 @@ const answered = (settings: SettingsRequest): ProjectSettings => ({
 	daily_token_budget: settings.daily_token_budget,
 	runs_on: settings.runs_on ?? "",
 	api_daily_usd: settings.api_daily_usd ?? null,
+	agents_change_ci: settings.agents_change_ci ?? false,
 	// The settings route answers it but never takes it.
 	worker_memory_gb: 2,
 	preset: presetOf({

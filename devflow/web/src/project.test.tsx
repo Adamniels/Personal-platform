@@ -222,6 +222,7 @@ function renderPage(
 				daily_token_budget: null,
 				runs_on: "subscription",
 				api_daily_usd: null,
+				agents_change_ci: false,
 				worker_memory_gb: 2,
 				preset: "custom" as const,
 			}),
@@ -1221,6 +1222,7 @@ describe("a project's page", () => {
 			daily_token_budget: null,
 			runs_on: "subscription",
 			api_daily_usd: null,
+			agents_change_ci: false,
 			worker_memory_gb: 2,
 			preset: "only_i_merge" as const,
 		};
@@ -2205,6 +2207,7 @@ describe("a project's page, cards first", () => {
 			daily_token_budget: null,
 			runs_on: "subscription",
 			api_daily_usd: null,
+			agents_change_ci: false,
 			worker_memory_gb: 2,
 			preset: "only_i_merge",
 		};
