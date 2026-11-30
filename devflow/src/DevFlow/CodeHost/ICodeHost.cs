@@ -125,6 +125,15 @@ public interface ICodeHost
     /// <summary>Who a worker's commits on <paramref name="repository"/> are made as.</summary>
     Task<CodeHostResult<Committer>> AppCommitter(Guid userId, Repository repository, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Whether the installation <paramref name="repository"/> is reached through has granted the app
+    /// <c>workflows: write</c>, which a key that changes <c>.github/workflows/</c> needs: true for
+    /// <c>write</c> alone, false for <c>read</c> or nothing. Read as the app, and kept for five
+    /// minutes per installation on GitHub. Not found when the code host has no such installation.
+    /// See "Settings" in devflow/README.md.
+    /// </summary>
+    Task<CodeHostResult<bool>> WorkflowsGranted(Guid userId, Repository repository, CancellationToken cancellationToken);
+
     /// <summary>The installations of Dev flow's app that the person whose token
     /// <paramref name="userToken"/> is can reach, each with the account it is on, in no particular
     /// order. Read as the person, never as the app, so what is listed is what they may

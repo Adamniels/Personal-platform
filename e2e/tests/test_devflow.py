@@ -1484,6 +1484,63 @@ def test_i_set_a_projects_settings(
     expect(settings.get_by_label("Pull requests wait for you")).to_have_value("never")
 
 
+def test_devflow_ci_switch(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository()
+    _open_project(page, base_url, devflow_world, world)
+    settings = _edit_settings(page)
+    alone = settings.get_by_role("article", name="How much happens alone")
+    switch = alone.get_by_role("switch", name="Agents may change CI")
+
+    def line() -> Locator:
+        """The line under the switch that describes it."""
+        return page.locator(f"[id='{switch.get_attribute('aria-describedby')}']")
+
+    def look(name: str) -> None:
+        page.evaluate("document.fonts.ready.then(() => null)")
+        for check in (assert_headings_are_capitals, assert_nothing_scrolls_sideways):
+            check(page)
+        assert _axe_violations(page) == []
+        capture(page, name)
+
+    # Off by default, saying what happens without it.
+    expect(switch).not_to_be_checked()
+    expect(line()).to_have_text(
+        "Off: work that changes .github/workflows/ fails with the reason, and you"
+        " make the change yourself."
+    )
+    look("devflow-settings-ci-off")
+
+    # On and saved, while the fake's installation has not granted Workflows.
+    switch.check()
+    settings.get_by_role("button", name="Save").click()
+    expect(settings.get_by_text("Saved.")).to_be_visible()
+    expect(line()).to_have_text(
+        "On, but GitHub has not granted this app Workflows for this repository:"
+        " accept it on the app's installation page."
+    )
+    expect(
+        alone.get_by_role("link", name="accept it on the app's installation page")
+    ).to_have_attribute(
+        "href", f"https://github.com/settings/installations/{INSTALLATION}"
+    )
+    look("devflow-settings-ci-not-granted")
+
+    # The installation grants it; the page says so once read again.
+    world["installations"][0]["workflows"] = "write"
+    devflow_world(world)
+    page.reload()
+    settings = _edit_settings(page)
+    expect(switch).to_be_checked()
+    expect(line()).to_have_text(
+        "On: agents may push changes to .github/workflows/. Such a pull request"
+        " always waits for you."
+    )
+    look("devflow-settings-ci-granted")
+
+
 def test_i_trust_another_account(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):

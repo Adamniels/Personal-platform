@@ -61,13 +61,21 @@ const DEFAULTS: ProjectSettings = {
 	daily_token_budget: null,
 	runs_on: "subscription",
 	api_daily_usd: null,
+	agents_change_ci: false,
 	worker_memory_gb: 2,
 	preset: "custom",
+	ci_grant: "not_granted",
 };
 
-/** What saving the defaults sends: every setting, never the preset, and
- * never the memory per worker, which the Workers card saves. */
-const { preset: _, worker_memory_gb: _memory, ...REQUEST } = DEFAULTS;
+/** What saving the defaults sends: every setting, never the preset, the
+ * grant, which is read from GitHub, or the memory per worker, which the
+ * Workers card saves. */
+const {
+	preset: _,
+	ci_grant: _grant,
+	worker_memory_gb: _memory,
+	...REQUEST
+} = DEFAULTS;
 
 /** What saving answers: the request, with the owner's login marked. */
 const answered = (settings: SettingsRequest): ProjectSettings => ({
@@ -96,8 +104,11 @@ const answered = (settings: SettingsRequest): ProjectSettings => ({
 	daily_token_budget: settings.daily_token_budget,
 	runs_on: settings.runs_on ?? "",
 	api_daily_usd: settings.api_daily_usd ?? null,
+	agents_change_ci: settings.agents_change_ci ?? false,
 	// The settings route answers it but never takes it.
 	worker_memory_gb: 2,
+	// Read from GitHub as the settings are answered, never saved.
+	ci_grant: "not_granted",
 	preset: presetOf({
 		questions: settings.questions ?? false,
 		waits_for_owner: settings.waits_for_owner ?? "",
@@ -604,6 +615,102 @@ describe("the settings page's form", () => {
 			questions: false,
 			trusted_logins: ["octo-owner"],
 		});
+	});
+
+	test("the CI switch says what it does and whether GitHub allows it", async () => {
+		/** The line that describes the switch, as a screen reader hears it. */
+		const line = (control: HTMLElement) =>
+			document.getElementById(control.getAttribute("aria-describedby") ?? "")
+				?.textContent;
+
+		// Off, whatever GitHub granted: what happens without it.
+		// Settings that match "Only I merge", so the preset has a name to keep.
+		const { saveSettings } = renderPage({
+			loadSettings: () =>
+				Promise.resolve({
+					...DEFAULTS,
+					waits_for_owner: "always",
+					ci_grant: "granted",
+				}),
+		});
+		const settings = await page();
+		const alone = within(
+			settings.getByRole("article", { name: "How much happens alone" }),
+		);
+		const ci = alone.getByRole("switch", { name: "Agents may change CI" });
+		expect((ci as HTMLInputElement).checked).toBe(false);
+		expect(line(ci)).toBe(
+			"Off: work that changes .github/workflows/ fails with the reason, and you make the change yourself.",
+		);
+		// It comes after "Pull requests wait for you".
+		const waits = alone.getByLabelText("Pull requests wait for you");
+		expect(
+			waits.compareDocumentPosition(ci) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+
+		// On and granted; turning it on is no preset's business, and it is saved.
+		const summary = within(
+			settings.getByRole("article", { name: "These settings" }),
+		);
+		const onlyIMerge = () => {
+			const radio = alone.getByRole("radio", { name: "Only I merge" });
+			expect((radio as HTMLInputElement).checked).toBe(true);
+			expect(summary.getByText("Only I merge")).toBeTruthy();
+		};
+		onlyIMerge();
+		fireEvent.click(ci);
+		expect(line(ci)).toBe(
+			"On: agents may push changes to .github/workflows/. Such a pull request always waits for you.",
+		);
+		onlyIMerge();
+		expect(settings.getByText("1 unsaved change")).toBeTruthy();
+		fireEvent.click(settings.getByRole("button", { name: "Save" }));
+		expect(await settings.findByText(SAVED)).toBeTruthy();
+		expect(saveSettings).toHaveBeenCalledWith(ID, {
+			...REQUEST,
+			waits_for_owner: "always",
+			agents_change_ci: true,
+			trusted_logins: ["octo-owner"],
+		});
+		cleanup();
+
+		// On, and not granted: where to accept it, the installation's page.
+		renderPage({
+			loadSettings: () =>
+				Promise.resolve({
+					...DEFAULTS,
+					agents_change_ci: true,
+					ci_grant: "not_granted",
+				}),
+		});
+		const notGranted = (await page()).getByRole("switch", {
+			name: "Agents may change CI",
+		});
+		expect(line(notGranted)).toBe(
+			"On, but GitHub has not granted this app Workflows for this repository: accept it on the app's installation page.",
+		);
+		expect(
+			screen
+				.getByRole("link", { name: "accept it on the app's installation page" })
+				.getAttribute("href"),
+		).toBe("https://github.com/settings/installations/41");
+		cleanup();
+
+		// On, and GitHub did not answer.
+		renderPage({
+			loadSettings: () =>
+				Promise.resolve({
+					...DEFAULTS,
+					agents_change_ci: true,
+					ci_grant: "unread",
+				}),
+		});
+		const unread = (await page()).getByRole("switch", {
+			name: "Agents may change CI",
+		});
+		expect(line(unread)).toBe(
+			"On, but whether GitHub has granted this app Workflows for this repository could not be read. Reload the page to try again.",
+		);
 	});
 
 	test("a value Dev flow refuses is named under its field", async () => {

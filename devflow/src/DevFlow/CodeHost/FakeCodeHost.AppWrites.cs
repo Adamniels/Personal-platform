@@ -58,7 +58,9 @@ public sealed partial class FakeCodeHost : IDisposable
     }
 
     /// <summary>Unavailable when the account says so, not found for a repository the world does
-    /// not hold, and otherwise a new key, recorded for the account and never given again.</summary>
+    /// not hold, or for a <see cref="WritePurpose.PushCi"/> key its installation has not granted
+    /// Workflows to write for, as GitHub refuses a permission not granted; and otherwise a new key,
+    /// recorded for the account and never given again.</summary>
     public Task<CodeHostResult<AppWriteToken>> ForWrite(Guid userId, Repository repository, WritePurpose purpose, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -70,7 +72,9 @@ public sealed partial class FakeCodeHost : IDisposable
             {
                 result = new CodeHostResult<AppWriteToken>.Unavailable(RetryAt: null);
             }
-            else if (Find(account.World, repository) is null)
+            else if (Find(account.World, repository) is null
+                || (purpose == WritePurpose.PushCi
+                    && account.World.Installations.FirstOrDefault(installation => installation.Id == repository.Installation)?.Workflows != FakeInstallation.Write))
             {
                 result = new CodeHostResult<AppWriteToken>.NotFound();
             }

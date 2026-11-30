@@ -41,9 +41,10 @@ public sealed record BriefSentBack(int PullRequest, string? Report, IReadOnlyLis
 
 /// <summary>The project's facts a brief names: the check from its <c>.devflow/project.json</c>, the
 /// branch the work goes on and the branch that is made from; the job, whose folder for the agent's
-/// own pictures the brief names; and the project's <c>start</c> and <c>url</c> from the same file,
-/// each empty when it has none.</summary>
-public sealed record BriefFacts(string Check, string Branch, string Base, Guid Job, string Start, string Url);
+/// own pictures the brief names; the project's <c>start</c> and <c>url</c> from the same file,
+/// each empty when it has none; and whether the run may change the project's CI, one of
+/// <see cref="Protocol.CiChanges.Values"/>, as its job carries it.</summary>
+public sealed record BriefFacts(string Check, string Branch, string Base, Guid Job, string Start, string Url, string CiChanges = Protocol.CiChanges.Off);
 
 /// <summary>The commit a review brief is for, and where it was made: the card's branch and the
 /// branch that is made from; and how many earlier rounds the card had, none on its first
@@ -51,8 +52,10 @@ public sealed record BriefFacts(string Check, string Branch, string Base, Guid J
 public sealed record ReviewFacts(string Commit, string Branch, string Base, int EarlierRounds = 0);
 
 /// <summary>Where a setup run works: the setup's branch, <c>devflow/setup</c> or
-/// <c>devflow/setup-&lt;k&gt;</c>, and the default branch it is made from.</summary>
-public sealed record SetupFacts(string Branch, string Base);
+/// <c>devflow/setup-&lt;k&gt;</c>, the default branch it is made from, and whether the run may
+/// change the project's CI, one of <see cref="Protocol.CiChanges.Values"/>, as its job carries
+/// it.</summary>
+public sealed record SetupFacts(string Branch, string Base, string CiChanges = Protocol.CiChanges.Off);
 
 /// <summary>What the owner sent back of a setup, from a check of its project's <c>.devflow/</c> that
 /// failed: the two files as Dev flow read them at the commit checked, each null when it was missing,
@@ -265,6 +268,7 @@ public static class Brief
             ["fix"] = WhatToFix(fix, opening, "feature"),
             ["check"] = Fenced("sh", facts.Check),
             ["look"] = Looking(facts),
+            ["ci"] = Ci(facts.CiChanges, "feature", "in `follow_ups`"),
             ["branch"] = facts.Branch,
             ["base"] = facts.Base,
         });
@@ -409,10 +413,24 @@ public static class Brief
             ["fix"] = fix,
             ["check"] = Fenced("sh", facts.Check),
             ["look"] = Looking(facts),
+            ["ci"] = Ci(facts.CiChanges, "card", "in `follow_ups`"),
             ["branch"] = facts.Branch,
             ["base"] = facts.Base,
         });
     }
+
+    /// <summary>
+    /// The section "The project's CI", by whether the run may change the project's CI,
+    /// <paramref name="ciChanges"/>, as its job carries it: with <see cref="CiChanges.Allowed"/>,
+    /// that the agent may change files under <c>.github/workflows/</c> where the
+    /// <paramref name="subject"/> needs it, and that such a pull request waits for the owner; with
+    /// any other, that they cannot be pushed for this project, since the worker would push nothing,
+    /// and that a change the <paramref name="subject"/> needs is said in the report,
+    /// <paramref name="where"/>, instead of made.
+    /// </summary>
+    private static string Ci(string ciChanges, string subject, string where) => ciChanges == CiChanges.Allowed
+        ? $"## The project's CI\n\nYou may change files under `.github/workflows/` where the {subject} needs it: this project lets agents change its CI. A pull request that changes anything under `.github/` waits for the owner before it merges, so change them only as far as the {subject} asks.\n\n"
+        : $"## The project's CI\n\nFiles under `.github/workflows/` cannot be pushed for this project: the worker pushes nothing of work that adds, changes, deletes or renames one, and the run fails. Leave them as they are. When the {subject} needs a change to its CI, say so in the report instead of making it, {where}, with what the change would be.\n\n";
 
     /// <summary>
     /// The developer brief's sections for a card of <paramref name="feature"/>, after the card:
@@ -598,6 +616,7 @@ public static class Brief
             ["base"] = facts.Base,
             ["sent_back"] = sentBack is null ? "" : SentBack(sentBack),
             ["fix"] = fix is null ? "" : SetupFix(fix),
+            ["ci"] = Ci(facts.CiChanges, "setup", "in `unsettled` with the kind `other`"),
         });
     }
 

@@ -468,6 +468,36 @@ public sealed class FixTests
     }
 
     [Fact]
+    public async Task AWorkflowRefusalCountsInTheCard()
+    {
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]);
+        await Fixed.BuiltAndReviewed(jobs);
+        var reason = CiChanges.Refusal(CiChanges.Off, ".github/workflows/ci.yml");
+        var said = $"The fix failed: {reason}";
+
+        // The worker did not push work that changes a workflow: a failure in the card, so the card
+        // is fixed again in the same round, at once, rather than the project waiting.
+        Fixed.Later(jobs);
+        var job = await jobs.Job();
+        Assert.Equal(Job.Fix, (string)job["kind"]!);
+        var failure = Jobs.Jobs.Failure(Jobs.Jobs.FirstWorker, (string)job["branch"]!, inCard: true, reason);
+        Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath((Guid)job["job_id"]!), failure)).Response.StatusCode);
+        var card = await Built.Card(jobs, 4);
+        Assert.Equal(("fixing", DevFlow.Jobs.RunStore.Again(said)), (card.State, card.Reason));
+        Assert.Equal("failed_in_card", (await jobs.Runs())[^1].Result);
+
+        // The next run is handed out a minute later, as any first failure in the card is, and a
+        // second in a row stops the card with the reason.
+        Fixed.Later(jobs);
+        var again = await jobs.Job();
+        Assert.Equal(Job.Fix, (string)again["kind"]!);
+        failure = Jobs.Jobs.Failure(Jobs.Jobs.FirstWorker, (string)again["branch"]!, inCard: true, reason);
+        Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath((Guid)again["job_id"]!), failure)).Response.StatusCode);
+        card = await Built.Card(jobs, 4);
+        Assert.Equal(("stopped", DevFlow.Jobs.RunStore.Twice(said)), (card.State, card.Reason));
+    }
+
+    [Fact]
     public async Task AFixThatChangesNothingIsAFailureInTheCard()
     {
         await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]);

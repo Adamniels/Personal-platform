@@ -65,6 +65,12 @@ public sealed partial class GitHubCodeHost
         return read;
     }
 
+    /// <summary>Whether the repository's installation has granted the app <c>workflows</c>
+    /// <c>write</c>, read as the app and kept for five minutes, see
+    /// <see cref="InstallationTokens.WorkflowsGranted"/>.</summary>
+    public Task<CodeHostResult<bool>> WorkflowsGranted(Guid userId, Repository repository, CancellationToken cancellationToken) =>
+        _tokens.WorkflowsGranted(repository, cancellationToken);
+
     /// <summary>
     /// <c>GET /repos/{owner}/{repo}/compare/{from}...{head}?per_page=1</c>, as the app: the files
     /// <paramref name="head"/> changed since the two parted, its first page holding every file

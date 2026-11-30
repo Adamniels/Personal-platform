@@ -73,6 +73,9 @@ internal sealed class ScrubbingCodeHost(ICodeHost inner, ProjectValues values) :
     public Task<CodeHostResult<Committer>> AppCommitter(Guid userId, Repository repository, CancellationToken cancellationToken) =>
         inner.AppCommitter(userId, repository, cancellationToken);
 
+    public Task<CodeHostResult<bool>> WorkflowsGranted(Guid userId, Repository repository, CancellationToken cancellationToken) =>
+        inner.WorkflowsGranted(userId, repository, cancellationToken);
+
     public Task<CodeHostResult<IReadOnlyList<Installation>>> Installations(Guid userId, string userToken, CancellationToken cancellationToken) =>
         inner.Installations(userId, userToken, cancellationToken);
 

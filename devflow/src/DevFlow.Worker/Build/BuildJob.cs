@@ -519,10 +519,21 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
     }
 
     /// <summary>Root pushes the head commit to the job's branch from its own repository, with a
-    /// fresh push key, never with force. Null when it was pushed; the failure, outside the card,
-    /// when it was not.</summary>
+    /// fresh push key, never with force. Null when it was pushed; the failure when it was not: in
+    /// the card when the work changes a workflow the run may not push, see
+    /// <see cref="WorkflowChange"/>, and outside it when Dev flow gave no key or the code host
+    /// refused the push.</summary>
     private async Task<AgentFailure?> Push(Job job, JobPaths paths, string head, CancellationToken stopping)
     {
+        // A conflict is never checked: its merge brings in what the default branch changed, its
+        // workflows among them, which is not the agent's work to judge.
+        if (job.Kind != Job.Conflict && job.CiChanges != CiChanges.Allowed && await WorkflowChange(job, paths, head, stopping) is { } changed)
+        {
+            var refused = CiChanges.Refusal(job.CiChanges, changed);
+            Log.Write($"Not pushed: {refused}.");
+            return new AgentFailure(FailureSide.Card, refused);
+        }
+
         var (credential, answered) = await FreshKey(job, stopping);
         if (credential is null)
         {
@@ -540,6 +551,55 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
 
         Log.Write($"Pushed {head} to {job.Branch}.");
         return null;
+    }
+
+    /// <summary>
+    /// The first path the work changes under <c>.github/workflows/</c>, or null: the paths changed
+    /// from the merge base of the job's base and <paramref name="head"/> to the head, by
+    /// <c>git diff --name-status</c> with renames, both paths of a rename counted, read as root in
+    /// its own repository. GitHub refuses a push that changes a workflow with a key that may not, so
+    /// such work is never pushed by a run that may not change CI.
+    /// </summary>
+    private async Task<string?> WorkflowChange(Job job, JobPaths paths, string head, CancellationToken stopping)
+    {
+        var parted = await Git.AsRoot(paths, ["merge-base", $"refs/heads/{job.Base}", head], stopping);
+        if (parted.ExitCode != 0)
+        {
+            throw new StepFailed(FailureSide.OutsideCard, $"Where the work parted from {job.Base} could not be read: {Said(parted.Stderr)}");
+        }
+
+        var changed = await Git.AsRoot(paths, ["diff", "--name-status", "-z", "-M", "--no-color", "--no-ext-diff", parted.Stdout.Trim(), head], stopping);
+        if (changed.ExitCode != 0)
+        {
+            throw new StepFailed(FailureSide.OutsideCard, $"The paths the work changes could not be read: {Said(changed.Stderr)}");
+        }
+
+        return ChangedPaths(changed.Stdout).FirstOrDefault(IsWorkflow);
+    }
+
+    /// <summary>Every path <c>git diff --name-status -z</c> printed, in its order: one for each
+    /// entry, and two, the old path then the new, for a rename or a copy.</summary>
+    internal static IEnumerable<string> ChangedPaths(string nameStatus)
+    {
+        var fields = nameStatus.Split('\0');
+        for (var at = 0; at < fields.Length && fields[at].Length > 0; at++)
+        {
+            var paths = fields[at][0] is 'R' or 'C' ? 2 : 1;
+            for (var path = 0; path < paths && at + 1 < fields.Length; path++)
+            {
+                yield return fields[++at];
+            }
+        }
+    }
+
+    /// <summary>Whether <paramref name="path"/> is under <c>.github/workflows/</c>: its first two
+    /// folders are those two, whatever their case.</summary>
+    internal static bool IsWorkflow(string path)
+    {
+        var parts = path.Split('/');
+        return parts.Length > 2
+            && string.Equals(parts[0], ".github", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(parts[1], "workflows", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>A fresh push key for the job's repository from the push key route, asked again

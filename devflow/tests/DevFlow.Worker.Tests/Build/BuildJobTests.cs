@@ -115,6 +115,104 @@ public sealed class BuildJobTests
     }
 
     [Fact]
+    public async Task WorkChangingAWorkflowIsNotPushedUnlessAllowed()
+    {
+        const string Workflow = ".github/workflows/ci.yml";
+        var off = $"The work changes {Workflow}, which this project does not let agents push: turn on \"Agents may change CI\" in the project's settings to allow it";
+        var notGranted = $"The work changes {Workflow}, and this project lets agents change CI, but GitHub has not granted this app Workflows for the repository: accept it on the app's installation page";
+        Assert.Equal(off, DevFlow.Protocol.CiChanges.Refusal(DevFlow.Protocol.CiChanges.Off, Workflow));
+        Assert.Equal(notGranted, DevFlow.Protocol.CiChanges.Refusal(DevFlow.Protocol.CiChanges.NotGranted, Workflow));
+
+        // With off, work that adds, changes, deletes or renames a workflow, a rename's old path and
+        // any case of the folders included, is not pushed, and fails in the card naming it.
+        (string Named, Func<AgentRun, Task> Work, bool Seeded)[] changes =
+        [
+            (".github/workflows/lint.yml", run => ScriptedAgent.Commit(run, ".github/workflows/lint.yml", "name: lint\n", "Add a lint"), true),
+            (Workflow, run => ScriptedAgent.Commit(run, Workflow, "name: changed\n", "Change CI"), true),
+            (Workflow, async run =>
+            {
+                await Bench.Git(run.WorkingDirectory, "rm", "--quiet", "--", Workflow);
+                await Bench.Git(run.WorkingDirectory, "commit", "--quiet", "-m", "Remove CI");
+            }, true),
+            (Workflow, async run =>
+            {
+                Directory.CreateDirectory(Path.Combine(run.WorkingDirectory, "old"));
+                await Bench.Git(run.WorkingDirectory, "mv", "--", Workflow, "old/ci.yml");
+                await Bench.Git(run.WorkingDirectory, "commit", "--quiet", "-m", "Move CI away");
+            }, true),
+            (".GitHub/Workflows/release.yml", run => ScriptedAgent.Commit(run, ".GitHub/Workflows/release.yml", "name: release\n", "Add a release"), false),
+        ];
+        foreach (var (named, work, seeded) in changes)
+        {
+            // The default branch has a workflow to change, delete or rename, and only the work counts;
+            // but none for the folders in another case, which a filesystem that ignores case, as a
+            // Mac's does, would write into the folder there is.
+            await using var bench = await Bench.Start(before: bench => seeded ? bench.PushAsSomeoneElse("main", "main", "Add CI", (Workflow, "name: ci\n")) : Task.CompletedTask);
+            await bench.RunJob(new ScriptedAgent(async (run, _) =>
+            {
+                await ScriptedAgent.Commit(run, "greeting.txt", "Hello\n", "Add the greeting");
+                await work(run);
+            }));
+
+            Assert.Null(await bench.RemoteHead());
+            var reason = DevFlow.Protocol.CiChanges.Refusal(DevFlow.Protocol.CiChanges.Off, named);
+            var recorded = await bench.Run();
+            Assert.Equal("failed_in_card", recorded.Result);
+            // Dev flow words a build's failure in the card as it words any.
+            Assert.Equal($"The run failed: {reason}", recorded.Reason);
+            Assert.Equal(DevFlow.Jobs.RunStore.Again($"The run failed: {reason}"), (await bench.Jobs.Card(1)).Reason);
+            Assert.Contains(reason, bench.SentResult()["failure"]!["reason"]!.GetValue<string>(), StringComparison.Ordinal);
+            Assert.True(bench.SentResult()["failure"]!["in_card"]!.GetValue<bool>());
+        }
+
+        // With not_granted, the same, with the reason that says to accept the permission.
+        await using (var bench = await Bench.Start(before: async bench =>
+        {
+            await DevFlow.Tests.Jobs.DispatchTests.CiSetting(bench.Jobs, true);
+            DevFlow.Tests.Jobs.DispatchTests.Grant(bench.Jobs, FakeInstallation.Read);
+        }))
+        {
+            var job = await bench.RunJob(new ScriptedAgent(async (run, _) => await ScriptedAgent.Commit(run, Workflow, "name: ci\n", "Add CI")));
+            Assert.Equal(DevFlow.Protocol.CiChanges.NotGranted, job.GetProperty("ci_changes").GetString());
+            Assert.Null(await bench.RemoteHead());
+            var recorded = await bench.Run();
+            Assert.Equal("failed_in_card", recorded.Result);
+            Assert.Equal($"The run failed: {notGranted}", recorded.Reason);
+        }
+
+        // With allowed, it is pushed, with a key that may change workflows.
+        await using (var bench = await Bench.Start(before: async bench =>
+        {
+            await DevFlow.Tests.Jobs.DispatchTests.CiSetting(bench.Jobs, true);
+            DevFlow.Tests.Jobs.DispatchTests.Grant(bench.Jobs, FakeInstallation.Write);
+        }))
+        {
+            string? committed = null;
+            var job = await bench.RunJob(new ScriptedAgent(async (run, _) => committed = await ScriptedAgent.Commit(run, Workflow, "name: ci\n", "Add CI")));
+            Assert.Equal(DevFlow.Protocol.CiChanges.Allowed, job.GetProperty("ci_changes").GetString());
+            Assert.Equal(committed, await bench.RemoteHead());
+            Assert.Equal("succeeded", (await bench.Run()).Result);
+        }
+    }
+
+    [Fact]
+    public async Task WorkOutsideWorkflowsIsPushedAsBefore()
+    {
+        // With off, a change elsewhere under .github/ is pushed: the rule that every change under
+        // .github/ waits for the owner sends it to him at merge.
+        foreach (var path in new[] { ".github/actions/x/action.yml", ".github/dependabot.yml" })
+        {
+            await using var bench = await Bench.Start();
+            string? committed = null;
+            var job = await bench.RunJob(new ScriptedAgent(async (run, _) => committed = await ScriptedAgent.Commit(run, path, "version: 2\n", "Change the repository's settings")));
+
+            Assert.Equal(DevFlow.Protocol.CiChanges.Off, job.GetProperty("ci_changes").GetString());
+            Assert.Equal(committed, await bench.RemoteHead());
+            Assert.Equal("succeeded", (await bench.Run()).Result);
+        }
+    }
+
+    [Fact]
     public async Task WorkLeftUncommittedIsKept()
     {
         await using var bench = await Bench.Start(check: "test -f notes/todo.txt && grep -q changed README.md");

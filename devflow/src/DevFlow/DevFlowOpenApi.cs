@@ -43,6 +43,29 @@ public static class DevFlowOpenApi
                     schema.Required?.Add("preset");
                 }
 
+                // Whether GitHub granted what agents_change_ci needs is read as the settings are
+                // answered, so the generator takes it as optional too; it is always answered, and
+                // one of three words.
+                if (context.JsonTypeInfo.Type == typeof(ProjectSettings) && schema.Properties?.ContainsKey("ci_grant") == true)
+                {
+                    schema.Properties["ci_grant"] = new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.String,
+                        Enum = [.. CiGrant.Values.Select(name => (JsonNode)name)],
+                    };
+                    schema.Required?.Add("ci_grant");
+                }
+
+                // "Agents may change CI" is taken as any JSON value, so the route names it when it
+                // is not a boolean rather than refusing the request's shape; what it takes is a
+                // boolean, always given.
+                if (context.JsonTypeInfo.Type == typeof(SettingsRequest) && schema.Properties?.ContainsKey("agents_change_ci") == true)
+                {
+                    schema.Properties["agents_change_ci"] = new OpenApiSchema { Type = JsonSchemaType.Boolean };
+                    schema.Required ??= new HashSet<string>(StringComparer.Ordinal);
+                    schema.Required.Add("agents_change_ci");
+                }
+
                 return Task.CompletedTask;
             });
         });

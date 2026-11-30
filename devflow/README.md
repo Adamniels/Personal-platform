@@ -376,7 +376,16 @@ bar:
   only on "Sometimes" too, the textarea "Paths", one pattern a line in the mono font, with the
   pattern rule as its help. On the other two the conditions and the paths are not shown, and their
   values are kept and saved as they are. Choosing a preset changes only what it covers, in the
-  form, Guided its five settings and the other two their two; nothing is saved until "Save".
+  form, Guided its five settings and the other two their two; nothing is saved until "Save". Last,
+  under a rule, the `Switch` "Agents may change CI", which no preset changes, with one line under it,
+  in caption style, saying what it means now, from the switch as set in the form and `ci_grant` as
+  last read: off, "Off: work that changes .github/workflows/ fails with the reason, and you make the
+  change yourself."; on and `granted`, "On: agents may push changes to .github/workflows/. Such a
+  pull request always waits for you."; on and `not_granted`, "On, but GitHub has not granted this
+  app Workflows for this repository: accept it on the app's installation page.", its last words a
+  link to `https://github.com/settings/installations/<installation id>`, in a new tab; and on and
+  `unread`, that it could not be read and to reload. The line is the switch's description,
+  `aria-describedby`, and sits outside its label, so the link in it is not a click on the switch.
 - **"How cards are picked"**: the text fields "Pick-up label", "Hold label", "Attention label" and
   "Review label", two by two where there is room, each with its help; then "Trusted accounts", the
   list of inset rows, the owner's own login first with "you, always on" and no Remove, the others
@@ -432,11 +441,11 @@ bar:
 
 The Save bar, the region "Save the settings", is one bar at the foot of the form: a mono count of
 unsaved changes, "No unsaved changes", "1 unsaved change" or "<n> unsaved changes", counting each
-of the twenty-two settings that differs from the settings as last read or saved; then "Undo changes",
+of the twenty-three settings that differs from the settings as last read or saved; then "Undo changes",
 a ghost, disabled with nothing changed, which puts the form back to the settings as last read or
 saved; and "Save", the page's one primary. Save stays enabled with nothing changed, since saving
 the settings once does the setup's settings step. Lines of "Paths" are trimmed and blank ones
-dropped as it is saved. "Save" puts all twenty-two in one `PUT`, never the preset, and then says
+dropped as it is saved. "Save" puts all twenty-three in one `PUT`, never the preset, and then says
 "Saved."; a limit that is not a whole number is named under its field and nothing is sent; a value
 Dev flow refuses is shown under its field as the field's error, from the problem's `errors`; any
 other failure is the alert "The settings were not saved. Try again.", and what was typed is kept.
@@ -1209,7 +1218,7 @@ is "The owner's actions from the page are made only with his token" in
 The program's own write side, as the app, each with an `AppWriteToken`, a key the app made for one
 purpose on one repository, see "The program's own writes" in `docs/devflow-architecture.md`:
 
-- `ForWrite(user, repository, purpose)`: a new key for `Push`, `Post` or `Merge`, never kept, as a
+- `ForWrite(user, repository, purpose)`: a new key for `Push`, `PushCi`, `Post` or `Merge`, never kept, as a
   `CodeHostResult<AppWriteToken>`; not found when the repository is not one the app reaches or the
   installation has not granted what the purpose needs. The one way to a key;
 - `CloneAddress(user, repository)`: where git fetches and pushes it, GitHub's `https` address, or
@@ -1225,7 +1234,7 @@ purpose on one repository, see "The program's own writes" in `docs/devflow-archi
 - `MergeAsApp(user, token, repository, number, commit)`: a merge commit while its head is `commit`,
   answered as `Merge` is.
 
-The first five writes take a `Post` key and `MergeAsApp` a `Merge` key; a `Push` key is for git
+The first five writes take a `Post` key and `MergeAsApp` a `Merge` key; a `Push` or `PushCi` key is for git
 alone. A key for another purpose or repository is refused with an `ArgumentException` before the
 host is asked, since it is a bug in Dev flow, not a condition to handle. Each but the merge answers
 a `WriteResult<T>`: `Written` with its value, `Refused` with the host's status and words, or
@@ -1287,6 +1296,7 @@ can only read and what it does with GitHub's failures are "GitHub" in
 | `Comment` | `POST /repos/{owner}/{repo}/issues/{number}/comments` with `{"body": "<text>"}`, with the user's token: `201` posted, any other status refused with it |
 | `Unlabel` | `DELETE /repos/{owner}/{repo}/issues/{number}/labels/{name}`, the name escaped, with the user's token: `200` removed, any other status refused with it, `404` among them for a label the issue does not carry |
 | `ForWrite` | `POST /app/installations/{id}/access_tokens` with `repository_ids` and the purpose's `permissions`, as the app |
+| `WorkflowsGranted` | `GET /app/installations/{id}`, as the app: true only for `"workflows": "write"` in its `permissions`, `404` not found; an answer is kept for five minutes per installation, a failure or an answer without `permissions` is unavailable and never kept |
 | `CloneAddress` | `https://github.com/{owner}/{repo}.git`, with no request |
 | `OpenPullRequest` | `POST /repos/{owner}/{repo}/pulls` with `title`, `head`, `base` and `body`: `201` written |
 | `CommentOnIssue` | `POST /repos/{owner}/{repo}/issues/{number}/comments` with `body`: `201` written |
@@ -1390,8 +1400,13 @@ is left out, see "The end of a feature". Each is left out when it is read back u
 a push to the default branch by adding one, as `add_activity` in `e2e/devflow_worlds.py` does, or
 pushes a commit through `POST /devflow/api/fake/push`, below.
 
+An installation may also say what it has granted the app of the `workflows` permission,
+`"workflows": "write"` or `"read"`, nothing when it is left out, as GitHub's `permissions` holds only
+what was granted. `WorkflowsGranted` reads it from the world as it stands, never kept, so a test that
+grants it by staging the world again sees it at once; it is left out when it is read back unset.
+
 It is read strictly, by `FakeJson` in `src/DevFlow/CodeHost/FakeWorld.cs`: every field present but
-`user`, a repository's `default_branch`, its `activity` and its `conflicts`, null only where the record allows it, no field the records do not have, numbers as numbers, and states
+`user`, an installation's `workflows`, a repository's `default_branch`, its `activity` and its `conflicts`, null only where the record allows it, no field the records do not have, numbers as numbers, and states
 as their snake case words, `open`, `in_progress`, `timed_out`. What identifies a thing is listed
 once: an installation's id, a repository's id within it, a pull request's or a conversation's
 number, a commit's id, a file's path and branch, a change's id, and an issue's number, which no
@@ -1825,7 +1840,7 @@ in `src/DevFlow/Cards/`.
 
 ### Settings
 
-Twenty-two, and only the twenty-two something reads, with the preset they match, see "Presets" below:
+Twenty-three, and only the twenty-three something reads or will read, with the preset they match, see "Presets" below:
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -1851,6 +1866,7 @@ Twenty-two, and only the twenty-two something reads, with the preset they match,
 | `api_daily_usd` | null | The project's daily cap on the API key, whole US dollars from 1 to 1000, required when `runs_on` is not `subscription` and null when it is, else 422 naming it; left out, it is null, which a project on the key is refused. Counted from the `cost_usd` of its runs on the key that finished today in the user's zone, see "The daily cap" under "The API key". The settings page's "Usage" card shows it on either way of running on the key, as "API key spend a day, USD", mono, proposing 20, with "1 to 1000. Counted from Claude Code's estimate of each run. When reached, nothing new starts on the key until midnight." Outside every preset |
 | `daily_token_budget` | null, off | The tokens the project's runs may use in a day, in the user's time zone, a whole number of millions from 1 to 10 000, which the settings page takes in millions; reached, the project starts nothing new until midnight there, see "The daily budget" under "Stops". The route refuses anything but null or such a number with 422 naming it, and a request that leaves it out, rather than reading that as off, with 400 |
 | `questions` | true | Questions before starting: on, a card its reading found questions in is `needs_answers` and waits for the owner's answers under "Questions before starting" on "Waiting for you"; off, it is built on the reader's recommendations, which the app posts on it. See "Reading a card" under "Jobs" |
+| `agents_change_ci` | false | Agents may change CI: whether agents may push changes to the project's `.github/workflows/`, which also needs its installation to have granted the app `workflows: write`; the settings routes answer whether it has as `ci_grant`, below. Read when a job is handed out, into its `ci_changes`, see "Jobs": on and granted, the run's push key asks for `workflows: write`; otherwise the worker pushes no change to a workflow. A pull request changing anything under `.github/` waits for the owner whatever it says, see "The merge check". `migrations/0073_agents_change_ci.sql` made it false for every project there was. The route refuses anything but true or false with 422 naming it, and a request that leaves it out with 400, rather than reading that as off. Outside every preset |
 
 A label is written, at most 50 characters, GitHub's limit, with no space at either end, no comma,
 since GitHub's list of issues by label takes a comma separated list, and no control character; and
@@ -1872,7 +1888,9 @@ the setting as it is now.
 `Presets.Of` in `src/DevFlow/Projects/Presets.cs` answers, and the settings page works out the same
 way from the form as it is typed. Each covers three settings, `questions`, `waits_for_owner` and the
 three conditions of `sometimes`, and nothing else: labels, trusted accounts, paths, models,
-limits and the daily budget are outside every preset and never change which one matches.
+limits, the daily budget and "Agents may change CI" are outside every preset and never change
+which one matches. Turning agents loose on CI is a choice of its own, never a side effect of
+picking a preset.
 
 | Preset | `preset` | `questions` | `waits_for_owner` |
 |---|---|---|---|
@@ -1910,18 +1928,24 @@ not; without a link nobody is known to be him, and nothing is trusted. A login i
 letters, digits and single hyphens, with no hyphen at either end, GitHub's rule. Who changes a label
 is read by the list too, see "Cards" below.
 
-- `GET /devflow/api/projects/{id}/settings` answers the twenty-two and `preset`,
+- `GET /devflow/api/projects/{id}/settings` answers the twenty-three, `preset` and `ci_grant`,
   `{"pickup_label", "hold_label", "attention_label", "review_label", "waits_for_owner",
   "wait_when_marked", "wait_when_paths", "wait_when_decision", "wait_paths", "trusted_logins",
   "model_reading", "model_building", "model_reviewing", "run_minutes", "run_turns",
   "run_budget_usd", "fix_rounds_card", "fix_rounds_feature", "questions", "daily_token_budget", "runs_on",
-  "api_daily_usd"}`, the three conditions and `questions` booleans, `wait_paths` a list of
+  "api_daily_usd", "agents_change_ci"}`, the three conditions, `questions` and `agents_change_ci` booleans, `wait_paths` a list of
   patterns in their order, `trusted_logins` a list of `{"login", "mine"}`, the caller's linked login
   first with `mine` true, then the others in the order they were given, the five limits whole
   numbers, `daily_token_budget` a number of tokens or null, `api_daily_usd` whole US dollars or null, and `preset` one of `fully_automatic`, `guided`, `only_i_merge` and `custom`, computed
-  and never stored. Another user's project, or none, is `404`.
-- `PUT /devflow/api/projects/{id}/settings` takes all twenty-two, `trusted_logins` as a list of logins,
-  and answers them as saved, with the preset they match. A `preset` sent with them is not read. One that breaks a rule, or is missing, is `422`, a validation problem
+  and never stored. `ci_grant` is whether the project's installation has granted the app
+  `workflows: write`, which `agents_change_ci` needs: `granted`, `not_granted` for `read`, nothing,
+  or an installation the code host does not have, or `unread` when it did not answer. It is read
+  through `ICodeHost.WorkflowsGranted` each time the settings are answered, as the app, which keeps
+  GitHub's answer for five minutes, and never stored. Another user's project, or none, is `404`.
+- `PUT /devflow/api/projects/{id}/settings` takes all twenty-three, `trusted_logins` as a list of logins,
+  and answers them as saved, with the preset they match and `ci_grant` read as above. A `preset` or
+  `ci_grant` sent with them is not read. `agents_change_ci` left out is `400`, as
+  `daily_token_budget` is, so a client that does not know it cannot switch it off by saving. One that breaks a rule, or is missing, is `422`, a validation problem
   whose `errors` names each field, and nothing changes: a label that is another's whatever its case,
   named on the later of the two, `sometimes` with no condition ticked, under `waits_for_owner`, a
   pattern that breaks a rule, under `wait_paths` with the first one named, a model outside the three
@@ -1969,7 +1993,7 @@ The mode is `project_settings.runs_by`, `always` or `schedule`, and the windows 
 `project_schedules`, `(project_id, user_id, id, name, days, from_time, to_time, active, position)`,
 guarded like every scoped table, a name unique in its project whatever its case. The zone is
 `user_settings`, `(user_id, time_zone)`, guarded the same way, a user without a row in
-`Europe/Stockholm`. Neither is one of the twenty-two settings: each saves at once through its own
+`Europe/Stockholm`. Neither is one of the twenty-three settings: each saves at once through its own
 route, never through the settings page's "Save".
 
 **The rules**, which the route checks and the table's checks repeat:
@@ -3613,9 +3637,21 @@ and `/work/<job>/`, the agent's, where root writes nothing:
    `HOME`, `PATH`, `LANG` and `CI=true`, which win, for at most 30 minutes. Its exit code and the last 200
    lines of its output go in the result; past 30 minutes it is ended and its output says so. When
    the agent failed the check does not run, since Dev flow judges the failure first.
-8. **The push**, whatever the check said: a fresh key from the push key route, and
+8. **The push**, whatever the check said. First, unless the job is a conflict or its `ci_changes`
+   is `allowed`, root reads the paths the work changes, `git diff --name-status -z -M` from the
+   merge base of the base and the head to the head, both paths of a rename counted; when one's
+   first two folders are `.github` and `workflows`, whatever their case, nothing is pushed, and the
+   job fails in the card, `head_commit` null, naming the first such path, here `.github/workflows/ci.yml`, for `off`: "The work
+   changes .github/workflows/ci.yml, which this project does not let agents push: turn on "Agents
+   may change CI" in the project's settings to allow it", and for `not_granted`: "The work changes
+   .github/workflows/ci.yml, and this project lets agents change CI, but GitHub has not granted
+   this app Workflows for the repository: accept it on the app's installation page". As a failure
+   in the card, the next run is told why and a second in a row stops the card. A change elsewhere
+   under `.github/`, such as `.github/actions/` or `.github/dependabot.yml`, is pushed as any other.
+   Then a fresh key from the push key route, `PushCi` for an `allowed` run, and
    `git push origin <head>:refs/heads/<branch>` from root's repository, never with force. A
-   refused push is a failure outside the card, its reason what git said, and `head_commit` null.
+   refused push is a failure outside the card, its reason what git said, and `head_commit` null,
+   an `allowed` run's included.
 9. **The pictures**, when the agent succeeded, the check exited 0 and the push went through: the
    project is started from a clean copy of the pushed commit and the report's pages are taken, see
    "Screenshots". The worker says `progress` `checking` every 5 minutes meanwhile, as during the
@@ -3968,7 +4004,8 @@ queued; moves it to `building`; records a run for the worker; and answers `200` 
 | `check` | `check` from the project's `.devflow/project.json` on its default branch, read as the app; empty for a reading, which runs none |
 | `credential` | What the agent logs in with, the one the project's `runs_on` names when the job was handed out: `{"kind": "subscription", "secret": "<the run's user's Claude token>"}`, see "Claude login", or `{"kind": "api_key", "secret": "<their API key>"}`, see "The API key"; null on a check, which runs no agent. The run records its `kind` as `credential`. The worker refuses an agent's job without one of the two kinds and a secret as a protocol error, outside the card, and scrubs the secret from everything it sends back, as it did the token |
 | `values` | The project's values, each `name` and `value`, opened in the transaction that takes the work, on every job that runs the project's code, a build, a fix, a conflict, a feature's fix, a setup and a check; an empty list on a reading and a review, of a card, a feature or a setup, which run none of it. See "Setting up a project" and "The worker" |
-| `push_key`, `push_key_expires_at` | A key the app made for this job, narrowed to fetching and pushing the repository's code, and when it stops working, an hour on |
+| `push_key`, `push_key_expires_at` | A key the app made for this job, narrowed to fetching and pushing the repository's code, `Push`, never `PushCi` whatever `ci_changes` says, and when it stops working, an hour on |
+| `ci_changes` | Whether the run may push changes to the project's `.github/workflows/`, decided when the job is handed out and recorded on the run as `ci_changes`, `migrations/0074_run_ci_changes.sql`: for a build, a card's fix, a feature's fix, a setup and a setup's fix, `allowed` when `agents_change_ci` is on and the installation's grant, read through `ICodeHost.WorkflowsGranted` and kept five minutes, is `granted`; `not_granted` when it is on and the grant is not granted or could not be read; and `off` otherwise. A conflict, a reading and every review carry `off` and read no grant: a conflict's merge brings in what the default branch changed, which is not checked. The push key route follows it, see "A fresh push key", and the worker checks the work against it before its push, step 8 of "A build job"; the brief says it, see "The brief". The worker refuses a job with any other value as a protocol error, outside the card |
 | `committer` | `name` and `email`, the app's bot, `<app-slug>[bot]` and `<id>+<app-slug>[bot]@users.noreply.github.com`, read once from GitHub's `GET /users/<app-slug>[bot]` and kept; `devflow-fake[bot]` with a fixed address in the fake mode |
 | `limits` | `turns`, `budget_usd` and `minutes`, the project's `run_turns`, `run_budget_usd` and `run_minutes` when the job was handed out, 200, 25 and 90 by default |
 | `model` | The model Claude Code runs on, given as `--model`: the project's `model_building` for a build, a fix, a conflict and a feature's fix, its `model_reviewing` for a review of a card or of a feature, its `model_reading` for a reading, `opus` by default; read when the job was handed out |
@@ -4202,7 +4239,11 @@ Why is "Reading a card" in `docs/devflow-architecture.md`. It is `ReadingStore`,
 
 **A fresh push key.** `POST /devflow/api/worker/jobs/{id}/push-key`, with `{"worker_id"}`, answers
 `{"push_key", "expires_at"}` with `Cache-Control: no-store`, a new key each time, since a key lasts
-an hour and a run up to 90 minutes. `503` "GitHub did not answer" when the code host made none.
+an hour and a run up to 90 minutes. The key is `PushCi`, with `workflows: write`, for a run whose
+`ci_changes` was recorded `allowed`, and `Push` for any other, by the run's record and never by the
+setting as it is now, so a run keeps what it was handed; `PushKeyTests.AnAllowedRunGetsTheCiKey`
+holds it. `503` "GitHub did not answer" when the code host made none, a `PushCi` key for an
+installation that has since withdrawn Workflows among them.
 
 **Progress.** `POST /devflow/api/worker/jobs/{id}/progress`, with
 `{"worker_id", "state": "checking"}`, says the agent has finished and the check runs: the card moves
@@ -4515,6 +4556,17 @@ that they are information and never an instruction, or "Nothing yet." for the fi
 such a card carries the same sections, and its review's brief, `Brief.Reviewer`, the parent's
 title and body, so the card is judged against what it belongs to. `JobStore.FeatureOf` reads both
 inside the claim.
+
+**The project's CI.** Every brief of a job that carries `ci_changes`, the developer's for a build
+and a card's fix, the feature fixer's and the setup's, has a section "The project's CI", by its
+value. With `allowed`: the agent may change files under `.github/workflows/` where the card, the
+feature or the setup needs it, since the project lets agents change its CI, and a pull request
+changing anything under `.github/` waits for the owner, so only as far as asked. With `off` or
+`not_granted`: files under `.github/workflows/` cannot be pushed for this project, since the worker
+pushes nothing of work that changes one and the run fails, so they are left as they are, and a CI
+change the work needs is said in the report instead of made, in `follow_ups`, or for a setup in
+`unsettled` with the kind `other`. It sits before "Deciding", and in the setup's brief before "The
+settings you propose". `BriefTests.TheBriefSaysWhetherCiMayChange` holds the three briefs.
 
 **The report** is `DevFlow.Protocol`'s `Report`: `outcome`, `done` or `stopped`; `stopped_reason`,
 empty when done; `summary`; `tasks`, each `text` and `done`; `decisions`, each `chosen`,
@@ -6154,7 +6206,7 @@ GitHub App, as the account that owns the repositories. Every field on the form, 
 | Setup URL | Empty |
 | Redirect on update | Off |
 | Webhook, Active | Off: Dev flow polls, see "The program asks GitHub for changes; there is no webhook" |
-| Repository permissions | Contents read and write, Pull requests read and write, Issues read and write, Commit statuses read, Checks read, Metadata read, and nothing else; never Workflows |
+| Repository permissions | Contents read and write, Pull requests read and write, Issues read and write, Commit statuses read, Checks read, Metadata read, Workflows read and write, and nothing else. Workflows is asked for only by the `PushCi` key of a run whose project's owner turned on "Agents may change CI", see "Workflows, for agents that may change CI" below |
 | Organization permissions | None |
 | Account permissions | None |
 | Subscribe to events | None |
@@ -6180,6 +6232,28 @@ needs Issues read and write. An app registered before it asked for Issues read o
 the app's page, under Permissions and events, then approve the new permission on each installation,
 under Settings, Applications, Installed GitHub Apps, where GitHub asks for it. Until it is approved
 a `Post` key is not found, and nothing the program posts can be written.
+
+**Workflows, for agents that may change CI.** A push that changes `.github/workflows/` needs the
+app to hold Workflows read and write, which an app registered before it did not ask for. To let
+agents change a project's CI:
+
+1. On the app's page, under Permissions and events, set Repository permissions, Workflows, to
+   "Read and write", and save. GitHub asks each installation to accept it; nothing changes on an
+   installation until it is accepted.
+2. Under Settings, Applications, Installed GitHub Apps, open the app's installation on the account
+   whose repositories should allow it, and accept the new permission. Accept it only where you
+   want agents to be able to change CI: an installation that has not accepted it keeps refusing
+   such a push.
+3. In Dev flow, on the project's settings page, turn on "Agents may change CI". The line under it
+   says "On: agents may push changes to .github/workflows/." once GitHub reports the grant, which
+   Dev flow reads at most five minutes late; until then it says the permission is not granted,
+   with the link to the installation page.
+
+Only a run handed out with both, recorded `allowed`, gets a key with `workflows: write`; every
+other run's work that changes a workflow is not pushed and fails in its card with what to do, see
+step 8 of "A build job" under "The worker". Whatever the setting says, a pull request changing
+anything under `.github/` waits for you, see "The merge check". To take it back, turn the setting
+off, which takes effect from the next run handed out, or remove the permission on the app's page.
 
 **Revoking.** Unlinking forgets the tokens in Dev flow and revokes nothing. To end what GitHub
 granted, revoke the app's authorization under your GitHub Settings, Applications, Authorized

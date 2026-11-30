@@ -306,6 +306,22 @@ public sealed partial class FakeCodeHost : ICodeHost, ICodeHostSignIn
     public Task<CodeHostResult<Committer>> AppCommitter(Guid userId, Repository repository, CancellationToken cancellationToken) =>
         Answer(userId, repository, _ => new Committer(AppLogin, AppEmail));
 
+    /// <summary>Whether the world's installation of <paramref name="repository"/> has granted
+    /// <c>workflows</c> <c>write</c>, as its <see cref="FakeInstallation.Workflows"/> says; not found
+    /// without that installation, unavailable when the account says so. Read from the world as it
+    /// stands, never kept, so a test that grants it sees it at once.</summary>
+    public Task<CodeHostResult<bool>> WorkflowsGranted(Guid userId, Repository repository, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        var account = Of(userId);
+        CodeHostResult<bool> result = account.Unavailable
+            ? new CodeHostResult<bool>.Unavailable(RetryAt: null)
+            : account.World.Installations.FirstOrDefault(installation => installation.Id == repository.Installation) is { } found
+                ? new CodeHostResult<bool>.Found(found.Workflows == FakeInstallation.Write)
+                : new CodeHostResult<bool>.NotFound();
+        return Task.FromResult(result);
+    }
+
     /// <summary>The world's installations, with the account's access token only, see
     /// <see cref="AsPerson{T}"/>.</summary>
     public Task<CodeHostResult<IReadOnlyList<Installation>>> Installations(Guid userId, string userToken, CancellationToken cancellationToken) =>

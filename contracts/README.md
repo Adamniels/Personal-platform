@@ -232,6 +232,17 @@ What making a feature's branch sends and reads, for the slice "The feature's bra
   this repository. `422` with the `message` "Reference already exists", GitHub's answer for a name
   that is taken, is stubbed in the test rather than kept as a file.
 
+What an installation has granted the app, for the slice of the setting "Agents may change CI",
+read by `devflow/tests/DevFlow.Tests/GitHub/InstallationGrantTests.cs`; see `WorkflowsGranted`
+under "The GitHub adapter" in `devflow/README.md`:
+
+- `installation.json`, written by hand on 2026 11 30 from GitHub's documented `200` answer to
+  `GET /app/installations/{installation_id}`, for installation 41 of a test app, with `workflows`
+  `write` among its `permissions`. That address answers only as the app, with a JWT signed by the
+  app's private key, which the bot does not hold, so it cannot be recorded with `gh api`. The
+  adapter reads `permissions` alone; the test sets `workflows` to `read` or removes it for the other
+  cases.
+
 What handing out a conflict reads, for the slice "Resolving a conflict", read by
 `devflow/tests/DevFlow.Tests/GitHub/GitHubJobReadTests.cs`; see "A conflict" in
 `devflow/README.md`:

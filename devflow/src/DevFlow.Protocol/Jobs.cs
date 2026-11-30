@@ -64,6 +64,14 @@ namespace DevFlow.Protocol;
 /// build, a fix, a conflict, a feature's fix, a setup and a check, beside the Claude token; empty on
 /// a reading and a review, which run none of it, and null from a Dev flow that sends none. The worker
 /// keeps them only for the job, and scrubs each from everything it sends and logs.</param>
+/// <param name="CiChanges">Whether the run may push changes to the project's
+/// <c>.github/workflows/</c>, one of <see cref="Protocol.CiChanges.Values"/>, decided when the job
+/// was handed out and recorded on its run: <see cref="Protocol.CiChanges.Allowed"/>,
+/// <see cref="Protocol.CiChanges.NotGranted"/> or <see cref="Protocol.CiChanges.Off"/> for a build,
+/// a fix, a feature's fix, a setup and a setup's fix, and <see cref="Protocol.CiChanges.Off"/> on
+/// every other job, a conflict's among them, which the worker does not check. Before pushing, the
+/// worker pushes no work that changes a workflow unless it is allowed; a Dev flow that sends none
+/// sends off.</param>
 public sealed record Job(
     Guid JobId,
     string Kind,
@@ -88,7 +96,8 @@ public sealed record Job(
     JobFeatureReview? ToReviewFeature = null,
     JobRead? ToRead = null,
     JobCheck? ToCheck = null,
-    IReadOnlyList<JobValue>? Values = null)
+    IReadOnlyList<JobValue>? Values = null,
+    string CiChanges = Protocol.CiChanges.Off)
 {
     /// <summary>Building a card.</summary>
     public const string Build = "build";

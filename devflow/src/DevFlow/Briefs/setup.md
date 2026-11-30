@@ -71,7 +71,7 @@ fields and no other:
 6. Never ask: nobody answers. Where the repository leaves a choice open, decide with your own
    recommendation and record it in `decisions`, marked `for_owner` where the owner would want a say.
 
-## The settings you propose
+{{ci}}## The settings you propose
 
 Propose one of the three presets in `proposed`, with why:
 

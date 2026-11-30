@@ -4,8 +4,9 @@ namespace DevFlow.CodeHost;
 
 /// <summary>
 /// What a key the app makes for its own writes is for. Each purpose is narrowed, in the request
-/// for the key, to exactly the permissions it needs on one repository, and none of them asks for
-/// <c>workflows</c>, so no key Dev flow makes can change a project's CI. See "The program's own
+/// for the key, to exactly the permissions it needs on one repository, and only
+/// <see cref="PushCi"/> asks for <c>workflows</c>, made only for the push of a run recorded
+/// <c>allowed</c>, so no other key Dev flow makes can change a project's CI. See "The program's own
 /// writes" in devflow/docs/devflow-architecture.md.
 /// </summary>
 public enum WritePurpose
@@ -15,6 +16,12 @@ public enum WritePurpose
     /// branch of its repository, and merge through the API, which GitHub files under contents
     /// too.</summary>
     Push,
+
+    /// <summary>Pushing code that may change the repository's CI, handed to a worker whose run was
+    /// recorded <c>allowed</c>: <c>contents: write</c>, <c>workflows: write</c> and
+    /// <c>metadata: read</c>. The one purpose that names <c>workflows</c>, asked for only by the push
+    /// key route for such a run.</summary>
+    PushCi,
 
     /// <summary>Opening a pull request or an issue, commenting and labelling:
     /// <c>issues: write</c>, <c>pull_requests: write</c> and <c>metadata: read</c>.</summary>
