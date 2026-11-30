@@ -42,7 +42,9 @@ public sealed class EarlierTryTests
         Assert.Null(await OfCard(jobs, branch + "-2"));
 
         // The build that succeeds after it ends it; a review is not a run that pushes, so the fix
-        // after it is told of none either.
+        // after it is told of none either. A minute on, so the build that follows is the newest, as
+        // it always is for a worker.
+        Fixed.Later(jobs);
         await Fixed.BuiltAndReviewed(jobs);
         Assert.Null(await OfCard(jobs, branch));
 
