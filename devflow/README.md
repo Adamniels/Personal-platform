@@ -3191,7 +3191,8 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
   read as the app at the commit it names, and the result is recorded as its check,
   `Dev flow's validation of .devflow/`, exit 0 or 1 with why; GitHub not answering is `503`, and the
   worker sends the result again. A failure in the setup, a report out of its form, nothing pushed and
-  a validation that failed each run it again once, "Failed once, so it runs again", and stop it the
+  a validation that failed each run it again once, a fix that leaves the branch where it was handed
+  being none of them, "Failed once, so it runs again", and stop it the
   second time in a row, as a card's do; a failure outside puts it back and makes the project wait.
 - **Its pull request**, on the minute, `SetupLoop`: opened as the app from its branch into the
   default branch, titled "Set up Dev flow", its body `SetupText` with the summary, what it could not
@@ -3201,7 +3202,9 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
 - **Reviewed and fixed like a card's**: a `review` job, the setup's pull request as its card,
   `Briefs/setup-reviewer.md`, which also asks whether the recipe installs only what the check and
   the start need, the reviewing model, a key that only fetches; `changes` starts a fix round, a
-  `setup` job with `to_fix`, in the project's `fix_rounds_card`, and its rounds used up stop it.
+  `setup` job with `to_fix`, in the project's `fix_rounds_card`, and its rounds used up stop it. A
+  fix that succeeded goes back to review whether or not it moved the branch, and its head is
+  reviewed again once no review of it was recorded since that fix ended.
   Its fix brief is a card's "What to fix", with each finding and comment under its label, and its
   report answers them in `replies`, checked as a card's fix's are, see "The replies are checked"
   under "Fixing"; `decisions` keeps only real decisions. Its re-review's `review/earlier.json`
@@ -5168,8 +5171,10 @@ It is `ClaimReview` in `JobStore`, `JudgeReview` in `RunStore`, `Brief.Reviewer`
 `ReviewVerdict` in `DevFlow.Protocol`, and `ReviewJob` in the worker's `Review/`.
 
 **When.** A card is to be reviewed when it is `reviewing`, with its pull request, picked with its
-body kept, with no run under way, and its head commit, the one its newest build that succeeded
-left, has no review in `reviews`. Opening its pull request moves it there. `jobs/next` hands out a
+body kept, with no run under way, and its head commit, the one its newest build or fix that
+succeeded left, has no review in `reviews` recorded since that run ended. A fix that succeeded
+leaving the head where it was, having argued every finding, is so reviewed again, of the same
+commit. Opening its pull request moves it there. `jobs/next` hands out a
 project's reviews before its fixes, see "Fixing", a whole feature's review between the two, see
 "Reviewing a feature", a whole feature's fix after a card's, see "Fixing a feature" there, and
 those before its builds, each by the cards'
@@ -5243,8 +5248,10 @@ holds its usage like any run; `card_number`; `reviewed_commit`, the run's, never
 `verdict`; `summary`; `findings` and `for_owner`, as the form holds them; `pull_request_number`,
 the card's; `reviewed_at`; and `posted_at`, null until its copy is posted. It is in migration
 `0017_reviews`, with row level security as every table. A card's current review,
-`ReviewStore.Current`, is its newest for its head commit and no other, so an approve for an older
-commit does not count for the head, and a commit pushed after a review needs a new one.
+`ReviewStore.Current`, is its newest for its head commit, by `reviewed_at`, and no other, so an
+approve for an older commit does not count for the head, a commit pushed after a review needs a new
+one, and of two reviews of one head, as after a fix that moved nothing, the later decides. The merge
+check reads the newest review the same way.
 
 **Posted for people**, `ReviewPoster`, on the minute `OpeningLoop` keeps, after the openings: one
 comment on the pull request by the app with a `Post` key,
@@ -5329,14 +5336,17 @@ stop already decides the run.
 
 **Judged**, `RunStore.JudgeFix`: a failure outside the card puts the card back in `fixing` in the
 same round; a failure in the card, "The fix failed: <reason>", a report that does not match its
-form, its replies included, or that stopped, a branch left at `from_commit`, "The fix left no new commit on the branch",
-failed in the card, and a check that did not run or failed each stop it with why, the second in a
-row with no new commit for all but a report that stopped, see "Stops"; anything else
-succeeded, the fix's commit is the card's head and its pull request's, and the card goes back to
-`reviewing`, "Its pull request is open; the reviewer reads it next". A lost fix puts its card back
-in `fixing`.
+form, its replies included, or that stopped, a success that names no commit, "Nothing was pushed to
+the branch", and a check that did not run or failed each stop it with why, the second in a row with
+no new commit for all but a report that stopped, see "Stops"; anything else succeeded, the fix's
+commit is the card's head and its pull request's, and the card goes back to `reviewing`, "Its pull
+request is open; the reviewer reads it next". That holds whether or not the fix moved the branch
+from `from_commit`: a fix that argued every finding in `replies`, or found the work already on its
+branch, did its job, and its head is reviewed again. It uses its round like any fix, so arguing
+cannot loop past the project's rounds. A lost fix puts its card back in `fixing`.
 
-**The re-review** is the review of the new head, "Review" says how, with the fix's report as
+**The re-review** is the review of the head the fix left, the same commit again when it moved
+nothing, "Review" says how, with the fix's report as
 `to_review.report` and each earlier round in `to_review.earlier`, oldest first, empty on a first
 review: `round`, `reviewed_commit`, `verdict`, `summary` and `findings` of the review it answered,
 null or empty without one, each finding with its `label`, `comments`, each `label` and `text`,
@@ -5949,13 +5959,16 @@ check passed.
 | What came back | The run's `result` | The feature |
 |---|---|---|
 | A failure outside the job | `failed_outside_card` | Stays `fixing` in the same round, handed out again after the project's wait, see "Stops" |
-| A failure in the job, a report out of its form, its replies included, a check that did not run or failed, or no new commit, "The fix left no new commit on the branch" | `failed_in_card`, `report_invalid` or `check_failed` | The first from a commit stays `fixing`, "Failed once in the job, so it runs again: <reason>", with `fix_failed_at` that commit; the second in a row from it `waiting_for_owner`, "Dev flow could not fix the whole feature: Failed twice in a row with no new commit: <reason>" |
+| A failure in the job, a report out of its form, its replies included, a check that did not run or failed, or a success that names no commit, "Nothing was pushed to the branch" | `failed_in_card`, `report_invalid` or `check_failed` | The first from a commit stays `fixing`, "Failed once in the job, so it runs again: <reason>", with `fix_failed_at` that commit; the second in a row from it `waiting_for_owner`, "Dev flow could not fix the whole feature: Failed twice in a row with no new commit: <reason>" |
 | A time limit, or a report that stopped | `failed_in_card` or `stopped` | `waiting_for_owner`, "Dev flow could not fix the whole feature: <reason>", at once |
-| A new commit, its check passed | `succeeded` | `reviewing`, "Fixed; the reviewer reads the whole feature again next" |
+| Anything else, its check passed, whether or not it moved the branch | `succeeded` | `reviewing`, "Fixed; the reviewer reads the whole feature again next", and the commit a review last failed at is forgotten |
 
 A success records its commit in `pushes_made`, as every run on a feature's branch does, and the
 minute queues a new review of it once the watch has read the branch since; a run that names the
-commit it was handed records nothing. A feature waiting with `fix_failed_at` its head stays so until
+commit it was handed records nothing, and the minute queues the review of that same commit at once.
+A review of the feature recorded before its newest fix that succeeded no longer covers its head,
+`JobStore.FeatureFixedAt`, so a fix that argued every finding is reviewed again rather than fixed
+again from the review it answered. A feature waiting with `fix_failed_at` its head stays so until
 the branch moves or he comments. A lost fix leaves the feature `fixing` in the same round.
 
 **The re-review** is the review of the new head, as above, with `to_review_feature.earlier`, each
@@ -6085,7 +6098,7 @@ judgement and `InARow`, `ProjectWaits`, `StopMarker`, `StopStore` and `StopText`
 **A card stops** when a run reaches its time limit, 90 minutes, which the worker sends as
 `timed_out`; when the fix rounds are used up, "Fix rounds used up", see "Fixing"; when a report
 says `stopped`; when two runs in a row fail in the card with no new commit on its branch between
-them; or when its pull request is closed without merging, "The pull request was closed". A failure
+them, a fix that succeeded without a commit being no failure but a fix to review; or when its pull request is closed without merging, "The pull request was closed". A failure
 in the card is a run whose result is `failed_in_card`, `report_invalid` or `check_failed`, a
 build's, a review's or a fix's. One alone, past the first two, runs the card again where its kind of
 run starts from, a build in `queued`, a review in `reviewing` and a fix in `fixing` in the same
