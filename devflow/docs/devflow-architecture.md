@@ -1375,6 +1375,19 @@ the report on trust" says; the review of part 3 and the owner do the rest. `page
 `replies` are in the form from the start, though part 3 reads them, so the form does not change
 under the agents.
 
+**A reply names a label, and the labels are checked.** A reply first named its finding in its own
+words, so nothing could tell a finding argued from one left unanswered: card #201's first fix may
+have argued its one blocking finding, and no reader could be sure. Now a reply's `to` is a label,
+`B1` or `N1` for a review's findings and `C1` for the owner's comments, made by one function so the
+brief, the check, the re-review and the pages always agree, and Dev flow checks that each blocking
+finding and each comment has exactly one reply. The check reads what the run was handed from what
+the run recorded, never from the agent's report, since the report is the thing being checked. A
+failure is a report that does not match its form rather than a new kind of failure, so it takes
+the path that already runs a card again once and then stops it. Stored reports are not migrated:
+their readers accept the old reply and show its words, which keeps the strict form for new reports
+without rewriting history. This holds for a setup's fix too, whose report gained `replies` so its
+answers no longer crowd `decisions`, which now keeps only real decisions.
+
 **Where a failure lies decides what follows.** A failure outside the card, the login, Claude's API
 or the machine, puts the card back in the queue with nothing counted against it, since another try
 may well succeed, and makes its project wait; one in the card, a report that does not match, a
@@ -1821,7 +1834,9 @@ card rather than a round answered by doing nothing.
 **The re-review judges the whole change again.** A fresh reviewer gets the earlier findings and the
 developer's replies with the new diff from the base, as this repository's fix loop does, so a reply
 that argues a finding is weighed and not taken on trust, and a fix that broke something elsewhere
-is still seen. Only blocking findings start another round.
+is still seen. Each earlier finding and comment comes under its label and each reply names one, so
+the reviewer reads a reply against the finding it answers rather than guessing which is which.
+Only blocking findings start another round.
 
 **The owner's comment is the one input read from GitHub**, on a card's pull request, and on a
 stopped card's issue too, see "Stops". Dev flow learns everything else from its
