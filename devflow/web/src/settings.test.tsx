@@ -624,8 +624,14 @@ describe("the settings page's form", () => {
 				?.textContent;
 
 		// Off, whatever GitHub granted: what happens without it.
+		// Settings that match "Only I merge", so the preset has a name to keep.
 		const { saveSettings } = renderPage({
-			loadSettings: () => Promise.resolve({ ...DEFAULTS, ci_grant: "granted" }),
+			loadSettings: () =>
+				Promise.resolve({
+					...DEFAULTS,
+					waits_for_owner: "always",
+					ci_grant: "granted",
+				}),
 		});
 		const settings = await page();
 		const alone = within(
@@ -643,17 +649,26 @@ describe("the settings page's form", () => {
 		).toBeTruthy();
 
 		// On and granted; turning it on is no preset's business, and it is saved.
-		const preset = settings.getByRole("radio", { checked: true });
+		const summary = within(
+			settings.getByRole("article", { name: "These settings" }),
+		);
+		const onlyIMerge = () => {
+			const radio = alone.getByRole("radio", { name: "Only I merge" });
+			expect((radio as HTMLInputElement).checked).toBe(true);
+			expect(summary.getByText("Only I merge")).toBeTruthy();
+		};
+		onlyIMerge();
 		fireEvent.click(ci);
 		expect(line(ci)).toBe(
 			"On: agents may push changes to .github/workflows/. Such a pull request always waits for you.",
 		);
-		expect(settings.getByRole("radio", { checked: true })).toBe(preset);
+		onlyIMerge();
 		expect(settings.getByText("1 unsaved change")).toBeTruthy();
 		fireEvent.click(settings.getByRole("button", { name: "Save" }));
 		expect(await settings.findByText(SAVED)).toBeTruthy();
 		expect(saveSettings).toHaveBeenCalledWith(ID, {
 			...REQUEST,
+			waits_for_owner: "always",
 			agents_change_ci: true,
 			trusted_logins: ["octo-owner"],
 		});
