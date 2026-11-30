@@ -6,7 +6,7 @@
 // what its runs run on, the daily cap on the API key and the daily budget in millions of tokens; when it runs, always or by its schedules; and its
 // values. On the API key, alone or continuing on it at the subscription's usage limit, the usage
 // card asks for the daily cap on the key in US dollars. A preset fills in the settings it covers in the form, and the side column names the
-// preset the form matches, or Custom. All twenty-two settings are saved together with one Save,
+// preset the form matches, or Custom. All twenty-three settings are saved together with one Save,
 // never the preset, and a value Dev flow refuses is named under its field; when it runs, its
 // schedules and the time zone, and its values are saved at once through their own routes. See
 // "Settings" and "Schedules" in devflow/README.md.

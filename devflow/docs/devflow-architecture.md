@@ -270,6 +270,22 @@ from the form as it is typed with the same rule, so it can say "Custom" before a
 is written twice, in `Presets.Of` and in `presetOf` in `web/src/settings.tsx`, and is small enough
 that the duplication is cheaper than a round trip per keystroke.
 
+**"Agents may change CI" is outside every preset, and GitHub's grant is read rather than
+assumed.** The switch, `agents_change_ci`, lets agents push changes to a project's
+`.github/workflows/`, which steer what CI runs and with which secrets, so it is a choice the owner
+makes on its own, off until he turns it on. A preset is a bundle of how much happens alone; folding
+this into one would turn it on as a side effect of picking "Fully automatic", and a preset match
+would flip to Custom each time he changed it. So, like the labels and the paths, no preset sets it
+and it never changes which one matches. The switch alone is not enough: GitHub refuses a push that
+changes a workflow unless the app's installation has granted `workflows: write`, which the owner
+accepts on GitHub, apart from Dev flow. Storing a flag for it would be a second copy of something
+GitHub owns and he can withdraw at any time, so the settings routes ask GitHub as the app, each
+time, `GET /app/installations/{id}`, keeping the answer for five minutes as the app's other reads
+are kept, and the page says which of the three it is: off, on and granted, or on and not granted
+with the link to where he accepts it. A read that fails says so rather than guessing either way.
+Whatever the switch says, a pull request changing anything under `.github/` waits for him, see
+"The merge check".
+
 **A project's settings have a page of their own**, `/devflow/projects/<id>/settings`, reached by
 "Edit settings" on the project's page and in its setup's settings step, in four sections, how much
 happens alone, how cards are picked, runs and values, with one Save; "A project's settings page" in
