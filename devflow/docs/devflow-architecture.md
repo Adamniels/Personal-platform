@@ -1417,7 +1417,8 @@ may well succeed, and makes its project wait; one in the card, a report that doe
 report that stopped, a check that did not run or failed, or work changing `.github/workflows/`
 that the run may not push, is the card's to answer, and stops it
 with why, at once for a report that stopped or a run past its time limit, and otherwise when it
-is the second in a row with nothing new. See "Stops" below. A push GitHub refuses stays outside the
+is the second in a row with nothing new. A fix that succeeded without a commit is none of these:
+it answered its findings, and goes to review. See "Stops" below. A push GitHub refuses stays outside the
 card, since it says nothing of the work; but a push it would refuse for a workflow change is known
 before it is tried, from the run's `ci_changes` and the paths the work changes, so the worker does
 not try it and fails in the card instead, with the reason saying what the owner turns on. Left
@@ -1819,8 +1820,11 @@ reviewer approved exactly the commit being merged, so a verdict is only worth an
 commit it is for, and the commit has to be one Dev flow can trust: the one the worker checked out,
 recorded on the run when it was handed out, never one the agent names, which is why the form has
 no field for it. Keeping it in `reviews`, in the transaction that records its run's result, makes
-it Dev flow's own record, read without GitHub, and a card's current verdict is the one for its head
-commit alone, so a commit pushed after a review needs a new one. The comment on the pull request is
+it Dev flow's own record, read without GitHub, and a card's current verdict is the newest for its
+head commit alone, so a commit pushed after a review needs a new one. A head is handed out for
+review when no review of it was recorded since the build or fix that left it, not when no review is
+for that commit: a fix may answer a review without a commit, by arguing every finding, and the
+same commit is then reviewed again, the later review deciding. The comment on the pull request is
 a copy for people and is never read back, so the record cannot be written by anyone who can
 comment; this repository's runner reads its verdict from a comment and needs guards against an
 agent approving its own work that Dev flow does not, since developer and reviewer share the app's
@@ -1851,8 +1855,12 @@ branch or a fresh start: the pull request, its conversation and the review histo
 Fixes go after reviews and before builds, for the reason reviews go first. A fix starts only from
 the commit Dev flow handed it, the newest one its runs left on the branch, which the worker checks
 before anything runs, so nothing is built on a commit someone else pushed that no review or report
-has seen; and a fix that leaves the branch where it was changed nothing, which is a failure in the
-card rather than a round answered by doing nothing.
+has seen. A fix that leaves the branch where it was is no failure: its brief lets it argue a finding
+instead of changing the code, and it may find the work already on its branch, pushed by an earlier
+fix that failed its check, as card #201's third fix did. Rejecting it contradicted the brief and
+stopped that card, so a fix that succeeded goes to review whether or not it moved the head, and the
+reviewer weighs the argument. It uses its round like any fix, so the rounds still bound a developer
+and a reviewer who disagree.
 
 **The re-review judges the whole change again.** A fresh reviewer gets the earlier findings and the
 developer's replies with the new diff from the base, as this repository's fix loop does, so a reply
@@ -2408,8 +2416,8 @@ feature".
 **A failure in the job waits for the owner, at that commit.** A review that failed in its own work,
 its time limit or a verdict out of its form, is not handed out again for the same commit, as a
 conflict is not: the owner reviews a feature anyway, and the same commit would most likely fail the
-same way and spend the usage again. Once the branch moves, its new head is reviewed afresh. A
-failure outside the job is tried again as a card's is.
+same way and spend the usage again. Once the branch moves, or a fix of the feature succeeds since,
+its head is reviewed afresh. A failure outside the job is tried again as a card's is.
 
 **Changes start a fix round**, see "Fixing a feature" below.
 
@@ -2429,7 +2437,10 @@ him anyway: he reviews every feature before he merges it, its pull request is op
 already shows the review's findings beside each round. Stopping it would add nothing he does not
 see, and would hold back what does not need him: the default branch is still brought in while it
 waits, and his comment still starts a fix. So "Review rounds used up" is a reason a feature waits
-for him, as is a fix that failed twice in a row, and never a stop. A fix that failed in the job
+for him, as is a fix that failed twice in a row, and never a stop. A fix that succeeded leaving the
+branch where it was, having argued, is no failure: the review it answered stops covering the head,
+since only a review recorded since the feature's newest fix that succeeded decides it, and the same
+commit is reviewed again within the rounds. A fix that failed in the job
 runs once more from the same commit, as a card's fix does, since a developer's failure is often a
 bad run rather than a bad commit; the second in a row waits for him at that commit, since a third
 would most likely fail the same way and spend the usage again. A time limit or a report that
@@ -2548,8 +2559,8 @@ it is marked and run again, and how a project waits are "Stops" in `devflow/READ
 
 **What lies in the card, and what outside it.** In the card is what the card's own work caused:
 the agent ran out of turns, budget or time, was refused an action, handed back no report or one out
-of its form, stopped, or left a check that failed or never ran; a fix that changed nothing; a
-reviewer's verdict out of its form. Outside it is everything another try may well not repeat: the
+of its form, stopped, or left a check that failed or never ran; a reviewer's verdict out of its
+form. A fix that changed nothing but succeeded is not among them, see "Fixing". Outside it is everything another try may well not repeat: the
 login, Claude's API and its usage limit, the network, git and the code host, the machine, and a run
 that never came back. The worker says which, "The worker" in `devflow/README.md` holding the table,
 since only it sees the failure; Dev flow judges what follows.
@@ -3344,8 +3355,9 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
 - **A fix starts from the commit Dev flow handed it.** A fix job names the commit the card's branch
   must be at, the newest one its own runs left, and the worker refuses the fix in the card when the
   remote's branch is anywhere else, before the agent runs. A fix that leaves the branch at that
-  commit fails in the card. `FixJobTests.ABranchThatMovedIsNotFixed` and
-  `FixTests.AFixThatChangesNothingIsAFailureInTheCard` keep both.
+  commit and succeeded is reviewed again, of that commit, never merged on the review it answered.
+  `FixJobTests.ABranchThatMovedIsNotFixed` and `FixTests.AFixThatArguedEveryFindingGoesToReview`
+  keep both.
 - **Only a trusted account's comment is read as input, and only into a fix.** Comments on a card's
   pull request are read for one purpose: a comment by a trusted account of the project, new by its
   id, starts a fix with its words quoted in the brief as data. A comment by a login off the list,

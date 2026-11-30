@@ -172,11 +172,23 @@ public static class SetupRunStore
          AND NOT EXISTS (SELECT 1 FROM setups fs WHERE fs.project_id = p.id AND fs.state <> 'done'))
         """;
 
+    /// <summary>When the run <see cref="HeadOf"/> names ended, as SQL; null before one did. A review
+    /// recorded since answers that run.</summary>
+    private const string HeadEndedOf = """
+        (SELECT b.finished_at FROM runs b
+         WHERE b.project_id = s.project_id AND b.setup_number = s.number AND b.kind = 'setup' AND b.result = 'succeeded'
+         ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
+        """;
+
+    /// <summary>What makes setup <c>s</c> one to review, as SQL: reviewing, with its pull request, no
+    /// run under way, and a head with no review of it recorded since the run that left it ended, so a
+    /// fix that succeeded leaving the head where it was is reviewed again, of the same commit.</summary>
     private const string Reviewable = $"""
         s.project_id = @projectId AND s.state = 'reviewing' AND s.pull_request_number IS NOT NULL AND NOT {Running}
         AND {HeadOf} IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM runs v WHERE v.project_id = s.project_id AND v.setup_number = s.number
-                        AND v.kind = 'setup_review' AND v.result = 'succeeded' AND v.head_commit = {HeadOf})
+                        AND v.kind = 'setup_review' AND v.result = 'succeeded' AND v.head_commit = {HeadOf}
+                        AND v.finished_at >= {HeadEndedOf})
         """;
 
     private const string Fixable = $"s.project_id = @projectId AND s.state = 'fixing' AND NOT {Running} AND {BranchHeadOf} IS NOT NULL";
@@ -404,10 +416,10 @@ public static class SetupRunStore
     /// <summary>
     /// How a setup's run ends, as a card's of the same kind does, its <see cref="RunEnding.CardState"/>
     /// the state the setup moves to. A run, the first or a fix: a failure outside puts it back,
-    /// queued or fixing; a failure in it, a report out of its form, nothing pushed, a fix that left no
-    /// new commit, and what it pushed not valid, judged as a check that failed, each stop it, all but
-    /// a time limit only as the second in a row; anything else succeeded, a first run's pull request
-    /// opening next and a fix's going back to review. A review: a failure outside leaves it
+    /// queued or fixing; a failure in it, a report out of its form, nothing pushed, and what it pushed
+    /// not valid, judged as a check that failed, each stop it, all but a time limit only as the second
+    /// in a row; anything else succeeded, a first run's pull request opening next and a fix's going
+    /// back to review, whether or not the fix moved the branch from the commit it was handed. A review: a failure outside leaves it
     /// reviewing; a failure in it, or a verdict out of its form, stops it, as a card's; changes start
     /// the next fix round, or stop it once its rounds are used; and approve has it wait for the owner,
     /// always. A fix's report whose replies do not answer <paramref name="handed"/>, the labels it
@@ -458,11 +470,6 @@ public static class SetupRunStore
         if (result.HeadCommit is null)
         {
             return new RunEnding("failed_in_card", "Nothing was pushed to the setup's branch", "stopped", Retry: true);
-        }
-
-        if (fromCommit is not null && string.Equals(result.HeadCommit, fromCommit, StringComparison.Ordinal))
-        {
-            return new RunEnding("failed_in_card", FixRounds.NoNewCommit, "stopped", Retry: true);
         }
 
         return result.CheckExitCode switch
@@ -716,7 +723,7 @@ public static class SetupRunStore
                    (SELECT r.report::text FROM runs r WHERE r.project_id = s.project_id AND r.setup_number = s.number AND r.kind = 'setup'
                     AND r.report IS NOT NULL ORDER BY r.started_at DESC, r.id DESC LIMIT 1) AS Report,
                    (SELECT v.report::text FROM runs v WHERE v.project_id = s.project_id AND v.setup_number = s.number AND v.kind = 'setup_review'
-                    AND v.result = 'succeeded' AND v.head_commit = {HeadOf} ORDER BY v.started_at DESC, v.id DESC LIMIT 1) AS Verdict,
+                    AND v.result = 'succeeded' AND v.head_commit = {HeadOf} ORDER BY v.finished_at DESC, v.id DESC LIMIT 1) AS Verdict,
                    s.sent_back_check IS NOT NULL AS SentBack
             FROM setups s WHERE s.project_id = @projectId ORDER BY s.number DESC LIMIT 1
             """,

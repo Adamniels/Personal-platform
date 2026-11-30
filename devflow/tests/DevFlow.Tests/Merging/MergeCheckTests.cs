@@ -238,6 +238,47 @@ public sealed class MergeCheckTests
         }
     }
 
+    /// <summary>A head can have two reviews when a fix answered the first without a commit: the
+    /// newest, by when it was recorded, is the one that counts.</summary>
+    [Fact]
+    public async Task TheNewestReviewOfTheHeadDecides()
+    {
+        // Changes, then a fix that argued, then an approve of the same head: it merges.
+        await using (var jobs = await Jobs.Jobs.Start())
+        {
+            var built = await Built.Run(jobs, Built.Prepared(Built.Report()));
+            var head = (string)built["head_commit"]!;
+            Merged.Ci(jobs, head, Merged.GreenRuns, Merged.GreenStatuses);
+            await Built.Review(jobs, Built.Verdict("changes"));
+            await Fixing.Fixed.Fix(jobs, Built.Prepared(Fixing.Fixed.Report(("B1", "Not changed: it is read on every change already."))), leaveNoCommit: true);
+            await Built.Review(jobs, Built.Verdict("approve"));
+
+            var merge = Assert.Single(Merged.AppMerges(jobs));
+            Assert.Equal(head, merge.Commit);
+            Assert.Equal("done", (await Built.Card(jobs, Merged.Card)).State);
+        }
+
+        // Approve, then changes of the same head, which no route makes alone: it waits.
+        await using (var jobs = await Jobs.Jobs.Start())
+        {
+            var built = await Merged.Approved(jobs, green: false);
+            await Merged.Sql(jobs, """
+                CREATE TEMP TABLE later_review AS SELECT * FROM runs WHERE project_id = @project AND kind = 'review';
+                UPDATE later_review SET id = gen_random_uuid(), started_at = started_at + interval '1 minute', finished_at = finished_at + interval '1 minute';
+                INSERT INTO runs SELECT * FROM later_review;
+                INSERT INTO reviews (run_id, project_id, user_id, card_number, reviewed_commit, verdict, summary, findings, for_owner, pull_request_number, reviewed_at)
+                SELECT l.id, v.project_id, v.user_id, v.card_number, v.reviewed_commit, 'changes', v.summary, v.findings, v.for_owner, v.pull_request_number,
+                       v.reviewed_at + interval '1 minute'
+                FROM reviews v CROSS JOIN later_review l WHERE v.project_id = @project;
+                """);
+            Merged.Ci(jobs, (string)built["head_commit"]!, Merged.GreenRuns, Merged.GreenStatuses);
+            await Merged.Check(jobs);
+
+            Assert.Equal(("waiting_for_owner", MergeCheck.ChangesAsked), await State(jobs));
+            Assert.Empty(Merged.AppMerges(jobs));
+        }
+    }
+
     [Fact]
     public async Task AHeadThatMovedIsNotMerged()
     {

@@ -497,26 +497,90 @@ public sealed class FixTests
         Assert.Equal(("stopped", DevFlow.Jobs.RunStore.Twice(said)), (card.State, card.Reason));
     }
 
+    /// <summary>A fix that argued its one blocking finding, changing nothing, did its job: it goes
+    /// to review, and the reviewer reads the same commit again with the argument.</summary>
     [Fact]
-    public async Task AFixThatChangesNothingIsAFailureInTheCard()
+    public async Task AFixThatArguedEveryFindingGoesToReview()
+    {
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]);
+        var built = await Fixed.BuiltAndReviewed(jobs);
+        var head = (string)built["head_commit"]!;
+        var argued = Fixed.Report(("B1", "Not changed: the empty state is already read on every change, in useList."));
+
+        var ran = await Fixed.Fix(jobs, Built.Prepared(argued), leaveNoCommit: true);
+
+        // The fix succeeded with its head where it was handed, and the card goes to review.
+        Assert.Equal(head, (string)ran["head_commit"]!);
+        var run = (await jobs.Runs())[2];
+        Assert.Equal(("fix", "succeeded", (string?)null, head), (run.Kind, run.Result, run.Reason, run.HeadCommit));
+        var card = await Built.Card(jobs, 4);
+        Assert.Equal(("reviewing", PullRequestOpener.ToReview), (card.State, card.Reason));
+
+        // The reviewer is handed the same commit again, with the fix's replies among the earlier
+        // rounds.
+        Fixed.Later(jobs);
+        var review = await jobs.Job();
+        Assert.Equal(Job.Review, (string)review["kind"]!);
+        Assert.Equal(head, (string)review["to_review"]!["commit"]!);
+        var earlier = Assert.Single(review["to_review"]!["earlier"]!.AsArray())!;
+        Assert.Equal(head, (string)earlier["reviewed_commit"]!);
+        Assert.Equal(head, (string)earlier["fixed_commit"]!);
+        Assert.True(JsonNode.DeepEquals(argued["replies"], earlier["replies"]), earlier["replies"]!.ToJsonString());
+
+        // Its approve of that commit is the card's current review, the newest of the head.
+        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, (string)review["branch"]!, Built.Verdict("approve"), checkExit: null);
+        result["head_commit"] = head;
+        Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath((Guid)review["job_id"]!), result)).Response.StatusCode);
+        Assert.Equal("waiting_for_owner", (await jobs.Card(4)).State);
+        var current = await ReviewStore.Current(jobs.Routes.Door, Jobs.Jobs.User, jobs.Project, 4, Ct);
+        Assert.Equal((head, ReviewVerdictKind.Approve), (current!.Commit, current.Verdict.Verdict));
+    }
+
+    /// <summary>Card #201's case: a fix pushed the work and failed its check, and the next fix, handed
+    /// that commit, found the work done and changed nothing. That commit goes to review; the card
+    /// does not stop.</summary>
+    [Fact]
+    public async Task AFixThatFindsTheWorkAlreadyDoneGoesToReview()
     {
         await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]);
         var built = await Fixed.BuiltAndReviewed(jobs);
 
-        var ran = await Fixed.Fix(jobs, leaveNoCommit: true);
+        // The first fix pushes its work, and its check fails: a failure in the card, run again.
+        var pushed = (string)(await Fixed.Fix(jobs, Built.Prepared(Fixed.Report(), checkExit: 1)))["head_commit"]!;
+        Assert.NotEqual((string)built["head_commit"]!, pushed);
+        Assert.Equal(("fixing", DevFlow.Jobs.RunStore.Again("The check failed with exit code 1")), ((await jobs.Card(4)).State, (await jobs.Card(4)).Reason));
 
-        // The branch is where the review left it, so the run failed in the card, and, a first
-        // failure, the card is fixed again in the same round, see "Stops".
-        Assert.Equal((string)built["head_commit"]!, (string)ran["head_commit"]!);
-        var run = (await jobs.Runs())[2];
-        Assert.Equal("fix", run.Kind);
-        Assert.Equal("failed_in_card", run.Result);
-        Assert.Equal(FixRounds.NoNewCommit, run.Reason);
+        // The second is handed that commit, finds the work there, changes nothing, and passes.
+        var ran = await Fixed.Fix(jobs, Built.Prepared(Fixed.Report(("B1", "Already fixed on the branch: useList reads the empty state on every change."))), leaveNoCommit: true);
+        Assert.Equal(pushed, (await Fixed.FixRun(jobs, (Guid)ran["job_id"]!)).FromCommit);
+        Assert.Equal(pushed, (string)ran["head_commit"]!);
         var card = await Built.Card(jobs, 4);
-        Assert.Equal("fixing", card.State);
-        Assert.Equal(DevFlow.Jobs.RunStore.Again(FixRounds.NoNewCommit), card.Reason);
-        var (_, story) = await Built.Get(jobs, $"/devflow/api/projects/{jobs.Project}/cards/4");
-        Assert.True((bool)story!["runs"]![0]!["in_card"]!);
+        Assert.Equal(("reviewing", PullRequestOpener.ToReview), (card.State, card.Reason));
+        Assert.Equal(0, (await Stops.Stop.Card(jobs, 4)).InCardFailures);
+
+        // Its review is of the commit the failed fix pushed.
+        Fixed.Later(jobs);
+        var review = await jobs.Job();
+        Assert.Equal((Job.Review, pushed), ((string)review["kind"]!, (string)review["to_review"]!["commit"]!));
+    }
+
+    /// <summary>The in-a-row stop is unchanged for runs that really failed: two fixes in a row that
+    /// fail in the card, the branch where the first left it, stop the card.</summary>
+    [Fact]
+    public async Task ARealFailureStillCountsInARow()
+    {
+        const string Failed = "The fix failed: it reached the most turns, 200 turns";
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]);
+        await Fixed.BuiltAndReviewed(jobs);
+
+        await Fixed.Fix(jobs, Stops.Stop.InCard(), leaveNoCommit: true);
+        var card = await Stops.Stop.Card(jobs, 4);
+        Assert.Equal(("fixing", DevFlow.Jobs.RunStore.Again(Failed), 1), (card.State, card.Reason, card.InCardFailures));
+
+        await Fixed.Fix(jobs, Stops.Stop.InCard(), leaveNoCommit: true);
+        card = await Stops.Stop.Card(jobs, 4);
+        Assert.Equal(("stopped", DevFlow.Jobs.RunStore.Twice(Failed)), (card.State, card.Reason));
+        Assert.Equal(["build", "review", "fix", "fix"], (await jobs.Runs()).Select(run => run.Kind));
     }
 
     /// <summary>

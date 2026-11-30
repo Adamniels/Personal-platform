@@ -317,6 +317,75 @@ public sealed class ReviewJobTests
         }
     }
 
+    /// <summary>
+    /// A head with a review is handed out for review again once a fix that succeeded has ended since
+    /// that review, even with the head unchanged, and not before: for a card's, a whole feature's and
+    /// a setup's head alike. "Not before" is each put back in <c>reviewing</c> right after its
+    /// review, a state no route makes, with nothing handed out.
+    /// </summary>
+    [Fact]
+    public async Task AHeadIsReviewedAgainAfterAFixAnsweredIt()
+    {
+        var argued = Fixing.Fixed.Report(("B1", "Not changed: it is read on every change already."));
+
+        // A card's head.
+        await using (var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]))
+        {
+            var head = (string)(await Fixing.Fixed.BuiltAndReviewed(jobs))["head_commit"]!;
+            await Merging.Merged.Sql(jobs, "UPDATE cards SET state = 'reviewing' WHERE project_id = @project AND number = 4");
+            Later(jobs);
+            Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
+
+            await Merging.Merged.Sql(jobs, "UPDATE cards SET state = 'fixing' WHERE project_id = @project AND number = 4");
+            await Fixing.Fixed.Fix(jobs, Built.Prepared(argued.DeepClone()), leaveNoCommit: true);
+            Later(jobs);
+            var job = await jobs.Job();
+            Assert.Equal((Job.Review, head), ((string)job["kind"]!, (string)job["to_review"]!["commit"]!));
+        }
+
+        // A whole feature's head.
+        await using (var jobs = await Features.Ending.Feature())
+        {
+            var head = await Features.Reviewing.Published(jobs);
+            await Features.Reviewing.Review(jobs, Built.Verdict("changes"));
+            await Merging.Merged.Sql(jobs, $"UPDATE features SET state = 'reviewing', review_commit = '{head}' WHERE project_id = @project");
+            Later(jobs);
+            Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
+
+            await Merging.Merged.Sql(jobs, "UPDATE features SET state = 'fixing', review_commit = NULL WHERE project_id = @project");
+            await Features.FeatureFixing.Fix(jobs, Built.Prepared(argued.DeepClone()), leaveNoCommit: true);
+            await Features.Reviewing.Minute(jobs);
+            Later(jobs);
+            var job = await jobs.Job();
+            Assert.Equal((Job.FeatureReview, head), ((string)job["kind"]!, (string)job["to_review_feature"]!["commit"]!));
+        }
+
+        // A setup's head.
+        await using (var jobs = await Setup.SetupRunTests.Unset())
+        {
+            var job = await Setup.SetupRunTests.Next(jobs);
+            Setup.SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", Setup.SetupRunTests.GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.Jobs.ProjectFile()));
+            var head = await Setup.SetupRunTests.Push(jobs);
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, job, Setup.SetupRunTests.Result(head))).Response.StatusCode);
+            await Setup.SetupRunTests.Tend(jobs);
+            var review = await Setup.SetupRunTests.Next(jobs);
+            var changes = Jobs.Jobs.Result(Setup.SetupRunTests.SetupWorker, "devflow/setup", Built.Verdict("changes"), checkExit: null);
+            changes["head_commit"] = head;
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, review, changes)).Response.StatusCode);
+            await Merging.Merged.Sql(jobs, "UPDATE setups SET state = 'reviewing' WHERE project_id = @project");
+            Later(jobs);
+            Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next(Setup.SetupRunTests.SetupWorker)).Response.StatusCode);
+
+            await Merging.Merged.Sql(jobs, "UPDATE setups SET state = 'fixing' WHERE project_id = @project");
+            var fix = await Setup.SetupRunTests.Next(jobs);
+            var answered = Setup.SetupRunTests.Answering("Kept the recipe.", ("B1", "Not changed: the tests need the server."));
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, fix, Setup.SetupRunTests.Result(head, answered))).Response.StatusCode);
+            await Setup.SetupRunTests.Tend(jobs);
+            var again = await Setup.SetupRunTests.Next(jobs);
+            Assert.Equal((Job.Review, head), ((string)again["kind"]!, (string)again["to_review"]!["commit"]!));
+        }
+    }
+
     /// <summary>Each item's <c>label</c> beside its <paramref name="text"/> field.</summary>
     private static List<(string, string)> Labelled(JsonNode items, string text) =>
         [.. items.AsArray().Select(item => ((string)item!["label"]!, (string)item[text]!))];

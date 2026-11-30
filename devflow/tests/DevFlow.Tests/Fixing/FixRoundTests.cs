@@ -53,4 +53,26 @@ public sealed class FixRoundTests
             Assert.Equal(("fixing", FixRounds.Asked(5, 10), 5), ((await jobs.Card(4)).State, (await jobs.Card(4)).Reason, await Fixed.RoundsUsed(jobs, 4)));
         }
     }
+
+    /// <summary>A fix that only argued uses its round like any fix, so arguing cannot loop: with the
+    /// rounds used up, the next changes stops the card.</summary>
+    [Fact]
+    public async Task ARoundSpentOnArguingCountsAsARound()
+    {
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]);
+        await Merged.Sql(jobs, "UPDATE project_settings SET fix_rounds_card = 2 WHERE project_id = @project");
+        await Fixed.BuiltAndReviewed(jobs);
+
+        for (var round = 1; round <= 2; round++)
+        {
+            Assert.Equal(("fixing", FixRounds.Asked(round, 2)), ((await jobs.Card(4)).State, (await jobs.Card(4)).Reason));
+            await Fixed.Fix(jobs, Built.Prepared(Fixed.Report(("B1", "Not changed: the list already reads it on every change."))), leaveNoCommit: true);
+            Assert.Equal("reviewing", (await jobs.Card(4)).State);
+            await Built.Review(jobs, Built.Verdict("changes"));
+        }
+
+        Assert.Equal(("stopped", FixRounds.UsedUp), ((await jobs.Card(4)).State, (await jobs.Card(4)).Reason));
+        Assert.Equal(2, await Fixed.RoundsUsed(jobs, 4));
+        Assert.Equal(["build", "review", "fix", "review", "fix", "review"], (await jobs.Runs()).Select(run => run.Kind));
+    }
 }

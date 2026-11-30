@@ -75,9 +75,11 @@ public static class ReviewStore
     }
 
     /// <summary>
-    /// The card's current review: its newest for the card's head commit, the one its newest build
-    /// that succeeded left. A review for an older commit does not count for the head, so a commit
-    /// pushed after a review needs a new one. Null when the head has none, or there is no such card.
+    /// The card's current review: its newest for the card's head commit, the one its newest build or
+    /// fix that succeeded left, by when it was recorded, so a review after a fix that left the head
+    /// where it was replaces the one that fix answered. A review for an older commit does not count
+    /// for the head, so a commit pushed after a review needs a new one. Null when the head has none,
+    /// or there is no such card.
     /// </summary>
     public static async Task<KeptReview?> Current(UserDb database, Guid userId, Guid projectId, int card, CancellationToken cancellationToken)
     {

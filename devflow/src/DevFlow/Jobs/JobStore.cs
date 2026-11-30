@@ -230,9 +230,21 @@ public static class JobStore
         AND {Watching.WatchStore.FeatureWatchedSql}
         """;
 
+    /// <summary>
+    /// When the run <see cref="HeadOf"/> names ended, as SQL over <c>cards</c>: the card's newest
+    /// build or fix that succeeded; null before one did. A review recorded since answers that run.
+    /// </summary>
+    private const string HeadEndedOf = """
+        (SELECT b.finished_at FROM runs b
+         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix') AND b.result = 'succeeded'
+         ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
+        """;
+
     /// <summary>What makes a card one to review, as SQL over <c>cards</c>: reviewing, with its pull
-    /// request open, picked with its body kept, no run under way, a head commit no kept review
-    /// is for, and, for a card of a feature, its feature's branch watched.</summary>
+    /// request open, picked with its body kept, no run under way, a head commit with no review of it
+    /// recorded since the build or fix that left it ended, and, for a card of a feature, its
+    /// feature's branch watched. A fix that succeeded leaving the head where it was is reviewed
+    /// again, of the same commit.</summary>
     internal const string Reviewable = $"""
         cards.project_id = @projectId AND cards.state = 'reviewing' AND cards.pull_request_number IS NOT NULL
         AND cards.picked_body IS NOT NULL
@@ -240,7 +252,8 @@ public static class JobStore
                         WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number AND runs.finished_at IS NULL)
         AND {HeadOf} IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM reviews v
-                        WHERE v.project_id = cards.project_id AND v.card_number = cards.number AND v.reviewed_commit = {HeadOf})
+                        WHERE v.project_id = cards.project_id AND v.card_number = cards.number AND v.reviewed_commit = {HeadOf}
+                          AND v.reviewed_at >= {HeadEndedOf})
         AND {Watching.WatchStore.FeatureWatchedSql}
         """;
 
@@ -266,12 +279,25 @@ public static class JobStore
         """;
 
     /// <summary>
+    /// When a feature's newest fix of the whole feature that succeeded ended, as SQL over
+    /// <c>features</c>, or <c>-infinity</c> before one did: a review of the feature recorded before
+    /// it is one that fix answered, which no longer decides the feature's head, whether or not the
+    /// fix moved it.
+    /// </summary>
+    internal const string FeatureFixedAt = """
+        coalesce((SELECT max(x.finished_at) FROM runs x
+                  WHERE x.project_id = features.project_id AND x.feature_number = features.number
+                    AND x.kind = 'feature_fix' AND x.result = 'succeeded'), '-infinity')
+        """;
+
+    /// <summary>
     /// What makes a feature one to review as a whole, as SQL over <c>features</c>:
     /// <c>reviewing</c>, with its pull request, its branch made and picked with its body kept, no run
     /// of the feature under way, a commit the minute found no review covering, which is still where
-    /// its branch is, <see cref="FeatureHeadOf"/>, with no review kept for it and no review that
-    /// failed there, and its branch's watch read since <c>@watchedSince</c>. See "Reviewing a
-    /// feature" in devflow/README.md.
+    /// its branch is, <see cref="FeatureHeadOf"/>, with no review of it recorded since the feature's
+    /// newest fix that succeeded, <see cref="FeatureFixedAt"/>, and no review that failed there, and
+    /// its branch's watch read since <c>@watchedSince</c>. See "Reviewing a feature" in
+    /// devflow/README.md.
     /// </summary>
     private const string FeatureReviewable = $"""
         features.project_id = @projectId AND features.state = 'reviewing' AND features.pull_request_number IS NOT NULL
@@ -282,7 +308,8 @@ public static class JobStore
         AND NOT EXISTS (SELECT 1 FROM runs
                         WHERE runs.project_id = features.project_id AND runs.feature_number = features.number AND runs.finished_at IS NULL)
         AND NOT EXISTS (SELECT 1 FROM feature_reviews v
-                        WHERE v.project_id = features.project_id AND v.feature_number = features.number AND v.reviewed_commit = features.review_commit)
+                        WHERE v.project_id = features.project_id AND v.feature_number = features.number AND v.reviewed_commit = features.review_commit
+                          AND v.reviewed_at >= {FeatureFixedAt})
         AND EXISTS (SELECT 1 FROM branch_watches wb
                     WHERE wb.project_id = features.project_id AND wb.feature_id = features.id AND wb.last_read_at >= @watchedSince)
         """;

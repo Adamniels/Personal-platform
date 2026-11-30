@@ -78,8 +78,9 @@ public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, Ti
     /// as the user: <c>reviewing</c>, <c>waiting_for_owner</c> or <c>ready</c>, with their pull
     /// request, the default branch brought in, every card done, no run of their own under way, and
     /// their branch's watch read in the last five minutes and since Dev flow's last merge or push
-    /// there, so the commit it names holds what Dev flow put there; each with its latest review, the
-    /// clean merges Dev flow made on its branch, and when its head was pushed: the time Dev flow
+    /// there, so the commit it names holds what Dev flow put there; each with its latest review
+    /// recorded since its newest fix of the whole feature that succeeded, none when a fix answered
+    /// every review, the clean merges Dev flow made on its branch, and when its head was pushed: the time Dev flow
     /// recorded its merge or its push, or the feature's last change for a head pushed by the owner.
     /// The project's repository with them, null for a project the user does not have.
     /// </summary>
@@ -97,7 +98,7 @@ public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, Ti
             }
 
             var rows = (await transaction.Connection!.QueryAsync<DueRow>(new CommandDefinition(
-                """
+                $"""
                 SELECT f.id AS Id, f.number AS Number, f.branch AS Branch, f.state AS State, f.reason AS Reason, f.review_commit AS ReviewCommit,
                        f.review_failed_at AS ReviewFailedAt, f.fix_failed_at AS FixFailedAt, f.fix_round AS RoundsUsed, f.ci_passed_commit AS CiPassed,
                        (SELECT s.fix_rounds_feature FROM project_settings s WHERE s.project_id = f.project_id) AS MostRounds,
@@ -110,6 +111,7 @@ public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, Ti
                 JOIN branch_watches wb ON wb.project_id = f.project_id AND wb.feature_id = f.id
                 LEFT JOIN LATERAL (SELECT run_id, reviewed_commit, verdict FROM feature_reviews
                                    WHERE feature_reviews.project_id = f.project_id AND feature_reviews.feature_number = f.number
+                                     AND feature_reviews.reviewed_at >= (SELECT {Jobs.JobStore.FeatureFixedAt} FROM features WHERE features.id = f.id)
                                    ORDER BY reviewed_at DESC, run_id DESC LIMIT 1) v ON true
                 WHERE f.project_id = @projectId AND f.state IN ('reviewing', 'waiting_for_owner', 'ready')
                   AND f.pull_request_number IS NOT NULL AND f.branch IS NOT NULL AND f.bring_in_failed_at IS NULL

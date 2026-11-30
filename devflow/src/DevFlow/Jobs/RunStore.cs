@@ -171,14 +171,15 @@ public static class RunStore
     /// <summary>
     /// How a fix's result ends its run, in this order: a failure outside the card puts the card back
     /// in <c>fixing</c>, to be fixed again in the same round; a failure in the card, a report that
-    /// does not match its form or that stopped, a branch left at <paramref name="fromCommit"/>, the
-    /// commit the fix was handed, which is <see cref="FixRounds.NoNewCommit"/>, and a check that did
-    /// not run or failed each stop it with why; anything else succeeded, and the card goes back to
-    /// <c>reviewing</c>, for a fresh review of its new head. A report whose replies do not answer
-    /// <paramref name="handed"/>, the labels the fix was handed, does not match its form, see
+    /// does not match its form or that stopped, a branch with no commit named, which is
+    /// <see cref="NothingPushed"/>, and a check that did not run or failed each stop it with why;
+    /// anything else succeeded, and the card goes back to <c>reviewing</c>, for a fresh review of its
+    /// head, whether or not the fix moved it from the commit it was handed: a fix that argued every
+    /// finding, or found the work already on its branch, did its job. A report whose replies do not
+    /// answer <paramref name="handed"/>, the labels the fix was handed, does not match its form, see
     /// <see cref="RepliesCheck"/>.
     /// </summary>
-    public static RunEnding JudgeFix(RunResult result, string fromCommit, FindingLabels handed)
+    public static RunEnding JudgeFix(RunResult result, FindingLabels handed)
     {
         ArgumentNullException.ThrowIfNull(result);
         if (!result.Succeeded)
@@ -195,13 +196,19 @@ public static class RunStore
             return built;
         }
 
-        if (result.HeadCommit is null || string.Equals(result.HeadCommit, fromCommit, StringComparison.Ordinal))
+        // A worker names the branch's commit after every push, moved or not; none means nothing was
+        // pushed, so there is no head to review.
+        if (result.HeadCommit is null)
         {
-            return new RunEnding("failed_in_card", FixRounds.NoNewCommit, "stopped", Retry: true);
+            return new RunEnding("failed_in_card", NothingPushed, "stopped", Retry: true);
         }
 
         return built.Result == "succeeded" ? new RunEnding("succeeded", null, "reviewing") : built;
     }
+
+    /// <summary>Why a fix that answered a success failed all the same: it named no commit on its
+    /// branch, so nothing was pushed.</summary>
+    public const string NothingPushed = "Nothing was pushed to the branch";
 
     /// <summary>
     /// How a conflict's result ends its run, in this order: a failure outside the job leaves its
@@ -266,16 +273,16 @@ public static class RunStore
     /// How a whole feature's fix ends its run, in this order: a failure outside the job leaves the
     /// feature <c>fixing</c>, to be fixed again in the same round, counting nothing; a failure in the
     /// job, a report that does not match its form, a check that did not run or failed, which the
-    /// worker pushes nothing for, and a branch left at <paramref name="fromCommit"/>,
-    /// <see cref="FixRounds.NoNewCommit"/>, each run it again once and leave it
-    /// <c>waiting_for_owner</c> as the second in a row from the same commit, see
-    /// <see cref="RunEnding.Retry"/>; a time limit and a report that stopped leave it waiting at once;
-    /// anything else succeeded, and the feature goes back to <c>reviewing</c>, for a fresh review of
-    /// its new head. A feature is never stopped by its fix: the owner reviews it anyway. A report
-    /// whose replies do not answer <paramref name="handed"/>, the labels the fix was handed, does not
-    /// match its form, see <see cref="RepliesCheck"/>.
+    /// worker pushes nothing for, and a success that names no commit, <see cref="NothingPushed"/>,
+    /// each run it again once and leave it <c>waiting_for_owner</c> as the second in a row from the
+    /// same commit, see <see cref="RunEnding.Retry"/>; a time limit and a report that stopped leave it
+    /// waiting at once; anything else succeeded, and the feature goes back to <c>reviewing</c>, for a
+    /// fresh review of its head, whether or not the fix moved it. A feature is never stopped by its
+    /// fix: the owner reviews it anyway. A report whose replies do not answer
+    /// <paramref name="handed"/>, the labels the fix was handed, does not match its form, see
+    /// <see cref="RepliesCheck"/>.
     /// </summary>
-    public static RunEnding JudgeFeatureFix(RunResult result, string fromCommit, FindingLabels handed)
+    public static RunEnding JudgeFeatureFix(RunResult result, FindingLabels handed)
     {
         ArgumentNullException.ThrowIfNull(result);
         if (!result.Succeeded)
@@ -293,8 +300,8 @@ public static class RunStore
             return built with { CardState = "waiting_for_owner", CardReason = null, Retry = built.Result != "stopped" };
         }
 
-        return result.HeadCommit is null || string.Equals(result.HeadCommit, fromCommit, StringComparison.Ordinal)
-            ? new RunEnding("failed_in_card", FixRounds.NoNewCommit, "waiting_for_owner", Retry: true)
+        return result.HeadCommit is null
+            ? new RunEnding("failed_in_card", NothingPushed, "waiting_for_owner", Retry: true)
             : new RunEnding("succeeded", null, "reviewing");
     }
 
@@ -547,10 +554,10 @@ public static class RunStore
             {
                 // The rounds as the project has them now, so a change takes effect at this verdict.
                 Job.Review => JudgeReview(result, run.RoundsUsed, settings.FixRoundsCard),
-                Job.Fix => JudgeFix(result, run.FromCommit!, handed!),
+                Job.Fix => JudgeFix(result, handed!),
                 Job.Conflict => JudgeConflict(result, run.FromCommit!),
                 Job.FeatureReview => JudgeFeatureReview(result),
-                Job.FeatureFix => JudgeFeatureFix(result, run.FromCommit!, handed!),
+                Job.FeatureFix => JudgeFeatureFix(result, handed!),
                 Job.Read => JudgeRead(result, readCards),
                 Job.RecipeCheck => Setup.SetupStore.Judge(result),
                 // The rounds as the project has them now, as a card's review reads them.
@@ -1130,7 +1137,8 @@ public static class RunStore
     /// <summary>
     /// Moves a feature whose fix has just ended, only while it is still <c>fixing</c>: on a success
     /// to <c>reviewing</c>, <see cref="Features.FeatureFix.Fixed"/>, for the minute to queue a review
-    /// of its new head once its watch has read it, with what the fix answered cleared; on a failure
+    /// of its head once its watch has read it, with what the fix answered cleared, and the commit a
+    /// review last failed at forgotten, since a fix that left the head there has answered since; on a failure
     /// outside the job, or a run lost, it stays there in the same round, to be fixed again; on a
     /// failure in the job that runs it again, the first from <paramref name="fromCommit"/>, it stays
     /// there with <see cref="Features.FeatureFix.Again"/> and remembers the commit; on the second in a
@@ -1166,7 +1174,8 @@ public static class RunStore
                 next_fix_round = CASE WHEN @succeeded THEN NULL ELSE next_fix_round END,
                 fix_review_id = CASE WHEN @succeeded THEN NULL ELSE fix_review_id END,
                 fix_comments = CASE WHEN @succeeded THEN NULL ELSE fix_comments END,
-                review_commit = CASE WHEN @succeeded THEN NULL ELSE review_commit END
+                review_commit = CASE WHEN @succeeded THEN NULL ELSE review_commit END,
+                review_failed_at = CASE WHEN @succeeded THEN NULL ELSE review_failed_at END
             WHERE project_id = @projectId AND number = @number AND state = 'fixing'
             """,
             new { projectId, number, state, said, remember, succeeded, now },

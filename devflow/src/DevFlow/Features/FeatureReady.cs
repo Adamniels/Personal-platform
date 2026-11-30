@@ -16,7 +16,9 @@ public sealed record ReviewOfFeature(string Commit, string Verdict);
 /// </summary>
 /// <param name="Head">The feature branch's head.</param>
 /// <param name="FailedAt">The commit its review last failed at in the job, null otherwise.</param>
-/// <param name="Latest">Its newest review, null before any.</param>
+/// <param name="Latest">Its newest review recorded since its newest fix of the whole feature
+/// that succeeded, null before any and when such a fix answered every review, so a head a fix left
+/// where it was is reviewed again rather than fixed again.</param>
 /// <param name="CleanMerges">Each merge commit Dev flow made bringing the default branch in, and the
 /// feature branch's commit it merged into, from <c>merges_made</c>; a conflict's resolution is
 /// never among them, since an agent made it.</param>

@@ -117,15 +117,16 @@ public sealed class StopTests
         Fixed.Later(fixing);
         await Fixed.BuiltAndReviewed(fixing);
         Assert.Equal(0, (await Stop.Card(fixing, 4)).InCardFailures);
-        await Fixed.Fix(fixing, leaveNoCommit: true);
+        const string FixFailed = "The fix failed: it reached the most turns, 200 turns";
+        await Fixed.Fix(fixing, Stop.InCard(), leaveNoCommit: true);
         card = await Stop.Card(fixing, 4);
         Assert.Equal("fixing", card.State);
-        Assert.Equal(RunStore.Again(FixRounds.NoNewCommit), card.Reason);
+        Assert.Equal(RunStore.Again(FixFailed), card.Reason);
         Assert.Equal(1, card.FixRounds);
-        await Fixed.Fix(fixing, leaveNoCommit: true);
+        await Fixed.Fix(fixing, Stop.InCard(), leaveNoCommit: true);
         card = await Stop.Card(fixing, 4);
         Assert.Equal("stopped", card.State);
-        Assert.Equal(RunStore.Twice(FixRounds.NoNewCommit), card.Reason);
+        Assert.Equal(RunStore.Twice(FixFailed), card.Reason);
     }
 
     [Fact]
