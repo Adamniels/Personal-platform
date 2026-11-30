@@ -5,13 +5,19 @@ namespace DevFlow.Machine;
 /// <summary>
 /// The program, from its command to its exit code: <c>enroll &lt;address&gt; &lt;code&gt;</c> or
 /// <c>run</c>, and nothing else. <c>0</c> is done; <c>1</c> is Dev flow away, worth trying again; <c>2</c> is
-/// something to fix first, a wrong command, a refused code or a key file others may read. See "The
-/// machine program" in devflow/README.md.
+/// something to fix first, a wrong command, a refused code or a key file others may read; <c>75</c>
+/// is updated, for the service manager to start the new program. See "The machine program" in
+/// devflow/README.md.
 /// </summary>
 internal static class MachineProgram
 {
     public const int Failed = 1;
     public const int WrongSetting = 2;
+
+    /// <summary><c>EX_TEMPFAIL</c>: <c>run</c> replaced its own file with Dev flow's release, and
+    /// ends so launchd's <c>KeepAlive</c> and systemd's <c>Restart=on-failure</c>, which start
+    /// again a program that exits other than 0, start the new one.</summary>
+    public const int Updated = 75;
 
     public const string Usage = """
         Usage:
@@ -26,6 +32,10 @@ internal static class MachineProgram
     /// <param name="handler">Dev flow's handler, which tests give; a real connection
     /// otherwise.</param>
     /// <param name="time">The clock, which tests move; the system's otherwise.</param>
+    /// <param name="program">The file the program runs from, which an update replaces; its
+    /// process's own otherwise.</param>
+    /// <param name="codesign">The <c>codesign</c> an update signs with on macOS, a test's fake or
+    /// the one on <c>PATH</c>.</param>
     public static async Task<int> Run(
         IReadOnlyList<string> args,
         string folder,
@@ -35,7 +45,9 @@ internal static class MachineProgram
         TextWriter error,
         CancellationToken stopping,
         HttpMessageHandler? handler = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        string? program = null,
+        string codesign = "codesign")
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(machine);
@@ -47,7 +59,7 @@ internal static class MachineProgram
             case ["enroll", var address, var code]:
                 return await Enroll(address, code, file, machine, output, error, handler, stopping);
             case ["run"]:
-                return await RunLoop(file, machine, docker, output, error, handler, time ?? TimeProvider.System, stopping);
+                return await RunLoop(file, folder, machine, docker, output, error, handler, time ?? TimeProvider.System, program ?? Environment.ProcessPath, new Codesign(codesign), stopping);
             default:
                 await error.WriteLineAsync(Usage);
                 return WrongSetting;
@@ -90,7 +102,7 @@ internal static class MachineProgram
         }
     }
 
-    private static async Task<int> RunLoop(MachineFile file, ThisMachine machine, IDocker docker, TextWriter output, TextWriter error, HttpMessageHandler? handler, TimeProvider time, CancellationToken stopping)
+    private static async Task<int> RunLoop(MachineFile file, string folder, ThisMachine machine, IDocker docker, TextWriter output, TextWriter error, HttpMessageHandler? handler, TimeProvider time, string? program, Codesign codesign, CancellationToken stopping)
     {
         ArgumentNullException.ThrowIfNull(docker);
         if (file.Load(out var problem) is not { } enrolled)
@@ -106,6 +118,7 @@ internal static class MachineProgram
         var workerUrl = WorkerUrl.For(enrolled.Address);
         log.Write($"Workers call Dev flow at {workerUrl}.");
         var host = new DockerWorkerHost(docker, devFlow, workerUrl);
-        return await new MachineLoop(devFlow, machine, docker, host, new Reconciler(host, devFlow, devFlow, time, log), time, log).Run(stopping);
+        var update = new SelfUpdate(machine, folder, program, devFlow, codesign, time, log);
+        return await new MachineLoop(devFlow, machine, docker, host, new Reconciler(host, devFlow, devFlow, time, log), update, time, log).Run(stopping);
     }
 }

@@ -820,7 +820,9 @@ The Machines tab, `src/machines.tsx`, the last, lists the owner's machines from
 enrols or goes quiet shows without a reload. They are a `Card`, "Machines", with "1 of 2 online"
 as its caption, each machine an inset row: its name with a ghost "Remove" on the right; `Status`
 "Online", or "Offline" with "Not seen since <date and time>"; "macOS · arm64 · Program
-<version>", or "Not said hello yet" before its first hello; and "Docker running · <placed> of <Docker's> GB placed", the memory placed on the machine
+<version>", followed by " · Older than Dev flow's" when it is not Dev flow's release, or "Not said
+hello yet" before its first hello; when its last hello said why its program could not update,
+`Status` "Not updated", in the attention style, with that reason; and "Docker running · <placed> of <Docker's> GB placed", the memory placed on the machine
 against Docker's, shown to one decimal, in `--danger` at weight 500 and followed by ", more than
 Docker has" when it is more; or `Status` "No Docker", in the attention style since it needs the
 owner, with the reason the program gave, and "<placed> GB placed" when anything is, since Docker
@@ -2616,12 +2618,15 @@ The routes, in `MachineEndpoints`:
   missing, of the wrong shape, not made, used, or made an hour ago or more is `401` with an empty
   body.
 - `POST /devflow/api/machine/hello`, the machine's, with
-  `{"name", "os", "arch", "program_version", "docker", "docker_memory_bytes"}`: `os` and `arch` as
-  above, `docker` `running` or why Docker is not, each text 1 to 255 characters, and
-  `docker_memory_bytes`, Docker's `MemTotal` in bytes, more than zero, the one field that may be
-  left out or null, as it is while Docker is not running, else `422` naming it. It records
-  them and now as when the machine was last seen, and answers `{"release": "<DEVFLOW_RELEASE>"}`,
-  which the program updates itself to in a later slice.
+  `{"name", "os", "arch", "program_version", "docker", "docker_memory_bytes", "update_problem"}`:
+  `os` and `arch` as above, `docker` `running` or why Docker is not, each text 1 to 255
+  characters; `docker_memory_bytes`, Docker's `MemTotal` in bytes, more than zero, which may be
+  left out or null, as it is while Docker is not running; and `update_problem`, why the program
+  could not update itself to Dev flow's release, 1 to 500 characters, not only spaces, which may be
+  left out or null, as it is when no update failed; else `422` naming the field. It records
+  them, a hello without `update_problem` clearing the last one, and now as when the machine was
+  last seen, and answers `{"release": "<DEVFLOW_RELEASE>"}`, which the program updates itself to
+  when it is not its own, see "Updating itself" under "The machine program".
 - `POST /devflow/api/machine/sync`, the machine's, with
   `{"listed", "containers": [{"slot_id", "state", "recipe_version", "base_image"}], "slots": [{"slot_id", "state", "problem"}]}`: `listed`,
   required, whether Docker listed the containers this time, and `containers`, every container of
@@ -2665,12 +2670,15 @@ The routes, in `MachineEndpoints`:
   packed, as in a test build and on the dev stack. See "The base image" under "The machine
   program". It is `MachineEndpoints.BaseContextAnswer`, from `BaseContext`.
 - `GET /devflow/api/machines`, the user's, answers
-  `[{"id", "name", "os", "arch", "program_version", "docker", "docker_memory_bytes", "memory_placed_gb", "online", "last_seen_at"}]`,
+  `[{"id", "name", "os", "arch", "program_version", "docker", "docker_memory_bytes", "memory_placed_gb", "online", "last_seen_at", "update_problem", "program_current"}]`,
   by when each enrolled: `program_version` and `docker` null before its first hello,
   `docker_memory_bytes` as the last hello said it, null before the first and while Docker was not
   running; `memory_placed_gb`, the memory placed on the machine, the sum over its wanted slots,
   setup slots included, of each one's project's memory per worker, as `sync` answers it; and
-  `online` when it was seen less than 60 seconds ago. Never a key, and never another user's machine.
+  `online` when it was seen less than 60 seconds ago; `update_problem` as the last hello said it,
+  null when it did not; and `program_current`, whether `program_version` is Dev flow's release,
+  `DEVFLOW_RELEASE`, computed by the route rather than stored, so a release never leaves it stale,
+  and null before the first hello. Never a key, and never another user's machine.
 - `POST /devflow/api/machines/enrollment`, the user's, origin checked, answers
   `{"code", "expires_at", "command", "local_command"}` with `Cache-Control: no-store`, the one time
   the code is sent.
@@ -2678,11 +2686,13 @@ The routes, in `MachineEndpoints`:
   `204`, so the key is refused from its next request; `404` for a machine the caller does not
   have, another user's among them.
 
-The tables, from `migrations/0064_machines.sql` and `0069_docker_memory.sql`:
+The tables, from `migrations/0064_machines.sql`, `0069_docker_memory.sql` and
+`0073_update_problem.sql`:
 
 - `machines`, guarded like every scoped table: `id`, `user_id`, `name`, `os`, `arch`,
   `program_version` and `docker`, both null until the first hello and set together,
-  `docker_memory_bytes`, more than zero or null, set by each hello, `first_seen_at` and
+  `docker_memory_bytes`, more than zero or null, set by each hello, `update_problem`, 1 to 500
+  characters and not only spaces, or null, also set by each hello, `first_seen_at` and
   `last_seen_at`, with the unique `(id, user_id)` its key references.
 - `machine_keys`, guarded: `machine_id`, its primary key, `user_id`, `key_hash`, the 32 byte
   SHA-256, unique, and `created_at`, referencing `machines (id, user_id)` with `ON DELETE CASCADE`,
@@ -2727,7 +2737,8 @@ local command names, is `http` and may be set to such an address.
 `docker_memory_bytes`, from `docker info --format '{{json .}}'`, whose `MemTotal` is the memory,
 or, when that fails, why, as `docker`, with no memory. Then it calls `sync` every 10 seconds with
 every container of its own, and says hello again first whenever Docker's state or memory changed,
-or Dev flow was away. A turn when Docker cannot list its containers, not running or `docker ps`
+an update's problem changed, Dev flow was away, or an hour passed since the last. Each hello's
+`release` goes to `SelfUpdate`, see "Updating itself" below. A turn when Docker cannot list its containers, not running or `docker ps`
 failing, as after a reboot before Docker Desktop is up, syncs with `"listed": false` and no
 container, never a list from before nor an empty one in its place, so the machine stays seen and
 Dev flow deletes no slot whose container may still be there. Dev flow away, by no answer,
@@ -2862,10 +2873,34 @@ starts after it.
 `host.docker.internal` on the same scheme and port, which `--add-host` makes the machine on Linux
 as on Docker Desktop; any other address is given as it is. It is `WorkerUrl`.
 
+**Updating itself.** At each hello, at start and every hour after, the program compares the
+`release` hello answers with its own version, `DevFlowRelease`. Equal, nothing happens, `dev`
+against `dev` among them. Otherwise `SelfUpdate`:
+
+1. downloads `GET /devflow/machine/devflow-machine-<its runtime>` into the state folder as
+   `devflow-machine.update`, hashing it as it writes, in at most 10 minutes;
+2. checks the SHA-256 against `X-Devflow-Sha256`, and on macOS signs it ad hoc,
+   `codesign --force --sign -`, as the install script does;
+3. sets mode 755 and renames it over `devflow-machine` in the state folder, which is atomic on one
+   file system and leaves the running program's open file as it was;
+4. exits `75`, `EX_TEMPFAIL`, `MachineProgram.Updated`. The LaunchAgent's `KeepAlive` with
+   `SuccessfulExit` false and the unit's `Restart=on-failure` start the new program, which says
+   hello with the new version.
+
+It only replaces `devflow-machine` in the state folder, and only when it runs from there, so a
+program run from anywhere else never overwrites the file that started it; it says so as its
+problem. It starts, stops and removes no container: the new program finds its workers by their
+labels and goes on reconciling. A download that fails or is refused, a SHA-256 that is not the
+header's, a signing that fails or a file that cannot be written keeps the program's file as it
+was, removes the temporary one, logs why, and says it in the next hello as `update_problem`, at
+most 500 characters, which the Machines tab shows. That release is tried again an hour later,
+at a hello, and another release at once; a hello on Dev flow's release clears the problem.
+
 **Its exit codes.** `0` done: enrolled, stopped, or removed from Dev flow. `1` Dev flow away while
 enrolling, worth trying again. `2` something to fix first: a wrong command, which prints how to use
 it, a refused code, a machine not enrolled, a `machine.json` others may read, no `HOME`, or an OS
-or architecture Dev flow does not take.
+or architecture Dev flow does not take. `75` updated: the program's file is now Dev flow's release,
+and the service manager starts it, see "Updating itself".
 
 **Installing it.** The command "Add a machine" shows,
 `curl -fsSL '<address>/devflow/machine/install.sh' | sh -s -- '<address>' '<code>'`, run as the
@@ -2903,8 +2938,8 @@ code.
 relative `XDG_DATA_HOME` ignored as the program ignores it. The program is `devflow-machine` there,
 and the key `machine.json`, which `enroll` writes. The service runs `devflow-machine run`, with the
 installer's own `PATH`, so `docker` and its credential helper are found as they are in the shell
-that ran the command, and is started again when it fails, but not when it exits `0`, as a machine
-removed on the Machines tab does:
+that ran the command, and is started again when it fails or exits `75` after updating itself, but
+not when it exits `0`, as a machine removed on the Machines tab does:
 
 - on macOS, a LaunchAgent, `~/Library/LaunchAgents/devflow.machine.plist`, label
   `devflow.machine`, `RunAtLoad`, `KeepAlive` with `SuccessfulExit` false, and
@@ -2981,7 +3016,9 @@ with the same two database strings. They run the program in process against Dev 
 script put first on the program's `PATH` that answers from files a test writes and records its
 arguments. `MachineEnrollTests` checks `enroll` and the key file, `MachineRunTests` `run`, its
 waits and its exits and that a slot's state reaches the Workers card, `DockerCliTests` the seam,
-`ReconcilerTests` the reconciler against `FakeWorkerHost`, replacing a worker that is not
+`SelfUpdateTests` updating itself, against Dev flow's download route in process and
+`FakeCodesign/codesign`, a script put first on the program's `PATH` that signs or fails as a test
+says, `ReconcilerTests` the reconciler against `FakeWorkerHost`, replacing a worker that is not
 current among it, `BaseImageTests` building the base image from Dev flow's context and removing the
 old ones, against the fake `docker` and the context route in memory, `DockerWorkerHostTests` building, building ahead, starting, a container in the
 way and removing a project's unused images against the fake `docker`, which checks the key reaches its

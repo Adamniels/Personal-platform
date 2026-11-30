@@ -9,7 +9,9 @@ namespace DevFlow.Machines;
 /// <summary>What a machine reports when it says hello, each already checked by the route.</summary>
 /// <param name="DockerMemoryBytes">Docker's memory, its <c>MemTotal</c>; null when Docker is not
 /// running and so cannot say.</param>
-public sealed record MachineReport(string Name, string Os, string Arch, string ProgramVersion, string Docker, long? DockerMemoryBytes);
+/// <param name="UpdateProblem">Why the program could not update itself; null when it did not say,
+/// which clears what it said before.</param>
+public sealed record MachineReport(string Name, string Os, string Arch, string ProgramVersion, string Docker, long? DockerMemoryBytes, string? UpdateProblem = null);
 
 /// <summary>A machine as the user's list answers it.</summary>
 /// <param name="Id">The machine's id.</param>
@@ -25,7 +27,11 @@ public sealed record MachineReport(string Name, string Os, string Arch, string P
 /// <param name="Online">Whether it was seen less than <see cref="MachineStore.OnlineFor"/>
 /// ago.</param>
 /// <param name="LastSeenAt">When it enrolled or last said hello.</param>
-public sealed record Machine(Guid Id, string Name, string Os, string Arch, string? ProgramVersion, string? Docker, long? DockerMemoryBytes, int MemoryPlacedGb, bool Online, DateTimeOffset LastSeenAt);
+/// <param name="UpdateProblem">Why its program could not update itself to Dev flow's release, as
+/// its last hello said; null when it did not say.</param>
+/// <param name="ProgramCurrent">Whether its program's version is Dev flow's release, null before its
+/// first hello; set by the route, which knows the release.</param>
+public sealed record Machine(Guid Id, string Name, string Os, string Arch, string? ProgramVersion, string? Docker, long? DockerMemoryBytes, int MemoryPlacedGb, bool Online, DateTimeOffset LastSeenAt, string? UpdateProblem, bool? ProgramCurrent);
 
 /// <summary>
 /// Each user's machines: a machine saying hello as its user, through the door, from the
@@ -52,13 +58,14 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
                 (SELECT coalesce(sum(coalesce(ps.worker_memory_gb, @memory)), 0)::int
                  FROM worker_slots s LEFT JOIN project_settings ps ON ps.project_id = s.project_id
                  WHERE s.machine_id = m.id AND s.wanted) AS MemoryPlacedGb,
-                m.last_seen_at > @since AS Online, m.last_seen_at AS LastSeenAt
+                m.last_seen_at > @since AS Online, m.last_seen_at AS LastSeenAt,
+                m.update_problem AS UpdateProblem
             FROM machines m ORDER BY m.first_seen_at, m.id
             """,
             new { since, memory = Projects.WorkerMemory.Default },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken);
-        return [.. rows.Select(row => new Machine(row.Id, row.Name, row.Os, row.Arch, row.ProgramVersion, row.Docker, row.DockerMemoryBytes, row.MemoryPlacedGb, row.Online, GitHubLink.Utc(row.LastSeenAt)))];
+        return [.. rows.Select(row => new Machine(row.Id, row.Name, row.Os, row.Arch, row.ProgramVersion, row.Docker, row.DockerMemoryBytes, row.MemoryPlacedGb, row.Online, GitHubLink.Utc(row.LastSeenAt), row.UpdateProblem, ProgramCurrent: null))];
     }
 
     /// <summary>
@@ -110,10 +117,10 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
         return await database.InUserTransaction(caller.UserId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             UPDATE machines SET name = @name, os = @os, arch = @arch, program_version = @programVersion, docker = @docker,
-                docker_memory_bytes = @dockerMemoryBytes, last_seen_at = @now
+                docker_memory_bytes = @dockerMemoryBytes, update_problem = @updateProblem, last_seen_at = @now
             WHERE id = @machineId
             """,
-            new { caller.MachineId, report.Name, report.Os, report.Arch, report.ProgramVersion, report.Docker, report.DockerMemoryBytes, now },
+            new { caller.MachineId, report.Name, report.Os, report.Arch, report.ProgramVersion, report.Docker, report.DockerMemoryBytes, report.UpdateProblem, now },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken) > 0;
     }
@@ -231,5 +238,5 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
 
     private sealed record SlotRow(Guid Id, Guid ProjectId, string Repository, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy);
 
-    private sealed record Row(Guid Id, string Name, string Os, string Arch, string? ProgramVersion, string? Docker, long? DockerMemoryBytes, int MemoryPlacedGb, bool Online, DateTime LastSeenAt);
+    private sealed record Row(Guid Id, string Name, string Os, string Arch, string? ProgramVersion, string? Docker, long? DockerMemoryBytes, int MemoryPlacedGb, bool Online, DateTime LastSeenAt, string? UpdateProblem);
 }

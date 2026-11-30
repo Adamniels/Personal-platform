@@ -8715,3 +8715,71 @@ def test_a_machine_shows_docker_and_memory_placed(
     ):
         check(page)
     capture(page, "devflow-machine-docker")
+
+
+def _say_version(
+    playwright, base_url: str, key: str, name: str, version: str, problem: str | None
+):
+    """The machine program's hello as it says its version, and why it could not
+    update when it could not. Answers Dev flow's release."""
+    machine = playwright.request.new_context(
+        base_url=base_url, ignore_https_errors=True
+    )
+    try:
+        hello = machine.post(
+            "/devflow/api/machine/hello",
+            data={
+                "name": name,
+                "os": "macos",
+                "arch": "arm64",
+                "program_version": version,
+                "docker": "running",
+                "docker_memory_bytes": 8 * 1024**3,
+                "update_problem": problem,
+            },
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        assert hello.status == 200, hello.text()
+        return hello.json()["release"]
+    finally:
+        machine.dispose()
+
+
+def test_a_machine_on_an_older_version_shows_why_it_could_not_update(
+    page: Page, invite_code: str, base_url: str, viewport: str, playwright
+):
+    register_and_log_in(page, invite_code, base_url)
+    _, mini_key = _new_machine_key(
+        page, playwright, base_url, "mac-mini", "macos", "arm64"
+    )
+    _, box_key = _new_machine_key(
+        page, playwright, base_url, "build-box", "macos", "arm64"
+    )
+    # The Mac mini runs Dev flow's release; the build box an older one, whose
+    # update failed.
+    release = _say_version(playwright, base_url, mini_key, "mac-mini", "dev", None)
+    _say_version(playwright, base_url, mini_key, "mac-mini", release, None)
+    problem = (
+        f"Signing the program for {release} failed: the codesign_allocate"
+        " helper tool cannot be found or used."
+    )
+    _say_version(playwright, base_url, box_key, "build-box", "2026.11.28", problem)
+
+    page.goto("/devflow/machines")
+    rows = page.get_by_role("list", name="Machines").get_by_role("listitem")
+    expect(rows).to_have_count(2)
+    mini = rows.filter(has_text="mac-mini")
+    expect(mini).to_contain_text(f"Program {release}")
+    expect(mini).not_to_contain_text("Older than Dev flow's")
+    box = rows.filter(has_text="build-box")
+    expect(box).to_contain_text("Program 2026.11.28 · Older than Dev flow's")
+    expect(box.get_by_text("Not updated", exact=True)).to_be_visible()
+    expect(box.get_by_text(problem)).to_be_visible()
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_active_is_inverted,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    capture(page, "devflow-machine-update")
