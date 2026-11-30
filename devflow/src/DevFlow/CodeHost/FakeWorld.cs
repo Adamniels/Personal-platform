@@ -36,7 +36,21 @@ public sealed record FakeUser(string Login, long Id)
 
 /// <summary>An installation of Dev flow's app, the account it is on, and the repositories it
 /// reaches.</summary>
-public sealed record FakeInstallation(long Id, string Account, IReadOnlyList<FakeRepository> Repositories);
+/// <param name="Workflows">What it has granted the app of the <c>workflows</c> permission,
+/// <see cref="Read"/> or <see cref="Write"/>, as <see cref="ICodeHost.WorkflowsGranted"/> reads it;
+/// nothing when it is left out, as it may be, and left out when it is written back.</param>
+public sealed record FakeInstallation(
+    long Id,
+    string Account,
+    IReadOnlyList<FakeRepository> Repositories,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Workflows = null)
+{
+    /// <summary>The <c>workflows</c> permission granted to read.</summary>
+    public const string Read = "read";
+
+    /// <summary>The <c>workflows</c> permission granted to write, the one that counts.</summary>
+    public const string Write = "write";
+}
 
 /// <summary>A repository, by its id within its installation, and what it holds.</summary>
 /// <param name="Conversations">The comments of an issue or pull request, by its number. A pull
@@ -199,9 +213,11 @@ public static partial class FakeJson
     }
 
     private static Malformed? Check(FakeInstallation installation, string at) =>
-        Duplicate(installation.Repositories, repository => repository.Id, i => $"{at}.repositories[{i}].id")
-        ?? installation.Repositories.Select((repository, i) => Check(repository, $"{at}.repositories[{i}]")).FirstOrDefault(error => error is not null)
-        ?? installation.Repositories.Select((repository, i) => CheckSubIssues(installation, repository, $"{at}.repositories[{i}]")).FirstOrDefault(error => error is not null);
+        installation.Workflows is not (null or FakeInstallation.Read or FakeInstallation.Write)
+            ? new Malformed($"{at}.workflows", "must be read or write, or left out")
+            : Duplicate(installation.Repositories, repository => repository.Id, i => $"{at}.repositories[{i}].id")
+                ?? installation.Repositories.Select((repository, i) => Check(repository, $"{at}.repositories[{i}]")).FirstOrDefault(error => error is not null)
+                ?? installation.Repositories.Select((repository, i) => CheckSubIssues(installation, repository, $"{at}.repositories[{i}]")).FirstOrDefault(error => error is not null);
 
     /// <summary>Each sub-issue names an issue or a pull request listed in its repository, this one
     /// or another of the installation, and never the issue itself.</summary>

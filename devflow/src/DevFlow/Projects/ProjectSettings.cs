@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 
 using Dapper;
 
+using DevFlow.CodeHost;
 using DevFlow.Merging;
 
 using Npgsql;
@@ -92,6 +93,12 @@ public sealed record ProjectSettings(
     /// <summary>The preset these settings match, or <c>custom</c>, never stored; see
     /// <see cref="Presets"/>.</summary>
     public string Preset => Presets.Of(this);
+
+    /// <summary>Whether the project's installation has granted what <see cref="AgentsChangeCi"/>
+    /// needs, one of <see cref="Projects.CiGrant.Values"/>: read from the code host by the settings
+    /// routes as they answer, never stored, and <see cref="Projects.CiGrant.Unread"/> until it is
+    /// read. Not a setting: no preset, and no save, reads it.</summary>
+    public string CiGrant { get; init; } = Projects.CiGrant.Unread;
 
     /// <summary>The most characters a label has, the most GitHub takes.</summary>
     public const int LongestLabel = 50;
@@ -395,6 +402,15 @@ public sealed class ProjectSettingsStore(UserDb database)
                 row.ModelReviewing, row.RunMinutes, row.RunTurns, row.RunBudgetUsd, row.FixRoundsCard, row.FixRoundsFeature, row.Questions, row.DailyTokenBudget, row.RunsOn, row.ApiDailyUsd, row.AgentsChangeCi,
                 row.WorkerMemoryGb);
     }
+
+    /// <summary>The repository of the project, through the installation it is reached by, or null
+    /// when the user has no such project.</summary>
+    public async Task<Repository?> RepositoryOf(Guid userId, Guid projectId, CancellationToken cancellationToken) =>
+        await database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<Repository?>(new CommandDefinition(
+            "SELECT installation_id AS Installation, repository_id AS Id, owner AS Owner, name AS Name FROM projects WHERE id = @projectId",
+            new { projectId },
+            transaction,
+            cancellationToken: cancellationToken)), cancellationToken);
 
     /// <summary>The owner's linked login, whatever the link's state, or null without one.</summary>
     public async Task<string?> Mine(Guid userId, CancellationToken cancellationToken) =>

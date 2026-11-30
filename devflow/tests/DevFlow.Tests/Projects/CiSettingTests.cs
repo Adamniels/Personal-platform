@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 
 using Dapper;
 
+using DevFlow.CodeHost;
 using DevFlow.Projects;
 using DevFlow.Settings;
 using DevFlow.Tests.Reading;
@@ -11,12 +12,16 @@ using Microsoft.AspNetCore.Http;
 using PlatformData;
 using PlatformData.Testing;
 
+using Staging = DevFlow.Tests.Reading.Reading;
+
 namespace DevFlow.Tests.Projects;
 
 /// <summary>
 /// A project's setting "Agents may change CI", <c>agents_change_ci</c>: off for a new project and,
 /// by its migration, for every project there was; saved through <c>PUT</c> as a boolean and nothing
-/// else; and outside every preset. Through <c>GET</c> and <c>PUT /devflow/api/projects/{id}/settings</c> against a real Postgres.
+/// else; outside every preset; and answered with <c>ci_grant</c>, whether the project's installation
+/// has granted the app <c>workflows: write</c>, so the page can say what the switch means now.
+/// Through <c>GET</c> and <c>PUT /devflow/api/projects/{id}/settings</c> against a real Postgres.
 /// See "Settings" in devflow/README.md.
 /// </summary>
 public sealed class CiSettingTests
@@ -61,6 +66,12 @@ public sealed class CiSettingTests
         return await admin.ExecuteScalarAsync<bool>(new CommandDefinition(
             "SELECT agents_change_ci FROM project_settings WHERE project_id = @project", new { project }, cancellationToken: Ct));
     }
+
+    /// <summary>A world in which the project's installation, <see cref="Staging.Installation"/>,
+    /// has granted the app <paramref name="workflows"/>, or nothing for it when null.</summary>
+    private static FakeWorld Granting(string? workflows) =>
+        new([new FakeInstallation(Staging.Installation, "Adamniels",
+            [new FakeRepository(Staging.RepositoryId, "Adamniels", "Personal-platform", [], [], [], [], [])], workflows)]);
 
     [Fact]
     public async Task ItIsOffByDefault()
@@ -177,5 +188,47 @@ public sealed class CiSettingTests
         {
             Assert.Equal(Presets.OnlyIMerge, Presets.Of(ProjectSettings.Defaults with { AgentsChangeCi = on }));
         }
+    }
+
+    [Fact]
+    public async Task TheProjectSaysWhatTheSwitchMeansNow()
+    {
+        await using var routes = await Routes.Start();
+        var project = await routes.Project(Routes.User);
+
+        // Each of the installation's answers, as the settings say it, on both routes.
+        var answers = new (FakeWorld World, bool Unavailable, string Grant)[]
+        {
+            (Granting(null), false, CiGrant.NotGranted),
+            (Granting("read"), false, CiGrant.NotGranted),
+            (Granting("write"), false, CiGrant.Granted),
+            (FakeWorld.Empty, false, CiGrant.NotGranted),
+            (Granting("write"), true, CiGrant.Unread),
+        };
+        foreach (var (world, unavailable, grant) in answers)
+        {
+            routes.Fake.Replace(Routes.User, world);
+            routes.Fake.SetUnavailable(Routes.User, unavailable);
+            var settings = await Get(routes, project);
+            Assert.Equal(grant, (string?)settings["ci_grant"]);
+            Assert.False((bool)settings["agents_change_ci"]!);
+
+            var body = Request(settings);
+            body["agents_change_ci"] = true;
+            var saved = await Put(routes, project, body);
+            Assert.Equal(StatusCodes.Status200OK, saved.Response.StatusCode);
+            var answer = JsonNode.Parse(await Harness.Body(saved))!.AsObject();
+            Assert.Equal(grant, (string?)answer["ci_grant"]);
+            Assert.True((bool)answer["agents_change_ci"]!);
+
+            body["agents_change_ci"] = false;
+            Assert.Equal(StatusCodes.Status200OK, (await Put(routes, project, body)).Response.StatusCode);
+        }
+
+        // Read as the app for the project's installation, never as the owner.
+        Assert.All(
+            routes.Host.Calls.Where(call => call.Operation == "WorkflowsGranted"),
+            call => Assert.Equal((Routes.User, Staging.RepositoryId, Staging.Installation.ToString(System.Globalization.CultureInfo.InvariantCulture)), (call.User, call.Repository, call.Argument)));
+        Assert.Contains(routes.Host.Calls, call => call.Operation == "WorkflowsGranted");
     }
 }

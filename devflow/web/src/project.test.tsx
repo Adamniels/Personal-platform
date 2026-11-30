@@ -225,6 +225,7 @@ function renderPage(
 				agents_change_ci: false,
 				worker_memory_gb: 2,
 				preset: "custom" as const,
+				ci_grant: "not_granted" as const,
 			}),
 		),
 		saveSettings: vi.fn(
@@ -1225,6 +1226,7 @@ describe("a project's page", () => {
 			agents_change_ci: false,
 			worker_memory_gb: 2,
 			preset: "only_i_merge" as const,
+			ci_grant: "not_granted" as const,
 		};
 		// The settings as saved where the page reads them, changed by a save on
 		// the settings page while the project's page is not open.
@@ -2210,6 +2212,7 @@ describe("a project's page, cards first", () => {
 			agents_change_ci: false,
 			worker_memory_gb: 2,
 			preset: "only_i_merge",
+			ci_grant: "not_granted",
 		};
 		const saveSettings = vi.fn((_id: string, request: SettingsRequest) =>
 			Promise.resolve({

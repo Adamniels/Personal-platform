@@ -485,6 +485,13 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
         return await inner.AppCommitter(userId, repository, cancellationToken);
     }
 
+    /// <summary>Recorded with the installation it is read for as its argument.</summary>
+    public Task<CodeHostResult<bool>> WorkflowsGranted(Guid userId, CodeHost.Repository repository, CancellationToken cancellationToken)
+    {
+        Record("WorkflowsGranted", userId, repository, repository.Installation.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return inner.WorkflowsGranted(userId, repository, cancellationToken);
+    }
+
     public Task<CodeHostResult<IReadOnlyList<Installation>>> Installations(Guid userId, string userToken, CancellationToken cancellationToken) =>
         inner.Installations(userId, userToken, cancellationToken);
 

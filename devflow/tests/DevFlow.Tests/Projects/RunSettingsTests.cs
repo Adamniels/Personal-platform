@@ -71,6 +71,8 @@ public sealed class RunSettingsTests
         // Answered by the settings route, never taken by it: a new project's 2 GB.
         answer["worker_memory_gb"] = 2;
         answer["preset"] = preset;
+        // Read from the code host as the settings are answered: the fake holds no installation for the project.
+        answer["ci_grant"] = "not_granted";
         return answer;
     }
 

@@ -64,11 +64,18 @@ const DEFAULTS: ProjectSettings = {
 	agents_change_ci: false,
 	worker_memory_gb: 2,
 	preset: "custom",
+	ci_grant: "not_granted",
 };
 
-/** What saving the defaults sends: every setting, never the preset, and
- * never the memory per worker, which the Workers card saves. */
-const { preset: _, worker_memory_gb: _memory, ...REQUEST } = DEFAULTS;
+/** What saving the defaults sends: every setting, never the preset, the
+ * grant, which is read from GitHub, or the memory per worker, which the
+ * Workers card saves. */
+const {
+	preset: _,
+	ci_grant: _grant,
+	worker_memory_gb: _memory,
+	...REQUEST
+} = DEFAULTS;
 
 /** What saving answers: the request, with the owner's login marked. */
 const answered = (settings: SettingsRequest): ProjectSettings => ({
@@ -100,6 +107,8 @@ const answered = (settings: SettingsRequest): ProjectSettings => ({
 	agents_change_ci: settings.agents_change_ci ?? false,
 	// The settings route answers it but never takes it.
 	worker_memory_gb: 2,
+	// Read from GitHub as the settings are answered, never saved.
+	ci_grant: "not_granted",
 	preset: presetOf({
 		questions: settings.questions ?? false,
 		waits_for_owner: settings.waits_for_owner ?? "",
