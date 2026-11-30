@@ -23,4 +23,14 @@ public static class CiChanges
 
     /// <summary>The values a job and a run take.</summary>
     public static readonly IReadOnlyList<string> Values = [Allowed, NotGranted, Off];
+
+    /// <summary>
+    /// Why the worker did not push work that changes <paramref name="path"/>, a file under
+    /// <c>.github/workflows/</c>, for a run of <paramref name="ciChanges"/>, a failure in the card:
+    /// for <see cref="NotGranted"/>, that GitHub has not granted the app Workflows; for any other,
+    /// that the project does not let agents push it.
+    /// </summary>
+    public static string Refusal(string ciChanges, string path) => ciChanges == NotGranted
+        ? $"The work changes {path}, and this project lets agents change CI, but GitHub has not granted this app Workflows for the repository: accept it on the app's installation page"
+        : $"The work changes {path}, which this project does not let agents push: turn on \"Agents may change CI\" in the project's settings to allow it";
 }

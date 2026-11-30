@@ -21,6 +21,32 @@ public sealed class BuildPartsTests
     private static readonly Guid JobId = Guid.Parse("0190a8f0-0000-7000-8000-0000000000b1");
 
     [Fact]
+    public void AWorkflowIsAPathUnderGithubWorkflows()
+    {
+        // git diff --name-status -z: a status then its path, or for a rename or a copy its two.
+        Assert.Equal(
+            ["README.md", ".github/workflows/ci.yml", "ci/old.yml", "a.txt", "b.txt", ".github/dependabot.yml"],
+            BuildJob.ChangedPaths("M\0README.md\0R087\0.github/workflows/ci.yml\0ci/old.yml\0C100\0a.txt\0b.txt\0D\0.github/dependabot.yml\0"));
+        Assert.Empty(BuildJob.ChangedPaths(""));
+
+        Assert.True(BuildJob.IsWorkflow(".github/workflows/ci.yml"));
+        Assert.True(BuildJob.IsWorkflow(".GitHub/WORKFLOWS/nested/ci.yml"));
+        Assert.False(BuildJob.IsWorkflow(".github/workflows"));
+        Assert.False(BuildJob.IsWorkflow(".github/workflows-old/ci.yml"));
+        Assert.False(BuildJob.IsWorkflow("docs/.github/workflows/ci.yml"));
+        Assert.False(BuildJob.IsWorkflow(".github/actions/x/action.yml"));
+    }
+
+    [Fact]
+    public void AJobThatSaysNothingKnownOfCiIsAProtocolError()
+    {
+        var job = Job("devflow/1-add-the-greeting");
+        Assert.Null(WorkerJob.ProtocolError(job));
+        Assert.NotNull(WorkerJob.ProtocolError(job with { CiChanges = "maybe" }));
+        Assert.NotNull(WorkerJob.ProtocolError(job with { CiChanges = null! }));
+    }
+
+    [Fact]
     public void TheDefaultBranchIsRefused()
     {
         Assert.Contains("default branch", BuildJob.Refusal(Job("main")), StringComparison.Ordinal);
