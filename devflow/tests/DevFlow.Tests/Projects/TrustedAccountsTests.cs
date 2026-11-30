@@ -49,6 +49,7 @@ public sealed class TrustedAccountsTests
         ["daily_token_budget"] = null,
         ["runs_on"] = "subscription",
         ["api_daily_usd"] = null,
+        ["agents_change_ci"] = false,
     };
 
     /// <summary>The list as the route answers it: each login with whether it is the caller's.</summary>

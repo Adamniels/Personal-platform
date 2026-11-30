@@ -49,6 +49,7 @@ public sealed class SettingsTests
         ["daily_token_budget"] = null,
         ["runs_on"] = "subscription",
         ["api_daily_usd"] = null,
+        ["agents_change_ci"] = false,
     };
 
     /// <summary>What the route answers for <paramref name="body"/>: the settings, and the preset
@@ -59,6 +60,8 @@ public sealed class SettingsTests
         // Answered by the settings route, never taken by it: a new project's 2 GB.
         answer["worker_memory_gb"] = 2;
         answer["preset"] = preset;
+        // Read from the code host as the settings are answered: the fake holds no installation for the project.
+        answer["ci_grant"] = "not_granted";
         return answer;
     }
 
