@@ -180,6 +180,11 @@ internal abstract partial class WorkerJob(DevFlowClient client, Guid workerId, J
             return "The job carries no model the worker can pass to Claude Code, so Dev flow and the worker disagree on the protocol";
         }
 
+        if (!CiChanges.Values.Contains(job.CiChanges, StringComparer.Ordinal))
+        {
+            return "The job says nothing the worker knows of whether it may change CI, so Dev flow and the worker disagree on the protocol";
+        }
+
         return job.Credential is { Kind: JobCredential.Subscription or JobCredential.ApiKey, Secret.Length: > 0 }
             ? null
             : "The job carries no credential the worker can give Claude Code, so Dev flow and the worker disagree on the protocol";

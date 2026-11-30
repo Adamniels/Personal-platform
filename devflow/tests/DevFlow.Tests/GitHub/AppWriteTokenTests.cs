@@ -10,8 +10,8 @@ namespace DevFlow.Tests.GitHub;
 /// <summary>
 /// The keys the app makes for its own writes, <see cref="AppWriteToken"/>: made only by a code
 /// host's issuer, each asked for with exactly its purpose's permissions on the one repository, and
-/// none ever naming <c>workflows</c>. The request body's test is what keeps each key narrow by
-/// construction. See "The program's own writes" in devflow/docs/devflow-architecture.md.
+/// none but <see cref="WritePurpose.PushCi"/> naming <c>workflows</c>. The request body's test is
+/// what keeps each key narrow by construction. See "The program's own writes" in devflow/docs/devflow-architecture.md.
 /// </summary>
 public sealed class AppWriteTokenTests
 {
@@ -22,6 +22,7 @@ public sealed class AppWriteTokenTests
     private static readonly Dictionary<WritePurpose, JsonObject> Expected = new()
     {
         [WritePurpose.Push] = new() { ["contents"] = "write", ["metadata"] = "read" },
+        [WritePurpose.PushCi] = new() { ["contents"] = "write", ["workflows"] = "write", ["metadata"] = "read" },
         [WritePurpose.Post] = new() { ["issues"] = "write", ["pull_requests"] = "write", ["metadata"] = "read" },
         [WritePurpose.Merge] = new() { ["contents"] = "write", ["pull_requests"] = "read", ["metadata"] = "read" },
         [WritePurpose.Fetch] = new() { ["contents"] = "read", ["metadata"] = "read" },
@@ -75,7 +76,7 @@ public sealed class AppWriteTokenTests
     }
 
     [Fact]
-    public async Task NoPurposeAsksForWorkflows()
+    public async Task OnlyThePushForCiPurposeAsksForWorkflows()
     {
         using var host = new GitHubHost();
 
@@ -88,8 +89,17 @@ public sealed class AppWriteTokenTests
         await host.CodeHost.PullRequest(GitHubHost.User, GitHubHost.Platform, 1, Ct);
 
         Assert.Equal(Enum.GetValues<WritePurpose>().Length + 1, host.Stub.TokenRequests.Count);
-        Assert.All(host.Stub.TokenRequests, request =>
-            Assert.DoesNotContain("workflow", request.Body!, StringComparison.OrdinalIgnoreCase));
+        var asking = host.Stub.TokenRequests
+            .Where(request => request.Body!.Contains("workflow", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        // One request names it, the PushCi key's, and asks exactly contents and workflows to write
+        // with metadata to read, for the one repository.
+        var ci = Assert.Single(asking);
+        var body = JsonNode.Parse(ci.Body!)!.AsObject();
+        Assert.True(JsonNode.DeepEquals(Expected[WritePurpose.PushCi], body["permissions"]), body["permissions"]!.ToJsonString());
+        Assert.True(JsonNode.DeepEquals(new JsonArray(GitHubHost.Platform.Id), body["repository_ids"]), body["repository_ids"]!.ToJsonString());
+        Assert.All(Expected.Where(pair => pair.Key != WritePurpose.PushCi), pair => Assert.False(pair.Value.ContainsKey("workflows"), pair.Key.ToString()));
     }
 
     [Fact]

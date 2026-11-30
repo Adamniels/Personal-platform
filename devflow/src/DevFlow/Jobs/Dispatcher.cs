@@ -186,6 +186,11 @@ public sealed partial class Dispatcher(
             return new NextJob.None();
         }
 
+        // Whether the work may change the project's CI is decided from the installation's grant read
+        // now, outside the lock, as GitHub is asked for nothing under it, and the setting read under
+        // the lock with the rest, for the kinds the worker checks; a conflict is never checked.
+        var grant = CarriesCiChanges(kind) ? await CiGrant.Read(host, userId, repository, cancellationToken) : null;
+
         // A feature's first card is built on the feature's branch, so the app makes it first, with
         // the job's push key, outside the lock as every read for a job is.
         if (kind == Job.Build && !await FeatureBranch(projectId, userId, repository, facts.DefaultBranch, key, outside, cancellationToken))
@@ -233,15 +238,16 @@ public sealed partial class Dispatcher(
             // The project's values are opened in the same transaction, only for a kind that runs the
             // project's code, so they leave Dev flow only inside this job's answer.
             IReadOnlyList<JobValue> carried = Values.ProjectValues.Carries(kind) ? await values.Open(transaction, userId, projectId, cancellationToken) : [];
+            var ciChanges = grant is null ? CiChanges.Off : CiGrant.ChangesFor(run.AgentsChangeCi, grant);
             var handed = kind switch
             {
                 Job.Review => ReviewJob(await JobStore.ClaimReview(transaction, projectId, userId, workerId, run, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
                 Job.FeatureReview => FeatureReviewJob(await JobStore.ClaimFeatureReview(transaction, projectId, userId, workerId, run, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
-                Job.Fix => FixJob(await JobStore.ClaimFix(transaction, projectId, userId, workerId, run, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
-                Job.FeatureFix => FeatureFixJob(await JobStore.ClaimFeatureFix(transaction, projectId, userId, workerId, run, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
+                Job.Fix => FixJob(await JobStore.ClaimFix(transaction, projectId, userId, workerId, run, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key, ciChanges),
+                Job.FeatureFix => FeatureFixJob(await JobStore.ClaimFeatureFix(transaction, projectId, userId, workerId, run, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key, ciChanges),
                 Job.Conflict => ConflictJob(await JobStore.ClaimConflict(transaction, projectId, userId, workerId, run, due!, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key, files),
                 Job.Read => ReadJob(await Readings.ReadingStore.Claim(transaction, projectId, userId, workerId, run, facts.DefaultBranch, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
-                _ => BuildJob(await JobStore.Claim(transaction, projectId, userId, workerId, run, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
+                _ => BuildJob(await JobStore.Claim(transaction, projectId, userId, workerId, run, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key, ciChanges),
             };
             if (handed is null)
             {
@@ -249,7 +255,8 @@ public sealed partial class Dispatcher(
             }
 
             await JobStore.RecordModel(transaction, handed.JobId, handed.Model, credential, cancellationToken);
-            return handed with { Values = carried };
+            await JobStore.RecordCiChanges(transaction, handed.JobId, ciChanges, cancellationToken);
+            return handed with { Values = carried, CiChanges = ciChanges };
         }, cancellationToken);
         if (job is null)
         {
@@ -353,6 +360,9 @@ public sealed partial class Dispatcher(
             return new NextJob.None();
         }
 
+        // A setup's run and its fix are checked before their push as a card's build is, so whether they
+        // may change the project's CI is decided as for a build; a review pushes nothing.
+        var grant = kind == SetupRunStore.ReviewKind ? null : await CiGrant.Read(host, userId, repository, cancellationToken);
         var now = Now();
         var where = new JobRepository(repository.Owner, repository.Name, clone, defaultBranch);
         var by = new JobCommitter(committer.Name, committer.Email);
@@ -389,10 +399,12 @@ public sealed partial class Dispatcher(
                 return null;
             }
 
+            var ciChanges = CiGrant.ChangesFor(run.AgentsChangeCi, grant!);
             var fix = claimed.FromCommit is not null || claimed.Comments.Count > 0
                 ? new FixInput(claimed.FromCommit is null ? null : claimed.Round, claimed.Report, claimed.Review, claimed.Comments, run.FixRoundsCard)
                 : null;
             await JobStore.RecordModel(transaction, claimed.RunId, run.ModelFor(Job.Setup), credential, cancellationToken);
+            await JobStore.RecordCiChanges(transaction, claimed.RunId, ciChanges, cancellationToken);
             return new Job(
                 claimed.RunId,
                 Job.Setup,
@@ -400,7 +412,7 @@ public sealed partial class Dispatcher(
                 where,
                 claimed.Branch,
                 claimed.Base,
-                Brief.Setup(new SetupFacts(claimed.Branch, claimed.Base), fix, claimed.SentBack),
+                Brief.Setup(new SetupFacts(claimed.Branch, claimed.Base, ciChanges), fix, claimed.SentBack),
                 SetupSchema,
                 "",
                 credential,
@@ -410,7 +422,8 @@ public sealed partial class Dispatcher(
                 run.Limits,
                 run.ModelFor(Job.Setup),
                 ToFix: claimed.FromCommit is { } from ? new JobFix(from, claimed.Round) : null,
-                Values: await values.Open(transaction, userId, projectId, cancellationToken));
+                Values: await values.Open(transaction, userId, projectId, cancellationToken),
+                CiChanges: ciChanges);
         }, cancellationToken);
         if (job is null)
         {
@@ -506,7 +519,7 @@ public sealed partial class Dispatcher(
     }
 
     /// <summary>The build job for a card taken to build, or null when none was.</summary>
-    private static Job? BuildJob(ClaimedCard? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key)
+    private static Job? BuildJob(ClaimedCard? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key, string ciChanges)
     {
         if (claimed is null)
         {
@@ -515,7 +528,7 @@ public sealed partial class Dispatcher(
 
         var brief = Brief.Developer(
             new BriefCard(claimed.Number, claimed.Title, claimed.Body),
-            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url),
+            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges),
             claimed.Comments,
             claimed.Feature,
             claimed.SentBack,
@@ -635,7 +648,7 @@ public sealed partial class Dispatcher(
     /// <summary>The fix job for a feature taken to fix as a whole, or null when none was: a fix's job
     /// on the feature's branch, with the default branch as its base, the feature's parent as its
     /// card, the feature's fix brief, the report's form, and where the fix starts.</summary>
-    private static Job? FeatureFixJob(ClaimedFeatureFix? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key)
+    private static Job? FeatureFixJob(ClaimedFeatureFix? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key, string ciChanges)
     {
         if (claimed is null)
         {
@@ -644,7 +657,7 @@ public sealed partial class Dispatcher(
 
         var brief = Brief.FeatureFixer(
             claimed.Feature,
-            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url),
+            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges),
             new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsFeature));
         return new Job(
             claimed.RunId,
@@ -670,7 +683,7 @@ public sealed partial class Dispatcher(
     /// <summary>The fix job for a card taken to fix, or null when none was: a build's job on the
     /// card's branch and base, with the fix brief, the developer's with what to fix, the report's
     /// form, and where the fix starts.</summary>
-    private static Job? FixJob(ClaimedFix? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key)
+    private static Job? FixJob(ClaimedFix? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key, string ciChanges)
     {
         if (claimed is null)
         {
@@ -679,7 +692,7 @@ public sealed partial class Dispatcher(
 
         var brief = Brief.Fixer(
             new BriefCard(claimed.Number, claimed.Title, claimed.Body),
-            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url),
+            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges),
             new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsCard),
             claimed.Feature,
             claimed.Reading);
@@ -755,19 +768,23 @@ public sealed partial class Dispatcher(
     }
 
     /// <summary>A fresh push key for the job, only for the worker holding it while it runs, and
-    /// only for a build, a fix, a conflict or a feature's fix: a review is given no key that pushes. Marks the worker
-    /// seen.</summary>
+    /// only for a build, a fix, a conflict, a feature's fix or a setup: a review is given no key that
+    /// pushes. Its purpose follows what the run recorded when it was handed out, never the setting
+    /// as it is now: <see cref="WritePurpose.PushCi"/> for a run recorded
+    /// <see cref="CiChanges.Allowed"/>, and <see cref="WritePurpose.Push"/> for any other. Marks the
+    /// worker seen.</summary>
     public async Task<FreshKey> PushKey(WorkerCaller caller, Guid runId, Guid workerId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
         if (await workers.Seen(caller, workerId, image.Name, cancellationToken) == WorkerState.Unknown
-            || !await JobStore.HoldsBuild(database, caller.UserId, caller.ProjectId, runId, workerId, cancellationToken)
+            || await JobStore.HeldPush(database, caller.UserId, caller.ProjectId, runId, workerId, cancellationToken) is not { } ciChanges
             || await workers.RepositoryOf(caller, cancellationToken) is not { } repository)
         {
             return new FreshKey.NotHeld();
         }
 
-        return await Key(caller.ProjectId, caller.UserId, repository, WritePurpose.Push, cancellationToken) is { } key
+        var purpose = ciChanges == CiChanges.Allowed ? WritePurpose.PushCi : WritePurpose.Push;
+        return await Key(caller.ProjectId, caller.UserId, repository, purpose, cancellationToken) is { } key
             ? new FreshKey.Made(new PushKeyAnswer(key.Value, key.ExpiresAt))
             : new FreshKey.Unavailable();
     }
@@ -828,8 +845,15 @@ public sealed partial class Dispatcher(
         return [.. feature.Intersect(landed, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
+    /// <summary>Whether a job of <paramref name="kind"/> carries a decided <see cref="CiChanges"/>:
+    /// a build, a card's fix and a feature's fix, whose push the worker checks; every other kind
+    /// carries <see cref="CiChanges.Off"/>, a conflict's because its merge can bring in what the
+    /// default branch changed in its workflows, which this check does not judge.</summary>
+    private static bool CarriesCiChanges(string kind) => kind is Job.Build or Job.Fix or Job.FeatureFix;
+
     /// <summary>A key for the repository, narrowed to <paramref name="purpose"/>,
-    /// <see cref="WritePurpose.Push"/> for a build or <see cref="WritePurpose.Fetch"/> for a
+    /// <see cref="WritePurpose.Push"/> for a build, <see cref="WritePurpose.PushCi"/> for the push of
+    /// a run recorded <see cref="CiChanges.Allowed"/>, or <see cref="WritePurpose.Fetch"/> for a
     /// review, or null when the code host made none.</summary>
     private async Task<AppWriteToken?> Key(Guid projectId, Guid userId, Repository repository, WritePurpose purpose, CancellationToken cancellationToken)
     {
@@ -838,7 +862,12 @@ public sealed partial class Dispatcher(
             return key;
         }
 
-        LogNotRead(log, projectId, purpose == WritePurpose.Push ? "a push key" : "a fetch key");
+        LogNotRead(log, projectId, purpose switch
+        {
+            WritePurpose.Push => "a push key",
+            WritePurpose.PushCi => "a push key that may change CI",
+            _ => "a fetch key",
+        });
         return null;
     }
 

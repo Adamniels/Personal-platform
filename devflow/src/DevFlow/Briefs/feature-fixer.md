@@ -48,7 +48,7 @@ is now.
    commit, so the next worker has it.
 7. No `Co-Authored-By` or "Generated with" lines, in a commit or anywhere else.
 
-{{look}}## Deciding
+{{look}}{{ci}}## Deciding
 
 Nobody answers a question while you work, so never ask one. Where what is asked, the feature and
 the project's docs leave something open, decide it, going with your own recommendation, and record

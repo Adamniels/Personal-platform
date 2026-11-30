@@ -919,6 +919,19 @@ public static class JobStore
             cancellationToken: cancellationToken));
     }
 
+    /// <summary>Records on the run, in the transaction that takes its work, whether it may push changes
+    /// to the project's <c>.github/workflows/</c>, as its job carries it, so every push key it is
+    /// given follows what it was handed, see <see cref="HeldPush"/>.</summary>
+    public static async Task RecordCiChanges(NpgsqlTransaction transaction, Guid runId, string ciChanges, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            "UPDATE runs SET ci_changes = @ciChanges WHERE id = @runId",
+            new { runId, ciChanges },
+            transaction,
+            cancellationToken: cancellationToken));
+    }
+
     /// <summary>
     /// Takes the project's first card to hand out, by <see cref="CardStore.QueueOrder"/>, inside
     /// <paramref name="transaction"/>, which runs as the project's user: locks its row with
@@ -1027,17 +1040,18 @@ public static class JobStore
         return new BriefFeature(parent.Number, parent.Title, parent.Body, [.. done]);
     }
 
-    /// <summary>Whether <paramref name="runId"/> is a build, a fix, a conflict or a feature's fix run of the project,
-    /// under way, held by <paramref name="workerId"/>, the kinds of run a push key is made for; read
-    /// as the project's user, so another user's run is never found.</summary>
-    public static async Task<bool> HoldsBuild(UserDb database, Guid userId, Guid projectId, Guid runId, Guid workerId, CancellationToken cancellationToken)
+    /// <summary>What <paramref name="runId"/> recorded of <see cref="CiChanges"/> when it was handed
+    /// out, when it is a build, a fix, a conflict, a feature's fix or a setup run of the project,
+    /// under way, held by <paramref name="workerId"/>, the kinds of run a push key is made for; null
+    /// for any other. Read as the project's user, so another user's run is never found.</summary>
+    public static async Task<string?> HeldPush(UserDb database, Guid userId, Guid projectId, Guid runId, Guid workerId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(database);
-        return await database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteScalarAsync<bool>(new CommandDefinition(
+        return await database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<string?>(new CommandDefinition(
             """
-            SELECT EXISTS (SELECT 1 FROM runs
-                           WHERE id = @runId AND project_id = @projectId AND worker_id = @workerId AND kind IN ('build', 'fix', 'conflict', 'feature_fix', 'setup')
-                             AND finished_at IS NULL)
+            SELECT ci_changes FROM runs
+            WHERE id = @runId AND project_id = @projectId AND worker_id = @workerId AND kind IN ('build', 'fix', 'conflict', 'feature_fix', 'setup')
+              AND finished_at IS NULL
             """,
             new { runId, projectId, workerId },
             transaction,

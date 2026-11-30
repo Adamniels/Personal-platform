@@ -2021,6 +2021,8 @@ export interface components {
             brief: string;
             card: null | components["schemas"]["JobCard"];
             check: string;
+            /** @default off */
+            ci_changes: string;
             committer: components["schemas"]["JobCommitter"];
             credential: null | components["schemas"]["JobCredential"];
             /** Format: uuid */

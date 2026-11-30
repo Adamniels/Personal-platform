@@ -34,7 +34,7 @@ public sealed class ConflictJobTests
     /// the feature is resolving; then, unless <paramref name="readAfter"/> is false, the project
     /// read again a second later, as its next minute reads it, so the feature's watch has read
     /// since. The default branch's commit and the feature branch's.</summary>
-    private static async Task<(string Default, string Feature)> Conflicting(Jobs.Jobs jobs, bool readAfter = true)
+    internal static async Task<(string Default, string Feature)> Conflicting(Jobs.Jobs jobs, bool readAfter = true)
     {
         await FeaturePage.Landed(jobs);
         var moved = await Ending.MoveMain(jobs);
@@ -50,7 +50,7 @@ public sealed class ConflictJobTests
     }
 
     /// <summary>The project read a second later, as its next minute reads it.</summary>
-    private static async Task ReadAgain(Jobs.Jobs jobs)
+    internal static async Task ReadAgain(Jobs.Jobs jobs)
     {
         jobs.Routes.Time.Advance(TimeSpan.FromSeconds(1));
         await jobs.Routes.Read(jobs.Project, Ending.User);

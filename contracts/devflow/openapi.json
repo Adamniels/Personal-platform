@@ -2023,6 +2023,10 @@
           "check": {
             "type": "string"
           },
+          "ci_changes": {
+            "default": "off",
+            "type": "string"
+          },
           "committer": {
             "$ref": "#/components/schemas/JobCommitter"
           },

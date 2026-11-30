@@ -164,10 +164,20 @@ keeps the three apart. Each key is asked for with exactly its purpose's permissi
 | Purpose | Permissions | For |
 |---|---|---|
 | `Push` | `contents: write`, `metadata: read` | a worker fetching and pushing code |
+| `PushCi` | `contents: write`, `workflows: write`, `metadata: read` | a worker pushing code for a run recorded `allowed` to change CI |
 | `Post` | `issues: write`, `pull_requests: write`, `metadata: read` | opening a pull request or an issue, commenting, labelling |
 | `Merge` | `contents: write`, `pull_requests: read`, `metadata: read` | merging only |
 
-No purpose asks for `workflows`, so no key Dev flow makes can change a project's CI. A write key is
+Only `PushCi` asks for `workflows`, and only the push key route makes one, for a run whose
+`ci_changes` was recorded `allowed` when its job was handed out: the project's owner had turned on
+"Agents may change CI" and GitHub had granted the app Workflows to write, read then and kept five
+minutes. Every other key, the one a job is handed with among them, names no `workflows`, so it
+cannot change a project's CI. A separate purpose rather than a flag on `Push` keeps each purpose
+exactly its permissions, held one by one in the tests. The route follows the run's record, never the
+setting as it is now, so a run keeps what it was handed even when the owner changes the setting
+meanwhile; turning it off takes effect from the next run handed out, and a run already under way
+with `allowed` may still push a workflow change, which, as every change under `.github/`, waits for
+him at merge. A write key is
 never kept: each `ForWrite` asks GitHub for a new one, so a push key handed to one worker is never
 another's, and no write key is ever used to read. A write refuses a key for another purpose or
 repository before GitHub is asked, so a bug that hands a push key to a merge fails loudly rather
@@ -188,7 +198,7 @@ key; the post and merge keys are the later slices'.
 The reads cannot reach a write key: `ReadPathTests` reads the compiled code and fails if anything
 under `Reading/` or `Runner/`, or anything a read of the adapter runs, through its helpers, lambdas
 and async state machines, names an `AppWriteToken` or a `WritePurpose`. `AppWriteTokenTests` holds
-each purpose's request body, that none names `workflows`, and that only the two issuers make a key.
+each purpose's request body, that only `PushCi` names `workflows`, and that only the two issuers make a key.
 
 **Reading cheaply.** The program will ask GitHub about every pull request it follows once a minute.
 Each answer is remembered, in memory, per installation, media type and address, with its `ETag`,
@@ -1368,9 +1378,15 @@ under the agents.
 **Where a failure lies decides what follows.** A failure outside the card, the login, Claude's API
 or the machine, puts the card back in the queue with nothing counted against it, since another try
 may well succeed, and makes its project wait; one in the card, a report that does not match, a
-report that stopped, or a check that did not run or failed is the card's to answer, and stops it
+report that stopped, a check that did not run or failed, or work changing `.github/workflows/`
+that the run may not push, is the card's to answer, and stops it
 with why, at once for a report that stopped or a run past its time limit, and otherwise when it
-is the second in a row with nothing new. See "Stops" below.
+is the second in a row with nothing new. See "Stops" below. A push GitHub refuses stays outside the
+card, since it says nothing of the work; but a push it would refuse for a workflow change is known
+before it is tried, from the run's `ci_changes` and the paths the work changes, so the worker does
+not try it and fails in the card instead, with the reason saying what the owner turns on. Left
+outside, it made the project wait and built the card again without end, as card #201's first build
+was lost.
 
 **A run is lost when its worker goes quiet, not when its time is up.** The log route is the
 heartbeat, as the feature "Dev flow: running now, usage and history", #441, decided: the worker
@@ -2892,7 +2908,8 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   is the app's, see "The program's own writes" above, made with an `AppWriteToken`, which only the
   installation token issuer and the fake's make, and which a read token or the owner's token
   cannot stand in for. Each key is narrowed, in the request for it, to one purpose and one
-  repository, and is never kept; no key asks for `workflows`, so none can change a project's CI;
+  repository, and is never kept; only a `PushCi` key asks for `workflows`, see the entry after
+  next, so no other can change a project's CI;
   and the program's reads stay read only, which `InstallationTokenTests` keeps, and cannot reach a
   write key, which `ReadPathTests` keeps. Accepted: a push key can push to any branch of its
   repository, `main` included, and merge through the API, since GitHub files merging under
@@ -2918,6 +2935,24 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   flow's, so each of its merges stops the project; this repository's runner merges as
   `mac-mini-agent`, so while it runs, a connected `Personal-platform` stops at each merge the gate
   makes, and is resumed from the page.
+- **A key that may change CI is given only to a run recorded `allowed`, and the worker checks
+  before it pushes.** `PushCi` is the first purpose to give an agent's run a permission no key had
+  before, `workflows: write`, and workflows steer what CI runs and with which secrets. So it takes
+  two things the owner does apart: turning on "Agents may change CI" for the project in Dev flow,
+  and accepting Workflows on the app's installation on GitHub; with either missing the run is
+  recorded `off` or `not_granted` and every key it gets is a `Push` key. It is decided once, when
+  the job is handed out, and recorded on the run, so the push key route reads the run's own row rather than the
+  setting as it is now, and `PushKeyTests` holds that it follows the
+  record. The worker, as root in its own repository, reads the paths the work changes from the
+  merge base of its base, renames' old paths included and in any case, and pushes nothing under
+  `.github/workflows/` for a run not `allowed`, a failure in the card with what to do;
+  `BuildJobTests` hold it. The check is a convenience as much as a guard: GitHub itself refuses such
+  a push with a `Push` key, so a bug in it would turn a clear reason back into a refused push, not
+  into a workflow changed. Accepted: a run handed out `allowed` keeps it until it ends, even if
+  the owner turns the setting off meanwhile, at most one run's minutes; and a conflict's merge is
+  not checked, since what it brings in is the default branch's, "Not in this feature" in its
+  parent. Whatever a run pushes, a pull request changing anything under `.github/` waits for the
+  owner, see "The merge check", so an agent's CI change never lands without him.
 - **A feature's branch is watched as the default branch is, and a push key reaching it is accepted
   on that condition.** A push key can reach every branch, a feature's among them, and a feature's
   branch reaches `main` with one confirmation from the owner. So each open feature's branch is
