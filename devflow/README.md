@@ -2687,7 +2687,7 @@ The routes, in `MachineEndpoints`:
   have, another user's among them.
 
 The tables, from `migrations/0064_machines.sql`, `0069_docker_memory.sql` and
-`0073_update_problem.sql`:
+`0075_update_problem.sql`:
 
 - `machines`, guarded like every scoped table: `id`, `user_id`, `name`, `os`, `arch`,
   `program_version` and `docker`, both null until the first hello and set together,
