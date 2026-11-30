@@ -171,14 +171,15 @@ public static class RunStore
     /// <summary>
     /// How a fix's result ends its run, in this order: a failure outside the card puts the card back
     /// in <c>fixing</c>, to be fixed again in the same round; a failure in the card, a report that
-    /// does not match its form or that stopped, a branch left at <paramref name="fromCommit"/>, the
-    /// commit the fix was handed, which is <see cref="FixRounds.NoNewCommit"/>, and a check that did
-    /// not run or failed each stop it with why; anything else succeeded, and the card goes back to
-    /// <c>reviewing</c>, for a fresh review of its new head. A report whose replies do not answer
-    /// <paramref name="handed"/>, the labels the fix was handed, does not match its form, see
+    /// does not match its form or that stopped, a branch with no commit named, which is
+    /// <see cref="NothingPushed"/>, and a check that did not run or failed each stop it with why;
+    /// anything else succeeded, and the card goes back to <c>reviewing</c>, for a fresh review of its
+    /// head, whether or not the fix moved it from the commit it was handed: a fix that argued every
+    /// finding, or found the work already on its branch, did its job. A report whose replies do not
+    /// answer <paramref name="handed"/>, the labels the fix was handed, does not match its form, see
     /// <see cref="RepliesCheck"/>.
     /// </summary>
-    public static RunEnding JudgeFix(RunResult result, string fromCommit, FindingLabels handed)
+    public static RunEnding JudgeFix(RunResult result, FindingLabels handed)
     {
         ArgumentNullException.ThrowIfNull(result);
         if (!result.Succeeded)
@@ -195,13 +196,19 @@ public static class RunStore
             return built;
         }
 
-        if (result.HeadCommit is null || string.Equals(result.HeadCommit, fromCommit, StringComparison.Ordinal))
+        // A worker names the branch's commit after every push, moved or not; none means nothing was
+        // pushed, so there is no head to review.
+        if (result.HeadCommit is null)
         {
-            return new RunEnding("failed_in_card", FixRounds.NoNewCommit, "stopped", Retry: true);
+            return new RunEnding("failed_in_card", NothingPushed, "stopped", Retry: true);
         }
 
         return built.Result == "succeeded" ? new RunEnding("succeeded", null, "reviewing") : built;
     }
+
+    /// <summary>Why a fix that answered a success failed all the same: it named no commit on its
+    /// branch, so nothing was pushed.</summary>
+    public const string NothingPushed = "Nothing was pushed to the branch";
 
     /// <summary>
     /// How a conflict's result ends its run, in this order: a failure outside the job leaves its
@@ -547,7 +554,7 @@ public static class RunStore
             {
                 // The rounds as the project has them now, so a change takes effect at this verdict.
                 Job.Review => JudgeReview(result, run.RoundsUsed, settings.FixRoundsCard),
-                Job.Fix => JudgeFix(result, run.FromCommit!, handed!),
+                Job.Fix => JudgeFix(result, handed!),
                 Job.Conflict => JudgeConflict(result, run.FromCommit!),
                 Job.FeatureReview => JudgeFeatureReview(result),
                 Job.FeatureFix => JudgeFeatureFix(result, run.FromCommit!, handed!),

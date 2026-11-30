@@ -317,6 +317,32 @@ public sealed class ReviewJobTests
         }
     }
 
+    /// <summary>
+    /// A head with a review is handed out for review again once a fix that succeeded has ended since
+    /// that review, even with the head unchanged, and not before. "Not before" is the card put back
+    /// in <c>reviewing</c> right after its review, a state no route makes, with nothing handed out.
+    /// </summary>
+    [Fact]
+    public async Task AHeadIsReviewedAgainAfterAFixAnsweredIt()
+    {
+        var argued = Fixing.Fixed.Report(("B1", "Not changed: it is read on every change already."));
+
+        // A card's head.
+        await using (var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]))
+        {
+            var head = (string)(await Fixing.Fixed.BuiltAndReviewed(jobs))["head_commit"]!;
+            await Merging.Merged.Sql(jobs, "UPDATE cards SET state = 'reviewing' WHERE project_id = @project AND number = 4");
+            Later(jobs);
+            Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
+
+            await Merging.Merged.Sql(jobs, "UPDATE cards SET state = 'fixing' WHERE project_id = @project AND number = 4");
+            await Fixing.Fixed.Fix(jobs, Built.Prepared(argued.DeepClone()), leaveNoCommit: true);
+            Later(jobs);
+            var job = await jobs.Job();
+            Assert.Equal((Job.Review, head), ((string)job["kind"]!, (string)job["to_review"]!["commit"]!));
+        }
+    }
+
     /// <summary>Each item's <c>label</c> beside its <paramref name="text"/> field.</summary>
     private static List<(string, string)> Labelled(JsonNode items, string text) =>
         [.. items.AsArray().Select(item => ((string)item!["label"]!, (string)item[text]!))];
