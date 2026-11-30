@@ -77,6 +77,24 @@ export const CAP_HELP =
 export const CAP_PROPOSED = 20;
 export const SAVED = "Saved.";
 
+/** What "Agents may change CI" means now, by the switch as set in the form
+ * and what GitHub granted when the settings were last read. The not granted
+ * line ends in a link to the installation's page, CI_ACCEPT. */
+export const CI_OFF =
+	"Off: work that changes .github/workflows/ fails with the reason, and you make the change yourself.";
+export const CI_GRANTED =
+	"On: agents may push changes to .github/workflows/. Such a pull request always waits for you.";
+export const CI_NOT_GRANTED =
+	"On, but GitHub has not granted this app Workflows for this repository: ";
+export const CI_ACCEPT = "accept it on the app's installation page";
+export const CI_UNREAD =
+	"On, but whether GitHub has granted this app Workflows for this repository could not be read. Reload the page to try again.";
+
+/** The installation's page on GitHub, where the owner accepts a permission
+ * the app asks for. */
+export const installationPage = (installation: number) =>
+	`https://github.com/settings/installations/${installation}`;
+
 /** How the panel reads and saves a project's settings, Dev flow's API in
  * the page and a test's own in a test. */
 export type SettingsApi = {
@@ -423,6 +441,7 @@ const PLAIN: (
 	| "questions"
 	| "waits_for_owner"
 	| "runs_on"
+	| "agents_change_ci"
 )[] = [
 	"pickup_label",
 	"hold_label",
@@ -437,9 +456,10 @@ const PLAIN: (
 	"wait_when_paths",
 	"wait_when_decision",
 	"runs_on",
+	"agents_change_ci",
 ];
 
-/** How many of the twenty-two settings the form changes from the settings as
+/** How many of the twenty-three settings the form changes from the settings as
  * last read or saved. */
 export const unsaved = (form: Form, base: ProjectSettings): number => {
 	let count = PLAIN.filter(
@@ -529,6 +549,7 @@ export function SettingsPage({
 	const [keyGiven, setKeyGiven] = useState(false);
 	const formId = useId();
 	const presetLabel = useId();
+	const ciLine = useId();
 	// The card "Usage" is drawn only once the project and its settings are
 	// read, after the browser looked for the address's #usage, so it is
 	// scrolled to then.
@@ -912,6 +933,41 @@ export function SettingsPage({
 											}}
 										/>
 									) : null}
+									<div className={styles.rule}>
+										{/* The line is the switch's description, outside its
+										    label, so the link in it is not a click on the
+										    switch. */}
+										<Switch
+											label="Agents may change CI"
+											aria-describedby={ciLine}
+											checked={values.agents_change_ci}
+											onChange={(event) =>
+												set("agents_change_ci", event.target.checked)
+											}
+										/>
+										<p id={ciLine} className={styles.hint}>
+											{!values.agents_change_ci ? (
+												CI_OFF
+											) : values.ci_grant === "granted" ? (
+												CI_GRANTED
+											) : values.ci_grant === "not_granted" ? (
+												<>
+													{CI_NOT_GRANTED}
+													<a
+														className={styles.link}
+														href={installationPage(project.installation_id)}
+														target="_blank"
+														rel="noreferrer"
+													>
+														{CI_ACCEPT}
+													</a>
+													.
+												</>
+											) : (
+												CI_UNREAD
+											)}
+										</p>
+									</div>
 								</div>
 							</Card>
 							<Card
