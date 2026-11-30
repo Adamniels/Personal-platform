@@ -319,8 +319,9 @@ public sealed class ReviewJobTests
 
     /// <summary>
     /// A head with a review is handed out for review again once a fix that succeeded has ended since
-    /// that review, even with the head unchanged, and not before. "Not before" is the card put back
-    /// in <c>reviewing</c> right after its review, a state no route makes, with nothing handed out.
+    /// that review, even with the head unchanged, and not before: for a card's and a whole feature's
+    /// head alike. "Not before" is each put back in <c>reviewing</c> right after its review, a state
+    /// no route makes, with nothing handed out.
     /// </summary>
     [Fact]
     public async Task AHeadIsReviewedAgainAfterAFixAnsweredIt()
@@ -340,6 +341,23 @@ public sealed class ReviewJobTests
             Later(jobs);
             var job = await jobs.Job();
             Assert.Equal((Job.Review, head), ((string)job["kind"]!, (string)job["to_review"]!["commit"]!));
+        }
+
+        // A whole feature's head.
+        await using (var jobs = await Features.Ending.Feature())
+        {
+            var head = await Features.Reviewing.Published(jobs);
+            await Features.Reviewing.Review(jobs, Built.Verdict("changes"));
+            await Merging.Merged.Sql(jobs, $"UPDATE features SET state = 'reviewing', review_commit = '{head}' WHERE project_id = @project");
+            Later(jobs);
+            Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
+
+            await Merging.Merged.Sql(jobs, "UPDATE features SET state = 'fixing', review_commit = NULL WHERE project_id = @project");
+            await Features.FeatureFixing.Fix(jobs, Built.Prepared(argued.DeepClone()), leaveNoCommit: true);
+            await Features.Reviewing.Minute(jobs);
+            Later(jobs);
+            var job = await jobs.Job();
+            Assert.Equal((Job.FeatureReview, head), ((string)job["kind"]!, (string)job["to_review_feature"]!["commit"]!));
         }
     }
 

@@ -245,35 +245,36 @@ public sealed class FeatureFixTests
         Assert.Equal(StatusCodes.Status409Conflict, (await FeatureFixing.SendBack(jobs, Ending.Parent, "And another.")).Response.StatusCode);
     }
 
+    /// <summary>A whole feature's fix that argued, its head where it was handed, did its job: the
+    /// feature goes to review, and its review is handed out again for that commit, not another fix
+    /// round from the review it answered.</summary>
     [Fact]
-    public async Task AFixThatLeavesNoCommitIsAFailure()
+    public async Task AFeatureFixThatArguedGoesToReview()
     {
         await using var jobs = await Ending.Feature();
         var head = await Reviewing.Published(jobs);
         await Reviewing.Review(jobs, Built.Verdict("changes"));
 
-        // A fix that leaves the branch where it was handed fails in the job, and runs once more.
-        await FeatureFixing.Fix(jobs, leaveNoCommit: true);
-        var first = Assert.Single(await FeatureFixing.Runs(jobs));
-        Assert.Equal("failed_in_card", first.Result);
+        var argued = Fixed.Report(("B1", "Not changed: CardPicker is the one reader already."));
+        await FeatureFixing.Fix(jobs, Built.Prepared(argued), leaveNoCommit: true);
+        var run = Assert.Single(await FeatureFixing.Runs(jobs));
+        Assert.Equal(("succeeded", head), (run.Result, run.FromCommit));
+        // Nothing new was pushed, so nothing is recorded as Dev flow's push, and there is no push for
+        // the watch to read first: the readiness that follows the result already queues a review of
+        // the same head, which the review that asked for changes no longer covers.
+        Assert.DoesNotContain(await FeatureFixing.Pushes(jobs), push => push.Run == run.Id);
         var row = await FeatureFixing.Row(jobs);
-        Assert.Equal(("fixing", FeatureFix.Again(FixRounds.NoNewCommit), 1), (row.State, row.Reason, row.FixRound));
-        Assert.DoesNotContain(await FeatureFixing.Pushes(jobs), push => push.Run == first.Id);
+        Assert.Equal(("reviewing", FeatureReview.ToReview, head, 1), (row.State, row.Reason, row.ReviewCommit, row.FixRound));
 
-        // Two in a row with no new commit: the feature waits for the owner with why, in the same
-        // round, never stopped.
-        await FeatureFixing.Fix(jobs, leaveNoCommit: true);
-        row = await FeatureFixing.Row(jobs);
-        Assert.Equal(("waiting_for_owner", FeatureFix.Failed(RunStore.Twice(FixRounds.NoNewCommit)), 1), (row.State, row.Reason, row.FixRound));
-        Assert.Equal(head, (await FeatureFixing.Runs(jobs))[1].FromCommit);
-        Assert.False(await Ending.Stopped(jobs));
-
-        // Its review, which asked for changes and still covers the head, starts no other round.
+        // The minute changes nothing of that, and the review is handed out with the fix's replies.
         await Reviewing.Minute(jobs);
         row = await FeatureFixing.Row(jobs);
-        Assert.Equal(("waiting_for_owner", FeatureFix.Failed(RunStore.Twice(FixRounds.NoNewCommit)), 1), (row.State, row.Reason, row.FixRound));
+        Assert.Equal(("reviewing", FeatureReview.ToReview, head, 1), (row.State, row.Reason, row.ReviewCommit, row.FixRound));
         Fixed.Later(jobs);
-        Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
+        var again = await jobs.Job();
+        Assert.Equal((Job.FeatureReview, head), ((string)again["kind"]!, (string)again["to_review_feature"]!["commit"]!));
+        Assert.Contains("CardPicker is the one reader already", again.ToJsonString(), StringComparison.Ordinal);
+        Assert.False(await Ending.Stopped(jobs));
     }
 
     /// <summary>A watch read that listed the feature's branch before the fix pushed, and stored what

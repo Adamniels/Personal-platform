@@ -279,12 +279,25 @@ public static class JobStore
         """;
 
     /// <summary>
+    /// When a feature's newest fix of the whole feature that succeeded ended, as SQL over
+    /// <c>features</c>, or <c>-infinity</c> before one did: a review of the feature recorded before
+    /// it is one that fix answered, which no longer decides the feature's head, whether or not the
+    /// fix moved it.
+    /// </summary>
+    internal const string FeatureFixedAt = """
+        coalesce((SELECT max(x.finished_at) FROM runs x
+                  WHERE x.project_id = features.project_id AND x.feature_number = features.number
+                    AND x.kind = 'feature_fix' AND x.result = 'succeeded'), '-infinity')
+        """;
+
+    /// <summary>
     /// What makes a feature one to review as a whole, as SQL over <c>features</c>:
     /// <c>reviewing</c>, with its pull request, its branch made and picked with its body kept, no run
     /// of the feature under way, a commit the minute found no review covering, which is still where
-    /// its branch is, <see cref="FeatureHeadOf"/>, with no review kept for it and no review that
-    /// failed there, and its branch's watch read since <c>@watchedSince</c>. See "Reviewing a
-    /// feature" in devflow/README.md.
+    /// its branch is, <see cref="FeatureHeadOf"/>, with no review of it recorded since the feature's
+    /// newest fix that succeeded, <see cref="FeatureFixedAt"/>, and no review that failed there, and
+    /// its branch's watch read since <c>@watchedSince</c>. See "Reviewing a feature" in
+    /// devflow/README.md.
     /// </summary>
     private const string FeatureReviewable = $"""
         features.project_id = @projectId AND features.state = 'reviewing' AND features.pull_request_number IS NOT NULL
@@ -295,7 +308,8 @@ public static class JobStore
         AND NOT EXISTS (SELECT 1 FROM runs
                         WHERE runs.project_id = features.project_id AND runs.feature_number = features.number AND runs.finished_at IS NULL)
         AND NOT EXISTS (SELECT 1 FROM feature_reviews v
-                        WHERE v.project_id = features.project_id AND v.feature_number = features.number AND v.reviewed_commit = features.review_commit)
+                        WHERE v.project_id = features.project_id AND v.feature_number = features.number AND v.reviewed_commit = features.review_commit
+                          AND v.reviewed_at >= {FeatureFixedAt})
         AND EXISTS (SELECT 1 FROM branch_watches wb
                     WHERE wb.project_id = features.project_id AND wb.feature_id = features.id AND wb.last_read_at >= @watchedSince)
         """;
