@@ -63,6 +63,46 @@ public sealed class BriefTests
     }
 
     [Fact]
+    public void TheBriefSaysWhetherCiMayChange()
+    {
+        var fix = new FixInput(1, null, null, [], 3);
+        foreach (var ciChanges in new[] { CiChanges.Off, CiChanges.NotGranted })
+        {
+            var briefs = new[]
+            {
+                Brief.Developer(Card, Facts with { CiChanges = ciChanges }),
+                Brief.Fixer(Card, Facts with { CiChanges = ciChanges }, fix),
+                Brief.FeatureFixer(new BriefFeature(361, "Dev flow: features", "Cards of a feature.", []), Facts with { CiChanges = ciChanges }, fix),
+                Brief.Setup(new SetupFacts("devflow/setup", "main", ciChanges)),
+            };
+            Assert.All(briefs, brief =>
+            {
+                // Files under .github/workflows/ cannot be pushed, and a CI change the work needs is said
+                // in the report rather than made.
+                Assert.Contains("## The project's CI", brief, StringComparison.Ordinal);
+                Assert.Contains("Files under `.github/workflows/` cannot be pushed for this project", brief, StringComparison.Ordinal);
+                Assert.Contains("say so in the report instead of making it", brief, StringComparison.Ordinal);
+                Assert.DoesNotContain("You may change files under `.github/workflows/`", brief, StringComparison.Ordinal);
+            });
+        }
+
+        var allowed = new[]
+        {
+            Brief.Developer(Card, Facts with { CiChanges = CiChanges.Allowed }),
+            Brief.Fixer(Card, Facts with { CiChanges = CiChanges.Allowed }, fix),
+            Brief.FeatureFixer(new BriefFeature(361, "Dev flow: features", "Cards of a feature.", []), Facts with { CiChanges = CiChanges.Allowed }, fix),
+            Brief.Setup(new SetupFacts("devflow/setup", "main", CiChanges.Allowed)),
+        };
+        Assert.All(allowed, brief =>
+        {
+            // It may change them, and a pull request that does waits for the owner.
+            Assert.Contains("You may change files under `.github/workflows/`", brief, StringComparison.Ordinal);
+            Assert.Contains("waits for the owner", brief, StringComparison.Ordinal);
+            Assert.DoesNotContain("cannot be pushed for this project", brief, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public void ItIsTheSameForEveryProject()
     {
         var other = Brief.Developer(

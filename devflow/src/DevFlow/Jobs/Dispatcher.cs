@@ -238,15 +238,16 @@ public sealed partial class Dispatcher(
             // The project's values are opened in the same transaction, only for a kind that runs the
             // project's code, so they leave Dev flow only inside this job's answer.
             IReadOnlyList<JobValue> carried = Values.ProjectValues.Carries(kind) ? await values.Open(transaction, userId, projectId, cancellationToken) : [];
+            var ciChanges = grant is null ? CiChanges.Off : CiGrant.ChangesFor(run.AgentsChangeCi, grant);
             var handed = kind switch
             {
                 Job.Review => ReviewJob(await JobStore.ClaimReview(transaction, projectId, userId, workerId, run, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
                 Job.FeatureReview => FeatureReviewJob(await JobStore.ClaimFeatureReview(transaction, projectId, userId, workerId, run, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
-                Job.Fix => FixJob(await JobStore.ClaimFix(transaction, projectId, userId, workerId, run, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
-                Job.FeatureFix => FeatureFixJob(await JobStore.ClaimFeatureFix(transaction, projectId, userId, workerId, run, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
+                Job.Fix => FixJob(await JobStore.ClaimFix(transaction, projectId, userId, workerId, run, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key, ciChanges),
+                Job.FeatureFix => FeatureFixJob(await JobStore.ClaimFeatureFix(transaction, projectId, userId, workerId, run, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key, ciChanges),
                 Job.Conflict => ConflictJob(await JobStore.ClaimConflict(transaction, projectId, userId, workerId, run, due!, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key, files),
                 Job.Read => ReadJob(await Readings.ReadingStore.Claim(transaction, projectId, userId, workerId, run, facts.DefaultBranch, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
-                _ => BuildJob(await JobStore.Claim(transaction, projectId, userId, workerId, run, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
+                _ => BuildJob(await JobStore.Claim(transaction, projectId, userId, workerId, run, facts.DefaultBranch, facts.Check, now, runNowOnly, cancellationToken), repository, facts, run, credential, key, ciChanges),
             };
             if (handed is null)
             {
@@ -254,7 +255,6 @@ public sealed partial class Dispatcher(
             }
 
             await JobStore.RecordModel(transaction, handed.JobId, handed.Model, credential, cancellationToken);
-            var ciChanges = grant is null ? CiChanges.Off : CiGrant.ChangesFor(run.AgentsChangeCi, grant);
             await JobStore.RecordCiChanges(transaction, handed.JobId, ciChanges, cancellationToken);
             return handed with { Values = carried, CiChanges = ciChanges };
         }, cancellationToken);
@@ -399,11 +399,11 @@ public sealed partial class Dispatcher(
                 return null;
             }
 
+            var ciChanges = CiGrant.ChangesFor(run.AgentsChangeCi, grant!);
             var fix = claimed.FromCommit is not null || claimed.Comments.Count > 0
                 ? new FixInput(claimed.FromCommit is null ? null : claimed.Round, claimed.Report, claimed.Review, claimed.Comments, run.FixRoundsCard)
                 : null;
             await JobStore.RecordModel(transaction, claimed.RunId, run.ModelFor(Job.Setup), credential, cancellationToken);
-            var ciChanges = CiGrant.ChangesFor(run.AgentsChangeCi, grant!);
             await JobStore.RecordCiChanges(transaction, claimed.RunId, ciChanges, cancellationToken);
             return new Job(
                 claimed.RunId,
@@ -412,7 +412,7 @@ public sealed partial class Dispatcher(
                 where,
                 claimed.Branch,
                 claimed.Base,
-                Brief.Setup(new SetupFacts(claimed.Branch, claimed.Base), fix, claimed.SentBack),
+                Brief.Setup(new SetupFacts(claimed.Branch, claimed.Base, ciChanges), fix, claimed.SentBack),
                 SetupSchema,
                 "",
                 credential,
@@ -519,7 +519,7 @@ public sealed partial class Dispatcher(
     }
 
     /// <summary>The build job for a card taken to build, or null when none was.</summary>
-    private static Job? BuildJob(ClaimedCard? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key)
+    private static Job? BuildJob(ClaimedCard? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key, string ciChanges)
     {
         if (claimed is null)
         {
@@ -528,7 +528,7 @@ public sealed partial class Dispatcher(
 
         var brief = Brief.Developer(
             new BriefCard(claimed.Number, claimed.Title, claimed.Body),
-            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url),
+            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges),
             claimed.Comments,
             claimed.Feature,
             claimed.SentBack,
@@ -648,7 +648,7 @@ public sealed partial class Dispatcher(
     /// <summary>The fix job for a feature taken to fix as a whole, or null when none was: a fix's job
     /// on the feature's branch, with the default branch as its base, the feature's parent as its
     /// card, the feature's fix brief, the report's form, and where the fix starts.</summary>
-    private static Job? FeatureFixJob(ClaimedFeatureFix? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key)
+    private static Job? FeatureFixJob(ClaimedFeatureFix? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key, string ciChanges)
     {
         if (claimed is null)
         {
@@ -657,7 +657,7 @@ public sealed partial class Dispatcher(
 
         var brief = Brief.FeatureFixer(
             claimed.Feature,
-            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url),
+            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges),
             new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsFeature));
         return new Job(
             claimed.RunId,
@@ -683,7 +683,7 @@ public sealed partial class Dispatcher(
     /// <summary>The fix job for a card taken to fix, or null when none was: a build's job on the
     /// card's branch and base, with the fix brief, the developer's with what to fix, the report's
     /// form, and where the fix starts.</summary>
-    private static Job? FixJob(ClaimedFix? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key)
+    private static Job? FixJob(ClaimedFix? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key, string ciChanges)
     {
         if (claimed is null)
         {
@@ -692,7 +692,7 @@ public sealed partial class Dispatcher(
 
         var brief = Brief.Fixer(
             new BriefCard(claimed.Number, claimed.Title, claimed.Body),
-            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url),
+            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges),
             new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsCard),
             claimed.Feature,
             claimed.Reading);

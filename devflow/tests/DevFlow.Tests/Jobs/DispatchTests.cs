@@ -404,6 +404,8 @@ public sealed class DispatchTests
         Assert.Equal(DevFlow.Protocol.Job.Build, (string)job["kind"]!);
         var carried = (string)job["ci_changes"]!;
         Assert.Equal(carried, await Recorded(jobs, (Guid)job["job_id"]!));
+        // Its brief says what it carries.
+        Assert.Equal(carried == CiChangesOf.Allowed, ((string)job["brief"]!).Contains("You may change files under `.github/workflows/`", StringComparison.Ordinal));
         return carried;
     }
 
