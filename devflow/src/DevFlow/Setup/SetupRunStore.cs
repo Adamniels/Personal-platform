@@ -723,7 +723,7 @@ public static class SetupRunStore
                    (SELECT r.report::text FROM runs r WHERE r.project_id = s.project_id AND r.setup_number = s.number AND r.kind = 'setup'
                     AND r.report IS NOT NULL ORDER BY r.started_at DESC, r.id DESC LIMIT 1) AS Report,
                    (SELECT v.report::text FROM runs v WHERE v.project_id = s.project_id AND v.setup_number = s.number AND v.kind = 'setup_review'
-                    AND v.result = 'succeeded' AND v.head_commit = {HeadOf} ORDER BY v.started_at DESC, v.id DESC LIMIT 1) AS Verdict,
+                    AND v.result = 'succeeded' AND v.head_commit = {HeadOf} ORDER BY v.finished_at DESC, v.id DESC LIMIT 1) AS Verdict,
                    s.sent_back_check IS NOT NULL AS SentBack
             FROM setups s WHERE s.project_id = @projectId ORDER BY s.number DESC LIMIT 1
             """,

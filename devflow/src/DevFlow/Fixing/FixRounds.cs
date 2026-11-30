@@ -16,9 +16,6 @@ public static class FixRounds
     /// <summary>What a card says when the owner's comment on its pull request sent it back.</summary>
     public const string Commented = "You commented on its pull request; a fix runs next";
 
-    /// <summary>Why a fix run that left the branch where it was failed, in the card.</summary>
-    public const string NoNewCommit = "The fix left no new commit on the branch";
-
     /// <summary>What a card says when its review asked for changes and round
     /// <paramref name="round"/> of <paramref name="most"/> is next.</summary>
     public static string Asked(int round, int most) =>
