@@ -285,6 +285,39 @@ public sealed class SetupRunTests
         Assert.Contains("This is not the setup's first review", (string)again["brief"]!, StringComparison.Ordinal);
     }
 
+    /// <summary>A setup's fix that argued its finding, valid, every label answered and its head where
+    /// it was handed, goes to review, and that commit is reviewed again.</summary>
+    [Fact]
+    public async Task ASetupFixThatArguedGoesToReview()
+    {
+        await using var jobs = await Unset();
+        var job = await Next(jobs);
+        Stage(jobs, (".devflow/Dockerfile", "devflow/setup", GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.ProjectFile()));
+        var head = await Push(jobs);
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, Result(head))).Response.StatusCode);
+        await Tend(jobs);
+        var review = await Next(jobs);
+        var changes = Jobs.Result(SetupWorker, "devflow/setup", PullRequestSupport.Verdict("changes"), checkExit: null);
+        changes["head_commit"] = head;
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, review, changes)).Response.StatusCode);
+        Assert.Equal(("fixing", 1), ((await Setup(jobs)).State, (await Setup(jobs)).FixRounds));
+
+        // The fix changes nothing and argues: it succeeded, and the setup goes back to review.
+        var fix = await Next(jobs);
+        Assert.Equal((Job.Setup, head), ((string)fix["kind"]!, (string)fix["to_fix"]!["commit"]!));
+        var argued = Answering("Kept the recipe as it was.", ("B1", "Not changed: the tests start Postgres, so the server is needed."));
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, fix, Result(head, argued))).Response.StatusCode);
+        var last = (await Runs(jobs))[^1];
+        Assert.Equal(("setup", (string?)"succeeded", (string?)null), (last.Kind, last.Result, last.Reason));
+        Assert.Equal("reviewing", (await Setup(jobs)).State);
+
+        // Its review is handed out again, of the same commit.
+        await Tend(jobs);
+        var again = await Next(jobs);
+        Assert.Equal((Job.Review, head), ((string)again["kind"]!, (string)again["to_review"]!["commit"]!));
+        Assert.Contains("This is not the setup's first review", (string)again["brief"]!, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task WhatItWroteIsValidated()
     {
