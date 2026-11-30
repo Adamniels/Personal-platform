@@ -159,7 +159,7 @@ public sealed partial class PullRequestOpener(UserDb database, ICodeHost host, T
                 // Judged succeeded only with a report in its form, so this reads; one that does not
                 // is skipped rather than opened with a body made up.
                 using var document = JsonDocument.Parse(row.Report ?? "null");
-                if (Report.TryRead(document.RootElement, out var report, out _))
+                if (Report.TryReadStored(document.RootElement, out var report))
                 {
                     pending.Add(new PendingCard(row.Number, row.Title, row.RunId, row.Branch, row.Base, row.HeadCommit!, report, row.CheckCommand, row.ExitCode!.Value, JobStore.Pictures(row.Screenshots, row.ScreenshotsNote), row.Feature));
                 }

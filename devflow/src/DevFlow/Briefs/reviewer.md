@@ -33,8 +33,9 @@ You are in a folder that holds two others:
     exit code and the last lines it printed. The check's result is the worker's, not the
     developer's word.
   - `review/earlier.json`, the card's earlier rounds, oldest first: what sent it back each time,
-    a review that asked for changes or the owner's comment on the pull request, the developer's
-    reply to each finding, and the commit its fix left. An empty list on a first review.
+    a review that asked for changes or the owner's comment on the pull request, each finding and
+    comment under its `label`, `B1`, `N1` or `C1` and so on, the developer's replies, each naming
+    the label it answers in `to`, and the commit its fix left. An empty list on a first review.
   - `review/screenshots.txt`, which pictures the worker took of the commit, or why it took none:
     after the check passed it started the project from the commit itself and opened each page the
     report names, so the pictures are the worker's, not the developer's word;

@@ -379,7 +379,7 @@ public static class SetupRunStore
             """
             SELECT f.fix_round AS Round, v.head_commit AS ReviewedCommit, v.report->>'verdict' AS Verdict, v.report->>'summary' AS Summary,
                    (v.report->'findings')::text AS Findings, coalesce(f.owner_comments, '[]'::jsonb)::text AS Comments,
-                   '[]' AS Replies, f.head_commit AS FixedCommit
+                   coalesce(f.report->'replies', '[]'::jsonb)::text AS Replies, f.head_commit AS FixedCommit
             FROM runs f
             LEFT JOIN runs v ON v.project_id = f.project_id AND v.id = f.fix_review_id
             WHERE f.project_id = @projectId AND f.setup_number = @number AND f.kind = 'setup' AND f.from_commit IS NOT NULL AND f.result = 'succeeded'
@@ -410,9 +410,10 @@ public static class SetupRunStore
     /// opening next and a fix's going back to review. A review: a failure outside leaves it
     /// reviewing; a failure in it, or a verdict out of its form, stops it, as a card's; changes start
     /// the next fix round, or stop it once its rounds are used; and approve has it wait for the owner,
-    /// always.
+    /// always. A fix's report whose replies do not answer <paramref name="handed"/>, the labels it
+    /// was handed, does not match its form, see <see cref="Fixing.RepliesCheck"/>.
     /// </summary>
-    public static RunEnding Judge(string kind, RunResult result, string? fromCommit, int roundsUsed, int mostRounds)
+    public static RunEnding Judge(string kind, RunResult result, string? fromCommit, int roundsUsed, int mostRounds, Fixing.FindingLabels? handed = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         var back = fromCommit is null ? "queued" : "fixing";
@@ -444,9 +445,14 @@ public static class SetupRunStore
                 : new RunEnding("failed_outside_card", why, back);
         }
 
-        if (!SetupReport.TryRead(result.Report ?? default, out _, out var error))
+        if (!SetupReport.TryRead(result.Report ?? default, out var report, out var error))
         {
             return new RunEnding("report_invalid", RunStore.Cut($"The report did not match its form: {error}"), "stopped", Retry: true);
+        }
+
+        if (handed is not null && Fixing.RepliesCheck.Problem(report.Replies, handed) is { } unanswered)
+        {
+            return new RunEnding("report_invalid", RunStore.Cut($"The report did not match its form: {unanswered}"), "stopped", Retry: true);
         }
 
         if (result.HeadCommit is null)
@@ -726,7 +732,7 @@ public static class SetupRunStore
         if (row.Report is { } text)
         {
             using var document = JsonDocument.Parse(text);
-            report = SetupReport.TryRead(document.RootElement, out var read, out _) ? read : null;
+            report = SetupReport.TryReadStored(document.RootElement, out var read) ? read : null;
         }
 
         SetupReview? review = null;
@@ -816,7 +822,7 @@ public static class SetupRunStore
         }
 
         using var document = JsonDocument.Parse(text);
-        return SetupReport.TryRead(document.RootElement, out var report, out _) ? report : null;
+        return SetupReport.TryReadStored(document.RootElement, out var report) ? report : null;
     }
 
     private sealed record ToFix(int Number, string Branch, string FromCommit, int? Round, Guid? ReviewId, string Comments, string? Report, string? Verdict);

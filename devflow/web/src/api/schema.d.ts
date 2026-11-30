@@ -1644,6 +1644,11 @@ export interface components {
             /** Format: date-time */
             read_at: string;
         };
+        CardReply: {
+            about: null | string;
+            answer: string;
+            to: null | string;
+        };
         CardReview: {
             commit: string;
             current: boolean;
@@ -1660,7 +1665,7 @@ export interface components {
         CardRound: {
             comments: string[];
             fixed_commit: null | string;
-            replies: components["schemas"]["ReportReply"][];
+            replies: components["schemas"]["CardReply"][];
             result: null | string;
             /** Format: uuid */
             review_after_run_id: null | string;
@@ -2122,8 +2127,8 @@ export interface components {
             screenshots?: null | components["schemas"]["ResultScreenshots"];
         };
         JobRound: {
-            comments: string[];
-            findings: components["schemas"]["JsonElement"];
+            comments: components["schemas"]["JobRoundComment"][];
+            findings: components["schemas"]["JobRoundFinding"][];
             fixed_commit: string;
             replies: components["schemas"]["JsonElement"];
             reviewed_commit: null | string;
@@ -2131,6 +2136,19 @@ export interface components {
             round: null | number;
             summary: null | string;
             verdict: null | string;
+        };
+        JobRoundComment: {
+            label: string;
+            text: string;
+        };
+        JobRoundFinding: {
+            blocking: boolean;
+            file: string;
+            label: string;
+            /** Format: int32 */
+            line: number;
+            what: string;
+            why: string;
         };
         JobValue: {
             name: string;
@@ -2550,7 +2568,7 @@ export interface components {
         };
         ReportReply: {
             answer: string;
-            finding: string;
+            to: string;
         };
         ReportTask: {
             done: boolean;
@@ -2775,6 +2793,7 @@ export interface components {
             decisions: components["schemas"]["ReportDecision"][];
             handover: string;
             proposed: components["schemas"]["SetupProposal"];
+            replies: components["schemas"]["ReportReply"][];
             summary: string;
             unsettled: components["schemas"]["SetupUnsettled"][];
             variables: components["schemas"]["SetupVariable"][];

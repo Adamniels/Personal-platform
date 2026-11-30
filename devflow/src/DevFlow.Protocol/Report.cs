@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace DevFlow.Protocol;
 
@@ -33,7 +34,8 @@ public enum ReportOutcome
 /// <param name="Pages">The pages the change affects, and whether the agent looked at each.</param>
 /// <param name="Installed">Each tool the agent installed.</param>
 /// <param name="FollowUps">Work it suggests that is not this card's.</param>
-/// <param name="Replies">Its answer to each finding of a review; empty on a build.</param>
+/// <param name="Replies">Its answer to each finding of a review and each of the owner's comments,
+/// each naming its label; empty on a first build.</param>
 /// <param name="Handover">A short note for whoever works on the card next.</param>
 public sealed record Report(
     ReportOutcome Outcome,
@@ -59,10 +61,34 @@ public sealed record Report(
     /// <summary>
     /// Reads <paramref name="report"/> as a report. False, with <paramref name="error"/> saying
     /// what is wrong, when it is not an object, a field is missing, unknown, null or of another type,
-    /// <c>outcome</c> is neither word, or <c>stopped_reason</c> is empty on a stop or written on a
-    /// done.
+    /// <c>outcome</c> is neither word, <c>stopped_reason</c> is empty on a stop or written on a
+    /// done, or a reply's <c>to</c> is not a label's form, <see cref="ReportReply.IsLabel"/>. This is
+    /// the read a run is judged by.
     /// </summary>
-    public static bool TryRead(JsonElement report, [NotNullWhen(true)] out Report? read, [NotNullWhen(false)] out string? error)
+    public static bool TryRead(JsonElement report, [NotNullWhen(true)] out Report? read, [NotNullWhen(false)] out string? error) =>
+        TryRead(report, new Dictionary<int, string>(), out read, out error);
+
+    /// <summary>
+    /// Reads a report as it was stored, for showing it or acting on it later, never for judging a
+    /// run: as <see cref="TryRead(JsonElement, out Report?, out string?)"/>, except that a reply
+    /// stored before replies named labels, <c>{finding, answer}</c>, still reads, with its words in
+    /// <see cref="ReportReply.StoredFinding"/> and an empty <c>to</c>. Nothing stored is rewritten. False
+    /// when it does not read even so.
+    /// </summary>
+    public static bool TryReadStored(JsonElement stored, [NotNullWhen(true)] out Report? read)
+    {
+        var (current, old) = Form.Stored(stored, addReplies: false);
+        if (!TryRead(current, old, out var parsed, out _))
+        {
+            read = null;
+            return false;
+        }
+
+        read = parsed with { Replies = Form.WithFindings(parsed.Replies, old) };
+        return true;
+    }
+
+    private static bool TryRead(JsonElement report, IReadOnlyDictionary<int, string> old, [NotNullWhen(true)] out Report? read, [NotNullWhen(false)] out string? error)
     {
         read = null;
         if (!Form.TryRead<Report>(report, "report", out var parsed, out error))
@@ -84,6 +110,12 @@ public sealed record Report(
             case ReportOutcome.Done when parsed.StoppedReason.Length > 0:
                 error = "stopped_reason: must be empty when the outcome is done";
                 return false;
+        }
+
+        if (Form.ReplyProblem(parsed.Replies, old) is { } wrong)
+        {
+            error = wrong;
+            return false;
         }
 
         read = parsed;
@@ -123,5 +155,29 @@ public sealed record ReportTest(string What, string Result);
 /// <param name="Looked">Whether the agent looked at it itself.</param>
 public sealed record ReportPage(string Path, string Why, bool Looked);
 
-/// <summary>The agent's answer to a review's finding.</summary>
-public sealed record ReportReply(string Finding, string Answer);
+/// <summary>
+/// The agent's answer to one thing a fix was handed: a review's finding or one of the owner's
+/// comments, named by its label, as the fix brief gave it. See "Fixing" in devflow/README.md.
+/// </summary>
+/// <param name="To">The label it answers, <c>B1</c>, <c>N1</c> or <c>C1</c> and so on, see
+/// <see cref="IsLabel"/>; empty only on a reply stored before replies named labels.</param>
+/// <param name="Answer">What was changed, or why not.</param>
+public sealed partial record ReportReply(string To, string Answer)
+{
+    /// <summary>
+    /// The finding a reply stored before replies named labels named in its own words, read by
+    /// <see cref="Report.TryReadStored"/> so its page still shows it; null on every reply in the
+    /// form. Never part of the form: not written, not read and not in the schema; it is not named
+    /// <c>Finding</c>, since an ignored member keeps its JSON name, <c>finding</c>, from being
+    /// refused as unknown.
+    /// </summary>
+    [JsonIgnore]
+    public string? StoredFinding { get; init; }
+
+    /// <summary>Whether <paramref name="to"/> is a label's form: <c>B</c>, <c>N</c> or <c>C</c> and
+    /// a number from 1, with no leading zero.</summary>
+    public static bool IsLabel(string to) => Label().IsMatch(to);
+
+    [GeneratedRegex("^[BNC][1-9][0-9]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex Label();
+}

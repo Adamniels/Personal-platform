@@ -174,9 +174,11 @@ public static class RunStore
     /// does not match its form or that stopped, a branch left at <paramref name="fromCommit"/>, the
     /// commit the fix was handed, which is <see cref="FixRounds.NoNewCommit"/>, and a check that did
     /// not run or failed each stop it with why; anything else succeeded, and the card goes back to
-    /// <c>reviewing</c>, for a fresh review of its new head.
+    /// <c>reviewing</c>, for a fresh review of its new head. A report whose replies do not answer
+    /// <paramref name="handed"/>, the labels the fix was handed, does not match its form, see
+    /// <see cref="RepliesCheck"/>.
     /// </summary>
-    public static RunEnding JudgeFix(RunResult result, string fromCommit)
+    public static RunEnding JudgeFix(RunResult result, string fromCommit, FindingLabels handed)
     {
         ArgumentNullException.ThrowIfNull(result);
         if (!result.Succeeded)
@@ -187,7 +189,7 @@ public static class RunStore
                 : new RunEnding("failed_outside_card", why, "fixing");
         }
 
-        var built = Judge(result);
+        var built = Judge(result, handed);
         if (built.Result is "report_invalid" or "stopped")
         {
             return built;
@@ -269,9 +271,11 @@ public static class RunStore
     /// <c>waiting_for_owner</c> as the second in a row from the same commit, see
     /// <see cref="RunEnding.Retry"/>; a time limit and a report that stopped leave it waiting at once;
     /// anything else succeeded, and the feature goes back to <c>reviewing</c>, for a fresh review of
-    /// its new head. A feature is never stopped by its fix: the owner reviews it anyway.
+    /// its new head. A feature is never stopped by its fix: the owner reviews it anyway. A report
+    /// whose replies do not answer <paramref name="handed"/>, the labels the fix was handed, does not
+    /// match its form, see <see cref="RepliesCheck"/>.
     /// </summary>
-    public static RunEnding JudgeFeatureFix(RunResult result, string fromCommit)
+    public static RunEnding JudgeFeatureFix(RunResult result, string fromCommit, FindingLabels handed)
     {
         ArgumentNullException.ThrowIfNull(result);
         if (!result.Succeeded)
@@ -282,7 +286,7 @@ public static class RunStore
                 : new RunEnding("failed_outside_card", why, "fixing");
         }
 
-        var built = Judge(result);
+        var built = Judge(result, handed);
         if (built.Result != "succeeded")
         {
             // A check that failed is judged before the commit, since the worker pushes nothing then.
@@ -326,8 +330,12 @@ public static class RunStore
     /// match its form, a report that stopped, a check that did not run or failed, each stop it with
     /// why, all but a time limit and a report that stopped only as the second in a row, see
     /// <see cref="RunEnding.Retry"/>; anything else succeeded, and the card waits, checked, for its pull request.
+    /// For a fix, given <paramref name="handed"/>, the labels it was handed, a report that did not
+    /// stop and whose replies do not answer them, by <see cref="RepliesCheck"/>, does not match its
+    /// form either; a report that stopped is not held to its replies, since it says why it could not
+    /// go on.
     /// </summary>
-    public static RunEnding Judge(RunResult result)
+    public static RunEnding Judge(RunResult result, FindingLabels? handed = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         if (!result.Succeeded)
@@ -346,6 +354,11 @@ public static class RunStore
         if (report.Outcome == ReportOutcome.Stopped)
         {
             return new RunEnding("stopped", Cut($"The agent stopped: {report.StoppedReason.Trim()}"), "stopped");
+        }
+
+        if (handed is not null && RepliesCheck.Problem(report.Replies, handed) is { } unanswered)
+        {
+            return new RunEnding("report_invalid", Cut($"The report did not match its form: {unanswered}"), "stopped", Retry: true);
         }
 
         return result.CheckExitCode switch
@@ -492,7 +505,8 @@ public static class RunStore
                        head_commit AS HeadCommit, from_commit AS FromCommit, default_commit AS DefaultCommit, fix_round AS FixRound,
                        coalesce((SELECT c.fix_rounds FROM cards c WHERE c.project_id = runs.project_id AND c.number = runs.card_number),
                                 (SELECT s.fix_rounds FROM setups s WHERE s.project_id = runs.project_id AND s.number = runs.setup_number), 0) AS RoundsUsed,
-                       recipe_version AS RecipeVersion, setup_number AS SetupNumber, credential AS Credential
+                       recipe_version AS RecipeVersion, setup_number AS SetupNumber, credential AS Credential,
+                       fix_review_id AS FixReviewId, owner_comments::text AS OwnerComments
                 FROM runs
                 WHERE id = @runId AND project_id = @projectId AND worker_id = @workerId AND finished_at IS NULL
                 FOR UPDATE OF runs
@@ -523,19 +537,24 @@ public static class RunStore
                 return Recorded.WrongCommit;
             }
 
+            // What a fix, of a card, a feature or a setup, was handed, as the run recorded it, which its
+            // replies must answer; a setup's first run, from no commit, is no fix.
+            var handed = run.Kind is Job.Fix or Job.FeatureFix || (run.Kind == Setup.SetupRunStore.SetupKind && run.FromCommit is not null)
+                ? await RepliesCheck.Handed(transaction, run.Kind, run.FixReviewId, run.OwnerComments, cancellationToken)
+                : null;
             // A stop is judged by nothing the run holds: the owner ended it.
             var ending = result.Stopped ? new RunEnding(StoppedByOwner, StoppedByYou, "stopped") : run.Kind switch
             {
                 // The rounds as the project has them now, so a change takes effect at this verdict.
                 Job.Review => JudgeReview(result, run.RoundsUsed, settings.FixRoundsCard),
-                Job.Fix => JudgeFix(result, run.FromCommit!),
+                Job.Fix => JudgeFix(result, run.FromCommit!, handed!),
                 Job.Conflict => JudgeConflict(result, run.FromCommit!),
                 Job.FeatureReview => JudgeFeatureReview(result),
-                Job.FeatureFix => JudgeFeatureFix(result, run.FromCommit!),
+                Job.FeatureFix => JudgeFeatureFix(result, run.FromCommit!, handed!),
                 Job.Read => JudgeRead(result, readCards),
                 Job.RecipeCheck => Setup.SetupStore.Judge(result),
                 // The rounds as the project has them now, as a card's review reads them.
-                Setup.SetupRunStore.SetupKind or Setup.SetupRunStore.ReviewKind => Setup.SetupRunStore.Judge(run.Kind, result, run.FromCommit, run.RoundsUsed, settings.FixRoundsCard),
+                Setup.SetupRunStore.SetupKind or Setup.SetupRunStore.ReviewKind => Setup.SetupRunStore.Judge(run.Kind, result, run.FromCommit, run.RoundsUsed, settings.FixRoundsCard, handed),
                 _ => Judge(result),
             };
             var usage = result.Usage;
@@ -1035,7 +1054,7 @@ public static class RunStore
         : char.IsHighSurrogate(reason[MostReason - 1]) && char.IsLowSurrogate(reason[MostReason]) ? reason[..(MostReason - 1)]
         : reason[..MostReason];
 
-    private sealed record HeldRun(int? CardNumber, int? FeatureNumber, string Branch, string Base, string Kind, string? HeadCommit, string? FromCommit, string? DefaultCommit, int? FixRound, int RoundsUsed, string? RecipeVersion, int? SetupNumber, string Credential);
+    private sealed record HeldRun(int? CardNumber, int? FeatureNumber, string Branch, string Base, string Kind, string? HeadCommit, string? FromCommit, string? DefaultCommit, int? FixRound, int RoundsUsed, string? RecipeVersion, int? SetupNumber, string Credential, Guid? FixReviewId, string? OwnerComments);
 
     /// <summary>
     /// Moves a feature whose conflict run has just ended to <paramref name="ending"/>'s state, only

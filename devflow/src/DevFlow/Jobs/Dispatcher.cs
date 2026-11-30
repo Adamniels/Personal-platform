@@ -749,20 +749,23 @@ public sealed partial class Dispatcher(
             new JobReview(claimed.Commit, report.RootElement.Clone(), new CheckResult(claimed.CheckExitCode, claimed.CheckOutput), [.. claimed.Earlier.Select(Round)], claimed.Screenshots));
     }
 
-    /// <summary>An earlier round as a review job carries it, its stored JSON read back as it was
-    /// stored.</summary>
-    private static JobRound Round(EarlierRound round)
+    /// <summary>An earlier round as a review job carries it: its review's findings and the owner's
+    /// comments under the labels <see cref="Fixing.FindingLabels"/> gives them, the ones its fix
+    /// brief gave, and its replies as they were stored.</summary>
+    internal static JobRound Round(EarlierRound round)
     {
-        using var findings = JsonDocument.Parse(round.Findings ?? "[]");
-        using var comments = JsonDocument.Parse(round.Comments);
+        ArgumentNullException.ThrowIfNull(round);
+        var findings = JsonSerializer.Deserialize<List<ReviewFinding>>(round.Findings ?? "[]", ReviewVerdict.Json) ?? [];
+        var comments = JsonSerializer.Deserialize<List<string>>(round.Comments) ?? [];
+        var labels = Fixing.FindingLabels.Of(findings, comments);
         using var replies = JsonDocument.Parse(round.Replies);
         return new JobRound(
             round.Round,
             round.ReviewedCommit,
             round.Verdict,
             round.Summary,
-            findings.RootElement.Clone(),
-            [.. comments.RootElement.EnumerateArray().Select(comment => comment.GetString() ?? "")],
+            [.. labels.Findings.Select(each => new JobRoundFinding(each.Label, each.Finding.Blocking, each.Finding.File, each.Finding.Line, each.Finding.What, each.Finding.Why))],
+            [.. labels.Comments.Select(each => new JobRoundComment(each.Label, each.Text))],
             replies.RootElement.Clone(),
             round.FixedCommit);
     }

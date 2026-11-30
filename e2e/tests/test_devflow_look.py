@@ -731,6 +731,7 @@ SETUP_REPORT = {
         }
     ],
     "decisions": [],
+    "replies": [],
     "handover": "The check starts Postgres before the tests.",
 }
 

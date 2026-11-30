@@ -26,6 +26,15 @@ public sealed class FixJobTests
         ["for_owner"] = new JsonArray(),
     };
 
+    /// <summary>A fix's report that passes, replying to B1, the one blocking finding of
+    /// <see cref="Changes"/>, as the fix's replies must.</summary>
+    private static AgentResult Answered()
+    {
+        var report = Jobs.GoodReport();
+        report["replies"] = new JsonArray(new JsonObject { ["to"] = "B1", ["answer"] = "Fixed: greeting.test.txt reads it." });
+        return AgentResult.Success(report, new JsonObject(), "a warning\n", "oauth_token");
+    }
+
     /// <summary>Card 1 built and opened, then reviewed with changes, so its fix is the next job; a
     /// minute later. The commit the build left.</summary>
     private static async Task<string> Reviewed(Bench bench)
@@ -52,7 +61,7 @@ public sealed class FixJobTests
             Assert.Equal(Bench.Branch, await Bench.Git(run.WorkingDirectory, "branch", "--show-current"));
             started = await Bench.Git(run.WorkingDirectory, "rev-parse", "HEAD");
             committed = await ScriptedAgent.Commit(run, "greeting.test.txt", "reads greeting.txt\n", "Test the greeting");
-        });
+        }, Answered);
         await bench.Build(agent).Run(job, Ct);
 
         // On top of the build's commit, checked, and pushed to the same branch.

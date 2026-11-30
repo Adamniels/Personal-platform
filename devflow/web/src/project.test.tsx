@@ -405,6 +405,7 @@ describe("a project's setup", () => {
 					},
 				],
 				decisions: [],
+				replies: [],
 				handover: "",
 			},
 			review: {

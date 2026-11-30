@@ -45,6 +45,7 @@ public sealed class SetupFormTests
             ["why"] = "The project's .node-version names 26",
             ["for_owner"] = false,
         }),
+        ["replies"] = new JsonArray(),
         ["handover"] = "The check installs packages with npm ci.",
     };
 
@@ -89,7 +90,7 @@ public sealed class SetupFormTests
         // settle.
         var schema = SetupReport.Schema();
         Assert.Equal("http://json-schema.org/draft-07/schema#", (string)schema["$schema"]!);
-        Assert.Equal(["summary", "proposed", "variables", "unsettled", "decisions", "handover"], schema["properties"]!.AsObject().Select(pair => pair.Key));
+        Assert.Equal(["summary", "proposed", "variables", "unsettled", "decisions", "replies", "handover"], schema["properties"]!.AsObject().Select(pair => pair.Key));
         var proposed = schema["properties"]!["proposed"]!;
         Assert.Equal(["preset", "why", "paths"], proposed["properties"]!.AsObject().Select(pair => pair.Key));
         Assert.Equal(["fully_automatic", "guided", "only_i_merge"], proposed["properties"]!["preset"]!["enum"]!.AsArray().Select(word => (string)word!));

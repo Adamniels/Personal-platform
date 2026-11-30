@@ -125,8 +125,8 @@ public sealed record CardScreenshotSource(Repository Repository, string Folder, 
 /// none.</param>
 /// <param name="Comments">The owner's comments it answered, each exactly as he wrote it.</param>
 /// <param name="Result">How the fix ended, null while it runs.</param>
-/// <param name="Replies">Its answer to each finding, from its report; empty without one in its
-/// form.</param>
+/// <param name="Replies">Its answer to each finding and comment, from its report, each beside what
+/// its label names; empty without one in its form.</param>
 /// <param name="FixedCommit">The commit it left on the branch, null when it left none.</param>
 /// <param name="ReviewAfterRunId">The newest review of that commit, among the reviews, null before
 /// one.</param>
@@ -136,9 +136,23 @@ public sealed record CardRound(
     Guid? ReviewRunId,
     IReadOnlyList<string> Comments,
     string? Result,
-    IReadOnlyList<ReportReply> Replies,
+    IReadOnlyList<CardReply> Replies,
     string? FixedCommit,
     Guid? ReviewAfterRunId);
+
+/// <summary>
+/// A fix's reply as a round on a page shows it: the label it names, what that label is, and the
+/// answer. The label is resolved by <see cref="Fixing.FindingLabels"/> against the review and the
+/// comments the fix answered, as its brief and the check of its replies resolved it. Every text is
+/// shown as text. See "Fixing" in devflow/README.md.
+/// </summary>
+/// <param name="To">The label it names, <c>B1</c>, <c>N1</c> or <c>C1</c> and so on; null on a reply
+/// stored before replies named labels.</param>
+/// <param name="About">What it answers: the finding's <c>what</c> or the owner's comment for its
+/// label, or an old reply's own words for its finding; null when its label names nothing the fix
+/// answered.</param>
+/// <param name="Answer">What was changed, or why not.</param>
+public sealed record CardReply(string? To, string? About, string Answer);
 
 /// <summary>What <c>GET /devflow/api/projects/{id}/cards/{number}</c> answers: a card's whole story
 /// so far.</summary>
@@ -352,19 +366,39 @@ public static class CardStory
         return [.. runs.Select(run => Round(run, reviews))];
     }
 
-    /// <summary>A fix run as a round: what it answered, its replies, and the newest review of the
-    /// commit it left, recorded after it started.</summary>
-    private static CardRound Round(RunRow run, IReadOnlyList<KeptReview> reviews) => new(
-        run.Id,
-        run.FixRound,
-        run.FixReviewId,
-        run.OwnerComments is { } comments ? JsonSerializer.Deserialize<List<string>>(comments) ?? [] : [],
-        run.Result,
-        Read(run.Report)?.Replies ?? [],
-        run.HeadCommit,
-        run.HeadCommit is { } fixedCommit
-            ? reviews.FirstOrDefault(review => review.Commit == fixedCommit && review.ReviewedAt >= Utc(run.StartedAt))?.RunId
-            : null);
+    /// <summary>A fix run as a round: what it answered, its replies beside what each names, and the
+    /// newest review of the commit it left, recorded after it started.</summary>
+    private static CardRound Round(RunRow run, IReadOnlyList<KeptReview> reviews)
+    {
+        List<string> comments = run.OwnerComments is { } said ? JsonSerializer.Deserialize<List<string>>(said) ?? [] : [];
+        var answered = reviews.FirstOrDefault(review => review.RunId == run.FixReviewId);
+        var labels = Fixing.FindingLabels.Of(answered?.Verdict.Findings ?? [], comments);
+        return new CardRound(
+            run.Id,
+            run.FixRound,
+            run.FixReviewId,
+            comments,
+            run.Result,
+            [.. (Read(run.Report)?.Replies ?? []).Select(reply => Reply(reply, labels))],
+            run.HeadCommit,
+            run.HeadCommit is { } fixedCommit
+                ? reviews.FirstOrDefault(review => review.Commit == fixedCommit && review.ReviewedAt >= Utc(run.StartedAt))?.RunId
+                : null);
+    }
+
+    /// <summary><paramref name="reply"/> as a page shows it, beside what its label names among
+    /// <paramref name="labels"/>; one stored before replies named labels by its own words.</summary>
+    private static CardReply Reply(ReportReply reply, Fixing.FindingLabels labels)
+    {
+        if (reply.StoredFinding is { } words)
+        {
+            return new CardReply(null, words, reply.Answer);
+        }
+
+        var about = labels.Findings.FirstOrDefault(finding => finding.Label == reply.To)?.Finding.What
+            ?? labels.Comments.FirstOrDefault(comment => comment.Label == reply.To)?.Text;
+        return new CardReply(reply.To, about, reply.Answer);
+    }
 
     /// <summary>What serving one of the user's card's pictures needs: its project's repository, by
     /// the installation and id it was connected with, the folder of the head commit its newest
@@ -433,7 +467,7 @@ public static class CardStory
         }
 
         using var document = JsonDocument.Parse(stored);
-        return Report.TryRead(document.RootElement, out var report, out _) ? report : null;
+        return Report.TryReadStored(document.RootElement, out var report) ? report : null;
     }
 
     private static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));

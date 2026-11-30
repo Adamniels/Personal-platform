@@ -61,7 +61,10 @@ public enum SetupUnsettledKind
 /// <param name="Variables">Each variable the project's tests or its start need a value for, which
 /// the owner gives on the project's page; never a value.</param>
 /// <param name="Unsettled">Each thing it could not settle, said plainly rather than guessed.</param>
-/// <param name="Decisions">Each decision it made, as a build's report has them.</param>
+/// <param name="Decisions">Each decision it made, as a build's report has them; only real
+/// decisions, never an answer to a finding.</param>
+/// <param name="Replies">Its answer to each finding of a review and each of the owner's comments,
+/// each naming its label, as a card's report has them; empty on a first setup.</param>
 /// <param name="Handover">A short note for whoever works on the setup next.</param>
 public sealed partial record SetupReport(
     string Summary,
@@ -69,6 +72,7 @@ public sealed partial record SetupReport(
     IReadOnlyList<SetupVariable> Variables,
     IReadOnlyList<SetupUnsettled> Unsettled,
     IReadOnlyList<ReportDecision> Decisions,
+    IReadOnlyList<ReportReply> Replies,
     string Handover)
 {
     /// <summary>How a setup report is written and read, as a report is.</summary>
@@ -82,9 +86,33 @@ public sealed partial record SetupReport(
     /// Reads <paramref name="report"/> as a setup report. False, with <paramref name="error"/>
     /// saying what is wrong, when it is not an object; a field is missing, unknown, null or of
     /// another type; a list holds a null; the summary, the proposal's why, a path, a variable's why
-    /// or something unsettled is blank; or a variable's name is not one a shell takes.
+    /// or something unsettled is blank; a variable's name is not one a shell takes; or a reply's
+    /// <c>to</c> is not a label's form. This is the read a run is judged by.
     /// </summary>
-    public static bool TryRead(JsonElement report, [NotNullWhen(true)] out SetupReport? read, [NotNullWhen(false)] out string? error)
+    public static bool TryRead(JsonElement report, [NotNullWhen(true)] out SetupReport? read, [NotNullWhen(false)] out string? error) =>
+        TryRead(report, new Dictionary<int, string>(), out read, out error);
+
+    /// <summary>
+    /// Reads a setup report as it was stored, for showing it or acting on it later, never for
+    /// judging a run: as <see cref="TryRead(JsonElement, out SetupReport?, out string?)"/>, except
+    /// that one stored before setup reports had <c>replies</c> reads with none, and an old reply,
+    /// <c>{finding, answer}</c>, reads as <see cref="Report.TryReadStored"/> reads one. Nothing
+    /// stored is rewritten.
+    /// </summary>
+    public static bool TryReadStored(JsonElement stored, [NotNullWhen(true)] out SetupReport? read)
+    {
+        var (current, old) = Form.Stored(stored, addReplies: true);
+        if (!TryRead(current, old, out var parsed, out _))
+        {
+            read = null;
+            return false;
+        }
+
+        read = parsed with { Replies = Form.WithFindings(parsed.Replies, old) };
+        return true;
+    }
+
+    private static bool TryRead(JsonElement report, IReadOnlyDictionary<int, string> old, [NotNullWhen(true)] out SetupReport? read, [NotNullWhen(false)] out string? error)
     {
         read = null;
         if (!Form.TryRead<SetupReport>(report, "setup report", out var parsed, out error))
@@ -92,7 +120,7 @@ public sealed partial record SetupReport(
             return false;
         }
 
-        error = Problem(parsed);
+        error = Problem(parsed) ?? Form.ReplyProblem(parsed.Replies, old);
         if (error is not null)
         {
             return false;

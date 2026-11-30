@@ -22,13 +22,13 @@ internal static class Fixed
     /// theirs, not a frozen clock's.</summary>
     public static void Later(Jobs.Jobs jobs) => jobs.Routes.Time.Advance(TimeSpan.FromMinutes(1));
 
-    /// <summary>A fix's report: done, with a reply to each finding.</summary>
-    public static JsonObject Report(params (string Finding, string Answer)[] replies)
+    /// <summary>A fix's report: done, with a reply to each label it is given, or to B1, the one blocking finding a review asking for changes has in these tests.</summary>
+    public static JsonObject Report(params (string To, string Answer)[] replies)
     {
         var report = Jobs.Jobs.GoodReport();
         report["summary"] = "Read the empty state on every change, with a test that empties the list.";
-        report["replies"] = new JsonArray([.. (replies.Length > 0 ? replies : [("The empty state is read once", "Fixed: it is read on every change, and list.test.tsx empties the list.")])
-            .Select(reply => (JsonNode)new JsonObject { ["finding"] = reply.Finding, ["answer"] = reply.Answer })]);
+        report["replies"] = new JsonArray([.. (replies.Length > 0 ? replies : [("B1", "Fixed: it is read on every change, and list.test.tsx empties the list.")])
+            .Select(reply => (JsonNode)new JsonObject { ["to"] = reply.To, ["answer"] = reply.Answer })]);
         return report;
     }
 

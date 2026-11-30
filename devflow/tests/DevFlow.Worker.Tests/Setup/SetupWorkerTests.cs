@@ -55,6 +55,7 @@ public sealed class SetupWorkerTests
         ["variables"] = new JsonArray(),
         ["unsettled"] = new JsonArray(),
         ["decisions"] = new JsonArray(),
+        ["replies"] = new JsonArray(),
         ["handover"] = "",
     };
 

@@ -28,8 +28,10 @@ You are in a folder that holds two others:
   - `review/check.txt`, Dev flow's own validation of the two files at the commit: whether the recipe
     copies no files and `project.json` follows its schema. The setup's worker cannot run the
     project's check; the first worker built from the recipe runs it before any card.
-  - `review/earlier.json`, the setup's earlier rounds, oldest first. An empty list on a first
-    review.
+  - `review/earlier.json`, the setup's earlier rounds, oldest first: the review that asked for
+    changes or the owner's comment, each finding and comment under its `label`, `B1`, `N1` or `C1`
+    and so on, the developer's replies, each naming the label it answers in `to`, and the commit
+    its fix left. An empty list on a first review.
 
 {{earlier}}
 

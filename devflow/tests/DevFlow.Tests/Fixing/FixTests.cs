@@ -99,7 +99,7 @@ public sealed class FixTests
         Assert.DoesNotContain("A colour by hand", brief[blocking..nits], StringComparison.Ordinal);
         Assert.Contains("A colour by hand", brief[nits..], StringComparison.Ordinal);
         Assert.Contains("test first where behaviour changes", brief, StringComparison.Ordinal);
-        Assert.Contains("Every finding gets a reply in `replies`", brief, StringComparison.Ordinal);
+        Assert.Contains("one reply in `replies` for each `B` and each `C` label", brief, StringComparison.Ordinal);
         Assert.DoesNotContain("### The owner's comment", brief, StringComparison.Ordinal);
 
         // The owner's comment is quoted exactly, in a fence longer than any run of backticks in it,
@@ -115,7 +115,7 @@ public sealed class FixTests
 
         var commented = (string)(await other.Job())["brief"]!;
 
-        Assert.Contains($"### The owner's comment\n\n", commented, StringComparison.Ordinal);
+        Assert.Contains("### The owner's comment, C1\n\n", commented, StringComparison.Ordinal);
         Assert.Contains($"`````text\n{Said}\n`````", commented, StringComparison.Ordinal);
         Assert.DoesNotContain("round 1 of 3", commented, StringComparison.Ordinal);
     }
@@ -172,8 +172,8 @@ public sealed class FixTests
         var verdict = Built.Verdict("changes", Built.Finding(), nit);
         var built = await Fixed.BuiltAndReviewed(jobs, verdict);
         var replies = Fixed.Report(
-            ("The empty state is read once", "Fixed: it is read on every change."),
-            ("A colour by hand", "Not changed: the tokens have no such colour yet."));
+            ("B1", "Fixed: it is read on every change."),
+            ("N1", "Not changed: the tokens have no such colour yet."));
         var fixedUp = await Fixed.Fix(jobs, Built.Prepared(replies));
         Fixed.Later(jobs);
 
@@ -186,7 +186,10 @@ public sealed class FixTests
         Assert.Equal((string)built["head_commit"]!, (string)earlier["reviewed_commit"]!);
         Assert.Equal("changes", (string)earlier["verdict"]!);
         Assert.Equal((string)verdict["summary"]!, (string)earlier["summary"]!);
-        Assert.True(JsonNode.DeepEquals(verdict["findings"], earlier["findings"]), earlier["findings"]!.ToJsonString());
+        // Each finding as the review gave it, under its label: B1 the blocking one, N1 the nit.
+        Assert.Equal(
+            [("B1", true, "The empty state is read once"), ("N1", false, "A colour by hand")],
+            earlier["findings"]!.AsArray().Select(finding => ((string)finding!["label"]!, (bool)finding["blocking"]!, (string)finding["what"]!)));
         Assert.Empty(earlier["comments"]!.AsArray());
         Assert.True(JsonNode.DeepEquals(replies["replies"], earlier["replies"]), earlier["replies"]!.ToJsonString());
         Assert.Equal((string)fixedUp["head_commit"]!, (string)earlier["fixed_commit"]!);
@@ -265,7 +268,7 @@ public sealed class FixTests
         Assert.Null((await Fixed.FixRun(jobs, (Guid)job["job_id"]!)).Round);
 
         // It did not count as a round: the review after its fix asking for changes is round 1.
-        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, (string)job["branch"]!, Fixed.Report(("Name it EmptyList", "Renamed.")));
+        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, (string)job["branch"]!, Fixed.Report(("C1", "Renamed.")));
         result["head_commit"] = await NewCommit(jobs, (string)job["branch"]!);
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath((Guid)job["job_id"]!), result)).Response.StatusCode);
         await Built.Review(jobs, Built.Verdict("changes"));
@@ -301,7 +304,7 @@ public sealed class FixTests
         Fixed.Later(jobs);
         var fix = await jobs.Job();
         Assert.Equal(Job.Fix, (string)fix["kind"]!);
-        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, (string)fix["branch"]!, Fixed.Report(("The first finding", "Done.")));
+        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, (string)fix["branch"]!, Fixed.Report(("B1", "Done.")));
         result["head_commit"] = await NewCommit(jobs, (string)fix["branch"]!);
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath((Guid)fix["job_id"]!), result)).Response.StatusCode);
         Assert.Equal("reviewing", (await jobs.Card(4)).State);
@@ -383,7 +386,7 @@ public sealed class FixTests
         // comment into a fix of its own.
         Fixed.Label(jobs, 4, labels);
         await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
-        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, claimed.Branch, Fixed.Report(("The first finding", "Done.")));
+        var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, claimed.Branch, Fixed.Report(("B1", "Done.")));
         result["head_commit"] = await NewCommit(jobs, claimed.Branch);
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath(claimed.RunId), result)).Response.StatusCode);
         Assert.Equal("reviewing", (await jobs.Card(4)).State);
@@ -514,6 +517,76 @@ public sealed class FixTests
         Assert.Equal(DevFlow.Jobs.RunStore.Again(FixRounds.NoNewCommit), card.Reason);
         var (_, story) = await Built.Get(jobs, $"/devflow/api/projects/{jobs.Project}/cards/4");
         Assert.True((bool)story!["runs"]![0]!["in_card"]!);
+    }
+
+    /// <summary>
+    /// A fix whose replies miss a blocking finding's label did not answer what it was handed, as
+    /// Settled in the slice "Replies name the finding they answer": its report does not match its
+    /// form, with the reason naming the label, and it takes that path for each kind of fix. Both runs
+    /// here leave the branch where the review left it, so the second is in a row at the same commit:
+    /// a card's and a setup's fix run again once and then stop, and a feature's waits for the owner.
+    /// </summary>
+    [Fact]
+    public async Task AFixMissingAReplyRunsAgainThenStops()
+    {
+        const string Missing = "The report did not match its form: replies: no reply to B1";
+        var unanswered = Fixed.Report();
+        unanswered["replies"] = new JsonArray();
+
+        // A card's fix.
+        await using (var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]))
+        {
+            await Fixed.BuiltAndReviewed(jobs);
+            await Fixed.Fix(jobs, Built.Prepared(unanswered.DeepClone().AsObject()), leaveNoCommit: true);
+            var run = (await jobs.Runs())[2];
+            Assert.Equal(("fix", "report_invalid", Missing), (run.Kind, run.Result, run.Reason));
+            var card = await Built.Card(jobs, 4);
+            Assert.Equal(("fixing", DevFlow.Jobs.RunStore.Again(Missing)), (card.State, card.Reason));
+
+            await Fixed.Fix(jobs, Built.Prepared(unanswered.DeepClone().AsObject()), leaveNoCommit: true);
+            card = await Built.Card(jobs, 4);
+            Assert.Equal(("stopped", DevFlow.Jobs.RunStore.Twice(Missing)), (card.State, card.Reason));
+        }
+
+        // A whole feature's fix.
+        await using (var jobs = await Features.Ending.Feature())
+        {
+            await Features.Reviewing.Published(jobs);
+            await Features.Reviewing.Review(jobs, Built.Verdict("changes"));
+            await Features.FeatureFixing.Fix(jobs, Built.Prepared(unanswered.DeepClone().AsObject()), leaveNoCommit: true);
+            var first = Assert.Single(await Features.FeatureFixing.Runs(jobs));
+            Assert.Equal("report_invalid", first.Result);
+            var row = await Features.FeatureFixing.Row(jobs);
+            Assert.Equal(("fixing", DevFlow.Features.FeatureFix.Again(Missing)), (row.State, row.Reason));
+
+            await Features.FeatureFixing.Fix(jobs, Built.Prepared(unanswered.DeepClone().AsObject()), leaveNoCommit: true);
+            row = await Features.FeatureFixing.Row(jobs);
+            Assert.Equal(("waiting_for_owner", DevFlow.Features.FeatureFix.Failed(DevFlow.Jobs.RunStore.Twice(Missing))), (row.State, row.Reason));
+        }
+
+        // A setup's fix, whose report answers in `replies` too.
+        await using (var jobs = await Setup.SetupRunTests.Unset())
+        {
+            var job = await Setup.SetupRunTests.Next(jobs);
+            Setup.SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", Setup.SetupRunTests.GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.Jobs.ProjectFile()));
+            var head = await Setup.SetupRunTests.Push(jobs);
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, job, Setup.SetupRunTests.Result(head))).Response.StatusCode);
+            await Setup.SetupRunTests.Tend(jobs);
+            var review = await Setup.SetupRunTests.Next(jobs);
+            var changes = Jobs.Jobs.Result(Setup.SetupRunTests.SetupWorker, "devflow/setup", Built.Verdict("changes"), checkExit: null);
+            changes["head_commit"] = head;
+            Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, review, changes)).Response.StatusCode);
+
+            for (var run = 0; run < 2; run++)
+            {
+                var fix = await Setup.SetupRunTests.Next(jobs);
+                Assert.Equal(Job.Setup, (string)fix["kind"]!);
+                Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, fix, Setup.SetupRunTests.Result(head))).Response.StatusCode);
+                var setup = await Setup.SetupRunTests.Setup(jobs);
+                Assert.Equal(run == 0 ? "fixing" : "stopped", setup.State);
+                Assert.Contains(Missing, setup.Reason, StringComparison.Ordinal);
+            }
+        }
     }
 
     /// <summary>Waits until a query in the test's database waits on a lock, at most ten seconds.</summary>

@@ -772,7 +772,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
     private static CardItem Card(CardRow row, IEnumerable<CardDecisionRow> marked)
     {
         using var document = JsonDocument.Parse(row.Report ?? "null");
-        var report = Protocol.Report.TryRead(document.RootElement, out var read, out _) ? read : null;
+        var report = Protocol.Report.TryReadStored(document.RootElement, out var read) ? read : null;
         var decisions = report?.Decisions ?? [];
         return new CardItem(
             row.ProjectId,

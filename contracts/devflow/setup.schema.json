@@ -103,6 +103,25 @@
         "additionalProperties": false
       }
     },
+    "replies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "answer"
+        ],
+        "additionalProperties": false
+      }
+    },
     "handover": {
       "type": "string"
     }
@@ -113,6 +132,7 @@
     "variables",
     "unsettled",
     "decisions",
+    "replies",
     "handover"
   ],
   "additionalProperties": false

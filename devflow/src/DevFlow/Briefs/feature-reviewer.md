@@ -33,7 +33,8 @@ You are in a folder that holds two others:
     the feature's branch and `{{default}}` last met. What landed on `{{default}}` and was brought
     into the feature's branch is not in it;
 {{remerge}}  - `review/earlier.json`, each earlier fix round of the feature, oldest first: the review it
-    answered with its findings, the owner's comments, the developer's reply to each and the commit
+    answered with its findings and the owner's comments, each under its `label`, `B1`, `N1` or `C1`
+    and so on, the developer's replies, each naming the label it answers in `to`, and the commit
     the fix left; an empty list on the feature's first review;
   - `review/check.txt`, the newest check a worker ran on the feature's branch, with the commit it
     ran on, its exit code and the last lines it printed. The check's result is the worker's, not a

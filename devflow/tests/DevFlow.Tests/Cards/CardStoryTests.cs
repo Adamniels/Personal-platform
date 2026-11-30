@@ -86,4 +86,56 @@ public sealed class CardStoryTests
 
         Assert.Equal("Adamniels/Personal-platform", (string)card!["repository"]!);
     }
+
+    /// <summary>
+    /// A round's replies as the page shows them: each with the label it names and what that label
+    /// is, the finding's <c>what</c> or the comment's words, labelled by the one function the brief
+    /// and the check use. A report stored before replies named labels, <c>{finding, answer}</c>, is
+    /// still read and shown by its own words, with no label; nothing stored is rewritten. As
+    /// Settled in the slice "Replies name the finding they answer".
+    /// </summary>
+    [Fact]
+    public async Task OldRepliesStillShow()
+    {
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]);
+        var nit = Built.Finding(blocking: false, file: "web/src/list.css", line: 3, what: "A colour by hand", why: "The tokens hold it");
+        await Fixing.Fixed.BuiltAndReviewed(jobs, Built.Verdict("changes", nit, Built.Finding()));
+        var ran = await Fixing.Fixed.Fix(jobs, Built.Prepared(Fixing.Fixed.Report(("B1", "Fixed: read on every change."), ("N1", "Left: no token yet."))));
+        await Built.Review(jobs, Built.Verdict("approve"));
+        var path = $"/devflow/api/projects/{jobs.Project}/cards/4";
+
+        // Each reply beside its label and what the label names.
+        var (_, card) = await Built.Get(jobs, path);
+        var round = Assert.Single(card!["rounds"]!.AsArray())!;
+        Assert.Equal(
+            [("B1", "The empty state is read once", "Fixed: read on every change."), ("N1", "A colour by hand", "Left: no token yet.")],
+            Replies(round["replies"]!));
+
+        // The same fix's report as one stored before replies named labels.
+        const string Old = """[{"finding": "The empty state is read once", "answer": "Fixed, the old way."}]""";
+        var run = (Guid)ran["job_id"]!;
+        await using (var admin = await jobs.Routes.Database.OpenAdmin(Jobs.Jobs.Ct))
+        {
+            await Dapper.SqlMapper.ExecuteAsync(admin, "UPDATE runs SET report = jsonb_set(report, '{replies}', @old::jsonb) WHERE id = @run", new { run, old = Old });
+        }
+
+        (_, card) = await Built.Get(jobs, path);
+        round = Assert.Single(card!["rounds"]!.AsArray())!;
+        var reply = Assert.Single(round["replies"]!.AsArray())!;
+        Assert.Null(reply["to"]);
+        Assert.Equal(("The empty state is read once", "Fixed, the old way."), ((string)reply["about"]!, (string)reply["answer"]!));
+        // The page's report reads it too, the fix's being the card's latest.
+        Assert.Equal("Fixed, the old way.", (string)card["report"]!["replies"]![0]!["answer"]!);
+
+        // Nothing stored was rewritten.
+        await using (var admin = await jobs.Routes.Database.OpenAdmin(Jobs.Jobs.Ct))
+        {
+            var stored = await Dapper.SqlMapper.QuerySingleAsync<string>(admin, "SELECT report->'replies'->0->>'finding' FROM runs WHERE id = @run", new { run });
+            Assert.Equal("The empty state is read once", stored);
+        }
+    }
+
+    /// <summary>Each reply as <c>(to, about, answer)</c>.</summary>
+    private static List<(string?, string?, string)> Replies(System.Text.Json.Nodes.JsonNode replies) =>
+        [.. replies.AsArray().Select(reply => ((string?)reply!["to"], (string?)reply["about"], (string)reply["answer"]!))];
 }

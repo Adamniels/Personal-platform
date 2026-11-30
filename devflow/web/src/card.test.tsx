@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app";
-import { type CardStory, took } from "./card";
+import { type CardStory, RoundRow, took } from "./card";
 import type { LoadRunLog } from "./run-log";
 import type { RunNowApi } from "./run-now";
 import { cardAt, cardPath } from "./sections";
@@ -164,7 +164,8 @@ function inRoundTwo(): Partial<CardStory> {
 				result: "succeeded",
 				replies: [
 					{
-						finding: "The empty state is read once",
+						to: "B1",
+						about: "The empty state is read once",
 						answer: "Fixed: it is read on every `change`.",
 					},
 				],
@@ -899,7 +900,7 @@ describe("a card's page", () => {
 		const replies = within(
 			first.getByRole("list", { name: "The developer's replies" }),
 		);
-		expect(replies.getByText("The empty state is read once")).toBeTruthy();
+		expect(replies.getByText("B1")).toBeTruthy();
 		expect(replies.getByText("change").tagName).toBe("CODE");
 		expect(first.getByText(/^It left/).textContent).toBe(
 			"It left def5678, and the review of it asked for changes.",
@@ -913,6 +914,96 @@ describe("a card's page", () => {
 		expect(comment.getByText("Failed")).toBeTruthy();
 		expect(comment.getByText(/^It left/).textContent).toBe("It left fed8765.");
 	});
+	test("shows each reply under the finding it names", async () => {
+		// Round 1's fix replied to B1 and N1, each beside its finding's label
+		// and words; and to a finding in the old way, by its own words alone.
+		const shown = inRoundTwo();
+		const replies: CardStory["rounds"][number]["replies"] = [
+			{
+				to: "B1",
+				about: "The empty state is read once",
+				answer: "Fixed: it is read on every `change`.",
+			},
+			{
+				to: "N1",
+				about: "A colour by hand",
+				answer: "Left: the tokens have no such colour yet.",
+			},
+			{
+				to: null,
+				about: "An old finding, in its own words",
+				answer: "Fixed the old way.",
+			},
+		];
+		const round = { ...shown.rounds![1]!, replies };
+		shown.rounds = [shown.rounds![0]!, round, shown.rounds![2]!];
+		shown.runs = [
+			run({
+				id: "f2",
+				kind: "fix",
+				started_at: "2026-11-18T11:05:00+00:00",
+				result: null,
+				finished_at: null,
+				duration_ms: null,
+				check: null,
+				head_commit: null,
+			}),
+			run({
+				id: "f1",
+				kind: "fix",
+				started_at: "2026-11-18T10:20:00+00:00",
+				head_commit: FIRST,
+			}),
+			run({
+				id: "f0",
+				kind: "fix",
+				started_at: "2026-11-18T09:00:00+00:00",
+				result: "failed_in_card",
+				reason: "The check failed with exit code 1",
+				in_card: true,
+				head_commit: SECOND,
+				stderr_tail: "",
+				has_log: false,
+				log_pruned: false,
+			}),
+		];
+		open(() => Promise.resolve(story(shown)));
+
+		const items = await entries();
+		const first = items.find(
+			(each) => each.querySelector("h3")?.textContent === "Fix, round 1 of 3",
+		);
+		if (first === undefined) throw new Error("no round 1");
+		// Each reply's parts in order: the label, in code, what it names, and
+		// the answer; an old reply has no label.
+		const expected = [
+			["B1", "The empty state is read once", "Fixed: it is read on every change."],
+			["N1", "A colour by hand", "Left: the tokens have no such colour yet."],
+			["An old finding, in its own words", "Fixed the old way."],
+		];
+		const shownReplies = (list: HTMLElement) =>
+			within(list)
+				.getAllByRole("listitem")
+				.map((item) => [...item.children].map((part) => part.textContent));
+		const timeline = within(first).getByRole("list", {
+			name: "The developer's replies",
+		});
+		expect(shownReplies(timeline)).toEqual(expected);
+		const b1 = within(timeline).getAllByRole("listitem")[0]!;
+		expect(b1.children[0]!.tagName).toBe("CODE");
+
+		// The same on a round's inset, as a feature's page shows its rounds.
+		cleanup();
+		render(
+			<ul>
+				<RoundRow round={round} reviews={shown.reviews!} most={3} />
+			</ul>,
+		);
+		expect(shownReplies(screen.getByRole("list", { name: "Replies" }))).toEqual(
+			expected,
+		);
+	});
+
 	test("a card Dev flow merged says so, with the merge commit and the commit approved", async () => {
 		open(() =>
 			Promise.resolve(
@@ -1104,7 +1195,8 @@ function builtFixedApproved(): Partial<CardStory> {
 				result: "succeeded",
 				replies: [
 					{
-						finding: "The empty state is read once",
+						to: "B1",
+						about: "The empty state is read once",
 						answer: "It is read on every `change` now.",
 					},
 				],

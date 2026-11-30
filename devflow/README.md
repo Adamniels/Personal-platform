@@ -2687,7 +2687,7 @@ The routes, in `MachineEndpoints`:
   have, another user's among them.
 
 The tables, from `migrations/0064_machines.sql`, `0069_docker_memory.sql` and
-`0073_update_problem.sql`:
+`0075_update_problem.sql`:
 
 - `machines`, guarded like every scoped table: `id`, `user_id`, `name`, `os`, `arch`,
   `program_version` and `docker`, both null until the first hello and set together,
@@ -3183,8 +3183,10 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
 - **The report**, `DevFlow.Protocol`'s `SetupReport`: `summary`; `proposed`, `preset`
   (`fully_automatic`, `guided` or `only_i_merge`), `why` and `paths`; `variables`, each `name` and
   `why`; `unsettled`, each `kind`, `real_secret`, `containers_in_tests`, `macos_needed` or `other`, and
-  `detail`; and a build's `decisions` and `handover`. `SetupReport.Schema()` writes the schema,
-  pinned by the worker's `SetupFormTests`.
+  `detail`; a build's `decisions`, only the decisions it made; `replies`, a build's report's form,
+  each `to` and `answer`, see "A reply names a label", empty on a first setup; and `handover`.
+  `SetupReport.Schema()` writes the schema, pinned by the worker's `SetupFormTests`. A setup's
+  report stored before it had `replies` is read with none.
 - **What it pushed is validated** by the result route, before the run is judged: both files are
   read as the app at the commit it names, and the result is recorded as its check,
   `Dev flow's validation of .devflow/`, exit 0 or 1 with why; GitHub not answering is `503`, and the
@@ -3200,6 +3202,10 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
   `Briefs/setup-reviewer.md`, which also asks whether the recipe installs only what the check and
   the start need, the reviewing model, a key that only fetches; `changes` starts a fix round, a
   `setup` job with `to_fix`, in the project's `fix_rounds_card`, and its rounds used up stop it.
+  Its fix brief is a card's "What to fix", with each finding and comment under its label, and its
+  report answers them in `replies`, checked as a card's fix's are, see "The replies are checked"
+  under "Fixing"; `decisions` keeps only real decisions. Its re-review's `review/earlier.json`
+  carries each round's labels and its fix's replies, as a card's does.
   The run's kinds in the database are `setup` and `setup_review`.
 - **It always waits for me.** Approved, it is `waiting_for_owner`, "Approved; it waits for you to
   merge it", whatever the settings: the merge check reads only cards. I merge it from the step,
@@ -4608,12 +4614,23 @@ settings you propose". `BriefTests.TheBriefSaysWhetherCiMayChange` holds the thr
 **The report** is `DevFlow.Protocol`'s `Report`: `outcome`, `done` or `stopped`; `stopped_reason`,
 empty when done; `summary`; `tasks`, each `text` and `done`; `decisions`, each `chosen`,
 `alternative`, `why` and `for_owner`; `tests`, each `what` and `result`; `pages`, each `path`, `why`
-and `looked`; `installed`; `follow_ups`; `replies`, each `finding` and `answer`, empty on a build;
+and `looked`; `installed`; `follow_ups`; `replies`, each `to` and `answer`, empty on a build;
 and `handover`. Every field is required, and lists may be empty. `Report.Schema()` writes its JSON
 Schema from the type, every object closed and every field required, which is
 `contracts/devflow/report.schema.json`, pinned by `ContractTests`; `Report.TryRead` reads a report
 into the type with a missing, unknown, null or mistyped field refused, and a `stopped_reason` empty
 on a stop or written on a done.
+
+**A reply names a label.** `to` is one label the brief gave, matching `^[BNC][1-9][0-9]*$`, and
+`answer` is what was changed or why not. `Fixing/FindingLabels.cs` makes the labels, the one
+function the fix briefs, the check of a fix's replies, the re-review and the pages all read: `B1,
+B2, …` for a review's blocking findings and `N1, N2, …` for its nits, each in the order the review
+lists them, and `C1, C2, …` for the owner's comments in the order they are handed over. A fix from
+his comment alone has only `C` labels. A reply stored before replies named labels holds `finding`,
+its finding in its own words, instead of `to`. Those are not migrated: `Report.TryReadStored`, used
+wherever a stored report is shown or acted on, reads such a reply with its words kept apart, while
+`Report.TryRead`, which judges a run, refuses it. How a fix's replies are checked is under "Judged"
+in "Fixing".
 
 **The fake worker**, in the fake mode only, under the `Api` policy and the origin check, and left out
 of `contracts/devflow/openapi.json`: `POST /devflow/api/fake/worker/run` with
@@ -4903,7 +4920,9 @@ report that reads in its form, or null; `reviews`, newest first, each `run_id`, 
 `verdict`, `summary`, `findings`, `for_owner`, `reviewed_at`, `posted`, and `current`, whether it
 is for the card's head commit, so it counts; `rounds`, newest first, each fix as "Fixing" says:
 `run_id`, `round`, from 1, or null for the owner's comment, `review_run_id`, the review it
-answered, `comments`, his words, `result`, `replies`, from its report, `fixed_commit`, and
+answered, `comments`, his words, `result`, `replies`, from its report, each `to`, the label it
+names, `about`, what that label is, the finding's `what` or his comment, and `answer`, an old
+reply's `to` null and its `about` its own words, `fixed_commit`, and
 `review_after_run_id`, the newest review of that commit. A fix that failed outside the card is
 tried again in the same round, so a round may show more than once; `screenshots`, the
 pictures the worker took of the head commit, the one its newest build or fix that succeeded left:
@@ -5061,7 +5080,8 @@ The side column:
   with how its fix went, when, and the commit it left. "Read every review and round" opens them all
   in place, the list "Every review and round", each as a card's page shows a review, with its
   summary, findings and views for the owner, or a round, with the review that started it, his
-  words, the developer's replies and the commit it left with the review of it. Before any, "The
+  words, the developer's replies, each its label in code, what that label names and the answer, an
+  old reply its own words for its finding, and the commit it left with the review of it. Before any, "The
   whole feature has not been reviewed yet."
 - **"Its own runs"**, only when the feature has a run of its own: label and value rows, the run's
   kind, "Conflict" or "Review of the feature" among them, and its result, how long it took and its
@@ -5127,8 +5147,9 @@ through its end again. Why a sent back card gets a new branch is "Sending a card
   card landed in the feature's branch in pull request #<n> and the owner sent it back, that what was
   built is on the branch it starts from and is built on, not started again; `### The report it
   landed with`, its newest build's or fix's report that succeeded, as indented JSON; and a
-  `### The owner's comment` for each of his comments, his exact text, each fenced as the fix brief
-  fences them, with a reply asked for each in `replies`. "Run again" follows it when the card stopped
+  `### The owner's comment, C1` for each of his comments, his exact text, each fenced as the fix
+  brief fences them, with a reply asked for each in `replies`, `to` naming its label. "Run again"
+  follows it when the card stopped
   since and he ran it again. The run records his comments, the ones that sent it back and then any
   that ran it again, as `owner_comments`.
 - **The columns**, from `migrations/0033_sent_back_cards.sql`, on `cards`: `sent_backs`, 0 and up;
@@ -5290,14 +5311,25 @@ the card, `## What to fix`: that the card's branch is continued, its round of th
 as the job was handed out, or that the owner
 sent it back; `### The earlier report`, the newest build's or fix's report that succeeded, as it
 came; `### The blocking findings`, to be fixed, test first where behaviour changes, or argued in
-`replies`; `### The other findings`, the nits, fixed when cheap; and a `### The owner's comment`
-for each of his comments, his exact text. The report and the findings are quoted as indented JSON
-and each comment as text, each in a fence longer than any run of backticks inside it. Every finding
-and every comment gets a reply in `replies`.
+`replies`; `### The other findings`, the nits, fixed when cheap; and a `### The owner's comment,
+C1` for each of his comments, his exact text. Each finding is under a heading of its label, `#### B1`
+or `#### N1`, see "A reply names a label". The report and each finding are quoted as indented JSON
+and each comment as text, each in a fence longer than any run of backticks inside it. It asks for
+one reply in `replies` for each `B` and each `C` label, `to` naming it, and one for a nit left
+unfixed, and says Dev flow checks them. A build run again on his comments, or sent back, labels
+them the same way, and its replies are not checked.
+
+**The replies are checked**, `Fixing/RepliesCheck.cs`, when a fix of a card, a whole feature or a
+setup is recorded, against what the run was handed, read from what it recorded, the review of
+`fix_review_id` and its `owner_comments`, and never from its report, labelled as the brief labelled
+them: a `B` or `C` label with no reply, a reply to a label not handed over, or two replies to one
+label each make the report one that does not match its form, the reason naming the label, such as
+"replies: no reply to B2". A nit may go unanswered. A report that stopped is not checked, since its
+stop already decides the run.
 
 **Judged**, `RunStore.JudgeFix`: a failure outside the card puts the card back in `fixing` in the
 same round; a failure in the card, "The fix failed: <reason>", a report that does not match its
-form or that stopped, a branch left at `from_commit`, "The fix left no new commit on the branch",
+form, its replies included, or that stopped, a branch left at `from_commit`, "The fix left no new commit on the branch",
 failed in the card, and a check that did not run or failed each stop it with why, the second in a
 row with no new commit for all but a report that stopped, see "Stops"; anything else
 succeeded, the fix's commit is the card's head and its pull request's, and the card goes back to
@@ -5307,10 +5339,13 @@ in `fixing`.
 **The re-review** is the review of the new head, "Review" says how, with the fix's report as
 `to_review.report` and each earlier round in `to_review.earlier`, oldest first, empty on a first
 review: `round`, `reviewed_commit`, `verdict`, `summary` and `findings` of the review it answered,
-null or empty without one, `comments`, his words, `replies`, the fix's, and `fixed_commit`. The
-worker writes them to `review/earlier.json`, and the reviewer's brief says whether this is the
-card's first review, and that a later one judges the whole change again from the base: a finding
-that still holds is still blocking. Only blocking findings make it `changes`.
+null or empty without one, each finding with its `label`, `comments`, each `label` and `text`,
+his words, `replies`, the fix's as its report holds them, each naming a label in `to`, and
+`fixed_commit`. The labels are `FindingLabels`', the ones the fix's brief gave. The worker writes
+them to `review/earlier.json`, and the reviewer's brief says whether this is the card's first
+review, that a later one judges the whole change again from the base, a finding that still holds
+still blocking, and that each reply is read against the finding or comment its `to` names. Only
+blocking findings make it `changes`.
 
 **The owner's comment.** Each read of a project, `ProjectReader.Read`, reads the comments of the
 pull request of every card that has one still open, is `reviewing`, `fixing`, `waiting_for_owner`
@@ -5902,7 +5937,8 @@ picked, each done card's handover note in the feature's order as information, an
 to fix" a card's fix brief has, see "Fixing": its round or his comment, the earlier report, the
 newest feature fix's that succeeded, the blocking findings of the review it answers to fix, test
 first where behaviour changes, or argue in `replies`, the nits when cheap, and each of his comments
-fenced as his input. Every finding and every comment gets a reply.
+fenced as his input, each under its label, with one reply asked for each `B` and `C` label. The
+replies are checked as a card's fix's are, see "The replies are checked" under "Fixing".
 
 **On the worker** it is carried as a card's fix, "The worker" says with what differences: pushed to
 the feature's branch, never forced, only once the agent succeeded with a `done` report and its
@@ -5913,7 +5949,7 @@ check passed.
 | What came back | The run's `result` | The feature |
 |---|---|---|
 | A failure outside the job | `failed_outside_card` | Stays `fixing` in the same round, handed out again after the project's wait, see "Stops" |
-| A failure in the job, a report out of its form, a check that did not run or failed, or no new commit, "The fix left no new commit on the branch" | `failed_in_card`, `report_invalid` or `check_failed` | The first from a commit stays `fixing`, "Failed once in the job, so it runs again: <reason>", with `fix_failed_at` that commit; the second in a row from it `waiting_for_owner`, "Dev flow could not fix the whole feature: Failed twice in a row with no new commit: <reason>" |
+| A failure in the job, a report out of its form, its replies included, a check that did not run or failed, or no new commit, "The fix left no new commit on the branch" | `failed_in_card`, `report_invalid` or `check_failed` | The first from a commit stays `fixing`, "Failed once in the job, so it runs again: <reason>", with `fix_failed_at` that commit; the second in a row from it `waiting_for_owner`, "Dev flow could not fix the whole feature: Failed twice in a row with no new commit: <reason>" |
 | A time limit, or a report that stopped | `failed_in_card` or `stopped` | `waiting_for_owner`, "Dev flow could not fix the whole feature: <reason>", at once |
 | A new commit, its check passed | `succeeded` | `reviewing`, "Fixed; the reviewer reads the whole feature again next" |
 
@@ -5924,8 +5960,9 @@ the branch moves or he comments. A lost fix leaves the feature `fixing` in the s
 
 **The re-review** is the review of the new head, as above, with `to_review_feature.earlier`, each
 earlier round oldest first as a card's re-review has them, see "Fixing": `round`,
-`reviewed_commit`, `verdict`, `summary` and `findings` of the review it answered, `comments`, his
-words, `replies`, the fix's, and `fixed_commit`. The worker writes them to `review/earlier.json`, an
+`reviewed_commit`, `verdict`, `summary` and `findings` of the review it answered, each with its
+`label`, `comments`, his words under theirs, `replies`, the fix's, each naming a label in `to`, and
+`fixed_commit`. The worker writes them to `review/earlier.json`, an
 empty list on a first review, and the brief says whether this is the feature's first review, and
 that a later one judges the whole feature again from where its branch and the default branch last
 met, so a finding that still holds is still blocking.
