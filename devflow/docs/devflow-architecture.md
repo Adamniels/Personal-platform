@@ -2010,6 +2010,20 @@ compiled code the check runs and fails if it names an agent, a brief, a report, 
 6. *The project's setting lets it merge.* `never` does; `sometimes` does unless a condition the
    owner ticked holds, see "Sometimes" below; any other value, `always` and one it does not know
    included, waits.
+7. *The head holds its base's tip*, the default branch's or its feature's branch's, as the base's
+   watch last named it, by GitHub's comparison, and the merge under the project's lock is held to
+   that same tip. A branch checked and approved against an older base is not what would land: two
+   branches that each pass alone can break their base together, as two migrations numbered alike
+   did on this platform on 2026-11-30, and nothing else compares a card's head with its base. It is
+   decided after the review and before the card's own rules and the setting, so a card the owner
+   holds is brought up to date as well and his merge is never of a stale branch, and tried again,
+   since Dev flow brings the base in itself. Bringing it in is a merge commit made by GitHub as the
+   app, never a rebase, the feature's own mechanism reused rather than a new worker job, so a clean
+   merge needs no agent and a conflict goes to the conflict job, see "A conflict". The merge is a
+   commit no worker checked, so the card then waits until it is checked; a refusal waits for the
+   owner with the tip it met remembered, as a feature's does. A card waiting for the owner is read
+   again only when its base's watch names a new tip, and such a read never merges, since his wait
+   is his.
 
 And the project is not stopped and its watch has read within five minutes, as for handing out
 work, since nothing a project produced merges while something unexplained may sit on its default
@@ -2051,7 +2065,7 @@ pattern never misses a file by its case. `PathPatterns` holds the matching and t
 settings route checks a pattern against.
 
 **What is tried again, and what is the owner's.** A reason that may clear by itself, CI still
-running or not reported yet, a read that failed, the files of a pull request among them, the watch not read lately, no key or no answer from the merge, keeps the card due, and it is
+running or not reported yet, a head behind its base, which Dev flow brings up to date, a read that failed, the files of a pull request among them, the watch not read lately, no key or no answer from the merge, keeps the card due, and it is
 read again on the next minute. Every other is the owner's: a check, CI or review that failed, a
 card no longer valid, a change under `.github/`, `always`, a condition of `sometimes` that held, a stopped project. It
 then waits on "Waiting for you" with the reason in words, as every card that waits does, and he
@@ -2303,6 +2317,15 @@ of the project's workers makes the merge and resolves it, the worker checks it a
 feature's branch, and what the agent chose is kept for the review of the whole feature. The job, its
 brief and its routes are "A conflict" under "The end of a feature" in `devflow/README.md`, and the
 worker's side "The worker" there.
+
+**A card's conflict too.** A card brought up to date with its base, see condition 7 of "The merge
+check", can conflict with it as a feature's branch can with the default branch, and it is the same
+problem, so the same job resolves it, run for the card: from its head, bringing in its base's tip,
+with a brief in a card's words, checked and pushed by the worker's same `Resolve` and `OneMerge`.
+Its success sends the card to its review rather than on to a merge, since a resolution is new code
+that no reviewer has read, and the review it gets is a card's like any other. It needs no new card
+state: the card waits for the owner, as one whose CI runs does, with `resolving_at` saying the
+conflict is an agent's, which keeps every page and list that reads card states as it is.
 
 **A run for a feature, not a card.** A run names a card or a feature, exactly one, by a check
 constraint, so the reviews and fixes of a whole feature that follow use the same, and a feature's
