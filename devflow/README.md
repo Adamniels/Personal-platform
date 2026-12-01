@@ -5563,6 +5563,12 @@ with a `Merge` key, `ICodeHost.BringIn`, GitHub's `POST /repos/{owner}/{repo}/me
 to `merges_made` with the card's branch, no pull request number, and the head it merged into as
 `parent_commit`, before the lock is let go. Then the card is due again, and its head, the merge, is
 a commit no worker checked, so it waits, row 6, "Its head commit is not one the worker checked".
+The merge is where its branch is, so the commit a card's branch is at, `JobStore.BranchHeadOf`,
+which a fix starts from and a failure in the card is judged against, is that merge whenever it was
+made after the card's newest run that pushed ended: a card the owner sends back from that wait gets
+a fix the worker can start. Its checked head, `JobStore.HeadOf`, stays the one the worker checked,
+so the owner's own merge from the page names that commit and is refused as changed since shown,
+never merged unseen, until a check of the merge makes it the checked head.
 Nothing to bring in leaves it as it was; a conflict, `409`, is an agent's, see "A conflict" under
 "The end of a feature", "<base> conflicts with its branch; an agent resolves it"; a refusal waits
 for the owner, "GitHub refused to bring <base> into its branch, with <status>"; no answer is tried

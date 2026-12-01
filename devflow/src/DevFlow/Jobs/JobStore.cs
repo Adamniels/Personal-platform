@@ -217,12 +217,24 @@ public static class JobStore
     /// <summary>
     /// The commit a card's branch is at, as SQL over <c>cards</c>: the newest one any build, fix or
     /// conflict of the card left there, whatever its result, since a worker pushes what its agent made even
-    /// when the check failed. A fix starts from it; null before anything was pushed.
+    /// when the check failed; or, when Dev flow brought the card's base into that run's branch once
+    /// the run had ended, the merge commit it made there, newest first, which <c>merges_made</c>
+    /// records with the branch and no pull request. A bring in is made only while no run of the card
+    /// is under way, so a merge made at or after the newest such run ended is on top of what it
+    /// pushed. A fix starts from it; null before anything was pushed. See "Keeping a card current"
+    /// in devflow/README.md.
     /// </summary>
     public const string BranchHeadOf = """
-        (SELECT b.head_commit FROM runs b
-         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict') AND b.head_commit IS NOT NULL
-         ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
+        coalesce(
+            (SELECT m.commit FROM merges_made m
+             JOIN LATERAL (SELECT b.branch, b.finished_at FROM runs b
+                           WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict') AND b.head_commit IS NOT NULL
+                           ORDER BY b.started_at DESC, b.id DESC LIMIT 1) r ON true
+             WHERE m.project_id = cards.project_id AND m.number IS NULL AND m.branch = r.branch AND m.merged_at >= r.finished_at
+             ORDER BY m.merged_at DESC LIMIT 1),
+            (SELECT b.head_commit FROM runs b
+             WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict') AND b.head_commit IS NOT NULL
+             ORDER BY b.started_at DESC, b.id DESC LIMIT 1))
         """;
 
     /// <summary>What makes a card one to fix, as SQL over <c>cards</c>: fixing, with its pull

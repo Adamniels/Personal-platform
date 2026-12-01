@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Dapper;
@@ -7,6 +8,7 @@ using DevFlow.Features;
 using DevFlow.Merging;
 using DevFlow.PullRequests;
 using DevFlow.Tests.Features;
+using DevFlow.Tests.Fixing;
 using DevFlow.Tests.PullRequests;
 
 using Microsoft.AspNetCore.Http;
@@ -252,6 +254,32 @@ public sealed class CardCurrentTests
         var write = Assert.Single(Ending.BringIns(jobs));
         Assert.Equal(("main", (string)built["branch"]!), (write.Head, write.Base));
     }
+
+    [Fact]
+    public async Task ABroughtInCardSentBackGetsAFixFromTheMerge()
+    {
+        await using var jobs = await Jobs.Jobs.Start(signIn: true);
+        var (built, _) = await Behind(jobs);
+        var number = await Merged.PullNumber(jobs);
+        await Merged.Check(jobs);
+        var merge = Assert.Single(Ending.BringIns(jobs)).Commit!;
+        Assert.Equal(merge, Merged.Pull(jobs, number).HeadCommit);
+        await Merged.Check(jobs);
+        Assert.Equal(("waiting_for_owner", MergeCheck.NotChecked), Reason(await Built.Card(jobs, Merged.Card)));
+
+        // The owner sends it back while it waits: the fix starts from the commit its branch is at,
+        // the merge Dev flow made there, not the head the build left, which the worker would refuse.
+        Assert.Equal(StatusCodes.Status204NoContent, (await SendBack(jobs, Merged.Card, "Name it EmptyList.")).Response.StatusCode);
+        Fixed.Later(jobs);
+        var job = await jobs.Job();
+        Assert.Equal(("fix", (string)built["branch"]!), ((string)job["kind"]!, (string)job["branch"]!));
+        Assert.Equal(merge, (string)job["to_fix"]!["commit"]!);
+        Assert.NotEqual((string)built["head_commit"]!, merge);
+    }
+
+    /// <summary>The owner sends the card back from the list, as the page does.</summary>
+    private static Task<HttpContext> SendBack(Jobs.Jobs jobs, int card, string comment) =>
+        jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/cards/{card}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment }));
 
     /// <summary>The project's one conflict run, read past row level security.</summary>
     private static async Task<RunRow> ConflictRun(Jobs.Jobs jobs)
