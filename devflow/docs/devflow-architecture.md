@@ -1963,9 +1963,16 @@ compiled code the check runs and fails if it names an agent, a brief, a report, 
 1. *The worker's check passed on the pull request's head.* The check's exit code is the worker's,
    run on the commit it pushed, never the agent's word. The head is read from GitHub at the time,
    so a commit pushed since by anyone is not the one checked, and is not merged.
-2. *CI passed on that commit.* Every check run and status completed and succeeded; anything else
-   that completed refuses with its name, `skipped` and `neutral` among them, since a check that did
-   not pass is not known to be fine. Pending waits. CI that never reports does not count as passing:
+2. *CI passed on that commit.* Every check run and status completed without failing, and something
+   in CI succeeded. A check run that was `skipped` or ended `neutral` does not fail, as GitHub's own
+   required checks read it, since a project's workflow skips a job on purpose, such as one that
+   runs only when some code changed; any other conclusion that completed, `cancelled`, `timed_out`,
+   `action_required` and `stale` among them, refuses with its name, as does a status `failure` or
+   `error`, since each is a job meant to run that did not finish well. Pending waits. A skipped or
+   neutral job passes only beside a run or a status that succeeded: where everything that completed
+   was skipped or neutral, CI proved nothing, and the card is the owner's, "CI ran nothing on its
+   commit", since a check that did not pass is not known to be fine. It is not tried again, since a
+   later push is a new commit, read afresh. CI that never reports does not count as passing either:
    with nothing on the commit 30 minutes after the push, the card is the owner's, "CI did not
    report", since a project's CI that broke silently looks exactly like one with no CI.
 3. *The latest review approved exactly that commit*, from Dev flow's own `reviews`, never from a
@@ -2410,7 +2417,8 @@ feature's readiness can be read in one place, as the merge check's can. The head
 the watch has read the branch since Dev flow's own last merge or push there, so a review is never
 asked for a commit the watch has not seen and judged, and a bringing in that just happened is not
 missed. CI is read as "The merge check" reads it, by the same `MergeCheck.Ci`: pending waits,
-nothing for 30 minutes is "CI did not report", any other conclusion is "CI failed". It is read
+nothing for 30 minutes is "CI did not report", only skipped or neutral jobs is "CI ran nothing on
+its commit", and any conclusion but success, skipped or neutral is "CI failed". It is read
 again each minute while a feature is ready, so a ready feature whose CI later fails, or whose
 branch moves, stops being ready on the next minute; and for the head of a feature that waits for the
 owner whatever its review, until CI has passed there, since he may merge it, see "Merging a
@@ -3027,9 +3035,12 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   worker protocol, the agent's report, the jobs, the workers, the Claude login or the recipes.
 - **CI that never reports is not a pass.** No check run and no status on the commit is waited for
   30 minutes from the push and then left to the owner, "CI did not report"; any conclusion but
-  `success`, a status `failure` or `error`, refuses with its name; and a read of CI that failed is
-  no merge. Accepted: a project with no CI at all never merges by itself; its owner merges each card,
-  or gives it CI.
+  `success`, `skipped` or `neutral`, a status `failure` or `error`, refuses with its name; CI where
+  nothing succeeded, only skipped or neutral jobs, is left to the owner, "CI ran nothing on its
+  commit"; and a read of CI that failed is no merge. Accepted: a project with no CI at all never
+  merges by itself; its owner merges each card, or gives it CI. Accepted too: a job a workflow
+  skipped beside one that succeeded counts as passing, as GitHub's required checks count it, so a
+  workflow whose condition skips a job it should have run lets a card merge without that job.
 - **A merge names the approved commit.** The merge is asked with `sha` set to the commit the worker
   checked and the reviewer approved, which GitHub refuses when the head moved, and that refusal
   merges nothing and records nothing. The hold, the setting and the card are read again under the

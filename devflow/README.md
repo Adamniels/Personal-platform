@@ -5471,10 +5471,11 @@ head, or `Wait(reason, try_again)`, the first that holds deciding:
 | 26 | The same, with `wait_when_decision` ticked, and any build's or fix's report of the card marked a decision for the owner | "The agent made a decision for you" | no |
 | 27 | The setting is anything but `never` or `sometimes` | "This project waits for you on every pull request" | no |
 | 28 | CI not read | "Dev flow could not read CI on its commit; it tries again each minute" | yes |
-| 29 | A check run completed with any conclusion but `success`, or a status `failure` or `error`, the first by name | "CI failed: <name>" | no |
+| 29 | A check run completed with any conclusion but `success`, `skipped` or `neutral`, or a status `failure` or `error`, the first by name | "CI failed: <name>" | no |
 | 30 | A check run queued or in progress, or a status pending | "CI is still running on its commit" | yes |
-| 31 | No check run and no status, less than 30 minutes after the push | "Waiting for CI to report on its commit" | yes |
-| 32 | None, 30 minutes or more after it | "CI did not report" | no |
+| 31 | Check runs or statuses, but no check run `success` and no status `success`, only skipped or neutral runs | "CI ran nothing on its commit" | no |
+| 32 | No check run and no status, less than 30 minutes after the push | "Waiting for CI to report on its commit" | yes |
+| 33 | None, 30 minutes or more after it | "CI did not report" | no |
 
 Logins and labels are compared whatever their case, as GitHub's are, and branches exactly, as git's
 are. An edit by a trusted account since the card was picked is fine, so is a change to its body or
@@ -5806,9 +5807,11 @@ request moves the feature to `reviewing`, with no reason, for it to decide. For 
   `waiting_for_owner`, "Review rounds used up", with its
   findings on its page and on "Waiting for you".
 - **The covering review approved**: CI on the head, read as the app, every check run and status,
-  by `MergeCheck.Ci` as "The merge check" reads it: a failure first, by name, "CI failed: <name>";
-  anything running, "CI is still running on its commit"; nothing at all, "Waiting for CI to report
-  on its commit", and 30 minutes after the push "CI did not report"; a read that failed, "Dev flow
+  by `MergeCheck.Ci` as "The merge check" reads it: a failure first, by name, "CI failed: <name>",
+  where a check run `skipped` or `neutral` is no failure; anything running, "CI is still running on
+  its commit"; only skipped or neutral runs, with no run or status that succeeded, "CI ran nothing
+  on its commit"; nothing at all, "Waiting for CI to report on its commit", and 30 minutes after the
+  push "CI did not report"; a read that failed, "Dev flow
   could not read CI on its commit; it tries again each minute". Each is `waiting_for_owner` with
   that reason. Every check passed: `ready`, no reason. The push is when Dev flow recorded the head
   in `merges_made` or `pushes_made`, or the feature's last change for a head of the owner's.
