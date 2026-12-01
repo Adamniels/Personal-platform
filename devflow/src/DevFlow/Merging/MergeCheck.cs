@@ -168,6 +168,10 @@ public static class MergeCheck
     public const string CiNotYet = "Waiting for CI to report on its commit";
     public const string CiSilent = "CI did not report";
 
+    /// <summary>Why a commit on which everything in CI that completed was skipped or ended neutral
+    /// is not merged: CI proved nothing on it.</summary>
+    public const string CiRanNothing = "CI ran nothing on its commit";
+
     /// <summary>What the merge answered, when it did not merge.</summary>
     public const string HeadMoved = "Its pull request's head moved as it was merged; Dev flow reads it again";
     public const string NotMergeable = "GitHub would not merge it as it is";
@@ -546,13 +550,16 @@ public static class MergeCheck
         return !same && string.Equals(newest, record.NewestEdit, StringComparison.Ordinal) ? Final(words.ChangedUnseen) : null;
     }
 
-    /// <summary>Why CI holds the commit, or null when every check run and status on it completed
-    /// and succeeded, as the code host answered them at <paramref name="now"/>. A failure decides
+    /// <summary>Why CI holds the commit, or null when everything in CI on it completed without
+    /// failing and something succeeded, as the code host answered them at <paramref name="now"/>.
+    /// A check run fails with any conclusion but success, skipped or neutral, which GitHub's own
+    /// required checks count as passing, and a status fails as failure or error. A failure decides
     /// first, by name, then anything still running; nothing at all waits until
     /// <see cref="CiReportsWithin"/> after <paramref name="pushedAt"/>, when the commit was pushed,
-    /// and is then "CI did not report". Anything that could not be read waits too. The one rule a
-    /// card's merge and a whole feature's readiness read CI by, see "Reviewing a feature" in
-    /// devflow/README.md.</summary>
+    /// and is then "CI did not report"; and CI with no run and no status that succeeded, only
+    /// skipped or neutral ones, proved nothing and is "CI ran nothing on its commit". Anything that
+    /// could not be read waits too. The one rule a card's merge and a whole feature's readiness
+    /// read CI by, see "Reviewing a feature" in devflow/README.md.</summary>
     public static MergeDecision.Wait? Ci(CodeHostResult<IReadOnlyList<CheckRun>> checkRuns, CodeHostResult<IReadOnlyList<CommitStatus>> statuses, DateTimeOffset now, DateTimeOffset pushedAt)
     {
         ArgumentNullException.ThrowIfNull(checkRuns);
@@ -564,7 +571,7 @@ public static class MergeCheck
         }
 
         var failed = runs
-            .Where(run => run.Status == CheckStatus.Completed && run.Conclusion != CheckConclusion.Success)
+            .Where(run => run.Status == CheckStatus.Completed && run.Conclusion is not (CheckConclusion.Success or CheckConclusion.Skipped or CheckConclusion.Neutral))
             .Select(run => run.Name)
             .Concat(listed.Where(status => status.State is StatusState.Failure or StatusState.Error).Select(status => status.Context))
             .Order(StringComparer.Ordinal)
@@ -582,6 +589,11 @@ public static class MergeCheck
         if (runs.Count == 0 && listed.Count == 0)
         {
             return now - pushedAt >= CiReportsWithin ? Final(CiSilent) : Again(CiNotYet);
+        }
+
+        if (!runs.Any(run => run.Conclusion == CheckConclusion.Success) && !listed.Any(status => status.State == StatusState.Success))
+        {
+            return Final(CiRanNothing);
         }
 
         return null;

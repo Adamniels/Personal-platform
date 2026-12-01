@@ -219,11 +219,20 @@ public sealed class MergeCheckTests
             Assert.Empty(Merged.AppMerges(jobs));
         }
 
+        // Only skipped or neutral jobs: CI ran nothing, and the card is mine.
+        foreach (var conclusion in new[] { CheckConclusion.Neutral, CheckConclusion.Skipped })
+        {
+            await using var jobs = await Jobs.Jobs.Start();
+            var built = await Merged.Approved(jobs, green: false);
+            Merged.Ci(jobs, (string)built["head_commit"]!, [new("lint", CheckStatus.Completed, conclusion, "github-actions")], []);
+            await Merged.Check(jobs);
+            Assert.Equal(("waiting_for_owner", MergeCheck.CiRanNothing), await State(jobs));
+            Assert.Empty(Merged.AppMerges(jobs));
+        }
+
         // Any other conclusion, or a status that failed, refuses with its name.
         foreach (var (runs, statuses, name) in new (IReadOnlyList<CheckRun>, IReadOnlyList<CommitStatus>, string)[]
         {
-            ([new("lint", CheckStatus.Completed, CheckConclusion.Neutral, "github-actions")], [], "lint"),
-            ([new("test", CheckStatus.Completed, CheckConclusion.Skipped, "github-actions")], [], "test"),
             ([new("e2e", CheckStatus.Completed, CheckConclusion.TimedOut, "github-actions")], [], "e2e"),
             (Merged.GreenRuns, [new("deploy/preview", StatusState.Error, "It broke")], "deploy/preview"),
             (Merged.GreenRuns, [new("coverage", StatusState.Failure, null)], "coverage"),
