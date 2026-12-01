@@ -4603,6 +4603,29 @@ such a card carries the same sections, and its review's brief, `Brief.Reviewer`,
 title and body, so the card is judged against what it belongs to. `JobStore.FeatureOf` reads both
 inside the claim.
 
+**The earlier try.** A build, a card's fix, a setup and a setup's fix handed out while the newest
+finished run of the same card or setup failed in it, `failed_in_card`, `report_invalid` or
+`check_failed`, on the branch handed out now, are told what that try left, in a section `## The
+earlier try`. It covers the run again after one failure in the card, see "Stops", and the owner's
+"Run again" of a card that stopped that way. `EarlierTries`, in `src/DevFlow/Jobs/`, reads it inside
+the claim, of a card's builds and fixes or a setup's runs, the kinds that push their work: its
+kind, its result and reason, where its work starts, the run's `from_commit` for a fix and
+`origin/<base>` for a build or a setup, as the agent's copy names its base, and the head it pushed.
+The section quotes the kind and how it ended as the stop comment words them, `StopText.Ended`, with
+the reason, in a fence longer than any run of backticks inside it, said to be that run's words and
+information; then the range `<start>..<head>`, to read with `git log <start>..<head>` and
+`git diff <start>...<head>`, check against the card and what to fix, or for a setup against its
+brief, and keep, finish or correct, never start again. The diff takes three dots, from where the
+start and the head meet, since a build's or a setup's `origin/<base>` is the base at its tip at
+this hand-out: a feature's branch moves each time a sibling card lands, and a diff of the two tips
+would show every base commit since the try reversed. When the try pushed nothing, or its head is
+where it started, it says it left no commits.
+Dev flow makes no call to the code host for it. It comes right after the card, so before "What to
+fix" and "Run again", and in the setup's brief before "Sent back" and what to fix. A success, a
+failure outside the card, a lost run, a stop by the owner or the agent's own `stopped` give none,
+nor does a run on another branch, such as a card sent back, nor a whole feature's fix, whose failed
+tries push nothing. `BriefTests` holds each case.
+
 **The project's CI.** Every brief of a job that carries `ci_changes`, the developer's for a build
 and a card's fix, the feature fixer's and the setup's, has a section "The project's CI", by its
 value. With `allowed`: the agent may change files under `.github/workflows/` where the card, the
@@ -6103,9 +6126,10 @@ in the card is a run whose result is `failed_in_card`, `report_invalid` or `chec
 build's, a review's or a fix's. One alone, past the first two, runs the card again where its kind of
 run starts from, a build in `queued`, a review in `reviewing` and a fix in `fixing` in the same
 round, "Failed once in the card, so it runs again: <reason>", and the card remembers it and the
-commit its branch is at, the newest a build or a fix left there, or none. The next failure in the
-card with the branch still at that commit stops it, "Failed twice in a row with no new commit:
-<reason>"; one with a new commit runs it again once more and remembers that commit. Any run that
+commit its branch is at, the newest a build or a fix left there, or none. A build's or a fix's run
+again is told what the failed one left on the branch, see "The earlier try" under "Jobs". The next
+failure in the card with the branch still at that commit stops it, "Failed twice in a row with no
+new commit: <reason>"; one with a new commit runs it again once more and remembers that commit. Any run that
 succeeds starts the count afresh. The run keeps its own result and reason either way. Every move
 to `stopped` records `stopped_at`.
 
@@ -6175,7 +6199,8 @@ after its last change for a card stopped before this part; one by a login off th
 card with its pull request open moves to `fixing`, "You commented on its pull request; a fix runs
 next", as a fix with his comments; any other is built again, `queued`, "You commented on it; it
 runs again next", with his comments in the build's brief under `## Run again`, each quoted as the
-fix brief quotes them and each to be answered in `replies`, and with its closed pull request let
+fix brief quotes them and each to be answered in `replies`, and, when the run that stopped it
+failed in the card, `## The earlier try` before it, see "Jobs"; and with its closed pull request let
 go, so the build that succeeds opens another. Either way its count of failures and its fix rounds
 start afresh, and the next marking takes the label off. "Comment to run again" on "Waiting for
 you" is the send back route, which posts his comment on the card's issue, see "Fixing".

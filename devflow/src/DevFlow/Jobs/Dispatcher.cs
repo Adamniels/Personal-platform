@@ -412,7 +412,7 @@ public sealed partial class Dispatcher(
                 where,
                 claimed.Branch,
                 claimed.Base,
-                Brief.Setup(new SetupFacts(claimed.Branch, claimed.Base, ciChanges), fix, claimed.SentBack),
+                Brief.Setup(new SetupFacts(claimed.Branch, claimed.Base, ciChanges), fix, claimed.SentBack, claimed.Earlier),
                 SetupSchema,
                 "",
                 credential,
@@ -532,7 +532,8 @@ public sealed partial class Dispatcher(
             claimed.Comments,
             claimed.Feature,
             claimed.SentBack,
-            claimed.Reading);
+            claimed.Reading,
+            claimed.Earlier);
         return new Job(
             claimed.RunId,
             Job.Build,
@@ -695,7 +696,8 @@ public sealed partial class Dispatcher(
             new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges),
             new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsCard),
             claimed.Feature,
-            claimed.Reading);
+            claimed.Reading,
+            claimed.Earlier);
         return new Job(
             claimed.RunId,
             Job.Fix,

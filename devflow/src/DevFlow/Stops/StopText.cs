@@ -69,21 +69,25 @@ public static class StopText
             "read" => "Reading",
             _ => "Build",
         };
-        var ended = run.Result switch
-        {
-            null => "under way",
-            "succeeded" => "succeeded",
-            "failed_in_card" => "failed in the card",
-            "failed_outside_card" => "failed outside the card",
-            "report_invalid" => "its report did not match its form",
-            "stopped" => "the agent stopped",
-            "check_failed" => "its check failed",
-            "lost" => "lost",
-            var other => other,
-        };
+        var ended = Ended(run.Result);
         var why = Sentence(run.Reason ?? "");
         return why.Length == 0 ? $"{kind}, {ended}." : $"{kind}, {ended}: {why}";
     }
+
+    /// <summary>How a run with <paramref name="result"/> ended, in words, as the comment and a
+    /// retried run's brief, see "The earlier try" in <see cref="Briefs.Brief"/>, say it.</summary>
+    public static string Ended(string? result) => result switch
+    {
+        null => "under way",
+        "succeeded" => "succeeded",
+        "failed_in_card" => "failed in the card",
+        "failed_outside_card" => "failed outside the card",
+        "report_invalid" => "its report did not match its form",
+        "stopped" => "the agent stopped",
+        "check_failed" => "its check failed",
+        "lost" => "lost",
+        var other => other,
+    };
 
     /// <summary>The text made data, ending as a sentence does.</summary>
     private static string Sentence(string text)

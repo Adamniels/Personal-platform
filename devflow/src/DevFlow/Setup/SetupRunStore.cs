@@ -29,7 +29,9 @@ namespace DevFlow.Setup;
 /// <param name="Comments">The owner's comments it answers, each exactly as he wrote it.</param>
 /// <param name="SentBack">What the owner sent back, for a setup started from a failed check; null for
 /// one the project needed because its <c>.devflow/</c> was not valid.</param>
-public sealed record ClaimedSetup(Guid RunId, int Number, string Branch, string Base, string? FromCommit, int? Round, string? Report, ReviewVerdict? Review, IReadOnlyList<string> Comments, Briefs.SetupSentBack? SentBack);
+/// <param name="Earlier">What its earlier try on its branch left, when it failed in it, by
+/// <see cref="EarlierTries.OfSetup"/>; null for none.</param>
+public sealed record ClaimedSetup(Guid RunId, int Number, string Branch, string Base, string? FromCommit, int? Round, string? Report, ReviewVerdict? Review, IReadOnlyList<string> Comments, Briefs.SetupSentBack? SentBack, Briefs.BriefEarlierTry? Earlier = null);
 
 /// <summary>A setup taken for its review, with the run made for it and what the review reads.</summary>
 /// <param name="RunId">The review run's id, the job's.</param>
@@ -236,7 +238,8 @@ public static class SetupRunStore
     /// project's user under the project's lock: the one queued, or a new one when it has none that
     /// is not done, numbered after the last; and records a <see cref="SetupKind"/> run for the worker
     /// on its branch, from <paramref name="defaultBranch"/>, with the owner's comments it was queued
-    /// with. Null when there is none to take.
+    /// with, and what its earlier try left when its newest run failed in it, by
+    /// <see cref="EarlierTries.OfSetup"/>. Null when there is none to take.
     /// </summary>
     public static async Task<ClaimedSetup?> ClaimRun(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, RunSettings run, string defaultBranch, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -275,7 +278,8 @@ public static class SetupRunStore
 
         var (taken, branch, comments) = setup.Value;
         var said = JsonSerializer.Deserialize<List<string>>(comments) ?? [];
-        var claimed = new ClaimedSetup(Guid.CreateVersion7(now), taken, branch, defaultBranch, null, null, null, null, said, await SentBackOf(transaction, projectId, taken, cancellationToken));
+        var claimed = new ClaimedSetup(Guid.CreateVersion7(now), taken, branch, defaultBranch, null, null, null, null, said, await SentBackOf(transaction, projectId, taken, cancellationToken),
+            await EarlierTries.OfSetup(transaction, projectId, taken, branch, cancellationToken));
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO runs (id, project_id, user_id, setup_number, worker_id, kind, branch, base, check_command, owner_comments, started_at, run_minutes)
@@ -290,7 +294,9 @@ public static class SetupRunStore
     /// <summary>
     /// Takes the project's setup to fix, as a card's fix is taken: fixing, no run under way, a commit
     /// on its branch to start from; and records a <see cref="SetupKind"/> run from that commit with
-    /// the round, the review and the owner's comments its move to fixing set. Null when there is none.
+    /// the round, the review and the owner's comments its move to fixing set, and carries what its
+    /// earlier try left when its newest run failed in it, by <see cref="EarlierTries.OfSetup"/>.
+    /// Null when there is none.
     /// </summary>
     public static async Task<ClaimedSetup?> ClaimFix(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, RunSettings run, string defaultBranch, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -323,7 +329,8 @@ public static class SetupRunStore
             review = ReviewVerdict.TryRead(document.RootElement, out var read, out _) ? read : null;
         }
 
-        var claimed = new ClaimedSetup(Guid.CreateVersion7(now), setup.Number, setup.Branch, defaultBranch, setup.FromCommit, setup.Round, setup.Report, review, comments, await SentBackOf(transaction, projectId, setup.Number, cancellationToken));
+        var claimed = new ClaimedSetup(Guid.CreateVersion7(now), setup.Number, setup.Branch, defaultBranch, setup.FromCommit, setup.Round, setup.Report, review, comments, await SentBackOf(transaction, projectId, setup.Number, cancellationToken),
+            await EarlierTries.OfSetup(transaction, projectId, setup.Number, setup.Branch, cancellationToken));
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             UPDATE setups SET reason = @reason, changed_at = @now WHERE project_id = @projectId AND number = @number

@@ -277,6 +277,25 @@ public sealed class FeatureFixTests
         Assert.False(await Ending.Stopped(jobs));
     }
 
+    /// <summary>A whole feature's fix that failed in it pushed nothing, so the fix that runs it again
+    /// is told of no earlier try, as Settled in the slice "A retried run is told what the earlier try
+    /// left".</summary>
+    [Fact]
+    public async Task AFeatureFixIsNotToldAnEarlierTry()
+    {
+        await using var jobs = await Ending.Feature();
+        await Reviewing.Published(jobs);
+        await Reviewing.Review(jobs, Built.Verdict("changes"));
+
+        await FeatureFixing.Fix(jobs, Stops.Stop.InCard());
+        Assert.Equal("failed_in_card", Assert.Single(await FeatureFixing.Runs(jobs)).Result);
+        Assert.Equal("fixing", (await FeatureFixing.Row(jobs)).State);
+
+        var brief = (string)(await FeatureFixing.Fix(jobs))["brief"]!;
+        Assert.Contains("## What to fix", brief, StringComparison.Ordinal);
+        Assert.DoesNotContain("## The earlier try", brief, StringComparison.Ordinal);
+    }
+
     /// <summary>A watch read that listed the feature's branch before the fix pushed, and stored what
     /// it read after the fix's result was recorded, holds the branch's old head; it must not count as
     /// a read since that push, or the review that asked for changes would still cover the head it

@@ -7,7 +7,7 @@ in the working copy you are in, and hand back a report. This brief is the same f
 
 You are on the branch `{{branch}}`, made from `{{base}}`, and it is checked out.
 
-{{sent_back}}{{fix}}## What you write
+{{earlier}}{{sent_back}}{{fix}}## What you write
 
 **`.devflow/Dockerfile`, the recipe.** It is built with no files of the project, so it begins
 exactly with these two lines, and then installs, as root, with `RUN`, what the project's check and
