@@ -294,6 +294,35 @@ public sealed class CardCurrentTests
         Assert.Null(await CardColumn(jobs, "resolving_at"));
     }
 
+    [Fact]
+    public async Task ARefusedBringInWaitsForTheOwnerUntilTheBaseMoves()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var (built, tip) = await Behind(jobs);
+        jobs.Routes.Host.BringInAnswer = new BringInResult.Refused(StatusCodes.Status403Forbidden, "Resource not accessible by integration");
+
+        await Merged.Check(jobs);
+        Assert.Equal(("waiting_for_owner", MergeCheck.BringInRefused("main", StatusCodes.Status403Forbidden)), Reason(await Built.Card(jobs, Merged.Card)));
+        Assert.False(await Merged.Due(jobs));
+        Assert.Equal(tip, await CardColumn(jobs, "bring_in_failed_at"));
+
+        // GitHub would answer now, but the tip it refused at is remembered: not tried again.
+        jobs.Routes.Host.BringInAnswer = null;
+        jobs.Routes.Time.Advance(TimeSpan.FromSeconds(1));
+        await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+        await Merged.Check(jobs);
+        Assert.Empty(Ending.BringIns(jobs));
+
+        // Main moves: brought in.
+        await Ending.MoveMain(jobs, "Main moves again");
+        jobs.Routes.Time.Advance(TimeSpan.FromSeconds(1));
+        await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+        await Merged.Check(jobs);
+        var write = Assert.Single(Ending.BringIns(jobs));
+        Assert.Equal(("main", (string)built["branch"]!), (write.Head, write.Base));
+        Assert.Null(await CardColumn(jobs, "bring_in_failed_at"));
+    }
+
     /// <summary>The owner sends the card back from the list, as the page does.</summary>
     private static Task<HttpContext> SendBack(Jobs.Jobs jobs, int card, string comment) =>
         jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/cards/{card}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment }));
