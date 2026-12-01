@@ -882,9 +882,9 @@ flow's decision, and a run handed out again after a lost one continues the branc
 starting from the base. The run handed out after one that failed in the card is told what it holds:
 its brief names how that try ended and the range of the commits it left, to check and keep, finish
 or correct rather than find unexplained, see "The earlier try" under "Jobs" in `devflow/README.md`.
-A whole feature's fix is the exception, since it pushes only when it passed. A push without force, of the fetched head to the job's own branch, means a
-history the agent rewrote is refused at the fetch, and a branch someone else moved meanwhile at
-the push, rather than overwritten.
+A whole feature's fix is the exception, since it pushes only when it passed. A push without force,
+of the fetched head to the job's own branch, means a history the agent rewrote is refused at the
+fetch, and a branch someone else moved meanwhile at the push, rather than overwritten.
 
 **A worker running a check stays heard.** A run is lost once its worker has sent nothing for 2
 minutes, see "A run is lost when its worker goes quiet" under "Handing out work", and the check can

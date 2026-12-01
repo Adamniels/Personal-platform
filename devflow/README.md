@@ -6127,9 +6127,9 @@ build's, a review's or a fix's. One alone, past the first two, runs the card aga
 run starts from, a build in `queued`, a review in `reviewing` and a fix in `fixing` in the same
 round, "Failed once in the card, so it runs again: <reason>", and the card remembers it and the
 commit its branch is at, the newest a build or a fix left there, or none. A build's or a fix's run
-again is told what the failed one left on the branch, see "The earlier try" under "Jobs". The next failure in the
-card with the branch still at that commit stops it, "Failed twice in a row with no new commit:
-<reason>"; one with a new commit runs it again once more and remembers that commit. Any run that
+again is told what the failed one left on the branch, see "The earlier try" under "Jobs". The next
+failure in the card with the branch still at that commit stops it, "Failed twice in a row with no
+new commit: <reason>"; one with a new commit runs it again once more and remembers that commit. Any run that
 succeeds starts the count afresh. The run keeps its own result and reason either way. Every move
 to `stopped` records `stopped_at`.
 
