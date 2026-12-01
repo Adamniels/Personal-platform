@@ -35,6 +35,11 @@ public abstract record AppMergeOutcome
     /// not watched, though the project's other work goes on.</summary>
     public sealed record FeatureUnwatched : AppMergeOutcome;
 
+    /// <summary>The card's base is no longer where the check compared its head with, read under the
+    /// project's lock: its watch names another tip, or Dev flow merged or pushed into it since the
+    /// watch read it. Nothing was asked; the card is checked again once the watch has read it.</summary>
+    public sealed record BaseMoved : AppMergeOutcome;
+
     /// <summary>The card no longer waits for this merge, read under the project's lock: it moved
     /// on, its pull request is another, or the project no longer merges by itself. Nothing was
     /// asked.</summary>
@@ -68,28 +73,31 @@ public sealed class AppMerges(UserDb database, ICodeHost host, TimeProvider time
     /// host gives one, as a merge into the default branch, as its watch names it.
     /// </summary>
     public Task<AppMergeOutcome> Merge(Guid userId, Guid projectId, int number, string commit, CancellationToken cancellationToken) =>
-        Merge(userId, projectId, number, commit, card: null, setting: null, cancellationToken);
+        Merge(userId, projectId, number, commit, card: null, setting: null, watchedTip: null, cancellationToken);
 
     /// <summary>
     /// Merges the pull request of the user's card as <see cref="Merge(Guid, Guid, int, string, CancellationToken)"/>
     /// does, into the base its newest build or fix ran on, the default branch or its feature's,
     /// and only while, read under the project's lock, the project is watched, its setting is
     /// still <paramref name="setting"/>, the one the check decided on, <c>never</c> or
-    /// <c>sometimes</c> with the same conditions, label and paths, and the card still waits for this
-    /// merge, due for the merge check with this pull request; so a send back, a change of the
-    /// setting or a stop made since the check read is never overtaken, and a card whose setting
+    /// <c>sometimes</c> with the same conditions, label and paths, the card still waits for this
+    /// merge, due for the merge check with this pull request, and its base's watch still names
+    /// <paramref name="watchedTip"/>, the tip the check read of it, null when it named none, with
+    /// nothing Dev flow merged or pushed into it since the watch read it; so a send back, a change of the
+    /// setting, a stop, or another card merged into the same base made since the check read is
+    /// never overtaken, and a card whose setting
     /// changed is decided again on the next minute. When the code host merges, the card is recorded
     /// <c>done</c> in the same transaction as the merge commit, with the decisions a card on its own
     /// marked for the owner, and when it does not the card is left as it was, for the caller to say
     /// why.
     /// </summary>
-    public Task<AppMergeOutcome> MergeCard(Guid userId, Guid projectId, int card, int number, string commit, WaitSetting setting, CancellationToken cancellationToken)
+    public Task<AppMergeOutcome> MergeCard(Guid userId, Guid projectId, int card, int number, string commit, WaitSetting setting, string? watchedTip, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(setting);
-        return Merge(userId, projectId, number, commit, card, setting, cancellationToken);
+        return Merge(userId, projectId, number, commit, card, setting, watchedTip, cancellationToken);
     }
 
-    private async Task<AppMergeOutcome> Merge(Guid userId, Guid projectId, int number, string commit, int? card, WaitSetting? setting, CancellationToken cancellationToken)
+    private async Task<AppMergeOutcome> Merge(Guid userId, Guid projectId, int number, string commit, int? card, WaitSetting? setting, string? watchedTip, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(commit);
         if (card is not null && setting is null)
@@ -155,14 +163,14 @@ public sealed class AppMerges(UserDb database, ICodeHost host, TimeProvider time
             }
 
             // The branch the merge goes into, as Dev flow knows it: a card's, the base its newest
-            // build or fix ran on, the default branch or its feature's; any other, the default
+            // build, fix or conflict ran on, the default branch or its feature's; any other, the default
             // branch, as its watch names it. Without one, nothing is merged.
             var into = await transaction.Connection!.ExecuteScalarAsync<string?>(new CommandDefinition(
                 card is null
                     ? "SELECT branch FROM branch_watches WHERE project_id = @projectId AND feature_id IS NULL"
                     : """
                       SELECT r.base FROM runs r
-                      WHERE r.project_id = @projectId AND r.card_number = @card AND r.kind IN ('build', 'fix') AND r.result = 'succeeded'
+                      WHERE r.project_id = @projectId AND r.card_number = @card AND r.kind IN ('build', 'fix', 'conflict') AND r.result = 'succeeded'
                       ORDER BY r.started_at DESC, r.id DESC LIMIT 1
                       """,
                 new { projectId, card },
@@ -180,6 +188,28 @@ public sealed class AppMerges(UserDb database, ICodeHost host, TimeProvider time
                     cancellationToken: cancellationToken)))
             {
                 return new AppMergeOutcome.FeatureUnwatched();
+            }
+
+            // A card's base is still where the check found the head holding it: its watch names
+            // the same tip, and nothing Dev flow merged or pushed there is newer than what the
+            // watch read, so a card merged into the same base just before, in this minute's loop
+            // or from the page, is never overtaken by one checked against the base without it.
+            if (card is not null && !await transaction.Connection!.ExecuteScalarAsync<bool>(new CommandDefinition(
+                    """
+                    SELECT EXISTS (SELECT 1 FROM branch_watches w
+                                   WHERE w.project_id = @projectId AND w.branch = @into AND w.last_commit IS NOT DISTINCT FROM @watchedTip
+                                     AND NOT EXISTS (SELECT 1 FROM merges_made m
+                                                     WHERE m.project_id = w.project_id AND m.branch = w.branch
+                                                       AND m.merged_at >= w.last_read_at AND m.commit IS DISTINCT FROM w.last_commit)
+                                     AND NOT EXISTS (SELECT 1 FROM pushes_made p
+                                                     WHERE p.project_id = w.project_id AND p.branch = w.branch
+                                                       AND p.recorded_at >= w.last_read_at AND p.commit IS DISTINCT FROM w.last_commit))
+                    """,
+                    new { projectId, into, watchedTip },
+                    transaction,
+                    cancellationToken: cancellationToken)))
+            {
+                return new AppMergeOutcome.BaseMoved();
             }
 
             var project = await transaction.Connection!.QuerySingleAsync<ProjectRow>(new CommandDefinition(

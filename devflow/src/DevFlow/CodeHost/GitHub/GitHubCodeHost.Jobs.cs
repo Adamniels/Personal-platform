@@ -92,6 +92,24 @@ public sealed partial class GitHubCodeHost
     }
 
     /// <summary>
+    /// <c>GET /repos/{owner}/{repo}/compare/{commit}...{head}?per_page=1</c>, as the app: the head
+    /// holds the commit when GitHub counts it <c>behind_by</c> none, nothing on the commit's side
+    /// the head lacks. One commit a page, since only the count is read; an answer without it does
+    /// not parse, and is never taken as holding. Anything but two full commit ids is never sent.
+    /// </summary>
+    public async Task<CodeHostResult<bool>> Holds(Guid userId, Repository repository, string head, string commit, CancellationToken cancellationToken)
+    {
+        if (!FullCommit(head) || !FullCommit(commit))
+        {
+            throw new ArgumentException("a comparison is of two full commit ids");
+        }
+
+        return Map(
+            await One<HoldsAnswer>(repository, $"{Repo(repository)}/compare/{commit}...{head}?per_page=1", cancellationToken),
+            answer => answer.BehindBy is { } behind ? behind == 0 : throw new JsonException("a comparison with no behind_by"));
+    }
+
+    /// <summary>
     /// <c>GET /repos/{owner}/{repo}/pulls/{number}/files?per_page=100</c>, as the app, paged to the
     /// end, at most 3000 files, GitHub's limit: each by its <c>filename</c>, and a renamed one's
     /// <c>previous_filename</c> beside it. A file with no name is an answer that does not parse,
@@ -111,6 +129,10 @@ public sealed partial class GitHubCodeHost
     private sealed record CompareAnswer(IReadOnlyList<CompareFile>? Files);
 
     private sealed record CompareFile(string? Filename);
+
+    /// <summary>A comparison as <see cref="Holds"/> reads it: how many commits of the base's side
+    /// the head lacks.</summary>
+    private sealed record HoldsAnswer(int? BehindBy);
 
     /// <summary>A file as GitHub lists it: <c>previous_filename</c> only on a rename.</summary>
     private sealed record PullFileAnswer(string? Filename, string? PreviousFilename = null);

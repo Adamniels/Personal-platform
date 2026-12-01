@@ -152,6 +152,7 @@ public sealed class SometimesTests
         var number = await Merged.PullNumber(jobs);
         var merges = jobs.Routes.App.Services.GetRequiredService<AppMerges>();
         var decided = new WaitSetting("sometimes", WaitConditions.Defaults with { WhenDecision = false });
+        var tip = await Merged.BaseTip(jobs);
 
         var changed = new[]
         {
@@ -164,14 +165,14 @@ public sealed class SometimesTests
         };
         foreach (var stale in changed)
         {
-            Assert.IsType<AppMergeOutcome.CardMoved>(await merges.MergeCard(Jobs.Jobs.User, jobs.Project, Merged.Card, number, head, stale, Ct));
+            Assert.IsType<AppMergeOutcome.CardMoved>(await merges.MergeCard(Jobs.Jobs.User, jobs.Project, Merged.Card, number, head, stale, tip, Ct));
         }
 
         Assert.Empty(Merged.AppMerges(jobs));
         Assert.Equal("waiting_for_owner", (await Built.Card(jobs, Merged.Card)).State);
 
         // As it is, it merges.
-        Assert.IsType<AppMergeOutcome.Done>(await merges.MergeCard(Jobs.Jobs.User, jobs.Project, Merged.Card, number, head, decided, Ct));
+        Assert.IsType<AppMergeOutcome.Done>(await merges.MergeCard(Jobs.Jobs.User, jobs.Project, Merged.Card, number, head, decided, tip, Ct));
         Assert.Single(Merged.AppMerges(jobs));
     }
 }

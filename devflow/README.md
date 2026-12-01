@@ -5438,7 +5438,7 @@ five minutes, as handing out reads it; its setting, labels and trusted accounts,
 record of what was picked, and of what its newest reading in its form was handed; what its newest build or fix that succeeded left, its commit, the
 check's exit code and when it came back, which is when it was pushed; its latest review in
 `reviews`; and as the app the pull request, the statuses and check runs on its head, the open
-issues with the pick-up label, the card's edits and its label events, `ICodeHost.LabelEvents`, and the pull request's files, `ICodeHost.PullRequestFiles`, on every setting. It answers `Merge(commit)`, the pull request's
+issues with the pick-up label, the card's edits and its label events, `ICodeHost.LabelEvents`, the pull request's files, `ICodeHost.PullRequestFiles`, on every setting, and whether its head holds its base's tip, `ICodeHost.Holds`, GitHub's `GET /repos/{owner}/{repo}/compare/{tip}...{head}` answering `behind_by` 0, the tip as the base's watch last named it, `JobStore.BaseTipOf`, or the branch's head when the watch has named none. It answers `Merge(commit)`, the pull request's
 head, or `Wait(reason, try_again)`, the first that holds deciding:
 
 | Order | What is read | No merge, the card's reason | Tried again |
@@ -5453,40 +5453,41 @@ head, or `Wait(reason, try_again)`, the first that holds deciding:
 | 8 | The pull request goes into another branch than the one its run used, the default branch or its feature's | "Its pull request goes into <base>, not <branch>" | no |
 | 9 | The latest review is not for exactly that commit | "The reviewer has not approved its head commit" | no |
 | 10 | It is, and asks for changes | "The reviewer asked for changes on its head commit" | no |
-| 11 | The card, its edits or its label events not read | "Dev flow could not read the card; it tries again each minute" | yes |
-| 12 | No linked login | "Dev flow does not know your GitHub login: link GitHub on the Projects tab" | no |
-| 13 | Not open with the pick-up label | "The card is no longer open with the label <label>" | no |
-| 14 | Written by a login that is not a trusted account | "The card was written by <login>, who is not a trusted account of this project" | no |
-| 15 | No trusted account put the pick-up label on, by its timeline | "The card's pick-up label <label> was added by <login>, who is not a trusted account of this project", naming who put it on last, or "The card's pick-up label <label> was not added by a trusted account of this project" when its timeline does not say | no |
-| 16 | It carries the hold label | "The card is held by the label <label>" | no |
-| 17 | It does not, but a trusted account put the hold label on and only someone untrusted took it off since | "The card is held by the label <label>, taken off by <login>, who is not a trusted account of this project" | no |
-| 18 | A login that is not a trusted account edited it | "The card was edited by <login> since it was picked" | no |
-| 19 | Its body or title differ from the record with no newer edit to say who | "The card changed since it was picked, and its history does not say by whom" | no |
-| 20 | It has a reading, and its body, by its SHA-256, or its title as read now differ from what its newest reading in its form was handed | "The card changed since it was read, and it was built from what was read" | no |
-| 21 | The pull request's files not read, on every setting | "Dev flow could not read the files of its pull request; it tries again each minute" | yes |
-| 22 | They are read, and are 3000 or more, GitHub's limit, so they may not be all | "Too many files to check the paths" | no |
-| 23 | A file, by its path or a rename's old path, is under `.github/`, its first folder `.github` whatever its case, on every setting, the first such path named | "It changes <path>, which is under .github/: a change there always waits for you" | no |
-| 24 | The setting is `sometimes` with `wait_when_marked` ticked, and the review label counts on the card, by its timeline | "This card is marked for your review" | no |
-| 25 | The same, with `wait_when_paths` ticked, and a file, by its path or a rename's old path, matches a listed pattern, the first file and the first pattern named | "It changes <path>, which matches <pattern> on this project's list of paths" | no |
-| 26 | The same, with `wait_when_decision` ticked, and any build's or fix's report of the card marked a decision for the owner | "The agent made a decision for you" | no |
-| 27 | The setting is anything but `never` or `sometimes` | "This project waits for you on every pull request" | no |
-| 28 | CI not read | "Dev flow could not read CI on its commit; it tries again each minute" | yes |
-| 29 | A check run completed with any conclusion but `success`, `skipped` or `neutral`, or a status `failure` or `error`, the first by name | "CI failed: <name>" | no |
-| 30 | A check run queued or in progress, or a status pending | "CI is still running on its commit" | yes |
-| 31 | Check runs or statuses, but no check run `success` and no status `success`, only skipped or neutral runs | "CI ran nothing on its commit" | no |
-| 32 | No check run and no status, less than 30 minutes after the push | "Waiting for CI to report on its commit" | yes |
-| 33 | None, 30 minutes or more after it | "CI did not report" | no |
+| 11 | Its head does not hold its base's tip, the default branch's or its feature's as the base's watch last named it, by `ICodeHost.Holds`, unread when it could not be read | "Its branch is behind <base>; Dev flow brings it in", or "Dev flow could not read whether its branch holds <base>; it tries again each minute" | yes |
+| 12 | The card, its edits or its label events not read | "Dev flow could not read the card; it tries again each minute" | yes |
+| 13 | No linked login | "Dev flow does not know your GitHub login: link GitHub on the Projects tab" | no |
+| 14 | Not open with the pick-up label | "The card is no longer open with the label <label>" | no |
+| 15 | Written by a login that is not a trusted account | "The card was written by <login>, who is not a trusted account of this project" | no |
+| 16 | No trusted account put the pick-up label on, by its timeline | "The card's pick-up label <label> was added by <login>, who is not a trusted account of this project", naming who put it on last, or "The card's pick-up label <label> was not added by a trusted account of this project" when its timeline does not say | no |
+| 17 | It carries the hold label | "The card is held by the label <label>" | no |
+| 18 | It does not, but a trusted account put the hold label on and only someone untrusted took it off since | "The card is held by the label <label>, taken off by <login>, who is not a trusted account of this project" | no |
+| 19 | A login that is not a trusted account edited it | "The card was edited by <login> since it was picked" | no |
+| 20 | Its body or title differ from the record with no newer edit to say who | "The card changed since it was picked, and its history does not say by whom" | no |
+| 21 | It has a reading, and its body, by its SHA-256, or its title as read now differ from what its newest reading in its form was handed | "The card changed since it was read, and it was built from what was read" | no |
+| 22 | The pull request's files not read, on every setting | "Dev flow could not read the files of its pull request; it tries again each minute" | yes |
+| 23 | They are read, and are 3000 or more, GitHub's limit, so they may not be all | "Too many files to check the paths" | no |
+| 24 | A file, by its path or a rename's old path, is under `.github/`, its first folder `.github` whatever its case, on every setting, the first such path named | "It changes <path>, which is under .github/: a change there always waits for you" | no |
+| 25 | The setting is `sometimes` with `wait_when_marked` ticked, and the review label counts on the card, by its timeline | "This card is marked for your review" | no |
+| 26 | The same, with `wait_when_paths` ticked, and a file, by its path or a rename's old path, matches a listed pattern, the first file and the first pattern named | "It changes <path>, which matches <pattern> on this project's list of paths" | no |
+| 27 | The same, with `wait_when_decision` ticked, and any build's or fix's report of the card marked a decision for the owner | "The agent made a decision for you" | no |
+| 28 | The setting is anything but `never` or `sometimes` | "This project waits for you on every pull request" | no |
+| 29 | CI not read | "Dev flow could not read CI on its commit; it tries again each minute" | yes |
+| 30 | A check run completed with any conclusion but `success`, `skipped` or `neutral`, or a status `failure` or `error`, the first by name | "CI failed: <name>" | no |
+| 31 | A check run queued or in progress, or a status pending | "CI is still running on its commit" | yes |
+| 32 | Check runs or statuses, but no check run `success` and no status `success`, only skipped or neutral runs | "CI ran nothing on its commit" | no |
+| 33 | No check run and no status, less than 30 minutes after the push | "Waiting for CI to report on its commit" | yes |
+| 34 | None, 30 minutes or more after it | "CI did not report" | no |
 
 Logins and labels are compared whatever their case, as GitHub's are, and branches exactly, as git's
 are. An edit by a trusted account since the card was picked is fine, so is a change to its body or
-title their edits explain, but not since it was read: row 20 holds the card to its newest
+title their edits explain, but not since it was read: row 21 holds the card to its newest
 reading's record, the body SHA-256 and title the reading was handed, since that is what it was
 built from, so a trusted edit after the reading, which can only come once the card has started,
 since one before reads it again, is the owner's to judge. A card with no reading, built before
-reading came, skips row 20. Rows 21 to 23 hold on every setting, before the setting's own rows,
+reading came, skips row 21. Rows 22 to 24 hold on every setting, before the setting's own rows,
 since a change under `.github/` can change the project's CI or what steers the repository, so no
 setting lets one through; why it is a fixed rule and not a preset or a listed path is "The merge
-check" in `docs/devflow-architecture.md`. Rows 15, 17 and 24 read the labels by `LabelActors.Judge`, as picking does,
+check" in `docs/devflow-architecture.md`. Rows 16, 18 and 25 read the labels by `LabelActors.Judge`, as picking does,
 see "Cards" above: the review label as one that holds back, so it counts while it is on, whoever put
 it there, and while a trusted account put it on and only someone untrusted took it off since.
 Patterns are matched as "Paths" under "Settings" above has them. Screenshots, whether tests were written and the agent's report are not on the list,
@@ -5494,21 +5495,21 @@ on purpose: the reviewer judges the first two, and the report decides nothing.
 
 **A card of a feature** is checked by the same function, `MergeFacts.Feature` carrying its feature,
 with the feature's branch as its base: its run's base, row 8, and its branch's watch, row 3, read as
-`WatchStore.FeatureWatchedSql` reads it for handing out. Its rows 11 to 19 read it through its
+`WatchStore.FeatureWatchedSql` reads it for handing out. Its rows 12 to 20 read it through its
 parent, since a feature's cards carry no label of their own: as the app, the parent's sub-issues,
 `ICodeHost.SubIssues`, its edits and its label events, beside the card's, any of them unread being
-row 11. In place of row 13, the parent is open with the pick-up label, "Its feature, #<parent>, is no longer open with the label <label>"; then picked,
-"Its feature, #<parent>, is not picked" otherwise; then held to rows 14 to 19 against its own record
+row 12. In place of row 14, the parent is open with the pick-up label, "Its feature, #<parent>, is no longer open with the label <label>"; then picked,
+"Its feature, #<parent>, is not picked" otherwise; then held to rows 15 to 20 against its own record
 in `features`, "Its feature, #<parent>, was written by <login>, who is not a trusted account of this project",
 "The pick-up label <label> on its feature, #<parent>, was added by <login>, who is not a trusted account of this project", "Its feature, #<parent>,
 is held by the label <label>", "Its feature, #<parent>, is held by the label <label>, taken off by <login>, who is not a trusted
 account of this project", "Its feature, #<parent>, was edited by <login> since it was picked"
 and "Its feature, #<parent>, changed since it was picked, and its history does not say by whom";
 then the card is an open sub-issue of it in the project's repository, "The card is no longer an open
-sub-issue of its feature, #<parent>"; then the card itself, rows 14 and 16 to 20, as a card on its
-own, row 15 left out since it carries no pick-up label. None
-of these is tried again. Rows 21 to 23 hold for a card of a feature as for one on its own, into
-its feature's branch as into the default branch. Row 24 reads the parent first, "Its feature, #<parent>, is marked for your
+sub-issue of its feature, #<parent>"; then the card itself, rows 15 and 17 to 21, as a card on its
+own, row 16 left out since it carries no pick-up label. None
+of these is tried again. Rows 22 to 24 hold for a card of a feature as for one on its own, into
+its feature's branch as into the default branch. Row 25 reads the parent first, "Its feature, #<parent>, is marked for your
 review", so the review label on a feature's parent marks every card of it, and then the card's own
 label. With `never` it merges into the feature's branch, with `sometimes` it does unless a ticked
 condition holds, and with `always` it waits on "Waiting for you" with its feature's branch as its
@@ -5550,6 +5551,38 @@ reason does; one that is tried again keeps the card due, and one that is not cle
 card is the owner's from then on, on "Waiting for you" with its reason, where he can merge it as
 his own merge or send it back. One card's failure is logged and never stops the next.
 
+**Keeping a card current.** Row 11 comes after the review's rows and before the card's own and
+the setting's, so a card whose head was checked and approved but lacks its base's tip, the default
+branch's for a card on its own or its feature's branch's for a card of a feature, is never merged
+and is brought up to date whatever the setting decides after, in `MergeChecker.BringIn.cs`. Under
+the project's lock, while the project neither holds nor is unwatched, the base's watch still names
+the tip the check compared and was read lately, and the card still waits with the same pull request
+and head and no run of it under way, the base branch is brought into the card's branch as the app
+with a `Merge` key, `ICodeHost.BringIn`, GitHub's `POST /repos/{owner}/{repo}/merges`, "Bring
+<base> into <branch>", as a feature's end brings the default branch in. The merge commit is written
+to `merges_made` with the card's branch, no pull request number, and the head it merged into as
+`parent_commit`, before the lock is let go. Then the card is due again, and its head, the merge, is
+a commit no worker checked, so it waits, row 6, "Its head commit is not one the worker checked".
+The merge is where its branch is, so the commit a card's branch is at, `JobStore.BranchHeadOf`,
+which a fix starts from and a failure in the card is judged against, is that merge whenever it was
+made after the card's newest run that pushed ended: a card the owner sends back from that wait gets
+a fix the worker can start. Its checked head, `JobStore.HeadOf`, stays the one the worker checked,
+so the owner's own merge from the page names that commit and is refused as changed since shown,
+never merged unseen, until a check of the merge makes it the checked head.
+Nothing to bring in leaves it as it was; a conflict, `409`, is an agent's, see "A conflict" under
+"The end of a feature", "<base> conflicts with its branch; an agent resolves it"; a refusal waits
+for the owner, "GitHub refused to bring <base> into its branch, with <status>"; no answer is tried
+again the next minute. A refusal, and a conflict the agent could not resolve, are not tried again
+until the base's watch names another tip, `bring_in_failed_at`. A card waiting for the owner, no
+longer due, is read again whenever its base's watch names a tip it was not checked against,
+`base_checked_at`, while no job runs on it and no conflict of it is being resolved; such a read
+only brings it up to date, never merges it, and keeps its reason, so what the owner is asked to
+merge is never a stale branch. A conflict waiting for an agent that a build, fix or review of the
+card overtakes, the owner having sent it back first, is no agent's any more once that run ends,
+`resolving_at` cleared, so the card's next approval is checked against its base afresh. Under the project's lock, the merge itself is held to the same tip,
+"Its base moved as it was merged; Dev flow reads it again", tried again, so two cards checked in
+one minute never both merge against a tip neither holds.
+
 **Merging.** `AppMerges.MergeCard(user, project, card, number, commit)`: under the project's row
 lock, the one the watch judges under, it reads again that the project is neither stopped nor
 unwatched, that the setting is still the one the check decided on, `never`, or `sometimes` with the
@@ -5570,7 +5603,7 @@ merge whose answer was lost is found merged by the next read, which records the 
 with "This project waits for you on every pull request", and the owner merges it from there as
 himself, through `POST /devflow/api/projects/{id}/cards/{number}/merge`, see "Acting from the
 page". With `sometimes`, one waits there the same way with the reason of the condition that held,
-rows 24 to 26, and none of them is tried again: a label taken off or a
+rows 25 to 27, and none of them is tried again: a label taken off or a
 setting changed later does not release it, which only his merge or his sending it back does. The setting is read fresh each
 time, so a change applies at the next check.
 
@@ -5622,7 +5655,9 @@ not answer closes nothing that minute and fails nothing else of the read.
 
 **The tables**, from `migrations/0022_merge_check.sql`, `migrations/0023_decision_issues.sql` and
 `migrations/0026_landed_cards.sql`: `cards` gains `merge_check_due`, and `landing_told_for`, the pull
-request whose landing in its feature's branch its issue was told of, null until then; and `decision_issues`, one row per decision: `id`, `project_id`,
+request whose landing in its feature's branch its issue was told of, null until then, and from
+`migrations/0076_card_conflicts.sql` `base_checked_at`, `bring_in_failed_at` and `resolving_at`,
+each a commit of its base, see "Keeping a card current" above; and `decision_issues`, one row per decision: `id`, `project_id`,
 `user_id`, `card_number`, `card_title`, `card_url`, `pull_request_number`, `pull_request_url`,
 `position`, its place among the card's, unique per pull request, `chosen`, `alternative`, `why`,
 `reviewer_view`, `label`, `recorded_at`, then `issue_number`, `issue_url` and `opened_at`, all
@@ -5757,6 +5792,29 @@ for the feature rather than for a card. It is `JobStore.ClaimConflict`, `Dispatc
 - **The remerge diff** is kept on the run, `remerge_diff`, as text, cut beyond 1 MiB with a line
   saying so, and it is data. The review of the whole feature hands it to the reviewer, see
   "Reviewing a feature".
+
+**A card's conflict** with its base, the default branch or its feature's branch, found when the
+merge check brings the base in, see "Keeping a card current" under "The merge check", is resolved
+by the same job, a conflict run for the card, named by `card_number`, since
+`migrations/0076_card_conflicts.sql` lets a conflict run name a card or a feature. The card stays
+`waiting_for_owner`, not due, with `resolving_at` the tip it conflicted at, and is handed out among
+the conflicts, a feature's first, by `JobStore.CardResolvable`: with its pull request, no run of it
+under way, and for a card of a feature its feature's branch watched. The job starts from the card's
+head, `from_commit`, and brings in its base's newest tip as its watch names it, `default_commit`; it
+is taken only at those two commits, after the files both sides changed are read, as a feature's.
+Its `card` is the card, its `branch` the card's branch, its `base` the card's base, and its brief
+`src/DevFlow/Briefs/card-conflict.md`, filled by `Brief.CardConflict`, the feature's brief in a
+card's words, with the card as picked and, for a card of a feature, its parent, each fenced. Its
+result is judged by `RunStore.JudgeConflict`, as a feature's, and moves the card only while it is
+still resolving: a success sends it to `reviewing`, "Its pull request is open; the reviewer reads it next", its head the merge, which
+the review then reviews with the conflict run's report and check, and which the merge check reads
+as the head the worker checked; a failure in the job, a report out of form, a check that failed or
+no merge commit leaves it waiting for the owner, "Dev flow could not resolve the conflict with
+<base>: <the run's reason>", with `bring_in_failed_at` the tip, so it is not tried again until the
+base moves; a failure outside it, or a run found lost, leaves it resolving, handed out again. A run
+the owner stopped leaves it waiting for him, "Stopped by you", not tried again until the base
+moves. The merge it pushes is on the card's branch, which no watch reads, so no `pushes_made` is
+written for it, as for a build's push.
 
 **The columns**, from `migrations/0029_feature_end.sql`: `merges_made.number` is null for a merge
 that merged no pull request, and `features` gains `bring_in_failed_at`, the default branch's commit

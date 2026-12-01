@@ -51,11 +51,46 @@ public sealed class DecideTests
         Found<IReadOnlyList<LabelEvent>>([new LabelEvent("devflow", LabelChange.Added, "octo-owner", Pushed.AddDays(-1))]),
         WaitConditions.Defaults,
         DecisionForOwner: false,
-        Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/lib.rs", null)]));
+        Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/lib.rs", null)]),
+        HoldsBase: Found(true));
 
     [Fact]
     public void EverythingHoldsAndItMergesTheHead() =>
         Assert.Equal(new MergeDecision.Merge(Head), MergeCheck.Decide(Good));
+
+    /// <summary>A head that does not hold its base's tip was checked against an older base, and is
+    /// not merged: Dev flow brings the base in first, so it is tried again.</summary>
+    [Fact]
+    public void ACardBehindItsBaseIsNotMerged()
+    {
+        Assert.Equal(new MergeDecision.Wait("Its branch is behind main; Dev flow brings it in", TryAgain: true), MergeCheck.Decide(Good with { HoldsBase = Found(false) }));
+
+        // A feature's card is behind its feature's branch, its pull request's base.
+        Assert.Equal(
+            new MergeDecision.Wait("Its branch is behind feature-10-dev-flow-features; Dev flow brings it in", TryAgain: true),
+            MergeCheck.Decide(GoodFeature with { HoldsBase = Found(false) }));
+    }
+
+    [Fact]
+    public void ACardContainingItsBaseTipMerges()
+    {
+        Assert.Equal(new MergeDecision.Merge(Head), MergeCheck.Decide(Good with { HoldsBase = Found(true) }));
+        Assert.Equal(new MergeDecision.Merge(Head), MergeCheck.Decide(GoodFeature with { HoldsBase = Found(true) }));
+    }
+
+    /// <summary>Behind its base decides after the review and before the card's own rules and the
+    /// setting, so a card the owner holds is still brought up to date; a head the worker did not
+    /// check, or not approved, is not.</summary>
+    [Fact]
+    public void BehindDecidesAfterTheReviewAndBeforeTheCardAndTheSetting()
+    {
+        var behind = MergeCheck.Behind("main");
+        Assert.Equal(behind, ((MergeDecision.Wait)MergeCheck.Decide(Break("always") with { HoldsBase = Found(false) })).Reason);
+        Assert.Equal(behind, ((MergeDecision.Wait)MergeCheck.Decide(Break("held") with { HoldsBase = Found(false) })).Reason);
+        Assert.Equal(behind, ((MergeDecision.Wait)MergeCheck.Decide(Break("check run failed") with { HoldsBase = Found(false) })).Reason);
+        Assert.Equal(MergeCheck.NotChecked, ((MergeDecision.Wait)MergeCheck.Decide(Break("head moved") with { HoldsBase = Found(false) })).Reason);
+        Assert.Equal(MergeCheck.ChangesAsked, ((MergeDecision.Wait)MergeCheck.Decide(Break("review asked for changes") with { HoldsBase = Found(false) })).Reason);
+    }
 
     [Fact]
     public void TheOwnersOwnEditsAreFine()
@@ -152,6 +187,9 @@ public sealed class DecideTests
         { "no review", MergeCheck.NotApproved, false },
         { "review of an older commit", MergeCheck.NotApproved, false },
         { "review asked for changes", MergeCheck.ChangesAsked, false },
+        { "behind its base", MergeCheck.Behind("main"), true },
+        { "whether it holds its base unread", MergeCheck.CouldNotRead("whether its branch holds main"), true },
+        { "whether it holds its base not found", MergeCheck.CouldNotRead("whether its branch holds main"), true },
         { "issues unread", MergeCheck.CouldNotRead("the card"), true },
         { "edits unread", MergeCheck.CouldNotRead("the card"), true },
         { "label events unread", MergeCheck.CouldNotRead("the card"), true },
@@ -204,6 +242,9 @@ public sealed class DecideTests
         "no review" => Good with { Review = null },
         "review of an older commit" => Good with { Review = new LatestReview("approve", Older) },
         "review asked for changes" => Good with { Review = new LatestReview("changes", Head) },
+        "behind its base" => Good with { HoldsBase = Found(false) },
+        "whether it holds its base unread" => Good with { HoldsBase = Down<bool>() },
+        "whether it holds its base not found" => Good with { HoldsBase = new CodeHostResult<bool>.NotFound() },
         "issues unread" => Good with { Labelled = Down<IReadOnlyList<Issue>>() },
         "edits unread" => Good with { Edits = new CodeHostResult<IReadOnlyList<IssueEdit>>.NotFound() },
         "label events unread" => Good with { LabelEvents = Down<IReadOnlyList<LabelEvent>>() },

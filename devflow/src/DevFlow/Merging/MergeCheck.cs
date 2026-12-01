@@ -91,6 +91,10 @@ public sealed record WaitConditions(bool WhenMarked, bool WhenPaths, bool WhenDe
 /// marked a decision for the owner.</param>
 /// <param name="Files">The files its pull request changes, read as the app for every card, a read
 /// that was not made only when its project holds or its pull request could not be read.</param>
+/// <param name="HoldsBase">Whether the pull request's head holds its base's tip, as the base's watch
+/// last named it, or, when the watch has named none, as the base's branch head reads now, read as
+/// the app; a read not made when the project holds, the pull request could not be read or neither
+/// tip could be.</param>
 /// <param name="Feature">The card's feature, null for a card on its own.</param>
 /// <param name="Reading">What the card's newest reading read of it, its body's SHA-256 and its
 /// title, with no edit; null for a card with no reading.</param>
@@ -114,6 +118,7 @@ public sealed record MergeFacts(
     WaitConditions Conditions,
     bool DecisionForOwner,
     CodeHostResult<IReadOnlyList<ChangedFile>> Files,
+    CodeHostResult<bool> HoldsBase,
     FeatureFacts? Feature = null,
     CardRecord? Reading = null);
 
@@ -179,6 +184,10 @@ public static class MergeCheck
     public const string MergeUnanswered = "GitHub did not answer the merge; Dev flow tries again each minute";
     public const string NoKey = "Dev flow could not get a key to merge with; it tries again each minute";
 
+    /// <summary>What the merge found under the project's lock, when its base's tip is no longer the
+    /// one the check compared, or Dev flow merged into it since its watch read it.</summary>
+    public const string BaseMoved = "Its base moved as it was merged; Dev flow reads it again";
+
     /// <summary>How long after its commit was pushed CI may say nothing before the card is the
     /// owner's: CI that never reports does not count as passing.</summary>
     public static readonly TimeSpan CiReportsWithin = TimeSpan.FromMinutes(30);
@@ -202,6 +211,21 @@ public static class MergeCheck
         : $"The card is held by the label {label}, taken off by {by}, who is not a trusted account of this project";
 
     public static string CiFailed(string name) => $"CI failed: {name}";
+
+    /// <summary>Why a card whose head does not hold its base's tip is not merged: it was checked
+    /// against an older <paramref name="into"/>, which Dev flow brings into its branch.</summary>
+    public static string Behind(string into) => $"Its branch is behind {into}; Dev flow brings it in";
+
+    /// <summary>What a card says while an agent resolves its base's conflict with its branch.</summary>
+    public static string Conflicts(string into) => $"{into} conflicts with its branch; an agent resolves it";
+
+    /// <summary>Why a card waits for the owner when its conflict job failed in the job:
+    /// <paramref name="reason"/> is its run's.</summary>
+    public static string NotResolved(string into, string reason) => $"Dev flow could not resolve the conflict with {into}: {reason}";
+
+    /// <summary>Why a card waits for the owner when the code host refused to bring its base
+    /// in.</summary>
+    public static string BringInRefused(string into, int status) => Invariant($"GitHub refused to bring {into} into its branch, with {status}");
 
     public static string IntoAnother(string into, string built) => $"Its pull request goes into {into}, not {built}";
 
@@ -236,7 +260,8 @@ public static class MergeCheck
     /// its default branch unread, or for a card of a feature its feature's branch unread; the pull
     /// request unread or not open; its head not the commit the worker checked, the check failed on
     /// it, or the pull request going into another branch than the one it ran on; the latest review not
-    /// an approve of exactly that commit; the card not still valid, written by a trusted account,
+    /// an approve of exactly that commit; the head not holding its base's tip, or that not read,
+    /// see <see cref="Behind"/>; the card not still valid, written by a trusted account,
     /// open with the pick-up label a trusted account put on, not held, by the hold label on it or
     /// one a trusted account put on and only someone untrusted took off, and edited by nobody
     /// outside the list since it was picked, where for a card of a feature the parent is held to
@@ -246,8 +271,8 @@ public static class MergeCheck
     /// <c>.github/</c>, see <see cref="FirstUnderDotGithub"/>; the setting, <c>never</c> going on, <c>sometimes</c> going on unless a ticked condition
     /// holds, see <see cref="Sometimes"/>, and anything else waiting; and CI, every check run and
     /// status on the commit completed and succeeded. Only a wait that can clear by itself is tried
-    /// again: a branch unread, a read that failed, CI running or not reported yet. Everything else
-    /// is the owner's.
+    /// again: a branch unread, a read that failed, a head behind its base, which Dev flow brings
+    /// up to date, CI running or not reported yet. Everything else is the owner's.
     /// </summary>
     public static MergeDecision Decide(MergeFacts facts)
     {
@@ -302,6 +327,20 @@ public static class MergeCheck
         if (!string.Equals(review.Verdict, "approve", StringComparison.Ordinal))
         {
             return Final(ChangesAsked);
+        }
+
+        // Checked and approved against a base that has moved on since, the head is not what would
+        // land: two branches each passing alone can break their base together. Decided before the
+        // card's rules and the setting, so a card the owner holds is brought up to date as well,
+        // and his merge is never of a stale branch.
+        if (facts.HoldsBase is not CodeHostResult<bool>.Found { Value: var holds })
+        {
+            return Again(CouldNotRead($"whether its branch holds {pull.BaseBranch}"));
+        }
+
+        if (!holds)
+        {
+            return Again(Behind(pull.BaseBranch));
         }
 
         if (Card(facts) is { } invalid)

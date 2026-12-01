@@ -95,6 +95,15 @@ public interface ICodeHost
     /// </summary>
     Task<CodeHostResult<IReadOnlyList<string>>> ChangedFiles(Guid userId, Repository repository, string from, string head, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Whether <paramref name="head"/> holds <paramref name="commit"/>, both full commit ids: the
+    /// commit is the head or one of its ancestors, as the host compares them,
+    /// <c>commit...head</c>, with nothing of the commit's side the head lacks. Read as the app, for
+    /// the merge check, which merges a card only while its head holds its base's tip. Not found
+    /// when there is no such repository or commit.
+    /// </summary>
+    Task<CodeHostResult<bool>> Holds(Guid userId, Repository repository, string head, string commit, CancellationToken cancellationToken);
+
     /// <summary>The most files <see cref="ChangedFiles"/> lists, GitHub's limit for a
     /// comparison.</summary>
     public const int MostChangedFiles = 300;

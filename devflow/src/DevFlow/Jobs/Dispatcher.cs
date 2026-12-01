@@ -585,9 +585,10 @@ public sealed partial class Dispatcher(
             ToRead: new JobRead([.. claimed.Cards.Select(card => new JobCard(card.Number, card.Title, card.Body))]));
     }
 
-    /// <summary>The conflict job for a feature taken to resolve, or null when none was: on the
-    /// feature's branch, with the default branch as its base, the feature's parent as its card, the
-    /// conflict brief, the report's form, the check, and the two commits it merges.</summary>
+    /// <summary>The conflict job for a feature or a card taken to resolve, or null when none was: on
+    /// the feature's branch with the default branch as its base and the feature's parent as its
+    /// card, or on the card's branch with its base, the default branch or its feature's, and the
+    /// card; the conflict brief, the card's for a card, the report's form, the check, and the two commits it merges.</summary>
     private static Job? ConflictJob(ClaimedConflict? claimed, Repository repository, RepositoryFacts facts, RunSettings run, JobCredential credential, AppWriteToken key, IReadOnlyList<string> files)
     {
         if (claimed is null)
@@ -595,11 +596,15 @@ public sealed partial class Dispatcher(
             return null;
         }
 
-        var brief = Brief.Conflict(claimed.Feature, new ConflictFacts(facts.Check, claimed.Branch, claimed.Base, files));
+        // A card's conflict carries the card, and its own brief; a feature's, the feature's parent.
+        var conflict = new ConflictFacts(facts.Check, claimed.Branch, claimed.Base, files);
+        var (brief, card) = claimed.Card is { } resolved
+            ? (Brief.CardConflict(resolved, claimed.Feature, conflict), new JobCard(resolved.Number, resolved.Title, resolved.Body))
+            : (Brief.Conflict(claimed.Feature!, conflict), new JobCard(claimed.Feature!.Number, claimed.Feature.Title, claimed.Feature.Body));
         return new Job(
             claimed.RunId,
             Job.Conflict,
-            new JobCard(claimed.Feature.Number, claimed.Feature.Title, claimed.Feature.Body),
+            card,
             new JobRepository(repository.Owner, repository.Name, facts.CloneAddress, facts.DefaultBranch),
             claimed.Branch,
             claimed.Base,

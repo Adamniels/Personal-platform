@@ -117,7 +117,7 @@ public sealed class ActionStore(UserDb database)
                    p.name AS Name, cards.number AS Number, cards.state AS State, cards.reason AS Reason,
                    cards.pull_request_number AS PullRequestNumber,
                    (SELECT r.head_commit FROM runs r WHERE r.project_id = cards.project_id AND r.card_number = cards.number
-                      AND r.kind IN ('build', 'fix') AND r.result = 'succeeded'
+                      AND r.kind IN ('build', 'fix', 'conflict') AND r.result = 'succeeded'
                     ORDER BY r.started_at DESC, r.id DESC LIMIT 1) AS HeadCommit,
                    EXISTS (SELECT 1 FROM project_stops s WHERE s.project_id = p.id) AS Stopped,
                    {Features.SendingBack.Sendable} AS Sendable

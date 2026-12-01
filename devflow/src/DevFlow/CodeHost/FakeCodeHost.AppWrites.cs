@@ -278,6 +278,8 @@ public sealed partial class FakeCodeHost : IDisposable
                     Activity = [.. found.Activity ?? [], new FakeActivity(
                         (found.Activity ?? []).Select(each => each.Id).DefaultIfEmpty(0).Max() + 1,
                         branch, from, merge, at, ActivityKind.Push, AppLogin)],
+                    // As GitHub does, an open pull request from the branch now has the merge as its head.
+                    PullRequests = [.. found.PullRequests.Select(pull => pull.HeadBranch == branch && pull.State == PullRequestState.Open ? pull with { HeadCommit = merge } : pull)],
                 }),
             }
             : account);
@@ -307,6 +309,16 @@ public sealed partial class FakeCodeHost : IDisposable
             ? [.. output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Order(StringComparer.Ordinal)]
             : null;
     }
+
+    /// <summary>Whether <paramref name="ancestor"/> is <paramref name="commit"/> or one of its
+    /// ancestors, both commits the repository's git repository holds; null when git fails.</summary>
+    private async Task<bool?> IsAncestor(Guid userId, Repository repository, string ancestor, string commit, CancellationToken cancellationToken) =>
+        (await Git(cancellationToken, "--git-dir", GitPath(userId, repository), "merge-base", "--is-ancestor", ancestor, commit)).Exit switch
+        {
+            0 => true,
+            1 => false,
+            _ => null,
+        };
 
     /// <summary>The parents of the commit with the full id <paramref name="commit"/> in the
     /// repository's git repository, first parent first; empty when it holds no such commit.</summary>
@@ -599,6 +611,7 @@ public sealed partial class FakeCodeHost : IDisposable
                 return changed;
             }
 
+            // As on GitHub, an open pull request from the branch now has the merge as its head.
             var activity = current.Activity ?? [];
             var id = activity.Select(each => each.Id).DefaultIfEmpty(0).Max() + 1;
             return changed with
@@ -606,6 +619,7 @@ public sealed partial class FakeCodeHost : IDisposable
                 World = WithRepository(changed.World, repository, current with
                 {
                     Activity = [.. activity, new FakeActivity(id, baseBranch, into, merge, at, ActivityKind.Push, AppLogin)],
+                    PullRequests = [.. current.PullRequests.Select(pull => pull.HeadBranch == baseBranch && pull.State == PullRequestState.Open ? pull with { HeadCommit = merge } : pull)],
                 }),
             };
         });

@@ -69,6 +69,47 @@ public sealed class GitHubJobReadTests
     }
 
     [Fact]
+    public async Task WhetherAHeadHoldsACommitIsCompared()
+    {
+        const string Commit = "e437065c9ae0bd12e33d638268ef827aacace112";
+        const string Head = "812a7cf8b9afa1482500f8c480ad2b00399af025";
+        using var host = new GitHubHost();
+        var behind = 0;
+        host.Stub.Answer = request =>
+        {
+            if (request.Path != $"{Repo}/compare/{Commit}...{Head}")
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            var answer = Fixture.Node("compare.json").AsObject();
+            answer["behind_by"] = behind;
+            answer["status"] = behind == 0 ? "ahead" : "diverged";
+            return StubGitHub.Json(answer.ToJsonString());
+        };
+
+        // GitHub's recorded answer is behind by none: the head holds the commit. Read as the app,
+        // one commit a page, since only the count is read.
+        Assert.True(Results.Value(await host.CodeHost.Holds(GitHubHost.User, GitHubHost.Platform, Head, Commit, Ct)));
+        var read = Assert.Single(host.Stub.Reads);
+        Assert.Equal(HttpMethod.Get, read.Method);
+        Assert.Equal("1", read.Query["per_page"]);
+        Assert.Equal($"Bearer {StubGitHub.FixtureToken}", read.Header("Authorization"));
+
+        // Behind by any: it does not.
+        behind = 2;
+        Assert.False(Results.Value(await host.CodeHost.Holds(GitHubHost.User, GitHubHost.Platform, Head, Commit, Ct)));
+
+        // An answer with no count is one that does not parse, never a yes.
+        host.Stub.Answer = _ => StubGitHub.Json("""{"status":"ahead"}""");
+        Assert.IsType<CodeHostResult<bool>.Unavailable>(await host.CodeHost.Holds(GitHubHost.User, GitHubHost.Platform, Head, Commit, Ct));
+
+        // Nothing but two full commit ids is ever sent.
+        await Assert.ThrowsAsync<ArgumentException>(() => host.CodeHost.Holds(GitHubHost.User, GitHubHost.Platform, "main", Commit, Ct));
+        Assert.Equal(3, host.Stub.Reads.Count);
+    }
+
+    [Fact]
     public async Task TheCommitterIsTheAppsBotReadOnce()
     {
         using var host = new GitHubHost();

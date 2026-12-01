@@ -167,6 +167,17 @@ internal static class Merged
             cancellationToken: Ct))];
     }
 
+    /// <summary>The commit the watch of <paramref name="branch"/> last named, null when it named
+    /// none, which a card's merge is held to.</summary>
+    public static async Task<string?> BaseTip(Jobs.Jobs jobs, string branch = "main")
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        return await admin.QuerySingleAsync<string?>(new CommandDefinition(
+            "SELECT last_commit FROM branch_watches WHERE project_id = @project AND branch = @branch",
+            new { project = jobs.Project, branch },
+            cancellationToken: Ct));
+    }
+
     /// <summary>The pull request with the number as the user's world holds it.</summary>
     public static PullRequest Pull(Jobs.Jobs jobs, int number) =>
         jobs.Fake.World(Jobs.Jobs.User).Installations.SelectMany(installation => installation.Repositories)

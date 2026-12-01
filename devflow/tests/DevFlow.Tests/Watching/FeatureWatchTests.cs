@@ -491,12 +491,12 @@ public sealed class FeatureWatchTests
         }
 
         var merges = jobs.Routes.App.Services.GetRequiredService<AppMerges>();
-        Assert.IsNotType<AppMergeOutcome.Done>(await merges.MergeCard(User, jobs.Project, 12, 71, head, Never, Ct));
+        Assert.IsNotType<AppMergeOutcome.Done>(await merges.MergeCard(User, jobs.Project, 12, 71, head, Never, await Merging.Merged.BaseTip(jobs, Branch), Ct));
         Assert.DoesNotContain(jobs.Routes.Host.Calls, call => call.Operation == "MergeAsApp");
 
         // Read again, it merges into the feature's branch, and the watch finds the merge fine.
         await Read(jobs);
-        var merged = Assert.IsType<AppMergeOutcome.Done>(await merges.MergeCard(User, jobs.Project, 12, 71, head, Never, Ct));
+        var merged = Assert.IsType<AppMergeOutcome.Done>(await merges.MergeCard(User, jobs.Project, 12, 71, head, Never, await Merging.Merged.BaseTip(jobs, Branch), Ct));
         Assert.IsType<MergeResult.Merged>(merged.Result);
         await Read(jobs);
         Assert.Null(await Stop(jobs));
