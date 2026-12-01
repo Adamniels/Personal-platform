@@ -666,6 +666,74 @@ public sealed class BriefTests
         }
     }
 
+    /// <summary>
+    /// The commands the section gives a build or a setup show the earlier try's own work even when
+    /// its base moved since, as a feature branch does each time a sibling card lands: the agent's
+    /// copy holds the base at its tip at the new hand-out, and a diff between the two tips would show
+    /// every newer base commit reversed, as work the try never touched.
+    /// </summary>
+    [Fact]
+    public async Task TheEarlierTrysCommandsShowOnlyItsWork()
+    {
+        var folder = Directory.CreateTempSubdirectory("devflow-earlier-try-").FullName;
+        try
+        {
+            await Git(folder, "init", "--quiet", "--initial-branch=main");
+            await Commit(folder, "base.txt", "First on the base");
+            await Git(folder, "switch", "--quiet", "-c", "devflow/12-show-the-habits-empty-state");
+            await Commit(folder, "tried.txt", "The earlier try's work");
+            var head = (await Git(folder, "rev-parse", "HEAD")).Trim();
+            await Git(folder, "switch", "--quiet", "main");
+            await Commit(folder, "sibling.txt", "A sibling card landed on the base");
+            await Git(folder, "update-ref", "refs/remotes/origin/main", "main");
+            await Git(folder, "switch", "--quiet", "devflow/12-show-the-habits-empty-state");
+
+            var brief = Brief.Developer(Card, Facts, [], null, null, earlier: new BriefEarlierTry(BriefEarlierTry.Build, "check_failed", "The check failed with exit code 1", "origin/main", head));
+            var commands = Regex.Match(EarlierTry(brief), "```sh\n(.*?)```", RegexOptions.Singleline).Groups[1].Value
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(2, commands.Length);
+            var log = await Git(folder, [.. commands[0].Split(' ').Skip(1), "--name-only"]);
+            var diff = await Git(folder, [.. commands[1].Split(' ').Skip(1), "--name-only"]);
+            Assert.StartsWith("git log ", commands[0], StringComparison.Ordinal);
+            Assert.StartsWith("git diff ", commands[1], StringComparison.Ordinal);
+            foreach (var shown in new[] { log, diff })
+            {
+                Assert.Contains("tried.txt", shown, StringComparison.Ordinal);
+                Assert.DoesNotContain("sibling.txt", shown, StringComparison.Ordinal);
+                Assert.DoesNotContain("base.txt", shown, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static async Task Commit(string folder, string file, string subject)
+    {
+        await File.WriteAllTextAsync(Path.Combine(folder, file), subject + "\n");
+        await Git(folder, "add", file);
+        await Git(folder, "-c", "user.name=Worker", "-c", "user.email=worker@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", subject);
+    }
+
+    /// <summary>Runs git in <paramref name="folder"/>, failing the test when it fails; its
+    /// output.</summary>
+    private static async Task<string> Git(string folder, params string[] arguments)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = folder, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var git = System.Diagnostics.Process.Start(start)!;
+        var output = git.StandardOutput.ReadToEndAsync();
+        var error = git.StandardError.ReadToEndAsync();
+        await git.WaitForExitAsync();
+        Assert.True(git.ExitCode == 0, $"git {string.Join(' ', arguments)}: {await error}");
+        return await output;
+    }
+
     /// <summary>A setup's run that failed in it, its worker's result, having pushed
     /// <paramref name="head"/>.</summary>
     private static JsonObject SetupFailure(string reason, string head)
@@ -694,7 +762,7 @@ public sealed class BriefTests
         Assert.Contains($"```text\n{ended}\n```", section, StringComparison.Ordinal);
         Assert.Contains($"`{start}..{head}`", section, StringComparison.Ordinal);
         Assert.Contains($"git log {start}..{head}", section, StringComparison.Ordinal);
-        Assert.Contains($"git diff {start}..{head}", section, StringComparison.Ordinal);
+        Assert.Contains($"git diff {start}...{head}", section, StringComparison.Ordinal);
         Assert.Contains("check that work against", section, StringComparison.Ordinal);
         Assert.Contains("keep, finish or correct it", section, StringComparison.Ordinal);
         Assert.Contains("Do not start it again", section, StringComparison.Ordinal);

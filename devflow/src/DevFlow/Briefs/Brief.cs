@@ -242,6 +242,9 @@ public static class Brief
     /// range of the commits it left, from its start to the head it pushed, to read with
     /// <c>git log</c> and <c>git diff</c>, check against <paramref name="against"/>, and keep, finish
     /// or correct rather than start again; or, when it left none, that it did. Nothing without one.
+    /// The diff takes three dots, from where the start and the head meet: a build's or a setup's
+    /// start is <c>origin/&lt;base&gt;</c> at its tip at this hand-out, and a diff of the two tips
+    /// would show every base commit since the try reversed, as if the try had removed them.
     /// The start and the head are Dev flow's, never text from GitHub or an agent.
     /// </summary>
     private static string EarlierTry(BriefEarlierTry? earlier, string subject, string against)
@@ -269,7 +272,7 @@ public static class Brief
 
         var range = $"{earlier.Start}..{earlier.Head}";
         return section.Append(CultureInfo.InvariantCulture, $"What it left is on the branch you are on, the commits in `{range}`. Read them before you change anything:\n\n")
-            .Append(Fenced("sh", $"git log {range}\ngit diff {range}\n")).Append("\n\n")
+            .Append(Fenced("sh", $"git log {range}\ngit diff {earlier.Start}...{earlier.Head}\n")).Append("\n\n")
             .Append(CultureInfo.InvariantCulture, $"Then check that work against {against}, and keep, finish or correct it. Do not start it again: build on what is right in it.\n\n")
             .ToString();
     }

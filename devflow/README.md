@@ -4613,9 +4613,13 @@ kind, its result and reason, where its work starts, the run's `from_commit` for 
 `origin/<base>` for a build or a setup, as the agent's copy names its base, and the head it pushed.
 The section quotes the kind and how it ended as the stop comment words them, `StopText.Ended`, with
 the reason, in a fence longer than any run of backticks inside it, said to be that run's words and
-information; then the range `<start>..<head>`, to read with `git log` and `git diff`, check against
-the card and what to fix, or for a setup against its brief, and keep, finish or correct, never start
-again. When the try pushed nothing, or its head is where it started, it says it left no commits.
+information; then the range `<start>..<head>`, to read with `git log <start>..<head>` and
+`git diff <start>...<head>`, check against the card and what to fix, or for a setup against its
+brief, and keep, finish or correct, never start again. The diff takes three dots, from where the
+start and the head meet, since a build's or a setup's `origin/<base>` is the base at its tip at
+this hand-out: a feature's branch moves each time a sibling card lands, and a diff of the two tips
+would show every base commit since the try reversed. When the try pushed nothing, or its head is
+where it started, it says it left no commits.
 Dev flow makes no call to the code host for it. It comes right after the card, so before "What to
 fix" and "Run again", and in the setup's brief before "Sent back" and what to fix. A success, a
 failure outside the card, a lost run, a stop by the owner or the agent's own `stopped` give none,
