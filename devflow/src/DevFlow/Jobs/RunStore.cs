@@ -1056,6 +1056,10 @@ public static class RunStore
         return await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             UPDATE cards SET state = @state, reason = @reason, changed_at = @now,
+                -- A build, fix or review that ran on the card answers a conflict the owner's send
+                -- back left waiting, so it is no agent's any more; only a card's conflict run ends
+                -- from waiting for the owner, and EndCardConflict clears it itself.
+                resolving_at = CASE WHEN 'waiting_for_owner' = ANY(@running) THEN resolving_at END,
                 stopped_at = CASE WHEN @state = 'stopped' THEN @now ELSE stopped_at END,
                 stop_marked_at = CASE WHEN @state = 'stopped' THEN NULL ELSE stop_marked_at END,
                 -- A new stop is no owner's until the caller says it is.

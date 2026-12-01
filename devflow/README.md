@@ -5576,8 +5576,10 @@ again the next minute. A refusal, and a conflict the agent could not resolve, ar
 until the base's watch names another tip, `bring_in_failed_at`. A card waiting for the owner, no
 longer due, is read again whenever its base's watch names a tip it was not checked against,
 `base_checked_at`, while no job runs on it and no conflict of it is being resolved; such a read
-only brings it up to date, never merges it, and keeps its reason, so the owner's merge is never of
-a stale branch. Under the project's lock, the merge itself is held to the same tip,
+only brings it up to date, never merges it, and keeps its reason, so what the owner is asked to
+merge is never a stale branch. A conflict waiting for an agent that a build, fix or review of the
+card overtakes, the owner having sent it back first, is no agent's any more once that run ends,
+`resolving_at` cleared, so the card's next approval is checked against its base afresh. Under the project's lock, the merge itself is held to the same tip,
 "Its base moved as it was merged; Dev flow reads it again", tried again, so two cards checked in
 one minute never both merge against a tip neither holds.
 

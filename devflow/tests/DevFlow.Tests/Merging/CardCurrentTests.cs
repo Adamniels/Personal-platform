@@ -277,9 +277,36 @@ public sealed class CardCurrentTests
         Assert.NotEqual((string)built["head_commit"]!, merge);
     }
 
+    [Fact]
+    public async Task ACardSentBackWhileItsConflictWaitsIsNotResolvedOnItsReturn()
+    {
+        await using var jobs = await Jobs.Jobs.Start(signIn: true);
+        await Conflicting(jobs);
+        Assert.NotNull(await CardColumn(jobs, "resolving_at"));
+
+        // Sent back before a worker took the conflict: the fix runs, not the conflict job, and once
+        // it ends the conflict is no agent's any more, so the card's next approval is checked and
+        // brought in afresh rather than handed out as a conflict it no longer is.
+        Assert.Equal(StatusCodes.Status204NoContent, (await SendBack(jobs, Merged.Card, "Name it EmptyList.")).Response.StatusCode);
+        Fixed.Later(jobs);
+        var fixedRun = await Built.Run(jobs, Built.Prepared(Fixed.Report()));
+        Assert.Equal("fix", (string)fixedRun["kind"]!);
+        Assert.Null(await CardColumn(jobs, "resolving_at"));
+    }
+
     /// <summary>The owner sends the card back from the list, as the page does.</summary>
     private static Task<HttpContext> SendBack(Jobs.Jobs jobs, int card, string comment) =>
         jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/cards/{card}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment }));
+
+    /// <summary>One of the card's text columns, read past row level security.</summary>
+    private static async Task<string?> CardColumn(Jobs.Jobs jobs, string column)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        return await admin.QuerySingleAsync<string?>(new CommandDefinition(
+            $"SELECT {column} FROM cards WHERE project_id = @project AND number = @number",
+            new { project = jobs.Project, number = Merged.Card },
+            cancellationToken: Ct));
+    }
 
     /// <summary>The project's one conflict run, read past row level security.</summary>
     private static async Task<RunRow> ConflictRun(Jobs.Jobs jobs)
