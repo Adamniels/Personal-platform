@@ -11,7 +11,8 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/scripts" "$tmp/data"
 
 # Fixtures in $FAKE_DATA: pr.json (gh pr view), files.json (the PR's changed files), checks-<sha>.json (check
-# runs of that commit, default none), comments.json (PR comments), issue-<n>.json (page 1 of the GraphQL issue
+# runs of that commit, default none), comments.json (PR comments), compare.json (the compare of main with the head,
+# default behind by 0), issue-<n>.json (page 1 of the GraphQL issue
 # read; a missing file is a GraphQL error) and issue-<n>-2.json (page 2, served only with --paginate). FAKE_FAIL=<pattern> makes any call whose
 # arguments match the shell pattern fail; FAKE_MERGE_FAILS=1 makes the merge fail.
 cat > "$tmp/bin/gh" <<'FAKE'
@@ -32,6 +33,9 @@ case "$*" in
     serve "$f" ;;
   "api repos/Adamniels/Personal-platform/issues/7/comments --paginate") cat "$FAKE_DATA/comments.json" ;;
   "api repos/Adamniels/Personal-platform/pulls/7/files --paginate "*) serve "$FAKE_DATA/files.json" ;;
+  "api repos/Adamniels/Personal-platform/compare/main..."*)
+    [ -f "$FAKE_DATA/compare.json" ] || echo '{"behind_by":0,"ahead_by":1}' > "$FAKE_DATA/compare.json"
+    serve "$FAKE_DATA/compare.json" ;;
   "api graphql "*"issue(number:"*)
     n="$(printf '%s' "$*" | sed -n 's/.*issue(number:\([0-9]*\)).*/\1/p')"
     f="$FAKE_DATA/issue-$n.json"
@@ -62,8 +66,22 @@ check() { # name, condition result
   if [ "$2" = 0 ]; then pass=$((pass + 1)); echo "ok   $1"; else fail=$((fail + 1)); echo "FAIL $1"; fi
 }
 
-HEAD=1111111111111111111111111111111111111111
-OLD=2222222222222222222222222222222222222222
+# The head and an older commit are real, in a repository the gate runs inside, since verdict.sh walks from the
+# head to an approved commit: $HEAD has one parent, $OLD, so it is not a clean merge of main. $CARRIED is a clean
+# merge of main ($MAIN2) into $OLD.
+printf '[init]\n\tdefaultBranch = main\n[user]\n\tname = t\n\temail = t@example.com\n[commit]\n\tgpgsign = false\n' > "$tmp/gitconfig"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$tmp/gitconfig"
+repo="$tmp/repo"
+git init -q --bare -b main "$tmp/origin.git"; git init -q -b main "$repo"; git -C "$repo" remote add origin "$tmp/origin.git"
+echo base > "$repo/a"; git -C "$repo" add a; git -C "$repo" commit -q -m base
+git -C "$repo" switch -q -c 11-copy-change
+echo slice > "$repo/b"; git -C "$repo" add b; git -C "$repo" commit -q -m slice; OLD="$(git -C "$repo" rev-parse HEAD)"
+echo fix > "$repo/b"; git -C "$repo" commit -q -am fix; HEAD="$(git -C "$repo" rev-parse HEAD)"
+git -C "$repo" switch -q main
+echo main > "$repo/c"; git -C "$repo" add c; git -C "$repo" commit -q -m "main moves"; MAIN2="$(git -C "$repo" rev-parse HEAD)"
+git -C "$repo" push -q origin main
+CARRIED="$(git -C "$repo" commit-tree "$(git -C "$repo" merge-tree --write-tree "$OLD" "$MAIN2" | head -n1)" -p "$OLD" -p "$MAIN2" -m "Merge main into 11-copy-change")"
+cd "$repo" || exit 1
 SLICE=11
 
 # pr [labels, comma separated] [slice, empty for none]: bot PR 7 into main, head $HEAD on branch "11-copy-change",
@@ -171,6 +189,9 @@ check "reads the head commit's check runs (paginated), the PR's files (paginated
 good; verdict approve "$OLD"
 run 7; not_eligible "verdict is not for the head commit"
 check "an approve for an older commit exits 3: not for the head commit" $?
+good; edit pr.json ".headRefOid = \"$CARRIED\""; checks "$CARRIED" ci-ok completed success; verdict approve "$OLD"
+run 7; [ "$code" = 0 ] && grep -q -- "--match-head-commit $CARRIED" "$FAKE_GH_LOG"
+check "an approve carried to a clean merge of main is for the head commit" $?
 good; verdict changes "$HEAD"
 run 7; not_eligible "verdict is not approve"
 check "a changes verdict exits 3: not approve" $?
@@ -188,6 +209,23 @@ good; jq -n -c --arg b "<!-- verdict: approve sha=$HEAD -->" \
   '[{id: 1, user: {login: "Adamniels"}, created_at: "2026-11-01T10:00:00Z", body: $b}]' > "$FAKE_DATA/comments.json"
 run 7; [ "$code" = 3 ] && grep -qx "verdict is not approve" <<<"$out" && ! merged
 check "an approve marker by another author is no verdict" $?
+
+# Behind main.
+good; echo '{"behind_by":2,"ahead_by":1}' > "$FAKE_DATA/compare.json"
+run 7; not_eligible "branch is behind main"
+check "a head behind main exits 3: branch is behind main" $?
+good; echo '{"behind_by":0,"ahead_by":3}' > "$FAKE_DATA/compare.json"
+run 7; [ "$code" = 0 ] && merged && ! grep -qx "branch is behind main" <<<"$out"
+check "a head containing main's tip gives no behind reason" $?
+grep -q "^api repos/Adamniels/Personal-platform/compare/main...$HEAD" "$FAKE_GH_LOG"
+check "compares main with the head commit" $?
+good; FAKE_FAIL="api *compare*" run 7; [ "$code" = 1 ] && [ -z "$out" ] && [ -n "$err" ] && ! merged && ! grep -q board.sh "$FAKE_GH_LOG"
+check "a failed compare read is an error, never a merge" $?
+for bad in '{"ahead_by":1}' '{"behind_by":"2"}' '{"behind_by":-1}' 'not json'; do
+  good; echo "$bad" > "$FAKE_DATA/compare.json"
+  run 7; [ "$code" = 1 ] && [ -z "$out" ] && ! merged
+  check "an unreadable compare is an error, never a merge: $bad" $?
+done
 
 # Risk.
 for bad in \
@@ -544,9 +582,10 @@ pr owner-decision; files .github/x; checks "$HEAD" ci-ok completed failure; verd
 high"
 edit pr.json '.author.login = "x" | .baseRefName = "dev" | .isDraft = true | .isCrossRepository = true'
 edit "issue-$SLICE.json" '.data.repository.issue.author.login = "x" | .data.repository.issue.state = "CLOSED"'
+echo '{"behind_by":1}' > "$FAKE_DATA/compare.json"
 run 7; not_eligible "author is not the bot" "base is not main" "pull request is a draft" \
   "head is from another repository" "touches protected paths" "ci-ok failed" "verdict is not approve" \
-  "verdict is not for the head commit" "slice is not open" "risk is not low" "risk record is not the owner's" \
+  "verdict is not for the head commit" "branch is behind main" "slice is not open" "risk is not low" "risk record is not the owner's" \
   "an owner label is set"
 check "every unmet condition is reported" $?
 good; edit pr.json '.headRefName = "x"'; checks "$HEAD" ci-ok in_progress null
@@ -554,7 +593,7 @@ run 7; not_eligible "ci-ok is pending" "slice is not the branch's planned issue"
 check "the slice reason sits between the verdict and the risk reasons" $?
 
 # GitHub failures exit 1, never a merge.
-for pattern in "pr view *" "api *check-runs*" "api *comments*" "api graphql *" "api *pulls/7/files*"; do
+for pattern in "pr view *" "api *check-runs*" "api *comments*" "api graphql *" "api *pulls/7/files*" "api *compare*"; do
   good
   FAKE_FAIL="$pattern" run 7; [ "$code" = 1 ] && [ -z "$out" ] && [ -n "$err" ] && ! merged && ! grep -q board.sh "$FAKE_GH_LOG"
   check "a failing read ($pattern) exits 1 without merging" $?

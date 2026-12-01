@@ -21,7 +21,13 @@
 #   ci-ok is pending                        no completed `ci-ok` check run (by GitHub Actions) on the head commit
 #   ci-ok failed                            a completed `ci-ok` run on the head commit concluded other than success
 #   verdict is not approve                  verdict.sh does not give approve
-#   verdict is not for the head commit      the verdict's sha is not the PR's head sha
+#   verdict is not for the head commit      the verdict's sha is not the PR's head sha. verdict.sh is asked about
+#                                           the head, so an approve it carries through clean merges of main
+#                                           counts as the head's
+#   branch is behind main                   the head lacks commits of main: GitHub's compare of main with the
+#                                           head sha has behind_by above 0. main has no rule requiring an up to
+#                                           date branch, so this is the check that a pull request tested
+#                                           against an older main never merges
 #   slice is not the branch's planned issue pr-slice.sh finds no slice: the head branch starts with `<n>-` and
 #                                           GitHub links exactly issue <n> of this repository, or, when GitHub
 #                                           links none, the body closes exactly <n>. GitHub missed the link once,
@@ -34,9 +40,10 @@
 #   an owner label is set                   the PR carries owner-merge, owner-decision or owner-blocked, or
 #                                           has-decision, the implementer's mark that a decision waits for the
 #                                           owner. in-review is not one of them and never refuses
-# The runner reads these lines: it drops the PR on `pull request is already merged`, waits whenever
-# `ci-ok is pending` is among them, hands the PR to the owner as ready when the only ones are `risk is not low`,
-# `touches protected paths` and `an owner label is set`, and escalates otherwise, so they are an interface.
+# The runner reads these lines: it drops the PR on `pull request is already merged`, merges main into the branch
+# on `branch is behind main` when every other reason is a ci-ok or owner one, waits whenever `ci-ok is pending`
+# is among them, hands the PR to the owner as ready when the only ones are `risk is not low`, `touches protected
+# paths` and `an owner label is set`, and escalates otherwise, so they are an interface.
 #
 # Risk is low when the first non-empty line of the slice body's first and only `## Risk` section (up to the
 # next `## ` heading) has `low` as its first word, case-sensitive, allowing one trailing comma or period:
@@ -133,11 +140,17 @@ elif [ -z "$runs" ] || grep -qv '^completed ' <<<"$runs"; then
 fi
 
 # Verdict: `<approve|changes|none> <sha|0> <count> <created_at|->`.
-line="$(bash "$scripts/verdict.sh" "$pr")" || fail "verdict.sh failed"
+line="$(bash "$scripts/verdict.sh" "$pr" "$sha")" || fail "verdict.sh failed"
 read -r kind vsha _ <<<"$line"
 case "$kind" in approve|changes|none) ;; *) fail "unreadable verdict line: $line" ;; esac
 [ "$kind" = approve ] || reason "verdict is not approve"
 [ "$vsha" = "$sha" ] || reason "verdict is not for the head commit"
+
+# Behind main: the commits of main the head lacks.
+behind="$(gh api "repos/$OWNER/$REPO_NAME/compare/$BASE...$sha" --jq '.behind_by | if type == "number" and . >= 0 and . == floor then . else error("no behind_by") end')" \
+  || fail "could not compare $sha with $BASE"
+[[ "$behind" =~ ^[0-9]+$ ]] || fail "unreadable behind_by in the compare of $BASE with $sha: $behind"
+[ "$behind" = 0 ] || reason "branch is behind main"
 
 # Slice and risk. Without a planned slice there is no risk record to read, so risk is not low either.
 word=""
