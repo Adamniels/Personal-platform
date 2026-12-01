@@ -163,14 +163,14 @@ public sealed class AppMerges(UserDb database, ICodeHost host, TimeProvider time
             }
 
             // The branch the merge goes into, as Dev flow knows it: a card's, the base its newest
-            // build or fix ran on, the default branch or its feature's; any other, the default
+            // build, fix or conflict ran on, the default branch or its feature's; any other, the default
             // branch, as its watch names it. Without one, nothing is merged.
             var into = await transaction.Connection!.ExecuteScalarAsync<string?>(new CommandDefinition(
                 card is null
                     ? "SELECT branch FROM branch_watches WHERE project_id = @projectId AND feature_id IS NULL"
                     : """
                       SELECT r.base FROM runs r
-                      WHERE r.project_id = @projectId AND r.card_number = @card AND r.kind IN ('build', 'fix') AND r.result = 'succeeded'
+                      WHERE r.project_id = @projectId AND r.card_number = @card AND r.kind IN ('build', 'fix', 'conflict') AND r.result = 'succeeded'
                       ORDER BY r.started_at DESC, r.id DESC LIMIT 1
                       """,
                 new { projectId, card },

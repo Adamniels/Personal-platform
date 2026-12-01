@@ -52,13 +52,14 @@ public enum RunNowOutcome
 /// </summary>
 public static class RunNowStore
 {
-    /// <summary>The states a card has a job handed out for, now or next; every other, waiting for
-    /// the owner, needing answers, done, stopped, refused, held or ignored, has nothing left to
+    /// <summary>The states a card has a job handed out for, now or next; besides them, a card waiting
+    /// for the owner has one only while its base's conflict is an agent's, <c>resolving_at</c>, see
+    /// <see cref="CardLeft"/>; every other, waiting for the owner, needing answers, done, stopped, refused, held or ignored, has nothing left to
     /// run.</summary>
     private const string CardStates = "('queued', 'reading', 'building', 'checking', 'reviewing', 'fixing')";
 
     /// <summary>Whether card <paramref name="c"/> has something left to run, as SQL.</summary>
-    private static string CardLeft(string c) => $"{c}.state IN {CardStates}";
+    private static string CardLeft(string c) => $"({c}.state IN {CardStates} OR ({c}.state = 'waiting_for_owner' AND {c}.resolving_at IS NOT NULL))";
 
     /// <summary>
     /// Whether feature <paramref name="f"/> has something left to run, as SQL: not stopped by the

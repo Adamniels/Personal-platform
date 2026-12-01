@@ -100,7 +100,9 @@ public sealed record ClaimedFix(Guid RunId, int Number, string Title, string Bod
 /// which the job starts from.</param>
 /// <param name="DefaultCommit">The default branch's commit, as its watch last named it, which the
 /// job brings in.</param>
-public sealed record ClaimedConflict(Guid RunId, BriefFeature Feature, string Branch, string Base, string FeatureCommit, string DefaultCommit);
+/// <param name="Card">For a card's conflict, the card as picked; null for a feature's, whose
+/// <paramref name="Feature"/> is the one resolved. A card's names its feature, when it has one.</param>
+public sealed record ClaimedConflict(Guid RunId, BriefFeature? Feature, string Branch, string Base, string FeatureCommit, string DefaultCommit, BriefCard? Card = null);
 
 /// <summary>A feature taken for its whole review, with the run made for it and what the review
 /// reads besides the code.</summary>
@@ -136,10 +138,11 @@ public sealed record ClaimedFeatureReview(Guid RunId, BriefFeature Feature, stri
 /// <param name="Comments">The owner's comments the fix answers, each exactly as he wrote it.</param>
 public sealed record ClaimedFeatureFix(Guid RunId, BriefFeature Feature, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptFeatureReview? Review, IReadOnlyList<string> Comments);
 
-/// <summary>The project's first feature to resolve, as read before it is taken: its id, and the
-/// commits its job would start from and bring in, which the files in conflict are read
-/// between.</summary>
-public sealed record DueConflict(Guid Id, string FeatureCommit, string DefaultCommit);
+/// <summary>The project's first feature or card to resolve, as read before it is taken: the
+/// feature's id, or the card's number, and the commits its job would start from and bring in, which
+/// the files in conflict are read between: the feature's branch's and the default branch's, or the
+/// card's head and its base's tip.</summary>
+public sealed record DueConflict(Guid? Id, int? Card, string FeatureCommit, string DefaultCommit);
 
 /// <summary>
 /// Jobs in the database, through the door as the project's user: which kind of job a project has
@@ -201,24 +204,24 @@ public static class JobStore
         """;
 
     /// <summary>
-    /// A card's head commit, as SQL over <c>cards</c>: the commit its newest build or fix that
-    /// succeeded left on its branch, the one its pull request was opened at or a fix pushed since;
-    /// null before one did.
+    /// A card's head commit, as SQL over <c>cards</c>: the commit its newest build, fix or conflict
+    /// that succeeded left on its branch, the one its pull request was opened at, a fix pushed
+    /// since, or the merge an agent made resolving its base's conflict; null before one did.
     /// </summary>
     public const string HeadOf = """
         (SELECT b.head_commit FROM runs b
-         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix') AND b.result = 'succeeded'
+         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict') AND b.result = 'succeeded'
          ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
         """;
 
     /// <summary>
-    /// The commit a card's branch is at, as SQL over <c>cards</c>: the newest one any build or fix
-    /// of the card left there, whatever its result, since a worker pushes what its agent made even
+    /// The commit a card's branch is at, as SQL over <c>cards</c>: the newest one any build, fix or
+    /// conflict of the card left there, whatever its result, since a worker pushes what its agent made even
     /// when the check failed. A fix starts from it; null before anything was pushed.
     /// </summary>
     public const string BranchHeadOf = """
         (SELECT b.head_commit FROM runs b
-         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix') AND b.head_commit IS NOT NULL
+         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict') AND b.head_commit IS NOT NULL
          ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
         """;
 
@@ -236,11 +239,11 @@ public static class JobStore
 
     /// <summary>
     /// When the run <see cref="HeadOf"/> names ended, as SQL over <c>cards</c>: the card's newest
-    /// build or fix that succeeded; null before one did. A review recorded since answers that run.
+    /// build, fix or conflict that succeeded; null before one did. A review recorded since answers that run.
     /// </summary>
     private const string HeadEndedOf = """
         (SELECT b.finished_at FROM runs b
-         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix') AND b.result = 'succeeded'
+         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict') AND b.result = 'succeeded'
          ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
         """;
 
@@ -280,6 +283,23 @@ public static class JobStore
                       AND wb.last_read_at > features.changed_at)
         AND {FeatureHeadOf} IS NOT NULL
         AND {DefaultHeadOf} IS NOT NULL
+        """;
+
+    /// <summary>
+    /// What makes a card one to resolve, as SQL over <c>cards</c>: waiting for the owner while its
+    /// base's conflict with its branch is an agent's, <c>resolving_at</c>, with its pull request,
+    /// picked with its body kept, no run of it under way, its head and its base's tip known, and,
+    /// for a card of a feature, its feature's branch watched. The tip handed out is the base's
+    /// newest, so a base that moved since the conflict is what the agent brings in.
+    /// </summary>
+    internal const string CardResolvable = $"""
+        cards.project_id = @projectId AND cards.state = 'waiting_for_owner' AND cards.resolving_at IS NOT NULL
+        AND cards.pull_request_number IS NOT NULL AND cards.picked_body IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM runs
+                        WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number AND runs.finished_at IS NULL)
+        AND {HeadOf} IS NOT NULL
+        AND {BaseTipOf} IS NOT NULL
+        AND {Watching.WatchStore.FeatureWatchedSql}
         """;
 
     /// <summary>
@@ -431,7 +451,8 @@ public static class JobStore
              WHEN EXISTS (SELECT 1 FROM features WHERE {FeatureReviewable}{feature}) THEN 'feature_review'
              WHEN EXISTS (SELECT 1 FROM cards WHERE {Fixable}{card}) THEN 'fix'
              WHEN EXISTS (SELECT 1 FROM features WHERE {FeatureFixable}{feature}) THEN 'feature_fix'
-             WHEN EXISTS (SELECT 1 FROM features WHERE {Resolvable}{feature}) THEN 'conflict'
+             WHEN EXISTS (SELECT 1 FROM features WHERE {Resolvable}{feature})
+                  OR EXISTS (SELECT 1 FROM cards WHERE {CardResolvable}{card}) THEN 'conflict'
              WHEN NOT {SettingsAccepted} THEN NULL
              WHEN EXISTS (SELECT 1 FROM cards WHERE {Readings.ReadingStore.Due}{card}) THEN 'read'
              WHEN EXISTS (SELECT 1 FROM cards WHERE {Buildable}{card}) THEN 'build' END
@@ -463,8 +484,8 @@ public static class JobStore
     /// Takes the project's first card to review, by <see cref="CardStore.QueueOrder"/>, inside
     /// <paramref name="transaction"/>, which runs as the project's user, as <see cref="Claim"/> takes
     /// one to build: locks its row with <c>FOR UPDATE SKIP LOCKED</c>, and records a review run for
-    /// the worker, on the build's branch and base, with the head commit it reviews and the build's
-    /// check. The card stays <c>reviewing</c>, the run under way holding it. Null when there is
+    /// the worker, on the build's branch and base, with the head commit it reviews and the check of
+    /// the newest build, fix or conflict that succeeded, which left it. The card stays <c>reviewing</c>, the run under way holding it. Null when there is
     /// none.
     /// </summary>
     public static async Task<ClaimedReview?> ClaimReview(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, RunSettings run, DateTimeOffset now, bool runNowOnly, CancellationToken cancellationToken)
@@ -478,7 +499,7 @@ public static class JobStore
             FROM cards
             JOIN LATERAL (SELECT * FROM runs
                           WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number
-                            AND runs.kind IN ('build', 'fix') AND runs.result = 'succeeded'
+                            AND runs.kind IN ('build', 'fix', 'conflict') AND runs.result = 'succeeded'
                           ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1) b ON true
             WHERE {Reviewable} AND {RunNowStore.OnlyCards} AND b.report IS NOT NULL AND b.check_exit_code IS NOT NULL
             ORDER BY {CardStore.QueueOrder}
@@ -616,15 +637,16 @@ public static class JobStore
         return claimed;
     }
 
-    /// <summary>The project's first feature to resolve, by <see cref="CardStore.QueueOrder"/>, read
+    /// <summary>The project's first feature to resolve, by <see cref="CardStore.QueueOrder"/>, or
+    /// when there is none its first card to resolve, <see cref="CardResolvable"/>, read
     /// without a lock as the project's user, so the files in conflict can be read from the code host
     /// before anything is taken; null when there is none.</summary>
     public static async Task<DueConflict?> ConflictDue(UserDb database, Guid userId, Guid projectId, DateTimeOffset now, bool runNowOnly, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(database);
-        return await database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<DueConflict>(new CommandDefinition(
+        return await database.InUserTransaction(userId, async transaction => await transaction.Connection!.QuerySingleOrDefaultAsync<DueConflict>(new CommandDefinition(
             $"""
-            SELECT features.id AS Id, {FeatureHeadOf} AS FeatureCommit, {DefaultHeadOf} AS DefaultCommit
+            SELECT features.id AS Id, NULL::int AS Card, {FeatureHeadOf} AS FeatureCommit, {DefaultHeadOf} AS DefaultCommit
             FROM features
             WHERE {Resolvable} AND {RunNowStore.OnlyFeatures}
             ORDER BY {CardStore.QueueOrder}
@@ -632,7 +654,18 @@ public static class JobStore
             """,
             new { projectId, watchedSince = Watching.WatchStore.WatchedSince(now), runNowOnly },
             transaction,
-            cancellationToken: cancellationToken)), cancellationToken);
+            cancellationToken: cancellationToken))
+            ?? await transaction.Connection!.QuerySingleOrDefaultAsync<DueConflict>(new CommandDefinition(
+                $"""
+                SELECT NULL::uuid AS Id, cards.number AS Card, {HeadOf} AS FeatureCommit, {BaseTipOf} AS DefaultCommit
+                FROM cards
+                WHERE {CardResolvable} AND {RunNowStore.OnlyCards}
+                ORDER BY {CardStore.QueueOrder}
+                LIMIT 1
+                """,
+                new { projectId, watchedSince = Watching.WatchStore.WatchedSince(now), runNowOnly },
+                transaction,
+                cancellationToken: cancellationToken)), cancellationToken);
     }
 
     /// <summary>
@@ -653,6 +686,11 @@ public static class JobStore
         ArgumentNullException.ThrowIfNull(due);
         ArgumentException.ThrowIfNullOrEmpty(defaultBranch);
         ArgumentNullException.ThrowIfNull(check);
+        if (due.Card is { } card)
+        {
+            return await ClaimCardConflict(transaction, projectId, userId, workerId, run, card, due, check, now, runNowOnly, cancellationToken);
+        }
+
         var feature = await transaction.Connection!.QuerySingleOrDefaultAsync<ToResolve>(new CommandDefinition(
             $"""
             SELECT features.id AS Id, features.number AS Number, coalesce(features.picked_title, features.title) AS Title,
@@ -701,6 +739,73 @@ public static class JobStore
                 projectId,
                 userId,
                 number = feature.Number,
+                workerId,
+                branch = claimed.Branch,
+                baseBranch = claimed.Base,
+                check,
+                fromCommit = claimed.FeatureCommit,
+                defaultCommit = claimed.DefaultCommit,
+                now,
+            },
+            transaction,
+            cancellationToken: cancellationToken));
+        return claimed;
+    }
+
+    /// <summary>
+    /// Takes the card <paramref name="card"/> to resolve, while it is still one to resolve,
+    /// <see cref="CardResolvable"/>, with its head and its base's tip still the two
+    /// <paramref name="due"/> read, locking its row with <c>FOR UPDATE SKIP LOCKED</c>; and records
+    /// a conflict run for the card, on its branch with its base, the default branch or its feature's,
+    /// from its head, bringing in the base's tip, with the <paramref name="check"/> its job carries.
+    /// The card stays waiting for the owner, the run under way holding it. Null when it is not, when
+    /// another transaction holds it, or when either commit has moved since.
+    /// </summary>
+    private static async Task<ClaimedConflict?> ClaimCardConflict(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, RunSettings run, int card, DueConflict due, string check, DateTimeOffset now, bool runNowOnly, CancellationToken cancellationToken)
+    {
+        var resolve = await transaction.Connection!.QuerySingleOrDefaultAsync<CardToResolve>(new CommandDefinition(
+            $"""
+            SELECT cards.number AS Number, coalesce(cards.picked_title, cards.title) AS Title, cards.picked_body AS Body,
+                   b.branch AS Branch, h.base AS Base, {HeadOf} AS FeatureCommit, {BaseTipOf} AS DefaultCommit
+            FROM cards
+            JOIN LATERAL (SELECT branch FROM runs
+                          WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number AND runs.kind = 'build'
+                          ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1) b ON true
+            JOIN LATERAL (SELECT base FROM runs
+                          WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number
+                            AND runs.kind IN ('build', 'fix', 'conflict') AND runs.result = 'succeeded'
+                          ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1) h ON true
+            WHERE {CardResolvable} AND {RunNowStore.OnlyCards} AND cards.number = @card
+              AND {HeadOf} = @featureCommit AND {BaseTipOf} = @defaultCommit
+            FOR UPDATE OF cards SKIP LOCKED
+            """,
+            new { projectId, watchedSince = Watching.WatchStore.WatchedSince(now), runNowOnly, card, featureCommit = due.FeatureCommit, defaultCommit = due.DefaultCommit },
+            transaction,
+            cancellationToken: cancellationToken));
+        if (resolve is null)
+        {
+            return null;
+        }
+
+        var claimed = new ClaimedConflict(
+            Guid.CreateVersion7(now),
+            await FeatureOf(transaction, projectId, resolve.Number, cancellationToken),
+            resolve.Branch, resolve.Base,
+            resolve.FeatureCommit, resolve.DefaultCommit,
+            new BriefCard(resolve.Number, resolve.Title, resolve.Body));
+        await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, check_command, from_commit,
+                              default_commit, started_at, run_minutes)
+            VALUES (@id, @projectId, @userId, @number, @workerId, 'conflict', @branch, @baseBranch, @check, @fromCommit, @defaultCommit, @now, @minutes)
+            """,
+            new
+            {
+                minutes = run.Minutes,
+                id = claimed.RunId,
+                projectId,
+                userId,
+                number = resolve.Number,
                 workerId,
                 branch = claimed.Branch,
                 baseBranch = claimed.Base,
@@ -1125,6 +1230,8 @@ public static class JobStore
     private sealed record RemergeRow(Guid RunId, string? Commit, string? DefaultCommit, string Diff);
 
     private sealed record ToResolve(Guid Id, int Number, string Title, string Body, string Branch, string FeatureCommit, string DefaultCommit);
+
+    private sealed record CardToResolve(int Number, string Title, string Body, string Branch, string Base, string FeatureCommit, string DefaultCommit);
 
     private sealed record ToFix(int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, Guid? ReviewId, string Comments, string? Report);
 

@@ -157,6 +157,8 @@ public static class Brief
 
     private static readonly Lazy<string> ConflictTemplate = new(() => Embedded("conflict"));
 
+    private static readonly Lazy<string> CardConflictTemplate = new(() => Embedded("card-conflict"));
+
     private static readonly Lazy<string> FeatureReviewerTemplate = new(() => Embedded("feature-reviewer"));
 
     private static readonly Lazy<string> FeatureFixerTemplate = new(() => Embedded("feature-fixer"));
@@ -455,13 +457,7 @@ public static class Brief
             }
         }
 
-        var files = facts.Files.Count == 0
-            ? "The code host listed no file that both sides changed; `git merge` names the files in conflict.\n"
-            : "The files both sides changed since the feature's branch was made, as the code host compares them, one path a line: the conflicts are among them, and `git merge` names exactly which.\n\n"
-              + Fenced("text", string.Join('\n', facts.Files))
-              + (facts.Files.Count >= CodeHost.ICodeHost.MostChangedFiles
-                  ? string.Create(CultureInfo.InvariantCulture, $"\n\nThe code host lists at most {CodeHost.ICodeHost.MostChangedFiles} files a side, so there may be more.\n")
-                  : "\n");
+        var files = Files(facts.Files, "the feature's branch");
         return Fill(ConflictTemplate.Value, new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["feature"] = Fenced("text", Quoted(feature)),
@@ -473,6 +469,45 @@ public static class Brief
             ["default"] = facts.DefaultBranch,
         });
     }
+
+    /// <summary>
+    /// The conflict brief for <paramref name="card"/>, whose base conflicts with its branch, with
+    /// <paramref name="facts"/>, as <see cref="Conflict"/> words a feature's: bring the base in and
+    /// resolve each conflict so both sides' intent holds; change nothing that is not in conflict;
+    /// run the check and fix what the resolution broke in the merge commit itself; decide and
+    /// record, never ask; the card, its feature's parent when it has one, and the files in conflict
+    /// as information; and the report in its usual form. The card's and the parent's words are the
+    /// owner's and the paths the code host's, so each is quoted inside a fenced block longer than
+    /// any run of backticks in it, and none can end its quote and write into the brief.
+    /// </summary>
+    public static string CardConflict(BriefCard card, BriefFeature? feature, ConflictFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+        ArgumentNullException.ThrowIfNull(facts);
+        var parent = feature is null
+            ? ""
+            : "### Its feature\n\nThe card is one of a feature's, and its base is the feature's branch. The feature's parent, written by the owner, quoted between the fences exactly as it was picked, its number and title first, then its body:\n\n"
+              + Fenced("text", Quoted(feature)) + "\n\n";
+        return Fill(CardConflictTemplate.Value, new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["card"] = Fenced("text", Quoted(card)),
+            ["feature"] = parent,
+            ["files"] = Files(facts.Files, "the card's branch"),
+            ["check"] = Fenced("sh", facts.Check),
+            ["branch"] = facts.Branch,
+            ["base"] = facts.DefaultBranch,
+        });
+    }
+
+    /// <summary>The section listing the files in conflict, those both sides changed since
+    /// <paramref name="made"/> was made.</summary>
+    private static string Files(IReadOnlyList<string> files, string made) => files.Count == 0
+        ? "The code host listed no file that both sides changed; `git merge` names the files in conflict.\n"
+        : $"The files both sides changed since {made} was made, as the code host compares them, one path a line: the conflicts are among them, and `git merge` names exactly which.\n\n"
+          + Fenced("text", string.Join('\n', files))
+          + (files.Count >= CodeHost.ICodeHost.MostChangedFiles
+              ? string.Create(CultureInfo.InvariantCulture, $"\n\nThe code host lists at most {CodeHost.ICodeHost.MostChangedFiles} files a side, so there may be more.\n")
+              : "\n");
 
     private static string Developer(BriefCard card, BriefFacts facts, BriefFeature? feature, string fix, BriefReading? reading, string earlier = "")
     {

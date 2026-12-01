@@ -278,6 +278,8 @@ public sealed partial class FakeCodeHost : IDisposable
                     Activity = [.. found.Activity ?? [], new FakeActivity(
                         (found.Activity ?? []).Select(each => each.Id).DefaultIfEmpty(0).Max() + 1,
                         branch, from, merge, at, ActivityKind.Push, AppLogin)],
+                    // As GitHub does, an open pull request from the branch now has the merge as its head.
+                    PullRequests = [.. found.PullRequests.Select(pull => pull.HeadBranch == branch && pull.State == PullRequestState.Open ? pull with { HeadCommit = merge } : pull)],
                 }),
             }
             : account);

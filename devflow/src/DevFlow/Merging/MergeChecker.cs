@@ -249,7 +249,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
 
     /// <summary>The project as the check reads it, with whether it holds, and its cards due for the
     /// check or waiting for the owner with their base moved, see <see cref="BaseMovedSql"/>, each with the record of what was picked and of what its newest reading read, what its
-    /// newest build or fix that succeeded
+    /// newest build, fix or conflict that succeeded
     /// left and the base it ran on, the tip of that base, its latest review, and for a card of a feature the parent's
     /// number and record and whether the feature's branch was read lately; read in one transaction
     /// as the user. Null for a project the user does not have.</summary>
@@ -271,7 +271,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                 LEFT JOIN features f ON f.id = cards.feature_id
                 LEFT JOIN LATERAL (SELECT head_commit, check_exit_code, finished_at, base FROM runs
                                    WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number
-                                     AND runs.kind IN ('build', 'fix') AND runs.result = 'succeeded'
+                                     AND runs.kind IN ('build', 'fix', 'conflict') AND runs.result = 'succeeded'
                                    ORDER BY started_at DESC, id DESC LIMIT 1) h ON true
                 LEFT JOIN LATERAL (SELECT body_sha256, title FROM card_readings
                                    WHERE card_readings.project_id = cards.project_id AND card_readings.card_number = cards.number

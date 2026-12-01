@@ -22,10 +22,11 @@ public sealed partial class MergeChecker
     /// <summary>
     /// Whether a card waiting for the owner, no longer due, is read again, as SQL over <c>cards</c>:
     /// its base's watch names a tip it was not checked against, <c>base_checked_at</c>, nor one
-    /// bringing it in failed at, <c>bring_in_failed_at</c>, and no job runs on its branch.
+    /// bringing it in failed at, <c>bring_in_failed_at</c>, its conflict is not an agent's to resolve,
+    /// <c>resolving_at</c>, and no job runs on its branch.
     /// </summary>
     private const string BaseMovedSql = $"""
-        ({JobStore.BaseTipOf} IS NOT NULL
+        ({JobStore.BaseTipOf} IS NOT NULL AND cards.resolving_at IS NULL
          AND {JobStore.BaseTipOf} IS DISTINCT FROM cards.base_checked_at
          AND {JobStore.BaseTipOf} IS DISTINCT FROM cards.bring_in_failed_at
          AND NOT EXISTS (SELECT 1 FROM runs u WHERE u.project_id = cards.project_id AND u.card_number = cards.number AND u.finished_at IS NULL))
@@ -59,7 +60,8 @@ public sealed partial class MergeChecker
     /// with and was read lately, and the card still waits for the owner with the same pull request,
     /// its head the one the check read and no job running on its branch. Merged, the card is due
     /// again, its head now a commit no worker checked; nothing to bring in, it holds the tip
-    /// already; a conflict or a refusal waits for the owner, not tried again until the base moves;
+    /// already; a conflict is an agent's, in a conflict job for the card; a refusal waits for the
+    /// owner, not tried again until the base moves;
     /// no answer is tried again on the next minute.
     /// </summary>
     private async Task BringIn(Guid projectId, Guid userId, Repository repository, DueCard card, CancellationToken cancellationToken)
@@ -97,7 +99,7 @@ public sealed partial class MergeChecker
                               WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number AND runs.kind = 'build'
                               ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1) b ON true
                 WHERE cards.project_id = @projectId AND cards.number = @number AND cards.state = 'waiting_for_owner'
-                  AND cards.pull_request_number = @pull AND {JobStore.HeadOf} = @head
+                  AND cards.pull_request_number = @pull AND {JobStore.HeadOf} = @head AND cards.resolving_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM runs u WHERE u.project_id = cards.project_id AND u.card_number = cards.number AND u.finished_at IS NULL)
                 FOR UPDATE OF cards
                 """,
@@ -155,7 +157,9 @@ public sealed partial class MergeChecker
                     await Kept(transaction, projectId, card, tip, failed: false, due: null, reason: null, now, cancellationToken);
                     return false;
                 case BringInResult.Conflict:
-                    await Kept(transaction, projectId, card, tip, failed: true, due: false, reason: MergeCheck.Conflicts(into), now, cancellationToken);
+                    // An agent resolves it, in a conflict job for the card handed out next, see
+                    // JobStore.ClaimConflict; a run that cannot waits for the owner.
+                    await Kept(transaction, projectId, card, tip, failed: false, due: false, reason: MergeCheck.Conflicts(into), now, cancellationToken, resolving: true);
                     LogBringInConflict(log, projectId, card.Number, into);
                     return false;
                 case BringInResult.Refused { Status: var status }:
@@ -174,19 +178,21 @@ public sealed partial class MergeChecker
     }
 
     /// <summary>The card checked against <paramref name="tip"/>, or failed at it when
-    /// <paramref name="failed"/>; due for the check as <paramref name="due"/> says, null leaving it;
+    /// <paramref name="failed"/>, or in conflict with it, an agent's to resolve, when
+    /// <paramref name="resolving"/>; due for the check as <paramref name="due"/> says, null leaving it;
     /// and its reason, changed only when one is given.</summary>
-    private static Task<int> Kept(Npgsql.NpgsqlTransaction transaction, Guid projectId, DueCard card, string tip, bool failed, bool? due, string? reason, DateTimeOffset now, CancellationToken cancellationToken) =>
+    private static Task<int> Kept(Npgsql.NpgsqlTransaction transaction, Guid projectId, DueCard card, string tip, bool failed, bool? due, string? reason, DateTimeOffset now, CancellationToken cancellationToken, bool resolving = false) =>
         transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             UPDATE cards SET base_checked_at = @tip,
                              bring_in_failed_at = CASE WHEN @failed THEN @tip END,
+                             resolving_at = CASE WHEN @resolving THEN @tip END,
                              merge_check_due = coalesce(@due, merge_check_due),
                              reason = coalesce(@reason, reason),
                              changed_at = CASE WHEN @reason IS NOT NULL AND reason IS DISTINCT FROM @reason THEN @now ELSE changed_at END
             WHERE project_id = @projectId AND number = @number
             """,
-            new { projectId, number = card.Number, tip, failed, due, reason, now },
+            new { projectId, number = card.Number, tip, failed, due, reason, now, resolving },
             transaction,
             cancellationToken: cancellationToken));
 

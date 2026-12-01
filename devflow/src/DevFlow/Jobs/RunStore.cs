@@ -720,6 +720,14 @@ public static class RunStore
 
             var card = run.CardNumber!.Value;
 
+            // A card's conflict moves its card as a feature's moves its feature, and counts nothing
+            // against it in a row, since a conflict has no rounds.
+            if (run.Kind == Job.Conflict)
+            {
+                await EndCardConflict(transaction, projectId, card, run.Base, run.DefaultCommit!, ending, now, cancellationToken);
+                return Recorded.Stored;
+            }
+
             // A verdict in its form is kept for the commit the worker reviewed, the run's, in the
             // same transaction as its result, and is the only way Dev flow learns one.
             if (review && ending.Result == "succeeded" && ReviewVerdict.TryRead(result.Report!.Value, out var verdict, out _))
@@ -846,6 +854,12 @@ public static class RunStore
                     continue;
                 }
 
+                if (kind == Job.Conflict)
+                {
+                    // A card's conflict lost leaves it resolving, to be handed out again.
+                    continue;
+                }
+
                 var (running, state, reason) = kind switch
                 {
                     Job.Review => (UnderReview, "reviewing", PullRequestOpener.ToReview),
@@ -901,6 +915,14 @@ public static class RunStore
         }
 
         var card = run.CardNumber!.Value;
+        if (run.Kind == Job.Conflict)
+        {
+            // A card's conflict the owner stopped waits for him, as one its agent could not
+            // resolve, and is not tried again until its base moves.
+            await EndCardConflict(transaction, projectId, card, run.Base, run.DefaultCommit!, new RunEnding(StoppedByOwner, StoppedByYou, "waiting_for_owner", CardReason: StoppedByYou), now, cancellationToken);
+            return;
+        }
+
         var running = run.Kind switch
         {
             Job.Review => UnderReview,
@@ -1095,6 +1117,50 @@ public static class RunStore
                 reason = succeeded ? null : Features.FeatureEnd.NotResolved(defaultBranch, ending.Reason ?? ""),
                 succeeded,
                 defaultCommit,
+                now,
+            },
+            transaction,
+            cancellationToken: cancellationToken));
+    }
+
+    /// <summary>
+    /// Moves a card whose conflict run has just ended, only while it still waits for the owner with
+    /// its conflict an agent's: on a success, <paramref name="ending"/> <c>bringing_in</c> as
+    /// <see cref="JudgeConflict"/> words it, to <c>reviewing</c>, its head now the merge the run
+    /// pushed, with <paramref name="baseCommit"/> as the tip it was checked against; on a failure in
+    /// the job, or a stop by the owner, waiting for him with why, the tip as the one bringing in
+    /// failed at, so it is not tried again until <paramref name="into"/> moves; on a failure outside
+    /// it, nowhere, so it is handed out again.
+    /// </summary>
+    private static async Task EndCardConflict(NpgsqlTransaction transaction, Guid projectId, int number, string into, string baseCommit, RunEnding ending, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (ending.CardState == "resolving")
+        {
+            return;
+        }
+
+        var succeeded = ending.CardState == "bringing_in";
+        var resolving = new[] { "waiting_for_owner" };
+        if (succeeded && !await EndCard(transaction, projectId, number, resolving, "reviewing", PullRequestOpener.ToReview, now, cancellationToken))
+        {
+            return;
+        }
+
+        await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE cards SET resolving_at = NULL, merge_check_due = false, base_checked_at = @baseCommit,
+                bring_in_failed_at = CASE WHEN @succeeded THEN NULL ELSE @baseCommit END,
+                reason = CASE WHEN @succeeded THEN reason ELSE @reason END,
+                changed_at = @now
+            WHERE project_id = @projectId AND number = @number AND (@succeeded OR (state = 'waiting_for_owner' AND resolving_at IS NOT NULL))
+            """,
+            new
+            {
+                projectId,
+                number,
+                succeeded,
+                baseCommit,
+                reason = ending.CardReason ?? Merging.MergeCheck.NotResolved(into, ending.Reason ?? ""),
                 now,
             },
             transaction,

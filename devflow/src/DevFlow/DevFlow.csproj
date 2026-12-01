@@ -21,6 +21,7 @@
     <EmbeddedResource Include="Briefs/reviewer.md" LogicalName="briefs/reviewer.md" />
     <EmbeddedResource Include="Briefs/looking.md" LogicalName="briefs/looking.md" />
     <EmbeddedResource Include="Briefs/conflict.md" LogicalName="briefs/conflict.md" />
+    <EmbeddedResource Include="Briefs/card-conflict.md" LogicalName="briefs/card-conflict.md" />
     <EmbeddedResource Include="Briefs/feature-reviewer.md" LogicalName="briefs/feature-reviewer.md" />
     <EmbeddedResource Include="Briefs/feature-fixer.md" LogicalName="briefs/feature-fixer.md" />
     <EmbeddedResource Include="Briefs/reader.md" LogicalName="briefs/reader.md" />

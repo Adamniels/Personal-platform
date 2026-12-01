@@ -82,7 +82,7 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
             Job.Setup => $"Setting the project up on {job.Branch}, job {job.JobId}.",
             Job.Fix => $"Fixing card #{job.Card!.Number} on {job.Branch}, job {job.JobId}.",
             Job.FeatureFix => $"Fixing feature #{job.Card!.Number} on its branch {job.Branch}, job {job.JobId}.",
-            Job.Conflict => $"Bringing {job.Base} into {job.Branch}, the branch of feature #{job.Card!.Number}, job {job.JobId}.",
+            Job.Conflict => $"Bringing {job.Base} into {job.Branch}, the branch of #{job.Card!.Number}, job {job.JobId}.",
             _ => $"Building card #{job.Card!.Number} on {job.Branch}, job {job.JobId}.",
         });
         var started = Time.GetTimestamp();
@@ -297,7 +297,7 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
             var check = await Check(job, paths, stopping);
             if (check.ExitCode != 0)
             {
-                Log.Write("The check failed, so the merge is not pushed to the feature's branch.");
+                Log.Write("The check failed, so the merge is not pushed to the branch.");
                 return new Outcome(null, result, check, null);
             }
 

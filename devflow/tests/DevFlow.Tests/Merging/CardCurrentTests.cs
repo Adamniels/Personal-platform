@@ -5,8 +5,11 @@ using Dapper;
 using DevFlow.CodeHost;
 using DevFlow.Features;
 using DevFlow.Merging;
+using DevFlow.PullRequests;
 using DevFlow.Tests.Features;
 using DevFlow.Tests.PullRequests;
+
+using Microsoft.AspNetCore.Http;
 
 namespace DevFlow.Tests.Merging;
 
@@ -164,6 +167,107 @@ public sealed class CardCurrentTests
         Assert.Equal(0, Ending.Asked(jobs));
         Assert.Empty(Ending.BringIns(jobs));
     }
+
+    /// <summary>A card behind main whose branch conflicts with it, checked, so its conflict is
+    /// an agent's to resolve. What the build answered and main's tip.</summary>
+    private static async Task<(JsonObject Built, string Tip)> Conflicting(Jobs.Jobs jobs)
+    {
+        var (built, tip) = await Behind(jobs);
+        Merged.Change(jobs, repository => repository with { Conflicts = [(string)built["branch"]!] });
+        await Merged.Check(jobs);
+        Assert.Equal(1, Ending.Asked(jobs));
+        Assert.Empty(Ending.BringIns(jobs));
+        Assert.Equal(("waiting_for_owner", MergeCheck.Conflicts("main")), Reason(await Built.Card(jobs, Merged.Card)));
+        Assert.False(await Merged.Due(jobs));
+        return (built, tip);
+    }
+
+    [Fact]
+    public async Task ABehindCardThatConflictsGoesToAnAgent()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var (built, tip) = await Conflicting(jobs);
+        var head = (string)built["head_commit"]!;
+        var branch = (string)built["branch"]!;
+
+        // The merge check does not ask again while it is resolved.
+        await Merged.Check(jobs);
+        Assert.Equal(1, Ending.Asked(jobs));
+
+        // A conflict job for the card, on its branch with main as its base, from its head and
+        // bringing in main's tip, with the card's own brief.
+        var ran = await Built.Run(jobs, Built.Prepared(Built.Report()));
+        Assert.Equal(("conflict", branch, Merged.Card), ((string)ran["kind"]!, (string)ran["branch"]!, (int)ran["card"]!));
+        Assert.Contains("#1 ", (string)ran["brief"]!, StringComparison.Ordinal);
+        Assert.Contains("`origin/main`", (string)ran["brief"]!, StringComparison.Ordinal);
+        var run = await ConflictRun(jobs);
+        Assert.Equal(((int?)Merged.Card, (int?)null, "main", head, tip, "succeeded"), (run.CardNumber, run.FeatureNumber, run.Base, run.FromCommit, run.DefaultCommit, run.Result));
+        var merge = (string)ran["head_commit"]!;
+        Assert.Equal(merge, run.HeadCommit);
+
+        // Its success sends the card to review, of the merge commit, which the merge check then
+        // reads as the head the worker checked.
+        Assert.Equal(("reviewing", PullRequestOpener.ToReview), Reason(await Built.Card(jobs, Merged.Card)));
+        Merged.Ci(jobs, merge, Merged.GreenRuns, Merged.GreenStatuses);
+        var reviewed = await Built.Review(jobs, Built.Verdict("approve"));
+        Assert.Equal("review", (string)reviewed["kind"]!);
+        Assert.Equal(merge, Assert.Single(Merged.AppMerges(jobs)).Commit);
+        Assert.Equal("done", (await Built.Card(jobs, Merged.Card)).State);
+    }
+
+    [Fact]
+    public async Task AFailureInACardsConflictWaitsForTheOwner()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        await Conflicting(jobs);
+
+        await Built.Run(jobs, Built.PreparedFailure(inCard: true, "The agent ran out of turns"));
+        var card = await Built.Card(jobs, Merged.Card);
+        Assert.Equal(("waiting_for_owner", MergeCheck.NotResolved("main", "The run failed: The agent ran out of turns")), Reason(card));
+        Assert.False(await Merged.Due(jobs));
+        Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ACardConflictIsTriedAgainOnlyOnceTheBaseMoves()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var (built, _) = await Conflicting(jobs);
+        await Built.Run(jobs, Built.PreparedFailure(inCard: true, "The agent ran out of turns"));
+
+        // Checked again at the same tip: not asked again.
+        await Merged.Check(jobs);
+        jobs.Routes.Time.Advance(TimeSpan.FromSeconds(1));
+        await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+        await Merged.Check(jobs);
+        Assert.Equal(1, Ending.Asked(jobs));
+
+        // Main moves, and the conflict is gone: brought in.
+        await Ending.MoveMain(jobs, "Main resolves it");
+        Merged.Change(jobs, repository => repository with { Conflicts = [] });
+        jobs.Routes.Time.Advance(TimeSpan.FromSeconds(1));
+        await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+        await Merged.Check(jobs);
+        Assert.Equal(2, Ending.Asked(jobs));
+        var write = Assert.Single(Ending.BringIns(jobs));
+        Assert.Equal(("main", (string)built["branch"]!), (write.Head, write.Base));
+    }
+
+    /// <summary>The project's one conflict run, read past row level security.</summary>
+    private static async Task<RunRow> ConflictRun(Jobs.Jobs jobs)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        return await admin.QuerySingleAsync<RunRow>(new CommandDefinition(
+            """
+            SELECT card_number AS CardNumber, feature_number AS FeatureNumber, base AS Base, from_commit AS FromCommit,
+                   default_commit AS DefaultCommit, result AS Result, head_commit AS HeadCommit
+            FROM runs WHERE project_id = @project AND kind = 'conflict'
+            """,
+            new { project = jobs.Project },
+            cancellationToken: Ct));
+    }
+
+    private sealed record RunRow(int? CardNumber, int? FeatureNumber, string Base, string FromCommit, string DefaultCommit, string? Result, string? HeadCommit);
 
     private static (string State, string? Reason) Reason(Built.CardPull card) => (card.State, card.Reason);
 
