@@ -39,16 +39,20 @@ FAKE
 # Labels are kept as GitHub keeps them: a PR starts with FAKE_PR_LABELS, or with what a test wrote to
 # $D/labels-<pr>, and every `pr edit` that succeeds changes that file. The state is $D/state-<pr>, else
 # FAKE_PR_STATE, else OPEN; the listing below never looks at it, which is what a listing that lags looks like.
+# `pr view <pr> --json headRefName` prints $D/branch-<pr>, else 41-x. The JSON listing's mergeable is $D/mergeable-<pr>,
+# else MERGEABLE.
 # The open pull requests `pr list --state open` prints are the numbers in $D/open-prs, one per line, or PR 50 alone
 # without that file, each as "<pr> <head> <labels>". A PR's head is $D/head-<pr>, else $D/head, else FAKE_HEAD, else
-# aaaa. review-ok is kept per commit in $D/review-ok-<sha>: reading a commit's status prints it, or "none", and
+# aaaa, except that with $D/head-from-origin, naming a branch, every head is that branch's tip on origin, as GitHub
+# reads it after a push. review-ok is kept per commit in $D/review-ok-<sha>: reading a commit's status prints it, or "none", and
 # posting one stores it and logs "<sha> <state> <description>" to status.log and "status <sha> <state>" to order.log,
 # where the fake merge gate logs "gate <pr>". FAKE_STATUS_EXIT=1 makes the post fail, and $D/gh-pre, when a test
 # writes it, is sourced before each post.
 cat > "$tmp/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 echo "$*" >> "$D/gh.log"
-head_for() { if [ -f "$D/head-$1" ]; then cat "$D/head-$1"; elif [ -f "$D/head" ]; then cat "$D/head"; else echo "${FAKE_HEAD:-aaaa}"; fi; }
+head_for() { if [ -f "$D/head-from-origin" ]; then git --git-dir="$D/../origin.git" rev-parse "$(cat "$D/head-from-origin")"
+  elif [ -f "$D/head-$1" ]; then cat "$D/head-$1"; elif [ -f "$D/head" ]; then cat "$D/head"; else echo "${FAKE_HEAD:-aaaa}"; fi; }
 labels_for() { if [ -f "$D/labels-$1" ]; then cat "$D/labels-$1"; else echo "${FAKE_PR_LABELS:-}"; fi; }
 state_for() { if [ -f "$D/state-$1" ]; then cat "$D/state-$1"; else echo "${FAKE_PR_STATE:-OPEN}"; fi; }
 case "$*" in
@@ -87,13 +91,15 @@ case "$*" in
     done
     cur="${cur#,}"; echo "${cur%,}" > "$D/labels-$pr"
     echo "$pr$ops" >> "$D/labels.log" ;;
+  "pr view "*"headRefName"*) if [ -f "$D/branch-$3" ]; then cat "$D/branch-$3"; else echo 41-x; fi ;;
   "pr view "*) head_for "$3"; state_for "$3"; labels_for "$3" ;;
   "pr list "*" --state open "*"headRefName"*)   # the real picker's listing: the same pull requests, as JSON
     if [ -f "$D/open-prs" ]; then prs="$(cat "$D/open-prs")"; else prs=50; fi
     for n in $prs; do
       jq -n -c --argjson n "$n" --arg h "$(head_for "$n")" --arg l "$(labels_for "$n")" \
+        --arg m "$(cat "$D/mergeable-$n" 2>/dev/null || echo MERGEABLE)" \
         '{number: $n, headRefOid: $h, headRefName: "41-x", labels: [$l | split(",")[] | select(. != "") | {name: .}],
-          closingIssuesReferences: [{number: 41}]}'
+          closingIssuesReferences: [{number: 41}], mergeable: $m}'
     done | jq -s -c . ;;
   "pr list "*" --state open "*)
     if [ -f "$D/open-prs" ]; then prs="$(cat "$D/open-prs")"; else prs=50; fi
@@ -127,11 +133,15 @@ cat > "$tmp/bin/df" <<'FAKE'
 #!/usr/bin/env bash
 echo "Filesystem 1024-blocks Used Available Capacity Mounted"; echo "/dev/x 999999999 1 ${FAKE_DF_KB:-100000000} 1% /"
 FAKE
-# git: the real git, except that fetch hangs while $D/git-hang exists.
+# git: the real git, except that fetch hangs while $D/git-hang exists, and every push is logged to git-push.log,
+# after running $D/git-pre-push when a test wrote one (to move the branch on origin first).
 real_git="$(command -v git)"
 cat > "$tmp/bin/git" <<FAKE
 #!/usr/bin/env bash
-case " \$* " in *" fetch "*) if [ -e "\$D/git-hang" ]; then sleep 30; fi ;; esac
+case " \$* " in
+  *" fetch "*) if [ -e "\$D/git-hang" ]; then sleep 30; fi ;;
+  *" push "*) echo "\$*" >> "\$D/git-push.log"; if [ -x "\$D/git-pre-push" ]; then "\$D/git-pre-push"; fi ;;
+esac
 exec "$real_git" "\$@"
 FAKE
 # date: "+%s" and "+%s %H %M %S" come from the clock (UTC); any other format is the real date.
@@ -174,9 +184,14 @@ case "$line" in
     esac ;;
 esac
 FAKE
+# The gate prints FAKE_GATE_OUT (through printf %b) and exits FAKE_GATE_EXIT, or, while $D/gate.queue has lines,
+# prints the next one instead, so a test can change the reasons between two calls.
 cat > "$tmp/scripts/merge-gate.sh" <<'FAKE'
 #!/usr/bin/env bash
-echo "$*" >> "$D/gate.log"; echo "gate $1" >> "$D/order.log"; printf '%b' "${FAKE_GATE_OUT:-merged #$1\n}"; exit "${FAKE_GATE_EXIT:-0}"
+echo "$*" >> "$D/gate.log"; echo "gate $1" >> "$D/order.log"
+if [ -s "$D/gate.queue" ]; then printf '%b' "$(head -n1 "$D/gate.queue")"; sed -i.bak 1d "$D/gate.queue"
+else printf '%b' "${FAKE_GATE_OUT:-merged #$1\n}"; fi
+exit "${FAKE_GATE_EXIT:-0}"
 FAKE
 # board.sh: `get <n>` prints status-<n> (default "In review"); `status <n> <s>` logs to board.log and records <s>.
 cat > "$tmp/scripts/board.sh" <<'FAKE'
@@ -186,11 +201,13 @@ echo "$*" >> "$D/board.log"; [ "${FAKE_BOARD_EXIT:-0}" = 0 ] || exit "$FAKE_BOAR
 if [ -e "$D/board-fail-once" ]; then rm -f "$D/board-fail-once"; exit 1; fi
 echo "$3" > "$D/status-$2"
 FAKE
-# verdict.sh <pr>: the line in $D/verdict-<pr>, else $D/verdict (a claude-hook writes it, as a review would), else
-# FAKE_VERDICT, else an approve for aaaa.
+# verdict.sh <pr> [<head>]: the line in $D/verdict-<pr>, else $D/verdict (a claude-hook writes it, as a review would),
+# else FAKE_VERDICT, else an approve for aaaa. With $D/verdict-carry it is an approve for the head it is asked about,
+# as verdict.sh carries one to a clean merge of main.
 cat > "$tmp/scripts/verdict.sh" <<'FAKE'
 #!/usr/bin/env bash
-if [ -f "$D/verdict-$1" ]; then cat "$D/verdict-$1"; elif [ -f "$D/verdict" ]; then cat "$D/verdict"
+if [ -f "$D/verdict-carry" ] && [ -n "${2:-}" ]; then echo "approve $2 0 2027-01-15T08:00:00Z"
+elif [ -f "$D/verdict-$1" ]; then cat "$D/verdict-$1"; elif [ -f "$D/verdict" ]; then cat "$D/verdict"
 else echo "${FAKE_VERDICT:-approve aaaa 0 2027-01-15T08:00:00Z}"; fi
 FAKE
 # next.sh --blocked: the lines in $D/blocked, "<slice> <blockers>", or nothing.
@@ -1077,6 +1094,83 @@ approves; pending "review 50 41"; runner
 check "a review that sets its slice Blocked settles nothing in the same turn" \
   $(no_file "$D/gate.log" && [ "$(cat "$D/status-41")" = Blocked ] && [ "$(cat "$D/labels.log")" = "50 +owner-blocked -in-review" ] \
     && [ "$(lines "$D/comments.log")" = 1 ] && grep -q 'slice #41 is Blocked' "$D/comments.log"; echo $?)
+
+# --- Bringing main in before a merge -----------------------------------------------------------------------------
+# behind [conflict]: slice 41's branch gets its own commit $B1 and main moves on with $M2, both pushed to origin;
+# $M2 touches another file, or with `conflict` the line $B1 changes. The pull request's head is 41-x on origin, and
+# the verdict an approve for $B1.
+origin_git() { git --git-dir="$tmp/t$t/origin.git" "$@"; }
+behind() {
+  git -C "$AGENT_REPO" switch -q 41-x; echo slice > "$AGENT_REPO/file"; git -C "$AGENT_REPO" commit -q -am "the slice"
+  B1="$(git -C "$AGENT_REPO" rev-parse HEAD)"; git -C "$AGENT_REPO" push -q origin 41-x
+  git -C "$AGENT_REPO" switch -q main
+  if [ "${1:-}" = conflict ]; then echo "main's own" > "$AGENT_REPO/file"; else echo other > "$AGENT_REPO/other"; git -C "$AGENT_REPO" add other; fi
+  git -C "$AGENT_REPO" commit -q -am "main moves"; M2="$(git -C "$AGENT_REPO" rev-parse HEAD)"; git -C "$AGENT_REPO" push -q origin main
+  echo 41-x > "$D/head-from-origin"; rm -f "$D/git-push.log"
+  export FAKE_VERDICT="approve $B1 0 2027-01-15T08:00:00Z"
+}
+# forced: any push in git-push.log that forces, by flag or by a + refspec.
+forced() { grep -qE -- '--force|(^| )-f( |$)|(^| |:)\+' "$D/git-push.log" 2>/dev/null; }
+# a_clean_merge <sha>: the commit is a merge of $B1 and $M2, in that order, with git merge-tree's tree.
+a_clean_merge() {
+  [ "$(origin_git rev-list --parents -n 1 "$1")" = "$1 $B1 $M2" ] \
+    && [ "$(origin_git log -1 --format=%s "$1")" = "Merge main into 41-x" ] \
+    && [ "$(origin_git rev-parse "$1^{tree}")" = "$(origin_git merge-tree --write-tree "$B1" "$M2" | head -n1)" ]
+}
+
+# verdict.sh carries the approve to the pushed merge, so the next loop finds it approved too.
+setup; behind; : > "$D/verdict-carry"; export FAKE_GATE_EXIT=3 FAKE_GATE_OUT='branch is behind main\n' AGENT_POLL_SECONDS=7; pending "merge 50 41"; runner
+tip="$(origin_git rev-parse 41-x)"
+check "behind main with an approved head: the runner merges main in and pushes one merge commit, never forced" \
+  $(a_clean_merge "$tip" && [ "$(lines "$D/git-push.log")" = 1 ] && ! forced \
+    && no_file "$D/comments.log" && no_file "$D/labels.log" && [ "$(cat "$D/sleep.log")" = 7 ] \
+    && [ "$(cat "$D/review-ok-$tip")" = success ] \
+    && grep -q "^50 $tip " "$AGENT_HOME/agent-logs/ci-pending" && [ "$(fails 41)" = 0 ] && [ -z "$(waits transient)" ] \
+    && [ "$(git -C "$AGENT_REPO" branch --show-current)" = main ] && [ -z "$(git -C "$AGENT_REPO" status --porcelain)" ]; echo $?)
+
+setup; behind; export FAKE_GATE_EXIT=3 FAKE_GATE_OUT='ci-ok is pending\nbranch is behind main\n'; pending "merge 50 41"; runner
+check "behind main while ci-ok is pending on the old head still brings main in" \
+  $(a_clean_merge "$(origin_git rev-parse 41-x)" && [ "$(lines "$D/git-push.log")" = 1 ] && no_file "$D/comments.log"; echo $?)
+
+setup; behind; : > "$D/verdict-carry"; export FAKE_GATE_EXIT=3 AGENT_POLL_SECONDS=7
+printf '%s\n' 'branch is behind main\nrisk is not low\n' 'risk is not low\n' > "$D/gate.queue"; pending "merge 50 41" "merge 50 41"; runner
+tip="$(origin_git rev-parse 41-x)"
+check "behind main beside owner-only reasons still brings main in, and then hands the pull request to the owner" \
+  $(a_clean_merge "$tip" && [ "$(lines "$D/git-push.log")" = 1 ] && [ "$(lines "$D/gate.log")" = 2 ] \
+    && [ "$(lines "$D/comments.log")" = 1 ] && grep -q ' 41 @Adamniels PR #50 is ready for you to read and merge' "$D/comments.log" \
+    && [ "$(cat "$D/labels-50")" = owner-merge ] && [ "$(cat "$AGENT_HOME/agent-logs/owner-told")" = "50 $tip" ] \
+    && [ "$(cat "$D/review-ok-$tip")" = success ]; echo $?)
+
+not_approve=0
+for reason in 'verdict is not for the head commit' 'verdict is not approve'; do
+  setup; behind; export FAKE_GATE_EXIT=3 FAKE_GATE_OUT="branch is behind main\n$reason\n"; pending "merge 50 41"; runner
+  [ "$(origin_git rev-parse 41-x)" = "$B1" ] && no_file "$D/git-push.log" && [ "$(cat "$D/labels-50")" = owner-blocked ] \
+    && grep -q "PR #50 needs you, do not merge it as it is: .*branch is behind main, $reason" "$D/comments.log" || not_approve=1
+done
+check "behind main with a verdict that is not approve brings nothing in" "$not_approve"
+
+setup; behind; export FAKE_GATE_EXIT=3 FAKE_GATE_OUT='branch is behind main\nslice is not open\n'; pending "merge 50 41"; runner
+check "behind main beside a reason that is not the owner's or ci-ok's brings nothing in, and hands it over blocked" \
+  $([ "$(origin_git rev-parse 41-x)" = "$B1" ] && no_file "$D/git-push.log" && [ "$(cat "$D/labels-50")" = owner-blocked ]; echo $?)
+
+setup; behind; : > "$D/verdict-carry"; export FAKE_GATE_EXIT=3 FAKE_GATE_OUT='branch is behind main\n' AGENT_POLL_SECONDS=7
+hook git-pre-push "m=\$(git --git-dir='$tmp/t$t/origin.git' commit-tree '$B1^{tree}' -p '$B1' -m moved) && git --git-dir='$tmp/t$t/origin.git' update-ref refs/heads/41-x \"\$m\" && echo \"\$m\" > '$D/moved'"
+pending "merge 50 41"; runner
+check "a branch that moved before the push is left for the next turn, not forced" \
+  $([ "$(origin_git rev-parse 41-x)" = "$(cat "$D/moved")" ] && [ "$(lines "$D/git-push.log")" = 1 ] && ! forced \
+    && no_file "$D/comments.log" && no_file "$D/labels.log" && [ "$(fails 41)" = 0 ] && [ -z "$(waits transient)" ] \
+    && grep -q '#50 moved' "$AGENT_HOME/agent-logs/runner.log"; echo $?)
+
+# A conflict is never resolved by the runner: it pushes nothing, and the real picker offers the fix round, which
+# the implementer answers by merging main itself.
+setup; behind conflict; echo CONFLICTING > "$D/mergeable-50"
+export AGENT_SCRIPTS="$tmp/scripts-picker" FAKE_VERDICT="none 0 0 -" FAKE_LOOPS=3 FAKE_GATE_EXIT=3 FAKE_GATE_OUT='branch is behind main\n'
+hook claude-hook "echo 'approve $B1 0 2027-01-15T08:00:00Z' > '$D/verdict'"; runner
+check "behind main and conflicting: nothing is pushed, and the conflict goes to a fix round" \
+  $([ "$(nexts)" = "review 50 41,fix 50 41," ] && [ "$(origin_git rev-parse 41-x)" = "$B1" ] && no_file "$D/git-push.log" \
+    && grep -q '^-p|/pick-up-slice 41|' "$D/claude.log" && no_file "$D/comments.log" && ! grep -q owner-blocked "$D/gh.log" \
+    && grep -q '#50 conflicts with main' "$AGENT_HOME/agent-logs/runner.log" && [ "$(fails 41)" = 0 ]; echo $?)
+export AGENT_SCRIPTS="$tmp/scripts"; unset FAKE_LOOPS
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -11,7 +11,11 @@
 #                        later of head commit and bot reply) and at most 3 of the PR's commits have a failed
 #                        ci-ok. The implementer ends its run when the PR is open, so CI is read here, not
 #                        watched by it. Past the third failed commit no fix is offered: the merge gate refuses
-#                        `ci-ok failed` and the runner hands the PR to the owner
+#                        `ci-ok failed` and the runner hands the PR to the owner. Or the verdict is approve for
+#                        the head and GitHub reports the PR conflicting with main (mergeable CONFLICTING): the
+#                        runner brings main in only when that is clean, so the implementer resolves the conflict,
+#                        whatever labels the PR carries. A run that leaves the head as it was comes back as the
+#                        same item, which the runner counts as no progress
 #   cap <pr> <slice>     the reviewer asked for changes a fourth time or more: the round cap is reached. Not
 #                        offered for a PR already labelled owner-blocked, which has been handed over. No other
 #                        label hides it: has-decision is the implementer's, set long before
@@ -39,7 +43,8 @@
 # like any other, and an approve for its head gives owner, or nothing, instead of merge. Within a priority, the lowest PR
 # number first. The slice is the PR's first closing issue reference, else the number its head branch name
 # starts with (`<n>-`); a PR with neither is skipped with a warning on stderr.
-# Verdicts come from verdict.sh (`<approve|changes|none> <sha|0> <changes count> <created_at|->`), each PR's slice
+# Verdicts come from verdict.sh (`<approve|changes|none> <sha|0> <changes count> <created_at|->`), asked about the
+# PR's head, so an approve it carries to a clean merge of main counts as the head's and offers no review; each PR's slice
 # status from `board.sh get`, and the board from `next.sh --machine`, all looked up in $AGENT_SCRIPTS (default: this script's directory) so tests
 # can fake them.
 # Exit codes: 0 ok (no output means idle), 1 when a GitHub read, board.sh or verdict.sh fails (nothing is printed; the
@@ -62,7 +67,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 gh pr list --repo "$OWNER/$REPO_NAME" --state open --author "$BOT" --limit 100 \
-  --json number,headRefOid,headRefName,labels,closingIssuesReferences > "$tmp/prs-list.json"
+  --json number,headRefOid,headRefName,labels,closingIssuesReferences,mergeable > "$tmp/prs-list.json"
 
 # The head commit's date, one small read per pull request. Asking the list for `commits` instead pulls
 # every commit's authors for every pull request, which exceeds GitHub's GraphQL node limit.
@@ -116,15 +121,16 @@ jq -r --argjson owner_labels "$OWNER_LABELS" --argjson handed_labels "$HANDED_LA
         ((.headRefName // "") | capture("^(?<n>[0-9]+)-").n)?] | .[0] // "-"),
       (any(.labels[]; .name as $n | $owner_labels | index($n) != null)), (any(.labels[]; .name == $blocked)),
       (any(.labels[]; .name as $n | $handed_labels | index($n) != null)),
-      (.commits[-1].committedDate // error("pull request #\(.number) has no commits"))] | @tsv' "$tmp/prs.json" > "$tmp/prs.tsv" \
+      (.commits[-1].committedDate // error("pull request #\(.number) has no commits")),
+      (.mergeable // "UNKNOWN")] | @tsv' "$tmp/prs.json" > "$tmp/prs.tsv" \
   || { echo "could not read the pull request list" >&2; exit 1; }
 
-while IFS=$'\t' read -r pr sha slice labelled blocked handed committed; do
+while IFS=$'\t' read -r pr sha slice labelled blocked handed committed mergeable; do
   open_slices="$open_slices$slice "
   if [ "$slice" = - ]; then echo "pr #$pr closes no issue; skipped" >&2; continue; fi
 
   # Not `$(...)` inside an `if`: a failing verdict.sh must stop the run (set -e), not read as "no verdict".
-  line="$("$scripts/verdict.sh" "$pr")"
+  line="$("$scripts/verdict.sh" "$pr" "$sha")"
   read -r kind vsha count vtime <<<"$line"
   case "$kind" in approve|changes|none) ;; *) echo "pr #$pr: unreadable verdict line: $line" >&2; exit 1 ;; esac
   [[ "$count" =~ ^[0-9]+$ ]] && [[ "$vtime" =~ ^(-|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$ ]] || { echo "pr #$pr: unreadable verdict line: $line" >&2; exit 1; }
@@ -169,6 +175,8 @@ while IFS=$'\t' read -r pr sha slice labelled blocked handed committed; do
     echo "1 $pr fix $slice" >> "$tmp/candidates"
   elif ci_fix "$pr" "$sha" "$implementer_at"; then
     echo "1 $pr fix $slice" >> "$tmp/candidates"
+  elif [ "$kind" = approve ] && [ "$vsha" = "$sha" ] && [ "$mergeable" = CONFLICTING ]; then
+    echo "1 $pr fix $slice" >> "$tmp/candidates"   # main cannot come in cleanly: the implementer resolves it
   elif [ "$vsha" != "$sha" ] || [ "$kind" = none ]; then
     echo "3 $pr review $slice" >> "$tmp/candidates"
   elif [ "$kind" = changes ] && [ "$count" -le "$MAX_CHANGES" ] && [ "$reply_after" = 1 ]; then
