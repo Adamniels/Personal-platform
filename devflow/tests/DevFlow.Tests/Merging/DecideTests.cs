@@ -76,6 +76,64 @@ public sealed class DecideTests
         Assert.IsType<MergeDecision.Merge>(MergeCheck.Decide(Good with { CheckRuns = Found<IReadOnlyList<CheckRun>>([]) }));
     }
 
+    /// <summary>A job a workflow skipped, as fodr-hackathon's <c>eval</c> is when no AI code
+    /// changed, does not hold a commit on which something else in CI succeeded.</summary>
+    [Fact]
+    public void ASkippedJobBesideASuccessMerges() =>
+        Assert.Equal(new MergeDecision.Merge(Head), MergeCheck.Decide(Good with
+        {
+            Statuses = Found<IReadOnlyList<CommitStatus>>([]),
+            CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.Completed, CheckConclusion.Success, "test"), Run(CheckStatus.Completed, CheckConclusion.Skipped, "eval")]),
+        }));
+
+    [Fact]
+    public void ANeutralJobBesideASuccessMerges() =>
+        Assert.Equal(new MergeDecision.Merge(Head), MergeCheck.Decide(Good with
+        {
+            Statuses = Found<IReadOnlyList<CommitStatus>>([]),
+            CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.Completed, CheckConclusion.Success, "test"), Run(CheckStatus.Completed, CheckConclusion.Neutral, "eval")]),
+        }));
+
+    /// <summary>A status that succeeded is something in CI that succeeded too, with no run that
+    /// did.</summary>
+    [Fact]
+    public void ASkippedJobBesideASuccessfulStatusMerges() =>
+        Assert.Equal(new MergeDecision.Merge(Head), MergeCheck.Decide(Good with
+        {
+            Statuses = Found<IReadOnlyList<CommitStatus>>([new CommitStatus("deploy/preview", StatusState.Success, null)]),
+            CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.Completed, CheckConclusion.Skipped, "eval")]),
+        }));
+
+    /// <summary>Where everything that completed was skipped or neutral, CI proved nothing, and the
+    /// card waits for the owner; a later push is a new commit, so it is not tried again.</summary>
+    [Fact]
+    public void EverythingSkippedOrNeutralWaitsForTheOwner() =>
+        Assert.Equal(new MergeDecision.Wait("CI ran nothing on its commit", TryAgain: false), MergeCheck.Decide(Good with
+        {
+            Statuses = Found<IReadOnlyList<CommitStatus>>([]),
+            CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.Completed, CheckConclusion.Skipped, "eval"), Run(CheckStatus.Completed, CheckConclusion.Neutral, "lint")]),
+        }));
+
+    /// <summary>A job that was meant to run and did not finish well is still a failure beside a
+    /// success, named.</summary>
+    [Theory]
+    [InlineData(CheckConclusion.Cancelled)]
+    [InlineData(CheckConclusion.TimedOut)]
+    [InlineData(CheckConclusion.ActionRequired)]
+    [InlineData(CheckConclusion.Stale)]
+    public void ACancelledJobIsStillACiFailure(CheckConclusion conclusion) =>
+        Assert.Equal(new MergeDecision.Wait(MergeCheck.CiFailed("e2e"), TryAgain: false), MergeCheck.Decide(Good with
+        {
+            CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.Completed, CheckConclusion.Success, "test"), Run(CheckStatus.Completed, conclusion, "e2e")]),
+        }));
+
+    [Fact]
+    public void ASkippedJobBesideAFailedOneFails() =>
+        Assert.Equal(new MergeDecision.Wait(MergeCheck.CiFailed("lint"), TryAgain: false), MergeCheck.Decide(Good with
+        {
+            CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.Completed, CheckConclusion.Skipped, "eval"), Run(CheckStatus.Completed, CheckConclusion.Failure, "lint")]),
+        }));
+
     /// <summary>Each condition changed alone, the reason, and whether it is tried again.</summary>
     public static TheoryData<string, string, bool> Cases() => new()
     {
@@ -110,8 +168,8 @@ public sealed class DecideTests
         { "statuses unread", MergeCheck.CouldNotRead("CI on its commit"), true },
         { "check runs unread", MergeCheck.CouldNotRead("CI on its commit"), true },
         { "check run failed", MergeCheck.CiFailed("lint"), false },
-        { "check run neutral", MergeCheck.CiFailed("lint"), false },
-        { "check run skipped", MergeCheck.CiFailed("lint"), false },
+        { "check run neutral", MergeCheck.CiRanNothing, false },
+        { "check run skipped", MergeCheck.CiRanNothing, false },
         { "status failed", MergeCheck.CiFailed("coverage"), false },
         { "status errored", MergeCheck.CiFailed("coverage"), false },
         { "a failure beside one running", MergeCheck.CiFailed("lint"), false },
@@ -162,8 +220,16 @@ public sealed class DecideTests
         "statuses unread" => Good with { Statuses = Down<IReadOnlyList<CommitStatus>>() },
         "check runs unread" => Good with { CheckRuns = new CodeHostResult<IReadOnlyList<CheckRun>>.NotFound() },
         "check run failed" => Good with { CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.Completed, CheckConclusion.Success, "test"), Run(CheckStatus.Completed, CheckConclusion.Failure)]) },
-        "check run neutral" => Good with { CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.Completed, CheckConclusion.Neutral)]) },
-        "check run skipped" => Good with { CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.Completed, CheckConclusion.Skipped)]) },
+        "check run neutral" => Good with
+        {
+            Statuses = Found<IReadOnlyList<CommitStatus>>([]),
+            CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.Completed, CheckConclusion.Neutral)]),
+        },
+        "check run skipped" => Good with
+        {
+            Statuses = Found<IReadOnlyList<CommitStatus>>([]),
+            CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.Completed, CheckConclusion.Skipped)]),
+        },
         "status failed" => Good with { Statuses = Found<IReadOnlyList<CommitStatus>>([new CommitStatus("coverage", StatusState.Failure, null)]) },
         "status errored" => Good with { Statuses = Found<IReadOnlyList<CommitStatus>>([new CommitStatus("coverage", StatusState.Error, "It broke")]) },
         "a failure beside one running" => Good with { CheckRuns = Found<IReadOnlyList<CheckRun>>([Run(CheckStatus.InProgress, null, "test"), Run(CheckStatus.Completed, CheckConclusion.Cancelled)]) },

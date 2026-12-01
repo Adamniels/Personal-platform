@@ -93,6 +93,22 @@ public sealed class FeatureReadyTests
         }
     }
 
+    /// <summary>A job the workflow skipped, beside one that succeeded, does not hold a feature,
+    /// since its readiness reads CI by the merge check's rule.</summary>
+    [Fact]
+    public async Task ASkippedJobDoesNotHoldAFeature()
+    {
+        await using var jobs = await Ending.Feature();
+        var head = await Reviewing.Published(jobs);
+        await Reviewing.Review(jobs, Built.Verdict("approve"));
+        Merged.Ci(jobs, head, [.. Merged.GreenRuns, new CheckRun("eval", CheckStatus.Completed, CheckConclusion.Skipped, "github-actions")]);
+
+        await Reviewing.Minute(jobs);
+
+        var row = await Ending.Row(jobs);
+        Assert.Equal(("ready", (string?)null), (row.State, row.Reason));
+    }
+
     [Fact]
     public async Task ACleanBringingInNeedsNoNewReview()
     {

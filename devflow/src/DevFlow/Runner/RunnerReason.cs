@@ -46,6 +46,7 @@ internal static partial class RunnerReason
         ["slice is not open"] = "The slice is not open.",
         ["risk record is not the owner's"] = "The slice's risk was not written by you alone.",
         ["pull request is already merged"] = "Already merged.",
+        ["branch is behind main"] = "Is behind main.",
     };
 
     /// <summary>The merge gate's reason line as a sentence, or the line as it is when the reader
