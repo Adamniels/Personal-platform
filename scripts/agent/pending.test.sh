@@ -40,12 +40,15 @@ case "$*" in
   *) echo "unexpected gh call: $*" >&2; exit 9 ;;
 esac
 FAKE
-# verdict-<pr> holds the canned line; the word ERROR makes the fake exit 1.
+# verdict-<pr> holds the canned line; the word ERROR makes the fake exit 1. carry-<pr> makes it carry an approve to
+# the head it is asked about, as verdict.sh does for a clean merge of main. Every call is logged to verdict-calls.
 cat > "$tmp/scripts/verdict.sh" <<'FAKE'
 #!/usr/bin/env bash
+echo "$*" >> "$FAKE_DATA/verdict-calls"
 f="$FAKE_DATA/verdict-$1"
 if [ -f "$f" ] && [ "$(cat "$f")" = ERROR ]; then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi
-if [ -f "$f" ]; then cat "$f"; else echo "none 0 0 -"; fi
+if [ -f "$f" ] && [ -f "$FAKE_DATA/carry-$1" ] && [ -n "${2:-}" ]; then read -r k _ c t < "$f"; echo "$k $2 $c $t"
+elif [ -f "$f" ]; then cat "$f"; else echo "none 0 0 -"; fi
 FAKE
 # next.sh --machine prints "inprogress <n>" for each number in "inflight" and "next <n>" for the one in "next";
 # any other call fails, so pending.sh cannot parse display text or read the board twice. "nextfail" makes it fail.
@@ -91,9 +94,11 @@ pr() {
       closingIssuesReferences: [{number: $s}],
       commits: [{committedDate: "2026-10-30T10:00:00Z"}, {committedDate: $d}]}' > "$FAKE_DATA/pr-$1.json"
 }
+# conflicting <number>: GitHub says the PR cannot be merged into main without a conflict.
+conflicting() { jq -c '.mergeable = "CONFLICTING"' "$FAKE_DATA/pr-$1.json" > "$FAKE_DATA/pr.tmp" && mv "$FAKE_DATA/pr.tmp" "$FAKE_DATA/pr-$1.json"; }
 # setprs <number>...: the PRs gh lists, in the order given.
 setprs() {
-  rm -f "$FAKE_DATA"/checks-* "$FAKE_DATA"/prcommits-* "$FAKE_DATA"/verdict-* "$FAKE_DATA"/comments-* "$FAKE_DATA"/inline-* "$FAKE_DATA"/reviews-* "$FAKE_DATA"/nextfail "$FAKE_DATA"/inflight "$FAKE_DATA"/next \
+  rm -f "$FAKE_DATA"/checks-* "$FAKE_DATA"/prcommits-* "$FAKE_DATA"/verdict-* "$FAKE_DATA"/carry-* "$FAKE_DATA"/comments-* "$FAKE_DATA"/inline-* "$FAKE_DATA"/reviews-* "$FAKE_DATA"/nextfail "$FAKE_DATA"/inflight "$FAKE_DATA"/next \
         "$FAKE_DATA"/status-* "$FAKE_DATA"/boardfail
   local files=() n
   for n in "$@"; do files+=("$FAKE_DATA/pr-$n.json"); done
@@ -167,6 +172,30 @@ check "a verdict for an older commit means review" $?
 verdict 1 changes 1 oldsha
 run; [ "$out" = "review 1 11" ]
 check "a changes verdict for an older commit means review" $?
+
+# An approve carried to the head by verdict.sh, for a clean merge of main into the approved commit.
+setprs 1; verdict 1 approve 0 oldsha; : > "$FAKE_DATA/carry-1"
+run; [ "$out" = "merge 1 11" ] && grep -qx "1 sha1" "$FAKE_DATA/verdict-calls"
+check "a carried approve offers no review" $?
+
+# A pull request that conflicts with main: the runner cannot bring main in, so the implementer resolves it.
+pr 9 19; conflicting 9; setprs 9; verdict 9 approve 0
+run; [ "$out" = "fix 9 19" ]
+check "a conflicting pull request behind main is offered as a fix round" $?
+grep -q '^pr list .*mergeable' "$FAKE_GH_LOG"
+check "the listing reads whether each pull request conflicts" $?
+pr 9 19 owner-merge; conflicting 9; setprs 9; verdict 9 approve 0
+run; [ "$out" = "fix 9 19" ]
+check "a conflicting pull request handed to the owner is offered as a fix round too" $?
+pr 9 19; conflicting 9; setprs 9; verdict 9 approve 0 oldsha
+run; [ "$out" = "review 9 19" ]
+check "a conflicting pull request without an approve for its head is reviewed first" $?
+setprs 9; verdict 9 changes 1
+run; [ "$out" = "fix 9 19" ]
+check "a conflicting pull request with a changes verdict gets its fix round as before" $?
+pr 9 19; setprs 9; verdict 9 approve 0
+run; [ "$out" = "merge 9 19" ]
+check "a pull request GitHub does not report conflicting is offered as a merge" $?
 
 # Within a class the lowest PR number comes first.
 setprs 2 1; verdict 1 approve 0; verdict 2 approve 0

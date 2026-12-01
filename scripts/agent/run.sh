@@ -46,6 +46,17 @@
 # its in-review taken off after the merge (a failure there is only logged). A failed label write anywhere else is
 # a transient pause.
 #
+# The runner pushes one thing, and only this: a clean merge of main into a pull request's branch, as the bot, never
+# forced. When the gate says `branch is behind main` for a head this loop found approved, and every other reason is
+# a ci-ok one or an owner one, it fetches main and the branch, and when the branch is still at that head it merges
+# main in with `git merge-tree --write-tree`: with no conflict it makes the merge commit with `git commit-tree`
+# (first parent the head, second main, message "Merge main into <branch>") and pushes it to the branch without
+# force, so a branch that moved meanwhile refuses the push and is left for the next turn. verdict.sh carries the
+# approve to that merge, so it needs no new review, and CI judges it as for `ci-ok is pending`. On a conflict it
+# pushes nothing and resolves nothing: pending.sh offers the pull request as a fix round, since GitHub reports it
+# conflicting, and the implementer merges main itself. With a verdict reason, or any reason other than those, main is
+# not brought in and the reasons are handed over as below.
+#
 # Every loop, before that pass, the runner closes the slice of any merged bot pull request that GitHub did not link
 # to it and so left open, as `close_left_open` says: the owner's merges included, since otherwise a slice he merged
 # by hand stays open and holds back every slice blocked by it.
@@ -87,7 +98,10 @@
 #   merge <pr> <slice>   merge-gate.sh <pr>, only for a head this loop found approved; any other head (it moved
 #                        since pending.sh looked) waits up to a minute and is looked at again, with no gate call.
 #                        Exit 0: merged, and recorded as merged. Exit 3 with the single reason `pull request is
-#                        already merged`: dropped, as above. Exit 3 with `ci-ok is pending` among the reasons: wait
+#                        already merged`: dropped, as above. Exit 3 with `branch is behind main` beside nothing but
+#                        ci-ok and owner reasons: main is brought in, as above; after a push the item waits the poll
+#                        interval as for ci-ok, a moved branch waits up to a minute, a conflict waits the poll
+#                        interval, and in the review's own turn none of them waits. Exit 3 with `ci-ok is pending` among the reasons: wait
 #                        the poll interval (R45), with one mention once the same head has waited 2 h (R50).
 #                        Otherwise, only `risk is not low`, `touches protected paths` and `an owner label is set`:
 #                        the PR is ready, and gets "ready to read and merge" and owner-merge, or, when it carries
@@ -169,6 +183,7 @@ LABEL_HAS="has-decision"          # the implementer's: it made a decision the ow
 STATUS="review-ok"                # the commit status the ruleset requires; only the runner posts it
 SHORT_WAIT=60                     # the longest wait before looking again at an item that had nothing to do
 SNAP="refs/runner/main"           # main as last fetched by the runner; everything it runs comes from here
+BRANCH_REF="refs/runner/branch"   # a pull request's branch as fetched to bring main in
 MIN_TASK_SECONDS=120              # a failure faster than this is not the slice's fault (R13)
 MIN_FREE_KB=$((5 * 1024 * 1024))
 CHUNK=30                          # longest single sleep, so the stop file is seen quickly
@@ -365,7 +380,7 @@ make_true() {
 # whose head moved, is left alone (the next loop reads the new head).
 true_pr() {
   local pr="$1" sha="$2" vk vs want=pending ok=0 at_head=0 have
-  call 120 bash "$scripts/verdict.sh" "$pr" || return 1
+  call 120 bash "$scripts/verdict.sh" "$pr" "$sha" || return 1
   read -r vk vs _ <<<"$call_out"
   [ "$vs" = "$sha" ] && at_head=1
   [ "$vk" = approve ] && [ "$at_head" = 1 ] && { want=success; ok=1; }
@@ -753,7 +768,7 @@ claude_item() { # kind pr slice; the PR's head is $cur_sha
     fi
   fi
   if [ "$kind" = review ] && [ "$cls" = ok ]; then
-    call 120 bash "$scripts/verdict.sh" "$pr" || { pause transient "verdict.sh failed after the review of #$pr" "$slice"; return; }
+    call 120 bash "$scripts/verdict.sh" "$pr" "$head_sha" || { pause transient "verdict.sh failed after the review of #$pr" "$slice"; return; }
     read -r vk vs _ <<<"$call_out"
     if [ "$vk" = none ] || [ "$vs" != "$head_sha" ]; then
       log "the review of #$pr left no verdict for head $head_sha"
@@ -865,6 +880,11 @@ merge_item() { # pr slice [turn]; head $cur_sha, labels $cur_labels
       if [ "$reasons" = "pull request is already merged" ]; then
         log "#$pr is already merged; nothing to do"; note_merged "$pr"; ci_clear "$pr"; end_episode; short_wait; return
       fi
+      # Behind main, beside nothing but ci-ok and owner reasons: main is brought in before anything else is
+      # decided, and CI then runs on the merge. With any other reason it is handed over below, behind among them.
+      if grep -qxF "branch is behind main" <<<"$reasons" && main_may_come_in "$reasons"; then
+        bring_main "$pr" "$slice" "$turn"; return
+      fi
       if grep -qxF "ci-ok is pending" <<<"$reasons"; then
         if [ "$turn" = turn ]; then
           log "#$pr is approved and waits for ci-ok ($(tr '\n' ',' <<<"$reasons")); its item settles it"; return
@@ -898,6 +918,65 @@ merge_item() { # pr slice [turn]; head $cur_sha, labels $cur_labels
       fi ;;
     *) pause transient "merge-gate.sh exited $rc for #$pr" "$slice" ;;
   esac
+}
+
+# main_may_come_in <reasons>: true when every reason but `branch is behind main` is a ci-ok one or an owner one, so
+# the verdict is approve for the head and nothing else stands in the way.
+main_may_come_in() {
+  local r
+  while IFS= read -r r; do
+    case "$r" in
+      "branch is behind main"|"ci-ok is pending"|"ci-ok failed"|"risk is not low"|"touches protected paths"|"an owner label is set") ;;
+      *) return 1 ;;
+    esac
+  done <<<"$1"
+  return 0
+}
+
+# bring_main <pr> <slice> <turn or "">: merges main into the PR's branch at $cur_sha and pushes the merge, never
+# forced, as the header says. A failed read, fetch, merge-tree, commit or push is a transient pause.
+bring_main() {
+  local pr="$1" slice="$2" turn="$3" branch tip main tree rc commit
+  call 120 gh pr view "$pr" --repo "$REPO_SLUG" --json headRefName --jq .headRefName \
+    || { pause transient "could not read the branch of #$pr" "$slice"; return; }
+  branch="$call_out"
+  if [[ "$branch" != "$slice-"* ]] || ! g check-ref-format "refs/heads/$branch"; then
+    pause transient "the branch of #$pr is not one of slice $slice: $(sanitize "$branch")" "$slice"; return
+  fi
+  cgit 300 fetch -q "$remote" "+refs/heads/main:$SNAP" "+refs/heads/$branch:$BRANCH_REF" \
+    || { pause transient "fetching main and $branch from $remote failed" "$slice"; return; }
+  tip="$(g rev-parse "$BRANCH_REF")" && main="$(g rev-parse "$SNAP")" \
+    || { pause transient "could not read the fetched main and $branch" "$slice"; return; }
+  if [ "$tip" != "$cur_sha" ]; then
+    log "#$pr moved from $cur_sha to $tip since it was read; nothing pushed, the next turn reads it"
+    [ "$turn" = turn ] || short_wait; return
+  fi
+  if g merge-base --is-ancestor "$main" "$tip"; then
+    log "#$pr already holds main's tip $main; nothing to bring in"
+    [ "$turn" = turn ] || short_wait; return
+  fi
+  cgit 120 merge-tree --write-tree "$tip" "$main"; rc=$?
+  if [ "$rc" = 1 ]; then
+    log "#$pr conflicts with main at $main; nothing pushed, and pending.sh offers the fix round that resolves it"
+    [ "$turn" = turn ] || nap "$poll"; return
+  fi
+  [ "$rc" = 0 ] || { pause transient "git merge-tree failed on #$pr (exit $rc)" "$slice"; return; }
+  tree="${call_out%%$'\n'*}"
+  cgit 60 commit-tree "$tree" -p "$tip" -p "$main" -m "Merge main into $branch" \
+    || { pause transient "could not make the merge of main into $branch" "$slice"; return; }
+  commit="$call_out"
+  if ! cgit 300 push -q "$remote" "$commit:refs/heads/$branch"; then
+    # A branch that moved refuses a push that is not a fast forward; it is never forced.
+    if cgit 300 fetch -q "$remote" "+refs/heads/$branch:$BRANCH_REF" && [ "$(g rev-parse "$BRANCH_REF")" != "$tip" ]; then
+      log "#$pr moved from $tip while main was brought in; nothing pushed, the next turn reads it"
+      [ "$turn" = turn ] || short_wait; return
+    fi
+    pause transient "pushing the merge of main into $branch failed" "$slice"; return
+  fi
+  log "brought main $main into #$pr: pushed $commit to $branch; ci-ok runs on it"
+  ci_clear "$pr"
+  [ "$turn" = turn ] && return
+  ci_wait "$pr" "$commit" "$slice"; nap "$poll"
 }
 
 cap_item() { # pr slice

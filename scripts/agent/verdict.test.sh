@@ -189,5 +189,98 @@ echo 'not json' > "$FAKE_DATA/page-9"
 run 7; [ "$code" = 1 ] && [ -z "$out" ]
 check "an unreadable response exits 1 with nothing on stdout" $?
 
+# --- Carrying an approve to the head --------------------------------------------------------------------------
+# A real repository with a bare origin, seen only through this config. The approved commit is $B1 on branch 7-x;
+# main moves on with $M2 and $M3, which touch another file, and $MC, which changes the line $B1 changes.
+printf '[init]\n\tdefaultBranch = main\n[user]\n\tname = t\n\temail = t@example.com\n[commit]\n\tgpgsign = false\n' > "$tmp/gitconfig"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$tmp/gitconfig"
+repo="$tmp/repo"
+git init -q --bare -b main "$tmp/origin.git"
+git init -q -b main "$repo"
+git -C "$repo" remote add origin "$tmp/origin.git"
+in_repo() { git -C "$repo" "$@"; }
+commit_file() { # <file> <content> <message>: commits on the current branch and prints the sha
+  printf '%s\n' "$2" > "$repo/$1"; in_repo add "$1"; in_repo commit -q -m "$3"; in_repo rev-parse HEAD
+}
+commit_file shared "one" base > /dev/null
+in_repo switch -q -c 7-x
+B1="$(commit_file shared "branch" "the slice")"
+in_repo switch -q main
+M2="$(commit_file other "two" "main moves")"
+M3="$(commit_file other2 "three" "main moves again")"
+in_repo push -q origin main 7-x
+in_repo switch -q -c side "$M2~1"
+SIDE="$(commit_file side "side" "a commit main never had")"
+in_repo switch -q -c conflicting "$M3"
+MC="$(commit_file shared "main's own" "main changes the same line")"
+in_repo switch -q main
+in_repo merge -q --ff-only "$MC"
+in_repo push -q origin main
+# merged <first> <second> [tree]: a merge commit of the two, with the tree git merge-tree gives, or the one given.
+merged() {
+  local tree="${3:-}"
+  [ -n "$tree" ] || tree="$(in_repo merge-tree --write-tree "$1" "$2" | head -n1)"
+  in_repo commit-tree "$tree" -p "$1" -p "$2" -m "Merge main into 7-x"
+}
+CLEAN1="$(merged "$B1" "$M2")"
+CLEAN2="$(merged "$CLEAN1" "$M3")"
+# The clean merge's tree with one more file in it: what an edited merge looks like.
+EXTRA_BLOB="$(printf 'slipped in\n' | in_repo hash-object -w --stdin)"
+EDITED_TREE="$( { in_repo ls-tree "$CLEAN1"; printf '100644 blob %s\tslipped\n' "$EXTRA_BLOB"; } | in_repo mktree)"
+EDITED="$(merged "$B1" "$M2" "$EDITED_TREE")"
+OFF_MAIN="$(merged "$B1" "$SIDE")"
+# A conflicted merge resolved by hand: the branch's tree on top of both parents.
+CONFLICTED="$(merged "$B1" "$MC" "$(in_repo rev-parse "$B1^{tree}")")"
+in_repo switch -q 7-x
+ONE_PARENT="$(commit_file shared "branch, later" "a fix after the approve")"
+in_repo switch -q main
+UNREVIEWED_MERGE="$(merged "$ONE_PARENT" "$M2")"
+# carry <head> [approved]: the verdict line for an approve of $B1, or of the commit given, asked about that head,
+# from inside the repository.
+carry() { reset; comment $BOT "$t1" "$(marker approve "${2:-$B1}")"; (cd "$repo" && run 7 "$1"; printf '%s\n%s\n' "$code" "$out") > "$tmp/carry"
+  code="$(sed -n 1p "$tmp/carry")"; out="$(sed -n 2p "$tmp/carry")"; }
+
+carry "$CLEAN1"; [ "$code" = 0 ] && [ "$out" = "approve $CLEAN1 0 $t1" ]
+check "an approve carries to a clean merge of main into the approved commit" $?
+carry "$CLEAN2"; [ "$code" = 0 ] && [ "$out" = "approve $CLEAN2 0 $t1" ]
+check "an approve carries through two clean merges of main in a row" $?
+carry "$EDITED"; [ "$code" = 0 ] && [ "$out" = "approve $B1 0 $t1" ]
+check "a merge whose tree differs from git merge-tree's, an edited merge, carries nothing" $?
+carry "$OFF_MAIN"; [ "$code" = 0 ] && [ "$out" = "approve $B1 0 $t1" ]
+check "a merge whose second parent is not on main carries nothing" $?
+carry "$CONFLICTED"; [ "$code" = 0 ] && [ "$out" = "approve $B1 0 $t1" ]
+check "a merge with conflicts carries nothing" $?
+carry "$ONE_PARENT"; [ "$code" = 0 ] && [ "$out" = "approve $B1 0 $t1" ]
+check "a commit with one parent after the approved one carries nothing" $?
+carry "$UNREVIEWED_MERGE"; [ "$code" = 0 ] && [ "$out" = "approve $B1 0 $t1" ]
+check "a clean merge on top of a commit the reviewer has not seen carries nothing" $?
+carry "$B1"; [ "$code" = 0 ] && [ "$out" = "approve $B1 0 $t1" ]
+check "an approve for the head itself is printed as it is" $?
+reset; comment $BOT "$t1" "$(marker changes "$B1")"
+(cd "$repo" && run 7 "$CLEAN1"; echo "$out") > "$tmp/carry"; [ "$(cat "$tmp/carry")" = "changes $B1 1 $t1" ]
+check "a changes verdict never carries" $?
+(cd "$repo" && run 7 "${CLEAN1%?}"; echo "$code $out") > "$tmp/carry"; [ "$(cat "$tmp/carry")" = "2 " ]
+check "a head that is not a 40 character sha is a usage error" $?
+
+# A head the clone does not have yet is fetched from the pull request's ref, and main from origin when the local
+# copy is behind: in another clone the approved commit $R1 is made from main's tip, main moves on, and the merge
+# is pushed, as the runner pushes it. The clone here has none of the three.
+other="$tmp/other"; git clone -q "$tmp/origin.git" "$other"
+git -C "$other" switch -q -c 8-y origin/main
+printf 'r\n' > "$other/r"; git -C "$other" add r; git -C "$other" commit -q -m "another slice"
+R1="$(git -C "$other" rev-parse HEAD)"
+git -C "$other" switch -q main
+printf 'four\n' > "$other/other3"; git -C "$other" add other3; git -C "$other" commit -q -m "main moves elsewhere"
+M4="$(git -C "$other" rev-parse HEAD)"; git -C "$other" push -q origin main
+REMOTE_MERGE="$(git -C "$other" commit-tree "$(git -C "$other" merge-tree --write-tree "$R1" "$M4" | head -n1)" -p "$R1" -p "$M4" -m "Merge main into 8-y")"
+git -C "$other" push -q origin "$REMOTE_MERGE:refs/pull/7/head"
+! in_repo cat-file -e "$REMOTE_MERGE" 2> /dev/null && ! in_repo cat-file -e "$R1" 2> /dev/null \
+  && ! in_repo merge-base --is-ancestor "$M4" refs/remotes/origin/main 2> /dev/null
+check "(the clone has neither the pushed merge nor main's new tip before the run)" $?
+carry "$REMOTE_MERGE" "$R1"; [ "$code" = 0 ] && [ "$out" = "approve $REMOTE_MERGE 0 $t1" ]
+check "a head the clone lacks is fetched from the pull request, and main from origin" $?
+carry 1234567890123456789012345678901234567890; [ "$code" = 1 ] && [ -z "$out" ]
+check "a head that cannot be read from git is an error, never a verdict" $?
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -207,12 +207,30 @@ pull request is settled by its `merge` or `owner` item once CI has reported.
 
 `scripts/agent/merge-gate.sh` is the only way code reaches `main` unattended, and the merge decision
 is deterministic code, never a language model. It merges only when `ci-ok` is green on the head
-commit, the latest verdict is `approve` for that commit, the slice is the open issue the branch is
-named for, written and only edited by the owner, its Risk is `low`, it carries no owner label and
+commit, the latest verdict is `approve` for that commit, the head contains the tip of `main`, the
+slice is the open issue the branch is named for, written and only edited by the owner, its Risk is `low`, it carries no owner label and
 no `has-decision`, the pull request is the bot's, comes from this repository rather than a fork,
 targets `main` and is not a draft, and no changed file is under a protected path. Its header lists
 each condition with the reason line it prints, which the runner reads. It fails closed: anything it
 cannot read is not a merge.
+
+**A pull request behind `main` is brought up to date before it merges.** On 2026 11 30 #510 and
+#508 each added a migration numbered 0073 and each passed CI alone; #510 merged, and the gate then
+merged #508 on its green `ci-ok`, from a run against a `main` without #510, and `main` failed. So
+the gate reads GitHub's compare of `main` with the head and refuses `branch is behind main` while
+the head lacks a commit of `main`. It reads the compare rather than `mergeStateStatus`, which says
+`BEHIND` only under a branch rule that `main` does not have. The runner then merges `main` into the
+branch, see "The runner", CI runs on the merge, and the approve carries over to it when the merge
+was clean, so no review is repeated. A conflict comes back as a fix round, which the implementer
+resolves and the reviewer then reads like any fix.
+
+**An approve carries through a clean merge of `main`.** `verdict.sh` is asked about the head, and
+gives the head as the approved commit when every commit from it back along first parents to the
+approved one is a merge whose second parent is on `main` and whose tree is exactly what
+`git merge-tree --write-tree` makes of its two parents, with no conflict. The merge is recomputed,
+never recorded or trusted, so an edited merge, a resolved conflict or a merge of anything but
+`main` carries nothing. What such a merge brings is `main`'s, already merged there, and CI judges
+the combination.
 
 **`has-decision` refuses like an owner label**, with the same reason line, `an owner label is
 set`, so a decision the implementer marked for the owner cannot merge unread. `in-review` never
@@ -274,9 +292,10 @@ will merge on its own, low risk, no protected path and no `has-decision`, gets n
 finishes.
 
 **The merge button says the rest.** The ruleset requires `ci-ok` and `review-ok`, and the runner
-sets `review-ok` to success only on the exact commit the reviewer approved, see "The runner". So
-the button is green only when CI passed on that commit and the reviewer approved it, for the owner
-as much as for the gate. Until 2026 11 13 a pull request carried `owner-decision` from the moment
+sets `review-ok` to success only on the exact commit the reviewer approved, or a clean merge of
+`main` into it that the approve carries to, see "The merge gate" and "The runner". So the button is
+green only when CI passed on that commit and the reviewer approved it or what it merges `main`
+into, for the owner as much as for the gate. Until 2026 11 13 a pull request carried `owner-decision` from the moment
 it was opened, with a green button, and the owner merged one before the reviewer had read it.
 
 An owner label, like `has-decision`, blocks the gate's merge and nothing else: every waiting pull
@@ -360,6 +379,19 @@ merge needs it. A label or status write that fails
 is an interruption like any other below. This pass is also what carried the open pull requests
 over when the labels changed: one approved earlier got its status and its label without a new
 review, and one opened with `owner-decision` and no approve became `has-decision` and `in-review`.
+
+**The runner brings `main` in, and pushes nothing else.** When the gate refuses an approved head
+as `branch is behind main`, and every other reason is a `ci-ok` one or an owner one, the runner
+fetches `main` and the branch, merges `main` in with `git merge-tree --write-tree`, and on no
+conflict makes the merge commit itself, first parent the head and second `main`, and pushes it to
+the branch as the bot, never forced: a branch that moved meanwhile refuses the push and is left
+for the next turn. Then it waits for CI on the merge as for any pending `ci-ok`. A pull request
+that waits for the owner is brought up to date in the same way before it is handed to him. On a
+conflict it pushes nothing and resolves nothing, and the picker offers the pull request as a fix
+round, since GitHub reports it conflicting. Without an approve nothing is brought in: the review
+comes first. A merge whose CI fails comes back as a fix round like any failed head, counted against
+the same three. The protected paths check reads the pull request's own diff, so `main`'s changes
+to `.github/` or `scripts/` that a merge carries add no protected path.
 
 **After a merge the runner is done with a pull request.** One that is merged or closed when an
 item for it is picked, or after its run, and one the gate answers as already merged, is dropped
