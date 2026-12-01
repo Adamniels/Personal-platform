@@ -204,13 +204,15 @@ public static class JobStore
         """;
 
     /// <summary>
-    /// A card's head commit, as SQL over <c>cards</c>: the commit its newest build, fix or conflict
-    /// that succeeded left on its branch, the one its pull request was opened at, a fix pushed
-    /// since, or the merge an agent made resolving its base's conflict; null before one did.
+    /// A card's head commit, the one a worker checked, as SQL over <c>cards</c>: the commit its
+    /// newest build, fix, conflict or recheck that succeeded left on its branch or checked there, the
+    /// one its pull request was opened at, a fix pushed since, the merge an agent made resolving its
+    /// base's conflict, or the merge Dev flow made bringing its base in cleanly, once a recheck
+    /// passed on it; null before one did.
     /// </summary>
     public const string HeadOf = """
         (SELECT b.head_commit FROM runs b
-         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict') AND b.result = 'succeeded'
+         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict', 'recheck') AND b.result = 'succeeded'
          ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
         """;
 
@@ -251,11 +253,11 @@ public static class JobStore
 
     /// <summary>
     /// When the run <see cref="HeadOf"/> names ended, as SQL over <c>cards</c>: the card's newest
-    /// build, fix or conflict that succeeded; null before one did. A review recorded since answers that run.
+    /// build, fix, conflict or recheck that succeeded; null before one did. A review recorded since answers that run.
     /// </summary>
     private const string HeadEndedOf = """
         (SELECT b.finished_at FROM runs b
-         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict') AND b.result = 'succeeded'
+         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict', 'recheck') AND b.result = 'succeeded'
          ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
         """;
 
