@@ -709,6 +709,12 @@ public sealed class BriefTests
         }
     }
 
+    /// <summary>An earlier try of a kind the brief does not know is a mistake in what read it, and
+    /// fails rather than being named a build.</summary>
+    [Fact]
+    public void AnEarlierTryOfAnUnknownKindFails() =>
+        Assert.Throws<ArgumentException>(() => Brief.Developer(Card, Facts, [], null, null, earlier: new BriefEarlierTry("review", "failed_in_card", "", "origin/main", null)));
+
     private static async Task Commit(string folder, string file, string subject)
     {
         await File.WriteAllTextAsync(Path.Combine(folder, file), subject + "\n");

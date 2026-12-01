@@ -259,7 +259,8 @@ public static class Brief
             BriefEarlierTry.Fix => "Fix",
             BriefEarlierTry.Setup => "Setup",
             BriefEarlierTry.SetupFix => "Setup's fix",
-            _ => "Build",
+            BriefEarlierTry.Build => "Build",
+            _ => throw new ArgumentException($"An earlier try of an unknown kind, {earlier.Kind}.", nameof(earlier)),
         };
         var ended = $"{kind}, {Stops.StopText.Ended(earlier.Result)}";
         var section = new StringBuilder("## The earlier try\n\n")
