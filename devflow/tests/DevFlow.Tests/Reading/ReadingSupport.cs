@@ -223,6 +223,7 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     private Func<Task>? _beforeCommitter;
     private Func<Task>? _beforeMergeAsApp;
     private Func<Task>? _beforeBringIn;
+    private BringInResult? _bringInAnswer;
     private Func<Task>? _afterFeatureActivity;
     private int _listing;
     private int _mostAtOnce;
@@ -280,6 +281,15 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     {
         get => Volatile.Read(ref _beforeBringIn);
         set => Volatile.Write(ref _beforeBringIn, value);
+    }
+
+    /// <summary>When set, what bringing a branch in answers, and nothing is brought in: so a test
+    /// can stage an answer of GitHub's the fake never gives, a refusal of a branch the app may not
+    /// write to among them.</summary>
+    public BringInResult? BringInAnswer
+    {
+        get => Volatile.Read(ref _bringInAnswer);
+        set => Volatile.Write(ref _bringInAnswer, value);
     }
 
     /// <summary>When set, opening a pull request answers that the host did not answer, and opens
@@ -438,6 +448,12 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     {
         Record("DefaultBranch", userId, repository, "");
         return inner.DefaultBranch(userId, repository, cancellationToken);
+    }
+
+    public Task<CodeHostResult<bool>> Holds(Guid userId, CodeHost.Repository repository, string head, string commit, CancellationToken cancellationToken)
+    {
+        Record("Holds", userId, repository, $"{head} {commit}");
+        return inner.Holds(userId, repository, head, commit, cancellationToken);
     }
 
     public Task<CodeHostResult<IReadOnlyList<string>>> ChangedFiles(Guid userId, CodeHost.Repository repository, string from, string head, CancellationToken cancellationToken)
@@ -611,7 +627,7 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
             await step();
         }
 
-        return await inner.BringIn(userId, token, repository, baseBranch, head, message, cancellationToken);
+        return BringInAnswer ?? await inner.BringIn(userId, token, repository, baseBranch, head, message, cancellationToken);
     }
 
     public Uri InstallAddress(Uri origin) => inner.InstallAddress(origin);

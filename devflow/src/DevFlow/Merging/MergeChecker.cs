@@ -2,6 +2,7 @@ using Dapper;
 
 using DevFlow.CodeHost;
 using DevFlow.Decisions;
+using DevFlow.Jobs;
 using DevFlow.Projects;
 using DevFlow.Watching;
 
@@ -48,7 +49,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                 if (hold != ProjectHold.None)
                 {
                     // A project that holds merges nothing, so nothing is asked of the code host.
-                    facts = Facts(project, card, hold, Unread<PullRequest>(), Unread<IReadOnlyList<CommitStatus>>(), Unread<IReadOnlyList<CheckRun>>(), Unread<IReadOnlyList<Issue>>(), Unread<IReadOnlyList<IssueEdit>>(), Unread<IReadOnlyList<LabelEvent>>(), Unread<IReadOnlyList<SubIssue>>(), Unread<IReadOnlyList<IssueEdit>>(), Unread<IReadOnlyList<LabelEvent>>(), Unread<IReadOnlyList<ChangedFile>>());
+                    facts = Facts(project, card, hold, Unread<PullRequest>(), Unread<IReadOnlyList<CommitStatus>>(), Unread<IReadOnlyList<CheckRun>>(), Unread<IReadOnlyList<Issue>>(), Unread<IReadOnlyList<IssueEdit>>(), Unread<IReadOnlyList<LabelEvent>>(), Unread<IReadOnlyList<SubIssue>>(), Unread<IReadOnlyList<IssueEdit>>(), Unread<IReadOnlyList<LabelEvent>>(), Unread<IReadOnlyList<ChangedFile>>(), Unread<bool>());
                 }
                 else
                 {
@@ -66,7 +67,14 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                     // The files are read for every card, whatever the setting: a change under
                     // .github/ always waits for the owner.
                     var files = head is not null ? await host.PullRequestFiles(userId, repository, card.PullRequest, cancellationToken) : Unread<IReadOnlyList<ChangedFile>>();
-                    facts = Facts(project, card, hold, pull, statuses, checkRuns, labelled, edits, labelEvents, subIssues, featureEdits, featureLabelEvents, files);
+                    // Whether the head holds its base's tip, as the base's watch named it, which
+                    // the merge is held to again under the project's lock; a watch that has named
+                    // none has seen the branch not move since it began at its newest, so the
+                    // branch's head now is that tip.
+                    var tip = card.BaseTip ?? (head is not null && card.Base is { } into
+                        && await host.BranchHead(userId, repository, into, cancellationToken) is CodeHostResult<string>.Found { Value: var now } ? now : null);
+                    var holdsBase = head is not null && tip is not null ? await host.Holds(userId, repository, head, tip, cancellationToken) : Unread<bool>();
+                    facts = Facts(project, card, hold, pull, statuses, checkRuns, labelled, edits, labelEvents, subIssues, featureEdits, featureLabelEvents, files, holdsBase);
                 }
 
                 switch (MergeCheck.Decide(facts))
@@ -93,7 +101,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
     /// did not merge.</summary>
     private async Task Merge(Guid projectId, Guid userId, DueCard card, string commit, WaitSetting setting, CancellationToken cancellationToken)
     {
-        var (reason, again) = await merges.MergeCard(userId, projectId, card.Number, card.PullRequest, commit, setting, cancellationToken) switch
+        var (reason, again) = await merges.MergeCard(userId, projectId, card.Number, card.PullRequest, commit, setting, card.BaseTip, cancellationToken) switch
         {
             AppMergeOutcome.Done { Result: MergeResult.Merged { Commit: var merged } } => Merged(projectId, card, merged),
             AppMergeOutcome.Done { Result: MergeResult.HeadMoved } => (MergeCheck.HeadMoved, true),
@@ -103,6 +111,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
             AppMergeOutcome.ProjectStopped => (MergeCheck.Stopped, false),
             AppMergeOutcome.ProjectUnwatched => (MergeCheck.Unwatched, true),
             AppMergeOutcome.FeatureUnwatched => (MergeCheck.FeatureUnwatched, true),
+            AppMergeOutcome.BaseMoved => (MergeCheck.BaseMoved, true),
             AppMergeOutcome.NoKey => (MergeCheck.NoKey, true),
             AppMergeOutcome.CardMoved or AppMergeOutcome.NoSuchProject => ((string?)null, false),
             _ => throw new InvalidOperationException("a merge outcome that is not one of the known"),
@@ -166,7 +175,8 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         CodeHostResult<IReadOnlyList<SubIssue>> subIssues,
         CodeHostResult<IReadOnlyList<IssueEdit>> featureEdits,
         CodeHostResult<IReadOnlyList<LabelEvent>> featureLabelEvents,
-        CodeHostResult<IReadOnlyList<ChangedFile>> files) => new(
+        CodeHostResult<IReadOnlyList<ChangedFile>> files,
+        CodeHostResult<bool> holdsBase) => new(
         time.GetUtcNow(),
         hold,
         project.WaitsForOwner,
@@ -186,6 +196,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         project.Setting.Conditions,
         card.DecisionForOwner,
         files,
+        holdsBase,
         card.FeatureNumber is { } feature
             ? new FeatureFacts(
                 feature,
@@ -207,7 +218,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
     /// <summary>The project as the check reads it, with whether it holds, and its cards due for the
     /// check, each with the record of what was picked and of what its newest reading read, what its
     /// newest build or fix that succeeded
-    /// left and the base it ran on, its latest review, and for a card of a feature the parent's
+    /// left and the base it ran on, the tip of that base, its latest review, and for a card of a feature the parent's
     /// number and record and whether the feature's branch was read lately; read in one transaction
     /// as the user. Null for a project the user does not have.</summary>
     private async Task<(ProjectRow? Project, IReadOnlyList<DueCard> Due)> Due(Guid projectId, Guid userId, CancellationToken cancellationToken) =>
@@ -222,7 +233,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                        f.number AS FeatureNumber, f.picked_body_sha256 AS FeatureBodySha256, f.picked_title AS FeatureTitle,
                        f.picked_edit AS FeatureNewestEdit, NOT {WatchStore.FeatureWatchedSql} AS FeatureUnwatched,
                        EXISTS (SELECT 1 {DecisionStore.MarkedFrom("cards.project_id", "cards.number")}) AS DecisionForOwner,
-                       rd.body_sha256 AS ReadBodySha256, rd.title AS ReadTitle
+                       rd.body_sha256 AS ReadBodySha256, rd.title AS ReadTitle, {JobStore.BaseTipOf} AS BaseTip
                 FROM cards
                 LEFT JOIN features f ON f.id = cards.feature_id
                 LEFT JOIN LATERAL (SELECT head_commit, check_exit_code, finished_at, base FROM runs
@@ -357,5 +368,9 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         public byte[]? ReadBodySha256 { get; init; }
 
         public string? ReadTitle { get; init; }
+
+        /// <summary>The tip of its base, as the base's watch last named it; null before it named
+        /// one, which the merge is held to as null.</summary>
+        public string? BaseTip { get; init; }
     }
 }

@@ -53,6 +53,46 @@ public sealed class MergeCheckTests
         Assert.Single(Merged.AppMerges(jobs));
     }
 
+    /// <summary>Two cards built from the same main and approved in the same minute each hold main's
+    /// tip as the check read it; once the first merges, the second no longer holds main's, and is
+    /// not merged past it, though the watch has not read the first's merge yet.</summary>
+    [Fact]
+    public async Task ACardIsNotMergedPastOneMergedBeforeItInTheSameMinute()
+    {
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(1), Jobs.Jobs.Card(2)]);
+
+        // The owner pushes to main, so its watch names a tip the cards are built from.
+        await jobs.Fake.Push(Jobs.Jobs.User, Jobs.FeatureJobs.Repo, "main", "Main moves on", Jobs.Jobs.Owner, Jobs.Jobs.Ct);
+        await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+
+        // Each built and approved while CI has not reported, so neither merges yet; a review is
+        // handed out before the next build.
+        var first = (string)(await Built.Run(jobs, Built.Prepared(Built.Report())))["head_commit"]!;
+        await Built.Review(jobs, Built.Verdict("approve"));
+        var second = (string)(await Built.Run(jobs, Built.Prepared(Built.Report())))["head_commit"]!;
+        await Built.Review(jobs, Built.Verdict("approve"));
+        Assert.Empty(Merged.AppMerges(jobs));
+        Assert.Equal(MergeCheck.CiNotYet, (await Built.Card(jobs, 2)).Reason);
+
+        // CI goes green on both, and one minute's check reads them both before merging either.
+        Merged.Ci(jobs, first, Merged.GreenRuns, Merged.GreenStatuses);
+        Merged.Ci(jobs, second, Merged.GreenRuns, Merged.GreenStatuses);
+        await Merged.Check(jobs);
+
+        var merged = Assert.Single(Merged.AppMerges(jobs));
+        Assert.Equal(first, merged.Commit);
+        var card = await Built.Card(jobs, 2);
+        Assert.Equal(("waiting_for_owner", MergeCheck.BaseMoved), (card.State, card.Reason));
+
+        // Once the watch has read main with the first card's merge, the second is behind it.
+        jobs.Routes.Time.Advance(TimeSpan.FromSeconds(1));
+        await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+        await Merged.Check(jobs);
+        Assert.Single(Merged.AppMerges(jobs));
+        Assert.Equal(MergeCheck.Behind("main"), (await Built.Card(jobs, 2)).Reason);
+        Assert.Equal("waiting_for_owner", (await Built.Card(jobs, 2)).State);
+    }
+
     /// <summary>Each condition alone, and the reason it leaves.</summary>
     public static TheoryData<string> Conditions() =>
     [

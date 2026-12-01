@@ -347,6 +347,20 @@ public static class JobStore
                  features.branch_base_commit)
         """;
 
+    /// <summary>
+    /// The tip of a card's base, as SQL over <c>cards</c>: for a card on its own the default
+    /// branch's commit, for a card of a feature its feature's branch's, each as its watch last
+    /// named it, the feature's before its watch named any the commit its branch was made at; null
+    /// before the default branch's watch named one. The merge check merges a card only while its
+    /// head holds it. See "The merge check" in devflow/README.md.
+    /// </summary>
+    internal const string BaseTipOf = """
+        CASE WHEN cards.feature_id IS NULL
+             THEN (SELECT wd.last_commit FROM branch_watches wd WHERE wd.project_id = cards.project_id AND wd.feature_id IS NULL)
+             ELSE coalesce((SELECT wb.last_commit FROM branch_watches wb WHERE wb.project_id = cards.project_id AND wb.feature_id = cards.feature_id),
+                           (SELECT bf.branch_base_commit FROM features bf WHERE bf.id = cards.feature_id)) END
+        """;
+
     /// <summary>The default branch's commit as its watch last named it, as SQL over
     /// <c>features</c>; null before its watch has.</summary>
     private const string DefaultHeadOf = """

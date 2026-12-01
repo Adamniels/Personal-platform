@@ -308,6 +308,16 @@ public sealed partial class FakeCodeHost : IDisposable
             : null;
     }
 
+    /// <summary>Whether <paramref name="ancestor"/> is <paramref name="commit"/> or one of its
+    /// ancestors, both commits the repository's git repository holds; null when git fails.</summary>
+    private async Task<bool?> IsAncestor(Guid userId, Repository repository, string ancestor, string commit, CancellationToken cancellationToken) =>
+        (await Git(cancellationToken, "--git-dir", GitPath(userId, repository), "merge-base", "--is-ancestor", ancestor, commit)).Exit switch
+        {
+            0 => true,
+            1 => false,
+            _ => null,
+        };
+
     /// <summary>The parents of the commit with the full id <paramref name="commit"/> in the
     /// repository's git repository, first parent first; empty when it holds no such commit.</summary>
     internal async Task<IReadOnlyList<string>> Parents(Guid userId, Repository repository, string commit, CancellationToken cancellationToken)

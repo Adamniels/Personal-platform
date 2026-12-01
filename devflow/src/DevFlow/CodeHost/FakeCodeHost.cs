@@ -288,6 +288,31 @@ public sealed partial class FakeCodeHost : ICodeHost, ICodeHostSignIn
             : new CodeHostResult<IReadOnlyList<string>>.Unavailable(RetryAt: null);
     }
 
+    /// <summary>As GitHub compares two commits for whether the head holds the other: unavailable
+    /// when the account says so, not found for a repository the world does not hold or a commit its
+    /// git repository does not; and otherwise whether <paramref name="commit"/> is
+    /// <paramref name="head"/> or an ancestor of it in its git repository.</summary>
+    public async Task<CodeHostResult<bool>> Holds(Guid userId, Repository repository, string head, string commit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        var account = Of(userId);
+        if (account.Unavailable)
+        {
+            return new CodeHostResult<bool>.Unavailable(RetryAt: null);
+        }
+
+        if (Find(account.World, repository) is null
+            || !await HasCommit(userId, repository, head, cancellationToken)
+            || !await HasCommit(userId, repository, commit, cancellationToken))
+        {
+            return new CodeHostResult<bool>.NotFound();
+        }
+
+        return await IsAncestor(userId, repository, commit, head, cancellationToken) is { } holds
+            ? new CodeHostResult<bool>.Found(holds)
+            : new CodeHostResult<bool>.Unavailable(RetryAt: null);
+    }
+
     /// <summary>The branch's changes as the world lists them, newest first: with
     /// <paramref name="since"/> null at most the newest hundred, GitHub's one page; otherwise those
     /// after it, or all when it is not listed.</summary>
