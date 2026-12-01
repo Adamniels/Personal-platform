@@ -609,6 +609,7 @@ public sealed partial class FakeCodeHost : IDisposable
                 return changed;
             }
 
+            // As on GitHub, an open pull request from the branch now has the merge as its head.
             var activity = current.Activity ?? [];
             var id = activity.Select(each => each.Id).DefaultIfEmpty(0).Max() + 1;
             return changed with
@@ -616,6 +617,7 @@ public sealed partial class FakeCodeHost : IDisposable
                 World = WithRepository(changed.World, repository, current with
                 {
                     Activity = [.. activity, new FakeActivity(id, baseBranch, into, merge, at, ActivityKind.Push, AppLogin)],
+                    PullRequests = [.. current.PullRequests.Select(pull => pull.HeadBranch == baseBranch && pull.State == PullRequestState.Open ? pull with { HeadCommit = merge } : pull)],
                 }),
             };
         });

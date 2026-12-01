@@ -17,7 +17,8 @@ namespace DevFlow.Merging;
 /// <see cref="AppMerges"/> or records why not. Run right after a review approves a card, through
 /// <see cref="MergeRequests"/>, and on each project's minute. Nothing is held while the code host
 /// answers the reads; the merge itself is made under the project's lock, which re-reads what
-/// could have changed since. A card whose reason may clear by itself stays due and is read again on
+/// could have changed since, and so is bringing a behind card's base into its branch, see
+/// MergeChecker.BringIn.cs. A card whose reason may clear by itself stays due and is read again on
 /// the next minute; any other is the owner's. See "The merge check" in devflow/README.md.
 /// </summary>
 public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMerges merges, TimeProvider time, ILogger<MergeChecker> log)
@@ -77,12 +78,43 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                     facts = Facts(project, card, hold, pull, statuses, checkRuns, labelled, edits, labelEvents, subIssues, featureEdits, featureLabelEvents, files, holdsBase);
                 }
 
-                switch (MergeCheck.Decide(facts))
+                var decision = MergeCheck.Decide(facts);
+                var behind = decision is MergeDecision.Wait { Reason: var why }
+                    && facts.PullRequest is CodeHostResult<PullRequest>.Found { Value: var read }
+                    && string.Equals(why, MergeCheck.Behind(read.BaseBranch), StringComparison.Ordinal);
+                if (!card.Due)
+                {
+                    // Waiting for the owner, read again because its base moved: only brought up to
+                    // date, never merged and its reason kept, so his wait is his; a read that failed
+                    // is read again on the next minute.
+                    if (behind)
+                    {
+                        await BringIn(projectId, userId, repository, card, cancellationToken);
+                    }
+                    else if (decision is not MergeDecision.Wait { TryAgain: true })
+                    {
+                        await Checked(projectId, userId, card, cancellationToken);
+                    }
+
+                    continue;
+                }
+
+                switch (decision)
                 {
                     case MergeDecision.Wait { Reason: var reason, TryAgain: var again }:
                         await Record(projectId, userId, card, reason, again, cancellationToken);
+                        if (behind)
+                        {
+                            await BringIn(projectId, userId, repository, card, cancellationToken);
+                        }
+                        else if (!again)
+                        {
+                            await Checked(projectId, userId, card, cancellationToken);
+                        }
+
                         break;
                     case MergeDecision.Merge { Commit: var commit }:
+                        await Checked(projectId, userId, card, cancellationToken);
                         await Merge(projectId, userId, card, commit, setting, cancellationToken);
                         break;
                     default:
@@ -216,7 +248,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
     private static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
 
     /// <summary>The project as the check reads it, with whether it holds, and its cards due for the
-    /// check, each with the record of what was picked and of what its newest reading read, what its
+    /// check or waiting for the owner with their base moved, see <see cref="BaseMovedSql"/>, each with the record of what was picked and of what its newest reading read, what its
     /// newest build or fix that succeeded
     /// left and the base it ran on, the tip of that base, its latest review, and for a card of a feature the parent's
     /// number and record and whether the feature's branch was read lately; read in one transaction
@@ -233,7 +265,8 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                        f.number AS FeatureNumber, f.picked_body_sha256 AS FeatureBodySha256, f.picked_title AS FeatureTitle,
                        f.picked_edit AS FeatureNewestEdit, NOT {WatchStore.FeatureWatchedSql} AS FeatureUnwatched,
                        EXISTS (SELECT 1 {DecisionStore.MarkedFrom("cards.project_id", "cards.number")}) AS DecisionForOwner,
-                       rd.body_sha256 AS ReadBodySha256, rd.title AS ReadTitle, {JobStore.BaseTipOf} AS BaseTip
+                       rd.body_sha256 AS ReadBodySha256, rd.title AS ReadTitle, {JobStore.BaseTipOf} AS BaseTip,
+                       cards.merge_check_due AS Due
                 FROM cards
                 LEFT JOIN features f ON f.id = cards.feature_id
                 LEFT JOIN LATERAL (SELECT head_commit, check_exit_code, finished_at, base FROM runs
@@ -247,8 +280,9 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                 LEFT JOIN LATERAL (SELECT verdict, reviewed_commit FROM reviews
                                    WHERE reviews.project_id = cards.project_id AND reviews.card_number = cards.number
                                    ORDER BY reviewed_at DESC, run_id DESC LIMIT 1) v ON true
-                WHERE cards.project_id = @projectId AND cards.state = 'waiting_for_owner' AND cards.merge_check_due
+                WHERE cards.project_id = @projectId AND cards.state = 'waiting_for_owner'
                   AND cards.pull_request_number IS NOT NULL AND cards.picked_body_sha256 IS NOT NULL
+                  AND (cards.merge_check_due OR {BaseMovedSql})
                 ORDER BY cards.number
                 """,
                 new { projectId, watchedSince = WatchStore.WatchedSince(time.GetUtcNow()) },
@@ -372,5 +406,9 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         /// <summary>The tip of its base, as the base's watch last named it; null before it named
         /// one, which the merge is held to as null.</summary>
         public string? BaseTip { get; init; }
+
+        /// <summary>Whether it is due for the check; otherwise it waits for the owner and is read
+        /// only because its base moved, see <see cref="BaseMovedSql"/>.</summary>
+        public bool Due { get; init; }
     }
 }
