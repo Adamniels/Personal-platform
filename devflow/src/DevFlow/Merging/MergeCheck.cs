@@ -92,8 +92,9 @@ public sealed record WaitConditions(bool WhenMarked, bool WhenPaths, bool WhenDe
 /// <param name="Files">The files its pull request changes, read as the app for every card, a read
 /// that was not made only when its project holds or its pull request could not be read.</param>
 /// <param name="HoldsBase">Whether the pull request's head holds its base's tip, as the base's watch
-/// last named it, read as the app; a read not made when the project holds, the pull request could
-/// not be read or the watch has named no tip.</param>
+/// last named it, or, when the watch has named none, as the base's branch head reads now, read as
+/// the app; a read not made when the project holds, the pull request could not be read or neither
+/// tip could be.</param>
 /// <param name="Feature">The card's feature, null for a card on its own.</param>
 /// <param name="Reading">What the card's newest reading read of it, its body's SHA-256 and its
 /// title, with no edit; null for a card with no reading.</param>
