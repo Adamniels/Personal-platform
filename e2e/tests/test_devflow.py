@@ -1462,7 +1462,7 @@ def test_i_set_a_projects_settings(
         "aria-invalid", "true"
     )
     expect(
-        settings.get_by_text("must be a different label from the other three")
+        settings.get_by_text("must be a different label from the other four")
     ).to_be_visible()
 
     settings.get_by_label("Pick-up label").fill("agent: go")
@@ -1482,6 +1482,35 @@ def test_i_set_a_projects_settings(
     expect(settings.get_by_label("Hold label")).to_have_value("agent: wait")
     expect(settings.get_by_label("Attention label")).to_have_value("devflow-attention")
     expect(settings.get_by_label("Pull requests wait for you")).to_have_value("never")
+
+
+def test_settings_page_has_the_owner_step_label(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    _open_project(page, base_url, devflow_world)
+    settings = _edit_settings(page)
+
+    # The fifth label, beside the other four, with a new project's default.
+    steps = settings.get_by_label("Your steps label")
+    expect(steps).to_have_value("owner-task")
+    capture(page, "devflow-settings-owner-step")
+
+    # Another label's name, whatever its case, is refused under the field.
+    steps.fill("Devflow-Hold")
+    settings.get_by_role("button", name="Save").click()
+    expect(steps).to_have_attribute("aria-invalid", "true")
+    expect(
+        settings.get_by_text("must be a different label from the other four")
+    ).to_be_visible()
+
+    # A new name is saved, and kept: a fresh load reads it back.
+    steps.fill("mine: by hand")
+    settings.get_by_role("button", name="Save").click()
+    expect(settings.get_by_text("Saved.")).to_be_visible()
+    page.reload()
+    settings = _edit_settings(page)
+    expect(settings.get_by_label("Your steps label")).to_have_value("mine: by hand")
 
 
 def test_devflow_ci_switch(

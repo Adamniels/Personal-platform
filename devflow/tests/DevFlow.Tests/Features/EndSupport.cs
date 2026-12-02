@@ -51,6 +51,17 @@ internal static class Ending
             .. more,
         ], signIn: signIn);
 
+    /// <summary>The same feature with <paramref name="cards"/> as further cards of it, after 11
+    /// and 12, in that order.</summary>
+    public static Task<Jobs.Jobs> FeatureWithCards(params FakeIssue[] cards) =>
+        Jobs.Jobs.Start(
+        [
+            FeatureJobs.Parent(Parent, "Dev flow: features", [First, Second, .. cards.Select(card => card.Number)]),
+            FeatureJobs.Sub(First, "Read the sub-issues"),
+            FeatureJobs.Sub(Second, "Show each feature"),
+            .. cards,
+        ]);
+
     /// <summary>The second card done, as its landing in pull request <paramref name="pull"/> and
     /// the app telling its issue would leave it.</summary>
     public static async Task Done(Jobs.Jobs jobs, int card = Second, int pull = SecondPull)

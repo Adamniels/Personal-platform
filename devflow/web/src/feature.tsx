@@ -38,7 +38,7 @@ import {
 	verdictWord,
 } from "./card";
 import styles from "./card.module.css";
-import { StepsBar, stateWord } from "./cards";
+import { countsTowardItsFeature, StepsBar, stateWord } from "./cards";
 import { CommentBox } from "./comment-box";
 import { short, type Tile, Tiles } from "./detail";
 import own from "./feature.module.css";
@@ -999,8 +999,8 @@ function linkLine(link: LinkState): string | null {
 }
 
 /**
- * The Cards panel: how many landed of those counted, an ignored card in
- * neither, in mono and as a steps bar, one step per card; then each card in
+ * The Cards panel: how many landed of those counted, an ignored card and the
+ * owner's step in neither, in mono and as a steps bar, one step per card; then each card in
  * its order as a row, "Send back" as a ghost on each that can be sent back,
  * which opens the comment box under its row, and under a card sent back what
  * you wrote.
@@ -1024,7 +1024,7 @@ function CardsPanel({
 	const [writing, setWriting] = useState<number | null>(null);
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const line = linkLine(link);
-	const counted = cards.filter((card) => card.state !== "ignored");
+	const counted = cards.filter(countsTowardItsFeature);
 	const landed = counted.filter((card) => card.state === "done").length;
 	const progress = `${landed} of ${counted.length} landed`;
 	// A feature's cards are built one at a time, in order: the first not

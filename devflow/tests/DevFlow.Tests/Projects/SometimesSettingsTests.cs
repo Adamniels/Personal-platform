@@ -39,6 +39,7 @@ public sealed class SometimesSettingsTests
             ["hold_label"] = hold,
             ["attention_label"] = attention,
             ["review_label"] = review,
+            ["owner_task_label"] = "owner-task",
             ["waits_for_owner"] = waits,
             ["wait_when_marked"] = marked,
             ["wait_when_paths"] = paths,

@@ -109,6 +109,29 @@ public sealed class FeatureReadyTests
         Assert.Equal(("ready", (string?)null), (row.State, row.Reason));
     }
 
+    /// <summary>The owner's step, a third card of the feature, open and not done, does not hold
+    /// its end, its review or its readiness back.</summary>
+    [Fact]
+    public async Task AnOwnerStepDoesNotHoldItsFeatureBack()
+    {
+        await using var jobs = await Ending.FeatureWithCards(FeatureJobs.Sub(13, "Turn on the bucket", labels: ["owner-task"]));
+        Assert.Equal("owner_step", (await jobs.Card(13)).State);
+
+        var head = await Reviewing.Published(jobs);
+        await Reviewing.Review(jobs, Built.Verdict("approve"));
+        Merged.Ci(jobs, head, Merged.GreenRuns, Merged.GreenStatuses);
+        await Reviewing.Minute(jobs);
+
+        var row = await Ending.Row(jobs);
+        Assert.Equal(("ready", (string?)null), (row.State, row.Reason));
+        Assert.Equal("owner_step", (await jobs.Card(13)).State);
+
+        // Its pull request lists the cards built for it, never the owner's step.
+        var body = Merged.Pull(jobs, row.PullRequestNumber!.Value).Body;
+        Assert.Contains("- #11 ", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("#13", body, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ACleanBringingInNeedsNoNewReview()
     {

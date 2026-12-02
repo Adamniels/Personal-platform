@@ -9,7 +9,7 @@ namespace DevFlow.Features;
 
 /// <summary>
 /// On the project's minute, after the end of its features: for each feature whose pull request is
-/// open, every card done, nothing of its own under way and its branch read since Dev flow last
+/// open, every card done but the owner's steps, nothing of its own under way and its branch read since Dev flow last
 /// changed it, whether its head needs a review of the whole feature, handed out as a job, and
 /// whether it is ready for the owner, by <see cref="FeatureReady.Decide"/>. What it decides from is
 /// what Dev flow stored, the head the feature branch's watch named among it, so a review is never
@@ -76,7 +76,7 @@ public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, Ti
     /// <summary>
     /// The project's features whose review or readiness is to be decided, read in one transaction
     /// as the user: <c>reviewing</c>, <c>waiting_for_owner</c> or <c>ready</c>, with their pull
-    /// request, the default branch brought in, every card done, no run of their own under way, and
+    /// request, the default branch brought in, every card done but the owner's steps, no run of their own under way, and
     /// their branch's watch read in the last five minutes and since Dev flow's last merge or push
     /// there, so the commit it names holds what Dev flow put there; each with its latest review
     /// recorded since its newest fix of the whole feature that succeeded, none when a fix answered
@@ -119,7 +119,7 @@ public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, Ti
                   AND wb.last_commit IS NOT NULL AND wb.last_read_at >= @watchedSince
                   AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.project_id = f.project_id AND r.feature_number = f.number AND r.finished_at IS NULL)
                   AND EXISTS (SELECT 1 FROM cards c WHERE c.project_id = f.project_id AND c.feature_id = f.id)
-                  AND NOT EXISTS (SELECT 1 FROM cards c WHERE c.project_id = f.project_id AND c.feature_id = f.id AND c.state <> 'done')
+                  AND NOT EXISTS (SELECT 1 FROM cards c WHERE c.project_id = f.project_id AND c.feature_id = f.id AND c.state NOT IN ('done', 'owner_step'))
                   AND NOT EXISTS (SELECT 1 FROM merges_made m WHERE m.project_id = f.project_id AND m.branch = f.branch AND m.merged_at >= wb.last_read_at)
                   AND NOT EXISTS (SELECT 1 FROM pushes_made p WHERE p.project_id = f.project_id AND p.branch = f.branch AND p.recorded_at >= wb.last_read_at)
                 ORDER BY f.number

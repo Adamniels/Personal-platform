@@ -1,4 +1,5 @@
 using DevFlow.Cards;
+using DevFlow.CodeHost;
 
 using Microsoft.AspNetCore.Http;
 
@@ -78,6 +79,53 @@ public sealed class FeatureDispatchTests
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
         Assert.Equal("queued", (await jobs.Card(33)).State);
         Assert.Equal("Waits for #31", (await Listed(jobs))[33].Reason);
+    }
+
+    [Fact]
+    public async Task AnOwnerStepOfAFeatureIsNeverHandedOut()
+    {
+        // The second card, 62, is the owner's step.
+        await using var jobs = await Jobs.Start([
+            FeatureJobs.Parent(60, "Dev flow: features", [61, 62, 63]),
+            FeatureJobs.Sub(61),
+            FeatureJobs.Sub(62, labels: ["owner-task"]),
+            FeatureJobs.Sub(63),
+        ]);
+        Assert.Equal("owner_step", (await jobs.Card(62)).State);
+
+        // The first is handed out; done, the third, since the owner's step holds back nothing.
+        Assert.Equal(61, (int)(await jobs.Job())["card"]!["number"]!);
+        await FeatureJobs.Finish(jobs, 61, "done");
+        Assert.Equal(63, (int)(await jobs.Job())["card"]!["number"]!);
+        await FeatureJobs.Finish(jobs, 63, "done");
+
+        // Then nothing: the owner's step is never handed out, and no run was ever made for it.
+        Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
+        Assert.Equal("owner_step", (await jobs.Card(62)).State);
+        Assert.DoesNotContain(await jobs.Runs(), run => run.CardNumber == 62);
+    }
+
+    [Fact]
+    public async Task ACardBlockedByAnOwnerStepWaitsForIt()
+    {
+        // 72 is blocked on GitHub by 71, the owner's step before it.
+        FakeIssue[] issues =
+        [
+            FeatureJobs.Parent(70, "Dev flow: features", [71, 72]),
+            FeatureJobs.Sub(71, labels: ["owner-task"]),
+            FeatureJobs.Sub(72, blockedBy: [71]),
+        ];
+        await using var jobs = await Jobs.Start(issues);
+
+        var listed = await Listed(jobs);
+        Assert.Equal(("queued", "Waits for #71"), (listed[72].State, listed[72].Reason));
+        Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
+
+        // The owner does his step and closes its issue: the next read frees the card, which starts.
+        jobs.Fake.Replace(Jobs.User, Jobs.World([issues[0], issues[1] with { Open = false }, issues[2]], Jobs.ProjectFile()));
+        jobs.Routes.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.User));
+        Assert.Equal(72, (int)(await jobs.Job())["card"]!["number"]!);
     }
 
     [Fact]

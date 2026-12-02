@@ -1,12 +1,12 @@
 // A project's settings page, /devflow/projects/<id>/settings, opened by "Edit settings" on its
 // page and in its setup's settings step: in six sections, how much happens alone, the presets,
 // whether a card's questions wait for the owner's answers, and whether a card's pull request waits
-// for him, with what "sometimes" waits for; how cards are picked, the four labels and the trusted
+// for him, with what "sometimes" waits for; how cards are picked, the five labels and the trusted
 // accounts whose cards, edits and comments count; the models and limits its runs get; its usage,
 // what its runs run on, the daily cap on the API key and the daily budget in millions of tokens; when it runs, always or by its schedules; and its
 // values. On the API key, alone or continuing on it at the subscription's usage limit, the usage
 // card asks for the daily cap on the key in US dollars. A preset fills in the settings it covers in the form, and the side column names the
-// preset the form matches, or Custom. All twenty-three settings are saved together with one Save,
+// preset the form matches, or Custom. All twenty-four settings are saved together with one Save,
 // never the preset, and a value Dev flow refuses is named under its field; when it runs, its
 // schedules and the time zone, and its values are saved at once through their own routes. See
 // "Settings" and "Schedules" in devflow/README.md.
@@ -99,7 +99,7 @@ export const installationPage = (installation: number) =>
  * the page and a test's own in a test. */
 export type SettingsApi = {
 	loadSettings: (id: string) => Promise<ProjectSettings>;
-	/** Saves all eighteen and answers them as saved. */
+	/** Saves all twenty-four and answers them as saved. */
 	saveSettings: (
 		id: string,
 		settings: SettingsRequest,
@@ -112,14 +112,15 @@ type LabelField =
 	| "pickup_label"
 	| "hold_label"
 	| "attention_label"
-	| "review_label";
+	| "review_label"
+	| "owner_task_label";
 
 type ConditionField =
 	| "wait_when_marked"
 	| "wait_when_paths"
 	| "wait_when_decision";
 
-/** The four labels, in the order they are shown, with what each does. */
+/** The five labels, in the order they are shown, with what each does. */
 const LABELS: { field: LabelField; label: string; help: string }[] = [
 	{
 		field: "pickup_label",
@@ -140,6 +141,11 @@ const LABELS: { field: LabelField; label: string; help: string }[] = [
 		field: "review_label",
 		label: "Review label",
 		help: "A card, or a feature's parent, with this label is marked for your review, which sometimes waits for. Anyone may put it on; only a trusted account takes it off.",
+	},
+	{
+		field: "owner_task_label",
+		label: "Your steps label",
+		help: "An issue with this label is a step only you can do: it is never built, and holds back only what is blocked by it. Anyone may put it on.",
 	},
 ];
 
@@ -447,6 +453,7 @@ const PLAIN: (
 	"hold_label",
 	"attention_label",
 	"review_label",
+	"owner_task_label",
 	"model_reading",
 	"model_building",
 	"model_reviewing",
@@ -459,7 +466,7 @@ const PLAIN: (
 	"agents_change_ci",
 ];
 
-/** How many of the twenty-three settings the form changes from the settings as
+/** How many of the twenty-four settings the form changes from the settings as
  * last read or saved. */
 export const unsaved = (form: Form, base: ProjectSettings): number => {
 	let count = PLAIN.filter(

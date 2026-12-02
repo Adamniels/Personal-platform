@@ -43,6 +43,7 @@ const DEFAULTS: ProjectSettings = {
 	hold_label: "devflow-hold",
 	attention_label: "devflow-attention",
 	review_label: "devflow-review",
+	owner_task_label: "owner-task",
 	waits_for_owner: "never",
 	wait_when_marked: true,
 	wait_when_paths: true,
@@ -83,6 +84,7 @@ const answered = (settings: SettingsRequest): ProjectSettings => ({
 	hold_label: settings.hold_label ?? "",
 	attention_label: settings.attention_label ?? "",
 	review_label: settings.review_label ?? "",
+	owner_task_label: settings.owner_task_label ?? "",
 	waits_for_owner: settings.waits_for_owner ?? "",
 	wait_when_marked: settings.wait_when_marked ?? false,
 	wait_when_paths: settings.wait_when_paths ?? false,
@@ -531,7 +533,7 @@ describe("the settings page's form", () => {
 							wait_paths: [
 								"!src/** must not start with !: there is no negation",
 							],
-							review_label: ["must be a different label from the other three"],
+							review_label: ["must be a different label from the other four"],
 						},
 					}),
 				),
@@ -1135,14 +1137,19 @@ describe("the settings page", () => {
 
 		const picked = await section("How cards are picked");
 		expect(
-			["Pick-up label", "Hold label", "Attention label", "Review label"].map(
-				(label) => shown(picked.getByLabelText(label)),
-			),
+			[
+				"Pick-up label",
+				"Hold label",
+				"Attention label",
+				"Review label",
+				"Your steps label",
+			].map((label) => shown(picked.getByLabelText(label))),
 		).toEqual([
 			"devflow",
 			"devflow-hold",
 			"devflow-attention",
 			"devflow-review",
+			"owner-task",
 		]);
 		// Mine first, always on, with nothing to remove it by.
 		const trusted = within(

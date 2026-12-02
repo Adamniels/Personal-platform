@@ -69,11 +69,13 @@ public static class FeatureEnd
     /// are its cards in its order; <paramref name="broughtIn"/> the default branch's commit last
     /// brought in, <paramref name="failedAt"/> the one bringing in last failed at, and
     /// <paramref name="defaultHead"/> the default branch's commit as its watch last named it, each
-    /// null when not known. A feature with no card is left alone.
+    /// null when not known. The owner's steps are left out, since they never hold a feature back;
+    /// a feature with no other card is left alone.
     /// </summary>
     public static (string State, string? Reason)? Next(string state, string? reason, IReadOnlyList<EndCard> cards, string? broughtIn, string? failedAt, string? defaultHead)
     {
         ArgumentNullException.ThrowIfNull(cards);
+        cards = [.. cards.Where(card => card.State != Cards.CardStore.OwnerStep)];
         if (cards.Count == 0 || !Decided.Contains(state, StringComparer.Ordinal))
         {
             return null;

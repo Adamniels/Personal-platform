@@ -2439,6 +2439,7 @@ export interface components {
             model_building: string;
             model_reading: string;
             model_reviewing: string;
+            owner_task_label: string;
             pickup_label: string;
             /** @enum {string} */
             preset: "fully_automatic" | "guided" | "only_i_merge" | "custom";
@@ -2736,6 +2737,7 @@ export interface components {
             model_building: null | string;
             model_reading: null | string;
             model_reviewing: null | string;
+            owner_task_label: null | string;
             pickup_label: null | string;
             questions: null | boolean;
             review_label: null | string;

@@ -61,8 +61,10 @@ public static class ProjectSummaries
     public const string Done = "done";
 
     /// <summary>
-    /// Each group's card states, over the thirteen the <c>cards.state</c> check allows; every
-    /// state but <c>ignored</c> is in exactly one. The feature states <c>STATES</c> in
+    /// Each group's card states, over the fourteen the <c>cards.state</c> check allows; every
+    /// state but <c>ignored</c> and <c>owner_step</c> is in exactly one. The owner's step is work
+    /// for him, not a card Dev flow builds, and where it stands is the board's to say, by what
+    /// still blocks it. The feature states <c>STATES</c> in
     /// <c>web/src/cards.tsx</c> also names are not card states and are in none.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string[]> Groups = new Dictionary<string, string[]>

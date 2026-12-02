@@ -7,13 +7,14 @@ using DevFlow.Projects;
 
 namespace DevFlow.Cards;
 
-/// <summary>Where picking puts a card: queued, held by the hold label, or ignored as not a
-/// trusted account's.</summary>
+/// <summary>Where picking puts a card: queued, held by the hold label, ignored as not a trusted
+/// account's, or the owner's step, by the owner step label, which is never built.</summary>
 public enum Verdict
 {
     Queued,
     Held,
     Ignored,
+    OwnerStep,
 }
 
 /// <summary>What was picked, which later parts compare against before building and before
@@ -118,6 +119,12 @@ public static class CardPicker
     public static string HoldTakenOffUntrusted(string label, string? by) => by is null
         ? $"Held by the label {label}, which a trusted account put on and none took off"
         : $"Held by the label {label}, taken off by {by}, who is not a trusted account of this project";
+
+    /// <summary>Why a card carrying the owner step label is his step, with what it is blocked by
+    /// that is still open, when anything is.</summary>
+    public static string OwnerStep(string label, IReadOnlyList<string> waitsFor) => waitsFor.Count == 0
+        ? $"Your step, by the label {label}"
+        : $"Your step, by the label {label}, waits for {Listed(waitsFor)}";
 
     /// <summary>Why a sub-issue of an issue that started as a card on its own is not a card.</summary>
     public static string ParentIsACard(int parent) => string.Create(CultureInfo.InvariantCulture, $"Its parent, #{parent}, is being built as a card");
@@ -326,8 +333,11 @@ public static class CardPicker
         /// <summary>
         /// The card rules, in order, the first that holds deciding: no link, an author who is not
         /// trusted, an editor who is not, for a labelled issue a pick-up label no trusted account
-        /// put on, a held feature, its own hold label, on it or taken off only by someone
-        /// untrusted, and then, when <paramref name="readBlockers"/>, what it is blocked by. A card
+        /// put on, for a card, not a feature's parent, the owner step label, whoever put it on, with
+        /// what it is blocked by, a held feature, its own hold label, on it or taken off only by
+        /// someone untrusted, and then, when <paramref name="readBlockers"/>, what it is blocked by.
+        /// The owner step label is read only on a card, which <paramref name="readBlockers"/> marks,
+        /// since a feature's parent is not a step anyone does. A card
         /// costs only what decides it: the timeline is read only past the edits, and for a card of
         /// a feature only when no hold label on it or its feature decides first. Not found when the
         /// issue is gone since the list.
@@ -386,6 +396,24 @@ public static class CardPicker
                 issue.Title,
                 edits.OrderByDescending(edit => edit.At).Select(edit => edit.Id).FirstOrDefault(),
                 issue.Body);
+            // The owner's step: never built, whoever put the label on, since a label that only
+            // withholds work cannot make an agent do anything. It keeps what blocks it, so the board
+            // can tell a step something still blocks from one nothing blocks.
+            if (readBlockers && issue.Labels.Contains(Settings.OwnerTaskLabel, StringComparer.OrdinalIgnoreCase))
+            {
+                return await Blockers(issue.Number) switch
+                {
+                    CodeHostResult<IReadOnlyList<string>>.Found { Value: var stepWaitsFor } => new CodeHostResult<PickedCard>.Found(card with
+                    {
+                        Verdict = Verdict.OwnerStep,
+                        Reason = OwnerStep(Settings.OwnerTaskLabel, stepWaitsFor),
+                        WaitsFor = stepWaitsFor,
+                        Record = record,
+                    }),
+                    var failed => Failed(failed),
+                };
+            }
+
             if (featureHeld)
             {
                 return new CodeHostResult<PickedCard>.Found(card with { Verdict = Verdict.Held, Reason = $"The feature is held by the label {Settings.HoldLabel}", Record = record });
@@ -414,21 +442,12 @@ public static class CardPicker
                 return new CodeHostResult<PickedCard>.Found(card with { Verdict = Verdict.Queued, Record = record });
             }
 
-            IReadOnlyList<Dependency> blockers;
-            switch (await Host.BlockedBy(UserId, Repository, issue.Number, CancellationToken))
+            var blocked = await Blockers(issue.Number);
+            if (blocked is not CodeHostResult<IReadOnlyList<string>>.Found { Value: var waitsFor })
             {
-                case CodeHostResult<IReadOnlyList<Dependency>>.Found { Value: var found }:
-                    blockers = found;
-                    break;
-                case CodeHostResult<IReadOnlyList<Dependency>>.NotFound:
-                    return new CodeHostResult<PickedCard>.NotFound();
-                case CodeHostResult<IReadOnlyList<Dependency>>.Unavailable { RetryAt: var retryAt }:
-                    return new CodeHostResult<PickedCard>.Unavailable(retryAt);
-                default:
-                    throw new InvalidOperationException("a code host result that is not one of the three");
+                return Failed(blocked);
             }
 
-            var waitsFor = WaitsFor(Repository, blockers);
             return new CodeHostResult<PickedCard>.Found(card with
             {
                 Verdict = Verdict.Queued,
@@ -437,6 +456,17 @@ public static class CardPicker
                 Record = record,
             });
         }
+
+        /// <summary>What the issue is blocked by that is still open, as <see cref="WaitsFor"/>
+        /// names it.</summary>
+        private async Task<CodeHostResult<IReadOnlyList<string>>> Blockers(int number) =>
+            await Host.BlockedBy(UserId, Repository, number, CancellationToken) switch
+            {
+                CodeHostResult<IReadOnlyList<Dependency>>.Found { Value: var found } => new CodeHostResult<IReadOnlyList<string>>.Found(WaitsFor(Repository, found)),
+                CodeHostResult<IReadOnlyList<Dependency>>.NotFound => new CodeHostResult<IReadOnlyList<string>>.NotFound(),
+                CodeHostResult<IReadOnlyList<Dependency>>.Unavailable { RetryAt: var retryAt } => new CodeHostResult<IReadOnlyList<string>>.Unavailable(retryAt),
+                _ => throw new InvalidOperationException("a code host result that is not one of the three"),
+            };
     }
 
     /// <summary>A read that did not answer, not found or unavailable, as the card's.</summary>

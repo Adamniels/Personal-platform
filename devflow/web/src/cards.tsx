@@ -41,7 +41,7 @@ export type CardsApi = {
 
 /** The groups a project's cards are counted in, by their states: the same
  * four the projects list's summary counts, `ProjectSummaries.Groups` in the
- * service, an ignored card in none. See "Projects" in
+ * service, an ignored card and the owner's step in none. See "Projects" in
  * devflow/docs/devflow-architecture.md. */
 export const CARD_GROUPS = {
 	in_progress: ["reading", "building", "checking", "reviewing", "fixing"],
@@ -96,6 +96,7 @@ const STATES: Record<string, { word: string; tone: StatusTone }> = {
 	reading: { word: "Reading", tone: "running" },
 	needs_answers: { word: "Needs your answers", tone: "needs-you" },
 	held: { word: "Held", tone: "idle" },
+	owner_step: { word: "Your step", tone: "idle" },
 	ignored: { word: "Ignored", tone: "failed" },
 	building: { word: "Building", tone: "running" },
 	bringing_in: { word: "Bringing in the default branch", tone: "running" },
@@ -111,6 +112,11 @@ const STATES: Record<string, { word: string; tone: StatusTone }> = {
 	stopped: { word: "Stopped", tone: "failed" },
 	refused: { word: "Too thin to build", tone: "failed" },
 };
+
+/** Whether a card of a feature counts in its "landed" steps: neither an
+ * ignored card nor the owner's step, which never holds its feature back. */
+export const countsTowardItsFeature = (card: { state: string }): boolean =>
+	card.state !== "ignored" && card.state !== "owner_step";
 
 /** A card's or a feature's state as a word and a tone; one the page does not
  * know yet is shown as it is named. */
@@ -234,7 +240,8 @@ export function StepsBar({
 
 /** A feature as a card: its label, "Feature #N", with its state; its title
  * as the hero label, a link to the feature's page; a mono line with its
- * cards landed of its total, an ignored card in neither, and its number
+ * cards landed of its total, an ignored card and the owner's step in
+ * neither, and its number
  * linked to its parent issue; its reason; the steps, one per card counted,
  * landed, current or still to do; and its cards in their order, each an
  * inset row. Its fix rounds are on its own page. */
@@ -246,7 +253,7 @@ export function FeatureCard({
 	feature: Feature;
 }) {
 	const { word, tone } = stateWord(feature.state);
-	const counted = feature.cards.filter((card) => card.state !== "ignored");
+	const counted = feature.cards.filter(countsTowardItsFeature);
 	const landed = counted.filter((card) => card.state === "done").length;
 	const progress = `${landed} of ${counted.length} landed`;
 	// A feature's cards are built one at a time, in order: the first not
