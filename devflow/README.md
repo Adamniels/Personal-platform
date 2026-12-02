@@ -2858,7 +2858,7 @@ is `waiting`; a build that fails is `failed` with its last 20 lines. A `setup` s
 and runs the base image itself.
 
 **Starting.**
-`docker run -d --name devflow-<project>-<number> --label devflow.managed=true --label devflow.slot=<id> --label devflow.recipe_version=<version> --label devflow.base_image=<base_image> --label devflow.memory_gb=<memory_gb> --restart unless-stopped --memory <memory_gb>g --add-host host.docker.internal:host-gateway -e DEVFLOW_URL=<the worker's address> -e DEVFLOW_PROJECT_KEY <image>`,
+`docker run -d --name devflow-<project>-<number> --label devflow.managed=true --label devflow.slot=<id> --label devflow.recipe_version=<version> --label devflow.base_image=<base_image> --label devflow.memory_gb=<memory_gb> --restart unless-stopped --memory <memory_gb>g --shm-size 1g --add-host host.docker.internal:host-gateway -e DEVFLOW_URL=<the worker's address> -e DEVFLOW_PROJECT_KEY <image>`,
 named `devflow-<project>-setup` for a setup slot, whose recipe version label is `none` and which
 also gets `-e DEVFLOW_BASE_IMAGE=<base_image>`, since no recipe's `ONBUILD` sets it. `<project>` is
 `project_name` from `sync`. The key is only in the environment the `docker` process is started

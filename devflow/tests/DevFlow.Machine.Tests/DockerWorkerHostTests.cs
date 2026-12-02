@@ -91,6 +91,7 @@ public sealed class DockerWorkerHostTests : IDisposable
                 "--label", "devflow.memory_gb=4",
                 "--restart", "unless-stopped",
                 "--memory", "4g",
+                "--shm-size", "1g",
                 "--add-host", "host.docker.internal:host-gateway",
                 "-e", $"DEVFLOW_URL={Url}",
                 "-e", "DEVFLOW_PROJECT_KEY",
@@ -102,6 +103,23 @@ public sealed class DockerWorkerHostTests : IDisposable
         Assert.Equal([("devflow-fodr-1", Key)], _docker.RunKeys);
         Assert.DoesNotContain(_docker.Calls.SelectMany(call => call), argument => argument.Contains(Key, StringComparison.Ordinal));
         Assert.DoesNotContain(_docker.Files, file => file.Text.Contains(Key, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AWorkerStartsWithShmForChromium()
+    {
+        // Docker's default /dev/shm is 64 MB, which Chromium in a project's e2e tests can fill.
+        Assert.IsType<StartOutcome.Started>(await Start(Worker(1), "dfw_worker"));
+        Assert.IsType<StartOutcome.Started>(await Start(SetupSlot(), "dfw_setup"));
+
+        var runs = Calls("run").ToList();
+        Assert.Equal(2, runs.Count);
+        Assert.All(runs, run =>
+        {
+            var at = Array.IndexOf(run, "--shm-size");
+            Assert.True(at > 0, "docker run has no --shm-size");
+            Assert.Equal("1g", run[at + 1]);
+        });
     }
 
     [Fact]

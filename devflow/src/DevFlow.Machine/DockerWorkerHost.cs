@@ -115,6 +115,11 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
                 "--label", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{DockerLabels.MemoryGb}={slot.MemoryGb}"),
                 "--restart", "unless-stopped",
                 "--memory", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{slot.MemoryGb}g"),
+                // Docker's default /dev/shm is 64 MB, and Chromium, in a project's e2e tests and in the
+                // worker's pictures, crashes when it fills. A ceiling, not a reservation: its pages count
+                // against --memory only as they are used. Never --ipc=host, which would share the IPC
+                // namespace of Docker's VM with every other container there.
+                "--shm-size", "1g",
                 "--add-host", $"{WorkerUrl.DockerHost}:host-gateway",
                 "-e", $"DEVFLOW_URL={workerUrl}",
                 "-e", KeyVariable,
