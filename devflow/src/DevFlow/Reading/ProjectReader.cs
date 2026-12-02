@@ -173,7 +173,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
             SELECT p.installation_id AS Installation, p.repository_id AS RepositoryId, p.owner AS Owner, p.name AS Name,
                    p.bot_login AS Bot, a.login AS OwnerLogin,
                    s.pickup_label AS PickupLabel, s.hold_label AS HoldLabel, s.attention_label AS AttentionLabel,
-                   s.review_label AS ReviewLabel, s.waits_for_owner AS WaitsForOwner, s.wait_when_marked AS WaitWhenMarked,
+                   s.review_label AS ReviewLabel, s.owner_task_label AS OwnerTaskLabel, s.waits_for_owner AS WaitsForOwner, s.wait_when_marked AS WaitWhenMarked,
                    s.wait_when_paths AS WaitWhenPaths, s.wait_when_decision AS WaitWhenDecision, s.wait_paths AS WaitPaths,
                    s.trusted_logins AS TrustedLogins, s.model_reading AS ModelReading, s.model_building AS ModelBuilding,
                    s.model_reviewing AS ModelReviewing, s.run_minutes AS RunMinutes, s.run_turns AS RunTurns, s.run_budget_usd AS RunBudgetUsd,
@@ -201,7 +201,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
 
         var trusted = target.Trusted;
         var settings = new ProjectSettings(
-            target.PickupLabel, target.HoldLabel, target.AttentionLabel, target.ReviewLabel, target.WaitsForOwner, target.WaitWhenMarked,
+            target.PickupLabel, target.HoldLabel, target.AttentionLabel, target.ReviewLabel, target.OwnerTaskLabel, target.WaitsForOwner, target.WaitWhenMarked,
             target.WaitWhenPaths, target.WaitWhenDecision, target.WaitPaths, trusted.Listed, target.ModelReading, target.ModelBuilding,
             target.ModelReviewing, target.RunMinutes, target.RunTurns, target.RunBudgetUsd, target.FixRoundsCard, target.FixRoundsFeature, target.Questions,
             // Picking cards never reads the budget or the credential, which only handing out work does.
@@ -746,6 +746,8 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         public string AttentionLabel { get; init; } = "";
 
         public string ReviewLabel { get; init; } = "";
+
+        public string OwnerTaskLabel { get; init; } = "";
 
         public string WaitsForOwner { get; init; } = "";
 

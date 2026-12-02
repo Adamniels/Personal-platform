@@ -35,6 +35,7 @@ public sealed class RunSettingsTests
             ["hold_label"] = "devflow-hold",
             ["attention_label"] = "devflow-attention",
             ["review_label"] = "devflow-review",
+            ["owner_task_label"] = "owner-task",
             ["waits_for_owner"] = "always",
             ["wait_when_marked"] = true,
             ["wait_when_paths"] = true,

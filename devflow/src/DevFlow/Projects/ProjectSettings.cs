@@ -24,6 +24,8 @@ namespace DevFlow.Projects;
 /// with.</param>
 /// <param name="ReviewLabel">What marks a card, or a feature's parent and so every card of it, for
 /// the owner's review, read on <c>sometimes</c>.</param>
+/// <param name="OwnerTaskLabel">An issue carrying it is a step only the owner can do,
+/// <c>owner_step</c>, never built or handed out, whoever put it on. Outside every preset.</param>
 /// <param name="WaitsForOwner"><c>never</c>, <c>sometimes</c> or <c>always</c>: whether a card's
 /// pull request waits for the owner, as the merge check reads it.</param>
 /// <param name="WaitWhenMarked">On <c>sometimes</c>, whether a card marked with the review label
@@ -69,6 +71,7 @@ public sealed record ProjectSettings(
     string HoldLabel,
     string AttentionLabel,
     string ReviewLabel,
+    string OwnerTaskLabel,
     string WaitsForOwner,
     bool WaitWhenMarked,
     bool WaitWhenPaths,
@@ -108,15 +111,16 @@ public sealed record ProjectSettings(
 
     /// <summary>A new project's, as the table's defaults make them.</summary>
     public static ProjectSettings Defaults { get; } = new(
-        "devflow", "devflow-hold", "devflow-attention", "devflow-review", "always", true, true, true, [], [],
+        "devflow", "devflow-hold", "devflow-attention", "devflow-review", "owner-task", "always", true, true, true, [], [],
         RunSettings.Defaults.ModelReading, RunSettings.Defaults.ModelBuilding, RunSettings.Defaults.ModelReviewing,
         RunSettings.Defaults.Minutes, RunSettings.Defaults.Turns, RunSettings.Defaults.BudgetUsd, RunSettings.Defaults.FixRoundsCard, RunSettings.Defaults.FixRoundsFeature, true, null, Projects.RunsOn.Subscription);
 }
 
-/// <summary>What <c>PUT /devflow/api/projects/{id}/settings</c> takes: all twenty-three, every
+/// <summary>What <c>PUT /devflow/api/projects/{id}/settings</c> takes: all twenty-four, every
 /// time, the trusted accounts as plain logins. The daily budget may be null, for off, but is never
 /// left out: one left out is refused as the request's shape, so a client that does not know it never
-/// switches a budget off by saving; and so is <c>agents_change_ci</c>, so one never switches it off.
+/// switches a budget off by saving; and so is <c>agents_change_ci</c>, so one never switches it off,
+/// and <c>owner_task_label</c>, so one never puts its default back.
 /// That one is taken as any JSON value, so a value that is not a boolean is refused naming it
 /// rather than as the request's shape. Memory per worker is not among them: a body that holds it is
 /// read without it, see <see cref="WorkerMemory"/>.</summary>
@@ -125,6 +129,7 @@ public sealed record SettingsRequest(
     string? HoldLabel,
     string? AttentionLabel,
     string? ReviewLabel,
+    [property: JsonRequired] string? OwnerTaskLabel,
     string? WaitsForOwner,
     bool? WaitWhenMarked,
     bool? WaitWhenPaths,
@@ -149,7 +154,7 @@ public sealed record SettingsRequest(
     /// The settings, with the trusted accounts to store, or what is wrong with each field, by its
     /// name on the wire. A label is written, at most <see cref="ProjectSettings.LongestLabel"/>
     /// characters, with no space at either end and no comma, since GitHub's list of issues by label
-    /// takes a comma separated list; and the four are different names, whatever their case, as
+    /// takes a comma separated list; and the five are different names, whatever their case, as
     /// GitHub's label names are. <c>waits_for_owner</c> is <c>never</c>, <c>sometimes</c> or
     /// <c>always</c>, exactly, and <c>sometimes</c> has at least one of its three conditions
     /// ticked. <c>wait_paths</c> is at most <see cref="PathPatterns.Most"/> patterns, each as
@@ -172,7 +177,7 @@ public sealed record SettingsRequest(
     public (ProjectSettings? Settings, TrustedAccounts? Trusted, Dictionary<string, string[]> Errors) Check(string? mine)
     {
         var errors = new Dictionary<string, string[]>();
-        var labels = new (string Field, string? Value)[] { ("pickup_label", PickupLabel), ("hold_label", HoldLabel), ("attention_label", AttentionLabel), ("review_label", ReviewLabel) };
+        var labels = new (string Field, string? Value)[] { ("pickup_label", PickupLabel), ("hold_label", HoldLabel), ("attention_label", AttentionLabel), ("review_label", ReviewLabel), ("owner_task_label", OwnerTaskLabel) };
         var seen = new List<string>();
         foreach (var (field, value) in labels)
         {
@@ -182,7 +187,7 @@ public sealed record SettingsRequest(
             }
             else if (seen.Contains(value!, StringComparer.OrdinalIgnoreCase))
             {
-                errors[field] = ["must be a different label from the other three"];
+                errors[field] = ["must be a different label from the other four"];
             }
             else
             {
@@ -270,7 +275,7 @@ public sealed record SettingsRequest(
         var paths = WaitPaths!.Select(pattern => pattern!).Distinct(StringComparer.Ordinal).ToList();
         return (
             new ProjectSettings(
-                PickupLabel!, HoldLabel!, AttentionLabel!, ReviewLabel!, WaitsForOwner!, WaitWhenMarked!.Value, WaitWhenPaths!.Value, WaitWhenDecision!.Value, paths, trusted.Listed,
+                PickupLabel!, HoldLabel!, AttentionLabel!, ReviewLabel!, OwnerTaskLabel!, WaitsForOwner!, WaitWhenMarked!.Value, WaitWhenPaths!.Value, WaitWhenDecision!.Value, paths, trusted.Listed,
                 ModelReading!, ModelBuilding!, ModelReviewing!, RunMinutes!.Value, RunTurns!.Value, (int)RunBudgetUsd!.Value, FixRoundsCard!.Value, FixRoundsFeature!.Value, Questions!.Value,
                 DailyTokenBudget, RunsOn!, ApiDailyUsd is { } cap ? (int)cap : null, AgentsChangeCi: AgentsChangeCi!.Value.GetBoolean()),
             trusted,
@@ -380,7 +385,7 @@ public sealed class ProjectSettingsStore(UserDb database)
         var row = await transaction.Connection!.QuerySingleOrDefaultAsync<Row>(new CommandDefinition(
             """
             SELECT s.pickup_label AS PickupLabel, s.hold_label AS HoldLabel, s.attention_label AS AttentionLabel,
-                   s.review_label AS ReviewLabel, s.waits_for_owner AS WaitsForOwner, s.wait_when_marked AS WaitWhenMarked,
+                   s.review_label AS ReviewLabel, s.owner_task_label AS OwnerTaskLabel, s.waits_for_owner AS WaitsForOwner, s.wait_when_marked AS WaitWhenMarked,
                    s.wait_when_paths AS WaitWhenPaths, s.wait_when_decision AS WaitWhenDecision, s.wait_paths AS WaitPaths,
                    s.trusted_logins AS TrustedLogins, a.login AS Mine, s.model_reading AS ModelReading,
                    s.model_building AS ModelBuilding, s.model_reviewing AS ModelReviewing, s.run_minutes AS RunMinutes,
@@ -397,7 +402,7 @@ public sealed class ProjectSettingsStore(UserDb database)
         return row is null
             ? null
             : new ProjectSettings(
-                row.PickupLabel, row.HoldLabel, row.AttentionLabel, row.ReviewLabel, row.WaitsForOwner, row.WaitWhenMarked, row.WaitWhenPaths,
+                row.PickupLabel, row.HoldLabel, row.AttentionLabel, row.ReviewLabel, row.OwnerTaskLabel, row.WaitsForOwner, row.WaitWhenMarked, row.WaitWhenPaths,
                 row.WaitWhenDecision, row.WaitPaths, TrustedAccounts.Of(row.Mine, row.TrustedLogins).Listed, row.ModelReading, row.ModelBuilding,
                 row.ModelReviewing, row.RunMinutes, row.RunTurns, row.RunBudgetUsd, row.FixRoundsCard, row.FixRoundsFeature, row.Questions, row.DailyTokenBudget, row.RunsOn, row.ApiDailyUsd, row.AgentsChangeCi,
                 row.WorkerMemoryGb);
@@ -472,6 +477,7 @@ public sealed class ProjectSettingsStore(UserDb database)
             $"""
             UPDATE project_settings
             SET pickup_label = @PickupLabel, hold_label = @HoldLabel, attention_label = @AttentionLabel, review_label = @ReviewLabel,
+                owner_task_label = @OwnerTaskLabel,
                 waits_for_owner = @WaitsForOwner, wait_when_marked = @WaitWhenMarked, wait_when_paths = @WaitWhenPaths,
                 wait_when_decision = @WaitWhenDecision, wait_paths = @waitPaths, trusted_logins = @trustedLogins,
                 model_reading = @ModelReading, model_building = @ModelBuilding, model_reviewing = @ModelReviewing,
@@ -489,6 +495,7 @@ public sealed class ProjectSettingsStore(UserDb database)
                 settings.HoldLabel,
                 settings.AttentionLabel,
                 settings.ReviewLabel,
+                settings.OwnerTaskLabel,
                 settings.WaitsForOwner,
                 settings.WaitWhenMarked,
                 settings.WaitWhenPaths,
@@ -531,6 +538,7 @@ public sealed class ProjectSettingsStore(UserDb database)
         public string HoldLabel { get; init; } = "";
         public string AttentionLabel { get; init; } = "";
         public string ReviewLabel { get; init; } = "";
+        public string OwnerTaskLabel { get; init; } = "";
         public string WaitsForOwner { get; init; } = "";
         public bool WaitWhenMarked { get; init; }
         public bool WaitWhenPaths { get; init; }

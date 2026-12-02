@@ -1462,7 +1462,7 @@ def test_i_set_a_projects_settings(
         "aria-invalid", "true"
     )
     expect(
-        settings.get_by_text("must be a different label from the other three")
+        settings.get_by_text("must be a different label from the other four")
     ).to_be_visible()
 
     settings.get_by_label("Pick-up label").fill("agent: go")

@@ -3726,6 +3726,9 @@
           "model_reviewing": {
             "type": "string"
           },
+          "owner_task_label": {
+            "type": "string"
+          },
           "pickup_label": {
             "type": "string"
           },
@@ -3794,6 +3797,7 @@
           "hold_label",
           "attention_label",
           "review_label",
+          "owner_task_label",
           "waits_for_owner",
           "wait_when_marked",
           "wait_when_paths",
@@ -5022,6 +5026,12 @@
               "string"
             ]
           },
+          "owner_task_label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "pickup_label": {
             "type": [
               "null",
@@ -5115,6 +5125,7 @@
           "hold_label",
           "attention_label",
           "review_label",
+          "owner_task_label",
           "waits_for_owner",
           "wait_when_marked",
           "wait_when_paths",

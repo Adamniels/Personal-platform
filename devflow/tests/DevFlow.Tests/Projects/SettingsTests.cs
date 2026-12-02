@@ -31,6 +31,7 @@ public sealed class SettingsTests
         ["hold_label"] = hold,
         ["attention_label"] = attention,
         ["review_label"] = "devflow-review",
+        ["owner_task_label"] = "owner-task",
         ["waits_for_owner"] = waits,
         ["wait_when_marked"] = true,
         ["wait_when_paths"] = true,
@@ -144,6 +145,71 @@ public sealed class SettingsTests
         var longest = Settings(pickup: new string('p', 50));
         Assert.Equal(StatusCodes.Status200OK, (await Put(routes, project, longest)).Response.StatusCode);
         Assert.Equal(Answer(longest, "only_i_merge").ToJsonString(), (await Get(routes, project)).ToJsonString());
+    }
+
+    [Fact]
+    public async Task TheOwnerStepLabelIsASetting()
+    {
+        await using var routes = await Routes.Start();
+        var project = await routes.Project(Routes.User);
+
+        // A new project's is owner-task, answered beside the other four.
+        Assert.Equal("owner-task", (string)(await Get(routes, project))["owner_task_label"]!);
+        Assert.Equal("owner-task", await OwnerTaskLabel(routes, project));
+
+        // Taken, saved and answered as given; outside every preset, so the preset is not touched.
+        var changed = Settings();
+        changed["owner_task_label"] = "mine: by hand";
+        var saved = await Put(routes, project, changed);
+        Assert.Equal(StatusCodes.Status200OK, saved.Response.StatusCode);
+        Assert.Equal(Answer(changed, "only_i_merge").ToJsonString(), JsonNode.Parse(await Harness.Body(saved))!.ToJsonString());
+        Assert.Equal(Answer(changed, "only_i_merge").ToJsonString(), (await Get(routes, project)).ToJsonString());
+        Assert.Equal("mine: by hand", await OwnerTaskLabel(routes, project));
+
+        // The label rules of the other four, and a name different from each whatever its case, each
+        // refused with 422 naming it alone, and nothing changed.
+        foreach (var wrong in new JsonNode?[] { "", "   ", new string('o', 51), " owner-task", "owner,task", "owner\ttask", "DevFlow", "devflow-HOLD", "Devflow-Attention", "devflow-review", null })
+        {
+            var body = Settings();
+            body["owner_task_label"] = wrong;
+            var answer = await Put(routes, project, body);
+            Assert.True(answer.Response.StatusCode == StatusCodes.Status422UnprocessableEntity, $"{body.ToJsonString()} is refused");
+            Assert.Equal(["owner_task_label"], await Errors(answer));
+            Assert.Equal("mine: by hand", await OwnerTaskLabel(routes, project));
+        }
+
+        // Another label named as it is refused naming that one, which comes first.
+        var clash = Settings(hold: "Mine: By Hand");
+        clash["owner_task_label"] = "mine: by hand";
+        var clashed = await Put(routes, project, clash);
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, clashed.Response.StatusCode);
+        Assert.Equal(["owner_task_label"], await Errors(clashed));
+
+        // Left out, it is refused as the request's shape, so a client that does not know it never
+        // puts the default back by saving.
+        var missing = await Put(routes, project, Without(Settings(), "owner_task_label"));
+        Assert.Equal(StatusCodes.Status400BadRequest, missing.Response.StatusCode);
+        Assert.Equal("mine: by hand", await OwnerTaskLabel(routes, project));
+
+        // The table refuses a row written around the route: empty, too long, or another label's name.
+        await using var admin = await routes.Database.OpenAdmin(Ct);
+        foreach (var wrong in new[] { "", new string('o', 51), "DEVFLOW", "devflow-hold", "devflow-attention", "Devflow-Review" })
+        {
+            await Assert.ThrowsAsync<Npgsql.PostgresException>(() => admin.ExecuteAsync(new CommandDefinition(
+                "UPDATE project_settings SET owner_task_label = @wrong WHERE project_id = @project",
+                new { wrong, project },
+                cancellationToken: Ct)));
+        }
+    }
+
+    /// <summary>The project's owner step label as stored, read past row level security.</summary>
+    private static async Task<string> OwnerTaskLabel(Routes routes, Guid project)
+    {
+        await using var admin = await routes.Database.OpenAdmin(Ct);
+        return await admin.QuerySingleAsync<string>(new CommandDefinition(
+            "SELECT owner_task_label FROM project_settings WHERE project_id = @project",
+            new { project },
+            cancellationToken: Ct));
     }
 
     [Fact]
