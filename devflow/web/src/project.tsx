@@ -166,6 +166,10 @@ export const heldNotice = (held: string): string => {
 /** After this long without a word from a worker, it shows as not seen
  * since then, as the slice settles. */
 export const QUIET_MS = 10 * 60 * 1000;
+/** After this long without a word, a worker is folded into "Old workers":
+ * rebuilt and removed containers say hello no more, and are kept, not
+ * deleted, since deleting one takes its runs with it. */
+export const OLD_MS = 24 * 60 * 60 * 1000;
 
 /** How the page reads and changes a project's workers, Dev flow's API in
  * the page and a test's own in a test. */
@@ -737,8 +741,8 @@ type WorkersPanelProps = Pick<
 
 /** The Workers card: Running while a worker was seen in the last ten
  * minutes, else Idle; why no work is handed out, when none is; how many
- * workers have said hello, in thin numerals, each an inset with its machine
- * and slot. The machine program starts every worker, so the card holds no
+ * workers are running, seen in the last ten minutes, in thin numerals, and
+ * each worker as an inset with its machine and slot. The machine program starts every worker, so the card holds no
  * command. */
 function WorkersPanel({
 	id,
@@ -751,32 +755,54 @@ function WorkersPanel({
 	const [list, setList] = useState<WorkerList>();
 	const [readFailed, setReadFailed] = useState(false);
 
+	// Read as the card opens and again every EVERY_MS while it is open, as
+	// the Machines tab reads its list, so a slot's state and a worker's hello
+	// show without a reload; none is made while the tab is hidden, and none
+	// once the card closes. Only a read before any answer says it failed: a
+	// later one that fails keeps the last list shown.
 	useEffect(() => {
 		let current = true;
-		loadWorkers(id).then(
-			(answer) => {
-				if (current) setList(answer);
-			},
-			() => {
-				if (current) setReadFailed(true);
-			},
-		);
+		let answered = false;
+		const read = () =>
+			loadWorkers(id).then(
+				(answer) => {
+					if (!current) return;
+					answered = true;
+					setList(answer);
+					setReadFailed(false);
+				},
+				() => {
+					if (current && !answered) setReadFailed(true);
+				},
+			);
+		read();
+		const again = window.setInterval(() => {
+			if (!document.hidden) read();
+		}, EVERY_MS);
 		return () => {
 			current = false;
+			window.clearInterval(again);
 		};
 	}, [id, loadWorkers]);
 
+	// Counted by the same ten minutes "Not seen since" is, on each render's
+	// clock, so the number and the rows never disagree.
 	const at = now();
+	const quietFor = (worker: Worker) => at - Date.parse(worker.last_seen_at);
 	const running =
-		list?.workers.some(
-			(worker) => at - Date.parse(worker.last_seen_at) < QUIET_MS,
-		) ?? false;
+		list?.workers.filter((worker) => quietFor(worker) < QUIET_MS).length ?? 0;
+	// Those seen in the last day stay listed, by when they first said hello,
+	// as the route answers them; the rest are folded, newest first.
+	const recent = list?.workers.filter((worker) => quietFor(worker) < OLD_MS);
+	const old = (list?.workers ?? [])
+		.filter((worker) => quietFor(worker) >= OLD_MS)
+		.sort((a, b) => quietFor(a) - quietFor(b));
 	return (
 		<Card
 			title="Workers"
 			className={styles.card}
 			aside={
-				list === undefined ? undefined : running ? (
+				list === undefined ? undefined : running > 0 ? (
 					<Status tone="running">Running</Status>
 				) : (
 					<Status tone="idle">Idle</Status>
@@ -841,23 +867,40 @@ function WorkersPanel({
 				) : (
 					<>
 						<p className={styles.counted}>
-							<span className={styles.count}>{list.workers.length}</span>
+							<span className={styles.count}>{running}</span>
 							<span className={styles.countCaption}>
-								{list.workers.length === 1
-									? "worker has said hello"
-									: "workers have said hello"}
+								{running === 1 ? "worker running" : "workers running"}
 							</span>
 						</p>
-						<ul className={styles.workers} aria-label="Workers">
-							{list.workers.map((worker) => (
-								<WorkerRow
-									key={worker.id}
-									worker={worker}
-									project={project}
-									now={at}
-								/>
-							))}
-						</ul>
+						{recent && recent.length > 0 ? (
+							<ul className={styles.workers} aria-label="Workers">
+								{recent.map((worker) => (
+									<WorkerRow
+										key={worker.id}
+										worker={worker}
+										project={project}
+										now={at}
+									/>
+								))}
+							</ul>
+						) : null}
+						{old.length > 0 ? (
+							<details className={styles.old}>
+								<summary className={styles.oldSummary}>
+									Old workers ({old.length})
+								</summary>
+								<ul className={styles.workers} aria-label="Old workers">
+									{old.map((worker) => (
+										<WorkerRow
+											key={worker.id}
+											worker={worker}
+											project={project}
+											now={at}
+										/>
+									))}
+								</ul>
+							</details>
+						) : null}
 					</>
 				)}
 			</div>

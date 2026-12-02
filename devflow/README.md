@@ -286,7 +286,10 @@ card, the card "When it runs" and the settings summary. The page has one primary
 its current step's, "Accept", "Merge" or "Check again"; otherwise none.
 
 The Workers card, the package's `Card` titled "Workers", is read from
-`GET /devflow/api/projects/{id}/workers` as the page loads. Beside its title is the `running`
+`GET /devflow/api/projects/{id}/workers` as the page loads and again every ten seconds while it is
+open, the Machines tab's interval, whatever its slots' states, so a slot's new state and a worker's
+hello show without a reload; no read is made while the tab is hidden. A read that fails after one
+that worked keeps the last list shown, with no alert; only a first read that fails says so. Beside its title is the `running`
 status "Running" while a worker was seen in the last ten minutes, else the `idle` status "Idle".
 When the list's `held` says the project hands out no work, it shows first the `needs-you` status
 "No work" and, in the attention box, "No work is handed out until you give your Claude login on the
@@ -298,13 +301,18 @@ everything. Continue everything on Running now", see "Jobs"; when the list's `bu
 their place it shows "No work", the rule's own sentence, "Daily budget reached, runs again at <day>
 00:00", and the secondary link "Raise the budget" to the settings page's card "Usage", see "The
 daily budget" under "Stops"; when its `cannot_run` is set, the
-`failed` status "Cannot run" and its text, see "Stops". Then how many workers have said hello, in
-thin numerals at `--text-num-l-size`, with "worker has said hello" or "workers have said hello"
+`failed` status "Cannot run" and its text, see "Stops". Then how many workers are running, those
+seen in the last ten minutes, the same ten minutes as "Not seen since" below so the two never
+disagree, in thin numerals at `--text-num-l-size`, with "worker running" or "workers running"
 beside it, and the list "Workers", each an inset row, by when it first said hello: its name, in
 `--text` at weight 600, where it runs, "On <machine>, worker <n>" or "On <machine>, the setup
 worker", "Recipe <version> on <base image>" in the mono font, and "Last seen <time> ago", or, after
 ten minutes without a word, "Not seen since <date and time>", in `--text` at weight 600; with none,
-"No worker has said hello yet." A worker that needs a rebuild shows, under its name, the
+"No worker has said hello yet." A worker not seen for 24 hours leaves the list for "Old workers
+(<n>)", a `<details>` under it, closed as the page loads, its summary a caption in `--text-2` at
+weight 600, which opens into the same rows, by when each was last seen, newest first. The machine
+program rebuilds a project's workers at each release and update, and each rebuild leaves a worker
+that never says hello again; they are folded rather than deleted, since a worker's runs go with it. A worker that needs a rebuild shows, under its name, the
 `needs-you` status "Rebuild" and, in `--text` at weight 600, "<repository>'s recipe has changed:
 its machine rebuilds it" or "A new base image was released: its machine rebuilds it".
 

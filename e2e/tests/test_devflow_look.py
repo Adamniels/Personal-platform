@@ -10,6 +10,7 @@ gives in pixels: an inset row's padding and the 1px borders."""
 
 import json
 import re
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 
 import pytest
@@ -699,6 +700,43 @@ def test_a_project_page_follows_the_look(
 
     assert_the_look(page, "a project's page")
     capture(page, "devflow-project")
+
+    # A worker quiet for an hour and two not seen for days beside the running
+    # one, as the machine program's rebuilds leave them: the route's own
+    # answer with three copies of its worker, seen earlier. No route ages a
+    # worker, and the card is the page's alone.
+    def with_old_workers(route):
+        answer = route.fetch().json()
+        running = answer["workers"][0]
+        now = datetime.now(UTC)
+        for name, ago in (
+            ("fodr-quiet", timedelta(hours=1)),
+            ("fodr-old-2", timedelta(days=2)),
+            ("fodr-old-3", timedelta(days=3)),
+        ):
+            answer["workers"].append(
+                {
+                    **running,
+                    "id": f"{running['id'][: -len(name)]}{name}",
+                    "name": name,
+                    "last_seen_at": (now - ago).isoformat(),
+                }
+            )
+        route.fulfill(json=answer)
+
+    page.route(f"**/devflow/api/projects/{project}/workers", with_old_workers)
+    page.reload()
+    expect(workers.get_by_text("worker running", exact=True)).to_be_visible()
+    listed = workers.get_by_role("list", name="Workers", exact=True)
+    expect(listed.get_by_role("listitem")).to_have_count(2)
+    expect(listed.get_by_text("Not seen since", exact=False)).to_have_count(1)
+    old = workers.locator("details")
+    expect(old.locator("summary")).to_have_text("Old workers (2)")
+    expect(old).not_to_have_attribute("open", "")
+    expect(old.get_by_role("list", name="Old workers")).to_be_hidden()
+    assert_the_look(page, "a project's page with old workers")
+    capture(page, "workers-old-folded")
+    page.unroute(f"**/devflow/api/projects/{project}/workers")
 
 
 def setup_result(report: dict) -> dict:

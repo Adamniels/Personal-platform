@@ -21,6 +21,7 @@ import {
 	type PlacementRequest,
 	ProjectPage,
 	type ProjectPageProps,
+	QUIET_MS,
 	RETRY_ASKED,
 	RETRY_FAILED,
 	type Slot,
@@ -109,6 +110,24 @@ const worker = (name: string, lastSeen: string): Worker => ({
 	slot_kind: "worker",
 	slot_number: 1,
 });
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A worker named `name`, last seen at `at`, with an id of its own. */
+const seen = (name: string, at: number): Worker => ({
+	...worker(name, new Date(at).toISOString()),
+	id: `0190a8f0-0000-7000-8000-${name.padEnd(12, "0").slice(0, 12)}`,
+});
+
+/** The Workers card's big number and its caption, as one line. */
+const countLine = (card: HTMLElement) =>
+	Array.from(card.querySelector(`.${styles.counted}`)?.children ?? [])
+		.map((part) => part.textContent)
+		.join(" ");
+
+/** The "Old workers" disclosure its summary's text is in. */
+const oldWorkers = (summary: HTMLElement) =>
+	summary.closest("details") as HTMLDetailsElement;
 
 const EMPTY: WorkerList = {
 	recipe_version: null,
@@ -1722,6 +1741,7 @@ describe("the workers", () => {
 			"Last seen 3 minutes ago",
 		);
 		expect(screen.queryByText(NO_WORKER)).toBeNull();
+		expect(countLine(await panel())).toBe("1 worker running");
 	});
 
 	test("one quiet for ten minutes shows as not seen since then", async () => {
@@ -1745,6 +1765,189 @@ describe("the workers", () => {
 		expect(
 			within(recent as HTMLElement).getByText(/^Last seen/).textContent,
 		).toBe("Last seen 9 minutes ago");
+		// Only the recent one is counted, by the same ten minutes.
+		expect(countLine(await panel())).toBe("1 worker running");
+	});
+
+	test("the Workers card counts only workers seen in the last ten minutes", async () => {
+		renderPage({
+			list: {
+				workers: [
+					seen("now", NOW),
+					seen("ten-minutes", NOW - QUIET_MS),
+					seen("two-days", NOW - 2 * DAY_MS),
+				],
+			},
+		});
+
+		const card = await panel();
+		await within(card).findByRole("list", { name: "Workers" });
+		expect(countLine(card)).toBe("1 worker running");
+		expect(within(card).getByText("Running")).toBeTruthy();
+	});
+
+	test("a worker quiet for under a day stays in the list, as not seen since then", async () => {
+		renderPage({
+			list: {
+				workers: [
+					seen("now", NOW),
+					seen("an-hour", NOW - 60 * 60_000),
+					// A second short of a day is not old yet.
+					seen("almost-a-day", NOW - DAY_MS + 1000),
+				],
+			},
+		});
+
+		const list = within(
+			await screen.findByRole("list", { name: "Workers" }),
+		).getAllByRole("listitem");
+		expect(list.map((row) => row.querySelector("span")?.textContent)).toEqual([
+			"now",
+			"an-hour",
+			"almost-a-day",
+		]);
+		const hour = within(list[1] as HTMLElement);
+		expect(
+			hour
+				.getByText(/^Not seen since/)
+				.querySelector("time")
+				?.getAttribute("dateTime"),
+		).toBe(new Date(NOW - 60 * 60_000).toISOString());
+		expect(screen.queryByText(/^Old workers/)).toBeNull();
+	});
+
+	test("workers not seen for a day are folded into Old workers, closed", async () => {
+		renderPage({
+			list: {
+				workers: [
+					seen("now", NOW),
+					seen("ten-minutes", NOW - QUIET_MS),
+					seen("two-days", NOW - 2 * DAY_MS),
+				],
+			},
+		});
+
+		const card = within(await panel());
+		const main = await card.findByRole("list", { name: "Workers" });
+		expect(within(main).getAllByRole("listitem")).toHaveLength(2);
+		expect(within(main).queryByText("two-days")).toBeNull();
+		const old = oldWorkers(await card.findByText("Old workers (1)"));
+		expect(old.open).toBe(false);
+		expect(within(old).getByText("two-days")).toBeTruthy();
+
+		// It opens on a click.
+		fireEvent.click(within(old).getByText("Old workers (1)"));
+		expect(old.open).toBe(true);
+		cleanup();
+
+		// Newest first, by when each was last seen, a day exactly being old.
+		renderPage({
+			list: {
+				workers: [
+					seen("three-days", NOW - 3 * DAY_MS),
+					seen("a-day", NOW - DAY_MS),
+					seen("two-days", NOW - 2 * DAY_MS),
+				],
+			},
+		});
+		const folded = oldWorkers(await screen.findByText("Old workers (3)"));
+		const rows = within(
+			within(folded).getByRole("list", { name: "Old workers" }),
+		).getAllByRole("listitem");
+		expect(rows.map((row) => row.querySelector("span")?.textContent)).toEqual([
+			"a-day",
+			"two-days",
+			"three-days",
+		]);
+		expect(
+			within(rows[0] as HTMLElement).getByText(/^Not seen since/),
+		).toBeTruthy();
+	});
+
+	test("with no worker running the card says so and still shows the quiet ones", async () => {
+		renderPage({
+			list: {
+				workers: [
+					seen("an-hour", NOW - 60 * 60_000),
+					seen("two-days", NOW - 2 * DAY_MS),
+				],
+			},
+		});
+
+		const card = await panel();
+		await within(card).findByRole("list", { name: "Workers" });
+		expect(countLine(card)).toBe("0 workers running");
+		expect(within(card).getByText("Idle")).toBeTruthy();
+		expect(
+			within(within(card).getByRole("list", { name: "Workers" })).getByText(
+				"an-hour",
+			),
+		).toBeTruthy();
+		const old = oldWorkers(within(card).getByText("Old workers (1)"));
+		expect(within(old).getByText("two-days")).toBeTruthy();
+		expect(within(card).queryByText(NO_WORKER)).toBeNull();
+		cleanup();
+
+		// Only old ones: the count, and the fold, with no main list.
+		renderPage({ list: { workers: [seen("two-days", NOW - 2 * DAY_MS)] } });
+		const only = await panel();
+		await within(only).findByText("Old workers (1)");
+		expect(countLine(only)).toBe("0 workers running");
+		expect(within(only).queryByRole("list", { name: "Workers" })).toBeNull();
+	});
+
+	test("the Workers card reads its workers and slots again every ten seconds while open", async () => {
+		// Only the intervals are fake, so the reads' own waiting still runs.
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const loadWorkers = vi
+			.fn<(id: string) => Promise<WorkerList>>()
+			.mockResolvedValueOnce({
+				...EMPTY,
+				slots: [slot(1, "waiting", "Waiting for the base image")],
+			})
+			.mockResolvedValue({
+				...EMPTY,
+				slots: [slot(1, "running")],
+				workers: [seen("fodr-1", NOW)],
+			});
+		renderPage({ loadWorkers });
+		const slots = await screen.findByRole("list", { name: "Slots" });
+		expect(within(slots).getByText("Waiting")).toBeTruthy();
+		expect(loadWorkers).toHaveBeenCalledTimes(1);
+
+		await vi.advanceTimersByTimeAsync(EVERY_MS - 1);
+		expect(loadWorkers).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
+		await waitFor(() => expect(loadWorkers).toHaveBeenCalledTimes(2));
+		// The slot's new state and the worker's hello, without a reload.
+		await within(await screen.findByRole("list", { name: "Slots" })).findByText(
+			"Running",
+		);
+		expect(screen.queryByText("Waiting for the base image")).toBeNull();
+		expect(countLine(await panel())).toBe("1 worker running");
+		await vi.advanceTimersByTimeAsync(EVERY_MS);
+		await waitFor(() => expect(loadWorkers).toHaveBeenCalledTimes(3));
+
+		// Once the page closes, it is read no more.
+		cleanup();
+		await vi.advanceTimersByTimeAsync(EVERY_MS * 3);
+		expect(loadWorkers).toHaveBeenCalledTimes(3);
+	});
+
+	test("a read that fails after one that worked keeps the last list, with no alert", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const loadWorkers = vi
+			.fn<(id: string) => Promise<WorkerList>>()
+			.mockResolvedValueOnce({ ...EMPTY, workers: [seen("fodr-1", NOW)] })
+			.mockRejectedValue(new Error("503"));
+		renderPage({ loadWorkers });
+		const card = await panel();
+		await within(card).findByText("fodr-1");
+
+		await vi.advanceTimersByTimeAsync(EVERY_MS);
+		await waitFor(() => expect(loadWorkers).toHaveBeenCalledTimes(2));
+		expect(within(card).getByText("fodr-1")).toBeTruthy();
+		expect(within(card).queryByRole("alert")).toBeNull();
 	});
 
 	test("a list that could not be read says so", async () => {
