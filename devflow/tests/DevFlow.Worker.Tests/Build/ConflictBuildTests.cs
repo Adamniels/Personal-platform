@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using Dapper;
 
+using DevFlow.CodeHost;
 using DevFlow.Protocol;
 using DevFlow.Worker.Agents;
 
@@ -18,8 +19,9 @@ using Jobs = DevFlow.Tests.Jobs.Jobs;
 /// <c>origin/&lt;default&gt;</c>; the agent merges it and resolves the conflict, and the worker takes
 /// exactly one merge commit, with the feature's head and the default branch's as its parents, checks
 /// it on a clean copy, pushes it to the feature's branch without force, and sends its remerge diff.
-/// Anything else is a failure in the job, and nothing is pushed. See "A conflict" in
-/// devflow/README.md.
+/// Anything else is a failure in the job, and nothing is pushed; so is a merge whose
+/// <c>.github/workflows/</c> is not exactly the default branch commit's, which root compares before
+/// the push. See "A conflict" in devflow/README.md.
 /// </summary>
 public sealed class ConflictBuildTests
 {
@@ -197,6 +199,107 @@ public sealed class ConflictBuildTests
         var (state, reason) = await FeatureState(bench);
         Assert.Equal("waiting_for_owner", state);
         Assert.StartsWith("Dev flow could not resolve the conflict with main: ", reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>A workflow main changes since the feature parted from it.</summary>
+    private const string Workflow = ".github/workflows/ci.yml";
+
+    /// <summary>The purposes of the keys Dev flow made for the bench's project, in order.</summary>
+    private static List<string> Keys(Bench bench) =>
+        [.. bench.Jobs.Routes.Host.Calls.Where(call => call.Operation == "ForWrite").Select(call => call.Argument)];
+
+    [Fact]
+    public async Task AConflictWhoseWorkflowsAreTheBasesIsPushedWithTheCiKey()
+    {
+        await using var bench = await Bench.Start(check: $"touch '{Bench.Out}'", cards: Feature());
+        var (feature, main) = await Resolving(bench, (Workflow, "name: main's ci\n"));
+        DevFlow.Tests.Jobs.DispatchTests.Grant(bench.Jobs, FakeInstallation.Write);
+        var job = await bench.NextJob();
+        Assert.Equal(CiChanges.BaseOnly, job.GetProperty("ci_changes").GetString());
+        var before = Keys(bench).Count;
+
+        // The agent merges main, which brings its workflow in untouched, and resolves the README.
+        await bench.Build(new ScriptedAgent(async (run, _) => await Merge(run))).Run(job, Ct);
+
+        // Pushed: the merge, whose workflows are main's, with the fresh key the route gave, one that
+        // may write workflows.
+        var head = (await bench.RemoteHead(Branch))!;
+        Assert.Equal($"{head} {feature} {main}", await Bench.Git(bench.Remote, "rev-list", "--parents", "-n", "1", head));
+        Assert.Equal("name: main's ci", await Bench.Git(bench.Remote, "show", $"{head}:{Workflow}"));
+        Assert.Equal(["PushCi"], Keys(bench).Skip(before));
+        var sent = bench.SentResult(job.GetProperty("job_id").GetGuid());
+        Assert.Equal(("succeeded", head), ((string)sent["outcome"]!, (string)sent["head_commit"]!));
+    }
+
+    /// <summary>What an agent's merge may leave in <c>.github/workflows/</c> that main's commit
+    /// does not have: main's workflow changed, a workflow of its own added, main's removed, or one
+    /// in the folders' other case.</summary>
+    public static TheoryData<string> BeyondTheBase() => ["changed", "added", "removed", "other-case"];
+
+    [Theory]
+    [MemberData(nameof(BeyondTheBase))]
+    public async Task AConflictChangingWorkflowsBeyondTheBaseIsNotPushed(string how)
+    {
+        await using var bench = await Bench.Start(check: $"touch '{Bench.Out}'", cards: Feature());
+        var (feature, _) = await Resolving(bench, (Workflow, "name: main's ci\n"));
+        DevFlow.Tests.Jobs.DispatchTests.Grant(bench.Jobs, FakeInstallation.Write);
+        var job = await bench.NextJob();
+        var before = Keys(bench).Count;
+
+        await bench.Build(new ScriptedAgent(async (run, _) =>
+        {
+            await Merge(run);
+            switch (how)
+            {
+                case "changed":
+                    await ScriptedAgent.Write(run, Workflow, "name: the agent's ci\n");
+                    break;
+                case "added":
+                    await ScriptedAgent.Write(run, ".github/workflows/lint.yml", "name: lint\n");
+                    break;
+                case "removed":
+                    File.Delete(Path.Combine(run.WorkingDirectory, Workflow));
+                    break;
+                case "other-case":
+                    await ScriptedAgent.Write(run, ".GitHub/Workflows/release.yml", "name: release\n");
+                    break;
+            }
+
+            // Into the merge commit itself, so it is still one merge of the feature's head and main's.
+            await Bench.Git(run.WorkingDirectory, "add", "-A");
+            await Bench.Git(run.WorkingDirectory, "commit", "--quiet", "--amend", "--no-edit");
+        })).Run(job, Ct);
+
+        // Nothing pushed, and no key asked for, whatever ci_changes says; a failure in the job, so
+        // the feature waits for the owner with the sentence.
+        const string Said = "The merge changes .github/workflows/ beyond what main has, so it was not pushed";
+        Assert.Equal(feature, await bench.RemoteHead(Branch));
+        Assert.Empty(Keys(bench).Skip(before));
+        var sent = bench.SentResult(job.GetProperty("job_id").GetGuid());
+        Assert.Equal(("failed", true), ((string)sent["outcome"]!, (bool)sent["failure"]!["in_card"]!));
+        Assert.Equal(Said, (string)sent["failure"]!["reason"]!);
+        Assert.Equal(("waiting_for_owner", $"Dev flow could not resolve the conflict with main: The run failed: {Said}"), await FeatureState(bench));
+    }
+
+    [Fact]
+    public async Task AConflictWithoutTheGrantIsNotPushedWhenItChangesWorkflows()
+    {
+        // The grant taken back since the bring in: the merge is main's in its workflows, but the
+        // feature's branch has not got them, so the push would change them, which a plain key cannot.
+        await using var bench = await Bench.Start(check: $"touch '{Bench.Out}'", cards: Feature());
+        var (feature, _) = await Resolving(bench, (Workflow, "name: main's ci\n"));
+        DevFlow.Tests.Jobs.DispatchTests.Grant(bench.Jobs, FakeInstallation.Read);
+        var job = await bench.NextJob();
+        Assert.Equal(CiChanges.NotGranted, job.GetProperty("ci_changes").GetString());
+        var before = Keys(bench).Count;
+
+        await bench.Build(new ScriptedAgent(async (run, _) => await Merge(run))).Run(job, Ct);
+
+        Assert.Equal(feature, await bench.RemoteHead(Branch));
+        Assert.Empty(Keys(bench).Skip(before));
+        var sent = bench.SentResult(job.GetProperty("job_id").GetGuid());
+        Assert.Equal(("failed", true), ((string)sent["outcome"]!, (bool)sent["failure"]!["in_card"]!));
+        Assert.Equal("main changed CI since this card started. Grant the app Workflows on GitHub to bring it in.", (string)sent["failure"]!["reason"]!);
     }
 
     [Fact]

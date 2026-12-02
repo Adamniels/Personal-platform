@@ -50,6 +50,15 @@ public static class CiChanges
     public static string BaseChangedCi(string into) =>
         $"{into} changed CI since this card started. Grant the app Workflows on GitHub to bring it in.";
 
+    /// <summary>
+    /// Why the worker did not push a conflict's merge into a branch from <paramref name="into"/>,
+    /// its base, a failure in the card: the merge's <c>.github/workflows/</c> is not exactly the
+    /// base commit's, so it carries a workflow change that is the agent's or the branch's own, which
+    /// waits for the owner.
+    /// </summary>
+    public static string BeyondBase(string into) =>
+        $"The merge changes .github/workflows/ beyond what {into} has, so it was not pushed";
+
     /// <summary>Whether <paramref name="path"/> is under <c>.github/workflows/</c>: its first two
     /// folders are those two, whatever their case, since a filesystem that ignores case writes into
     /// the folder there is.</summary>
