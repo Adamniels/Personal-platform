@@ -30,17 +30,24 @@ FROM ${DEVFLOW_BASE}
   need, and runs them. Containers cannot be started inside a worker.
 - Pin what you install to the version the project names where it names one.
 
-**`.devflow/project.json`, how a card is checked and the project started.** Exactly these four
+**`.devflow/project.json`, how a card is checked and the project started.** Exactly these five
 fields and no other:
 
 ```json
-{"version": 1, "check": "<command>", "start": "<command or empty>", "url": "<http://localhost… or empty>"}
+{"version": 1, "check": "<command>", "start": "<command or empty>", "url": "<http://localhost… or empty>", "check_paths": ["<path prefix>"]}
 ```
 
 - `check` is one shell command, run with `sh -c` in a clean clone of a card's commit, as an
   unprivileged user, with `CI=true`, for at most 30 minutes. It installs the project's packages,
   starts what the tests need, and runs everything the project's own CI would: its linters, its
   type checks and its tests. Its exit code is what counts: 0 passes.
+- `check_paths` is what the check runs outside `.devflow/`.
+  List in `check_paths` every path outside `.devflow/` that the check runs: each script or folder
+  of scripts it calls, such as `scripts/devflow/`, written from the repository's top, a folder
+  ending in `/`. A card that changes a file under one of them, or under `.devflow/`,
+  always waits for the owner, so an agent can never weaken the check that judges its own work. Leave out the
+  project's ordinary code and tests, which the check only runs as the work it judges; write `[]`
+  when it runs nothing outside `.devflow/`.
 - `start` starts the project so its pages can be opened, and keeps running until it is ended;
   `url` is where it answers, `http://localhost` with a port. Both empty for a project with no
   pages.
