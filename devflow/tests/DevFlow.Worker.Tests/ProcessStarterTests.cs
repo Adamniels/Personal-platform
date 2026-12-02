@@ -165,6 +165,64 @@ public sealed class ProcessStarterTests
         }
     }
 
+    [Fact]
+    public async Task TheStopGraceStartsBeforeTheSignal()
+    {
+        // `kill` is a stand in first on the worker's PATH: it says when it is called, and waits for
+        // the test before it signals, so the clock moves while it still runs. The program ignores
+        // SIGTERM, so only SIGKILL ends it.
+        var folder = Directory.CreateTempSubdirectory("devflow-grace-").FullName;
+        var path = System.Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
+        var realKill = path.Split(':').Select(dir => Path.Combine(dir, "kill")).First(File.Exists);
+        var bin = Directory.CreateDirectory(Path.Combine(folder, "bin")).FullName;
+        var kills = Path.Combine(folder, "kills");
+        var go = Path.Combine(folder, "go");
+        File.WriteAllText(Path.Combine(bin, "kill"), $"#!/bin/sh\necho \"$2\" >> '{kills}'\nwhile [ ! -f '{go}' ]; do sleep 0.05; done\nexec '{realKill}' \"$@\"\n");
+        Build.Bench.Executable(Path.Combine(bin, "kill"));
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var stop = new CancellationTokenSource();
+        Task<ProcessOutcome>? run = null;
+        System.Environment.SetEnvironmentVariable("PATH", $"{bin}:{path}");
+        try
+        {
+            run = new SystemProcessStarter(runAs: null, time)
+                .Run(new ProcessSpec("/bin/sh", ["-c", "trap '' TERM; echo $$ > program.pid; while :; do sleep 0.1; done"], folder, new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" }, Stop: stop.Token), TimeSpan.FromHours(1), Ct);
+            await Until(() => File.Exists(Path.Combine(folder, "program.pid")) && File.ReadAllText(Path.Combine(folder, "program.pid")).EndsWith('\n'));
+            var program = int.Parse(File.ReadAllText(Path.Combine(folder, "program.pid")).Trim(), System.Globalization.CultureInfo.InvariantCulture);
+
+            await stop.CancelAsync();
+
+            // While `kill` still runs, 9 of the 10 seconds pass; then it signals.
+            await Until(() => File.Exists(kills) && File.ReadAllLines(kills).SequenceEqual(["TERM"]));
+            time.Advance(TimeSpan.FromSeconds(9));
+            await File.WriteAllTextAsync(go, "", Ct);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), Ct);
+            Assert.False(run.IsCompleted);
+            Assert.True(Alive(program));
+
+            // One more second is 10 from the start of the stop: SIGKILL.
+            time.Advance(TimeSpan.FromSeconds(1));
+            var outcome = await run.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+            Assert.True(outcome.Stopped);
+            Assert.Equal(["TERM", "KILL"], File.ReadAllLines(kills));
+            await Until(() => !Alive(program));
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable("PATH", path);
+            // Whatever the test found, the stop's deadline passes, so the program is ended.
+            File.WriteAllText(go, "");
+            time.Advance(TimeSpan.FromMinutes(1));
+            if (run is not null)
+            {
+                await Record.ExceptionAsync(() => run.WaitAsync(TimeSpan.FromSeconds(30), Ct));
+            }
+
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     private static async Task Until(Func<bool> condition)
     {
         for (var i = 0; i < 400 && !condition(); i++)

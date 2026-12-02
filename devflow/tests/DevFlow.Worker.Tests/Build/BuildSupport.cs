@@ -315,6 +315,10 @@ internal sealed class Bench : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // Whatever the bench's builds started and still runs is ended first, before the folder it
+        // may be waiting on goes, so a test that failed with a build under way leaves nothing behind.
+        await AsRoot.EndAll();
+        await AsAgent.EndAll();
         // The worker's log, in the test's output, so a failure says what the job did.
         TestContext.Current.TestOutputHelper?.WriteLine(Log.ToString());
         _http.Dispose();
@@ -328,11 +332,15 @@ internal sealed class Bench : IAsyncDisposable
 internal sealed record Started(string As, ProcessSpec Spec);
 
 /// <summary>Starts real processes as the test, and records each, as the user the worker meant it
-/// for.</summary>
+/// for. Each runs with a cancellation of its own, linked to the caller's, so <see cref="EndAll"/>
+/// can end what still runs through the worker's own process code, which kills a cancelled process
+/// and its whole tree.</summary>
 internal sealed class RecordingStarter(string user) : IProcessStarter
 {
     private readonly SystemProcessStarter _inner = new(null, TimeProvider.System);
     private readonly List<Started> _started = [];
+    private readonly Dictionary<Task, CancellationTokenSource> _running = [];
+    private bool _ended;
 
     public IReadOnlyList<Started> Started
     {
@@ -345,14 +353,69 @@ internal sealed class RecordingStarter(string user) : IProcessStarter
         }
     }
 
-    public Task<ProcessOutcome> Run(ProcessSpec spec, TimeSpan timeLimit, CancellationToken cancellationToken)
+    public async Task<ProcessOutcome> Run(ProcessSpec spec, TimeSpan timeLimit, CancellationToken cancellationToken)
     {
         lock (_started)
         {
             _started.Add(new Started(user, spec));
         }
 
-        return _inner.Run(spec, timeLimit, cancellationToken);
+        var own = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task<ProcessOutcome> run;
+        lock (_running)
+        {
+            // Once the bench is disposed, nothing more starts in a folder about to be deleted.
+            if (_ended)
+            {
+                own.Dispose();
+                throw new OperationCanceledException("the bench was disposed");
+            }
+
+            run = _inner.Run(spec, timeLimit, own.Token);
+            _running[run] = own;
+        }
+
+        try
+        {
+            return await run;
+        }
+        finally
+        {
+            lock (_running)
+            {
+                _running.Remove(run);
+            }
+
+            own.Dispose();
+        }
+    }
+
+    /// <summary>Cancels every process still running, which kills it and its tree, and waits for
+    /// each to end; nothing starts afterwards.</summary>
+    public async Task EndAll()
+    {
+        List<Task> running;
+        lock (_running)
+        {
+            _ended = true;
+            foreach (var own in _running.Values)
+            {
+                own.Cancel();
+            }
+
+            running = [.. _running.Keys];
+        }
+
+        foreach (var run in running)
+        {
+            try
+            {
+                await run;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
     }
 }
 

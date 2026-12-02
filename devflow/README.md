@@ -3612,7 +3612,8 @@ see "The log" under "Jobs", with `{worker_id, lines, usage}`:
 - **The answer's `stop`.** The first answer with `stop` true writes the `system` line "Stopped by
   the owner" and tells the job, which ends what runs: Claude Code, or the check or the project's
   start while one runs, `SIGTERM` to the process and every process it started, as `ps` lists them
-  then, and `SIGKILL` 10 seconds later to each still running and whatever it started since, a
+  then, and `SIGKILL` 10 seconds after the stop began, counted from before `ps` and `kill` run so a
+  slow one never lengthens it, to each still running and whatever it started since, a
   zombie the worker never reaps passed over. A build, a fix, a conflict, a feature's fix and a setup
   run then commit what the working copy holds, "Work in progress, stopped by the owner", as the
   agent with the job's committer, take it back, and push the branch as the job's push does, never
@@ -3715,7 +3716,12 @@ and `/work/<job>/`, the agent's, where root writes nothing:
    `HOME`, `PATH`, `LANG` and `CI=true`, which win, for at most 30 minutes. Its exit code and the last 200
    lines of its output go in the result; past 30 minutes it is ended and its output says so. When
    the agent failed the check does not run, since Dev flow judges the failure first.
-8. **The push**, whatever the check said. First, unless the job is a conflict or its `ci_changes`
+8. **The push**, whatever the check said, and for a card's build or fix only when the branch has a
+   commit beyond its base, the rule a stop keeps: with none, from an agent that failed or changed
+   nothing, root logs "<branch> has nothing beyond <base>, so nothing is pushed.", and the result's
+   `head_commit` is null. Work the agent wrote and left uncommitted is a commit by step 5, so it is
+   pushed. A feature's fix keeps its own rule, see "Fixing a feature", and a conflict and a setup
+   push as below. First, unless the job is a conflict or its `ci_changes`
    is `allowed`, root reads the paths the work changes, `git diff --name-status -z -M` from the
    merge base of the base and the head to the head, both paths of a rename counted; when one's
    first two folders are `.github` and `workflows`, whatever their case, nothing is pushed, and the
