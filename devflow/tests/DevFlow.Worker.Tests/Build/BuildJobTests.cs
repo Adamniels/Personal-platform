@@ -525,6 +525,76 @@ public sealed class BuildJobTests
         Assert.Equal(head, recorded.HeadCommit);
     }
 
+    [Fact]
+    public async Task ABenchDisposedMidCheckLeavesNoProcess()
+    {
+        // The check, and a process it starts, each write their id to a folder outside the bench and
+        // then run for as long as that folder is there, which the test removes only at its end, so
+        // nothing outlives the test whatever it finds.
+        var outside = Directory.CreateTempSubdirectory("devflow-outside-").FullName;
+        var checkPid = Path.Combine(outside, "check.pid");
+        var childPid = Path.Combine(outside, "child.pid");
+        var bench = await Bench.Start(check:
+            $"sh -c 'echo $$ > \"{childPid}\"; while [ -d \"{outside}\" ]; do sleep 0.05; done' & echo $$ > '{checkPid}'; while [ -d '{outside}' ]; do sleep 0.05; done");
+        var disposed = false;
+        try
+        {
+            var agent = new ScriptedAgent(async (run, _) => await ScriptedAgent.Commit(run, "greeting.txt", "Hello\n", "Add the greeting"));
+            var job = await bench.NextJob();
+            var running = bench.Build(agent).Run(job, Ct);
+            var check = await WaitForPid(checkPid);
+            var child = await WaitForPid(childPid);
+
+            // Disposed while its build's check runs, the build not awaited.
+            Assert.False(running.IsCompleted);
+            disposed = true;
+            await bench.DisposeAsync();
+
+            Assert.False(Alive(check));
+            await Until(() => !Alive(child));
+            // The build ends too, whatever it then says, since its bench is gone.
+            await Record.ExceptionAsync(() => running.WaitAsync(TimeSpan.FromMinutes(1), Ct));
+            Assert.True(running.IsCompleted);
+        }
+        finally
+        {
+            if (!disposed)
+            {
+                await bench.DisposeAsync();
+            }
+
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AStoppedCheckIsEndedToo()
+    {
+        // A check that would run for a minute, stopped once it has begun.
+        await using var bench = await Bench.Start(check: $"touch '{Bench.Out}'; sleep 60; echo finished");
+        string? committed = null;
+        var agent = new ScriptedAgent(async (run, _) => committed = await ScriptedAgent.Commit(run, "greeting.txt", "Hello\n", "Add the greeting"));
+        var job = await bench.NextJob();
+        var started = Stopwatch.StartNew();
+
+        var running = bench.Build(agent).Run(job, Ct);
+        await Until(() => File.Exists(bench.OutFile) || running.IsCompleted);
+        Assert.False(running.IsCompleted);
+        await bench.StopTheRun();
+        await bench.MoveUntil(() => running.IsCompleted);
+        await running;
+
+        // The check was ended well before its minute, and the agent's commit pushed.
+        Assert.True(started.Elapsed < TimeSpan.FromSeconds(40), $"the check took {started.Elapsed}");
+        Assert.Equal(committed, await bench.RemoteHead());
+        var sent = bench.SentResult();
+        Assert.Equal("stopped", (string)sent["outcome"]!);
+        Assert.Equal(committed, (string)sent["head_commit"]!);
+        Assert.Null(sent["check"]);
+        Assert.DoesNotContain("finished", bench.Logged("check"));
+        Assert.Equal("stopped_by_owner", (await bench.Run()).Result);
+    }
+
     private static async Task<int> WaitForPid(string pidFile)
     {
         for (var i = 0; i < 200; i++)
