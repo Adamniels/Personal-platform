@@ -2045,6 +2045,7 @@ export interface components {
             to_check?: null | components["schemas"]["JobCheck"];
             to_fix?: null | components["schemas"]["JobFix"];
             to_read?: null | components["schemas"]["JobRead"];
+            to_recheck?: null | components["schemas"]["JobRecheck"];
             to_resolve?: null | components["schemas"]["JobConflict"];
             to_review?: null | components["schemas"]["JobReview"];
             to_review_feature?: null | components["schemas"]["JobFeatureReview"];
@@ -2111,6 +2112,9 @@ export interface components {
         };
         JobRead: {
             cards: components["schemas"]["JobCard"][];
+        };
+        JobRecheck: {
+            commit: string;
         };
         JobRepository: {
             /** Format: uri */

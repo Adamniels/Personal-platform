@@ -50,8 +50,8 @@ internal static class WorkerProgram
         return await loop.Run(stopping);
     }
 
-    /// <summary>Runs the job by its kind: a build, or a fix, a conflict or a check, which are carried
-    /// as one, a review of a card or of a whole feature, carried as one too, or a reading; a job of
+    /// <summary>Runs the job by its kind: a build, or a fix, a conflict, a check or a recheck, which
+    /// are carried as one, a review of a card or of a whole feature, carried as one too, or a reading; a job of
     /// any other kind is left, and Dev flow finds its run lost.</summary>
     internal static Task RunJob(JsonElement job, BuildJob build, ReviewJob review, ReadJob read, WorkerLog log, CancellationToken stopping)
     {
@@ -60,7 +60,7 @@ internal static class WorkerProgram
             : null;
         switch (kind)
         {
-            case Job.Build or Job.Fix or Job.Conflict or Job.FeatureFix or Job.RecipeCheck or Job.Setup:
+            case Job.Build or Job.Fix or Job.Conflict or Job.FeatureFix or Job.RecipeCheck or Job.Recheck or Job.Setup:
                 return build.Run(job, stopping);
             case Job.Review or Job.FeatureReview:
                 return review.Run(job, stopping);

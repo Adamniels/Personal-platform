@@ -216,6 +216,10 @@ public static class MergeCheck
     /// against an older <paramref name="into"/>, which Dev flow brings into its branch.</summary>
     public static string Behind(string into) => $"Its branch is behind {into}; Dev flow brings it in";
 
+    /// <summary>What a card says once Dev flow brought <paramref name="into"/> into its branch cleanly,
+    /// until a worker's recheck of the merge commit has passed.</summary>
+    public static string Rechecking(string into) => $"Dev flow brought {into} into its branch; a worker checks it again";
+
     /// <summary>What a card says while an agent resolves its base's conflict with its branch.</summary>
     public static string Conflicts(string into) => $"{into} conflicts with its branch; an agent resolves it";
 

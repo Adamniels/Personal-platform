@@ -67,6 +67,12 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
             return;
         }
 
+        if (job is { Kind: Job.Recheck, ToRecheck: { } toRecheck })
+        {
+            await RunRecheck(job, toRecheck, stopping);
+            return;
+        }
+
         // A setup is no card's: it sets the project up on a branch of its own.
         var setup = job is { Kind: Job.Setup, Card: null };
         if (job is null || !(setup || (job.Card is not null && (job.Kind == Job.Build || (job.Kind is Job.Fix or Job.FeatureFix && job.ToFix is not null) || (job.Kind == Job.Conflict && job.ToResolve is not null)))))

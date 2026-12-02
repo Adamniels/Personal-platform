@@ -301,7 +301,8 @@ public static class RunDecision
     /// job or a check, which no override covers, still waits for the schedules; after that, the worker asking needs a rebuild; the project is stopped, or its default branch not read
     /// lately; it waits after failures outside its cards, other than a usage limit; the worker's
     /// setup version has no check that passed, when a check due is what runs, since it runs no agent
-    /// and needs no Claude login, once a worker of the project was seen lately; no Claude login, or
+    /// and needs no Claude login, once a worker of the project was seen lately; a card's recheck, when
+    /// it is the cards' next job, for the same reason, once the project is set up; no Claude login, or
     /// one past its renewal, for a project whose jobs carry the subscription; Claude's usage limit, for one on the subscription alone; the daily cap on the API key, for one whose jobs carry the key; no worker of the project seen lately. Past them a worker built from no recipe runs the setup's
     /// next job, and any other the cards' next, or nothing when there is none.
     /// </summary>
@@ -375,6 +376,15 @@ public static class RunDecision
                 return situation.WorkerSeen
                     ? new Decision.Run(Protocol.Job.RecipeCheck)
                     : new Decision.Wait(new WaitReason.NoWorker(situation.Project));
+        }
+
+        // A recheck runs no agent, as a check due does, so it needs no Claude login and meets no
+        // usage limit or cap on the key; it is a card's, so only once the project is set up.
+        if (nextKind == Protocol.Job.Recheck && situation.Setup != SetupGate.NotSetUp)
+        {
+            return situation.WorkerSeen
+                ? new Decision.Run(Protocol.Job.Recheck)
+                : new Decision.Wait(new WaitReason.NoWorker(situation.Project));
         }
 
         if (Projects.RunsOn.NeedsClaudeLogin(situation.RunsOn, situation.Limited is not null) && LoginReason(situation.Login) is { } login)

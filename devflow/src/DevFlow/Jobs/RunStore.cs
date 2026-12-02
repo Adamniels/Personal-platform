@@ -206,6 +206,30 @@ public static class RunStore
         return built.Result == "succeeded" ? new RunEnding("succeeded", null, "reviewing") : built;
     }
 
+    /// <summary>
+    /// How a recheck's result ends its run, in this order: a failure, which lies outside the card
+    /// whatever the worker said, since a check cannot fail in what it does not change, or a check that
+    /// did not run, leaves the card waiting for the owner as it was, to be handed out again; a check
+    /// that passed has the card wait for the owner, due for the merge check, its merge commit now the
+    /// head a worker checked; and one that failed is a check failure of the card.
+    /// </summary>
+    public static RunEnding JudgeRecheck(RunResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (!result.Succeeded || result.CheckExitCode is not { } exit)
+        {
+            return new RunEnding("failed_outside_card", Cut(result.FailureReason ?? "The check did not run"), "waiting_for_owner");
+        }
+
+        return exit == 0
+            ? new RunEnding("succeeded", null, "waiting_for_owner", MergeCheck.Checking)
+            : new RunEnding("check_failed", RecheckFailed(exit), "waiting_for_owner", RecheckFailed(exit));
+    }
+
+    /// <summary>Why a recheck that ran failed: the check's exit code on the merge commit.</summary>
+    public static string RecheckFailed(int exit) =>
+        string.Create(CultureInfo.InvariantCulture, $"The check failed with exit code {exit} once its base was brought in");
+
     /// <summary>Why a fix that answered a success failed all the same: it named no commit on its
     /// branch, so nothing was pushed.</summary>
     public const string NothingPushed = "Nothing was pushed to the branch";
@@ -534,6 +558,8 @@ public static class RunStore
             var review = run.Kind is Job.Review or Job.FeatureReview or Setup.SetupRunStore.ReviewKind;
             var read = run.Kind == Job.Read;
             var check = run.Kind == Job.RecipeCheck;
+            // A recheck is a check of a card's merge commit: it runs no agent and pushes nothing.
+            var recheck = run.Kind == Job.Recheck;
             // The cards a reading was handed, which its reading must name each exactly once.
             var readCards = read ? await Readings.ReadingStore.CardsOf(transaction, runId, cancellationToken) : [];
             // A review, of a card or of a whole feature, is for the commit it was handed, which the
@@ -560,6 +586,7 @@ public static class RunStore
                 Job.FeatureFix => JudgeFeatureFix(result, handed!),
                 Job.Read => JudgeRead(result, readCards),
                 Job.RecipeCheck => Setup.SetupStore.Judge(result),
+                Job.Recheck => JudgeRecheck(result),
                 // The rounds as the project has them now, as a card's review reads them.
                 Setup.SetupRunStore.SetupKind or Setup.SetupRunStore.ReviewKind => Setup.SetupRunStore.Judge(run.Kind, result, run.FromCommit, run.RoundsUsed, settings.FixRoundsCard, handed),
                 _ => Judge(result),
@@ -588,8 +615,9 @@ public static class RunStore
                     report = result.Report?.GetRawText(),
                     checkExitCode = result.CheckExitCode,
                     checkOutput = result.CheckOutput is { } output ? Tail(output) : null,
-                    // A reading and a check push nothing, so they name no commit whatever their worker sent.
-                    headCommit = read || check ? null : result.HeadCommit,
+                    // A reading, a check and a recheck push nothing, so they name no commit whatever
+                    // their worker sent; a recheck keeps the one it was handed.
+                    headCommit = read || check || recheck ? null : result.HeadCommit,
                     authMethod = result.AuthMethod,
                     usage = usage.GetRawText(),
                     inputTokens = Count(usage, "input_tokens"),
@@ -601,9 +629,9 @@ public static class RunStore
                     durationMs = result.DurationMs,
                     stderr = Tail(result.Stderr),
                     permissionDenials = result.PermissionDenials?.GetRawText(),
-                    // A review and a reading take none; only a build's are kept.
-                    screenshots = !review && !read && result.Screenshots is { Names: { } names } ? JsonSerializer.Serialize(names) : null,
-                    screenshotsNote = review || read ? null : result.Screenshots?.Note,
+                    // A review, a reading and a recheck take none; only a build's are kept.
+                    screenshots = !review && !read && !recheck && result.Screenshots is { Names: { } names } ? JsonSerializer.Serialize(names) : null,
+                    screenshotsNote = review || read || recheck ? null : result.Screenshots?.Note,
                     timedOut = !result.Succeeded && result.TimedOut,
                     resetsAt = result.Succeeded ? null : result.ResetsAt,
                     // Only a conflict's, cut as its worker cuts it.
@@ -616,7 +644,7 @@ public static class RunStore
             // A review, of a whole feature among them, names the commit it read and pushed nothing,
             // a fix that names the commit it was handed pushed nothing new, and a reading pushes
             // nothing at all.
-            if (!read && !check && await transaction.Connection!.ExecuteScalarAsync<bool>(new CommandDefinition(
+            if (!read && !check && !recheck && await transaction.Connection!.ExecuteScalarAsync<bool>(new CommandDefinition(
                     "SELECT EXISTS (SELECT 1 FROM features WHERE project_id = @projectId AND branch = @branch)",
                     new { projectId, branch = run.Branch },
                     transaction,
@@ -646,7 +674,7 @@ public static class RunStore
             // once, on the key.
             if (ending.Result == "failed_outside_card")
             {
-                var limit = !check && run.Credential == JobCredential.Subscription && ProjectWaits.Believed(result.ResetsAt, now);
+                var limit = !check && !recheck && run.Credential == JobCredential.Subscription && ProjectWaits.Believed(result.ResetsAt, now);
                 if (limit)
                 {
                     await SubscriptionLimits.Record(transaction, userId, result.ResetsAt!.Value, now, cancellationToken);
@@ -657,7 +685,7 @@ public static class RunStore
                     await ProjectWaits.Failed(transaction, projectId, userId, ending.Reason ?? "", result.ResetsAt, now, cancellationToken);
                 }
             }
-            else if (ending.Result == "succeeded" || (check && ending.Result == "check_failed"))
+            else if (ending.Result == "succeeded" || ((check || recheck) && ending.Result == "check_failed"))
             {
                 // A check that ran, whatever it found, is a run the machine could do.
                 await ProjectWaits.Succeeded(transaction, projectId, cancellationToken);
@@ -675,6 +703,13 @@ public static class RunStore
             if (check)
             {
                 await Setup.SetupStore.Record(transaction, projectId, userId, runId, run.RecipeVersion!, run.FromCommit!, result, now, cancellationToken);
+                return Recorded.Stored;
+            }
+
+            // A recheck moves its card by what its check found.
+            if (recheck)
+            {
+                await EndRecheck(transaction, projectId, run.CardNumber!.Value, ending, now, cancellationToken);
                 return Recorded.Stored;
             }
 
@@ -854,9 +889,10 @@ public static class RunStore
                     continue;
                 }
 
-                if (kind == Job.Conflict)
+                if (kind is Job.Conflict or Job.Recheck)
                 {
-                    // A card's conflict lost leaves it resolving, to be handed out again.
+                    // A card's conflict lost leaves it resolving, and a recheck lost leaves its card
+                    // waiting for it, each to be handed out again.
                     continue;
                 }
 
@@ -882,8 +918,8 @@ public static class RunStore
 
     /// <summary>
     /// What a run the owner stopped leaves, inside the transaction that records it, counting nothing
-    /// against anything: a check or a setup's run is put back as <see cref="SweepLost"/> puts a lost
-    /// one back, by its run having ended, and a reading's cards are queued to be read again, none of
+    /// against anything: a check, a card's recheck or a setup's run is put back as
+    /// <see cref="SweepLost"/> puts a lost one back, by its run having ended, and a reading's cards are queued to be read again, none of
     /// it making the project wait; a feature's own run, a review, a fix or a conflict, holds its
     /// feature where it is, <see cref="StoppedByYou"/>, with <c>stopped_by_owner_at</c>, so none of
     /// its jobs is handed out and its readiness is not decided; and a card's build, review or fix
@@ -893,7 +929,7 @@ public static class RunStore
     /// </summary>
     private static async Task EndStopped(NpgsqlTransaction transaction, Guid projectId, Guid runId, HeldRun run, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (run.Kind == Job.RecipeCheck || run.SetupNumber is not null)
+        if (run.Kind is Job.RecipeCheck or Job.Recheck || run.SetupNumber is not null)
         {
             return;
         }
@@ -1167,6 +1203,32 @@ public static class RunStore
                 reason = ending.CardReason ?? Merging.MergeCheck.NotResolved(into, ending.Reason ?? ""),
                 now,
             },
+            transaction,
+            cancellationToken: cancellationToken));
+    }
+
+    /// <summary>
+    /// Moves a card whose recheck has just ended, only while it still waits for the owner: one that
+    /// failed outside it stays as it is, to be handed out again; one whose check passed is due for the
+    /// merge check, which reads its merge commit as the head a worker checked; one whose check failed
+    /// waits for the owner with why.
+    /// </summary>
+    private static async Task EndRecheck(NpgsqlTransaction transaction, Guid projectId, int number, RunEnding ending, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (ending.Result == "failed_outside_card")
+        {
+            return;
+        }
+
+        await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE cards SET merge_check_due = @passed, reason = @reason,
+                             in_card_failures = CASE WHEN @passed THEN 0 ELSE in_card_failures END,
+                             failed_at_commit = CASE WHEN @passed THEN NULL ELSE failed_at_commit END,
+                             changed_at = CASE WHEN reason IS DISTINCT FROM @reason THEN @now ELSE changed_at END
+            WHERE project_id = @projectId AND number = @number AND state = 'waiting_for_owner'
+            """,
+            new { projectId, number, passed = ending.Result == "succeeded", reason = ending.CardReason, now },
             transaction,
             cancellationToken: cancellationToken));
     }

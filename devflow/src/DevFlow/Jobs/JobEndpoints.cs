@@ -328,10 +328,12 @@ public static partial class JobEndpoints
         WorkerEndpoints.CheckId(request.WorkerId, errors);
         var hasReport = request.Report is { ValueKind: not JsonValueKind.Null };
         var isCheck = kind == Job.RecipeCheck;
+        var runsNoAgent = isCheck || kind == Job.Recheck;
         switch (request.Outcome)
         {
-            case ResultRequest.Succeeded when isCheck:
-                // A check runs no agent: it succeeded when the check ran, and that is its result.
+            case ResultRequest.Succeeded when runsNoAgent:
+                // A check and a recheck run no agent: each succeeded when the check ran, and that is
+                // its result.
                 if (hasReport)
                 {
                     errors["report"] = ["must be null for a check, which runs no agent"];

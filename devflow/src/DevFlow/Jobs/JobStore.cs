@@ -144,6 +144,11 @@ public sealed record ClaimedFeatureFix(Guid RunId, BriefFeature Feature, string 
 /// card's head and its base's tip.</summary>
 public sealed record DueConflict(Guid? Id, int? Card, string FeatureCommit, string DefaultCommit);
 
+/// <summary>A card taken to check again, with the run made for it: its number, title and body as
+/// picked, its branch and its base, and the merge commit Dev flow made bringing the base in, which
+/// the recheck checks.</summary>
+public sealed record ClaimedRecheck(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string Commit);
+
 /// <summary>
 /// Jobs in the database, through the door as the project's user: which kind of job a project has
 /// to hand out, reviews before fixes, a card's before a feature's, before conflicts before builds,
@@ -275,6 +280,29 @@ public static class JobStore
         AND NOT EXISTS (SELECT 1 FROM reviews v
                         WHERE v.project_id = cards.project_id AND v.card_number = cards.number AND v.reviewed_commit = {HeadOf}
                           AND v.reviewed_at >= {HeadEndedOf})
+        AND {Watching.WatchStore.FeatureWatchedSql}
+        """;
+
+    /// <summary>
+    /// What makes a card one to check again, as SQL over <c>cards</c>: waiting for the owner with its
+    /// pull request, picked with its body kept, its conflict no agent's, no run of it under way, its
+    /// branch at a merge commit Dev flow made bringing its base in cleanly, recorded in
+    /// <c>merges_made</c> with the commit it merged into, which is not the head a worker checked,
+    /// <see cref="HeadOf"/>, and which no recheck found failing, and, for a card of a feature, its
+    /// feature's branch watched. A recheck that passed makes that commit the head, so it is checked
+    /// once; one that failed outside the card is handed out again. See "Jobs" in devflow/README.md.
+    /// </summary>
+    internal const string Recheckable = $"""
+        cards.project_id = @projectId AND cards.state = 'waiting_for_owner' AND cards.pull_request_number IS NOT NULL
+        AND cards.picked_body IS NOT NULL AND cards.resolving_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM runs
+                        WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number AND runs.finished_at IS NULL)
+        AND EXISTS (SELECT 1 FROM merges_made m
+                    WHERE m.project_id = cards.project_id AND m.number IS NULL AND m.parent_commit IS NOT NULL AND m.commit = {BranchHeadOf})
+        AND {BranchHeadOf} IS DISTINCT FROM {HeadOf}
+        AND NOT EXISTS (SELECT 1 FROM runs x
+                        WHERE x.project_id = cards.project_id AND x.card_number = cards.number AND x.kind = 'recheck'
+                          AND x.result = 'check_failed' AND x.head_commit = {BranchHeadOf})
         AND {Watching.WatchStore.FeatureWatchedSql}
         """;
 
@@ -461,7 +489,8 @@ public static class JobStore
     /// <summary>The order of <see cref="NextKind"/>, as SQL, each card's condition followed by
     /// <paramref name="card"/> and each feature's by <paramref name="feature"/>.</summary>
     private static string NextKindWhere(string card, string feature) => $"""
-        CASE WHEN EXISTS (SELECT 1 FROM cards WHERE {Reviewable}{card}) THEN 'review'
+        CASE WHEN EXISTS (SELECT 1 FROM cards WHERE {Recheckable}{card}) THEN 'recheck'
+             WHEN EXISTS (SELECT 1 FROM cards WHERE {Reviewable}{card}) THEN 'review'
              WHEN EXISTS (SELECT 1 FROM features WHERE {FeatureReviewable}{feature}) THEN 'feature_review'
              WHEN EXISTS (SELECT 1 FROM cards WHERE {Fixable}{card}) THEN 'fix'
              WHEN EXISTS (SELECT 1 FROM features WHERE {FeatureFixable}{feature}) THEN 'feature_fix'
@@ -472,7 +501,8 @@ public static class JobStore
              WHEN EXISTS (SELECT 1 FROM cards WHERE {Buildable}{card}) THEN 'build' END
         """;
 
-    /// <summary>The kind of job the project has to hand out now, <see cref="DevFlow.Protocol.Job.Review"/>,
+    /// <summary>The kind of job the project has to hand out now, <see cref="DevFlow.Protocol.Job.Recheck"/>,
+    /// the job nearest a merge, then <see cref="DevFlow.Protocol.Job.Review"/>,
     /// then <see cref="DevFlow.Protocol.Job.FeatureReview"/>, then <see cref="DevFlow.Protocol.Job.Fix"/>,
     /// then <see cref="DevFlow.Protocol.Job.FeatureFix"/>, then <see cref="DevFlow.Protocol.Job.Conflict"/>,
     /// then <see cref="DevFlow.Protocol.Job.Read"/>, then <see cref="DevFlow.Protocol.Job.Build"/>, so
@@ -544,6 +574,56 @@ public static class JobStore
             VALUES (@id, @projectId, @userId, @number, @workerId, 'review', @branch, @baseBranch, @check, @commit, @now, @minutes)
             """,
             new { id = claimed.RunId, projectId, userId, number = claimed.Number, workerId, branch = claimed.Branch, baseBranch = claimed.Base, check = claimed.Check, commit = claimed.Commit, now, minutes = run.Minutes },
+            transaction,
+            cancellationToken: cancellationToken));
+        return claimed;
+    }
+
+    /// <summary>
+    /// Takes the project's first card to check again, by <see cref="CardStore.QueueOrder"/>, inside
+    /// <paramref name="transaction"/>, which runs as the project's user, as <see cref="ClaimReview"/>
+    /// takes one to review: locks its row with <c>FOR UPDATE SKIP LOCKED</c>, and records a recheck run
+    /// for the worker, on the build's branch and the base its newest run ran on, with the merge commit
+    /// it checks as its head commit, the <paramref name="check"/> its job carries, from the default
+    /// branch's <c>project.json</c>, and a check's minutes. The card stays waiting for the owner, the
+    /// run under way holding it. Null when there is none.
+    /// </summary>
+    public static async Task<ClaimedRecheck?> ClaimRecheck(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, string check, DateTimeOffset now, bool runNowOnly, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        ArgumentNullException.ThrowIfNull(check);
+        var card = await transaction.Connection!.QuerySingleOrDefaultAsync<ToRecheck>(new CommandDefinition(
+            $"""
+            SELECT cards.number AS Number, cards.picked_title AS Title, cards.picked_body AS Body, b.branch AS Branch, h.base AS Base,
+                   {BranchHeadOf} AS Commit
+            FROM cards
+            JOIN LATERAL (SELECT branch FROM runs
+                          WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number AND runs.kind = 'build'
+                          ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1) b ON true
+            JOIN LATERAL (SELECT base FROM runs
+                          WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number
+                            AND runs.kind IN ('build', 'fix', 'conflict') AND runs.result = 'succeeded'
+                          ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1) h ON true
+            WHERE {Recheckable} AND {RunNowStore.OnlyCards}
+            ORDER BY {CardStore.QueueOrder}
+            LIMIT 1
+            FOR UPDATE OF cards SKIP LOCKED
+            """,
+            new { projectId, watchedSince = Watching.WatchStore.WatchedSince(now), runNowOnly },
+            transaction,
+            cancellationToken: cancellationToken));
+        if (card is null)
+        {
+            return null;
+        }
+
+        var claimed = new ClaimedRecheck(Guid.CreateVersion7(now), card.Number, card.Title, card.Body, card.Branch, card.Base, card.Commit);
+        await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, check_command, head_commit, started_at, run_minutes)
+            VALUES (@id, @projectId, @userId, @number, @workerId, 'recheck', @branch, @baseBranch, @check, @commit, @now, @minutes)
+            """,
+            new { id = claimed.RunId, projectId, userId, number = claimed.Number, workerId, branch = claimed.Branch, baseBranch = claimed.Base, check, commit = claimed.Commit, now, minutes = Setup.SetupStore.CheckMinutes },
             transaction,
             cancellationToken: cancellationToken));
         return claimed;
@@ -1248,6 +1328,8 @@ public static class JobStore
     private sealed record CardToResolve(int Number, string Title, string Body, string Branch, string Base, string FeatureCommit, string DefaultCommit);
 
     private sealed record ToFix(int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, Guid? ReviewId, string Comments, string? Report);
+
+    private sealed record ToRecheck(int Number, string Title, string Body, string Branch, string Base, string Commit);
 
     private sealed record ToReview(int Number, string Title, string Body, string Branch, string Base, string Commit, string Report, string? Check, int CheckExitCode, string? CheckOutput, string? Screenshots, string? ScreenshotsNote);
 

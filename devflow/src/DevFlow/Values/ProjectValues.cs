@@ -70,10 +70,10 @@ public sealed partial class ProjectValues(UserDb database, Vault vault)
     public static readonly IReadOnlyList<string> ReservedNames = ["PATH", "HOME", "LANG", "USER", "SHELL", "TERM"];
 
     /// <summary>Whether a job of <paramref name="kind"/> carries the project's values: every job
-    /// that runs the project's code, a build, a fix, a conflict, a feature's fix, a setup and a
-    /// check. A reading and a review, of a card, a feature or a setup, run none of it.</summary>
+    /// that runs the project's code, a build, a fix, a conflict, a feature's fix, a setup, a check
+    /// and a recheck. A reading and a review, of a card, a feature or a setup, run none of it.</summary>
     public static bool Carries(string kind) =>
-        kind is Job.Build or Job.Fix or Job.Conflict or Job.FeatureFix or Job.Setup or Job.RecipeCheck;
+        kind is Job.Build or Job.Fix or Job.Conflict or Job.FeatureFix or Job.Setup or Job.RecipeCheck or Job.Recheck;
 
     /// <summary>Why <paramref name="name"/> is not a value's name, or null when it is.</summary>
     public static string? NameProblem(string? name)

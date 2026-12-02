@@ -152,6 +152,7 @@ public sealed partial class Dispatcher(
         {
             Decision.Run { Kind: Job.RecipeCheck } => await HandOutCheck(caller, workerId, situation.Version, cancellationToken),
             Decision.Run { Kind: Job.Setup } => await HandOutSetup(caller, workerId, situation.SetupKind!, cancellationToken),
+            Decision.Run { Kind: Job.Recheck } => await HandOutRecheck(caller, workerId, situation.Outside is not null, cancellationToken),
             Decision.Run { Kind: var kind } => await HandOut(caller, workerId, kind, situation.Outside is not null, cancellationToken),
             _ => new NextJob.None(),
         };
@@ -332,6 +333,71 @@ public sealed partial class Dispatcher(
             Url: facts.Url,
             ToCheck: new JobCheck(claimed.Version, claimed.Commit),
             Values: carried));
+    }
+
+    /// <summary>
+    /// Hands the worker the project's next recheck, as <see cref="HandOutCheck"/> hands out a check:
+    /// what the job needs is read first, as the app, outside the lock, the default branch's
+    /// <c>project.json</c> for its check and a key that only fetches, and no credential, since it runs
+    /// no agent; then the card is taken under the project's lock, while the project is not stopped,
+    /// paused, past its daily budget or unwatched, and, outside its schedules, only one an override
+    /// covers, as for any card's job. No work when any of it is not there now.
+    /// </summary>
+    private async Task<NextJob> HandOutRecheck(WorkerCaller caller, Guid workerId, bool outside, CancellationToken cancellationToken)
+    {
+        var (userId, projectId) = (caller.UserId, caller.ProjectId);
+        if (await workers.RepositoryOf(caller, cancellationToken) is not { } repository
+            || await Facts(projectId, userId, repository, cancellationToken) is not { } facts
+            || await Key(projectId, userId, repository, WritePurpose.Fetch, cancellationToken) is not { } key)
+        {
+            return new NextJob.None();
+        }
+
+        var now = Now();
+        var (claimed, carried) = await database.InUserTransaction<(ClaimedRecheck?, IReadOnlyList<JobValue>)>(userId, async transaction =>
+        {
+            if (await watch.HoldUnderLock(transaction, projectId, cancellationToken) != ProjectHold.None
+                || await Pauses.HeldUnderLock(transaction, projectId, cancellationToken) != PauseHold.None
+                || await Usage.DailyBudget.ReachedIn(transaction, projectId, now, cancellationToken) is not null)
+            {
+                return (null, []);
+            }
+
+            var runNowOnly = outside || await Schedules.ScheduleStore.OutsideUnderLock(transaction, projectId, now, cancellationToken);
+            if (await JobStore.ClaimRecheck(transaction, projectId, userId, workerId, facts.Check, now, runNowOnly, cancellationToken) is not { } taken)
+            {
+                return (null, []);
+            }
+
+            // A recheck runs the project's check, so it carries the project's values.
+            return (taken, await values.Open(transaction, userId, projectId, cancellationToken));
+        }, cancellationToken);
+        if (claimed is null)
+        {
+            // Another worker took the card since, or the project was stopped, paused or left its
+            // schedules meanwhile; the key made for it runs out unused.
+            return new NextJob.None();
+        }
+
+        LogHandedOut(log, Job.Recheck, projectId, claimed.Number, claimed.RunId);
+        return new NextJob.Handed(new Job(
+            claimed.RunId,
+            Job.Recheck,
+            new JobCard(claimed.Number, claimed.Title, claimed.Body),
+            new JobRepository(repository.Owner, repository.Name, facts.CloneAddress, facts.DefaultBranch),
+            claimed.Branch,
+            claimed.Base,
+            "",
+            NoSchema,
+            facts.Check,
+            null,
+            key.Value,
+            key.ExpiresAt,
+            new JobCommitter(facts.Committer.Name, facts.Committer.Email),
+            new JobLimits(0, 0m, SetupStore.CheckMinutes),
+            "",
+            Values: carried,
+            ToRecheck: new JobRecheck(claimed.Commit)));
     }
 
     /// <summary>
