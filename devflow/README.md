@@ -1166,10 +1166,12 @@ does. Its read side:
   handed; on GitHub `GET /repos/{owner}/{repo}/git/ref/heads/{branch}`, and in the fake the branch
   in its git repository, the default branch given the fake's first commit when it has none;
 - `ChangedFiles(user, repository, from, head)`: the paths of the files `head` changed since its
-  merge base with `from`, both full commit ids, at most 300, each once, a renamed file by its new
-  path. On GitHub it is `GET /repos/{owner}/{repo}/compare/{from}...{head}?per_page=1`, each
-  file's `filename`, the first page holding every file GitHub lists and one commit, which is not
-  read; in the fake, `git diff --name-only from...head` in the repository's git repository, sorted.
+  merge base with `from`, both full commit ids, at most 300, each path once, a renamed file by its
+  new path and its old, so moving a file out of a folder counts as a change there. On GitHub it is
+  `GET /repos/{owner}/{repo}/compare/{from}...{head}?per_page=1`, each file's `filename` and a
+  rename's `previous_filename`, the first page holding every file GitHub lists and one commit,
+  which is not read; in the fake, `git diff --name-only --no-renames from...head` in the
+  repository's git repository, sorted.
   Handing out a conflict reads it both ways, see "A conflict" under "The end of a feature";
 - `PullRequestFiles(user, repository, number)`: every file the pull request changes, in the host's
   order, each a `ChangedFile` with its path and, for a rename, its old path; the whole list or a
@@ -5784,8 +5786,8 @@ key has `workflows: write`, and a bring in carries whatever the base changed. So
 lock and before any key is made, Dev flow reads the files the base changed since the two parted,
 `ICodeHost.ChangedFiles` from the branch's head to the base's tip, GitHub's compare
 `<head>...<tip>`, each as its watch named it, or as the branch is now for a watch that has named
-none. With none under `.github/workflows/`, in any case of the folders, it is asked with a `Merge`
-key, as always. With one, it is asked with a `MergeCi` key, `contents: write` and
+none, a workflow moved out of the folder counted by its old path. With none under
+`.github/workflows/`, in any case of the folders, it is asked with a `Merge` key, as always. With one, it is asked with a `MergeCi` key, `contents: write` and
 `workflows: write`, when the project's installation has granted the app Workflows, read as the
 settings read `ci_grant` and kept five minutes; without the grant nothing is asked, and the feature
 or card waits for the owner with "<base> changed CI since this card started. Grant the app

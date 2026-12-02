@@ -89,9 +89,11 @@ public interface ICodeHost
     /// <summary>
     /// The paths of the files <paramref name="head"/> changed since its merge base with
     /// <paramref name="from"/>, both full commit ids, as the host compares them, <c>from...head</c>:
-    /// at most <see cref="MostChangedFiles"/>, the most it lists, each once, a renamed file by its
-    /// new path. Read as the app, for a conflict's brief. Not found when there is no such repository
-    /// or commit.
+    /// at most <see cref="MostChangedFiles"/>, the most it lists, each path once, a renamed file by
+    /// its new path and its old, so a file moved out of a folder counts as a change there. Read as
+    /// the app, for a conflict's brief and for the key a bring in is asked with
+    /// (<see cref="Features.BringInKeys"/>), which must see a workflow moved out of
+    /// <c>.github/workflows/</c>. Not found when there is no such repository or commit.
     /// </summary>
     Task<CodeHostResult<IReadOnlyList<string>>> ChangedFiles(Guid userId, Repository repository, string from, string head, CancellationToken cancellationToken);
 

@@ -176,7 +176,8 @@ then and kept five minutes; or for a conflict's run recorded `base_only`, GitHub
 whose merge the worker's root pushes only when its workflows are exactly its base's, see "A
 conflict". Only a bring in makes a `MergeCi` key, and only when the base changed
 `.github/workflows/` since the branch parted from it, by the code host's compare of the two heads,
-and GitHub has granted Workflows; `ICodeHost.BringIn` takes it beside `Merge`, and every other write
+a rename counted at its old path too, the stricter reading, since GitHub may refuse taking a
+workflow away as it refuses changing one, and GitHub has granted Workflows; `ICodeHost.BringIn` takes it beside `Merge`, and every other write
 refuses it, so it can never merge a pull request. GitHub makes that merge itself, with no agent, so a
 clean bring in is the base's changes by construction and needs no check of its tree. Without the
 grant a bring in whose base changed a workflow is not asked, and waits for the owner with what to

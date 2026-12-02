@@ -174,6 +174,11 @@ public sealed class KeepingCurrentTests
     /// them, as the code host's compare would list them.</summary>
     private static readonly IReadOnlyList<string> WithAWorkflow = ["README.md", ".github/workflows/ci.yml"];
 
+    /// <summary>What the code host's compare lists when the base moved a workflow out of
+    /// <c>.github/workflows/</c>: the file at its new path and its old, as
+    /// <see cref="ICodeHost.ChangedFiles"/> lists a rename.</summary>
+    private static readonly IReadOnlyList<string> MovedOutOfWorkflows = ["ci/deploy.yml", ".github/workflows/deploy.yml"];
+
     /// <summary>A feature's bring in and a card's.</summary>
     public static TheoryData<string> BringIns() => ["feature", "card"];
 
@@ -220,8 +225,10 @@ public sealed class KeepingCurrentTests
         // Main changed a workflow since the branch parted from it, and the app may write them: the
         // bring in is asked with a key for both, read by comparing the branch's head with main's
         // tip. With no workflow among main's changes, it is asked with the merging key, as before,
-        // though the grant is there.
-        foreach (var (changed, purpose) in new[] { (WithAWorkflow, "merge_ci"), (["README.md"], "merge") })
+        // though the grant is there. A workflow main moved out of the folder is listed by the code
+        // host at its old path as well as its new, so it asks for both too, the stricter reading,
+        // since GitHub may refuse taking a workflow away as it refuses changing one.
+        foreach (var (changed, purpose) in new[] { (WithAWorkflow, "merge_ci"), (MovedOutOfWorkflows, "merge_ci"), (["README.md"], "merge") })
         {
             var (jobs, bring) = await Behind(which);
             await using var _ = jobs;
