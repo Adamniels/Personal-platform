@@ -473,13 +473,13 @@ feature comes first, in the list "Features", in the order the answer gives, each
 `Card` titled "Feature #<number>", its state as a status beside it; its title as the card's hero
 label, in the heading font at `--text-hero-size`, a link to the feature's page, see "A feature's
 page"; a mono line, "<landed> of <total> landed", its cards in `done` of its cards but an ignored
-one, with its parent's number linked to the issue as a card's is; its reason; the steps of
+one and the owner's steps, with its parent's number linked to the issue as a card's is; its reason; the steps of
 "Progress bar and meter", one 8px pill per card counted, landed in `--accent`, the first not landed,
 the current one, with no fill and a 1px `--accent-border`, the rest `--surface-3`, an image named by
 the mono line; and its cards in their order, in the list "Cards of #<number>", each an inset row:
 its number, `#12` in the mono font, a link to the issue on GitHub in a new tab when its address is
 https and plain text otherwise; its title, as text, a link to the card's page; its state as a
-status, "Queued" and "Held" `idle`, "Ignored", "Stopped" and "Too thin to build", a card read as
+status, "Queued", "Held" and the owner's step, "Your step", `idle`, "Ignored", "Stopped" and "Too thin to build", a card read as
 too thin, `failed`, "Reading", "Building", "Checking", "Reviewing" and "Fixing" `running`,
 "Waiting for you" and a feature's "Ready for you" `needs-you` and "Done" `done`; and its reason
 under them as a caption. A feature's fix rounds are on its own page, since the list carries none.
@@ -5193,7 +5193,8 @@ column stacking under the main one on phone. The main column:
   answered one is one plain line under its card: what was chosen, the `done` status "Fine as it
   is", "Sent back", or "Confirmed by merging" for one merging confirmed, and "answered <when>". A
   refused answer reads the story again and shows an alert under the decision.
-- **"Cards"**, "<landed> of <all> landed" in mono on its right, an ignored card in neither, over a
+- **"Cards"**, "<landed> of <all> landed" in mono on its right, an ignored card and the owner's
+  step in neither, over a
   steps bar, one step per card, landed, the first not landed current, the rest to do: the list
   "Cards of the feature", each card a row in order, its number in mono, its title linked to its
   page, a badge "<n> decisions" while it has open ones, its state, "Landed" once done, and, on each
