@@ -14,7 +14,11 @@ namespace DevFlow.Cards;
 public static class CardStore
 {
     /// <summary>The states of a card that has not started, which picking sets.</summary>
-    private static readonly string[] NotStarted = ["queued", "held", "ignored"];
+    private static readonly string[] NotStarted = ["queued", "held", "ignored", OwnerStep];
+
+    /// <summary>The state of a card that is the owner's step, by the owner step label: never queued,
+    /// read or handed out, and holding back only what is blocked by it.</summary>
+    public const string OwnerStep = "owner_step";
 
     /// <summary>The states of a card whose run is under way, which finishes before its card is
     /// removed.</summary>
@@ -42,7 +46,10 @@ public static class CardStore
     /// <item>A new card is inserted where picking put it.</item>
     /// <item>A card that has not started is put where picking put it now.</item>
     /// <item>A card that has started stays where it is, unless picking ignores it now, when it
-    /// is ignored with the reason; its record is replaced when the owner changed it. A landed card
+    /// is ignored with the reason, or picking finds it the owner's step while no run of it is under
+    /// way and it is not done, when it is his step; its record is replaced when the owner changed
+    /// it. An owner's step whose run is under way finishes first, and is his step at the read
+    /// after. A landed card
     /// whose issue is found open after the app closed it says only his comment sends it back,
     /// <see cref="Features.SendingBack.OpenAgain"/>, and nothing once it is closed again.</item>
     /// </list>
@@ -179,7 +186,13 @@ public static class CardStore
 
             var before = stored.GetValueOrDefault(card.Number);
             var started = before is not null && HasStarted(before);
-            var (state, reason, waitsFor) = started && card.Verdict != Verdict.Ignored
+            var stays = started && card.Verdict switch
+            {
+                Verdict.Ignored => false,
+                Verdict.OwnerStep => Running.Contains(before!.State, StringComparer.Ordinal) || before.State == "done",
+                _ => true,
+            };
+            var (state, reason, waitsFor) = stays
                 ? (before!.State, before.ToldLanded ? Features.SendingBack.OpenAgain : before.Reason, before.WaitsFor)
                 : (State(card.Verdict), card.Reason, card.WaitsFor.ToArray());
             var changed = before is null
@@ -324,17 +337,17 @@ public static class CardStore
     /// <summary>
     /// The number of the card that holds a card of a feature back, as SQL over <c>cards</c>: the
     /// nearest before it in its feature that is not <c>done</c>, <c>stopped</c>, <c>refused</c> or
-    /// <c>held</c>, so whatever else it is, queued, ignored, read, needing the owner's answers, under
+    /// <c>held</c>, nor the owner's step, so whatever else it is, queued, ignored, read, needing the owner's answers, under
     /// way or waiting for the owner, it comes first: a card that needs answers is meant to come
     /// first, as a queued card is, and later cards build on it. Null for a card with none before it in such a state, and for a card on its
-    /// own. A stopped, refused or held card holds back only itself, and what is blocked by it on
+    /// own. A stopped, refused or held card, and the owner's step, holds back only itself, and what is blocked by it on
     /// GitHub, which picking records in <c>waits_for</c>. See "A feature's cards, one at a time" in
     /// devflow/docs/devflow-architecture.md.
     /// </summary>
     public const string HeldBackBy = """
         (SELECT e.number FROM cards e
          WHERE e.project_id = cards.project_id AND e.feature_id = cards.feature_id AND e.position < cards.position
-           AND e.state NOT IN ('done', 'stopped', 'refused', 'held')
+           AND e.state NOT IN ('done', 'stopped', 'refused', 'held', 'owner_step')
          ORDER BY e.position DESC LIMIT 1)
         """;
 
@@ -427,6 +440,7 @@ public static class CardStore
         Verdict.Queued => "queued",
         Verdict.Held => "held",
         Verdict.Ignored => "ignored",
+        Verdict.OwnerStep => OwnerStep,
         _ => throw new ArgumentOutOfRangeException(nameof(verdict), verdict, "not a verdict"),
     };
 

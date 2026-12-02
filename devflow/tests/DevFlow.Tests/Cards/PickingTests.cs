@@ -369,6 +369,67 @@ public sealed class PickingTests
         Assert.Contains(reading.Host.Calls, call => call.Operation == "LabelledIssues" && call.Argument == "agent: go");
     }
 
+    [Fact]
+    public async Task AnOwnerStepIsNeverQueued()
+    {
+        var (reading, project) = await Start();
+        await using var _ = reading;
+        // 12 is the owner's step, its label matched whatever its case; 14 is one something still
+        // blocks; 13 is a card as any other.
+        Stage(reading, Reading.Reading.Alice, [Card(12, labels: ["devflow", "Owner-Task"]), Card(13), Card(14, labels: ["devflow", "owner-task"], blockedBy: [13])]);
+
+        await Read(reading, project);
+
+        var cards = await Cards(reading, project);
+        Assert.Equal(
+            [(12, "owner_step", "Your step, by the label owner-task", ""), (13, "queued", null, ""), (14, "owner_step", "Your step, by the label owner-task, waits for #13", "#13")],
+            cards.Select(card => (card.Number, card.State, card.Reason, string.Join(", ", card.WaitsFor))));
+        // Picked as any card is, so what the owner wrote is kept.
+        Assert.Equal("Card 12", cards[0].PickedTitle);
+        Assert.Equal([13], await CardStore.Queue(reading.Door, Reading.Reading.Alice, project, Ct));
+    }
+
+    [Fact]
+    public async Task TheOwnerStepLabelCountsWhoeverPutItOn()
+    {
+        var (reading, project) = await Start();
+        await using var _ = reading;
+        // The pick-up label the owner put on; the owner's step label a stranger put on.
+        var events = new LabelEvent[]
+        {
+            new("devflow", LabelChange.Added, Owner, At),
+            new("owner-task", LabelChange.Added, Stranger, At.AddMinutes(5)),
+        };
+        Stage(reading, Reading.Reading.Alice, [Card(12, labels: ["devflow", "owner-task"]) with { LabelEvents = events }]);
+
+        await Read(reading, project);
+
+        var card = Assert.Single(await Cards(reading, project));
+        Assert.Equal(("owner_step", "Your step, by the label owner-task"), (card.State, card.Reason));
+        Assert.Empty(await CardStore.Queue(reading.Door, Reading.Reading.Alice, project, Ct));
+    }
+
+    [Fact]
+    public async Task AnOwnerStepUnderWayFinishesFirst()
+    {
+        var (reading, project) = await Start();
+        await using var _ = reading;
+        Stage(reading, Reading.Reading.Alice, [Card(12)]);
+        await Read(reading, project);
+        await SetState(reading, project, 12, "building");
+
+        // The label put on while its run is under way does not stop it.
+        Stage(reading, Reading.Reading.Alice, [Card(12, labels: ["devflow", "owner-task"])]);
+        await Read(reading, project);
+        Assert.Equal("building", Assert.Single(await Cards(reading, project)).State);
+
+        // Its run over, it is the owner's step.
+        await SetState(reading, project, 12, "stopped");
+        await Read(reading, project);
+        var after = Assert.Single(await Cards(reading, project));
+        Assert.Equal(("owner_step", "Your step, by the label owner-task"), (after.State, after.Reason));
+    }
+
     /// <summary>A stored card, set by property: Dapper reads <c>text[]</c> as an array no
     /// constructor parameter matches.</summary>
     internal sealed class CardRow

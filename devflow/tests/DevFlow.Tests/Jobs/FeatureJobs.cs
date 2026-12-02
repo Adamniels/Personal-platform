@@ -23,10 +23,11 @@ internal static class FeatureJobs
     public static FakeIssue Parent(int number, string title, IReadOnlyList<int> cards, string? body = null) =>
         Jobs.Card(number, title, body ?? $"The whole of feature {number}.") with { SubIssues = [.. cards.Select(card => new FakeSubIssue(card, null))] };
 
-    /// <summary>A sub-issue the owner wrote, with no label of its own, blocked by
-    /// <paramref name="blockedBy"/> in the same repository.</summary>
-    public static FakeIssue Sub(int number, string? title = null, IReadOnlyList<int>? blockedBy = null) =>
-        Jobs.Card(number, title, labels: []) with { BlockedBy = blockedBy ?? [] };
+    /// <summary>A sub-issue the owner wrote, with no label of its own unless
+    /// <paramref name="labels"/> gives some, blocked by <paramref name="blockedBy"/> in the same
+    /// repository.</summary>
+    public static FakeIssue Sub(int number, string? title = null, IReadOnlyList<int>? blockedBy = null, IReadOnlyList<string>? labels = null) =>
+        Jobs.Card(number, title, labels: labels ?? []) with { BlockedBy = blockedBy ?? [] };
 
     /// <summary>Ends every run of the card under way, as its result coming back would, and puts the
     /// card in <paramref name="state"/>, as the merge of its pull request or a stop would.</summary>

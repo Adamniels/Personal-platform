@@ -67,19 +67,19 @@ public sealed class ProjectSummaryTests
     }
 
     /// <summary>Every group names only card states, each in exactly one group, and every state the
-    /// cards table allows but <c>ignored</c> is in one.</summary>
+    /// cards table allows but <c>ignored</c> and <c>owner_step</c> is in one.</summary>
     [Fact]
-    public void EveryCardStateIsInOneGroupButIgnored()
+    public void EveryCardStateIsInOneGroupButIgnoredAndOwnerSteps()
     {
         string[] allowed =
         [
             "queued", "reading", "needs_answers", "building", "checking", "reviewing", "fixing", "waiting_for_owner",
-            "done", "stopped", "refused", "held", "ignored",
+            "done", "stopped", "refused", "held", "ignored", "owner_step",
         ];
         var grouped = ProjectSummaries.Groups.SelectMany(group => group.Value).ToList();
 
         Assert.Equal(grouped.Count, grouped.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(allowed.Where(state => state != "ignored").Order(StringComparer.Ordinal), grouped.Order(StringComparer.Ordinal));
+        Assert.Equal(allowed.Where(state => state is not ("ignored" or "owner_step")).Order(StringComparer.Ordinal), grouped.Order(StringComparer.Ordinal));
     }
 
     [Fact]
