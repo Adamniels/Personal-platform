@@ -179,6 +179,28 @@ public sealed class FakeWorkerTests
     }
 
     [Fact]
+    public async Task ACheckKeptRunningSendsNothingBack()
+    {
+        await using var jobs = await Jobs.Start([Jobs.Card(1)], read: false, checkedRecipe: false);
+
+        // With for_check, the check it is handed is taken and stays under way, as a worker at it.
+        var response = await jobs.Routes.App.SendJson("POST", Path, Contract.Token, new JsonObject
+        {
+            ["project_id"] = jobs.Project,
+            ["keep_running"] = true,
+            ["for_check"] = true,
+        }.ToJsonString());
+
+        Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
+        Assert.Equal(DevFlow.Protocol.Job.RecipeCheck, (string)(await Workers.Workers.Json(response))["kind"]!);
+        var run = Assert.Single(await jobs.Runs());
+        Assert.Null(run.FinishedAt);
+        var setup = JsonNode.Parse(await Harness.Body(await jobs.Routes.App.Get($"/devflow/api/projects/{jobs.Project}/setup", Contract.Token)))!;
+        Assert.True((bool)setup["checking"]!);
+        Assert.Equal(DevFlow.Jobs.FakeWorkerEndpoints.Name, (string)setup["check_worker"]!);
+    }
+
+    [Fact]
     public async Task AnotherUsersProjectIsNotFound()
     {
         await using var jobs = await Jobs.Start();

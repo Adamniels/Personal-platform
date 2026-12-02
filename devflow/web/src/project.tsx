@@ -505,6 +505,7 @@ export function ProjectPage({
 						<SetupPanel
 							id={id}
 							setup={setup}
+							now={now}
 							checkAgain={checkAgain}
 							mergeSetup={mergeSetup}
 							runSetupAgain={runSetupAgain}

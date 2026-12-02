@@ -869,6 +869,39 @@ def test_a_project_setting_up_follows_the_look(
     assert_the_look(page, "a project setting up")
     capture(page, "devflow-project-setting-up")
 
+    # On to the check: I accept the settings and give the value its setup
+    # listed, and a worker on the recipe takes the check and is still at it.
+    steps.nth(2).get_by_role("button", name="Accept").click()
+    expect(steps.nth(3)).to_have_attribute("aria-current", "step")
+    given = page.request.put(
+        f"/devflow/api/projects/{project}/values/STRIPE_TEST_KEY",
+        data={"value": "throwaway"},
+        headers={"Origin": base_url},
+    )
+    assert given.status == 204, given.text()
+    taken = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={"project_id": project, "keep_running": True, "for_check": True},
+        headers={"Origin": base_url},
+    )
+    assert taken.status == 200, taken.text()
+    assert taken.json()["kind"] == "check"
+
+    # The check step says it runs, on which worker, since when and for how
+    # long, the time ticking.
+    page.reload()
+    check = steps.nth(5)
+    expect(check).to_have_attribute("aria-current", "step")
+    expect(check.get_by_text("Running", exact=True)).to_be_visible()
+    line = check.get_by_text(
+        re.compile(r"^Running on devflow-fake-worker since \d{2}:\d{2}, \d+ s$")
+    )
+    expect(line).to_be_visible()
+    before = line.inner_text()
+    expect(line).not_to_have_text(before, timeout=3000)
+    assert_the_look(page, "a project setting up with its check running")
+    capture(page, "setup-check-running")
+
 
 def test_the_settings_page_follows_the_look(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world

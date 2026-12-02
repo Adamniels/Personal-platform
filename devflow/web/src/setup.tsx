@@ -22,6 +22,7 @@ import { StepsBar } from "./cards";
 import { CommentBox } from "./comment-box";
 import { ArrowLink, Detail, Tiles } from "./detail";
 import { EditSettings } from "./project";
+import { elapsed, useTicking } from "./running";
 import { sentence } from "./sentence";
 import styles from "./setup.module.css";
 import { type ValuesApi, ValuesSection } from "./values";
@@ -96,6 +97,9 @@ export const STEP_NOW: Record<string, string> = {
 export const NEWER_FAILED =
 	"The newest version of this project's setup failed its check, so its workers on that version get no work.";
 export const CHECK_RUNNING = "The check is running.";
+/** The running check's line: its worker, since when and for how long. */
+export const checkRunningLine = (worker: string, since: string, ms: number) =>
+	`Running on ${worker} since ${TIME.format(new Date(since))}, ${elapsed(ms)}`;
 export const AGAIN_ASKED =
 	"Another check was asked for: the next worker on this version runs it.";
 export const NOT_ASKED = "Another check was not asked for. Try again.";
@@ -171,6 +175,9 @@ export const setupShows = (setup: ProjectSetup) =>
 /** The address of one of a check's pictures. */
 export const pictureUrl = (id: string, check: string, name: string) =>
 	`/devflow/api/projects/${encodeURIComponent(id)}/setup/checks/${encodeURIComponent(check)}/pictures/${encodeURIComponent(name)}`;
+
+/** A time of today, as a running check's start is said. */
+const TIME = new Intl.DateTimeFormat("en-GB", { timeStyle: "short" });
 
 const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
 	dateStyle: "medium",
@@ -272,6 +279,7 @@ export const settingUpLine = ({ done, total, mine }: SetupProgress) =>
 export function SetupPanel({
 	id,
 	setup,
+	now,
 	checkAgain,
 	mergeSetup,
 	runSetupAgain,
@@ -282,6 +290,9 @@ export function SetupPanel({
 }: {
 	id: string;
 	setup: ProjectSetup;
+	/** The time, in milliseconds since the epoch, a running check's time is
+	 * counted to. */
+	now: () => number;
 	/** Reads and gives the project's values, for the values step. */
 	values: ValuesApi;
 	checkAgain: SetupApi["checkAgain"];
@@ -298,6 +309,7 @@ export function SetupPanel({
 		<CheckStep
 			id={id}
 			setup={setup}
+			now={now}
 			checkAgain={checkAgain}
 			sendSetupBack={sendSetupBack}
 			reload={reload}
@@ -441,12 +453,14 @@ function DoneLine({ step, setup }: { step: string; setup: ProjectSetup }) {
 function CheckStep({
 	id,
 	setup,
+	now,
 	checkAgain,
 	sendSetupBack,
 	reload,
 }: {
 	id: string;
 	setup: ProjectSetup;
+	now: () => number;
 	checkAgain: SetupApi["checkAgain"];
 	sendSetupBack: SetupApi["sendSetupBack"];
 	reload: () => Promise<unknown>;
@@ -472,7 +486,16 @@ function CheckStep({
 		<div className={styles.run}>
 			{setup.checking ? (
 				<p className={styles.line}>
-					<Status tone="running">Running</Status> {CHECK_RUNNING}
+					<Status tone="running">Running</Status>{" "}
+					{setup.check_worker !== null && setup.check_started_at !== null ? (
+						<RunningCheck
+							worker={setup.check_worker}
+							since={setup.check_started_at}
+							now={now}
+						/>
+					) : (
+						CHECK_RUNNING
+					)}
 				</p>
 			) : check === null ? (
 				<p className={styles.line}>{STEP_NOW.check}</p>
@@ -505,6 +528,22 @@ function CheckStep({
 			)}
 		</div>
 	);
+}
+
+/** The running check's worker, since when, and how long it has run, ticking
+ * each second as the running list's time does, so a check that runs is told
+ * from one that never started. */
+function RunningCheck({
+	worker,
+	since,
+	now,
+}: {
+	worker: string;
+	since: string;
+	now: () => number;
+}) {
+	const at = useTicking(now);
+	return <span>{checkRunningLine(worker, since, at - Date.parse(since))}</span>;
 }
 
 /** The settings step while it waits: the preset the setup run proposed as

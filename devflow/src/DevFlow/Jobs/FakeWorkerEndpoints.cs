@@ -34,7 +34,8 @@ namespace DevFlow.Jobs;
 /// JSON, which it puts where a worker pushes them. With <paramref name="KeepRunning"/>, it takes the
 /// job and sends nothing back, as a worker still at it, so the card stays where taking it put it; no result is
 /// needed then. With <paramref name="ForCheck"/>, the prepared result is a check's and
-/// ends the check or the card's recheck the worker is handed, as a check's worker sends it; without
+/// ends the check or the card's recheck the worker is handed, as a check's worker sends it, or with
+/// <paramref name="KeepRunning"/> too leaves it taken and running, its first lines posted; without
 /// it, a check the worker is handed first is passed, as a recipe that works, and a recheck as a clean
 /// bring in that works, and the next job taken, so a test of anything after setting up, or after a
 /// bring in, never meets it. With <paramref name="Setup"/>, it says hello as a worker built
@@ -246,6 +247,12 @@ public static class FakeWorkerEndpoints
             if (job.Kind is not (Job.RecipeCheck or Job.Recheck))
             {
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Not a check", detail: $"the job handed out is a {job.Kind}, not a check; it was taken and is left running");
+            }
+
+            if (keepRunning)
+            {
+                // A check taken and still running, as a worker at it: nothing comes back.
+                return TypedResults.Ok(new FakeWorkerRan(job.JobId, job.Kind, job.Card?.Number, job.Branch, null, job.Brief));
             }
 
             // A check and a recheck read the commit they were handed and push nothing, so they name

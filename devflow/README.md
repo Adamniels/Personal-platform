@@ -3427,7 +3427,9 @@ more, and a read that fails leaves what is shown. The current step shows:
   again. Once the step is done it closes to its line, as every done step does.
 - **The worker**: that each machine it is placed on, under Workers, builds a worker from the recipe
   and starts it.
-- **The check**: that one is running, or who runs it, and the newest check with its output, the
+- **The check**: while one runs, "Running" and "Running on <worker> since <time>, <duration>",
+  the duration ticking each second as the running list's does, or before one ran who runs it; and
+  the newest check with its output, the
   last 200 lines, and its pictures, with "Check again" as the primary when it failed, and "Send back
   with a comment" when it may be, which opens a box labelled "What should the setup do
   differently?".
@@ -3443,7 +3445,8 @@ each; a project merely setting up is not listed, since a project connected only 
 this repository's runner would sit there for good.
 
 **In the fake mode**, the fake worker passes a check it is handed unasked, so a test of anything
-after setting up never meets it; with `for_check`, its prepared result ends the check instead. The
+after setting up never meets it; with `for_check`, its prepared result ends the check instead, and
+with `keep_running` too it takes the check and leaves it running, sending nothing back. The
 tests' harness takes every version its workers report as checked, `RecipesChecked`, unless a test of
 setting up turns it off.
 
