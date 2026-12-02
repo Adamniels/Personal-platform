@@ -1081,6 +1081,14 @@ against it, red when it is more. Dev flow does not refuse a placement that does 
 memory changes with a setting and is unknown while Docker is not running, so the page says it and
 the owner decides.
 
+**A worker gets 1 GB of `/dev/shm`**, `--shm-size 1g`, whatever its memory per worker. Docker
+gives a container 64 MB unless told otherwise, and Chromium, in a project's end to end tests and
+in the worker's pictures, keeps its shared memory there and crashes when it fills, as a card of
+fodr-hackathon's did. It is a ceiling, not a reservation: its pages count against `--memory` only
+as they are used, so it reserves nothing and cannot let a worker exceed its memory. Not
+`--ipc=host`, which Playwright's docs suggest, since it would share the IPC namespace of Docker's
+VM with every other container there, the hosted copy's among them.
+
 **Online is a minute.** A machine is online while it was seen less than 60 seconds ago, by
 enrolling or by `hello`; the program says hello every few seconds, so a minute is several missed in
 a row rather than one slow request.
