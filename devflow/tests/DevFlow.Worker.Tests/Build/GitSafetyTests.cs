@@ -176,6 +176,8 @@ public sealed class GitSafetyTests
                 readable.AddRange(Bench.Files(bench.Folders.Work).Concat(Bench.Files(bench.Folders.Handover)).Where(file => Holds(file.Text)).Select(file => file.Path));
                 remotes = await Bench.Git(spec.WorkingDirectory, "remote", "-v");
                 config = await Bench.Git(spec.WorkingDirectory, "config", "--list", "--show-origin");
+                // It leaves work behind, so there is a commit beyond the base and the branch is pushed.
+                await File.WriteAllTextAsync(Path.Combine(spec.WorkingDirectory, "greeting.txt"), "Hello\n", Ct);
             });
         var agent = new ClaudeCodeAgent(claude, ClaudeCodeOptions.Default, new WorkerLog(TextWriter.Null, TimeProvider.System));
 

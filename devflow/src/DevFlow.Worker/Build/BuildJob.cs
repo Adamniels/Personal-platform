@@ -22,7 +22,8 @@ namespace DevFlow.Worker.Build;
 /// can write, into its working copy, and works
 /// there as <c>agent</c> within the time limit; what it left uncommitted is committed in its copy,
 /// as it; root fetches its branch back; the check runs as <c>agent</c> on a clean clone of that
-/// commit; root pushes it, never forced; the result goes to Dev flow; and the job's folders are
+/// commit; root pushes it, never forced, and for a card's build or fix only when it holds a commit
+/// beyond its base; the result goes to Dev flow; and the job's folders are
 /// removed. See "The worker" in devflow/README.md, and "Workers" in
 /// devflow/docs/devflow-architecture.md for why.
 /// </summary>
@@ -183,6 +184,13 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
                 return new Outcome(result.Failure, result, check, null);
             }
 
+            // A card's build or fix pushes only a branch with a commit beyond its base, as a stop
+            // does, so a run that made nothing leaves no branch at its base's commit behind.
+            if (job.Kind is Job.Build or Job.Fix && !await BeyondBase(job, paths, head, stopping))
+            {
+                return Stop.IsCancellationRequested ? Outcome.WasStopped(result, null) : new Outcome(result.Failure, result, check, null);
+            }
+
             var pushed = await Push(job, paths, head, stopping);
             if (pushed is { } refused)
             {
@@ -236,10 +244,8 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
         {
             await KeepUncommitted(paths, StoppedWork, stopping);
             var head = await FetchBack(job, paths, start, stopping);
-            var counted = await Git.AsRoot(paths, ["rev-list", "--count", $"refs/heads/{job.Base}..{head}"], stopping);
-            if (counted.ExitCode != 0 || counted.Stdout.Trim() == "0")
+            if (!await BeyondBase(job, paths, head, stopping))
             {
-                Log.Write($"{job.Branch} has nothing beyond {job.Base}, so nothing is pushed.");
                 return Outcome.WasStopped(agent, null);
             }
 
@@ -256,6 +262,21 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
             Log.Write($"What the run did could not be kept: {failed.Message}.");
             return Outcome.WasStopped(agent, null);
         }
+    }
+
+    /// <summary>Whether the branch at <paramref name="head"/> has a commit beyond the job's base,
+    /// read as root in its own repository; a count git cannot give is none. None is logged, since
+    /// the branch is then not pushed: the rule of a card's build, its fix and a stop.</summary>
+    private async Task<bool> BeyondBase(Job job, JobPaths paths, string head, CancellationToken stopping)
+    {
+        var counted = await Git.AsRoot(paths, ["rev-list", "--count", $"refs/heads/{job.Base}..{head}"], stopping);
+        if (counted.ExitCode == 0 && counted.Stdout.Trim() != "0")
+        {
+            return true;
+        }
+
+        Log.Write($"{job.Branch} has nothing beyond {job.Base}, so nothing is pushed.");
+        return false;
     }
 
     /// <summary>Whether the agent succeeded with a report that matches its form and is done, read

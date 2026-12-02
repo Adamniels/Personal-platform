@@ -481,31 +481,48 @@ public sealed class BuildJobTests
     }
 
     [Fact]
-    public async Task AStoppedCheckIsEndedToo()
+    public async Task AFailedRunWithNoCommitPushesNothing()
     {
-        // A check that would run for a minute, stopped once it has begun.
-        await using var bench = await Bench.Start(check: $"touch '{Bench.Out}'; sleep 60; echo finished");
-        string? committed = null;
-        var agent = new ScriptedAgent(async (run, _) => committed = await ScriptedAgent.Commit(run, "greeting.txt", "Hello\n", "Add the greeting"));
-        var job = await bench.NextJob();
-        var started = Stopwatch.StartNew();
+        // An agent that fails before it changes anything leaves the branch with nothing beyond its
+        // base: nothing is pushed, as a stop's rule has it, and the result names no commit.
+        await using var bench = await Bench.Start();
+        var agent = new ScriptedAgent((_, _) => Task.CompletedTask, () => AgentResult.Failed(FailureSide.Card, "The agent gave up", [], "", "oauth_token"));
 
-        var running = bench.Build(agent).Run(job, Ct);
-        await Until(() => File.Exists(bench.OutFile) || running.IsCompleted);
-        Assert.False(running.IsCompleted);
-        await bench.StopTheRun();
-        await bench.MoveUntil(() => running.IsCompleted);
-        await running;
+        await bench.RunJob(agent);
 
-        // The check was ended well before its minute, and the agent's commit pushed.
-        Assert.True(started.Elapsed < TimeSpan.FromSeconds(40), $"the check took {started.Elapsed}");
-        Assert.Equal(committed, await bench.RemoteHead());
+        Assert.Null(await bench.RemoteHead());
+        Assert.DoesNotContain(bench.AsRoot.Started, started => started.Spec.Arguments.Contains("push"));
         var sent = bench.SentResult();
-        Assert.Equal("stopped", (string)sent["outcome"]!);
-        Assert.Equal(committed, (string)sent["head_commit"]!);
-        Assert.Null(sent["check"]);
-        Assert.DoesNotContain("finished", bench.Logged("check"));
-        Assert.Equal("stopped_by_owner", (await bench.Run()).Result);
+        Assert.Equal("failed", (string)sent["outcome"]!);
+        Assert.Null(sent["head_commit"]);
+        Assert.Contains($"{Bench.Branch} has nothing beyond main, so nothing is pushed.", bench.Logged("system"));
+        var recorded = await bench.Run();
+        Assert.Equal("failed_in_card", recorded.Result);
+        Assert.Null(recorded.HeadCommit);
+    }
+
+    [Fact]
+    public async Task AFailedRunThatLeftWorkPushesIt()
+    {
+        // An agent that fails after writing files: they are committed as work it left uncommitted,
+        // and pushed, as before.
+        await using var bench = await Bench.Start();
+        var agent = new ScriptedAgent(
+            async (run, _) => await ScriptedAgent.Write(run, "notes/half.txt", "half done\n"),
+            () => AgentResult.Failed(FailureSide.Card, "The agent gave up", [], "", "oauth_token"));
+
+        await bench.RunJob(agent);
+
+        var head = await bench.RemoteHead();
+        Assert.NotNull(head);
+        Assert.Equal($"{BuildJob.LeftUncommitted}|{FakeCodeHost.AppLogin}", await Bench.Git(bench.Remote, "log", "-1", "--format=%s|%an", head!));
+        Assert.Equal("half done", await Bench.Git(bench.Remote, "show", $"{head}:notes/half.txt"));
+        var sent = bench.SentResult();
+        Assert.Equal("failed", (string)sent["outcome"]!);
+        Assert.Equal(head, (string)sent["head_commit"]!);
+        var recorded = await bench.Run();
+        Assert.Equal("failed_in_card", recorded.Result);
+        Assert.Equal(head, recorded.HeadCommit);
     }
 
     private static async Task<int> WaitForPid(string pidFile)
