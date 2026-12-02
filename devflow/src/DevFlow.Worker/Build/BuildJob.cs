@@ -527,15 +527,18 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
     /// <summary>Root pushes the head commit to the job's branch from its own repository, with a
     /// fresh push key, never with force. Null when it was pushed; the failure when it was not: in
     /// the card when the work changes a workflow the run may not push, see
-    /// <see cref="WorkflowChange"/>, and outside it when Dev flow gave no key or the code host
-    /// refused the push.</summary>
+    /// <see cref="WorkflowChange"/>, or a conflict's merge carries workflows that are not its
+    /// base's, see <see cref="ConflictWorkflows"/>, and outside it when Dev flow gave no key or the
+    /// code host refused the push.</summary>
     private async Task<AgentFailure?> Push(Job job, JobPaths paths, string head, CancellationToken stopping)
     {
-        // A conflict is never checked: its merge brings in what the default branch changed, its
-        // workflows among them, which is not the agent's work to judge.
-        if (job.Kind != Job.Conflict && job.CiChanges != CiChanges.Allowed && await WorkflowChange(job, paths, head, stopping) is { } changed)
+        var refused = job.Kind == Job.Conflict
+            ? await ConflictWorkflows(job, paths, head, stopping)
+            : job.CiChanges != CiChanges.Allowed && await WorkflowChange(job, paths, head, stopping) is { } changed
+                ? CiChanges.Refusal(job.CiChanges, changed)
+                : null;
+        if (refused is not null)
         {
-            var refused = CiChanges.Refusal(job.CiChanges, changed);
             Log.Write($"Not pushed: {refused}.");
             return new AgentFailure(FailureSide.Card, refused);
         }
@@ -583,6 +586,50 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
         return ChangedPaths(changed.Stdout).FirstOrDefault(IsWorkflow);
     }
 
+    /// <summary>
+    /// Why a conflict's merge at <paramref name="head"/> is not pushed, or null when it may be. Its
+    /// <c>.github/workflows/</c> must be exactly that of the base commit it brought in, the one Dev
+    /// flow handed out, whatever <see cref="Job.CiChanges"/> says: then it carries what the base
+    /// changed there and nothing of the agent's or the branch's own, and anything else waits for the
+    /// owner, <see cref="CiChanges.BeyondBase"/>. Without <see cref="CiChanges.BaseOnly"/>, the push
+    /// key may not write workflows, so a merge whose workflows differ from the branch's head, which
+    /// GitHub would refuse with it, is not pushed either, <see cref="CiChanges.BaseChangedCi"/>.
+    /// Read as root in its own repository, which holds both commits once the agent's merge is
+    /// fetched back.
+    /// </summary>
+    private async Task<string?> ConflictWorkflows(Job job, JobPaths paths, string head, CancellationToken stopping)
+    {
+        var conflict = job.ToResolve ?? throw new StepFailed(FailureSide.OutsideCard, "The conflict job named no commits to resolve");
+        if (await WorkflowDifference(paths, conflict.DefaultCommit, head, stopping) is { } beyond)
+        {
+            Log.Write($"{beyond} differs between the merge and {job.Base}'s commit {conflict.DefaultCommit}.");
+            return CiChanges.BeyondBase(job.Base);
+        }
+
+        if (job.CiChanges != CiChanges.BaseOnly && await WorkflowDifference(paths, conflict.FeatureCommit, head, stopping) is { } carried)
+        {
+            Log.Write($"{carried} differs between the merge and the branch's head {conflict.FeatureCommit}, and the run may not write workflows.");
+            return CiChanges.BaseChangedCi(job.Base);
+        }
+
+        return null;
+    }
+
+    /// <summary>The first path under <c>.github/workflows/</c>, in any case, that differs between
+    /// the trees of <paramref name="from"/> and <paramref name="head"/>, or null: added, removed or
+    /// changed, read by <c>git diff --name-status</c> without renames, so a moved file counts at
+    /// both paths.</summary>
+    private async Task<string?> WorkflowDifference(JobPaths paths, string from, string head, CancellationToken stopping)
+    {
+        var changed = await Git.AsRoot(paths, ["diff", "--name-status", "-z", "--no-renames", "--no-color", "--no-ext-diff", from, head], stopping);
+        if (changed.ExitCode != 0)
+        {
+            throw new StepFailed(FailureSide.OutsideCard, $"The workflows of the merge could not be compared: {Said(changed.Stderr)}");
+        }
+
+        return ChangedPaths(changed.Stdout).FirstOrDefault(IsWorkflow);
+    }
+
     /// <summary>Every path <c>git diff --name-status -z</c> printed, in its order: one for each
     /// entry, and two, the old path then the new, for a rename or a copy.</summary>
     internal static IEnumerable<string> ChangedPaths(string nameStatus)
@@ -598,15 +645,9 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
         }
     }
 
-    /// <summary>Whether <paramref name="path"/> is under <c>.github/workflows/</c>: its first two
-    /// folders are those two, whatever their case.</summary>
-    internal static bool IsWorkflow(string path)
-    {
-        var parts = path.Split('/');
-        return parts.Length > 2
-            && string.Equals(parts[0], ".github", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(parts[1], "workflows", StringComparison.OrdinalIgnoreCase);
-    }
+    /// <summary>Whether <paramref name="path"/> is under <c>.github/workflows/</c>, as
+    /// <see cref="CiChanges.IsWorkflow"/> says for Dev flow's bring in too.</summary>
+    internal static bool IsWorkflow(string path) => CiChanges.IsWorkflow(path);
 
     /// <summary>A fresh push key for the job's repository from the push key route, asked again
     /// while Dev flow is away; or null, with what Dev flow answered.</summary>

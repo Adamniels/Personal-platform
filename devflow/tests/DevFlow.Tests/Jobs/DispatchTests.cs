@@ -384,7 +384,8 @@ public sealed class DispatchTests
             Assert.Equal(CiChangesOf.Allowed, await Recorded(jobs, (Guid)fix["job_id"]!));
         }
 
-        // A conflict carries off, and is recorded so, whatever the setting and the grant.
+        // A conflict carries base_only with the grant, and is recorded so, never allowed whatever
+        // the setting: its merge may carry the base's workflows and nothing of the agent's.
         await using (var jobs = await Features.Ending.Feature())
         {
             await CiSetting(jobs, true);
@@ -392,8 +393,8 @@ public sealed class DispatchTests
             await Features.ConflictJobTests.Conflicting(jobs);
             var conflict = await jobs.Job();
             Assert.Equal(DevFlow.Protocol.Job.Conflict, (string)conflict["kind"]!);
-            Assert.Equal(CiChangesOf.Off, (string)conflict["ci_changes"]!);
-            Assert.Equal(CiChangesOf.Off, await Recorded(jobs, (Guid)conflict["job_id"]!));
+            Assert.Equal(CiChangesOf.BaseOnly, (string)conflict["ci_changes"]!);
+            Assert.Equal(CiChangesOf.BaseOnly, await Recorded(jobs, (Guid)conflict["job_id"]!));
         }
     }
 

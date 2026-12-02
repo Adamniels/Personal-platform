@@ -4,10 +4,11 @@ namespace DevFlow.CodeHost;
 
 /// <summary>
 /// What a key the app makes for its own writes is for. Each purpose is narrowed, in the request
-/// for the key, to exactly the permissions it needs on one repository, and only
-/// <see cref="PushCi"/> asks for <c>workflows</c>, made only for the push of a run recorded
-/// <c>allowed</c>, so no other key Dev flow makes can change a project's CI. See "The program's own
-/// writes" in devflow/docs/devflow-architecture.md.
+/// for the key, to exactly the permissions it needs on one repository, and only <see cref="PushCi"/>
+/// and <see cref="MergeCi"/> ask for <c>workflows</c>: the first made only for the push of a run
+/// recorded <c>allowed</c>, or a conflict's recorded <c>base_only</c>, the second only for a bring in
+/// whose base changed its workflows, so no other key Dev flow makes can change a project's CI. See
+/// "The program's own writes" in devflow/docs/devflow-architecture.md.
 /// </summary>
 public enum WritePurpose
 {
@@ -18,9 +19,10 @@ public enum WritePurpose
     Push,
 
     /// <summary>Pushing code that may change the repository's CI, handed to a worker whose run was
-    /// recorded <c>allowed</c>: <c>contents: write</c>, <c>workflows: write</c> and
-    /// <c>metadata: read</c>. The one purpose that names <c>workflows</c>, asked for only by the push
-    /// key route for such a run.</summary>
+    /// recorded <c>allowed</c>, or a conflict's recorded <c>base_only</c>, whose worker's root pushes
+    /// only a merge whose workflows are exactly its base's: <c>contents: write</c>,
+    /// <c>workflows: write</c> and <c>metadata: read</c>. Asked for only by the push key route for
+    /// such a run.</summary>
     PushCi,
 
     /// <summary>Opening a pull request or an issue, commenting and labelling:
@@ -30,6 +32,14 @@ public enum WritePurpose
     /// <summary>Merging a pull request only: <c>contents: write</c>, <c>pull_requests: read</c>
     /// and <c>metadata: read</c>.</summary>
     Merge,
+
+    /// <summary>Bringing a base into a branch when the base changed <c>.github/workflows/</c> since
+    /// the two parted, and GitHub has granted the app Workflows: <c>contents: write</c>,
+    /// <c>workflows: write</c> and <c>metadata: read</c>. Taken by
+    /// <see cref="ICodeHost.BringIn"/> alone, beside <see cref="Merge"/>, never by a pull request's
+    /// merge; GitHub makes the merge commit with no agent, so it carries the base's changes and
+    /// nothing of anyone's own.</summary>
+    MergeCi,
 
     /// <summary>Fetching code only, handed to a worker for a review: <c>contents: read</c> and
     /// <c>metadata: read</c>. It writes nothing, so a reviewer's worker holds no key that could push;
@@ -93,6 +103,22 @@ public sealed class AppWriteToken
         {
             throw new ArgumentException("the key is for another repository", nameof(repository));
         }
+    }
+
+    /// <summary>
+    /// Throws unless the key is for one of <paramref name="purposes"/> on
+    /// <paramref name="repository"/>, as <see cref="Require(WritePurpose, Repository)"/> does for one;
+    /// for the one write that takes two, a bring in, <see cref="Merge"/> or <see cref="MergeCi"/>.
+    /// </summary>
+    internal void Require(Repository repository, params ReadOnlySpan<WritePurpose> purposes)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        if (!purposes.Contains(Purpose))
+        {
+            throw new ArgumentException($"a key for {Purpose} cannot be used to {string.Join(" or ", purposes.ToArray())}", nameof(purposes));
+        }
+
+        Require(Purpose, repository);
     }
 
     /// <summary>Its purpose, repository and expiry, never the key.</summary>

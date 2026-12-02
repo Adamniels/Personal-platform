@@ -75,8 +75,9 @@ public sealed partial class GitHubCodeHost
     /// <c>GET /repos/{owner}/{repo}/compare/{from}...{head}?per_page=1</c>, as the app: the files
     /// <paramref name="head"/> changed since the two parted, its first page holding every file
     /// GitHub lists, at most 300, and one commit, since the commits are not read. Each by its
-    /// <c>filename</c>, a renamed one's new path, each once. Anything but two full commit ids is
-    /// never sent.
+    /// <c>filename</c>, and a renamed one by its <c>previous_filename</c> too, each path once, as
+    /// <c>git diff --no-renames</c> lists them: a file moved out of a folder changed that folder.
+    /// Anything but two full commit ids is never sent.
     /// </summary>
     public async Task<CodeHostResult<IReadOnlyList<string>>> ChangedFiles(Guid userId, Repository repository, string from, string head, CancellationToken cancellationToken)
     {
@@ -87,7 +88,12 @@ public sealed partial class GitHubCodeHost
 
         return Map(
             await One<CompareAnswer>(repository, $"{Repo(repository)}/compare/{from}...{head}?per_page=1", cancellationToken),
-            answer => (IReadOnlyList<string>)[.. (answer.Files ?? []).Select(file => file.Filename is { Length: > 0 } name ? name : throw new JsonException("a file with no name"))
+            answer => (IReadOnlyList<string>)[.. (answer.Files ?? []).SelectMany(file => file switch
+                {
+                    { Filename: not { Length: > 0 } } => throw new JsonException("a file with no name"),
+                    { PreviousFilename: { Length: > 0 } previous } => new[] { file.Filename, previous },
+                    _ => new[] { file.Filename },
+                })
                 .Distinct(StringComparer.Ordinal).Take(ICodeHost.MostChangedFiles)]);
     }
 
@@ -128,7 +134,8 @@ public sealed partial class GitHubCodeHost
 
     private sealed record CompareAnswer(IReadOnlyList<CompareFile>? Files);
 
-    private sealed record CompareFile(string? Filename);
+    /// <summary>A file as a compare lists it: <c>previous_filename</c> only on a rename.</summary>
+    private sealed record CompareFile(string? Filename, string? PreviousFilename = null);
 
     /// <summary>A comparison as <see cref="Holds"/> reads it: how many commits of the base's side
     /// the head lacks.</summary>

@@ -224,6 +224,7 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     private Func<Task>? _beforeMergeAsApp;
     private Func<Task>? _beforeBringIn;
     private BringInResult? _bringInAnswer;
+    private IReadOnlyList<string>? _changedFilesAnswer;
     private Func<Task>? _afterFeatureActivity;
     private int _listing;
     private int _mostAtOnce;
@@ -290,6 +291,15 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     {
         get => Volatile.Read(ref _bringInAnswer);
         set => Volatile.Write(ref _bringInAnswer, value);
+    }
+
+    /// <summary>When set, what comparing two commits for the files one changed answers, as found,
+    /// whatever the commits: so a test can stage a base that changed <c>.github/workflows/</c>, which
+    /// the fake's commits, never changing a tree, cannot.</summary>
+    public IReadOnlyList<string>? ChangedFilesAnswer
+    {
+        get => Volatile.Read(ref _changedFilesAnswer);
+        set => Volatile.Write(ref _changedFilesAnswer, value);
     }
 
     /// <summary>When set, opening a pull request answers that the host did not answer, and opens
@@ -459,7 +469,9 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     public Task<CodeHostResult<IReadOnlyList<string>>> ChangedFiles(Guid userId, CodeHost.Repository repository, string from, string head, CancellationToken cancellationToken)
     {
         Record("ChangedFiles", userId, repository, $"{from}...{head}");
-        return inner.ChangedFiles(userId, repository, from, head, cancellationToken);
+        return ChangedFilesAnswer is { } staged
+            ? Task.FromResult<CodeHostResult<IReadOnlyList<string>>>(new CodeHostResult<IReadOnlyList<string>>.Found(staged))
+            : inner.ChangedFiles(userId, repository, from, head, cancellationToken);
     }
 
     public Task<CodeHostResult<IReadOnlyList<ChangedFile>>> PullRequestFiles(Guid userId, CodeHost.Repository repository, int number, CancellationToken cancellationToken)

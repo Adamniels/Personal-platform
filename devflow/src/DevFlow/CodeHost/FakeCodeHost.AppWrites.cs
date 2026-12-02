@@ -58,7 +58,8 @@ public sealed partial class FakeCodeHost : IDisposable
     }
 
     /// <summary>Unavailable when the account says so, not found for a repository the world does
-    /// not hold, or for a <see cref="WritePurpose.PushCi"/> key its installation has not granted
+    /// not hold, or for a <see cref="WritePurpose.PushCi"/> or <see cref="WritePurpose.MergeCi"/> key
+    /// its installation has not granted
     /// Workflows to write for, as GitHub refuses a permission not granted; and otherwise a new key,
     /// recorded for the account and never given again.</summary>
     public Task<CodeHostResult<AppWriteToken>> ForWrite(Guid userId, Repository repository, WritePurpose purpose, CancellationToken cancellationToken)
@@ -73,7 +74,7 @@ public sealed partial class FakeCodeHost : IDisposable
                 result = new CodeHostResult<AppWriteToken>.Unavailable(RetryAt: null);
             }
             else if (Find(account.World, repository) is null
-                || (purpose == WritePurpose.PushCi
+                || (purpose is WritePurpose.PushCi or WritePurpose.MergeCi
                     && account.World.Installations.FirstOrDefault(installation => installation.Id == repository.Installation)?.Workflows != FakeInstallation.Write))
             {
                 result = new CodeHostResult<AppWriteToken>.NotFound();
@@ -537,13 +538,14 @@ public sealed partial class FakeCodeHost : IDisposable
     /// in when the base holds the head's commit already; and otherwise a merge commit in its git
     /// repository, with the base's tree, by GitHub's committer, with the base's commit and the
     /// head's as its parents, the base moved to it only from the commit it was made on. The merge is
-    /// recorded as the app's write, <c>branch_merge</c>, with the merging key's purpose, and listed
+    /// recorded as the app's write, <c>branch_merge</c>, with the merging key's purpose,
+    /// <c>merge</c> or <c>merge_ci</c>, and listed
     /// in the base's changes as a push by the app, as GitHub lists one made through this endpoint.
     /// </summary>
     public async Task<BringInResult> BringIn(Guid userId, AppWriteToken token, Repository repository, string baseBranch, string head, string message, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(token);
-        token.Require(WritePurpose.Merge, repository);
+        token.Require(repository, WritePurpose.Merge, WritePurpose.MergeCi);
         ArgumentException.ThrowIfNullOrEmpty(baseBranch);
         ArgumentException.ThrowIfNullOrEmpty(head);
         ArgumentNullException.ThrowIfNull(message);
@@ -604,7 +606,7 @@ public sealed partial class FakeCodeHost : IDisposable
         {
             changed = changed with
             {
-                Writes = [.. changed.Writes, new FakeWrite("branch_merge", repository.Id, 0, merge, "merge", message, AppLogin, "merge", Head: head, Base: baseBranch)],
+                Writes = [.. changed.Writes, new FakeWrite("branch_merge", repository.Id, 0, merge, "merge", message, AppLogin, token.Purpose == WritePurpose.MergeCi ? "merge_ci" : "merge", Head: head, Base: baseBranch)],
             };
             if (Find(changed.World, repository) is not { } current)
             {

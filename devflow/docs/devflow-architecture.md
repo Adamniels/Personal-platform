@@ -2,7 +2,7 @@
 
 Status: living. It describes what is built, and changes in the same pull request as the code.
 
-Last updated: 2026 11 27
+Last updated: 2026 12 02
 
 ## What Dev flow is
 
@@ -164,15 +164,26 @@ keeps the three apart. Each key is asked for with exactly its purpose's permissi
 | Purpose | Permissions | For |
 |---|---|---|
 | `Push` | `contents: write`, `metadata: read` | a worker fetching and pushing code |
-| `PushCi` | `contents: write`, `workflows: write`, `metadata: read` | a worker pushing code for a run recorded `allowed` to change CI |
+| `PushCi` | `contents: write`, `workflows: write`, `metadata: read` | a worker pushing code for a run recorded `allowed` to change CI, or a conflict's recorded `base_only` |
 | `Post` | `issues: write`, `pull_requests: write`, `metadata: read` | opening a pull request or an issue, commenting, labelling |
-| `Merge` | `contents: write`, `pull_requests: read`, `metadata: read` | merging only |
+| `Merge` | `contents: write`, `pull_requests: read`, `metadata: read` | merging only, a pull request or a base brought into a branch |
+| `MergeCi` | `contents: write`, `workflows: write`, `metadata: read` | bringing in a base that changed `.github/workflows/` since the branch parted from it |
 
-Only `PushCi` asks for `workflows`, and only the push key route makes one, for a run whose
-`ci_changes` was recorded `allowed` when its job was handed out: the project's owner had turned on
-"Agents may change CI" and GitHub had granted the app Workflows to write, read then and kept five
-minutes. Every other key, the one a job is handed with among them, names no `workflows`, so it
-cannot change a project's CI. A separate purpose rather than a flag on `Push` keeps each purpose
+Only `PushCi` and `MergeCi` ask for `workflows`. Only the push key route makes a `PushCi` key, for
+a run whose `ci_changes` was recorded `allowed` when its job was handed out, the project's owner
+having turned on "Agents may change CI" and GitHub having granted the app Workflows to write, read
+then and kept five minutes; or for a conflict's run recorded `base_only`, GitHub having granted it,
+whose merge the worker's root pushes only when its workflows are exactly its base's, see "A
+conflict". Only a bring in makes a `MergeCi` key, and only when the base changed
+`.github/workflows/` since the branch parted from it, by the code host's compare of the two heads,
+a rename counted at its old path too, the stricter reading, since GitHub may refuse taking a
+workflow away as it refuses changing one, and GitHub has granted Workflows; `ICodeHost.BringIn` takes it beside `Merge`, and every other write
+refuses it, so it can never merge a pull request. GitHub makes that merge itself, with no agent, so a
+clean bring in is the base's changes by construction and needs no check of its tree. Without the
+grant a bring in whose base changed a workflow is not asked, and waits for the owner with what to
+grant; "Agents may change CI" is not read for either, since it decides what an agent's own work may
+push and neither adds any. Every other key, the one a job is handed with among them, names no
+`workflows`, so it cannot change a project's CI. A separate purpose rather than a flag on `Push` keeps each purpose
 exactly its permissions, held one by one in the tests. The route follows the run's record, never the
 setting as it is now, so a run keeps what it was handed even when the owner changes the setting
 meanwhile; turning it off takes effect from the next run handed out, and a run already under way
@@ -198,7 +209,7 @@ key; the post and merge keys are the later slices'.
 The reads cannot reach a write key: `ReadPathTests` reads the compiled code and fails if anything
 under `Reading/` or `Runner/`, or anything a read of the adapter runs, through its helpers, lambdas
 and async state machines, names an `AppWriteToken` or a `WritePurpose`. `AppWriteTokenTests` holds
-each purpose's request body, that only `PushCi` names `workflows`, and that only the two issuers make a key.
+each purpose's request body, that only `PushCi` and `MergeCi` name `workflows` and only a bring in takes `MergeCi`, and that only the two issuers make a key.
 
 **Reading cheaply.** The program will ask GitHub about every pull request it follows once a minute.
 Each answer is remembered, in memory, per installation, media type and address, with its `ETag`,
@@ -2406,6 +2417,18 @@ differently. Trying the same conflict again would spend usage on the answer the 
 the owner, who reviews the whole feature anyway, decides. A failure outside the job is tried again
 as a card's is, the project waiting, since the job did nothing wrong.
 
+**Its workflows exactly the base's.** A conflict's merge brings in what the base changed, its
+workflows among them, and GitHub refuses that push without `workflows: write`. So a conflict job
+reads the app's Workflows grant when it is handed out and is recorded `base_only` with it, which
+gets a `PushCi` key, and `not_granted` without. Since the agent wrote the merge, the worker's root,
+before the push, compares the merge's `.github/workflows/` with the base commit Dev flow handed
+out, and pushes only when the two are identical, whatever `ci_changes` says: then the merge carries
+the base's workflows and nothing of the agent's or the branch's own. Anything else fails in the job
+and waits for the owner, a card allowed to change CI whose conflict keeps its own workflow changes
+among them, since telling a resolution's workflow changes apart from the card's would need a
+judgement the root cannot make. Without `base_only`, a merge whose workflows differ from the
+branch's head is not pushed either, with the grant to give, since GitHub would refuse it.
+
 **The resolution is kept apart for the review.** `git show --remerge-diff` of the merge commit shows
 what the agent's merge holds against what git's own merge would have left, conflict markers and all,
 and nothing for the files that merged cleanly. A review of the whole feature reads its diff from the
@@ -3021,8 +3044,8 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   is the app's, see "The program's own writes" above, made with an `AppWriteToken`, which only the
   installation token issuer and the fake's make, and which a read token or the owner's token
   cannot stand in for. Each key is narrowed, in the request for it, to one purpose and one
-  repository, and is never kept; only a `PushCi` key asks for `workflows`, see the entry after
-  next, so no other can change a project's CI;
+  repository, and is never kept; only a `PushCi` or `MergeCi` key asks for `workflows`, see the
+  entry after next, so no other can change a project's CI;
   and the program's reads stay read only, which `InstallationTokenTests` keeps, and cannot reach a
   write key, which `ReadPathTests` keeps. Accepted: a push key can push to any branch of its
   repository, `main` included, and merge through the API, since GitHub files merging under
@@ -3062,9 +3085,12 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   `BuildJobTests` hold it. The check is a convenience as much as a guard: GitHub itself refuses such
   a push with a `Push` key, so a bug in it would turn a clear reason back into a refused push, not
   into a workflow changed. Accepted: a run handed out `allowed` keeps it until it ends, even if
-  the owner turns the setting off meanwhile, at most one run's minutes; and a conflict's merge is
-  not checked, since what it brings in is the default branch's, "Not in this feature" in its
-  parent. Whatever a run pushes, a pull request changing anything under `.github/` waits for the
+  the owner turns the setting off meanwhile, at most one run's minutes. A conflict's run, the first
+  that runs an agent and may get a `PushCi` key without the setting, recorded `base_only` when
+  GitHub granted Workflows, is held by the root's own check instead: its merge is pushed only when
+  its `.github/workflows/` is exactly its base commit's, see "A conflict", which
+  `ConflictBuildTests` hold. A bring in's `MergeCi` key is the app's alone and GitHub makes that
+  merge, so no agent holds it. Whatever a run pushes, a pull request changing anything under `.github/` waits for the
   owner, see "The merge check", so an agent's CI change never lands without him.
 - **A feature's branch is watched as the default branch is, and a push key reaching it is accepted
   on that condition.** A push key can reach every branch, a feature's among them, and a feature's

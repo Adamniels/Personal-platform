@@ -189,8 +189,9 @@ public sealed partial class Dispatcher(
 
         // Whether the work may change the project's CI is decided from the installation's grant read
         // now, outside the lock, as GitHub is asked for nothing under it, and the setting read under
-        // the lock with the rest, for the kinds the worker checks; a conflict is never checked.
-        var grant = CarriesCiChanges(kind) ? await CiGrant.Read(host, userId, repository, cancellationToken) : null;
+        // the lock with the rest, for the kinds the worker checks; a conflict reads the grant alone,
+        // see ConflictCiChanges.
+        var grant = CarriesCiChanges(kind) || kind == Job.Conflict ? await CiGrant.Read(host, userId, repository, cancellationToken) : null;
 
         // A feature's first card is built on the feature's branch, so the app makes it first, with
         // the job's push key, outside the lock as every read for a job is.
@@ -239,7 +240,9 @@ public sealed partial class Dispatcher(
             // The project's values are opened in the same transaction, only for a kind that runs the
             // project's code, so they leave Dev flow only inside this job's answer.
             IReadOnlyList<JobValue> carried = Values.ProjectValues.Carries(kind) ? await values.Open(transaction, userId, projectId, cancellationToken) : [];
-            var ciChanges = grant is null ? CiChanges.Off : CiGrant.ChangesFor(run.AgentsChangeCi, grant);
+            var ciChanges = kind == Job.Conflict ? ConflictCiChanges(grant!)
+                : grant is null ? CiChanges.Off
+                : CiGrant.ChangesFor(run.AgentsChangeCi, grant);
             var handed = kind switch
             {
                 Job.Review => ReviewJob(await JobStore.ClaimReview(transaction, projectId, userId, workerId, run, now, runNowOnly, cancellationToken), repository, facts, run, credential, key),
@@ -847,8 +850,8 @@ public sealed partial class Dispatcher(
     /// only for a build, a fix, a conflict, a feature's fix or a setup: a review is given no key that
     /// pushes. Its purpose follows what the run recorded when it was handed out, never the setting
     /// as it is now: <see cref="WritePurpose.PushCi"/> for a run recorded
-    /// <see cref="CiChanges.Allowed"/>, and <see cref="WritePurpose.Push"/> for any other. Marks the
-    /// worker seen.</summary>
+    /// <see cref="CiChanges.Allowed"/> or, a conflict's, <see cref="CiChanges.BaseOnly"/>, and
+    /// <see cref="WritePurpose.Push"/> for any other. Marks the worker seen.</summary>
     public async Task<FreshKey> PushKey(WorkerCaller caller, Guid runId, Guid workerId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
@@ -859,7 +862,7 @@ public sealed partial class Dispatcher(
             return new FreshKey.NotHeld();
         }
 
-        var purpose = ciChanges == CiChanges.Allowed ? WritePurpose.PushCi : WritePurpose.Push;
+        var purpose = ciChanges is CiChanges.Allowed or CiChanges.BaseOnly ? WritePurpose.PushCi : WritePurpose.Push;
         return await Key(caller.ProjectId, caller.UserId, repository, purpose, cancellationToken) is { } key
             ? new FreshKey.Made(new PushKeyAnswer(key.Value, key.ExpiresAt))
             : new FreshKey.Unavailable();
@@ -921,15 +924,22 @@ public sealed partial class Dispatcher(
         return [.. feature.Intersect(landed, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
-    /// <summary>Whether a job of <paramref name="kind"/> carries a decided <see cref="CiChanges"/>:
-    /// a build, a card's fix and a feature's fix, whose push the worker checks; every other kind
-    /// carries <see cref="CiChanges.Off"/>, a conflict's because its merge can bring in what the
-    /// default branch changed in its workflows, which this check does not judge.</summary>
+    /// <summary>Whether a job of <paramref name="kind"/> carries <see cref="CiChanges"/> decided
+    /// from "Agents may change CI" and the grant: a build, a card's fix and a feature's fix, whose
+    /// agent's own work the worker checks. A conflict carries <see cref="ConflictCiChanges"/>, and
+    /// every other kind <see cref="CiChanges.Off"/>.</summary>
     private static bool CarriesCiChanges(string kind) => kind is Job.Build or Job.Fix or Job.FeatureFix;
+
+    /// <summary>A conflict's <see cref="CiChanges"/>, from the installation's
+    /// <paramref name="grant"/> alone: <see cref="CiChanges.BaseOnly"/> when granted, so its merge may
+    /// carry what the base changed in its workflows, and <see cref="CiChanges.NotGranted"/> otherwise.
+    /// "Agents may change CI" is not read: it decides what an agent's own work may push, and the
+    /// worker's root pushes a conflict's merge only when its workflows are exactly the base's.</summary>
+    private static string ConflictCiChanges(string grant) => grant == CiGrant.Granted ? CiChanges.BaseOnly : CiChanges.NotGranted;
 
     /// <summary>A key for the repository, narrowed to <paramref name="purpose"/>,
     /// <see cref="WritePurpose.Push"/> for a build, <see cref="WritePurpose.PushCi"/> for the push of
-    /// a run recorded <see cref="CiChanges.Allowed"/>, or <see cref="WritePurpose.Fetch"/> for a
+    /// a run recorded <see cref="CiChanges.Allowed"/> or <see cref="CiChanges.BaseOnly"/>, or <see cref="WritePurpose.Fetch"/> for a
     /// review, or null when the code host made none.</summary>
     private async Task<AppWriteToken?> Key(Guid projectId, Guid userId, Repository repository, WritePurpose purpose, CancellationToken cancellationToken)
     {
