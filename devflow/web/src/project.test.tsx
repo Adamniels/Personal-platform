@@ -125,6 +125,10 @@ const countLine = (card: HTMLElement) =>
 		.map((part) => part.textContent)
 		.join(" ");
 
+/** The "Old workers" disclosure its summary's text is in. */
+const oldWorkers = (summary: HTMLElement) =>
+	summary.closest("details") as HTMLDetailsElement;
+
 const EMPTY: WorkerList = {
 	recipe_version: null,
 	workers: [],
@@ -1780,6 +1784,116 @@ describe("the workers", () => {
 		await within(card).findByRole("list", { name: "Workers" });
 		expect(countLine(card)).toBe("1 worker running");
 		expect(within(card).getByText("Running")).toBeTruthy();
+	});
+
+	test("a worker quiet for under a day stays in the list, as not seen since then", async () => {
+		renderPage({
+			list: {
+				workers: [
+					seen("now", NOW),
+					seen("an-hour", NOW - 60 * 60_000),
+					// A second short of a day is not old yet.
+					seen("almost-a-day", NOW - DAY_MS + 1000),
+				],
+			},
+		});
+
+		const list = within(
+			await screen.findByRole("list", { name: "Workers" }),
+		).getAllByRole("listitem");
+		expect(list.map((row) => row.querySelector("span")?.textContent)).toEqual([
+			"now",
+			"an-hour",
+			"almost-a-day",
+		]);
+		const hour = within(list[1] as HTMLElement);
+		expect(
+			hour
+				.getByText(/^Not seen since/)
+				.querySelector("time")
+				?.getAttribute("dateTime"),
+		).toBe(new Date(NOW - 60 * 60_000).toISOString());
+		expect(screen.queryByText(/^Old workers/)).toBeNull();
+	});
+
+	test("workers not seen for a day are folded into Old workers, closed", async () => {
+		renderPage({
+			list: {
+				workers: [
+					seen("now", NOW),
+					seen("ten-minutes", NOW - QUIET_MS),
+					seen("two-days", NOW - 2 * DAY_MS),
+				],
+			},
+		});
+
+		const card = within(await panel());
+		const main = await card.findByRole("list", { name: "Workers" });
+		expect(within(main).getAllByRole("listitem")).toHaveLength(2);
+		expect(within(main).queryByText("two-days")).toBeNull();
+		const old = oldWorkers(await card.findByText("Old workers (1)"));
+		expect(old.open).toBe(false);
+		expect(within(old).getByText("two-days")).toBeTruthy();
+
+		// It opens on a click.
+		fireEvent.click(within(old).getByText("Old workers (1)"));
+		expect(old.open).toBe(true);
+		cleanup();
+
+		// Newest first, by when each was last seen, a day exactly being old.
+		renderPage({
+			list: {
+				workers: [
+					seen("three-days", NOW - 3 * DAY_MS),
+					seen("a-day", NOW - DAY_MS),
+					seen("two-days", NOW - 2 * DAY_MS),
+				],
+			},
+		});
+		const folded = oldWorkers(await screen.findByText("Old workers (3)"));
+		const rows = within(
+			within(folded).getByRole("list", { name: "Old workers" }),
+		).getAllByRole("listitem");
+		expect(rows.map((row) => row.querySelector("span")?.textContent)).toEqual([
+			"a-day",
+			"two-days",
+			"three-days",
+		]);
+		expect(
+			within(rows[0] as HTMLElement).getByText(/^Not seen since/),
+		).toBeTruthy();
+	});
+
+	test("with no worker running the card says so and still shows the quiet ones", async () => {
+		renderPage({
+			list: {
+				workers: [
+					seen("an-hour", NOW - 60 * 60_000),
+					seen("two-days", NOW - 2 * DAY_MS),
+				],
+			},
+		});
+
+		const card = await panel();
+		await within(card).findByRole("list", { name: "Workers" });
+		expect(countLine(card)).toBe("0 workers running");
+		expect(within(card).getByText("Idle")).toBeTruthy();
+		expect(
+			within(within(card).getByRole("list", { name: "Workers" })).getByText(
+				"an-hour",
+			),
+		).toBeTruthy();
+		const old = oldWorkers(within(card).getByText("Old workers (1)"));
+		expect(within(old).getByText("two-days")).toBeTruthy();
+		expect(within(card).queryByText(NO_WORKER)).toBeNull();
+		cleanup();
+
+		// Only old ones: the count, and the fold, with no main list.
+		renderPage({ list: { workers: [seen("two-days", NOW - 2 * DAY_MS)] } });
+		const only = await panel();
+		await within(only).findByText("Old workers (1)");
+		expect(countLine(only)).toBe("0 workers running");
+		expect(within(only).queryByRole("list", { name: "Workers" })).toBeNull();
 	});
 
 	test("a list that could not be read says so", async () => {

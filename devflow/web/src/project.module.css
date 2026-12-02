@@ -411,6 +411,31 @@
 	font-weight: 600;
 }
 
+/* "Old workers (n)": workers not seen for a day, folded and closed, their
+ * summary a caption in --text-2 with the native marker, and the rows under
+ * it once opened, as the list above has them. */
+.old {
+	margin: 0;
+}
+
+.oldSummary {
+	width: fit-content;
+	color: var(--text-2);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.oldSummary:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+}
+
+.old[open] > .oldSummary {
+	margin-bottom: var(--inset-gap);
+}
+
 /* "Where its workers run": its caption label, the line saying to choose when
  * nothing is placed, then the machines and the memory with Save. */
 .where,

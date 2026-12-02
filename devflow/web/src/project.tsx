@@ -166,6 +166,10 @@ export const heldNotice = (held: string): string => {
 /** After this long without a word from a worker, it shows as not seen
  * since then, as the slice settles. */
 export const QUIET_MS = 10 * 60 * 1000;
+/** After this long without a word, a worker is folded into "Old workers":
+ * rebuilt and removed containers say hello no more, and are kept, not
+ * deleted, since deleting one takes its runs with it. */
+export const OLD_MS = 24 * 60 * 60 * 1000;
 
 /** How the page reads and changes a project's workers, Dev flow's API in
  * the page and a test's own in a test. */
@@ -769,10 +773,15 @@ function WorkersPanel({
 	// Counted by the same ten minutes "Not seen since" is, on each render's
 	// clock, so the number and the rows never disagree.
 	const at = now();
+	const quietFor = (worker: Worker) => at - Date.parse(worker.last_seen_at);
 	const running =
-		list?.workers.filter(
-			(worker) => at - Date.parse(worker.last_seen_at) < QUIET_MS,
-		).length ?? 0;
+		list?.workers.filter((worker) => quietFor(worker) < QUIET_MS).length ?? 0;
+	// Those seen in the last day stay listed, by when they first said hello,
+	// as the route answers them; the rest are folded, newest first.
+	const recent = list?.workers.filter((worker) => quietFor(worker) < OLD_MS);
+	const old = (list?.workers ?? [])
+		.filter((worker) => quietFor(worker) >= OLD_MS)
+		.sort((a, b) => quietFor(a) - quietFor(b));
 	return (
 		<Card
 			title="Workers"
@@ -848,16 +857,35 @@ function WorkersPanel({
 								{running === 1 ? "worker running" : "workers running"}
 							</span>
 						</p>
-						<ul className={styles.workers} aria-label="Workers">
-							{list.workers.map((worker) => (
-								<WorkerRow
-									key={worker.id}
-									worker={worker}
-									project={project}
-									now={at}
-								/>
-							))}
-						</ul>
+						{recent && recent.length > 0 ? (
+							<ul className={styles.workers} aria-label="Workers">
+								{recent.map((worker) => (
+									<WorkerRow
+										key={worker.id}
+										worker={worker}
+										project={project}
+										now={at}
+									/>
+								))}
+							</ul>
+						) : null}
+						{old.length > 0 ? (
+							<details className={styles.old}>
+								<summary className={styles.oldSummary}>
+									Old workers ({old.length})
+								</summary>
+								<ul className={styles.workers} aria-label="Old workers">
+									{old.map((worker) => (
+										<WorkerRow
+											key={worker.id}
+											worker={worker}
+											project={project}
+											now={at}
+										/>
+									))}
+								</ul>
+							</details>
+						) : null}
 					</>
 				)}
 			</div>

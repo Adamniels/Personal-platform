@@ -305,7 +305,11 @@ beside it, and the list "Workers", each an inset row, by when it first said hell
 `--text` at weight 600, where it runs, "On <machine>, worker <n>" or "On <machine>, the setup
 worker", "Recipe <version> on <base image>" in the mono font, and "Last seen <time> ago", or, after
 ten minutes without a word, "Not seen since <date and time>", in `--text` at weight 600; with none,
-"No worker has said hello yet." A worker that needs a rebuild shows, under its name, the
+"No worker has said hello yet." A worker not seen for 24 hours leaves the list for "Old workers
+(<n>)", a `<details>` under it, closed as the page loads, its summary a caption in `--text-2` at
+weight 600, which opens into the same rows, by when each was last seen, newest first. The machine
+program rebuilds a project's workers at each release and update, and each rebuild leaves a worker
+that never says hello again; they are folded rather than deleted, since a worker's runs go with it. A worker that needs a rebuild shows, under its name, the
 `needs-you` status "Rebuild" and, in `--text` at weight 600, "<repository>'s recipe has changed:
 its machine rebuilds it" or "A new base image was released: its machine rebuilds it".
 
