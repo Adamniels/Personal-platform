@@ -145,7 +145,7 @@ public static class OwnerComments
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                 $"""
                 UPDATE cards SET
-                    state = 'queued', reason = @queued, fix_round = NULL, fix_review_id = NULL, fix_comments = NULL,
+                    state = 'queued', reason = @queued, fix_round = NULL, fix_review_id = NULL, fix_recheck_id = NULL, fix_comments = NULL,
                     sent_backs = sent_backs + 1, sent_back_from = pull_request_number, sent_back_from_url = pull_request_url,
                     sent_back_comments = @bodies::jsonb,
                     fix_rounds = 0, in_card_failures = 0, failed_at_commit = NULL, pull_request_number = NULL, pull_request_url = NULL,
@@ -168,7 +168,7 @@ public static class OwnerComments
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                 """
                 UPDATE cards SET
-                    state = 'queued', reason = @ranAgain, fix_round = NULL, fix_review_id = NULL, fix_comments = @bodies::jsonb,
+                    state = 'queued', reason = @ranAgain, fix_round = NULL, fix_review_id = NULL, fix_recheck_id = NULL, fix_comments = @bodies::jsonb,
                     fix_rounds = 0, in_card_failures = 0, failed_at_commit = NULL, pull_request_number = NULL, pull_request_url = NULL,
                     comments_read_through = @through, changed_at = @now
                 WHERE project_id = @projectId AND number = @card AND state = 'stopped'
@@ -191,6 +191,7 @@ public static class OwnerComments
                                      ELSE (SELECT v.run_id FROM reviews v WHERE v.project_id = cards.project_id AND v.card_number = cards.number
                                              AND v.reviewed_commit = {JobStore.HeadOf}
                                            ORDER BY v.reviewed_at DESC, v.run_id DESC LIMIT 1) END,
+                fix_recheck_id = CASE WHEN state = 'fixing' THEN fix_recheck_id END,
                 fix_comments = CASE WHEN state = 'fixing' THEN coalesce(fix_comments, '[]'::jsonb) || @bodies::jsonb ELSE @bodies::jsonb END,
                 comments_read_through = @through,
                 -- Run again from a stop, its count of failures and rounds starts afresh.

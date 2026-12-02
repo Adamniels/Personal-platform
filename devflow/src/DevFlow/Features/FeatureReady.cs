@@ -48,33 +48,12 @@ public sealed record ReadyDecision(string State, string? Reason, string? ReviewC
 public static class FeatureReady
 {
     /// <summary>The latest review when it covers the head, or null: it is for the head, or the
-    /// head's clean merges, followed back by their first parents, reach the commit it is for.</summary>
+    /// head's clean merges, followed back by their first parents, reach the commit it is for, by
+    /// <see cref="MergeCheck.Covers"/>, as a card's merge check decides.</summary>
     public static ReviewOfFeature? Covering(ReadyFacts facts)
     {
         ArgumentNullException.ThrowIfNull(facts);
-        if (facts.Latest is not { } review)
-        {
-            return null;
-        }
-
-        var at = facts.Head;
-        // Each merge is followed once at most, so a record that loops ends the walk.
-        for (var steps = 0; steps <= facts.CleanMerges.Count; steps++)
-        {
-            if (string.Equals(at, review.Commit, StringComparison.Ordinal))
-            {
-                return review;
-            }
-
-            if (!facts.CleanMerges.TryGetValue(at, out var parent))
-            {
-                return null;
-            }
-
-            at = parent;
-        }
-
-        return null;
+        return facts.Latest is { } review && MergeCheck.Covers(facts.Head, review.Commit, facts.CleanMerges) ? review : null;
     }
 
     /// <summary>

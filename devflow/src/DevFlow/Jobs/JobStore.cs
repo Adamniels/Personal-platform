@@ -87,7 +87,8 @@ public sealed record EarlierRound(int? Round, string? ReviewedCommit, string? Ve
 /// <param name="Reading">The note of the code its work touches, from its reading.</param>
 /// <param name="Earlier">What its earlier try on the same branch left, when it failed in the card,
 /// by <see cref="EarlierTries.OfCard"/>; null for none.</param>
-public sealed record ClaimedFix(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptReview? Review, IReadOnlyList<string> Comments, BriefFeature? Feature = null, BriefReading? Reading = null, BriefEarlierTry? Earlier = null);
+/// <param name="Recheck">The recheck whose failed check started its round, null when none did.</param>
+public sealed record ClaimedFix(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptReview? Review, IReadOnlyList<string> Comments, BriefFeature? Feature = null, BriefReading? Reading = null, BriefEarlierTry? Earlier = null, BriefFailedCheck? Recheck = null);
 
 /// <summary>A feature taken to resolve its conflict with the default branch, with the run made for
 /// it.</summary>
@@ -658,7 +659,8 @@ public static class JobStore
     /// one to build: locks its row with <c>FOR UPDATE SKIP LOCKED</c>, and records a fix run for the
     /// worker, on the card's branch and base, from the commit the branch is at, with the round, the
     /// review and the owner's comments the card's move to fixing set, and the
-    /// <paramref name="check"/> its job carries, and what its earlier try left when its newest build
+    /// <paramref name="check"/> its job carries, the recheck whose failed check started its round, and
+    /// what its earlier try left when its newest build
     /// or fix on the branch failed in the card, by <see cref="EarlierTries.OfCard"/>. The
     /// card stays <c>fixing</c>, the run under way holding it. Null when there is none.
     /// </summary>
@@ -669,7 +671,7 @@ public static class JobStore
         var card = await transaction.Connection!.QuerySingleOrDefaultAsync<ToFix>(new CommandDefinition(
             $"""
             SELECT cards.number AS Number, cards.picked_title AS Title, cards.picked_body AS Body, b.branch AS Branch, b.base AS Base,
-                   {BranchHeadOf} AS FromCommit, cards.fix_round AS Round, cards.fix_review_id AS ReviewId,
+                   {BranchHeadOf} AS FromCommit, cards.fix_round AS Round, cards.fix_review_id AS ReviewId, cards.fix_recheck_id AS RecheckId,
                    coalesce(cards.fix_comments, '[]'::jsonb)::text AS Comments,
                    (SELECT r.report::text FROM runs r
                     WHERE r.project_id = cards.project_id AND r.card_number = cards.number AND r.kind IN ('build', 'fix') AND r.result = 'succeeded'
@@ -697,17 +699,29 @@ public static class JobStore
             transaction,
             cancellationToken: cancellationToken));
         var review = card.ReviewId is { } reviewId ? await ReviewStore.Of(transaction, reviewId, cancellationToken) : null;
+        // A round a failed recheck started carries what its check printed, from its run.
+        var recheck = card.RecheckId is { } recheckId
+            ? await transaction.Connection!.QuerySingleOrDefaultAsync<BriefFailedCheck>(new CommandDefinition(
+                """
+                SELECT check_command AS Command, check_exit_code AS ExitCode, coalesce(check_output, '') AS Output, head_commit AS Commit, base AS Base
+                FROM runs WHERE id = @recheckId AND project_id = @projectId AND kind = 'recheck' AND check_exit_code IS NOT NULL
+                """,
+                new { recheckId, projectId },
+                transaction,
+                cancellationToken: cancellationToken))
+            : null;
         var comments = JsonSerializer.Deserialize<List<string>>(card.Comments) ?? [];
         var claimed = new ClaimedFix(Guid.CreateVersion7(now), card.Number, card.Title, card.Body, card.Branch, card.Base, card.FromCommit, card.Round, card.Report, review, comments,
             await FeatureOf(transaction, projectId, card.Number, cancellationToken),
             new BriefReading(await Readings.ReadingStore.NoteOfCard(transaction, projectId, card.Number, cancellationToken), []),
-            await EarlierTries.OfCard(transaction, projectId, card.Number, card.Branch, cancellationToken));
+            await EarlierTries.OfCard(transaction, projectId, card.Number, card.Branch, cancellationToken),
+            recheck);
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, check_command, from_commit, fix_round,
-                              fix_review_id, owner_comments, started_at, run_minutes)
+                              fix_review_id, fix_recheck_id, owner_comments, started_at, run_minutes)
             VALUES (@id, @projectId, @userId, @number, @workerId, 'fix', @branch, @baseBranch, @check, @fromCommit, @round, @reviewId,
-                    @comments::jsonb, @now, @minutes)
+                    @recheckId, @comments::jsonb, @now, @minutes)
             """,
             new
             {
@@ -723,6 +737,7 @@ public static class JobStore
                 fromCommit = claimed.FromCommit,
                 round = claimed.Round,
                 reviewId = card.ReviewId,
+                recheckId = recheck is null ? null : card.RecheckId,
                 comments = comments.Count == 0 ? null : card.Comments,
                 now,
             },
@@ -1327,7 +1342,7 @@ public static class JobStore
 
     private sealed record CardToResolve(int Number, string Title, string Body, string Branch, string Base, string FeatureCommit, string DefaultCommit);
 
-    private sealed record ToFix(int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, Guid? ReviewId, string Comments, string? Report);
+    private sealed record ToFix(int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, Guid? ReviewId, Guid? RecheckId, string Comments, string? Report);
 
     private sealed record ToRecheck(int Number, string Title, string Body, string Branch, string Base, string Commit);
 

@@ -3,9 +3,11 @@ using System.Text.Json.Nodes;
 using Dapper;
 
 using DevFlow.CodeHost;
+using DevFlow.Fixing;
 using DevFlow.Merging;
 using DevFlow.Protocol;
 using DevFlow.Tests.Features;
+using DevFlow.Tests.Fixing;
 using DevFlow.Tests.PullRequests;
 
 using Microsoft.AspNetCore.Http;
@@ -84,6 +86,61 @@ public sealed class RecheckTests
         Assert.Equal(((int?)Merged.Card, merge, (string)built["branch"]!, "main"), (run.CardNumber, run.HeadCommit, run.Branch, run.Base));
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
         Assert.Equal("waiting_for_owner", (await State(jobs)).State);
+    }
+
+    [Fact]
+    public async Task APassedRecheckIsTheCheckedHead()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var (built, merge) = await BroughtIn(jobs);
+        var job = await jobs.Job();
+        Assert.Equal(Job.Recheck, (string)job["kind"]!);
+
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, Rechecked((string)built["branch"]!, 0))).Response.StatusCode);
+
+        // Passed: due for the merge check again, and not handed out again.
+        Assert.Equal(("waiting_for_owner", MergeCheck.Checking), await State(jobs));
+        Assert.True(await Merged.Due(jobs));
+        Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
+        var run = Assert.Single(await jobs.Runs(), each => each.Kind == Job.Recheck);
+        Assert.Equal(("succeeded", (int?)0, merge), (run.Result, run.CheckExitCode, run.HeadCommit));
+
+        // The merge commit is the head the worker checked, the build's approval carries over the
+        // clean bring in, and with CI green on it the card merges at the merge commit.
+        Merged.Ci(jobs, merge, Merged.GreenRuns, Merged.GreenStatuses);
+        await Merged.Check(jobs);
+        Assert.Equal(merge, Assert.Single(Merged.AppMerges(jobs)).Commit);
+        Assert.Equal("done", (await State(jobs)).State);
+    }
+
+    [Fact]
+    public async Task AFailedRecheckGoesToAFix()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var (built, merge) = await BroughtIn(jobs);
+        var job = await jobs.Job();
+        const string output = "FAIL web/src/list.test.tsx\nTests: 3 failed, 9 passed";
+
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, Rechecked((string)built["branch"]!, 2, output))).Response.StatusCode);
+
+        // A check failure of the card: its first fix round, as a review's changes start one, and
+        // nothing merged.
+        Assert.Equal(("fixing", FixRounds.CheckFailed(1, 3)), await State(jobs));
+        var run = Assert.Single(await jobs.Runs(), each => each.Kind == Job.Recheck);
+        Assert.Equal(("check_failed", (int?)2), (run.Result, run.CheckExitCode));
+        Assert.Empty(Merged.AppMerges(jobs));
+
+        // The fix starts from the merge commit, in round 1, and its brief carries the check's
+        // command, exit code and output.
+        Fixed.Later(jobs);
+        var fix = await jobs.Job();
+        Assert.Equal((Job.Fix, (string)built["branch"]!), ((string)fix["kind"]!, (string)fix["branch"]!));
+        Assert.Equal((merge, 1), ((string)fix["to_fix"]!["commit"]!, (int)fix["to_fix"]!["round"]!));
+        var brief = (string)fix["brief"]!;
+        Assert.Contains("Tests: 3 failed, 9 passed", brief, StringComparison.Ordinal);
+        Assert.Contains("exit code 2", brief, StringComparison.Ordinal);
+        Assert.Contains(Jobs.Jobs.Check, brief, StringComparison.Ordinal);
+        Assert.DoesNotContain("the reviewer asked for changes", brief, StringComparison.Ordinal);
     }
 
     /// <summary>The card's state and its line, read past row level security.</summary>

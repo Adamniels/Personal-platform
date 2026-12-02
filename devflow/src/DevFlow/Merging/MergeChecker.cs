@@ -240,7 +240,8 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                 featureEdits,
                 featureLabelEvents)
             : null,
-        card.ReadBodySha256 is { } readSha && card.ReadTitle is { } readTitle ? new CardRecord(readSha, readTitle, null) : null);
+        card.ReadBodySha256 is { } readSha && card.ReadTitle is { } readTitle ? new CardRecord(readSha, readTitle, null) : null,
+        card.CleanMerges);
 
     /// <summary>A read that was not made, which the check takes as one that could not be.</summary>
     private static CodeHostResult<T> Unread<T>() => new CodeHostResult<T>.Unavailable(RetryAt: null);
@@ -250,7 +251,8 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
     /// <summary>The project as the check reads it, with whether it holds, and its cards due for the
     /// check or waiting for the owner with their base moved, see <see cref="BaseMovedSql"/>, each with the record of what was picked and of what its newest reading read, what its
     /// newest build, fix, conflict or recheck that succeeded
-    /// left or checked and the base it ran on, the tip of that base, its latest review, and for a card of a feature the parent's
+    /// left or checked and the base it ran on, the tip of that base, its latest review, the clean
+    /// merges Dev flow made on its branch, and for a card of a feature the parent's
     /// number and record and whether the feature's branch was read lately; read in one transaction
     /// as the user. Null for a project the user does not have.</summary>
     private async Task<(ProjectRow? Project, IReadOnlyList<DueCard> Due)> Due(Guid projectId, Guid userId, CancellationToken cancellationToken) =>
@@ -266,9 +268,12 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                        f.picked_edit AS FeatureNewestEdit, NOT {WatchStore.FeatureWatchedSql} AS FeatureUnwatched,
                        EXISTS (SELECT 1 {DecisionStore.MarkedFrom("cards.project_id", "cards.number")}) AS DecisionForOwner,
                        rd.body_sha256 AS ReadBodySha256, rd.title AS ReadTitle, {JobStore.BaseTipOf} AS BaseTip,
-                       cards.merge_check_due AS Due
+                       cards.merge_check_due AS Due, b.branch AS Branch
                 FROM cards
                 LEFT JOIN features f ON f.id = cards.feature_id
+                LEFT JOIN LATERAL (SELECT branch FROM runs
+                                   WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number AND runs.kind = 'build'
+                                   ORDER BY started_at DESC, id DESC LIMIT 1) b ON true
                 LEFT JOIN LATERAL (SELECT head_commit, check_exit_code, finished_at, base FROM runs
                                    WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number
                                      AND runs.kind IN ('build', 'fix', 'conflict', 'recheck') AND runs.result = 'succeeded'
@@ -291,6 +296,23 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
             if (due.Count == 0)
             {
                 return (null, []);
+            }
+
+            // The merges Dev flow made bringing each card's base into its branch, the build's, which a
+            // review of the commit before them carries over; a conflict's resolution is an agent's
+            // push, never among them.
+            var merges = (await transaction.Connection!.QueryAsync<(string Branch, string Commit, string Parent)>(new CommandDefinition(
+                """
+                SELECT branch, commit, parent_commit FROM merges_made
+                WHERE project_id = @projectId AND branch = ANY (@branches) AND number IS NULL AND parent_commit IS NOT NULL
+                """,
+                new { projectId, branches = due.Select(card => card.Branch).OfType<string>().Distinct(StringComparer.Ordinal).ToArray() },
+                transaction,
+                cancellationToken: cancellationToken))).ToList();
+            foreach (var card in due)
+            {
+                card.CleanMerges = merges.Where(merge => string.Equals(merge.Branch, card.Branch, StringComparison.Ordinal))
+                    .ToDictionary(merge => merge.Commit, merge => merge.Parent, StringComparer.Ordinal);
             }
 
             var project = await transaction.Connection!.QuerySingleOrDefaultAsync<ProjectRow>(new CommandDefinition(
@@ -410,5 +432,12 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         /// <summary>Whether it is due for the check; otherwise it waits for the owner and is read
         /// only because its base moved, see <see cref="BaseMovedSql"/>.</summary>
         public bool Due { get; init; }
+
+        /// <summary>Its branch, its newest build's, null before one ran.</summary>
+        public string? Branch { get; init; }
+
+        /// <summary>The merges Dev flow made bringing its base into <see cref="Branch"/> cleanly, by
+        /// merge commit with the commit each merged into, set once the cards are read.</summary>
+        public IReadOnlyDictionary<string, string> CleanMerges { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
     }
 }

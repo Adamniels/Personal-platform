@@ -730,4 +730,73 @@ public sealed class DecideTests
         };
         Assert.Equal(new MergeDecision.Wait(MergeCheck.ChangedSinceRead, TryAgain: false), MergeCheck.Decide(renamed));
     }
+
+    /// <summary>Merge commits Dev flow made bringing main into the card's branch, the first on the
+    /// reviewed head, the second on the first.</summary>
+    private const string BroughtIn = "3333333333333333333333333333333333333333";
+    private const string BroughtInAgain = "4444444444444444444444444444444444444444";
+
+    /// <summary>The card's head after a bring in, checked by its recheck, with the review still the
+    /// one of the commit it was brought into.</summary>
+    private static MergeFacts BroughtInto(string head, params (string Merge, string Parent)[] merges) => Good with
+    {
+        Head = new CheckedHead(head, 0, Pushed, "main"),
+        Review = new LatestReview("approve", Older),
+        PullRequest = Found(Pull with { HeadCommit = head }),
+        CleanMerges = merges.ToDictionary(merge => merge.Merge, merge => merge.Parent, StringComparer.Ordinal),
+    };
+
+    /// <summary>A review of the commit a clean bring in recorded in <c>merges_made</c> merged into,
+    /// its first parent, counts for the merge commit: the card's own change is as the reviewer read
+    /// it, and what the merge could break the recheck judged. See "The merge check" in
+    /// devflow/README.md.</summary>
+    [Fact]
+    public void AnApprovalCarriesOverACleanBringIn()
+    {
+        Assert.Equal(new MergeDecision.Merge(BroughtIn), MergeCheck.Decide(BroughtInto(BroughtIn, (BroughtIn, Older))));
+
+        // Changes asked of that commit carry over as well, as changes.
+        Assert.Equal(
+            new MergeDecision.Wait(MergeCheck.ChangesAsked, TryAgain: false),
+            MergeCheck.Decide(BroughtInto(BroughtIn, (BroughtIn, Older)) with { Review = new LatestReview("changes", Older) }));
+
+        // A merge Dev flow did not record cleanly, or one onto another commit, carries nothing.
+        Assert.Equal(new MergeDecision.Wait(MergeCheck.NotApproved, TryAgain: false), MergeCheck.Decide(BroughtInto(BroughtIn)));
+        Assert.Equal(new MergeDecision.Wait(MergeCheck.NotApproved, TryAgain: false), MergeCheck.Decide(BroughtInto(BroughtIn, (BroughtIn, Head))));
+    }
+
+    [Fact]
+    public void AnApprovalCarriesOverTwoCleanBringIns()
+    {
+        Assert.Equal(
+            new MergeDecision.Merge(BroughtInAgain),
+            MergeCheck.Decide(BroughtInto(BroughtInAgain, (BroughtInAgain, BroughtIn), (BroughtIn, Older))));
+
+        // A gap in the chain, the first bring in not recorded, carries nothing; nor does a record
+        // that loops.
+        Assert.Equal(
+            new MergeDecision.Wait(MergeCheck.NotApproved, TryAgain: false),
+            MergeCheck.Decide(BroughtInto(BroughtInAgain, (BroughtInAgain, BroughtIn))));
+        Assert.Equal(
+            new MergeDecision.Wait(MergeCheck.NotApproved, TryAgain: false),
+            MergeCheck.Decide(BroughtInto(BroughtInAgain, (BroughtInAgain, BroughtIn), (BroughtIn, BroughtInAgain))));
+    }
+
+    /// <summary>A conflict's resolution has lines nobody read: an agent made its merge commit, which
+    /// Dev flow never records in <c>merges_made</c>, so no review of the commit before it covers it,
+    /// and it waits for a review of its own, which the card's review job gives, see
+    /// <c>ABehindCardThatConflictsGoesToAnAgent</c> in CardCurrentTests. Once that approves the
+    /// resolution, it merges, and carries over a clean bring in after it.</summary>
+    [Fact]
+    public void AResolvedConflictNeedsANewReview()
+    {
+        const string resolved = BroughtIn;
+        var conflicted = BroughtInto(resolved);
+        Assert.Equal(new MergeDecision.Wait(MergeCheck.NotApproved, TryAgain: false), MergeCheck.Decide(conflicted));
+
+        Assert.Equal(new MergeDecision.Merge(resolved), MergeCheck.Decide(conflicted with { Review = new LatestReview("approve", resolved) }));
+        Assert.Equal(
+            new MergeDecision.Merge(BroughtInAgain),
+            MergeCheck.Decide(BroughtInto(BroughtInAgain, (BroughtInAgain, resolved)) with { Review = new LatestReview("approve", resolved) }));
+    }
 }
