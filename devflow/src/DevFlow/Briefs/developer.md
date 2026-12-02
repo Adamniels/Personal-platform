@@ -70,7 +70,10 @@ a list may be empty:
 - `decisions`: each decision, with `chosen`, `alternative`, `why` and `for_owner`.
 - `tests`: each test you wrote or ran, `what` it is and its `result`.
 - `pages`: each page or screen the change affects, its `path`, `why`, and whether you `looked` at
-  it yourself.
+  it yourself. A `path` is literal,
+  such as `/habits/3/edit`, the one that opens on a fresh start of the project: the worker starts
+  it anew to take its pictures, so it holds only ids the project's start creates the same every
+  time, and never a placeholder such as `<id>` or `{id}`, which the form refuses.
 - `installed`: each tool you installed.
 - `follow_ups`: work you suggest that is not this card's.
 - `replies`: your answer to each finding of a review and each of the owner's comments, one reply

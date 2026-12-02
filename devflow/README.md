@@ -2866,7 +2866,7 @@ is `waiting`; a build that fails is `failed` with its last 20 lines. A `setup` s
 and runs the base image itself.
 
 **Starting.**
-`docker run -d --name devflow-<project>-<number> --label devflow.managed=true --label devflow.slot=<id> --label devflow.recipe_version=<version> --label devflow.base_image=<base_image> --label devflow.memory_gb=<memory_gb> --restart unless-stopped --memory <memory_gb>g --add-host host.docker.internal:host-gateway -e DEVFLOW_URL=<the worker's address> -e DEVFLOW_PROJECT_KEY <image>`,
+`docker run -d --name devflow-<project>-<number> --label devflow.managed=true --label devflow.slot=<id> --label devflow.recipe_version=<version> --label devflow.base_image=<base_image> --label devflow.memory_gb=<memory_gb> --restart unless-stopped --memory <memory_gb>g --shm-size 1g --add-host host.docker.internal:host-gateway -e DEVFLOW_URL=<the worker's address> -e DEVFLOW_PROJECT_KEY <image>`,
 named `devflow-<project>-setup` for a setup slot, whose recipe version label is `none` and which
 also gets `-e DEVFLOW_BASE_IMAGE=<base_image>`, since no recipe's `ONBUILD` sets it. `<project>` is
 `project_name` from `sync`. The key is only in the environment the `docker` process is started
@@ -3620,7 +3620,8 @@ see "The log" under "Jobs", with `{worker_id, lines, usage}`:
 - **The answer's `stop`.** The first answer with `stop` true writes the `system` line "Stopped by
   the owner" and tells the job, which ends what runs: Claude Code, or the check or the project's
   start while one runs, `SIGTERM` to the process and every process it started, as `ps` lists them
-  then, and `SIGKILL` 10 seconds later to each still running and whatever it started since, a
+  then, and `SIGKILL` 10 seconds after the stop began, counted from before `ps` and `kill` run so a
+  slow one never lengthens it, to each still running and whatever it started since, a
   zombie the worker never reaps passed over. A build, a fix, a conflict, a feature's fix and a setup
   run then commit what the working copy holds, "Work in progress, stopped by the owner", as the
   agent with the job's committer, take it back, and push the branch as the job's push does, never
@@ -3723,7 +3724,12 @@ and `/work/<job>/`, the agent's, where root writes nothing:
    `HOME`, `PATH`, `LANG` and `CI=true`, which win, for at most 30 minutes. Its exit code and the last 200
    lines of its output go in the result; past 30 minutes it is ended and its output says so. When
    the agent failed the check does not run, since Dev flow judges the failure first.
-8. **The push**, whatever the check said. First, unless the job is a conflict or its `ci_changes`
+8. **The push**, whatever the check said, and for a card's build or fix only when the branch has a
+   commit beyond its base, the rule a stop keeps: with none, from an agent that failed or changed
+   nothing, root logs "<branch> has nothing beyond <base>, so nothing is pushed.", and the result's
+   `head_commit` is null. Work the agent wrote and left uncommitted is a commit by step 5, so it is
+   pushed. A feature's fix keeps its own rule, see "Fixing a feature", and a conflict and a setup
+   push as below. First, unless the job is a conflict or its `ci_changes`
    is `allowed`, root reads the paths the work changes, `git diff --name-status -z -M` from the
    merge base of the base and the head to the head, both paths of a rename counted; when one's
    first two folders are `.github` and `workflows`, whatever their case, nothing is pushed, and the
@@ -4734,7 +4740,11 @@ and `handover`. Every field is required, and lists may be empty. `Report.Schema(
 Schema from the type, every object closed and every field required, which is
 `contracts/devflow/report.schema.json`, pinned by `ContractTests`; `Report.TryRead` reads a report
 into the type with a missing, unknown, null or mistyped field refused, and a `stopped_reason` empty
-on a stop or written on a done.
+on a stop or written on a done. A page's `path` is literal, one a fresh start of the project opens,
+so the schema alone gives it the pattern `^[^<>{}\s]*$`, `ReportPage.PathPattern`: no `<`, `>`,
+`{`, `}` or whitespace, and the agent corrects a placeholder for an id while it still runs.
+Reading does not hold a path to it, so a stored report still reads, and a path that slips through
+is named by the worker's own check, under "Screenshots".
 
 **A reply names a label.** `to` is one label the brief gave, matching `^[BNC][1-9][0-9]*$`, and
 `answer` is what was changed or why not. `Fixing/FindingLabels.cs` makes the labels, the one
@@ -4917,7 +4927,9 @@ is otherwise built from nothing: the project's values the job carried, then the 
 a login uses it to come up so they open without one, for example by seeding a test user and
 signing every request in as it, and that mode must be off whenever `DEVFLOW` is not set, since the
 same code runs in production. Nothing a test mode can reach should be real: the copy is a clean
-clone of the commit, and only what the project's own start creates is there.
+clone of the commit, and only what the project's own start creates is there. A page behind an id
+therefore needs `start`, with `DEVFLOW=1`, to create what it shows under fixed ids, the same on
+every start, so it has one path an agent can name in its report.
 
 **What the worker does**, after the push:
 

@@ -129,19 +129,20 @@ internal sealed class SystemProcessStarter(string? runAs, TimeProvider time) : I
 
     /// <summary>
     /// Ends <paramref name="process"/> as a stop does: <c>SIGTERM</c> to it and every process it
-    /// started; then, as soon as none of them runs or once <see cref="StopGrace"/> has passed,
-    /// <c>SIGKILL</c> to each still running and whatever it started meanwhile, and the process
-    /// waited for. Signalled as the worker itself, so a process that runs as the agent is reached.
-    /// Without <c>ps</c> to read the processes by, the process tree is killed at once, as at a time
-    /// limit.
+    /// started; then, as soon as none of them runs or once <see cref="StopGrace"/> has passed since
+    /// the stop began, <c>SIGKILL</c> to each still running and whatever it started meanwhile, and
+    /// the process waited for. The grace counts from before <c>ps</c> and <c>kill</c> run, so a slow
+    /// one takes from it rather than adding to it. Signalled as the worker itself, so a process that
+    /// runs as the agent is reached. Without <c>ps</c> to read the processes by, the process tree is
+    /// killed at once, as at a time limit.
     /// </summary>
     private async Task EndGently(Process process)
     {
+        var until = time.GetUtcNow() + StopGrace;
         try
         {
             var signalled = (await ProcessTable.Read()).TreeOf([process.Id]);
             await ProcessTable.Signal("TERM", signalled);
-            var until = time.GetUtcNow() + StopGrace;
             var table = await ProcessTable.Read();
             while (signalled.Any(table.Lives) && time.GetUtcNow() < until)
             {

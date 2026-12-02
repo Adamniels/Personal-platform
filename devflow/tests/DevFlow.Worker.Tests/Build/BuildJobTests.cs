@@ -481,6 +481,93 @@ public sealed class BuildJobTests
     }
 
     [Fact]
+    public async Task AFailedRunWithNoCommitPushesNothing()
+    {
+        // An agent that fails before it changes anything leaves the branch with nothing beyond its
+        // base: nothing is pushed, as a stop's rule has it, and the result names no commit.
+        await using var bench = await Bench.Start();
+        var agent = new ScriptedAgent((_, _) => Task.CompletedTask, () => AgentResult.Failed(FailureSide.Card, "The agent gave up", [], "", "oauth_token"));
+
+        await bench.RunJob(agent);
+
+        Assert.Null(await bench.RemoteHead());
+        Assert.DoesNotContain(bench.AsRoot.Started, started => started.Spec.Arguments.Contains("push"));
+        var sent = bench.SentResult();
+        Assert.Equal("failed", (string)sent["outcome"]!);
+        Assert.Null(sent["head_commit"]);
+        Assert.Contains($"{Bench.Branch} has nothing beyond main, so nothing is pushed.", bench.Logged("system"));
+        var recorded = await bench.Run();
+        Assert.Equal("failed_in_card", recorded.Result);
+        Assert.Null(recorded.HeadCommit);
+    }
+
+    [Fact]
+    public async Task AFailedRunThatLeftWorkPushesIt()
+    {
+        // An agent that fails after writing files: they are committed as work it left uncommitted,
+        // and pushed, as before.
+        await using var bench = await Bench.Start();
+        var agent = new ScriptedAgent(
+            async (run, _) => await ScriptedAgent.Write(run, "notes/half.txt", "half done\n"),
+            () => AgentResult.Failed(FailureSide.Card, "The agent gave up", [], "", "oauth_token"));
+
+        await bench.RunJob(agent);
+
+        var head = await bench.RemoteHead();
+        Assert.NotNull(head);
+        Assert.Equal($"{BuildJob.LeftUncommitted}|{FakeCodeHost.AppLogin}", await Bench.Git(bench.Remote, "log", "-1", "--format=%s|%an", head!));
+        Assert.Equal("half done", await Bench.Git(bench.Remote, "show", $"{head}:notes/half.txt"));
+        var sent = bench.SentResult();
+        Assert.Equal("failed", (string)sent["outcome"]!);
+        Assert.Equal(head, (string)sent["head_commit"]!);
+        var recorded = await bench.Run();
+        Assert.Equal("failed_in_card", recorded.Result);
+        Assert.Equal(head, recorded.HeadCommit);
+    }
+
+    [Fact]
+    public async Task ABenchDisposedMidCheckLeavesNoProcess()
+    {
+        // The check, and a process it starts, each write their id to a folder outside the bench and
+        // then run for as long as that folder is there, which the test removes only at its end, so
+        // nothing outlives the test whatever it finds.
+        var outside = Directory.CreateTempSubdirectory("devflow-outside-").FullName;
+        var checkPid = Path.Combine(outside, "check.pid");
+        var childPid = Path.Combine(outside, "child.pid");
+        var bench = await Bench.Start(check:
+            $"sh -c 'echo $$ > \"{childPid}\"; while [ -d \"{outside}\" ]; do sleep 0.05; done' & echo $$ > '{checkPid}'; while [ -d '{outside}' ]; do sleep 0.05; done");
+        var disposed = false;
+        try
+        {
+            var agent = new ScriptedAgent(async (run, _) => await ScriptedAgent.Commit(run, "greeting.txt", "Hello\n", "Add the greeting"));
+            var job = await bench.NextJob();
+            var running = bench.Build(agent).Run(job, Ct);
+            var check = await WaitForPid(checkPid);
+            var child = await WaitForPid(childPid);
+
+            // Disposed while its build's check runs, the build not awaited.
+            Assert.False(running.IsCompleted);
+            disposed = true;
+            await bench.DisposeAsync();
+
+            Assert.False(Alive(check));
+            await Until(() => !Alive(child));
+            // The build ends too, whatever it then says, since its bench is gone.
+            await Record.ExceptionAsync(() => running.WaitAsync(TimeSpan.FromMinutes(1), Ct));
+            Assert.True(running.IsCompleted);
+        }
+        finally
+        {
+            if (!disposed)
+            {
+                await bench.DisposeAsync();
+            }
+
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task AStoppedCheckIsEndedToo()
     {
         // A check that would run for a minute, stopped once it has begun.

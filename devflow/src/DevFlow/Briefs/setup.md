@@ -51,6 +51,10 @@ fields and no other:
 - `start` starts the project so its pages can be opened, and keeps running until it is ended;
   `url` is where it answers, `http://localhost` with a port. Both empty for a project with no
   pages.
+  With `DEVFLOW=1`, `start` creates what the project's pages need under fixed ids, the same on
+  every start, so a page behind an id has one path every time, such as `/horses/1/plan`: an agent
+  names that path in its report, and the worker opens it on a fresh start, where only what
+  `start` creates exists.
 
 ## How to work
 
