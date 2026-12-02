@@ -82,7 +82,7 @@ public sealed partial class Dispatcher(
     Values.ProjectValues values)
 {
     /// <summary>Where a project keeps its facts for Dev flow, on its default branch.</summary>
-    public const string ProjectFilePath = ".devflow/project.json";
+    public const string ProjectFilePath = ProjectFile.Path;
 
     /// <summary>The report's schema as every job carries it, written once from its type.</summary>
     private static readonly JsonElement ReportSchema = JsonSerializer.SerializeToElement(Report.Schema());
