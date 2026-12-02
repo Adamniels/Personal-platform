@@ -4732,7 +4732,11 @@ and `handover`. Every field is required, and lists may be empty. `Report.Schema(
 Schema from the type, every object closed and every field required, which is
 `contracts/devflow/report.schema.json`, pinned by `ContractTests`; `Report.TryRead` reads a report
 into the type with a missing, unknown, null or mistyped field refused, and a `stopped_reason` empty
-on a stop or written on a done.
+on a stop or written on a done. A page's `path` is literal, one a fresh start of the project opens,
+so the schema alone gives it the pattern `^[^<>{}\s]*$`, `ReportPage.PathPattern`: no `<`, `>`,
+`{`, `}` or whitespace, and the agent corrects a placeholder for an id while it still runs.
+Reading does not hold a path to it, so a stored report still reads, and a path that slips through
+is named by the worker's own check, under "Screenshots".
 
 **A reply names a label.** `to` is one label the brief gave, matching `^[BNC][1-9][0-9]*$`, and
 `answer` is what was changed or why not. `Fixing/FindingLabels.cs` makes the labels, the one
@@ -4915,7 +4919,9 @@ is otherwise built from nothing: the project's values the job carried, then the 
 a login uses it to come up so they open without one, for example by seeding a test user and
 signing every request in as it, and that mode must be off whenever `DEVFLOW` is not set, since the
 same code runs in production. Nothing a test mode can reach should be real: the copy is a clean
-clone of the commit, and only what the project's own start creates is there.
+clone of the commit, and only what the project's own start creates is there. A page behind an id
+therefore needs `start`, with `DEVFLOW=1`, to create what it shows under fixed ids, the same on
+every start, so it has one path an agent can name in its report.
 
 **What the worker does**, after the push:
 

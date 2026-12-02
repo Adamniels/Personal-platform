@@ -55,8 +55,14 @@ public sealed record Report(
     public static JsonSerializerOptions Json => Form.Json;
 
     /// <summary>The report's JSON Schema, written from this type with <see cref="Json"/>: every
-    /// object closed, every field required, and nothing nullable.</summary>
-    public static JsonObject Schema() => Form.Schema<Report>("Dev flow's developer report");
+    /// object closed, every field required, and nothing nullable; a page's <c>path</c> also
+    /// matches <see cref="ReportPage.PathPattern"/>.</summary>
+    public static JsonObject Schema()
+    {
+        var schema = Form.Schema<Report>("Dev flow's developer report");
+        schema["properties"]!["pages"]!["items"]!["properties"]!["path"]!["pattern"] = ReportPage.PathPattern;
+        return schema;
+    }
 
     /// <summary>
     /// Reads <paramref name="report"/> as a report. False, with <paramref name="error"/> saying
@@ -153,7 +159,16 @@ public sealed record ReportTest(string What, string Result);
 /// <param name="Path">Its address in the project, such as <c>/habits</c>.</param>
 /// <param name="Why">How the change affects it.</param>
 /// <param name="Looked">Whether the agent looked at it itself.</param>
-public sealed record ReportPage(string Path, string Why, bool Looked);
+public sealed record ReportPage(string Path, string Why, bool Looked)
+{
+    /// <summary>What <see cref="Path"/> must match in the schema the agent answers in: no
+    /// <c>&lt;</c>, <c>&gt;</c>, <c>{</c>, <c>}</c> or whitespace, so a placeholder for an id is
+    /// refused while the agent still runs and it names a literal path a fresh start opens. The
+    /// schema's alone: <see cref="Report.TryRead"/> and <see cref="Report.TryReadStored"/> do not
+    /// hold a path to it, so a stored report still reads, and the worker's own check names a path
+    /// that slips through. See "Screenshots" in devflow/README.md.</summary>
+    public const string PathPattern = "^[^<>{}\\s]*$";
+}
 
 /// <summary>
 /// The agent's answer to one thing a fix was handed: a review's finding or one of the owner's

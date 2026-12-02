@@ -86,7 +86,8 @@
         "type": "object",
         "properties": {
           "path": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[^<>{}\\s]*$"
           },
           "why": {
             "type": "string"

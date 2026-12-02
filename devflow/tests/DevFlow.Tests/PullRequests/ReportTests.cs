@@ -17,6 +17,23 @@ namespace DevFlow.Tests.PullRequests;
 public sealed class ReportTests
 {
     [Fact]
+    public void AStoredReportWithAPlaceholderStillReads()
+    {
+        // The pattern on a page's path is the schema's alone, as Settled in the slice "A report's
+        // pages are paths a fresh start can open": reading stays as lenient as before, so a report
+        // stored with a placeholder still reads, and the worker's own check names the path.
+        var json = Jobs.Jobs.GoodReport();
+        json["pages"] = new JsonArray(
+            new JsonObject { ["path"] = "/horses/<Pysen's id>/plan", ["why"] = "The plan shows there", ["looked"] = true });
+        var report = JsonSerializer.SerializeToElement(json);
+
+        Assert.True(Report.TryRead(report, out var read, out var error), error);
+        Assert.Equal("/horses/<Pysen's id>/plan", Assert.Single(read.Pages).Path);
+        Assert.True(Report.TryReadStored(report, out var stored));
+        Assert.Equal("/horses/<Pysen's id>/plan", Assert.Single(stored.Pages).Path);
+    }
+
+    [Fact]
     public void APageNotLookedAtIsShown()
     {
         var json = Jobs.Jobs.GoodReport();

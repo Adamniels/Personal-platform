@@ -353,6 +353,31 @@ public sealed class ContractTests
         Assert.Equal(["done", "stopped"], schema["properties"]!["outcome"]!["enum"]!.AsArray().Select(word => (string)word!));
     }
 
+    [Fact]
+    public async Task APagePathHoldsNoPlaceholder()
+    {
+        // A page's path is one a fresh start of the project opens, so the form the agent answers
+        // in refuses a placeholder for an id, <id> or {id}, and whitespace, as Settled in the slice
+        // "A report's pages are paths a fresh start can open"; the agent corrects it while it runs.
+        const string pattern = "^[^<>{}\\s]*$";
+        var path = (JsonNode? schema) => schema!["properties"]!["pages"]!["items"]!["properties"]!["path"]!;
+        Assert.Equal(pattern, (string?)path(DevFlow.Protocol.Report.Schema())["pattern"]);
+
+        var file = JsonNode.Parse(await File.ReadAllTextAsync(Repository.Path("contracts", "devflow", "report.schema.json"), TestContext.Current.CancellationToken));
+        Assert.Equal(pattern, (string?)path(file)["pattern"]);
+
+        var regex = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        foreach (var literal in new[] { "/", "/habits", "/horses/3f2a9c/plan", "/search?q=a&page=2", "/plan#week" })
+        {
+            Assert.Matches(regex, literal);
+        }
+
+        foreach (var placeholder in new[] { "/horses/<Pysen's id>/plan", "/horses/{id}/plan", "/horses/:id plan", "/a\tb" })
+        {
+            Assert.DoesNotMatch(regex, placeholder);
+        }
+    }
+
     /// <summary>Every schema of an object in <paramref name="node"/>, itself included.</summary>
     private static IEnumerable<JsonObject> Objects(JsonNode? node) => node switch
     {

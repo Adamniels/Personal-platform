@@ -822,6 +822,47 @@ public sealed class BriefTests
         return headings;
     }
 
+    [Fact]
+    public void TheDeveloperBriefAsksForLiteralPagePaths()
+    {
+        // The worker opens the report's pages on a fresh start of the project, so each brief that
+        // asks for `pages` says a path is literal and holds only ids the start creates the same
+        // every time, as Settled in the slice "A report's pages are paths a fresh start can open".
+        // Every job answering in the report's form is told, since its schema refuses a placeholder.
+        var fix = new FixInput(1, null, null, ["Name it EmptyList."], 3);
+        var briefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["developer"] = Brief.Developer(Card, Facts),
+            ["fixer"] = Brief.Fixer(Card, Facts, fix),
+            ["feature fixer"] = Brief.FeatureFixer(Feature, Facts, fix),
+            ["conflict"] = Brief.Conflict(Feature, Conflict),
+            ["card conflict"] = Brief.CardConflict(Card, null, Conflict),
+        };
+        foreach (var (name, brief) in briefs)
+        {
+            var pages = brief[brief.IndexOf("- `pages`:", StringComparison.Ordinal)..];
+            pages = pages[..pages.IndexOf("\n- `", 1, StringComparison.Ordinal)];
+            pages = Regex.Replace(pages, "\\s+", " ");
+            Assert.True(pages.Contains("A `path` is literal", StringComparison.Ordinal), $"{name}: {pages}");
+            Assert.Contains("opens on a fresh start of the project", pages, StringComparison.Ordinal);
+            Assert.Contains("only ids the project's start creates the same every time", pages, StringComparison.Ordinal);
+            Assert.Contains("never a placeholder such as `<id>` or `{id}`", pages, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void TheSetupBriefAsksForFixedIds()
+    {
+        // With DEVFLOW=1 the project's start creates what its pages need under fixed ids, so a page
+        // behind an id has one path on every fresh start, the one an agent names in its report.
+        var brief = Brief.Setup(new SetupFacts("devflow/setup", "main"));
+        var start = brief[brief.IndexOf("- `start` starts the project", StringComparison.Ordinal)..];
+        start = start[..start.IndexOf("\n## ", StringComparison.Ordinal)];
+        start = Regex.Replace(start, "\\s+", " ");
+        Assert.Contains("With `DEVFLOW=1`, `start` creates what the project's pages need under fixed ids", start, StringComparison.Ordinal);
+        Assert.Contains("a page behind an id has one path every time", start, StringComparison.Ordinal);
+    }
+
     private static readonly Guid OtherJob = Guid.Parse("11111111-2222-4333-8444-555555555555");
 
     private static string Without(string brief, BriefCard card, BriefFacts facts) => brief
