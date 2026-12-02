@@ -3363,7 +3363,8 @@ its setup slot is wanted on, or null; and `setup`, the newest setup run with its
   newest report in its form and the review of its head, or null. `check` is the newest check of
   the project's version, or of any before it is known, with `id`, `version`, `commit`, `passed`,
   `exit_code`, `output`, `pictures`, `pictures_note`, `checked_at` and `again_asked`; `checking`
-  says a check of that version runs.
+  says a check of that version runs, `check_worker` names the worker running it, as the Workers
+  card does, and `check_started_at` is when its run began, both null when none runs.
 - `POST /devflow/api/projects/{id}/setup/check-again`: `204`, and the next worker on that version
   that asks is handed another check; `409` when the newest check did not fail or another was
   already asked for.
