@@ -14,15 +14,23 @@ public static class CiChanges
     public const string Allowed = "allowed";
 
     /// <summary>The setting is on, and GitHub has not granted Workflows, or did not answer: the
-    /// worker pushes no change to a workflow, and says to accept the permission.</summary>
+    /// worker pushes no change to a workflow, and says to accept the permission. A conflict's too,
+    /// whatever the setting, when GitHub has not granted Workflows.</summary>
     public const string NotGranted = "not_granted";
 
-    /// <summary>The setting is off, or the job is one that is never checked, a conflict's: the
+    /// <summary>The setting is off, or the job is a reading or a review, which push nothing: the
     /// worker pushes no change to a workflow, and says to turn the setting on.</summary>
     public const string Off = "off";
 
+    /// <summary>A conflict's, whose installation has granted the app Workflows to write: its push
+    /// key may change workflows, and the worker pushes its merge only when its
+    /// <c>.github/workflows/</c> is exactly the base commit's, so it carries what the base changed
+    /// there and nothing of the agent's. A conflict without the grant is
+    /// <see cref="NotGranted"/>. Never a build's or a fix's.</summary>
+    public const string BaseOnly = "base_only";
+
     /// <summary>The values a job and a run take.</summary>
-    public static readonly IReadOnlyList<string> Values = [Allowed, NotGranted, Off];
+    public static readonly IReadOnlyList<string> Values = [Allowed, NotGranted, Off, BaseOnly];
 
     /// <summary>
     /// Why the worker did not push work that changes <paramref name="path"/>, a file under

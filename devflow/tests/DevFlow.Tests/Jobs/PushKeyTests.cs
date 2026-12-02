@@ -13,9 +13,10 @@ namespace DevFlow.Tests.Jobs;
 /// <summary>
 /// The push key route, <c>jobs/{id}/push-key</c>, gives a run the key its record names: a
 /// <see cref="WritePurpose.PushCi"/> key, which may change <c>.github/workflows/</c>, to a run
-/// recorded <c>allowed</c>, and a <see cref="WritePurpose.Push"/> key to any other, by what the run
-/// recorded when it was handed out and never by the project's setting as it is now. Against the fake
-/// and a real Postgres. See "Jobs" in devflow/README.md.
+/// recorded <c>allowed</c> or, a conflict's, <c>base_only</c>, and a <see cref="WritePurpose.Push"/>
+/// key to any other, by what the run recorded when it was handed out and never by the project's
+/// setting as it is now. Against the fake and a real Postgres. See "Jobs" and "A fresh push key" in
+/// devflow/README.md.
 /// </summary>
 public sealed class PushKeyTests
 {
@@ -54,6 +55,32 @@ public sealed class PushKeyTests
         Grant(jobs, FakeInstallation.Read);
         var refused = await jobs.Post(DevFlow.Protocol.WorkerApi.PushKeyPath(id), new JsonObject { ["worker_id"] = Jobs.FirstWorker });
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, refused.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AConflictWithoutTheGrantCarriesNotGranted()
+    {
+        // A conflict job reads the grant when it is handed out, whatever "Agents may change CI"
+        // says, which stays off here: base_only with it, and the route gives that run the CI key, so
+        // its merge may carry what the base changed in its workflows; not_granted without it, and a
+        // plain key.
+        foreach (var (workflows, recorded, purpose) in new[]
+        {
+            (FakeInstallation.Write, "base_only", WritePurpose.PushCi),
+            (FakeInstallation.Read, "not_granted", WritePurpose.Push),
+        })
+        {
+            await using var jobs = await Features.Ending.Feature();
+            Grant(jobs, workflows);
+            await Features.ConflictJobTests.Conflicting(jobs);
+
+            var job = await jobs.Job();
+            Assert.Equal("conflict", (string)job["kind"]!);
+            Assert.Equal(recorded, (string)job["ci_changes"]!);
+            var id = (Guid)job["job_id"]!;
+            Assert.Equal(recorded, await Recorded(jobs, id));
+            Assert.Equal(purpose, await FreshPurpose(jobs, id));
+        }
     }
 
     /// <summary>The project's world as the harness staged it, its installation granting the app
