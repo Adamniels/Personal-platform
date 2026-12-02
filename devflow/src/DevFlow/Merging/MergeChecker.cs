@@ -4,6 +4,7 @@ using DevFlow.CodeHost;
 using DevFlow.Decisions;
 using DevFlow.Jobs;
 using DevFlow.Projects;
+using DevFlow.Setup;
 using DevFlow.Watching;
 
 using PlatformData;
@@ -42,6 +43,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         var setting = project.Setting;
         // Read once for the project's cards, and only when anything is read at all.
         CodeHostResult<IReadOnlyList<Issue>>? labelled = null;
+        CodeHostResult<FileAtCommit>? projectFile = null;
         foreach (var card in due)
         {
             try
@@ -50,7 +52,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                 if (hold != ProjectHold.None)
                 {
                     // A project that holds merges nothing, so nothing is asked of the code host.
-                    facts = Facts(project, card, hold, Unread<PullRequest>(), Unread<IReadOnlyList<CommitStatus>>(), Unread<IReadOnlyList<CheckRun>>(), Unread<IReadOnlyList<Issue>>(), Unread<IReadOnlyList<IssueEdit>>(), Unread<IReadOnlyList<LabelEvent>>(), Unread<IReadOnlyList<SubIssue>>(), Unread<IReadOnlyList<IssueEdit>>(), Unread<IReadOnlyList<LabelEvent>>(), Unread<IReadOnlyList<ChangedFile>>(), Unread<bool>());
+                    facts = Facts(project, card, hold, Unread<PullRequest>(), Unread<IReadOnlyList<CommitStatus>>(), Unread<IReadOnlyList<CheckRun>>(), Unread<IReadOnlyList<Issue>>(), Unread<IReadOnlyList<IssueEdit>>(), Unread<IReadOnlyList<LabelEvent>>(), Unread<IReadOnlyList<SubIssue>>(), Unread<IReadOnlyList<IssueEdit>>(), Unread<IReadOnlyList<LabelEvent>>(), Unread<IReadOnlyList<ChangedFile>>(), Unread<bool>(), Unread<FileAtCommit>());
                 }
                 else
                 {
@@ -75,7 +77,10 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                     var tip = card.BaseTip ?? (head is not null && card.Base is { } into
                         && await host.BranchHead(userId, repository, into, cancellationToken) is CodeHostResult<string>.Found { Value: var now } ? now : null);
                     var holdsBase = head is not null && tip is not null ? await host.Holds(userId, repository, head, tip, cancellationToken) : Unread<bool>();
-                    facts = Facts(project, card, hold, pull, statuses, checkRuns, labelled, edits, labelEvents, subIssues, featureEdits, featureLabelEvents, files, holdsBase);
+                    // The default branch's, never the card's: which paths the check runs is judged
+                    // from what the owner already let land.
+                    projectFile ??= await host.DefaultBranchFile(userId, repository, ProjectFile.Path, cancellationToken);
+                    facts = Facts(project, card, hold, pull, statuses, checkRuns, labelled, edits, labelEvents, subIssues, featureEdits, featureLabelEvents, files, holdsBase, projectFile);
                 }
 
                 var decision = MergeCheck.Decide(facts);
@@ -208,7 +213,8 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         CodeHostResult<IReadOnlyList<IssueEdit>> featureEdits,
         CodeHostResult<IReadOnlyList<LabelEvent>> featureLabelEvents,
         CodeHostResult<IReadOnlyList<ChangedFile>> files,
-        CodeHostResult<bool> holdsBase) => new(
+        CodeHostResult<bool> holdsBase,
+        CodeHostResult<FileAtCommit> projectFile) => new(
         time.GetUtcNow(),
         hold,
         project.WaitsForOwner,
@@ -229,6 +235,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         card.DecisionForOwner,
         files,
         holdsBase,
+        projectFile,
         card.FeatureNumber is { } feature
             ? new FeatureFacts(
                 feature,

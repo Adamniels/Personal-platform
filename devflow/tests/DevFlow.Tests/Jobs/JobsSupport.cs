@@ -54,10 +54,18 @@ internal sealed class Jobs : IAsyncDisposable
 
     public FakeCodeHost Fake => Routes.Fake;
 
-    /// <summary>The project.json the world holds unless a test gives another: no start and no url
-    /// unless given.</summary>
-    public static string ProjectFile(string check = Check, string start = "", string url = "") =>
-        new JsonObject { ["version"] = 1, ["check"] = check, ["start"] = start, ["url"] = url }.ToJsonString();
+    /// <summary>The project.json the world holds unless a test gives another: no start, no url and
+    /// no check_paths unless given.</summary>
+    public static string ProjectFile(string check = Check, string start = "", string url = "", IReadOnlyList<string>? checkPaths = null)
+    {
+        var file = new JsonObject { ["version"] = 1, ["check"] = check, ["start"] = start, ["url"] = url };
+        if (checkPaths is not null)
+        {
+            file["check_paths"] = new JsonArray([.. checkPaths.Select(path => (JsonNode)path)]);
+        }
+
+        return file.ToJsonString();
+    }
 
     /// <summary>A card the owner wrote and nobody edited, carrying the pick-up label.</summary>
     public static FakeIssue Card(int number, string? title = null, string? body = null, IReadOnlyList<string>? labels = null, int minutes = 0) => new(

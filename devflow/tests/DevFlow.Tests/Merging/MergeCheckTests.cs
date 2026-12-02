@@ -453,6 +453,89 @@ public sealed class MergeCheckTests
         }
     }
 
+    /// <summary>A change under .devflow/, which says how the project is checked, is the owner's
+    /// whatever the setting, as one under .github/ is, the first such file named and not tried
+    /// again.</summary>
+    [Theory]
+    [MemberData(nameof(Merged.Presets), MemberType = typeof(Merged))]
+    public async Task AChangeUnderDotDevflowWaitsOnEveryPreset(string preset)
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        await Merged.ApprovedChanging(
+            jobs,
+            preset,
+            new ChangedFile("src/lib.rs", null),
+            new ChangedFile(".devflow/check.sh", null),
+            new ChangedFile(".devflow/project.json", null));
+
+        Assert.Equal(
+            ("waiting_for_owner", "It changes .devflow/check.sh, which decides how the project is checked: a change there always waits for you"),
+            await State(jobs));
+        Assert.False(await Merged.Due(jobs));
+        Assert.Empty(Merged.AppMerges(jobs));
+    }
+
+    /// <summary>A path the default branch's project.json lists in check_paths is held as .devflow/
+    /// is, on never too, with the same sentence naming the file.</summary>
+    [Fact]
+    public async Task AChangeUnderACheckPathWaits()
+    {
+        await using var jobs = await Jobs.Jobs.Start(projectFile: Jobs.Jobs.ProjectFile(checkPaths: ["scripts/devflow/"]));
+        await Merged.ApprovedChanging(jobs, "never", new ChangedFile("src/lib.rs", null), new ChangedFile("scripts/devflow/check.sh", null));
+
+        Assert.Equal(
+            ("waiting_for_owner", "It changes scripts/devflow/check.sh, which decides how the project is checked: a change there always waits for you"),
+            await State(jobs));
+        Assert.False(await Merged.Due(jobs));
+        Assert.Empty(Merged.AppMerges(jobs));
+    }
+
+    /// <summary>A file moved out of a check path changes it too, and the old path is named.</summary>
+    [Fact]
+    public async Task ARenameOutOfACheckPathWaits()
+    {
+        await using var jobs = await Jobs.Jobs.Start(projectFile: Jobs.Jobs.ProjectFile(checkPaths: ["scripts/devflow/"]));
+        await Merged.ApprovedChanging(jobs, "never", new ChangedFile("scripts/old/check.sh", "scripts/devflow/check.sh"));
+
+        Assert.Equal(("waiting_for_owner", MergeCheck.ChangesTheCheck("scripts/devflow/check.sh")), await State(jobs));
+        Assert.False(await Merged.Due(jobs));
+        Assert.Empty(Merged.AppMerges(jobs));
+    }
+
+    /// <summary>The paths are read from the default branch's project.json, never the card's: a card
+    /// whose own project.json drops an entry is still held to it, and the change to project.json
+    /// waits by the .devflow/ rule as well, which decides first.</summary>
+    [Fact]
+    public async Task ACardCannotShortenCheckPathsForItself()
+    {
+        await using var jobs = await Jobs.Jobs.Start(projectFile: Jobs.Jobs.ProjectFile(checkPaths: ["scripts/devflow/"]));
+        await Merged.Preset(jobs, "never");
+        var built = await Built.Run(jobs, Built.Prepared(Built.Report()));
+        Merged.Ci(jobs, (string)built["head_commit"]!, Merged.GreenRuns, Merged.GreenStatuses);
+        var number = await Merged.PullNumber(jobs);
+        var branch = Merged.Pull(jobs, number).HeadBranch;
+
+        // The card's branch has the entry taken out of its own project.json; only the script
+        // changes in what is staged first.
+        Merged.Change(jobs, repository => repository with
+        {
+            Files = [.. repository.Files, new FakeFile(".devflow/project.json", branch, System.Text.Encoding.UTF8.GetBytes(Jobs.Jobs.ProjectFile(checkPaths: [])))],
+        });
+        Merged.Files(jobs, number, [new ChangedFile("scripts/devflow/check.sh", null)]);
+        await Built.Review(jobs, Built.Verdict("approve"));
+
+        Assert.Equal(("waiting_for_owner", MergeCheck.ChangesTheCheck("scripts/devflow/check.sh")), await State(jobs));
+        Assert.Empty(Merged.AppMerges(jobs));
+
+        // With the change to project.json in the pull request, as it is, the .devflow/ rule names it.
+        await Merged.Sql(jobs, "UPDATE cards SET merge_check_due = true WHERE project_id = @project");
+        Merged.Files(jobs, number, [new ChangedFile("scripts/devflow/check.sh", null), new ChangedFile(".devflow/project.json", null)]);
+        await Merged.Check(jobs);
+
+        Assert.Equal(("waiting_for_owner", MergeCheck.ChangesTheCheck(".devflow/project.json")), await State(jobs));
+        Assert.Empty(Merged.AppMerges(jobs));
+    }
+
     /// <summary>The files are needed on every preset now, so files not read wait and are tried
     /// again, and files at GitHub's limit, which may not be all, are the owner's.</summary>
     [Theory]

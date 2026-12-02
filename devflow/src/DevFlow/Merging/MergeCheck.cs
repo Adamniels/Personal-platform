@@ -95,6 +95,10 @@ public sealed record WaitConditions(bool WhenMarked, bool WhenPaths, bool WhenDe
 /// last named it, or, when the watch has named none, as the base's branch head reads now, read as
 /// the app; a read not made when the project holds, the pull request could not be read or neither
 /// tip could be.</param>
+/// <param name="ProjectFile">The project's <c>.devflow/project.json</c> on its default branch, read
+/// as the app for every card, whose <c>check_paths</c> hold for the owner what the check runs; never
+/// the card's own copy, so a card cannot shorten the list for itself. A read not made when the
+/// project holds.</param>
 /// <param name="Feature">The card's feature, null for a card on its own.</param>
 /// <param name="Reading">What the card's newest reading read of it, its body's SHA-256 and its
 /// title, with no edit; null for a card with no reading.</param>
@@ -123,6 +127,7 @@ public sealed record MergeFacts(
     bool DecisionForOwner,
     CodeHostResult<IReadOnlyList<ChangedFile>> Files,
     CodeHostResult<bool> HoldsBase,
+    CodeHostResult<FileAtCommit> ProjectFile,
     FeatureFacts? Feature = null,
     CardRecord? Reading = null,
     IReadOnlyDictionary<string, string>? CleanMerges = null);
@@ -262,6 +267,19 @@ public static class MergeCheck
 
     public static string UnderDotGithub(string path) => $"It changes {path}, which is under .github/: a change there always waits for you";
 
+    /// <summary>Why a card changing <paramref name="path"/>, under <c>.devflow/</c> or a prefix its
+    /// project lists in <c>check_paths</c>, waits: the check that judged it could have been
+    /// weakened by it.</summary>
+    public static string ChangesTheCheck(string path) => $"It changes {path}, which decides how the project is checked: a change there always waits for you";
+
+    /// <summary>Why a card waits when its project's default branch has no project file to say which
+    /// paths its check runs.</summary>
+    public const string NoProjectFile = "The default branch has no .devflow/project.json to say which paths the check runs";
+
+    /// <summary>Why a card waits when the default branch's project file does not read:
+    /// <paramref name="error"/> is <see cref="Setup.ProjectFile.TryRead"/>'s.</summary>
+    public static string ProjectFileInvalid(string error) => $"The default branch's .devflow/project.json does not follow its schema: {error}";
+
     public static string FeatureChangedUnseen(int feature) => Invariant($"Its feature, #{feature}, changed since it was picked, and its history does not say by whom");
 
     /// <summary>
@@ -277,8 +295,10 @@ public static class MergeCheck
     /// outside the list since it was picked, where for a card of a feature the parent is held to
     /// all of it and the card is an open sub-issue of it, held to all of it but the pick-up label,
     /// and the card as it is now still what its newest reading read, when it has one; the pull
-    /// request's files, on every setting, read, fewer than GitHub's limit, and none under
-    /// <c>.github/</c>, see <see cref="FirstUnderDotGithub"/>; the setting, <c>never</c> going on, <c>sometimes</c> going on unless a ticked condition
+    /// request's files, on every setting, read, fewer than GitHub's limit, none under
+    /// <c>.github/</c>, see <see cref="FirstUnderDotGithub"/>, then none under <c>.devflow/</c>, and
+    /// with the default branch's project file read and following its schema, none under a prefix it
+    /// lists in <c>check_paths</c>, see <see cref="ChangesTheCheck"/>; the setting, <c>never</c> going on, <c>sometimes</c> going on unless a ticked condition
     /// holds, see <see cref="Sometimes"/>, and anything else waiting; and CI, every check run and
     /// status on the commit completed and succeeded. Only a wait that can clear by itself is tried
     /// again: a branch unread, a read that failed, a head behind its base, which Dev flow brings
@@ -377,6 +397,25 @@ public static class MergeCheck
         if (FirstUnderDotGithub(files) is { } steering)
         {
             return Final(UnderDotGithub(steering));
+        }
+
+        // The same on every setting for what decides how the project is checked: the check that
+        // judged the card runs scripts from its own branch, so a change to them could have weakened
+        // it. .devflow/ needs nothing more read; the paths the project lists are the default
+        // branch's, which the card cannot change for itself.
+        if (FirstUnder(files, [DotDevflow]) is { } recipe)
+        {
+            return Final(ChangesTheCheck(recipe));
+        }
+
+        if (CheckPaths(facts.ProjectFile, out var checkPaths) is { } unread)
+        {
+            return unread;
+        }
+
+        if (FirstUnder(files, checkPaths) is { } checkedBy)
+        {
+            return Final(ChangesTheCheck(checkedBy));
         }
 
         // Anything but never or sometimes, a value it does not know included, waits for the owner.
@@ -531,12 +570,46 @@ public static class MergeCheck
     /// the two, as listed paths are matched; or null when none is. A path that only starts with the
     /// name, <c>.githubrc</c>, or holds such a folder further down does not count. See "The merge
     /// check" in devflow/docs/devflow-architecture.md.</summary>
-    public static string? FirstUnderDotGithub(IReadOnlyList<ChangedFile> files)
+    public static string? FirstUnderDotGithub(IReadOnlyList<ChangedFile> files) => FirstUnder(files, [".github/"]);
+
+    /// <summary>The folder that says how a project is built and checked, which always waits.</summary>
+    private const string DotDevflow = ".devflow/";
+
+    /// <summary>The first path of <paramref name="files"/>, in their order, a file's path then a
+    /// rename's old one, that starts with any of <paramref name="prefixes"/>, whatever its case; or
+    /// null when none does. The one comparison <c>.github/</c>, <c>.devflow/</c> and a project's
+    /// <c>check_paths</c> are held to.</summary>
+    private static string? FirstUnder(IReadOnlyList<ChangedFile> files, IReadOnlyList<string> prefixes)
     {
         ArgumentNullException.ThrowIfNull(files);
         return files
             .SelectMany(file => file.PreviousPath is { } previous ? new[] { file.Path, previous } : [file.Path])
-            .FirstOrDefault(path => path.StartsWith(".github/", StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(path => prefixes.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>Why the default branch's project file leaves the card waiting, or null with
+    /// <paramref name="checkPaths"/> its <c>check_paths</c>: not read is tried again, as any read
+    /// that failed; not there, or not following its schema, is the owner's, since the paths it
+    /// should hold cannot be known.</summary>
+    private static MergeDecision.Wait? CheckPaths(CodeHostResult<FileAtCommit> projectFile, out IReadOnlyList<string> checkPaths)
+    {
+        checkPaths = [];
+        switch (projectFile)
+        {
+            case CodeHostResult<FileAtCommit>.NotFound:
+                return Final(NoProjectFile);
+            case not CodeHostResult<FileAtCommit>.Found:
+                return Again(CouldNotRead("the default branch's .devflow/project.json"));
+        }
+
+        var content = ((CodeHostResult<FileAtCommit>.Found)projectFile).Value.Content;
+        if (!Setup.ProjectFile.TryRead(Encoding.UTF8.GetString(content), out var read, out var error))
+        {
+            return Final(ProjectFileInvalid(error));
+        }
+
+        checkPaths = read.CheckPaths;
+        return null;
     }
 
     /// <summary>Why the review label marks the card, or null when it does not: on a card of a

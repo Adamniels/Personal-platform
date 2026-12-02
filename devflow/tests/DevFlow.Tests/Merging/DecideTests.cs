@@ -52,7 +52,12 @@ public sealed class DecideTests
         WaitConditions.Defaults,
         DecisionForOwner: false,
         Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/lib.rs", null)]),
-        HoldsBase: Found(true));
+        HoldsBase: Found(true),
+        ProjectFile: ProjectJson("""{"version": 1, "check": "make test", "start": "", "url": "", "check_paths": ["scripts/devflow/"]}"""));
+
+    /// <summary>The default branch's project.json, as the code host answers it.</summary>
+    private static CodeHostResult<FileAtCommit> ProjectJson(string json) =>
+        Found(new FileAtCommit(Encoding.UTF8.GetBytes(json), "3333333333333333333333333333333333333333"));
 
     [Fact]
     public void EverythingHoldsAndItMergesTheHead() =>
@@ -658,6 +663,84 @@ public sealed class DecideTests
             MergeCheck.Decide(Good with { WaitsForOwner = "always", Files = Down<IReadOnlyList<ChangedFile>>() }));
         var limit = Enumerable.Range(0, ICodeHost.MostPullRequestFiles).Select(index => new ChangedFile(FormattableString.Invariant($"web/{index}.ts"), null)).ToList();
         Assert.Equal(Owners(MergeCheck.TooManyFiles), MergeCheck.Decide(Good with { Files = Found<IReadOnlyList<ChangedFile>>(limit) }));
+    }
+
+    /// <summary>A change under .devflow/, or under a prefix the default branch's project.json lists
+    /// in check_paths, waits on every setting, after the .github/ rule and before the setting's own
+    /// rows; .devflow/ decides first, without the project file, and a path or a rename's old path
+    /// counts, whatever its case. The project file not read is tried again; missing or not following
+    /// its schema is the owner's. See "The merge check" in devflow/README.md.</summary>
+    [Fact]
+    public void DotDevflowAndCheckPathsAreFixedRules()
+    {
+        var devflow = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/lib.rs", null), new ChangedFile(".devflow/check.sh", null), new ChangedFile(".devflow/Dockerfile", null)]);
+        var reason = Owners("It changes .devflow/check.sh, which decides how the project is checked: a change there always waits for you");
+        var nothingTicked = new WaitConditions(false, false, false, "devflow-review", []);
+
+        Assert.Equal(reason, MergeCheck.Decide(Good with { Files = devflow }));
+        Assert.Equal(reason, MergeCheck.Decide(Good with { WaitsForOwner = "sometimes", Conditions = nothingTicked, Files = devflow }));
+        Assert.Equal(reason, MergeCheck.Decide(Good with { WaitsForOwner = "always", Files = devflow }));
+        Assert.Equal(reason, MergeCheck.Decide(GoodFeature with { Files = devflow }));
+        Assert.Equal(reason, MergeCheck.Decide(GoodSometimes with { DecisionForOwner = true, Files = devflow }));
+
+        // A check path the same way, on every setting.
+        var script = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/lib.rs", null), new ChangedFile("scripts/devflow/check.sh", null)]);
+        var scriptReason = Owners(MergeCheck.ChangesTheCheck("scripts/devflow/check.sh"));
+        Assert.Equal(scriptReason, MergeCheck.Decide(Good with { Files = script }));
+        Assert.Equal(scriptReason, MergeCheck.Decide(Good with { WaitsForOwner = "sometimes", Conditions = nothingTicked, Files = script }));
+        Assert.Equal(scriptReason, MergeCheck.Decide(Good with { WaitsForOwner = "always", Files = script }));
+        Assert.Equal(scriptReason, MergeCheck.Decide(GoodFeature with { Files = script }));
+
+        // After .github/: a change to both names the .github/ file.
+        Assert.Equal(
+            Owners(MergeCheck.UnderDotGithub(".github/CODEOWNERS")),
+            MergeCheck.Decide(Good with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile(".devflow/check.sh", null), new ChangedFile(".github/CODEOWNERS", null)]) }));
+
+        // After the card's own rows: an unapproved card is still that.
+        Assert.Equal(Owners(MergeCheck.NotApproved), MergeCheck.Decide(Good with { Review = null, Files = devflow }));
+
+        // .devflow/ before any check path, whatever their order.
+        Assert.Equal(
+            Owners(MergeCheck.ChangesTheCheck(".devflow/project.json")),
+            MergeCheck.Decide(Good with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("scripts/devflow/check.sh", null), new ChangedFile(".devflow/project.json", null)]) }));
+
+        // A rename's old path, and either case.
+        Assert.Equal(
+            Owners(MergeCheck.ChangesTheCheck(".devflow/check.sh")),
+            MergeCheck.Decide(Good with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("tools/check.sh", ".devflow/check.sh")]) }));
+        Assert.Equal(
+            Owners(MergeCheck.ChangesTheCheck("scripts/devflow/check.sh")),
+            MergeCheck.Decide(Good with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("tools/check.sh", "scripts/devflow/check.sh")]) }));
+        Assert.Equal(
+            Owners(MergeCheck.ChangesTheCheck(".DevFlow/Dockerfile")),
+            MergeCheck.Decide(Good with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile(".DevFlow/Dockerfile", null)]) }));
+        Assert.Equal(
+            Owners(MergeCheck.ChangesTheCheck("Scripts/DevFlow/check.sh")),
+            MergeCheck.Decide(Good with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("Scripts/DevFlow/check.sh", null)]) }));
+
+        // Only what starts with .devflow/ or a listed prefix.
+        Assert.Equal(new MergeDecision.Merge(Head), MergeCheck.Decide(Good with
+        {
+            Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile(".devflowrc", null), new ChangedFile("src/.devflow/x", null), new ChangedFile("scripts/devflow-old/x.sh", null), new ChangedFile("scripts/check.sh", null)]),
+        }));
+
+        // No check_paths: .devflow/ alone.
+        var none = ProjectJson("""{"version": 1, "check": "make test", "start": "", "url": ""}""");
+        Assert.Equal(new MergeDecision.Merge(Head), MergeCheck.Decide(Good with { ProjectFile = none, Files = script }));
+        Assert.Equal(reason, MergeCheck.Decide(Good with { ProjectFile = none, Files = devflow }));
+
+        // The project file not read is tried again; .devflow/ decides without it.
+        Assert.Equal(
+            new MergeDecision.Wait(MergeCheck.CouldNotRead("the default branch's .devflow/project.json"), TryAgain: true),
+            MergeCheck.Decide(Good with { ProjectFile = Down<FileAtCommit>() }));
+        Assert.Equal(reason, MergeCheck.Decide(Good with { ProjectFile = Down<FileAtCommit>(), Files = devflow }));
+
+        // Missing, or not following its schema, is the owner's, which names the field.
+        Assert.Equal(Owners(MergeCheck.NoProjectFile), MergeCheck.Decide(Good with { ProjectFile = new CodeHostResult<FileAtCommit>.NotFound() }));
+        var invalid = MergeCheck.Decide(Good with { ProjectFile = ProjectJson("""{"version": 1, "check": "c", "start": "", "url": "", "check_paths": ["/abs"]}""") });
+        Assert.Equal(
+            Owners("""The default branch's .devflow/project.json does not follow its schema: check_paths holds "/abs", which is not a relative path prefix: not blank, no space at either end, no leading /, no empty, . or .. part, and no backslash"""),
+            invalid);
     }
 
     /// <summary>With the decision condition ticked, a card whose build or fix reports marked a
