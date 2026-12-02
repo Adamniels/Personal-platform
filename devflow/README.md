@@ -3438,9 +3438,9 @@ behind one narrow interface. What it says to Dev flow is `src/DevFlow.Protocol/`
 paths, its requests and their JSON, which Dev flow's worker routes take too, so a change that breaks
 either side fails to compile. Why it is built so is "Workers" in `docs/devflow-architecture.md`.
 A job Dev flow hands it, see "Jobs", it builds, see "A build job" below, reviews, see "Review",
-reads, see "Reading a card" under "Jobs", or checks again, see "A recheck" under "Jobs", by its kind; one of a kind it does not know is left, and
-Dev flow finds its run lost. The image it runs in and the commands that start it are "Starting a
-worker".
+reads, see "Reading a card" under "Jobs", or checks again, see "A recheck" below, by its kind; one
+of a kind it does not know is left, and Dev flow finds its run lost. The image it runs in and the
+commands that start it are "Starting a worker".
 
 **A recheck** is run as a check job is, see "The check job" under "Setting up a project", in
 `BuildJob.Rechecking.cs`: refused before anything runs, as a failure outside the card, when it names
@@ -4022,8 +4022,9 @@ first that holds deciding, each with the sentence the page shows:
 
 Past them a worker built from no recipe runs its setup's next job, and any other the kind of job
 `JobStore.NextKind` finds, a recheck first, then a card's review, a feature's review, a card's fix,
-a feature's fix, a conflict, a reading and a build, `204` when there is none: no card that is `queued`, waits for nothing,
-and was picked with its body, and, for a card of a feature, is let start by its feature, see "A
+a feature's fix, a conflict, a reading and a build, `204` when there is none: no card that is
+`queued`, waits for nothing, and was picked with its body, and, for a card of a feature, is let
+start by its feature, see "A
 feature's cards" below; such a card is built only once it was read, and read first otherwise, see
 "Reading a card" below. A wait is `204` too.
 
