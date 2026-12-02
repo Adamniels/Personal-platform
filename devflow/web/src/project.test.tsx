@@ -21,6 +21,7 @@ import {
 	type PlacementRequest,
 	ProjectPage,
 	type ProjectPageProps,
+	QUIET_MS,
 	RETRY_ASKED,
 	RETRY_FAILED,
 	type Slot,
@@ -109,6 +110,20 @@ const worker = (name: string, lastSeen: string): Worker => ({
 	slot_kind: "worker",
 	slot_number: 1,
 });
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A worker named `name`, last seen at `at`, with an id of its own. */
+const seen = (name: string, at: number): Worker => ({
+	...worker(name, new Date(at).toISOString()),
+	id: `0190a8f0-0000-7000-8000-${name.padEnd(12, "0").slice(0, 12)}`,
+});
+
+/** The Workers card's big number and its caption, as one line. */
+const countLine = (card: HTMLElement) =>
+	Array.from(card.querySelector(`.${styles.counted}`)?.children ?? [])
+		.map((part) => part.textContent)
+		.join(" ");
 
 const EMPTY: WorkerList = {
 	recipe_version: null,
@@ -1722,6 +1737,7 @@ describe("the workers", () => {
 			"Last seen 3 minutes ago",
 		);
 		expect(screen.queryByText(NO_WORKER)).toBeNull();
+		expect(countLine(await panel())).toBe("1 worker running");
 	});
 
 	test("one quiet for ten minutes shows as not seen since then", async () => {
@@ -1745,6 +1761,25 @@ describe("the workers", () => {
 		expect(
 			within(recent as HTMLElement).getByText(/^Last seen/).textContent,
 		).toBe("Last seen 9 minutes ago");
+		// Only the recent one is counted, by the same ten minutes.
+		expect(countLine(await panel())).toBe("1 worker running");
+	});
+
+	test("the Workers card counts only workers seen in the last ten minutes", async () => {
+		renderPage({
+			list: {
+				workers: [
+					seen("now", NOW),
+					seen("ten-minutes", NOW - QUIET_MS),
+					seen("two-days", NOW - 2 * DAY_MS),
+				],
+			},
+		});
+
+		const card = await panel();
+		await within(card).findByRole("list", { name: "Workers" });
+		expect(countLine(card)).toBe("1 worker running");
+		expect(within(card).getByText("Running")).toBeTruthy();
 	});
 
 	test("a list that could not be read says so", async () => {

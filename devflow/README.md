@@ -298,8 +298,9 @@ everything. Continue everything on Running now", see "Jobs"; when the list's `bu
 their place it shows "No work", the rule's own sentence, "Daily budget reached, runs again at <day>
 00:00", and the secondary link "Raise the budget" to the settings page's card "Usage", see "The
 daily budget" under "Stops"; when its `cannot_run` is set, the
-`failed` status "Cannot run" and its text, see "Stops". Then how many workers have said hello, in
-thin numerals at `--text-num-l-size`, with "worker has said hello" or "workers have said hello"
+`failed` status "Cannot run" and its text, see "Stops". Then how many workers are running, those
+seen in the last ten minutes, the same ten minutes as "Not seen since" below so the two never
+disagree, in thin numerals at `--text-num-l-size`, with "worker running" or "workers running"
 beside it, and the list "Workers", each an inset row, by when it first said hello: its name, in
 `--text` at weight 600, where it runs, "On <machine>, worker <n>" or "On <machine>, the setup
 worker", "Recipe <version> on <base image>" in the mono font, and "Last seen <time> ago", or, after

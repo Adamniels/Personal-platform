@@ -737,8 +737,8 @@ type WorkersPanelProps = Pick<
 
 /** The Workers card: Running while a worker was seen in the last ten
  * minutes, else Idle; why no work is handed out, when none is; how many
- * workers have said hello, in thin numerals, each an inset with its machine
- * and slot. The machine program starts every worker, so the card holds no
+ * workers are running, seen in the last ten minutes, in thin numerals, and
+ * each worker as an inset with its machine and slot. The machine program starts every worker, so the card holds no
  * command. */
 function WorkersPanel({
 	id,
@@ -766,17 +766,19 @@ function WorkersPanel({
 		};
 	}, [id, loadWorkers]);
 
+	// Counted by the same ten minutes "Not seen since" is, on each render's
+	// clock, so the number and the rows never disagree.
 	const at = now();
 	const running =
-		list?.workers.some(
+		list?.workers.filter(
 			(worker) => at - Date.parse(worker.last_seen_at) < QUIET_MS,
-		) ?? false;
+		).length ?? 0;
 	return (
 		<Card
 			title="Workers"
 			className={styles.card}
 			aside={
-				list === undefined ? undefined : running ? (
+				list === undefined ? undefined : running > 0 ? (
 					<Status tone="running">Running</Status>
 				) : (
 					<Status tone="idle">Idle</Status>
@@ -841,11 +843,9 @@ function WorkersPanel({
 				) : (
 					<>
 						<p className={styles.counted}>
-							<span className={styles.count}>{list.workers.length}</span>
+							<span className={styles.count}>{running}</span>
 							<span className={styles.countCaption}>
-								{list.workers.length === 1
-									? "worker has said hello"
-									: "workers have said hello"}
+								{running === 1 ? "worker running" : "workers running"}
 							</span>
 						</p>
 						<ul className={styles.workers} aria-label="Workers">
