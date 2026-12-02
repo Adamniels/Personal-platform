@@ -3612,7 +3612,8 @@ see "The log" under "Jobs", with `{worker_id, lines, usage}`:
 - **The answer's `stop`.** The first answer with `stop` true writes the `system` line "Stopped by
   the owner" and tells the job, which ends what runs: Claude Code, or the check or the project's
   start while one runs, `SIGTERM` to the process and every process it started, as `ps` lists them
-  then, and `SIGKILL` 10 seconds later to each still running and whatever it started since, a
+  then, and `SIGKILL` 10 seconds after the stop began, counted from before `ps` and `kill` run so a
+  slow one never lengthens it, to each still running and whatever it started since, a
   zombie the worker never reaps passed over. A build, a fix, a conflict, a feature's fix and a setup
   run then commit what the working copy holds, "Work in progress, stopped by the owner", as the
   agent with the job's committer, take it back, and push the branch as the job's push does, never
