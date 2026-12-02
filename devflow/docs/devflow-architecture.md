@@ -1976,7 +1976,20 @@ compiled code the check runs and fails if it names an agent, a brief, a report, 
    with nothing on the commit 30 minutes after the push, the card is the owner's, "CI did not
    report", since a project's CI that broke silently looks exactly like one with no CI.
 3. *The latest review approved exactly that commit*, from Dev flow's own `reviews`, never from a
-   comment, so a commit after the review needs a new one, see "Review".
+   comment, so a commit after the review needs a new one, see "Review". The one exception is a
+   clean bring in: a review of the commit Dev flow merged the card's base into carries over to the
+   merge commit, and over more such merges, followed back by their first parents through
+   `merges_made`, as "Why a clean bringing in needs no new review, and a resolved conflict does"
+   says for a feature. The owner settled it for a card on 2026 12 01: a clean merge leaves the
+   card's own change as the reviewer read it, and what the merge could break comes from the
+   combination, which no reviewer reads better than the check does. So the merge commit is checked
+   again before it counts, by a recheck, the project's check on exactly that commit with no agent,
+   which condition 1 then reads as the head the worker checked; one that fails is the card's check
+   failure, a fix round with the output, as a review's changes are. A conflict's resolution has lines
+   nobody read, and an agent made it, so it is never in `merges_made` and goes back to review. The
+   carry is the stricter of the two options that do not review every bring in again: it follows only
+   merges Dev flow made and recorded itself, never a commit read from GitHub, so a merge someone
+   else pushed carries nothing.
 4. *The card is still valid.* Written by a trusted account, open with the pick-up label a trusted
    account put on, not held, and edited by nobody outside the list since it was picked, read again
    from GitHub as the app rather than from the last minute's picture. Its labels are read from its
