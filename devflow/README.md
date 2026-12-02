@@ -5556,7 +5556,7 @@ card, so no setting lets one through; why each is a fixed rule and not a preset 
 "The merge check" in `docs/devflow-architecture.md`. Rows 26 and 27 read `check_paths` from the
 default branch's `project.json`, never the card's own copy, so a card cannot shorten the list for
 itself, and a change to the list is under `.devflow/`, row 25, itself. A setup's own pull request,
-which writes `.devflow/`, is not a card, and the owner merges it. Rows 16, 18 and 25 read the labels by `LabelActors.Judge`, as picking does,
+which writes `.devflow/`, is not a card, and the owner merges it. Rows 16, 18 and 28 read the labels by `LabelActors.Judge`, as picking does,
 see "Cards" above: the review label as one that holds back, so it counts while it is on, whoever put
 it there, and while a trusted account put it on and only someone untrusted took it off since.
 Patterns are matched as "Paths" under "Settings" above has them. Screenshots, whether tests were written and the agent's report are not on the list,
