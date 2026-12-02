@@ -2031,6 +2031,23 @@ compiled code the check runs and fails if it names an agent, a brief, a report, 
    files if it fires on one in practice. Only a card's merge check needs it, into the default branch
    or its feature's: the owner always merges a setup and a whole feature himself. The files it needs
    are read whole or not at all, as below, now for every card, one more call to GitHub per check.
+
+   *Nor under `.devflow/`, nor under a path the project lists in `check_paths`*, held the same way
+   right after it, the owner's answer of 2026 12 01. A card's check command comes from the default
+   branch's `project.json`, but the scripts it runs, such as a `scripts/devflow/check.sh`, are read
+   from the card's own branch, so a card could edit the script that judges it and pass; and a
+   change to `.devflow/` is a new setup version, checked once after it merges, by a check it may
+   itself have weakened. They are fixed rules for the reason `.github/` is: what they protect is
+   what the check of every later card rests on, so no preset should let one through unseen. Which
+   files a check runs is a fact of the repository and moves with its scripts, so the list lives in
+   `project.json` rather than in Dev flow's settings, and it protects itself, being under
+   `.devflow/`. It is read from the default branch, never the card's branch, so a card cannot
+   shorten it for itself; a `project.json` not read waits and is tried again, and one missing or
+   not following its schema is the owner's, since the paths it should hold cannot be known. Paths
+   are prefixes compared whatever their case, path and a rename's old path, as `.github/` is. A
+   project without `check_paths` protects `.devflow/` alone, accepted: the setup run writes the
+   list, and a project set up before it gains one by its next setup or a card. A setup's own pull
+   request writes `.devflow/` and is no card, so it keeps its own merge by the owner.
 6. *The project's setting lets it merge.* `never` does; `sometimes` does unless a condition the
    owner ticked holds, see "Sometimes" below; any other value, `always` and one it does not know
    included, waits.

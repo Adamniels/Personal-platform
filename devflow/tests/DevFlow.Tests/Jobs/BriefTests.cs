@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 
 using DevFlow.Briefs;
 using DevFlow.Protocol;
+using DevFlow.Setup;
 
 using Microsoft.AspNetCore.Http;
 
@@ -265,6 +266,29 @@ public sealed class BriefTests
 
         Assert.Contains("````sh\ncat > ", brief, StringComparison.Ordinal);
         Assert.Contains("echo ``` && npm run dev\nDEVFLOW_START\n", brief, StringComparison.Ordinal);
+    }
+
+    /// <summary>The setup brief has the agent list in <c>check_paths</c> every path outside
+    /// <c>.devflow/</c> the check runs, which the merge check then holds for the owner, and its
+    /// example of project.json, filled in, is one <see cref="ProjectFile"/> reads with them. See
+    /// "Setting up a project" in devflow/README.md.</summary>
+    [Fact]
+    public void TheSetupBriefAsksForCheckPaths()
+    {
+        var brief = Brief.Setup(new SetupFacts("devflow/setup", "main"));
+
+        Assert.Contains("List in `check_paths` every path outside `.devflow/` that the check runs", brief, StringComparison.Ordinal);
+        Assert.Contains("always waits for the owner", brief, StringComparison.Ordinal);
+        Assert.DoesNotContain("Exactly these four fields", brief, StringComparison.Ordinal);
+
+        var example = Regex.Match(brief, "```json\n(\\{\"version\".*?)\n```", RegexOptions.Singleline).Groups[1].Value;
+        var filled = example
+            .Replace("<command>", "sh scripts/devflow/check.sh", StringComparison.Ordinal)
+            .Replace("<command or empty>", "", StringComparison.Ordinal)
+            .Replace("<http://localhost… or empty>", "", StringComparison.Ordinal)
+            .Replace("<path prefix>", "scripts/devflow/", StringComparison.Ordinal);
+        Assert.True(ProjectFile.TryRead(filled, out var file, out var error), $"{error}: {filled}");
+        Assert.Equal(["scripts/devflow/"], file.CheckPaths);
     }
 
     /// <summary>The job base-image.test.sh runs the brief's commands as.</summary>

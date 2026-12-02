@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://platform.test/contracts/devflow/project.schema.json",
   "title": "A project's .devflow/project.json",
-  "description": "How Dev flow's worker checks a card's working copy and starts the project for its screenshots. Every field is required and no other is allowed. DevFlow.Protocol's ProjectFile reads it with the same rules, and ProjectFileTests keeps the two in step. See \"The format of .devflow/\" in devflow/README.md.",
+  "description": "How Dev flow's worker checks a card's working copy and starts the project for its screenshots, and which paths outside .devflow/ the check runs. Every field but check_paths is required and no other is allowed. Dev flow's ProjectFile reads it with the same rules, and ProjectFileTests keeps the two in step. See \"The format of .devflow/\" in devflow/README.md.",
   "type": "object",
   "properties": {
     "version": {
@@ -23,6 +23,14 @@
       "description": "Where the started project answers: empty, or an http address on localhost, such as http://localhost:5173.",
       "type": "string",
       "pattern": "^$|^http://localhost(:[0-9]{1,5})?(/[^\\s]*)?$"
+    },
+    "check_paths": {
+      "description": "The paths outside .devflow/ that the check command runs, such as scripts/devflow/, each a prefix of the paths it covers, compared without regard to case. A card changing a file under one, or under .devflow/, always waits for the owner. Optional; absent is none.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(?!\\s)(?!.*\\s$)(?:(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f]+/)*(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f]+/?$"
+      }
     }
   },
   "required": ["version", "check", "start", "url"],
