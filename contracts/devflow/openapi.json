@@ -2125,6 +2125,16 @@
               }
             ]
           },
+          "to_recheck": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JobRecheck"
+              }
+            ]
+          },
           "to_resolve": {
             "oneOf": [
               {
@@ -2423,6 +2433,17 @@
         },
         "required": [
           "cards"
+        ],
+        "type": "object"
+      },
+      "JobRecheck": {
+        "properties": {
+          "commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit"
         ],
         "type": "object"
       },

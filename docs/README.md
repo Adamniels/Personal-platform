@@ -129,7 +129,7 @@ features" in `High-level/docs/platform-architecture.md`.
   its pages before it reports, a card's page, a feature's page with sending a landed card back
   from it, and
   fixing, with its rounds, the owner's comment as the one input read and sending a card back, the
-  merge check, with its conditions in order, merging as the app and the issues for decisions marked
+  merge check, with its conditions in order, a review carried over a clean bring in, merging as the app and the issues for decisions marked
   for the owner, a feature's card checked through its parent and its issue closed by the app once it
   lands, the end of a feature, with bringing the default branch in, the feature's pull request,
   keeping it current and a conflict resolved by an agent in a job of its own, reviewing a whole
@@ -144,7 +144,7 @@ features" in `High-level/docs/platform-architecture.md`.
   address a worker calls, the memory rule and when a worker needs a rebuild, the worker program with its
   settings, its loop, its exit codes, the agent interface, when a run succeeds, a build job step by
   step with the git rules it keeps, publishing it and its tests, the Claude login, its routes and its table, jobs, with handing out a card, a feature's cards one at a time and its branch, the job, a
-  fresh push key, a job's progress and result and how each moves its card, a run's log, its heartbeat and its feed, stopping a run and what it leaves, pausing a project or everything and stopping a project now, a project's schedules holding its jobs, running a feature or a card now anyway and its end, a lost run, the brief,
+  fresh push key, a job's progress and result and how each moves its card, a run's log, its heartbeat and its feed, stopping a run and what it leaves, pausing a project or everything and stopping a project now, a project's schedules holding its jobs, running a feature or a card now anyway and its end, a recheck of a card whose base was brought in, a lost run, the brief,
   the report, the fake worker and the runs table, the review, with its job, the read only worker, the
   verdict's form, the reviews table and the comment the app posts, registering the GitHub App, how it
   authenticates a request with `PlatformAuth` and with a worker's key, and the libraries it is built

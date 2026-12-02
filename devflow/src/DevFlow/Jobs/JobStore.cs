@@ -87,7 +87,8 @@ public sealed record EarlierRound(int? Round, string? ReviewedCommit, string? Ve
 /// <param name="Reading">The note of the code its work touches, from its reading.</param>
 /// <param name="Earlier">What its earlier try on the same branch left, when it failed in the card,
 /// by <see cref="EarlierTries.OfCard"/>; null for none.</param>
-public sealed record ClaimedFix(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptReview? Review, IReadOnlyList<string> Comments, BriefFeature? Feature = null, BriefReading? Reading = null, BriefEarlierTry? Earlier = null);
+/// <param name="Recheck">The recheck whose failed check started its round, null when none did.</param>
+public sealed record ClaimedFix(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptReview? Review, IReadOnlyList<string> Comments, BriefFeature? Feature = null, BriefReading? Reading = null, BriefEarlierTry? Earlier = null, BriefFailedCheck? Recheck = null);
 
 /// <summary>A feature taken to resolve its conflict with the default branch, with the run made for
 /// it.</summary>
@@ -143,6 +144,11 @@ public sealed record ClaimedFeatureFix(Guid RunId, BriefFeature Feature, string 
 /// the files in conflict are read between: the feature's branch's and the default branch's, or the
 /// card's head and its base's tip.</summary>
 public sealed record DueConflict(Guid? Id, int? Card, string FeatureCommit, string DefaultCommit);
+
+/// <summary>A card taken to check again, with the run made for it: its number, title and body as
+/// picked, its branch and its base, and the merge commit Dev flow made bringing the base in, which
+/// the recheck checks.</summary>
+public sealed record ClaimedRecheck(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string Commit);
 
 /// <summary>
 /// Jobs in the database, through the door as the project's user: which kind of job a project has
@@ -204,13 +210,15 @@ public static class JobStore
         """;
 
     /// <summary>
-    /// A card's head commit, as SQL over <c>cards</c>: the commit its newest build, fix or conflict
-    /// that succeeded left on its branch, the one its pull request was opened at, a fix pushed
-    /// since, or the merge an agent made resolving its base's conflict; null before one did.
+    /// A card's head commit, the one a worker checked, as SQL over <c>cards</c>: the commit its
+    /// newest build, fix, conflict or recheck that succeeded left on its branch or checked there, the
+    /// one its pull request was opened at, a fix pushed since, the merge an agent made resolving its
+    /// base's conflict, or the merge Dev flow made bringing its base in cleanly, once a recheck
+    /// passed on it; null before one did.
     /// </summary>
     public const string HeadOf = """
         (SELECT b.head_commit FROM runs b
-         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict') AND b.result = 'succeeded'
+         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict', 'recheck') AND b.result = 'succeeded'
          ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
         """;
 
@@ -251,11 +259,11 @@ public static class JobStore
 
     /// <summary>
     /// When the run <see cref="HeadOf"/> names ended, as SQL over <c>cards</c>: the card's newest
-    /// build, fix or conflict that succeeded; null before one did. A review recorded since answers that run.
+    /// build, fix, conflict or recheck that succeeded; null before one did. A review recorded since answers that run.
     /// </summary>
     private const string HeadEndedOf = """
         (SELECT b.finished_at FROM runs b
-         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict') AND b.result = 'succeeded'
+         WHERE b.project_id = cards.project_id AND b.card_number = cards.number AND b.kind IN ('build', 'fix', 'conflict', 'recheck') AND b.result = 'succeeded'
          ORDER BY b.started_at DESC, b.id DESC LIMIT 1)
         """;
 
@@ -273,6 +281,29 @@ public static class JobStore
         AND NOT EXISTS (SELECT 1 FROM reviews v
                         WHERE v.project_id = cards.project_id AND v.card_number = cards.number AND v.reviewed_commit = {HeadOf}
                           AND v.reviewed_at >= {HeadEndedOf})
+        AND {Watching.WatchStore.FeatureWatchedSql}
+        """;
+
+    /// <summary>
+    /// What makes a card one to check again, as SQL over <c>cards</c>: waiting for the owner with its
+    /// pull request, picked with its body kept, its conflict no agent's, no run of it under way, its
+    /// branch at a merge commit Dev flow made bringing its base in cleanly, recorded in
+    /// <c>merges_made</c> with the commit it merged into, which is not the head a worker checked,
+    /// <see cref="HeadOf"/>, and which no recheck found failing, and, for a card of a feature, its
+    /// feature's branch watched. A recheck that passed makes that commit the head, so it is checked
+    /// once; one that failed outside the card is handed out again. See "Jobs" in devflow/README.md.
+    /// </summary>
+    internal const string Recheckable = $"""
+        cards.project_id = @projectId AND cards.state = 'waiting_for_owner' AND cards.pull_request_number IS NOT NULL
+        AND cards.picked_body IS NOT NULL AND cards.resolving_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM runs
+                        WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number AND runs.finished_at IS NULL)
+        AND EXISTS (SELECT 1 FROM merges_made m
+                    WHERE m.project_id = cards.project_id AND m.number IS NULL AND m.parent_commit IS NOT NULL AND m.commit = {BranchHeadOf})
+        AND {BranchHeadOf} IS DISTINCT FROM {HeadOf}
+        AND NOT EXISTS (SELECT 1 FROM runs x
+                        WHERE x.project_id = cards.project_id AND x.card_number = cards.number AND x.kind = 'recheck'
+                          AND x.result = 'check_failed' AND x.head_commit = {BranchHeadOf})
         AND {Watching.WatchStore.FeatureWatchedSql}
         """;
 
@@ -459,7 +490,8 @@ public static class JobStore
     /// <summary>The order of <see cref="NextKind"/>, as SQL, each card's condition followed by
     /// <paramref name="card"/> and each feature's by <paramref name="feature"/>.</summary>
     private static string NextKindWhere(string card, string feature) => $"""
-        CASE WHEN EXISTS (SELECT 1 FROM cards WHERE {Reviewable}{card}) THEN 'review'
+        CASE WHEN EXISTS (SELECT 1 FROM cards WHERE {Recheckable}{card}) THEN 'recheck'
+             WHEN EXISTS (SELECT 1 FROM cards WHERE {Reviewable}{card}) THEN 'review'
              WHEN EXISTS (SELECT 1 FROM features WHERE {FeatureReviewable}{feature}) THEN 'feature_review'
              WHEN EXISTS (SELECT 1 FROM cards WHERE {Fixable}{card}) THEN 'fix'
              WHEN EXISTS (SELECT 1 FROM features WHERE {FeatureFixable}{feature}) THEN 'feature_fix'
@@ -470,7 +502,8 @@ public static class JobStore
              WHEN EXISTS (SELECT 1 FROM cards WHERE {Buildable}{card}) THEN 'build' END
         """;
 
-    /// <summary>The kind of job the project has to hand out now, <see cref="DevFlow.Protocol.Job.Review"/>,
+    /// <summary>The kind of job the project has to hand out now, <see cref="DevFlow.Protocol.Job.Recheck"/>,
+    /// the job nearest a merge, then <see cref="DevFlow.Protocol.Job.Review"/>,
     /// then <see cref="DevFlow.Protocol.Job.FeatureReview"/>, then <see cref="DevFlow.Protocol.Job.Fix"/>,
     /// then <see cref="DevFlow.Protocol.Job.FeatureFix"/>, then <see cref="DevFlow.Protocol.Job.Conflict"/>,
     /// then <see cref="DevFlow.Protocol.Job.Read"/>, then <see cref="DevFlow.Protocol.Job.Build"/>, so
@@ -548,6 +581,56 @@ public static class JobStore
     }
 
     /// <summary>
+    /// Takes the project's first card to check again, by <see cref="CardStore.QueueOrder"/>, inside
+    /// <paramref name="transaction"/>, which runs as the project's user, as <see cref="ClaimReview"/>
+    /// takes one to review: locks its row with <c>FOR UPDATE SKIP LOCKED</c>, and records a recheck run
+    /// for the worker, on the build's branch and the base its newest run ran on, with the merge commit
+    /// it checks as its head commit, the <paramref name="check"/> its job carries, from the default
+    /// branch's <c>project.json</c>, and a check's minutes. The card stays waiting for the owner, the
+    /// run under way holding it. Null when there is none.
+    /// </summary>
+    public static async Task<ClaimedRecheck?> ClaimRecheck(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, string check, DateTimeOffset now, bool runNowOnly, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        ArgumentNullException.ThrowIfNull(check);
+        var card = await transaction.Connection!.QuerySingleOrDefaultAsync<ToRecheck>(new CommandDefinition(
+            $"""
+            SELECT cards.number AS Number, cards.picked_title AS Title, cards.picked_body AS Body, b.branch AS Branch, h.base AS Base,
+                   {BranchHeadOf} AS Commit
+            FROM cards
+            JOIN LATERAL (SELECT branch FROM runs
+                          WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number AND runs.kind = 'build'
+                          ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1) b ON true
+            JOIN LATERAL (SELECT base FROM runs
+                          WHERE runs.project_id = cards.project_id AND runs.card_number = cards.number
+                            AND runs.kind IN ('build', 'fix', 'conflict') AND runs.result = 'succeeded'
+                          ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1) h ON true
+            WHERE {Recheckable} AND {RunNowStore.OnlyCards}
+            ORDER BY {CardStore.QueueOrder}
+            LIMIT 1
+            FOR UPDATE OF cards SKIP LOCKED
+            """,
+            new { projectId, watchedSince = Watching.WatchStore.WatchedSince(now), runNowOnly },
+            transaction,
+            cancellationToken: cancellationToken));
+        if (card is null)
+        {
+            return null;
+        }
+
+        var claimed = new ClaimedRecheck(Guid.CreateVersion7(now), card.Number, card.Title, card.Body, card.Branch, card.Base, card.Commit);
+        await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, check_command, head_commit, started_at, run_minutes)
+            VALUES (@id, @projectId, @userId, @number, @workerId, 'recheck', @branch, @baseBranch, @check, @commit, @now, @minutes)
+            """,
+            new { id = claimed.RunId, projectId, userId, number = claimed.Number, workerId, branch = claimed.Branch, baseBranch = claimed.Base, check, commit = claimed.Commit, now, minutes = Setup.SetupStore.CheckMinutes },
+            transaction,
+            cancellationToken: cancellationToken));
+        return claimed;
+    }
+
+    /// <summary>
     /// A card's earlier rounds, oldest first, read inside <paramref name="transaction"/>, which runs
     /// as the card's user: each fix of it that succeeded, with the review it answered, if any, and
     /// its report's replies.
@@ -576,7 +659,8 @@ public static class JobStore
     /// one to build: locks its row with <c>FOR UPDATE SKIP LOCKED</c>, and records a fix run for the
     /// worker, on the card's branch and base, from the commit the branch is at, with the round, the
     /// review and the owner's comments the card's move to fixing set, and the
-    /// <paramref name="check"/> its job carries, and what its earlier try left when its newest build
+    /// <paramref name="check"/> its job carries, the recheck whose failed check started its round, and
+    /// what its earlier try left when its newest build
     /// or fix on the branch failed in the card, by <see cref="EarlierTries.OfCard"/>. The
     /// card stays <c>fixing</c>, the run under way holding it. Null when there is none.
     /// </summary>
@@ -587,7 +671,7 @@ public static class JobStore
         var card = await transaction.Connection!.QuerySingleOrDefaultAsync<ToFix>(new CommandDefinition(
             $"""
             SELECT cards.number AS Number, cards.picked_title AS Title, cards.picked_body AS Body, b.branch AS Branch, b.base AS Base,
-                   {BranchHeadOf} AS FromCommit, cards.fix_round AS Round, cards.fix_review_id AS ReviewId,
+                   {BranchHeadOf} AS FromCommit, cards.fix_round AS Round, cards.fix_review_id AS ReviewId, cards.fix_recheck_id AS RecheckId,
                    coalesce(cards.fix_comments, '[]'::jsonb)::text AS Comments,
                    (SELECT r.report::text FROM runs r
                     WHERE r.project_id = cards.project_id AND r.card_number = cards.number AND r.kind IN ('build', 'fix') AND r.result = 'succeeded'
@@ -615,17 +699,29 @@ public static class JobStore
             transaction,
             cancellationToken: cancellationToken));
         var review = card.ReviewId is { } reviewId ? await ReviewStore.Of(transaction, reviewId, cancellationToken) : null;
+        // A round a failed recheck started carries what its check printed, from its run.
+        var recheck = card.RecheckId is { } recheckId
+            ? await transaction.Connection!.QuerySingleOrDefaultAsync<BriefFailedCheck>(new CommandDefinition(
+                """
+                SELECT check_command AS Command, check_exit_code AS ExitCode, coalesce(check_output, '') AS Output, head_commit AS Commit, base AS Base
+                FROM runs WHERE id = @recheckId AND project_id = @projectId AND kind = 'recheck' AND check_exit_code IS NOT NULL
+                """,
+                new { recheckId, projectId },
+                transaction,
+                cancellationToken: cancellationToken))
+            : null;
         var comments = JsonSerializer.Deserialize<List<string>>(card.Comments) ?? [];
         var claimed = new ClaimedFix(Guid.CreateVersion7(now), card.Number, card.Title, card.Body, card.Branch, card.Base, card.FromCommit, card.Round, card.Report, review, comments,
             await FeatureOf(transaction, projectId, card.Number, cancellationToken),
             new BriefReading(await Readings.ReadingStore.NoteOfCard(transaction, projectId, card.Number, cancellationToken), []),
-            await EarlierTries.OfCard(transaction, projectId, card.Number, card.Branch, cancellationToken));
+            await EarlierTries.OfCard(transaction, projectId, card.Number, card.Branch, cancellationToken),
+            recheck);
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, check_command, from_commit, fix_round,
-                              fix_review_id, owner_comments, started_at, run_minutes)
+                              fix_review_id, fix_recheck_id, owner_comments, started_at, run_minutes)
             VALUES (@id, @projectId, @userId, @number, @workerId, 'fix', @branch, @baseBranch, @check, @fromCommit, @round, @reviewId,
-                    @comments::jsonb, @now, @minutes)
+                    @recheckId, @comments::jsonb, @now, @minutes)
             """,
             new
             {
@@ -641,6 +737,7 @@ public static class JobStore
                 fromCommit = claimed.FromCommit,
                 round = claimed.Round,
                 reviewId = card.ReviewId,
+                recheckId = recheck is null ? null : card.RecheckId,
                 comments = comments.Count == 0 ? null : card.Comments,
                 now,
             },
@@ -1245,7 +1342,9 @@ public static class JobStore
 
     private sealed record CardToResolve(int Number, string Title, string Body, string Branch, string Base, string FeatureCommit, string DefaultCommit);
 
-    private sealed record ToFix(int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, Guid? ReviewId, string Comments, string? Report);
+    private sealed record ToFix(int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, Guid? ReviewId, Guid? RecheckId, string Comments, string? Report);
+
+    private sealed record ToRecheck(int Number, string Title, string Body, string Branch, string Base, string Commit);
 
     private sealed record ToReview(int Number, string Title, string Body, string Branch, string Base, string Commit, string Report, string? Check, int CheckExitCode, string? CheckOutput, string? Screenshots, string? ScreenshotsNote);
 

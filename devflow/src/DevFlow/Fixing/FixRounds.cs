@@ -21,9 +21,19 @@ public static class FixRounds
     public static string Asked(int round, int most) =>
         string.Create(CultureInfo.InvariantCulture, $"Round {round} of {most}: the reviewer asked for changes; a fix runs next");
 
+    /// <summary>What a card says when the check failed on the merge commit Dev flow made bringing its
+    /// base in, its recheck, and round <paramref name="round"/> of <paramref name="most"/> is
+    /// next.</summary>
+    public static string CheckFailed(int round, int most) =>
+        string.Create(CultureInfo.InvariantCulture, $"Round {round} of {most}: the check failed once its base was brought in; a fix runs next");
+
     /// <summary>What a card says while its fix waits to be handed out: round
-    /// <paramref name="round"/>'s line, or <see cref="Commented"/> for the owner's comment.</summary>
-    public static string Waiting(int? round, int most) => round is { } r ? Asked(r, most) : Commented;
+    /// <paramref name="round"/>'s line, <see cref="CheckFailed"/>'s when a failed recheck started it,
+    /// <paramref name="checkFailed"/>, and otherwise <see cref="Asked"/>'s, or <see cref="Commented"/>
+    /// for the owner's comment.</summary>
+    public static string Waiting(int? round, int most, bool checkFailed = false) => round is { } r
+        ? checkFailed ? CheckFailed(r, most) : Asked(r, most)
+        : Commented;
 
     /// <summary>What a card says while its fix runs: round <paramref name="round"/> of
     /// <paramref name="most"/>, or a line of its own for the owner's comment.</summary>

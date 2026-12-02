@@ -34,9 +34,10 @@ namespace DevFlow.Jobs;
 /// JSON, which it puts where a worker pushes them. With <paramref name="KeepRunning"/>, it takes the
 /// job and sends nothing back, as a worker still at it, so the card stays where taking it put it; no result is
 /// needed then. With <paramref name="ForCheck"/>, the prepared result is a check's and
-/// ends the check the worker is handed, as a check's worker sends it; without it, a check the worker
-/// is handed first is passed, as a recipe that works, and the next job taken, so a test of anything
-/// after setting up never meets it. With <paramref name="Setup"/>, it says hello as a worker built
+/// ends the check or the card's recheck the worker is handed, as a check's worker sends it; without
+/// it, a check the worker is handed first is passed, as a recipe that works, and a recheck as a clean
+/// bring in that works, and the next job taken, so a test of anything after setting up, or after a
+/// bring in, never meets it. With <paramref name="Setup"/>, it says hello as a worker built
 /// from no recipe, the base image itself, as a setup run's worker is started, and is handed the
 /// project's setup jobs: a setup's run commits on the setup's branch, and what is staged on that
 /// branch in the fake's world is what Dev flow validates there. Without <paramref name="SettingsWait"/>,
@@ -222,20 +223,47 @@ public static class FakeWorkerEndpoints
             job = next;
         }
 
+        if (job.Kind == Job.Recheck && !forCheck)
+        {
+            // Not the job the test prepared a result for: the recheck of a clean bring in passes, as
+            // the check of a merge that works would, its card is checked for a merge as on the next
+            // minute, and the worker asks again.
+            await JobEndpoints.Complete(database, values, feed, caller, job.JobId, WorkerId, PassedCheck(job.Branch), Now(time), cancellationToken);
+            await merger.CheckPending(projectId, userId, cancellationToken);
+            if (await dispatcher.Next(caller, WorkerId, cancellationToken) is not NextJob.Handed { Job: var after })
+            {
+                return TypedResults.NoContent();
+            }
+
+            job = after;
+        }
+
         // The first lines of its log are posted as a worker posts them, through the same code, so a
         // run the fake ends has its log as a real worker's has.
         await JobEndpoints.Hear(database, values, feed, caller, job.JobId, WorkerId, FirstLines(job, Now(time)), Now(time), cancellationToken);
         if (forCheck)
         {
-            if (job.Kind != Job.RecipeCheck)
+            if (job.Kind is not (Job.RecipeCheck or Job.Recheck))
             {
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Not a check", detail: $"the job handed out is a {job.Kind}, not a check; it was taken and is left running");
             }
 
-            // A check reads the commit it was handed and pushes nothing, so it names no commit.
+            // A check and a recheck read the commit they were handed and push nothing, so they name
+            // no commit; a recheck's card is checked for a merge, or a fix, on the next minute for a
+            // real worker, and the fake waits for it.
             var checkedOne = request.Result! with { WorkerId = WorkerId, Branch = job.Branch, HeadCommit = null };
-            await JobEndpoints.Complete(database, values, feed, caller, job.JobId, WorkerId, JobEndpoints.Read(checkedOne, Job.RecipeCheck)!, Now(time), cancellationToken);
-            return TypedResults.Ok(new FakeWorkerRan(job.JobId, job.Kind, null, job.Branch, null, job.Brief));
+            if (JobEndpoints.Read(checkedOne, job.Kind) is not { } checkResult)
+            {
+                return Invalid(string.Join("; ", JobEndpoints.Errors(checkedOne, job.Kind).Select(pair => $"result.{pair.Key} {pair.Value[0]}")));
+            }
+
+            await JobEndpoints.Complete(database, values, feed, caller, job.JobId, WorkerId, checkResult, Now(time), cancellationToken);
+            if (job.Kind == Job.Recheck)
+            {
+                await merger.CheckPending(projectId, userId, cancellationToken);
+            }
+
+            return TypedResults.Ok(new FakeWorkerRan(job.JobId, job.Kind, job.Card?.Number, job.Branch, job.ToRecheck?.Commit, job.Brief));
         }
 
         if (keepRunning)

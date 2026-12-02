@@ -58,8 +58,8 @@ public sealed partial class MergeChecker
     /// Brings the card's base into its branch, under the project's lock, only while the project is
     /// not stopped or unwatched, the base's watch still names the tip the check compared the head
     /// with and was read lately, and the card still waits for the owner with the same pull request,
-    /// its head the one the check read and no job running on its branch. Merged, the card is due
-    /// again, its head now a commit no worker checked; nothing to bring in, it holds the tip
+    /// its head the one the check read and no job running on its branch. Merged, the card waits for its
+    /// recheck, its head now a commit no worker checked, see <see cref="JobStore.Recheckable"/>; nothing to bring in, it holds the tip
     /// already; a conflict is an agent's, in a conflict job for the card; a refusal waits for the
     /// owner, not tried again until the base moves;
     /// no answer is tried again on the next minute.
@@ -149,8 +149,9 @@ public sealed partial class MergeChecker
                             cancellationToken: cancellationToken));
                     }
 
-                    // Its head is now the merge, which the next check reads.
-                    await Kept(transaction, projectId, card, tip, failed: false, due: true, reason: null, now, cancellationToken);
+                    // Its head is now the merge, which a worker checks again, a recheck, before
+                    // the merge check reads it; that recheck passing makes it due again.
+                    await Kept(transaction, projectId, card, tip, failed: false, due: false, reason: MergeCheck.Rechecking(into), now, cancellationToken);
                     LogBroughtIn(log, projectId, card.Number, into);
                     return false;
                 case BringInResult.NothingToBringIn:

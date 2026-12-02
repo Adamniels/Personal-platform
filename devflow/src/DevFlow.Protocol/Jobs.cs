@@ -72,6 +72,7 @@ namespace DevFlow.Protocol;
 /// every other job, a conflict's among them, which the worker does not check. Before pushing, the
 /// worker pushes no work that changes a workflow unless it is allowed; a Dev flow that sends none
 /// sends off.</param>
+/// <param name="ToRecheck">For a recheck, the commit it checks; null on any other job.</param>
 public sealed record Job(
     Guid JobId,
     string Kind,
@@ -97,7 +98,8 @@ public sealed record Job(
     JobRead? ToRead = null,
     JobCheck? ToCheck = null,
     IReadOnlyList<JobValue>? Values = null,
-    string CiChanges = Protocol.CiChanges.Off)
+    string CiChanges = Protocol.CiChanges.Off,
+    JobRecheck? ToRecheck = null)
 {
     /// <summary>Building a card.</summary>
     public const string Build = "build";
@@ -149,6 +151,14 @@ public sealed record Job(
     /// pushes. <see cref="Card"/> is null. With <see cref="ToFix"/> it is a fix of the setup's pull
     /// request, from that commit. See "Setting up a project" in devflow/README.md.</summary>
     public const string Setup = "setup";
+
+    /// <summary>Checking a card again once Dev flow brought its base into its branch cleanly: a clean
+    /// clone of the merge commit, <see cref="ToRecheck"/>'s, and the project's check on it, from the
+    /// default branch's <c>.devflow/project.json</c>. It runs no agent, so its brief and model are
+    /// empty, its credential and report's schema null; <see cref="Card"/> is the card,
+    /// <see cref="Branch"/> its branch and <see cref="Base"/> its base, its key only fetches, and it
+    /// commits, pushes and takes pictures of nothing. See "Jobs" in devflow/README.md.</summary>
+    public const string Recheck = "recheck";
 
     /// <summary>Its kind and card, never the credential, the key or a value.</summary>
     public override string ToString() =>
@@ -300,6 +310,12 @@ public sealed record JobRead(IReadOnlyList<JobCard> Cards);
 /// <param name="Version">The setup version, as the worker reported it.</param>
 /// <param name="Commit">The full id of the commit to check.</param>
 public sealed record JobCheck(string Version, string Commit);
+
+/// <summary>What a recheck checks: the merge commit Dev flow made bringing a card's base into its
+/// branch, which the worker checks out exactly, so the check runs on one known commit whatever the
+/// branch holds by then.</summary>
+/// <param name="Commit">The full id of the commit to check.</param>
+public sealed record JobRecheck(string Commit);
 
 /// <summary>The card a job builds or reviews, as it was picked, or the feature a conflict job or a
 /// whole feature's review is for; its title and body are the owner's words.</summary>

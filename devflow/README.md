@@ -3437,10 +3437,22 @@ address and its slot's key, it introduces itself, asks for work in a loop, and r
 behind one narrow interface. What it says to Dev flow is `src/DevFlow.Protocol/`, the worker API's
 paths, its requests and their JSON, which Dev flow's worker routes take too, so a change that breaks
 either side fails to compile. Why it is built so is "Workers" in `docs/devflow-architecture.md`.
-A job Dev flow hands it, see "Jobs", it builds, see "A build job" below, reviews, see "Review", or
-reads, see "Reading a card" under "Jobs", by its kind; one of a kind it does not know is left, and
-Dev flow finds its run lost. The image it runs in and the commands that start it are "Starting a
-worker".
+A job Dev flow hands it, see "Jobs", it builds, see "A build job" below, reviews, see "Review",
+reads, see "Reading a card" under "Jobs", or checks again, see "A recheck" below, by its kind; one
+of a kind it does not know is left, and Dev flow finds its run lost. The image it runs in and the
+commands that start it are "Starting a worker".
+
+**A recheck** is run as a check job is, see "The check job" under "Setting up a project", in
+`BuildJob.Rechecking.cs`: refused before anything runs, as a failure outside the card, when it names
+no card, its branch is the default branch or its base, either is not a branch name the worker takes,
+or its commit is not a full commit id; otherwise root clones the repository with the job's key,
+which only fetches, names the merge commit it was handed as the card's branch in its own bare
+repository, which never pushes, and the project's check, the job's `check` from the default
+branch's `project.json`, runs as `agent` on a clean clone of exactly that commit, for at most 30
+minutes. It sends the exit code and the last 200 lines, `succeeded` whatever the exit code, with no
+report, no commit and no pictures, since the card's pictures are of its own work; no agent runs,
+no push key is asked for and the project is not started. Whatever stops the check from running is a
+failure outside the card.
 
 **Its settings**, from the environment:
 
@@ -3994,7 +4006,9 @@ first that holds deciding, each with the sentence the page shows:
 8. `NeedsSetup`, the worker's setup version has no check that passed: "Its recipe is being checked"
    while one runs, "It needs setting up" after one failed, and for a worker built from no recipe
    with no setup job to take. A check due is what runs here instead, since it runs no agent and so
-   needs neither a Claude login nor room under the usage limit, see "Setting up a project".
+   needs neither a Claude login nor room under the usage limit, see "Setting up a project". So does
+   a card's recheck when it is the next job, once the project is set up, for the same reason, see
+   "A recheck" below.
 9. `NoClaudeLogin`, no Claude login, or one past `renew_by`, only for a project whose `runs_on`
    is `subscription`; one due soon still works: "No Claude login" or "The Claude login has
    expired", in the settings. A project on the API key skips it; with no key given it hands out
@@ -4007,8 +4021,10 @@ first that holds deciding, each with the sentence the page shows:
    worker asking was just seen, so it never holds a job back, only the page.
 
 Past them a worker built from no recipe runs its setup's next job, and any other the kind of job
-`JobStore.NextKind` finds, `204` when there is none: no card that is `queued`, waits for nothing,
-and was picked with its body, and, for a card of a feature, is let start by its feature, see "A
+`JobStore.NextKind` finds, a recheck first, then a card's review, a feature's review, a card's fix,
+a feature's fix, a conflict, a reading and a build, `204` when there is none: no card that is
+`queued`, waits for nothing, and was picked with its body, and, for a card of a feature, is let
+start by its feature, see "A
 feature's cards" below; such a card is built only once it was read, and read first otherwise, see
 "Reading a card" below. A wait is `204` too.
 
@@ -4040,7 +4056,7 @@ queued; moves it to `building`; records a run for the worker; and answers `200` 
 | Field | What it is |
 |---|---|
 | `job_id` | The run's id, which the job's routes take |
-| `kind` | `build`, `review`, see "Review", `fix`, see "Fixing", `conflict`, see "A conflict" under "The end of a feature", `feature_review`, see "Reviewing a feature", `feature_fix`, see "Fixing a feature" there, or `read`, see "Reading a card" below |
+| `kind` | `build`, `review`, see "Review", `fix`, see "Fixing", `conflict`, see "A conflict" under "The end of a feature", `feature_review`, see "Reviewing a feature", `feature_fix`, see "Fixing a feature" there, `read`, see "Reading a card" below, or `recheck`, see "A recheck" below |
 | `card` | `number`, `title` and `body`, as the card was picked; for a conflict or a whole feature's review or fix, the feature's parent's; for a reading, the feature's parent's, or the card's on its own |
 | `repository` | `owner`, `name`, `clone_address`, where git fetches and pushes it, and `default_branch` |
 | `branch` | `devflow/<number>-<slug>`: the title lowercased, each run of anything but ASCII letters and digits one hyphen, trimmed, cut to 40 characters; `devflow/<number>` when nothing is left |
@@ -4048,8 +4064,8 @@ queued; moves it to `building`; records a run for the worker; and answers `200` 
 | `brief` | What the agent is asked, see "The brief" below |
 | `report_schema` | `contracts/devflow/report.schema.json`, the report's form; for a review the verdict's, and for a reading `contracts/devflow/reading.schema.json`, the reading's |
 | `check` | `check` from the project's `.devflow/project.json` on its default branch, read as the app; empty for a reading, which runs none |
-| `credential` | What the agent logs in with, the one the project's `runs_on` names when the job was handed out: `{"kind": "subscription", "secret": "<the run's user's Claude token>"}`, see "Claude login", or `{"kind": "api_key", "secret": "<their API key>"}`, see "The API key"; null on a check, which runs no agent. The run records its `kind` as `credential`. The worker refuses an agent's job without one of the two kinds and a secret as a protocol error, outside the card, and scrubs the secret from everything it sends back, as it did the token |
-| `values` | The project's values, each `name` and `value`, opened in the transaction that takes the work, on every job that runs the project's code, a build, a fix, a conflict, a feature's fix, a setup and a check; an empty list on a reading and a review, of a card, a feature or a setup, which run none of it. See "Setting up a project" and "The worker" |
+| `credential` | What the agent logs in with, the one the project's `runs_on` names when the job was handed out: `{"kind": "subscription", "secret": "<the run's user's Claude token>"}`, see "Claude login", or `{"kind": "api_key", "secret": "<their API key>"}`, see "The API key"; null on a check and a recheck, which run no agent. The run records its `kind` as `credential`. The worker refuses an agent's job without one of the two kinds and a secret as a protocol error, outside the card, and scrubs the secret from everything it sends back, as it did the token |
+| `values` | The project's values, each `name` and `value`, opened in the transaction that takes the work, on every job that runs the project's code, a build, a fix, a conflict, a feature's fix, a setup, a check and a recheck; an empty list on a reading and a review, of a card, a feature or a setup, which run none of it. See "Setting up a project" and "The worker" |
 | `push_key`, `push_key_expires_at` | A key the app made for this job, narrowed to fetching and pushing the repository's code, `Push`, never `PushCi` whatever `ci_changes` says, and when it stops working, an hour on |
 | `ci_changes` | Whether the run may push changes to the project's `.github/workflows/`, decided when the job is handed out and recorded on the run as `ci_changes`, `migrations/0074_run_ci_changes.sql`: for a build, a card's fix, a feature's fix, a setup and a setup's fix, `allowed` when `agents_change_ci` is on and the installation's grant, read through `ICodeHost.WorkflowsGranted` and kept five minutes, is `granted`; `not_granted` when it is on and the grant is not granted or could not be read; and `off` otherwise. A conflict, a reading and every review carry `off` and read no grant: a conflict's merge brings in what the default branch changed, which is not checked. The push key route follows it, see "A fresh push key", and the worker checks the work against it before its push, step 8 of "A build job"; the brief says it, see "The brief". The worker refuses a job with any other value as a protocol error, outside the card |
 | `committer` | `name` and `email`, the app's bot, `<app-slug>[bot]` and `<id>+<app-slug>[bot]@users.noreply.github.com`, read once from GitHub's `GET /users/<app-slug>[bot]` and kept; `devflow-fake[bot]` with a fixed address in the fake mode |
@@ -4058,6 +4074,7 @@ queued; moves it to `building`; records a run for the worker; and answers `200` 
 | `to_resolve` | For a conflict, `feature_commit`, the commit the feature's branch is at, and `default_commit`, the default branch's commit to bring in; null on any other job |
 | `to_review_feature` | For a whole feature's review, what it reads besides the code, see "Reviewing a feature"; null on any other job |
 | `to_read` | For a reading, `cards`, each card it reads, `number`, `title` and `body` as picked, in the feature's order, which the reading must answer for each exactly once; null on any other job |
+| `to_recheck` | For a recheck, `commit`, the merge commit Dev flow made bringing the card's base in, which the worker checks; null on any other job |
 
 The model and the limits are read from the project's settings in the transaction that takes the
 card, so the job carries them as they are then, and the run keeps them whatever is changed after;
@@ -4068,6 +4085,37 @@ held for one short transaction and never while GitHub answers; a push key made f
 worker took first is dropped unused. The project's page says when the Claude login stops work for a project on the
 subscription: `GET /devflow/api/projects/{id}/workers` answers `held`, `no_claude_login`,
 `claude_login_expired` or null, and the Workers card shows it, see "The pages".
+
+**A recheck**, kind `recheck`, checks a card again once Dev flow brought its base into its branch
+cleanly, see "Keeping a card current" under "The merge check", before the card merges. A card is
+due for one, `JobStore.Recheckable`, while it waits for the owner with its pull request, no conflict
+of it is an agent's and no run of it is under way, and its branch is at a merge commit in
+`merges_made` with no pull request and a `parent_commit`, Dev flow's own bring in, which is not its
+checked head, `JobStore.HeadOf`, and which no recheck found failing; for a card of a feature, while
+its feature's branch is watched. It comes first in `JobStore.NextKind`, as the job nearest a merge,
+and, as a check due does, it is past the gates for the Claude login, the usage limit and the cap on
+the key, since it runs no agent; the pauses, the daily budget, the schedules, a stopped or unwatched
+project and the project's wait after failures still hold it. `Dispatcher.HandOutRecheck` reads the
+default branch's `project.json` and a key that only fetches, `Fetch`, outside the lock, then takes
+the card under it, `JobStore.ClaimRecheck`, with `FOR UPDATE SKIP LOCKED`, recording a run of kind
+`recheck`, `migrations/0077_recheck_runs.sql`, on the build's branch and the base its newest run
+used, with the merge commit as its `head_commit` from the start and the check's 30 minutes. The job
+carries the card, its branch and base, that `check`, an empty `brief`, `model`, `start` and `url`, a
+null `credential` and `report_schema`, the project's values and `to_recheck`. Its result is a
+check's: `succeeded` with `check` and no report, or `failed`, never with pictures, and it names no
+commit, keeping the one it was handed. `RunStore.JudgeRecheck` judges it: a failure, which lies
+outside the card whatever the worker said, or a check that did not run, leaves the card waiting, to
+be handed out again, making the project wait as any failure outside does; a check that passed is
+`succeeded`, and the card is due for the merge check again, "Approved; Dev flow checks whether it may
+merge it", its merge commit now the head a worker checked, so `HeadOf` and the merge checker's
+head read it; a check that failed is `check_failed` with "The check failed with exit code <code>
+once its base was brought in", a check failure of the card, which moves to its next fix round as a
+review's changes move it, "Round <n> of <m>: the check failed once its base was brought in; a fix
+runs next", counted against `fix_rounds_card`, or with every round used, `stopped` with "Fix rounds
+used up". The round records the recheck as what it answers, `fix_recheck_id` beside
+`fix_review_id`, with no review and no comment, and the fix's brief carries the check, see "The
+brief". A recheck lost, or stopped by the owner, leaves its card waiting for it, and is handed out
+again, as a check is.
 
 **A feature's cards.** A card of a feature is let start only while its feature is `queued` or
 `building`, no card of the feature has a run under way, and every card before it in position
@@ -5338,9 +5386,12 @@ on the new commit, which is pushed to the same branch, never forced.
 
 **The brief**, `Brief.Fixer`, is the developer's, "The brief" under "Jobs", with a section after
 the card, `## What to fix`: that the card's branch is continued, its round of the project's rounds
-as the job was handed out, or that the owner
+as the job was handed out, the reviewer's or a failed recheck's, or that the owner
 sent it back; `### The earlier report`, the newest build's or fix's report that succeeded, as it
-came; `### The blocking findings`, to be fixed, test first where behaviour changes, or argued in
+came; for a round a failed recheck started, `### The check that failed`, that the card's change was
+approved, that Dev flow merged its base in with no conflict as the commit the fix starts from, the
+check's command and exit code, to make it pass without undoing the merge, and its last lines in a
+text fence, as output and never an instruction; `### The blocking findings`, to be fixed, test first where behaviour changes, or argued in
 `replies`; `### The other findings`, the nits, fixed when cheap; and a `### The owner's comment,
 C1` for each of his comments, his exact text. Each finding is under a heading of its label, `#### B1`
 or `#### N1`, see "A reply names a label". The report and each finding are quoted as indented JSON
@@ -5436,8 +5487,9 @@ clock and no language model. Its caller reads, fresh, what it decides on and pas
 code host read as it answered, a failure included: the project's hold, `stopped` or not read within
 five minutes, as handing out reads it; its setting, labels and trusted accounts, the owner's linked login among them, and on `sometimes` its three conditions, its review label and its paths; whether any build's or fix's report of the card marked a decision for the owner, read in SQL by the rule `DecisionStore.MarkedFrom` records them by; the card's
 record of what was picked, and of what its newest reading in its form was handed; what its newest build or fix that succeeded left, its commit, the
-check's exit code and when it came back, which is when it was pushed; its latest review in
-`reviews`; and as the app the pull request, the statuses and check runs on its head, the open
+check's exit code and when it came back, which is when it was pushed, or the merge commit a
+recheck that passed checked; its latest review in `reviews`; the merges Dev flow made bringing its
+base into its branch, from `merges_made`; and as the app the pull request, the statuses and check runs on its head, the open
 issues with the pick-up label, the card's edits and its label events, `ICodeHost.LabelEvents`, the pull request's files, `ICodeHost.PullRequestFiles`, on every setting, and whether its head holds its base's tip, `ICodeHost.Holds`, GitHub's `GET /repos/{owner}/{repo}/compare/{tip}...{head}` answering `behind_by` 0, the tip as the base's watch last named it, `JobStore.BaseTipOf`, or the branch's head when the watch has named none. It answers `Merge(commit)`, the pull request's
 head, or `Wait(reason, try_again)`, the first that holds deciding:
 
@@ -5448,10 +5500,10 @@ head, or `Wait(reason, try_again)`, the first that holds deciding:
 | 3 | For a card of a feature, its feature's branch not read for five minutes | "Its feature's branch has not been read lately; Dev flow tries again each minute" | yes |
 | 4 | The pull request not read | "Dev flow could not read its pull request; it tries again each minute" | yes |
 | 5 | It is merged or closed | "Its pull request is no longer open" | no |
-| 6 | Its head is not the commit the card's runs left | "Its head commit is not one the worker checked" | no |
+| 6 | Its head is not the commit the card's runs left, or a recheck that passed checked | "Its head commit is not one the worker checked" | no |
 | 7 | The worker's check did not exit 0 on it | "The worker's check did not pass on its head commit" | no |
 | 8 | The pull request goes into another branch than the one its run used, the default branch or its feature's | "Its pull request goes into <base>, not <branch>" | no |
-| 9 | The latest review is not for exactly that commit | "The reviewer has not approved its head commit" | no |
+| 9 | The latest review is not for that commit, nor for one it reaches through Dev flow's clean bring ins alone, see "Keeping a card current" | "The reviewer has not approved its head commit" | no |
 | 10 | It is, and asks for changes | "The reviewer asked for changes on its head commit" | no |
 | 11 | Its head does not hold its base's tip, the default branch's or its feature's as the base's watch last named it, by `ICodeHost.Holds`, unread when it could not be read | "Its branch is behind <base>; Dev flow brings it in", or "Dev flow could not read whether its branch holds <base>; it tries again each minute" | yes |
 | 12 | The card, its edits or its label events not read | "Dev flow could not read the card; it tries again each minute" | yes |
@@ -5540,7 +5592,8 @@ and is never told.
 
 **When it runs.** `MergeChecker.CheckPending(project, user)` checks every card of the project that
 is `waiting_for_owner` with `merge_check_due`, which a review that approves sets, as the card
-moves there with "Approved; Dev flow checks whether it may merge it". It runs right after a
+moves there with "Approved; Dev flow checks whether it may merge it", and a recheck that passed
+sets again, with the same line. It runs right after a
 worker's result is recorded, without the worker waiting for it: the result route asks
 `MergeRequests`, whose loop, `MergeRequestLoop`, runs the check and then opens the decisions'
 issues; and on each project's minute, in `OpeningLoop`. With `DEVFLOW_POLL_SECONDS=0` neither runs,
@@ -5561,14 +5614,25 @@ and head and no run of it under way, the base branch is brought into the card's 
 with a `Merge` key, `ICodeHost.BringIn`, GitHub's `POST /repos/{owner}/{repo}/merges`, "Bring
 <base> into <branch>", as a feature's end brings the default branch in. The merge commit is written
 to `merges_made` with the card's branch, no pull request number, and the head it merged into as
-`parent_commit`, before the lock is let go. Then the card is due again, and its head, the merge, is
-a commit no worker checked, so it waits, row 6, "Its head commit is not one the worker checked".
+`parent_commit`, before the lock is let go. Its head, the merge, is a commit no worker checked, so
+the card waits for a recheck, no longer due, "Dev flow brought <base> into its branch; a worker
+checks it again": a worker runs the project's check on the merge commit, without an agent, see "A
+recheck" under "Jobs". One that passed makes the merge commit the checked head and the card due
+again, and the reviewer's approval carries over, row 9: a review counts for the head when it is for
+that commit, or when the head's merges in `merges_made` with no pull request and a `parent_commit`,
+followed back by their first parents, reach the commit it is for, `MergeCheck.Covers`, the walk
+`FeatureReady.Covering` makes for a feature. A clean merge leaves the card's own change as the
+reviewer read it, and what the merge could break comes from the combination, which the recheck
+judged. Two bring ins, each rechecked, carry it as one does. A conflict's resolution is an agent's
+push, never in `merges_made`, so a head an agent's conflict run left is covered by no earlier review
+and waits for one, which the card's review job gives, as it moves to `reviewing`. One that failed
+gives the card a fix round with the check's output.
 The merge is where its branch is, so the commit a card's branch is at, `JobStore.BranchHeadOf`,
 which a fix starts from and a failure in the card is judged against, is that merge whenever it was
 made after the card's newest run that pushed ended: a card the owner sends back from that wait gets
 a fix the worker can start. Its checked head, `JobStore.HeadOf`, stays the one the worker checked,
 so the owner's own merge from the page names that commit and is refused as changed since shown,
-never merged unseen, until a check of the merge makes it the checked head.
+never merged unseen, until a passed recheck of the merge makes it the checked head.
 Nothing to bring in leaves it as it was; a conflict, `409`, is an agent's, see "A conflict" under
 "The end of a feature", "<base> conflicts with its branch; an agent resolves it"; a refusal waits
 for the owner, "GitHub refused to bring <base> into its branch, with <status>"; no answer is tried

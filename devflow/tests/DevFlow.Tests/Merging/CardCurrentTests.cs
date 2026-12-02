@@ -31,7 +31,7 @@ public sealed class CardCurrentTests
     /// reported, so it waits for CI; then main moved on by the owner and the project read a second
     /// later, so the card is behind main's tip as its watch names it. What the build answered and
     /// main's new tip.</summary>
-    private static async Task<(JsonObject Built, string Tip)> Behind(Jobs.Jobs jobs)
+    internal static async Task<(JsonObject Built, string Tip)> Behind(Jobs.Jobs jobs)
     {
         await Ending.MoveMain(jobs, "Main before the card");
         await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
@@ -69,12 +69,13 @@ public sealed class CardCurrentTests
         // Recorded as Dev flow's own merge on the card's branch, its first parent the approved head.
         Assert.Equal((branch, write.Commit!, head), Assert.Single(await BroughtIn(jobs)));
 
-        // Its head is now a commit no worker checked, so the next check does not merge it.
-        Assert.True(await Merged.Due(jobs));
+        // Its head is now a commit no worker checked, so it waits for a worker to check it again,
+        // not due, and the next check neither merges it nor brings anything in.
+        Assert.False(await Merged.Due(jobs));
+        Assert.Equal(("waiting_for_owner", MergeCheck.Rechecking("main")), Reason(await Built.Card(jobs, Merged.Card)));
         await Merged.Check(jobs);
         Assert.Single(Ending.BringIns(jobs));
         Assert.Empty(Merged.AppMerges(jobs));
-        Assert.Equal(("waiting_for_owner", MergeCheck.NotChecked), Reason(await Built.Card(jobs, Merged.Card)));
         Assert.False(await Ending.Stopped(jobs));
         Assert.NotEqual(tip, head);
     }
@@ -265,7 +266,7 @@ public sealed class CardCurrentTests
         var merge = Assert.Single(Ending.BringIns(jobs)).Commit!;
         Assert.Equal(merge, Merged.Pull(jobs, number).HeadCommit);
         await Merged.Check(jobs);
-        Assert.Equal(("waiting_for_owner", MergeCheck.NotChecked), Reason(await Built.Card(jobs, Merged.Card)));
+        Assert.Equal(("waiting_for_owner", MergeCheck.Rechecking("main")), Reason(await Built.Card(jobs, Merged.Card)));
 
         // The owner sends it back while it waits: the fix starts from the commit its branch is at,
         // the merge Dev flow made there, not the head the build left, which the worker would refuse.

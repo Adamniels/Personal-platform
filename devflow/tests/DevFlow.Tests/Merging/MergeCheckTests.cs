@@ -2,6 +2,7 @@ using System.Reflection;
 
 using DevFlow.CodeHost;
 using DevFlow.Merging;
+using DevFlow.Tests.Features;
 using DevFlow.Tests.GitHub;
 using DevFlow.Tests.PullRequests;
 
@@ -84,12 +85,14 @@ public sealed class MergeCheckTests
         var card = await Built.Card(jobs, 2);
         Assert.Equal(("waiting_for_owner", MergeCheck.BaseMoved), (card.State, card.Reason));
 
-        // Once the watch has read main with the first card's merge, the second is behind it.
+        // Once the watch has read main with the first card's merge, the second is behind it: main is
+        // brought into its branch, and it waits for a worker to check it again.
         jobs.Routes.Time.Advance(TimeSpan.FromSeconds(1));
         await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
         await Merged.Check(jobs);
         Assert.Single(Merged.AppMerges(jobs));
-        Assert.Equal(MergeCheck.Behind("main"), (await Built.Card(jobs, 2)).Reason);
+        Assert.Single(Ending.BringIns(jobs));
+        Assert.Equal(MergeCheck.Rechecking("main"), (await Built.Card(jobs, 2)).Reason);
         Assert.Equal("waiting_for_owner", (await Built.Card(jobs, 2)).State);
     }
 

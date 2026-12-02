@@ -12,10 +12,10 @@ namespace DevFlow.Merging;
 /// the id of the edit history's newest entry, null when it was never edited.</summary>
 public sealed record CardRecord(byte[] BodySha256, string Title, string? NewestEdit);
 
-/// <summary>The commit the card's newest build or fix that succeeded left, as Dev flow recorded
-/// it: the commit, how the worker's check ended on it, when the worker pushed it, which is when its
-/// result came back, and the branch it ran on, the default branch or its feature's, which the pull
-/// request must go into.</summary>
+/// <summary>The commit the card's newest build, fix, conflict or recheck that succeeded left or
+/// checked, as Dev flow recorded it: the commit, how the worker's check ended on it, when the worker
+/// pushed it or checked it, which is when its result came back, and the branch it ran on, the default
+/// branch or its feature's, which the pull request must go into.</summary>
 public sealed record CheckedHead(string Commit, int? CheckExitCode, DateTimeOffset PushedAt, string Base);
 
 /// <summary>The card's latest review in Dev flow's own <c>reviews</c>: <c>approve</c> or
@@ -98,6 +98,10 @@ public sealed record WaitConditions(bool WhenMarked, bool WhenPaths, bool WhenDe
 /// <param name="Feature">The card's feature, null for a card on its own.</param>
 /// <param name="Reading">What the card's newest reading read of it, its body's SHA-256 and its
 /// title, with no edit; null for a card with no reading.</param>
+/// <param name="CleanMerges">Each merge commit Dev flow made bringing the card's base into its
+/// branch, by its commit, with the card's commit it merged into, its first parent, from
+/// <c>merges_made</c>; a conflict's resolution is never among them, since an agent made it. Null
+/// is none.</param>
 public sealed record MergeFacts(
     DateTimeOffset Now,
     ProjectHold Hold,
@@ -120,7 +124,8 @@ public sealed record MergeFacts(
     CodeHostResult<IReadOnlyList<ChangedFile>> Files,
     CodeHostResult<bool> HoldsBase,
     FeatureFacts? Feature = null,
-    CardRecord? Reading = null);
+    CardRecord? Reading = null,
+    IReadOnlyDictionary<string, string>? CleanMerges = null);
 
 /// <summary>What the merge check answers. A closed set.</summary>
 public abstract record MergeDecision
@@ -216,6 +221,10 @@ public static class MergeCheck
     /// against an older <paramref name="into"/>, which Dev flow brings into its branch.</summary>
     public static string Behind(string into) => $"Its branch is behind {into}; Dev flow brings it in";
 
+    /// <summary>What a card says once Dev flow brought <paramref name="into"/> into its branch cleanly,
+    /// until a worker's recheck of the merge commit has passed.</summary>
+    public static string Rechecking(string into) => $"Dev flow brought {into} into its branch; a worker checks it again";
+
     /// <summary>What a card says while an agent resolves its base's conflict with its branch.</summary>
     public static string Conflicts(string into) => $"{into} conflicts with its branch; an agent resolves it";
 
@@ -260,7 +269,8 @@ public static class MergeCheck
     /// its default branch unread, or for a card of a feature its feature's branch unread; the pull
     /// request unread or not open; its head not the commit the worker checked, the check failed on
     /// it, or the pull request going into another branch than the one it ran on; the latest review not
-    /// an approve of exactly that commit; the head not holding its base's tip, or that not read,
+    /// an approve of that commit, or of one it reaches through Dev flow's clean bring ins alone, see
+    /// <see cref="Covers"/>; the head not holding its base's tip, or that not read,
     /// see <see cref="Behind"/>; the card not still valid, written by a trusted account,
     /// open with the pick-up label a trusted account put on, not held, by the hold label on it or
     /// one a trusted account put on and only someone untrusted took off, and edited by nobody
@@ -319,7 +329,10 @@ public static class MergeCheck
             return Final(IntoAnother(pull.BaseBranch, checkedHead.Base));
         }
 
-        if (facts.Review is not { } review || !string.Equals(review.Commit, head, StringComparison.Ordinal))
+        // A clean bring in leaves the card's own change as the reviewer read it, and its recheck,
+        // which made the merge commit the checked head above, judged what the merge could break; a
+        // conflict's resolution is never among the clean merges, so it needs a review of its own.
+        if (facts.Review is not { } review || !Covers(head, review.Commit, facts.CleanMerges ?? NoMerges))
         {
             return Final(NotApproved);
         }
@@ -383,6 +396,40 @@ public static class MergeCheck
         }
 
         return (MergeDecision?)Ci(facts.CheckRuns, facts.Statuses, facts.Now, checkedHead.PushedAt) ?? new MergeDecision.Merge(head);
+    }
+
+    /// <summary>No clean merges.</summary>
+    private static readonly IReadOnlyDictionary<string, string> NoMerges = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether a review of <paramref name="reviewed"/> covers <paramref name="head"/>: it is the head,
+    /// or the head's merges in <paramref name="cleanMerges"/>, Dev flow's own clean bring ins by their
+    /// merge commit with the commit each merged into, followed back by those first parents, reach it.
+    /// Each merge is followed once at most, so a record that loops ends the walk. A card's merge check
+    /// and a feature's readiness, <see cref="Features.FeatureReady.Covering"/>, both decide by it.
+    /// </summary>
+    public static bool Covers(string head, string reviewed, IReadOnlyDictionary<string, string> cleanMerges)
+    {
+        ArgumentNullException.ThrowIfNull(head);
+        ArgumentNullException.ThrowIfNull(reviewed);
+        ArgumentNullException.ThrowIfNull(cleanMerges);
+        var at = head;
+        for (var steps = 0; steps <= cleanMerges.Count; steps++)
+        {
+            if (string.Equals(at, reviewed, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (!cleanMerges.TryGetValue(at, out var parent))
+            {
+                return false;
+            }
+
+            at = parent;
+        }
+
+        return false;
     }
 
     /// <summary>Why the card is no longer one a run merges from, or null when it still is: a card on
