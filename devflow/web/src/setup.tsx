@@ -256,6 +256,11 @@ export const setupProgress = (setup: ProjectSetup): SetupProgress => {
 	};
 };
 
+/** Whether a step of the setup is under way, any not done as
+ * `setupProgress` decides it, so the project's page reads the setup again. */
+export const setupUnderWay = (setup: ProjectSetup) =>
+	setupProgress(setup).done < setup.steps.length;
+
 /** The header's summary line while the project is setting up: how far, and
  * whether the next step is the owner's. */
 export const settingUpLine = ({ done, total, mine }: SetupProgress) =>

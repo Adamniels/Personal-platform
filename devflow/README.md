@@ -3404,7 +3404,10 @@ request; one still to come shows one line of what comes there, `STEP_TO_COME`, a
 first step not done is the current one and the only one open. It is mine, with the status "Needs
 you" beside its title and the card's accent border, when it is the settings, the values, a setup
 run that waits for me or stopped, or a check that failed with no other asked for or running; the
-setup run while it works, the recipe and the worker are not. The current step shows:
+setup run while it works, the recipe and the worker are not. While any step is not done, the page
+reads the setup again every 10 seconds, the Machines tab's `EVERY_MS`, so a check a worker takes,
+passes or fails shows without a reload; once every step is done, or the page closes, it reads it no
+more, and a read that fails leaves what is shown. The current step shows:
 
 - **The setup run**: why it is due, the machine its setup worker starts on or that where its
   workers run is to be chosen, and the run, where it is, its pull
