@@ -111,7 +111,8 @@ public sealed partial class GitHubCodeHost
 
     /// <summary>
     /// <c>POST /repos/{owner}/{repo}/merges</c> with <c>base</c>, <c>head</c> and
-    /// <c>commit_message</c>, with the merging key, which GitHub files under contents. <c>201</c> is
+    /// <c>commit_message</c>, with the merging key, which GitHub files under contents, or the one that
+    /// may write workflows too, without which GitHub refuses a merge that carries them. <c>201</c> is
     /// merged, with the commit's <c>sha</c> and its second parent's, the head it brought in;
     /// <c>204</c> nothing to bring in; <c>409</c> a conflict; any other status refused with
     /// GitHub's words, and no answer unavailable. The endpoint only ever makes a merge commit, so
@@ -119,7 +120,8 @@ public sealed partial class GitHubCodeHost
     /// </summary>
     public async Task<BringInResult> BringIn(Guid userId, AppWriteToken token, Repository repository, string baseBranch, string head, string message, CancellationToken cancellationToken)
     {
-        Require(token, WritePurpose.Merge, repository);
+        ArgumentNullException.ThrowIfNull(token);
+        token.Require(repository, WritePurpose.Merge, WritePurpose.MergeCi);
         ArgumentException.ThrowIfNullOrEmpty(baseBranch);
         ArgumentException.ThrowIfNullOrEmpty(head);
         ArgumentNullException.ThrowIfNull(message);

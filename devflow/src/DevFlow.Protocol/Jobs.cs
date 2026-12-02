@@ -68,10 +68,11 @@ namespace DevFlow.Protocol;
 /// <c>.github/workflows/</c>, one of <see cref="Protocol.CiChanges.Values"/>, decided when the job
 /// was handed out and recorded on its run: <see cref="Protocol.CiChanges.Allowed"/>,
 /// <see cref="Protocol.CiChanges.NotGranted"/> or <see cref="Protocol.CiChanges.Off"/> for a build,
-/// a fix, a feature's fix, a setup and a setup's fix, and <see cref="Protocol.CiChanges.Off"/> on
-/// every other job, a conflict's among them, which the worker does not check. Before pushing, the
-/// worker pushes no work that changes a workflow unless it is allowed; a Dev flow that sends none
-/// sends off.</param>
+/// a fix, a feature's fix, a setup and a setup's fix; <see cref="Protocol.CiChanges.BaseOnly"/> or
+/// <see cref="Protocol.CiChanges.NotGranted"/> for a conflict, by the app's Workflows grant; and
+/// <see cref="Protocol.CiChanges.Off"/> on every other job. Before pushing, the worker pushes no work
+/// that changes a workflow unless it is allowed, and no conflict's merge whose workflows are not
+/// exactly its base commit's; a Dev flow that sends none sends off.</param>
 /// <param name="ToRecheck">For a recheck, the commit it checks; null on any other job.</param>
 public sealed record Job(
     Guid JobId,

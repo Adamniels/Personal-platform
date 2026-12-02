@@ -11,7 +11,8 @@ namespace DevFlow.Features;
 /// The end of each feature whose cards are all done, as the app, on the project's minute: first
 /// <see cref="FeatureEnd.Advance"/>, so an end due since the last read starts now; then, for each
 /// feature <c>bringing_in</c>, the default branch brought into its branch with a merge commit, as
-/// the app with a <see cref="WritePurpose.Merge"/> key, never a rebase and never a force push,
+/// the app with a <see cref="WritePurpose.Merge"/> key, or a <see cref="WritePurpose.MergeCi"/> key
+/// when the default branch changed its workflows, see <see cref="BringInKeys"/>, never a rebase and never a force push,
 /// and then the feature's pull request to the default branch, see <see cref="Publish"/>.
 /// Bringing in is asked only while the project is not stopped, its default branch's watch and the
 /// feature's branch's are current, and the feature still waits for it, all read under the
@@ -95,8 +96,9 @@ public sealed partial class FeatureEnds(UserDb database, ICodeHost host, TimePro
             // branch stands now, as its watch named it.
             var current = await transaction.Connection!.QuerySingleOrDefaultAsync<Current>(new CommandDefinition(
                 """
-                SELECT f.branch AS Branch, b.branch AS DefaultBranch, b.last_commit AS DefaultHead
+                SELECT f.branch AS Branch, b.branch AS DefaultBranch, b.last_commit AS DefaultHead, w.last_commit AS FeatureHead
                 FROM features f JOIN branch_watches b ON b.project_id = f.project_id AND b.feature_id IS NULL
+                LEFT JOIN branch_watches w ON w.project_id = f.project_id AND w.feature_id = f.id
                 WHERE f.id = @id AND f.state = 'bringing_in' AND f.branch IS NOT NULL
                 FOR UPDATE OF f
                 """,
@@ -118,7 +120,35 @@ public sealed partial class FeatureEnds(UserDb database, ICodeHost host, TimePro
                 return false;
             }
 
-            if (await host.ForWrite(userId, repository, WritePurpose.Merge, cancellationToken) is not CodeHostResult<AppWriteToken>.Found { Value: var key })
+            // The key it is asked with, from what the default branch changed since the feature's
+            // branch parted from it, between the two heads as their watches named them; a watch that
+            // has named none has seen its branch not move since it began at its newest.
+            var featureHead = current.FeatureHead ?? await Head(userId, repository, current.Branch, cancellationToken);
+            var defaultHead = current.DefaultHead ?? await Head(userId, repository, current.DefaultBranch, cancellationToken);
+            if (featureHead is null || defaultHead is null)
+            {
+                LogNotNow(log, projectId, "the heads of the feature's branch and the default branch");
+                return false;
+            }
+
+            WritePurpose purpose;
+            switch (await BringInKeys.For(host, userId, repository, featureHead, defaultHead, current.DefaultBranch, cancellationToken))
+            {
+                case BringInKey.Use { Purpose: var use }:
+                    purpose = use;
+                    break;
+                case BringInKey.Waits { Reason: var reason }:
+                    await Waits(transaction, feature.Id, defaultHead, now, reason, cancellationToken);
+                    LogWaitsForGrant(log, projectId, feature.Number, current.DefaultBranch);
+                    return false;
+                case BringInKey.NotRead { What: var what }:
+                    LogNotNow(log, projectId, what);
+                    return false;
+                default:
+                    throw new InvalidOperationException("a bring in key that is not one of the three");
+            }
+
+            if (await host.ForWrite(userId, repository, purpose, cancellationToken) is not CodeHostResult<AppWriteToken>.Found { Value: var key })
             {
                 LogNotNow(log, projectId, "a key to merge with");
                 return false;
@@ -171,7 +201,7 @@ public sealed partial class FeatureEnds(UserDb database, ICodeHost host, TimePro
                     LogConflict(log, projectId, feature.Number, current.DefaultBranch);
                     return false;
                 case BringInResult.Refused { Status: var status }:
-                    await Waits(transaction, feature.Id, current.DefaultHead, now, FeatureEnd.Refused(current.DefaultBranch, status), cancellationToken);
+                    await Waits(transaction, feature.Id, defaultHead, now, FeatureEnd.Refused(current.DefaultBranch, status), cancellationToken);
                     LogRefused(log, projectId, feature.Number, status);
                     return false;
                 case BringInResult.Unavailable:
@@ -185,9 +215,16 @@ public sealed partial class FeatureEnds(UserDb database, ICodeHost host, TimePro
         }, cancellationToken);
     }
 
+    /// <summary>The commit <paramref name="branch"/> is at now, or null when the code host did not
+    /// say.</summary>
+    private async Task<string?> Head(Guid userId, Repository repository, string branch, CancellationToken cancellationToken) =>
+        await host.BranchHead(userId, repository, branch, cancellationToken) is CodeHostResult<string>.Found { Value: var head } ? head : null;
+
     /// <summary>The feature waits for the owner with <paramref name="reason"/>, and bringing in is
-    /// not tried again until the default branch moves past the commit it failed at; a refusal's.</summary>
-    private static Task<int> Waits(Npgsql.NpgsqlTransaction transaction, Guid id, string? head, DateTimeOffset now, string reason, CancellationToken cancellationToken) =>
+    /// not tried again until the default branch moves past <paramref name="head"/>, the commit it
+    /// compared and asked to bring in, read from the host when the watch has named none; a refusal's,
+    /// and one whose default branch changed CI without the app's grant.</summary>
+    private static Task<int> Waits(Npgsql.NpgsqlTransaction transaction, Guid id, string head, DateTimeOffset now, string reason, CancellationToken cancellationToken) =>
         transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             UPDATE features SET state = 'waiting_for_owner', reason = @reason, bring_in_failed_at = @head, changed_at = @now
@@ -361,6 +398,9 @@ public sealed partial class FeatureEnds(UserDb database, ICodeHost host, TimePro
     [LoggerMessage(Level = LogLevel.Warning, Message = "The code host refused to bring the default branch into feature #{Feature} of project {Project}, with {Status}; it waits for its owner")]
     private static partial void LogRefused(ILogger logger, Guid project, int feature, int status);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Default} changed CI since the branch of feature #{Feature} of project {Project} parted from it, and GitHub has not granted the app Workflows; it waits for its owner")]
+    private static partial void LogWaitsForGrant(ILogger logger, Guid project, int feature, string @default);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The code host did not answer {What} for project {Project}; its features' ends are tried again on a later minute")]
     private static partial void LogNotNow(ILogger logger, Guid project, string what);
 
@@ -373,5 +413,5 @@ public sealed partial class FeatureEnds(UserDb database, ICodeHost host, TimePro
     private sealed record Due(Guid Id, int Number, string Branch, string Title, string? BroughtIn, int? PullRequestNumber, string DefaultBranch, string? DefaultHead);
 
     /// <summary>A feature bringing in, read under the lock, with the default branch.</summary>
-    private sealed record Current(string Branch, string DefaultBranch, string? DefaultHead);
+    private sealed record Current(string Branch, string DefaultBranch, string? DefaultHead, string? FeatureHead);
 }

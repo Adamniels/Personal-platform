@@ -69,6 +69,30 @@ public sealed class GitHubJobReadTests
     }
 
     [Fact]
+    public async Task ARenameIsComparedAtBothPaths()
+    {
+        const string From = "e437065c9ae0bd12e33d638268ef827aacace112";
+        const string Head = "812a7cf8b9afa1482500f8c480ad2b00399af025";
+        using var host = new GitHubHost();
+
+        // The recorded compare with the recorded rename from a pull request's files beside its own,
+        // the same entry GitHub lists in both: a renamed file is listed by its new path and its old,
+        // so a workflow moved out of .github/workflows/ still counts as one.
+        var renamed = Fixture.Node("pull-files.json").AsArray().Single(file => file!["previous_filename"] is not null)!.DeepClone();
+        var answer = Fixture.Node("compare.json").AsObject();
+        answer["files"]!.AsArray().Add(renamed);
+        host.Stub.Answer = request => request.Path == $"{Repo}/compare/{From}...{Head}"
+            ? StubGitHub.Json(answer.ToJsonString())
+            : new HttpResponseMessage(HttpStatusCode.NotFound);
+
+        var files = Results.Value(await host.CodeHost.ChangedFiles(GitHubHost.User, GitHubHost.Platform, From, Head, Ct));
+
+        Assert.Equal(
+            [.. Fixture.Node("compare.json")["files"]!.AsArray().Select(file => (string)file!["filename"]!), (string)renamed["filename"]!, (string)renamed["previous_filename"]!],
+            files);
+    }
+
+    [Fact]
     public async Task WhetherAHeadHoldsACommitIsCompared()
     {
         const string Commit = "e437065c9ae0bd12e33d638268ef827aacace112";

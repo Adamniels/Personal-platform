@@ -10,7 +10,8 @@ namespace DevFlow.Merging;
 /// <summary>
 /// A card kept current with its base: one whose head the merge check found behind its base's tip,
 /// <see cref="MergeCheck.Behind"/>, has the base brought into its branch as the app, with a
-/// <see cref="WritePurpose.Merge"/> key, as <see cref="FeatureEnds"/> brings the default branch into
+/// <see cref="WritePurpose.Merge"/> key, or a <see cref="WritePurpose.MergeCi"/> key when the base
+/// changed its workflows, see <see cref="BringInKeys"/>, as <see cref="FeatureEnds"/> brings the default branch into
 /// a feature's: a merge commit, never a rebase and never a force push, asked under the project's
 /// lock, which is held while the code host answers, and recorded in <c>merges_made</c> with the
 /// card's branch and the head it merged into before the lock is let go. A card waiting for the owner
@@ -60,8 +61,9 @@ public sealed partial class MergeChecker
     /// with and was read lately, and the card still waits for the owner with the same pull request,
     /// its head the one the check read and no job running on its branch. Merged, the card waits for its
     /// recheck, its head now a commit no worker checked, see <see cref="JobStore.Recheckable"/>; nothing to bring in, it holds the tip
-    /// already; a conflict is an agent's, in a conflict job for the card; a refusal waits for the
-    /// owner, not tried again until the base moves;
+    /// already; a conflict is an agent's, in a conflict job for the card; a refusal, or a base that
+    /// changed CI without the app's grant, which is not asked, waits for the owner, not tried again
+    /// until the base moves;
     /// no answer is tried again on the next minute.
     /// </summary>
     private async Task BringIn(Guid projectId, Guid userId, Repository repository, DueCard card, CancellationToken cancellationToken)
@@ -125,7 +127,26 @@ public sealed partial class MergeChecker
                 return false;
             }
 
-            if (await host.ForWrite(userId, repository, WritePurpose.Merge, cancellationToken) is not CodeHostResult<AppWriteToken>.Found { Value: var key })
+            // The key it is asked with, from what the base changed since the card's head parted
+            // from it.
+            WritePurpose purpose;
+            switch (await BringInKeys.For(host, userId, repository, head, tip, into, cancellationToken))
+            {
+                case BringInKey.Use { Purpose: var use }:
+                    purpose = use;
+                    break;
+                case BringInKey.Waits { Reason: var reason }:
+                    await Kept(transaction, projectId, card, tip, failed: true, due: false, reason: reason, now, cancellationToken);
+                    LogBringInWaitsForGrant(log, projectId, card.Number, into);
+                    return false;
+                case BringInKey.NotRead { What: var what }:
+                    LogBringInNotNow(log, projectId, card.Number, what);
+                    return false;
+                default:
+                    throw new InvalidOperationException("a bring in key that is not one of the three");
+            }
+
+            if (await host.ForWrite(userId, repository, purpose, cancellationToken) is not CodeHostResult<AppWriteToken>.Found { Value: var key })
             {
                 LogBringInNotNow(log, projectId, card.Number, "a key to merge with");
                 return false;
@@ -215,6 +236,9 @@ public sealed partial class MergeChecker
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The code host refused to bring {Base} into card {Card} of project {Project}, with {Status}; it waits for its owner")]
     private static partial void LogBringInRefused(ILogger logger, Guid project, int card, string @base, int status);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Base} changed CI since the branch of card {Card} of project {Project} parted from it, and GitHub has not granted the app Workflows; it waits for its owner")]
+    private static partial void LogBringInWaitsForGrant(ILogger logger, Guid project, int card, string @base);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The code host did not answer {What} for card {Card} of project {Project}; it is tried again on a later minute")]
     private static partial void LogBringInNotNow(ILogger logger, Guid project, int card, string what);

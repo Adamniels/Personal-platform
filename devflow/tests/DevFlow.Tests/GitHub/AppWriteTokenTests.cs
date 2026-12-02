@@ -10,7 +10,8 @@ namespace DevFlow.Tests.GitHub;
 /// <summary>
 /// The keys the app makes for its own writes, <see cref="AppWriteToken"/>: made only by a code
 /// host's issuer, each asked for with exactly its purpose's permissions on the one repository, and
-/// none but <see cref="WritePurpose.PushCi"/> naming <c>workflows</c>. The request body's test is
+/// none but <see cref="WritePurpose.PushCi"/> and <see cref="WritePurpose.MergeCi"/> naming
+/// <c>workflows</c>, the bring in alone taking the second. The request body's test is
 /// what keeps each key narrow by construction. See "The program's own writes" in devflow/docs/devflow-architecture.md.
 /// </summary>
 public sealed class AppWriteTokenTests
@@ -25,6 +26,7 @@ public sealed class AppWriteTokenTests
         [WritePurpose.PushCi] = new() { ["contents"] = "write", ["workflows"] = "write", ["metadata"] = "read" },
         [WritePurpose.Post] = new() { ["issues"] = "write", ["pull_requests"] = "write", ["metadata"] = "read" },
         [WritePurpose.Merge] = new() { ["contents"] = "write", ["pull_requests"] = "read", ["metadata"] = "read" },
+        [WritePurpose.MergeCi] = new() { ["contents"] = "write", ["workflows"] = "write", ["metadata"] = "read" },
         [WritePurpose.Fetch] = new() { ["contents"] = "read", ["metadata"] = "read" },
     };
 
@@ -76,7 +78,7 @@ public sealed class AppWriteTokenTests
     }
 
     [Fact]
-    public async Task OnlyThePushForCiPurposeAsksForWorkflows()
+    public async Task OnlyTheBringInAndAConflictsPushAskForWorkflowsBeyondPushCi()
     {
         using var host = new GitHubHost();
 
@@ -90,16 +92,34 @@ public sealed class AppWriteTokenTests
 
         Assert.Equal(Enum.GetValues<WritePurpose>().Length + 1, host.Stub.TokenRequests.Count);
         var asking = host.Stub.TokenRequests
-            .Where(request => request.Body!.Contains("workflow", StringComparison.OrdinalIgnoreCase))
+            .Select(request => JsonNode.Parse(request.Body!)!.AsObject())
+            .Where(body => body.ToJsonString().Contains("workflow", StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-        // One request names it, the PushCi key's, and asks exactly contents and workflows to write
-        // with metadata to read, for the one repository.
-        var ci = Assert.Single(asking);
-        var body = JsonNode.Parse(ci.Body!)!.AsObject();
-        Assert.True(JsonNode.DeepEquals(Expected[WritePurpose.PushCi], body["permissions"]), body["permissions"]!.ToJsonString());
-        Assert.True(JsonNode.DeepEquals(new JsonArray(GitHubHost.Platform.Id), body["repository_ids"]), body["repository_ids"]!.ToJsonString());
-        Assert.All(Expected.Where(pair => pair.Key != WritePurpose.PushCi), pair => Assert.False(pair.Value.ContainsKey("workflows"), pair.Key.ToString()));
+        // Two requests name it, PushCi's, a conflict's push among the runs it serves, and MergeCi's:
+        // each asks exactly contents and workflows to write with metadata to read, for the one
+        // repository, and MergeCi nothing of pull requests, since a bring in merges no pull request.
+        // The two differ in which write takes them, below.
+        Assert.Equal(2, asking.Count);
+        Assert.True(JsonNode.DeepEquals(Expected[WritePurpose.PushCi], Expected[WritePurpose.MergeCi]));
+        Assert.All(asking, body =>
+        {
+            Assert.True(JsonNode.DeepEquals(Expected[WritePurpose.MergeCi], body["permissions"]), body["permissions"]!.ToJsonString());
+            Assert.True(JsonNode.DeepEquals(new JsonArray(GitHubHost.Platform.Id), body["repository_ids"]), body["repository_ids"]!.ToJsonString());
+        });
+        Assert.All(Expected.Where(pair => pair.Key is not WritePurpose.PushCi and not WritePurpose.MergeCi), pair => Assert.False(pair.Value.ContainsKey("workflows"), pair.Key.ToString()));
+
+        // Only the bring in takes a MergeCi key: merging a pull request, pushing and posting refuse it
+        // before GitHub is asked, so it can never merge a card's work into its base.
+        host.Stub.Answer = _ => new HttpResponseMessage(HttpStatusCode.NoContent);
+        var mergeCi = Results.Value(await host.CodeHost.ForWrite(GitHubHost.User, GitHubHost.Platform, WritePurpose.MergeCi, Ct));
+        var reads = host.Stub.Reads.Count;
+        await Assert.ThrowsAsync<ArgumentException>(() => host.CodeHost.MergeAsApp(GitHubHost.User, mergeCi, GitHubHost.Platform, 1, new string('a', 40), Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => host.CodeHost.MakeBranch(GitHubHost.User, mergeCi, GitHubHost.Platform, "a-branch", "main", Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => host.CodeHost.CommentOnIssue(GitHubHost.User, mergeCi, GitHubHost.Platform, 1, "said", Ct));
+        Assert.Equal(reads, host.Stub.Reads.Count);
+        Assert.IsType<BringInResult.NothingToBringIn>(await host.CodeHost.BringIn(GitHubHost.User, mergeCi, GitHubHost.Platform, "feature-1", "main", "Bring main in", Ct));
+        Assert.Equal(reads + 1, host.Stub.Reads.Count);
     }
 
     [Fact]

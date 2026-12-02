@@ -15,7 +15,8 @@ namespace DevFlow.CodeHost.GitHub;
 /// installation and repository until five minutes before it expires. A write key, an
 /// <see cref="AppWriteToken"/>, is asked for by <see cref="ForWrite"/> with exactly its purpose's
 /// permissions, is never kept, and is the only code here that makes one. Only the
-/// <see cref="WritePurpose.PushCi"/> key asks for <c>workflows</c>. What an installation has granted is read here too, as the app, and kept for
+/// <see cref="WritePurpose.PushCi"/> and <see cref="WritePurpose.MergeCi"/> keys ask for
+/// <c>workflows</c>. What an installation has granted is read here too, as the app, and kept for
 /// <see cref="GrantKept"/>, see <see cref="WorkflowsGranted"/>. Nothing is written anywhere or
 /// printed. See "GitHub" and "The program's own writes" in
 /// devflow/docs/devflow-architecture.md.
@@ -215,8 +216,9 @@ internal sealed class InstallationTokens(IHttpClientFactory factory, GitHubSetti
 
     /// <summary>
     /// What a write key asks for: a permission the purpose does not need is null and left out of
-    /// the request, so GitHub grants nothing for it. <c>workflows</c> is set by one purpose alone,
-    /// <see cref="WritePurpose.PushCi"/>, and null for every other.
+    /// the request, so GitHub grants nothing for it. <c>workflows</c> is set by two purposes alone,
+    /// <see cref="WritePurpose.PushCi"/> and <see cref="WritePurpose.MergeCi"/>, and null for every
+    /// other.
     /// </summary>
     private sealed record WritePermissions(
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Contents,
@@ -232,6 +234,7 @@ internal sealed class InstallationTokens(IHttpClientFactory factory, GitHubSetti
             WritePurpose.PushCi => new(Contents: "write", PullRequests: null, Issues: null, Metadata: "read", Workflows: "write"),
             WritePurpose.Post => new(Contents: null, PullRequests: "write", Issues: "write", Metadata: "read"),
             WritePurpose.Merge => new(Contents: "write", PullRequests: "read", Issues: null, Metadata: "read"),
+            WritePurpose.MergeCi => new(Contents: "write", PullRequests: null, Issues: null, Metadata: "read", Workflows: "write"),
             WritePurpose.Fetch => new(Contents: "read", PullRequests: null, Issues: null, Metadata: "read"),
             _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "not a write purpose"),
         };

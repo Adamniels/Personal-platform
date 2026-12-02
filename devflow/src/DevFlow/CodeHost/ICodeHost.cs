@@ -89,9 +89,11 @@ public interface ICodeHost
     /// <summary>
     /// The paths of the files <paramref name="head"/> changed since its merge base with
     /// <paramref name="from"/>, both full commit ids, as the host compares them, <c>from...head</c>:
-    /// at most <see cref="MostChangedFiles"/>, the most it lists, each once, a renamed file by its
-    /// new path. Read as the app, for a conflict's brief. Not found when there is no such repository
-    /// or commit.
+    /// at most <see cref="MostChangedFiles"/>, the most it lists, each path once, a renamed file by
+    /// its new path and its old, so a file moved out of a folder counts as a change there. Read as
+    /// the app, for a conflict's brief and for the key a bring in is asked with
+    /// (<see cref="Features.BringInKeys"/>), which must see a workflow moved out of
+    /// <c>.github/workflows/</c>. Not found when there is no such repository or commit.
     /// </summary>
     Task<CodeHostResult<IReadOnlyList<string>>> ChangedFiles(Guid userId, Repository repository, string from, string head, CancellationToken cancellationToken);
 
@@ -229,9 +231,12 @@ public interface ICodeHost
     /// <summary>
     /// Brings <paramref name="head"/>, a branch, into <paramref name="baseBranch"/> with a merge
     /// commit saying <paramref name="message"/>, as the app, with a <see cref="WritePurpose.Merge"/>
-    /// key, whose <c>contents: write</c> it needs. Always a merge commit, never a rebase, and the base
-    /// only ever moves forward. A feature's end brings the default branch into the feature's branch
-    /// this way.
+    /// key, whose <c>contents: write</c> it needs, or a <see cref="WritePurpose.MergeCi"/> key when
+    /// <paramref name="head"/> changed <c>.github/workflows/</c> since the two parted, which GitHub
+    /// refuses to carry without <c>workflows: write</c>. Always a merge commit, never a rebase, and
+    /// the base only ever moves forward. A feature's end brings the default branch into the feature's
+    /// branch this way, and the merge check a card's base into the card's, see
+    /// <see cref="Features.BringInKeys"/>.
     /// </summary>
     Task<BringInResult> BringIn(Guid userId, AppWriteToken token, Repository repository, string baseBranch, string head, string message, CancellationToken cancellationToken);
 
