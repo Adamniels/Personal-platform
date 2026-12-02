@@ -65,7 +65,7 @@ public static class RunNowStore
     /// Whether feature <paramref name="f"/> has something left to run, as SQL: not stopped by the
     /// owner, nor held, ignored, merged or closed, and either a job of its own is due or under way,
     /// bringing in, resolving, reviewing or fixing; or a card of it has something left to run; or
-    /// it is building with every card done, so its end, and then its review, come next. Waiting for
+    /// it is building with every card done but the owner's steps, so its end, and then its review, come next. Waiting for
     /// the owner or ready, with no card left to run, it has nothing.
     /// </summary>
     private static string FeatureLeft(string f) => $"""
@@ -74,7 +74,7 @@ public static class RunNowStore
             OR EXISTS (SELECT 1 FROM cards fc WHERE fc.project_id = {f}.project_id AND fc.feature_id = {f}.id AND {CardLeft("fc")})
             OR ({f}.state = 'building'
                 AND EXISTS (SELECT 1 FROM cards fc WHERE fc.project_id = {f}.project_id AND fc.feature_id = {f}.id)
-                AND NOT EXISTS (SELECT 1 FROM cards fc WHERE fc.project_id = {f}.project_id AND fc.feature_id = {f}.id AND fc.state <> 'done'))))
+                AND NOT EXISTS (SELECT 1 FROM cards fc WHERE fc.project_id = {f}.project_id AND fc.feature_id = {f}.id AND fc.state NOT IN ('done', 'owner_step')))))
         """;
 
     /// <summary>Whether card <paramref name="c"/> is on its own and has something left to run, as

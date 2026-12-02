@@ -247,6 +247,7 @@ describe("the cards panel", () => {
 			"refused",
 			"held",
 			"ignored",
+			"owner_step",
 		];
 		const words = states.map((state) => stateWord(state).word);
 		expect(new Set(words).size).toBe(states.length);
@@ -371,6 +372,36 @@ describe("a project's cards, cards first", () => {
 			/>,
 		);
 
+		const steps = screen.getByRole("img", { name: "2 of 2 landed" });
+		expect(
+			[...steps.children].map((step) => step.getAttribute("data-step")),
+		).toEqual(["done", "done"]);
+	});
+
+	test("the owner's step says Your step, Idle, and is not one of the feature's steps", () => {
+		render(
+			<FeatureCard
+				project={ID}
+				feature={feature(40, "ready", null, [
+					card(41, "done", null),
+					card(42, "owner_step", "Your step, by the label owner-task"),
+					card(43, "done", null),
+				])}
+			/>,
+		);
+
+		expect(stateWord("owner_step")).toEqual({
+			word: "Your step",
+			tone: "idle",
+		});
+		const row = within(screen.getByRole("list", { name: "Cards of #40" }))
+			.getByText("Card 42")
+			.closest("li") as HTMLElement;
+		expect(within(row).getByText("Your step")).toBeTruthy();
+		expect(
+			within(row).getByText("Your step, by the label owner-task"),
+		).toBeTruthy();
+		// Its feature is ready without it: every step counted has landed.
 		const steps = screen.getByRole("img", { name: "2 of 2 landed" });
 		expect(
 			[...steps.children].map((step) => step.getAttribute("data-step")),

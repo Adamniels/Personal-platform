@@ -327,12 +327,12 @@ public sealed partial class FeatureEnds(UserDb database, ICodeHost host, TimePro
     }
 
     /// <summary>The feature's cards in its order, each with its title as picked and the pull
-    /// request it landed in.</summary>
+    /// request it landed in; the owner's steps left out, since nothing was built for them.</summary>
     private async Task<IReadOnlyList<FeatureText.Card>> Cards(Guid userId, Due feature, CancellationToken cancellationToken) =>
         [.. await database.InUserTransaction(userId, transaction => transaction.Connection!.QueryAsync<FeatureText.Card>(new CommandDefinition(
             """
             SELECT number AS Number, coalesce(picked_title, title) AS Title, pull_request_number AS PullRequest
-            FROM cards WHERE feature_id = @id ORDER BY position
+            FROM cards WHERE feature_id = @id AND state <> 'owner_step' ORDER BY position
             """,
             new { id = feature.Id },
             transaction,
