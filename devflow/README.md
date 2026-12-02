@@ -1236,8 +1236,9 @@ purpose on one repository, see "The program's own writes" in `docs/devflow-archi
 - `MergeAsApp(user, token, repository, number, commit)`: a merge commit while its head is `commit`,
   answered as `Merge` is.
 
-The first five writes take a `Post` key and `MergeAsApp` a `Merge` key; a `Push` or `PushCi` key is for git
-alone. A key for another purpose or repository is refused with an `ArgumentException` before the
+The first five writes take a `Post` key, `MergeAsApp` a `Merge` key, and `BringIn` a `Merge` key
+or, when the base changed its workflows, a `MergeCi` key, see "The key a bring in is asked with"
+under "The end of a feature"; a `Push` or `PushCi` key is for git alone. A key for another purpose or repository is refused with an `ArgumentException` before the
 host is asked, since it is a bug in Dev flow, not a condition to handle. Each but the merge answers
 a `WriteResult<T>`: `Written` with its value, `Refused` with the host's status and words, or
 `Unavailable` when it did not answer, or answered a success that does not parse. Nothing is
@@ -3706,7 +3707,9 @@ and `/work/<job>/`, the agent's, where root writes nothing:
    this app Workflows for the repository: accept it on the app's installation page". As a failure
    in the card, the next run is told why and a second in a row stops the card. A change elsewhere
    under `.github/`, such as `.github/actions/` or `.github/dependabot.yml`, is pushed as any other.
-   Then a fresh key from the push key route, `PushCi` for an `allowed` run, and
+   A conflict's merge is checked against its base commit instead, see "A conflict job" below.
+   Then a fresh key from the push key route, `PushCi` for an `allowed` run or a `base_only`
+   conflict, and
    `git push origin <head>:refs/heads/<branch>` from root's repository, never with force. A
    refused push is a failure outside the card, its reason what git said, and `head_commit` null,
    an `allowed` run's included.
@@ -3756,6 +3759,17 @@ feature's branch from `to_resolve.feature_commit`, with these differences:
   repository: what the agent chose against what git's own merge would have left, and nothing for
   the files that merged cleanly, cut beyond 1 MiB with a line saying so. A git that cannot make it
   is a failure outside the job, before anything is pushed.
+- **Its workflows**, before the push. Root compares the merge's `.github/workflows/` with
+  `default_commit`'s, `git diff --name-status -z --no-renames <default_commit> <merge>`, the folders
+  in any case. Any difference, a workflow changed, added or removed, the agent's or the branch's
+  own, is not pushed, whatever `ci_changes` says, and fails in the job, `head_commit` null, "The
+  merge changes .github/workflows/ beyond what <base> has, so it was not pushed", which waits for
+  the owner; so a card allowed to change CI whose conflict keeps its own workflow changes waits for
+  him. Identical, the merge carries what the base changed there and nothing more, and a `base_only`
+  run pushes it with a `PushCi` key. A `not_granted` run whose merge's workflows differ from
+  `feature_commit`'s, which GitHub would refuse with a `Push` key, is not pushed either, "<base>
+  changed CI since this card started. Grant the app Workflows on GitHub to bring it in.".
+  `ConflictBuildTests` hold each.
 - **The push**, without force, of the merge to the feature's branch, and the result with the
   remerge diff. No pictures are taken.
 
@@ -4067,7 +4081,7 @@ queued; moves it to `building`; records a run for the worker; and answers `200` 
 | `credential` | What the agent logs in with, the one the project's `runs_on` names when the job was handed out: `{"kind": "subscription", "secret": "<the run's user's Claude token>"}`, see "Claude login", or `{"kind": "api_key", "secret": "<their API key>"}`, see "The API key"; null on a check and a recheck, which run no agent. The run records its `kind` as `credential`. The worker refuses an agent's job without one of the two kinds and a secret as a protocol error, outside the card, and scrubs the secret from everything it sends back, as it did the token |
 | `values` | The project's values, each `name` and `value`, opened in the transaction that takes the work, on every job that runs the project's code, a build, a fix, a conflict, a feature's fix, a setup, a check and a recheck; an empty list on a reading and a review, of a card, a feature or a setup, which run none of it. See "Setting up a project" and "The worker" |
 | `push_key`, `push_key_expires_at` | A key the app made for this job, narrowed to fetching and pushing the repository's code, `Push`, never `PushCi` whatever `ci_changes` says, and when it stops working, an hour on |
-| `ci_changes` | Whether the run may push changes to the project's `.github/workflows/`, decided when the job is handed out and recorded on the run as `ci_changes`, `migrations/0074_run_ci_changes.sql`: for a build, a card's fix, a feature's fix, a setup and a setup's fix, `allowed` when `agents_change_ci` is on and the installation's grant, read through `ICodeHost.WorkflowsGranted` and kept five minutes, is `granted`; `not_granted` when it is on and the grant is not granted or could not be read; and `off` otherwise. A conflict, a reading and every review carry `off` and read no grant: a conflict's merge brings in what the default branch changed, which is not checked. The push key route follows it, see "A fresh push key", and the worker checks the work against it before its push, step 8 of "A build job"; the brief says it, see "The brief". The worker refuses a job with any other value as a protocol error, outside the card |
+| `ci_changes` | Whether the run may push changes to the project's `.github/workflows/`, decided when the job is handed out and recorded on the run as `ci_changes`, `migrations/0074_run_ci_changes.sql`: for a build, a card's fix, a feature's fix, a setup and a setup's fix, `allowed` when `agents_change_ci` is on and the installation's grant, read through `ICodeHost.WorkflowsGranted` and kept five minutes, is `granted`; `not_granted` when it is on and the grant is not granted or could not be read; and `off` otherwise. A conflict reads the grant alone, whatever `agents_change_ci` says: `base_only` when it is `granted`, and `not_granted` otherwise, `migrations/0078_run_ci_changes_base_only.sql`; its merge may carry what its base changed in `.github/workflows/` and nothing more, which the worker's root checks, see "A conflict job" under "The worker". A reading and every review carry `off` and read no grant. The push key route follows it, see "A fresh push key", and the worker checks the work against it before its push, step 8 of "A build job"; the brief says it, see "The brief". The worker refuses a job with any other value as a protocol error, outside the card |
 | `committer` | `name` and `email`, the app's bot, `<app-slug>[bot]` and `<id>+<app-slug>[bot]@users.noreply.github.com`, read once from GitHub's `GET /users/<app-slug>[bot]` and kept; `devflow-fake[bot]` with a fixed address in the fake mode |
 | `limits` | `turns`, `budget_usd` and `minutes`, the project's `run_turns`, `run_budget_usd` and `run_minutes` when the job was handed out, 200, 25 and 90 by default |
 | `model` | The model Claude Code runs on, given as `--model`: the project's `model_building` for a build, a fix, a conflict and a feature's fix, its `model_reviewing` for a review of a card or of a feature, its `model_reading` for a reading, `opus` by default; read when the job was handed out |
@@ -4334,9 +4348,9 @@ Why is "Reading a card" in `docs/devflow-architecture.md`. It is `ReadingStore`,
 **A fresh push key.** `POST /devflow/api/worker/jobs/{id}/push-key`, with `{"worker_id"}`, answers
 `{"push_key", "expires_at"}` with `Cache-Control: no-store`, a new key each time, since a key lasts
 an hour and a run up to 90 minutes. The key is `PushCi`, with `workflows: write`, for a run whose
-`ci_changes` was recorded `allowed`, and `Push` for any other, by the run's record and never by the
-setting as it is now, so a run keeps what it was handed; `PushKeyTests.AnAllowedRunGetsTheCiKey`
-holds it. `503` "GitHub did not answer" when the code host made none, a `PushCi` key for an
+`ci_changes` was recorded `allowed`, or a conflict's recorded `base_only`, and `Push` for any other,
+by the run's record and never by the setting as it is now, so a run keeps what it was handed;
+`PushKeyTests.AnAllowedRunGetsTheCiKey` and `AConflictWithoutTheGrantCarriesNotGranted` hold it. `503` "GitHub did not answer" when the code host made none, a `PushCi` key for an
 installation that has since withdrawn Workflows among them.
 
 **Progress.** `POST /devflow/api/worker/jobs/{id}/progress`, with
@@ -5612,7 +5626,10 @@ the project's lock, while the project neither holds nor is unwatched, the base's
 the tip the check compared and was read lately, and the card still waits with the same pull request
 and head and no run of it under way, the base branch is brought into the card's branch as the app
 with a `Merge` key, `ICodeHost.BringIn`, GitHub's `POST /repos/{owner}/{repo}/merges`, "Bring
-<base> into <branch>", as a feature's end brings the default branch in. The merge commit is written
+<base> into <branch>", as a feature's end brings the default branch in, or with a `MergeCi` key
+when the base changed `.github/workflows/` since the card's head parted from it, and without the
+app's Workflows grant not at all, see "The key a bring in is asked with" under "The end of a
+feature". The merge commit is written
 to `merges_made` with the card's branch, no pull request number, and the head it merged into as
 `parent_commit`, before the lock is let go. Its head, the merge, is a commit no worker checked, so
 the card waits for a recheck, no longer due, "Dev flow brought <base> into its branch; a worker
@@ -5760,6 +5777,26 @@ minutes, the feature's branch too, and the feature is still `bringing_in`, the a
 key, asks `POST /repos/{owner}/{repo}/merges` with `base` the feature's branch, `head` the default
 branch and `commit_message` "Bring <default> into <feature branch>". The lock is held while GitHub
 answers. A feature already brought in at the default branch's commit asks nothing.
+
+**The key a bring in is asked with**, a feature's here and a card's in "The merge check" alike,
+`BringInKeys.For`. GitHub refuses a write that carries a change to `.github/workflows/` unless its
+key has `workflows: write`, and a bring in carries whatever the base changed. So, under the same
+lock and before any key is made, Dev flow reads the files the base changed since the two parted,
+`ICodeHost.ChangedFiles` from the branch's head to the base's tip, GitHub's compare
+`<head>...<tip>`, each as its watch named it, or as the branch is now for a watch that has named
+none. With none under `.github/workflows/`, in any case of the folders, it is asked with a `Merge`
+key, as always. With one, it is asked with a `MergeCi` key, `contents: write` and
+`workflows: write`, when the project's installation has granted the app Workflows, read as the
+settings read `ci_grant` and kept five minutes; without the grant nothing is asked, and the feature
+or card waits for the owner with "<base> changed CI since this card started. Grant the app
+Workflows on GitHub to bring it in.", not tried again until the base moves, as a refusal is. A
+compare listing 300 files, the most GitHub lists, may not name them all, so it is asked with
+`MergeCi` when the grant is there and with `Merge` otherwise, which GitHub refuses if the base did
+change a workflow. A compare or a grant GitHub did not answer asks nothing, and the next minute reads
+them again. "Agents may change CI" is not read: GitHub makes the merge with no agent, so a clean
+bring in is the base's changes by construction and adds no change of an agent's.
+`KeepingCurrentTests.ABringInCarryingWorkflowsAsksForThem` and
+`ABringInCarryingWorkflowsWithoutTheGrantWaits` hold both, for a feature and a card.
 
 | GitHub answers | Dev flow |
 |---|---|
@@ -6443,7 +6480,7 @@ GitHub App, as the account that owns the repositories. Every field on the form, 
 | Setup URL | Empty |
 | Redirect on update | Off |
 | Webhook, Active | Off: Dev flow polls, see "The program asks GitHub for changes; there is no webhook" |
-| Repository permissions | Contents read and write, Pull requests read and write, Issues read and write, Commit statuses read, Checks read, Metadata read, Workflows read and write, and nothing else. Workflows is asked for only by the `PushCi` key of a run whose project's owner turned on "Agents may change CI", see "Workflows, for agents that may change CI" below |
+| Repository permissions | Contents read and write, Pull requests read and write, Issues read and write, Commit statuses read, Checks read, Metadata read, Workflows read and write, and nothing else. Workflows is asked for only by the `PushCi` key of a run whose project's owner turned on "Agents may change CI" or of a conflict's run, and by the `MergeCi` key of a bring in whose base changed its workflows, see "Workflows, for agents that may change CI" below |
 | Organization permissions | None |
 | Account permissions | None |
 | Subscribe to events | None |
@@ -6491,6 +6528,13 @@ other run's work that changes a workflow is not pushed and fails in its card wit
 step 8 of "A build job" under "The worker". Whatever the setting says, a pull request changing
 anything under `.github/` waits for you, see "The merge check". To take it back, turn the setting
 off, which takes effect from the next run handed out, or remove the permission on the app's page.
+
+The grant serves bringing in too, with the setting on or off. A card or feature whose base changed
+`.github/workflows/` since it branched is brought in with a key that writes workflows, and a
+conflict of it is resolved and pushed only when the merge's workflows are exactly the base's; see
+"The key a bring in is asked with" under "The end of a feature" and "A conflict job" under "The
+worker". Without the grant, such a bring in waits for you with "<base> changed CI since this card
+started. Grant the app Workflows on GitHub to bring it in."; steps 1 and 2 are all it needs.
 
 **Revoking.** Unlinking forgets the tokens in Dev flow and revokes nothing. To end what GitHub
 granted, revoke the app's authorization under your GitHub Settings, Applications, Authorized
