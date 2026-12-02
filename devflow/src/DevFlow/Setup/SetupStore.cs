@@ -41,6 +41,9 @@ public sealed record SetupCheck(Guid Id, string Version, string Commit, bool Pas
 /// <param name="Check">The newest check of the project's setup version, or, before that version is
 /// known, of any; null before one has run.</param>
 /// <param name="Checking">Whether a check of that version is running now.</param>
+/// <param name="CheckWorker">The name of the worker running that check, as the Workers card shows
+/// it; null when no check runs.</param>
+/// <param name="CheckStartedAt">When that check's run began; null when no check runs.</param>
 /// <param name="Problem">Why the default branch's <c>.devflow/</c> is not valid, as the loop last
 /// read it, so the setup step is due; null when it is valid or not read yet.</param>
 /// <param name="Setup">The project's newest setup run, null before it has one.</param>
@@ -59,7 +62,7 @@ public sealed record SetupCheck(Guid Id, string Version, string Commit, bool Pas
 /// <param name="SetupMachine">The name of the machine the project's setup slot is wanted on, where
 /// its machine program starts the setup worker, which the setup step names; null when no setup slot
 /// is wanted.</param>
-public sealed record ProjectSetup(string State, IReadOnlyList<SetupStep> Steps, SetupCheck? Check, bool Checking, string? Problem, SetupRun? Setup, SetupProposal? Proposal, bool CanSendBack, bool SettingsWaits, bool Placed, string? SetupMachine);
+public sealed record ProjectSetup(string State, IReadOnlyList<SetupStep> Steps, SetupCheck? Check, bool Checking, string? CheckWorker, DateTimeOffset? CheckStartedAt, string? Problem, SetupRun? Setup, SetupProposal? Proposal, bool CanSendBack, bool SettingsWaits, bool Placed, string? SetupMachine);
 
 /// <summary>What asking for another check comes to.</summary>
 public enum CheckAgain
@@ -161,8 +164,9 @@ public static class SetupStore
                        EXISTS (SELECT 1 FROM recipe_checks c WHERE c.project_id = p.id AND c.version = p.recipe_version AND c.passed) AS Passed,
                        {AcceptedSql} AS Settings,
                        {RegisteredSql} AS Registered,
-                       EXISTS (SELECT 1 FROM runs r WHERE r.project_id = p.id AND r.kind = 'check' AND r.finished_at IS NULL
-                               AND r.recipe_version = coalesce(p.recipe_version, r.recipe_version)) AS Checking,
+                       running.started_at IS NOT NULL AS Checking,
+                       running.name AS CheckWorker,
+                       running.started_at AS CheckStartedAt,
                        {NewestSql} AS Newest,
                        {SetupRunStore.SendBackSql} AS CanSendBack,
                        ({SettingsDueSql} AND NOT {AcceptedSql}) AS SettingsWaits,
@@ -170,7 +174,15 @@ public static class SetupStore
                        (SELECT m.name FROM worker_slots s JOIN machines m ON m.id = s.machine_id
                         WHERE s.project_id = p.id AND s.kind = '{Placements.WorkerSlots.Setup}' AND s.wanted
                         ORDER BY m.first_seen_at, m.id LIMIT 1) AS SetupMachine
-                FROM projects p WHERE p.id = @projectId
+                FROM projects p
+                -- The check of that version under way, at most one by the runs' unique index, and the
+                -- worker running it; before the version is known, the newest of any.
+                LEFT JOIN LATERAL (
+                    SELECT r.started_at, w.name FROM runs r JOIN workers w ON w.project_id = r.project_id AND w.id = r.worker_id
+                    WHERE r.project_id = p.id AND r.kind = 'check' AND r.finished_at IS NULL
+                      AND r.recipe_version = coalesce(p.recipe_version, r.recipe_version)
+                    ORDER BY r.started_at DESC, r.id DESC LIMIT 1) running ON true
+                WHERE p.id = @projectId
                 """,
                 new { projectId },
                 transaction,
@@ -204,6 +216,8 @@ public static class SetupStore
                 ],
                 check,
                 row.Checking,
+                row.CheckWorker,
+                row.CheckStartedAt is { } started ? Link.GitHubLink.Utc(started) : null,
                 row.Problem,
                 await SetupRunStore.Newest(transaction, projectId, cancellationToken),
                 await SetupRunStore.Proposal(transaction, projectId, cancellationToken),
@@ -254,7 +268,7 @@ public static class SetupStore
             cancellationToken: cancellationToken)), cancellationToken);
     }
 
-    private sealed record StepsRow(string Name, string? Problem, bool Setup, bool Recipe, bool Worker, bool Passed, bool Settings, bool Registered, bool Checking, Guid? Newest, bool CanSendBack, bool SettingsWaits, bool Placed, string? SetupMachine);
+    private sealed record StepsRow(string Name, string? Problem, bool Setup, bool Recipe, bool Worker, bool Passed, bool Settings, bool Registered, bool Checking, string? CheckWorker, DateTime? CheckStartedAt, Guid? Newest, bool CanSendBack, bool SettingsWaits, bool Placed, string? SetupMachine);
 
     /// <summary>A check's row; a class rather than a positional record, since Npgsql answers a
     /// <c>text[]</c> column as an array Dapper matches only to a property.</summary>

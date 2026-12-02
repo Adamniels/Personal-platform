@@ -460,8 +460,9 @@ function useListStream(open: RunningApi["openEvents"], queries: QueryClient) {
 	}, [open, queries]);
 }
 
-/** `now()`, read again each second, so a run's time ticks. */
-function useTicking(now: () => number): number {
+/** `now()`, read again each second, so a run's time ticks, here and on a
+ * project's running check. */
+export function useTicking(now: () => number): number {
 	const [at, setAt] = useState(now);
 	useEffect(() => {
 		const tick = window.setInterval(() => setAt(now()), 1000);

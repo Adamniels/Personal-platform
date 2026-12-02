@@ -3363,7 +3363,8 @@ its setup slot is wanted on, or null; and `setup`, the newest setup run with its
   newest report in its form and the review of its head, or null. `check` is the newest check of
   the project's version, or of any before it is known, with `id`, `version`, `commit`, `passed`,
   `exit_code`, `output`, `pictures`, `pictures_note`, `checked_at` and `again_asked`; `checking`
-  says a check of that version runs.
+  says a check of that version runs, `check_worker` names the worker running it, as the Workers
+  card does, and `check_started_at` is when its run began, both null when none runs.
 - `POST /devflow/api/projects/{id}/setup/check-again`: `204`, and the next worker on that version
   that asks is handed another check; `409` when the newest check did not fail or another was
   already asked for.
@@ -3403,7 +3404,10 @@ request; one still to come shows one line of what comes there, `STEP_TO_COME`, a
 first step not done is the current one and the only one open. It is mine, with the status "Needs
 you" beside its title and the card's accent border, when it is the settings, the values, a setup
 run that waits for me or stopped, or a check that failed with no other asked for or running; the
-setup run while it works, the recipe and the worker are not. The current step shows:
+setup run while it works, the recipe and the worker are not. While any step is not done, the page
+reads the setup again every 10 seconds, the Machines tab's `EVERY_MS`, so a check a worker takes,
+passes or fails shows without a reload; once every step is done, or the page closes, it reads it no
+more, and a read that fails leaves what is shown. The current step shows:
 
 - **The setup run**: why it is due, the machine its setup worker starts on or that where its
   workers run is to be chosen, and the run, where it is, its pull
@@ -3423,7 +3427,9 @@ setup run while it works, the recipe and the worker are not. The current step sh
   again. Once the step is done it closes to its line, as every done step does.
 - **The worker**: that each machine it is placed on, under Workers, builds a worker from the recipe
   and starts it.
-- **The check**: that one is running, or who runs it, and the newest check with its output, the
+- **The check**: while one runs, "Running" and "Running on <worker> since <time>, <duration>",
+  the duration ticking each second as the running list's does, or before one ran who runs it; and
+  the newest check with its output, the
   last 200 lines, and its pictures, with "Check again" as the primary when it failed, and "Send back
   with a comment" when it may be, which opens a box labelled "What should the setup do
   differently?".
@@ -3439,7 +3445,8 @@ each; a project merely setting up is not listed, since a project connected only 
 this repository's runner would sit there for good.
 
 **In the fake mode**, the fake worker passes a check it is handed unasked, so a test of anything
-after setting up never meets it; with `for_check`, its prepared result ends the check instead. The
+after setting up never meets it; with `for_check`, its prepared result ends the check instead, and
+with `keep_running` too it takes the check and leaves it running, sending nothing back. The
 tests' harness takes every version its workers report as checked, `RecipesChecked`, unless a test of
 setting up turns it off.
 

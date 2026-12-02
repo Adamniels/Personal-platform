@@ -42,7 +42,7 @@ import {
 	countCards,
 	summaryLine,
 } from "./cards";
-import type { Machine } from "./machines";
+import { EVERY_MS, type Machine } from "./machines";
 import styles from "./project.module.css";
 import type { Project } from "./projects";
 import { type SchedulesApi, WhenItRunsCard } from "./schedules";
@@ -64,6 +64,7 @@ import {
 	settingUpLine,
 	setupProgress,
 	setupShows,
+	setupUnderWay,
 } from "./setup";
 import type { ValuesApi } from "./values";
 import { duration } from "./waiting";
@@ -343,6 +344,31 @@ export function ProjectPage({
 		};
 	}, [id, loadSetup]);
 
+	// While a step is under way, the setup is read again every EVERY_MS, as
+	// the Machines tab reads its list, so a check a worker takes, passes or
+	// fails shows without a reload; once every step is done, or the page
+	// closes, it is read no more. A read that fails keeps what is shown, and
+	// none is made while the tab is hidden.
+	const underWay =
+		setup !== undefined && setup !== null && setupUnderWay(setup);
+	useEffect(() => {
+		if (!underWay) return;
+		let current = true;
+		const again = window.setInterval(() => {
+			if (document.hidden) return;
+			loadSetup(id).then(
+				(answer) => {
+					if (current) setSetup(answer);
+				},
+				() => {},
+			);
+		}, EVERY_MS);
+		return () => {
+			current = false;
+			window.clearInterval(again);
+		};
+	}, [id, loadSetup, underWay]);
+
 	// The cards are read once the setup says they are shown, and never while
 	// the project is setting up, when its steps stand in their place.
 	const cardsShown = setup !== undefined && setup?.state !== "setting_up";
@@ -479,6 +505,7 @@ export function ProjectPage({
 						<SetupPanel
 							id={id}
 							setup={setup}
+							now={now}
 							checkAgain={checkAgain}
 							mergeSetup={mergeSetup}
 							runSetupAgain={runSetupAgain}

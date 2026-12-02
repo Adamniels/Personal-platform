@@ -977,7 +977,11 @@ describe("a card's page", () => {
 		// Each reply's parts in order: the label, in code, what it names, and
 		// the answer; an old reply has no label.
 		const expected = [
-			["B1", "The empty state is read once", "Fixed: it is read on every change."],
+			[
+				"B1",
+				"The empty state is read once",
+				"Fixed: it is read on every change.",
+			],
 			["N1", "A colour by hand", "Left: the tokens have no such colour yet."],
 			["An old finding, in its own words", "Fixed the old way."],
 		];

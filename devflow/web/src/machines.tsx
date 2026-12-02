@@ -26,8 +26,9 @@ export type MachinesApi = {
 
 export const MACHINES = ["devflow", "machines"] as const;
 
-/** How often the list is read again while the tab is open. */
-const EVERY_MS = 10_000;
+/** How often the list is read again while the tab is open, and a project's
+ * setup while a step of it is under way. */
+export const EVERY_MS = 10_000;
 
 export const NO_MACHINE = "No machine yet";
 export const NO_MACHINE_DETAIL =

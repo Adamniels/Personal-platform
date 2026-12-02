@@ -260,6 +260,36 @@ public sealed class CheckJobTests
     }
 
     [Fact]
+    public async Task ARunningCheckNamesItsWorkerAndWhenItBegan()
+    {
+        await using var jobs = await Jobs.Start([Jobs.Card(1)], read: false, checkedRecipe: false);
+
+        // No check runs yet: neither is said.
+        var before = await Setup(jobs);
+        Assert.False((bool)before["checking"]!);
+        Assert.Null(before["check_worker"]);
+        Assert.Null(before["check_started_at"]);
+
+        // The first worker takes the check: the setup names it, as the Workers card does, and the
+        // run's start.
+        var taken = jobs.Routes.Time.GetUtcNow();
+        var job = await jobs.Job();
+        Assert.Equal(Job.RecipeCheck, (string)job["kind"]!);
+        jobs.Routes.Time.Advance(TimeSpan.FromMinutes(3));
+        var running = await Setup(jobs);
+        Assert.True((bool)running["checking"]!);
+        Assert.Equal("fodr-worker", (string)running["check_worker"]!);
+        Assert.Equal(taken, DateTimeOffset.Parse((string)running["check_started_at"]!, System.Globalization.CultureInfo.InvariantCulture));
+
+        // Once its result is back, no check runs, and neither is said again.
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, Checked(1))).Response.StatusCode);
+        var after = await Setup(jobs);
+        Assert.False((bool)after["checking"]!);
+        Assert.Null(after["check_worker"]);
+        Assert.Null(after["check_started_at"]);
+    }
+
+    [Fact]
     public async Task AFailureOutsideIsTriedAgain()
     {
         await using var jobs = await Jobs.Start([Jobs.Card(1)], checkedRecipe: false);

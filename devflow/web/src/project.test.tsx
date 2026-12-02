@@ -9,7 +9,7 @@ import {
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "./api/client";
 import type { Card as CardView, Feature as FeatureView } from "./cards";
-import type { Machine } from "./machines";
+import { EVERY_MS, type Machine } from "./machines";
 import {
 	CHOOSE_WHERE,
 	FINISHES_FIRST,
@@ -70,6 +70,9 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 };
 
 afterEach(cleanup);
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 const ID = "0190a8f0-0000-7000-8000-000000000001";
 const NOW = Date.parse("2026-11-17T12:00:00Z");
@@ -153,6 +156,8 @@ const REGISTERED: ProjectSetup = {
 	],
 	check: null,
 	checking: false,
+	check_worker: null,
+	check_started_at: null,
 	problem: null,
 	proposal: null,
 	can_send_back: false,
@@ -348,6 +353,8 @@ describe("a project's setup", () => {
 		],
 		check: failedCheck,
 		checking: false,
+		check_worker: null,
+		check_started_at: null,
 		problem: null,
 		proposal: null,
 		can_send_back: false,
@@ -372,6 +379,8 @@ describe("a project's setup", () => {
 		],
 		check: null,
 		checking: false,
+		check_worker: null,
+		check_started_at: null,
 		problem: ".devflow/Dockerfile is missing.",
 		proposal: null,
 		can_send_back: false,
@@ -1054,6 +1063,87 @@ describe("a project's setup", () => {
 		expect(
 			within(panel).queryByRole("button", { name: "Check again" }),
 		).toBeNull();
+	});
+
+	/** A project whose worker said hello and whose check no worker has taken
+	 * yet: every step done but the check. */
+	const toCheck: ProjectSetup = {
+		...failed,
+		check: null,
+		can_send_back: false,
+	};
+
+	test("the setup reads itself again while a step is under way, and stops once every step is done", async () => {
+		// Only the intervals are fake, so the queries' own waiting still runs.
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const loadSetup = vi
+			.fn<(id: string) => Promise<ProjectSetup>>()
+			.mockResolvedValueOnce(toCheck)
+			.mockResolvedValueOnce(toCheck)
+			.mockResolvedValue(REGISTERED);
+		renderPage({ loadSetup });
+		await screen.findByRole("article", { name: "Setting it up" });
+		expect(loadSetup).toHaveBeenCalledTimes(1);
+
+		// A step is under way: read again after the interval, and again.
+		await vi.advanceTimersByTimeAsync(EVERY_MS - 1);
+		expect(loadSetup).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
+		await waitFor(() => expect(loadSetup).toHaveBeenCalledTimes(2));
+		await vi.advanceTimersByTimeAsync(EVERY_MS);
+		await waitFor(() => expect(loadSetup).toHaveBeenCalledTimes(3));
+
+		// Every step is done: the cards stand in the steps' place, and the
+		// setup is not read again.
+		await screen.findByRole("region", { name: "Cards" });
+		expect(screen.queryByRole("article", { name: "Setting it up" })).toBeNull();
+		await vi.advanceTimersByTimeAsync(EVERY_MS * 3);
+		expect(loadSetup).toHaveBeenCalledTimes(3);
+	});
+
+	test("the setup is not read again once the page closes", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const loadSetup = vi.fn(() => Promise.resolve(toCheck));
+		renderPage({ loadSetup });
+		await screen.findByRole("article", { name: "Setting it up" });
+
+		cleanup();
+		await vi.advanceTimersByTimeAsync(EVERY_MS * 2);
+		expect(loadSetup).toHaveBeenCalledTimes(1);
+	});
+
+	test("a check a worker took shows as running, with its worker and since when, without a reload", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		let clock = NOW;
+		const started = new Date(NOW - 3 * 60_000).toISOString();
+		const loadSetup = vi
+			.fn<(id: string) => Promise<ProjectSetup>>()
+			.mockResolvedValueOnce(toCheck)
+			.mockResolvedValue({
+				...toCheck,
+				checking: true,
+				check_worker: "fodr-1",
+				check_started_at: started,
+			});
+		renderPage({ loadSetup, now: () => clock });
+		const panel = await screen.findByRole("article", { name: "Setting it up" });
+		expect(within(panel).getByText(STEP_NOW.check as string)).toBeTruthy();
+		expect(within(panel).queryByText("Running")).toBeNull();
+
+		// A worker took the check: the next read shows it running, on that
+		// worker, since when and for how long.
+		await vi.advanceTimersByTimeAsync(EVERY_MS);
+		const line = await within(panel).findByText(
+			/^Running on fodr-1 since \d{2}:\d{2}, 3 min 0 s$/,
+		);
+		expect(within(panel).getByText("Running")).toBeTruthy();
+		expect(within(panel).queryByText(STEP_NOW.check as string)).toBeNull();
+		expect(within(panel).queryByText(CHECK_RUNNING)).toBeNull();
+
+		// Its time ticks each second, as the running list's does.
+		clock += 1000;
+		await vi.advanceTimersByTimeAsync(1000);
+		await waitFor(() => expect(line.textContent).toMatch(/, 3 min 1 s$/));
 	});
 
 	test("a failed check shows its output, Check again and Send back with a comment, in place of the cards while setting up and above them once registered", async () => {
