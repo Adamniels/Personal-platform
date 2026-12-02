@@ -394,8 +394,8 @@ bar:
   link to `https://github.com/settings/installations/<installation id>`, in a new tab; and on and
   `unread`, that it could not be read and to reload. The line is the switch's description,
   `aria-describedby`, and sits outside its label, so the link in it is not a click on the switch.
-- **"How cards are picked"**: the text fields "Pick-up label", "Hold label", "Attention label" and
-  "Review label", two by two where there is room, each with its help; then "Trusted accounts", the
+- **"How cards are picked"**: the text fields "Pick-up label", "Hold label", "Attention label",
+  "Review label" and "Your steps label", two by two where there is room, each with its help; then "Trusted accounts", the
   list of inset rows, the owner's own login first with "you, always on" and no Remove, the others
   each with "Remove", and the field "Add a trusted account" with "Add", Enter in it adding too.
 - **"Runs"**: the selects "Reading model", "Building model", with "A build, a fix, a conflict." as
@@ -449,11 +449,11 @@ bar:
 
 The Save bar, the region "Save the settings", is one bar at the foot of the form: a mono count of
 unsaved changes, "No unsaved changes", "1 unsaved change" or "<n> unsaved changes", counting each
-of the twenty-three settings that differs from the settings as last read or saved; then "Undo changes",
+of the twenty-four settings that differs from the settings as last read or saved; then "Undo changes",
 a ghost, disabled with nothing changed, which puts the form back to the settings as last read or
 saved; and "Save", the page's one primary. Save stays enabled with nothing changed, since saving
 the settings once does the setup's settings step. Lines of "Paths" are trimmed and blank ones
-dropped as it is saved. "Save" puts all twenty-three in one `PUT`, never the preset, and then says
+dropped as it is saved. "Save" puts all twenty-four in one `PUT`, never the preset, and then says
 "Saved."; a limit that is not a whole number is named under its field and nothing is sent; a value
 Dev flow refuses is shown under its field as the field's error, from the problem's `errors`; any
 other failure is the alert "The settings were not saved. Try again.", and what was typed is kept.
@@ -1853,7 +1853,7 @@ in `src/DevFlow/Cards/`.
 
 ### Settings
 
-Twenty-three, and only the twenty-three something reads or will read, with the preset they match, see "Presets" below:
+Twenty-four, and only the twenty-four something reads or will read, with the preset they match, see "Presets" below:
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -1861,6 +1861,7 @@ Twenty-three, and only the twenty-three something reads or will read, with the p
 | `hold_label` | `devflow-hold` | A card carrying it is held |
 | `attention_label` | `devflow-attention` | The label of the issue Dev flow opens for a decision marked for the owner on a card it merged, see "The merge check"; part 3's "Stops" marks a stopped card with it too |
 | `review_label` | `devflow-review` | A card carrying it, or every card of a feature whose parent carries it, is marked for the owner's review, which `sometimes` waits for when `wait_when_marked` is ticked |
+| `owner_task_label` | `owner-task` | An open issue carrying it, whoever put it on, is a step only the owner can do, `owner_step`: never built or handed out, holding back only what is blocked by it, and never holding its feature back, see "Cards" below. Outside every preset; "Your steps label" on the settings page |
 | `waits_for_owner` | `always` | `never`, `sometimes` or `always`: with `never` the merge check merges an approved card when every condition holds; with `sometimes` it does too, unless a ticked condition below holds; with `always` it waits for the owner, "This project waits for you on every pull request", see "The merge check" |
 | `wait_when_marked` | ticked | On `sometimes`, a card marked for the owner's review waits |
 | `wait_when_paths` | ticked | On `sometimes`, a change touching a path on `wait_paths` waits |
@@ -1942,8 +1943,8 @@ not; without a link nobody is known to be him, and nothing is trusted. A login i
 letters, digits and single hyphens, with no hyphen at either end, GitHub's rule. Who changes a label
 is read by the list too, see "Cards" below.
 
-- `GET /devflow/api/projects/{id}/settings` answers the twenty-three, `preset` and `ci_grant`,
-  `{"pickup_label", "hold_label", "attention_label", "review_label", "waits_for_owner",
+- `GET /devflow/api/projects/{id}/settings` answers the twenty-four, `preset` and `ci_grant`,
+  `{"pickup_label", "hold_label", "attention_label", "review_label", "owner_task_label", "waits_for_owner",
   "wait_when_marked", "wait_when_paths", "wait_when_decision", "wait_paths", "trusted_logins",
   "model_reading", "model_building", "model_reviewing", "run_minutes", "run_turns",
   "run_budget_usd", "fix_rounds_card", "fix_rounds_feature", "questions", "daily_token_budget", "runs_on",
@@ -1956,10 +1957,11 @@ is read by the list too, see "Cards" below.
   or an installation the code host does not have, or `unread` when it did not answer. It is read
   through `ICodeHost.WorkflowsGranted` each time the settings are answered, as the app, which keeps
   GitHub's answer for five minutes, and never stored. Another user's project, or none, is `404`.
-- `PUT /devflow/api/projects/{id}/settings` takes all twenty-three, `trusted_logins` as a list of logins,
+- `PUT /devflow/api/projects/{id}/settings` takes all twenty-four, `trusted_logins` as a list of logins,
   and answers them as saved, with the preset they match and `ci_grant` read as above. A `preset` or
   `ci_grant` sent with them is not read. `agents_change_ci` left out is `400`, as
-  `daily_token_budget` is, so a client that does not know it cannot switch it off by saving. One that breaks a rule, or is missing, is `422`, a validation problem
+  `daily_token_budget` is, so a client that does not know it cannot switch it off by saving, and
+  so is `owner_task_label`, so one cannot put its default back. One that breaks a rule, or is missing, is `422`, a validation problem
   whose `errors` names each field, and nothing changes: a label that is another's whatever its case,
   named on the later of the two, `sometimes` with no condition ticked, under `waits_for_owner`, a
   pattern that breaks a rule, under `wait_paths` with the first one named, a model outside the three
@@ -1988,7 +1990,10 @@ gives each run its `run_minutes`, see "Jobs". From `migrations/0040_questions.sq
 was was set to `questions` true and `always`, "Only I merge", its three conditions kept; the
 policy is forced, so the migration lifts it for that one update and forces it again. From
 `migrations/0058_spend_per_run.sql`, `run_budget_usd`, `int`, 25 by default, which gave every
-project there was the 25 every job carried before, checked to be from 1 to 100. A
+project there was the 25 every job carried before, checked to be from 1 to 100. From
+`migrations/0079_owner_task_label.sql`, `owner_task_label`, `text`, `owner-task` by default, held
+to the other labels' checks and different from each whatever the case; the migration gives a
+project that already named a label `owner-task` the owner step label `owner-task-1`. A
 trigger on `projects`
 makes a project's row when the project is made, running as the caller, and the migration made one
 for every project before it.
@@ -2007,7 +2012,7 @@ The mode is `project_settings.runs_by`, `always` or `schedule`, and the windows 
 `project_schedules`, `(project_id, user_id, id, name, days, from_time, to_time, active, position)`,
 guarded like every scoped table, a name unique in its project whatever its case. The zone is
 `user_settings`, `(user_id, time_zone)`, guarded the same way, a user without a row in
-`Europe/Stockholm`. Neither is one of the twenty-three settings: each saves at once through its own
+`Europe/Stockholm`. Neither is one of the twenty-four settings: each saves at once through its own
 route, never through the settings page's "Save".
 
 **The rules**, which the route checks and the table's checks repeat:
@@ -2075,7 +2080,16 @@ a project" under "What waits", and stores both in one transaction:
   put it on, is `held`, and so is one whose `hold_label` a trusted account put on and only someone
   untrusted took off since. A card of a feature reads its timeline only when no hold on it or its feature
   decided first. Otherwise `ICodeHost.BlockedBy` reads what it is blocked by, and it is `queued`,
-  waiting for what of that is still open. A timeline that cannot be read fails the read, as any
+  waiting for what of that is still open.
+- Before the hold label, a card carrying `owner_task_label`, whoever put it on and whatever its
+  case, on its own or a card of a feature, is the owner's step, `owner_step`. It is never `queued`:
+  it is not in `CardStore.Queue`, no job is made for it, no reading job reads it, and it holds back
+  no later card of its feature, only those GitHub says it blocks, which wait for it by the
+  blocked-by rule above. It still reads what it is blocked by into `waits_for`, so a step something
+  still blocks is told from one nothing blocks. A card whose run is under way when the label is put
+  on finishes first and is `owner_step` at the next read; a `done` card stays done. Closed, it
+  leaves the cards as any closed card that has not started does. The label is not read on a
+  feature's parent. Why it counts from anyone is "Cards" in `docs/devflow-architecture.md`. A timeline that cannot be read fails the read, as any
   other read does.
 - Its priority is `high` with the label `priority: high`, `low` with `priority: low`, and `none`
   otherwise.
@@ -2096,7 +2110,8 @@ trusted account of this project", "The pick-up label <pick-up label> was added b
 a trusted account of this project", naming who put it on last, or "The pick-up label <pick-up label>
 was not added by a trusted account of this project" when its timeline does not say, "Held by the
 label <hold label>", "Held by the label <hold label>, taken off by <login>, who is not a trusted
-account of this project", and "Waits for #12", "Waits for
+account of this project", "Your step, by the label <owner step label>", with ", waits for #12" while
+something still blocks it, and "Waits for #12", "Waits for
 #12 and #14" or "Waits for owner/name#3"; null when a card is queued with nothing to wait for.
 
 `CardStore.Queue(projectId)` answers the numbers of the queued cards with nothing to wait for, in
@@ -2111,7 +2126,8 @@ the order they are handed out: high, none, low, each oldest first.
 The table, from `migrations/0011_cards.sql`, guarded like every scoped table: `cards`, `id`,
 `project_id` and `user_id` referencing `projects` as `project_settings` does, `number`, unique per
 project, `title`, `web_url`, `state`, one of `queued`, `reading`, `needs_answers`, `building`, `checking`, `reviewing`, `fixing`,
-`waiting_for_owner`, `done`, `stopped`, `refused`, `held` and `ignored`, `needs_answers` and `refused` the owner's
+`waiting_for_owner`, `done`, `stopped`, `refused`, `held`, `ignored` and, from
+`migrations/0079_owner_task_label.sql`, `owner_step`, `needs_answers` and `refused` the owner's
 turn: one waits for his answers to its reading's questions, "Waits for your answers to its
 questions", and the other, read as too thin to build, for his edit or comment, see "Reading a card"
 under "Jobs", `reason`, `waits_for`, a `text[]`,
@@ -5802,7 +5818,9 @@ see "A conflict" below.
 
 **When.** `FeatureEnd.Advance`, in every read of the project, inside its transaction, and again at
 the start of the end's minute, from what Dev flow stored and nothing else. For each feature whose
-branch is made, by its cards in its order:
+branch is made, by its cards in its order, the owner's steps, `owner_step`, left out: an open step
+of his never holds a feature back, nor its review or its readiness below, and its pull request
+lists only the cards built for it:
 
 - a feature `building` whose cards are all `done` moves to `bringing_in`;
 - one `waiting_for_owner` or `ready` whose cards are all `done` moves to `bringing_in` when the

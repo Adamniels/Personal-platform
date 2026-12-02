@@ -538,14 +538,16 @@ order, the first that holds decides:
    a trusted account of this project", naming who put it on last, or "was not added by a trusted
    account of this project" when its timeline does not say. A card of a feature carries none of its
    own; its parent's label switched it on.
-5. It carries the hold label, whoever put it on: held.
-6. It does not, but a trusted account put the hold label on and only someone untrusted took it off
+5. It is a card, not a feature's parent, carrying the owner step label, whoever put it on: the
+   owner's step, `owner_step`, "Your step, by the label <label>", which still reads what blocks it.
+6. It carries the hold label, whoever put it on: held.
+7. It does not, but a trusted account put the hold label on and only someone untrusted took it off
    since: held, "Held by the label <label>, taken off by <login>, who is not a trusted account of
    this project".
-7. Something it is blocked by is still open: queued, and its reason names what it waits for, `#12`,
+8. Something it is blocked by is still open: queued, and its reason names what it waits for, `#12`,
    or `owner/name#12` in another repository, so the queue says which card it waits for, as the spec
    asks. It is not free to start until that is closed.
-8. Otherwise queued and free to start.
+9. Otherwise queued and free to start.
 
 **Who changed a label decides it, and the rule fails closed.** The pick-up label switches the
 automation on, and anyone who can label issues in the repository can put it on, which GitHub grants
@@ -560,6 +562,19 @@ never on the list. The rule is one pure function, `LabelActors.Judge`, over the 
 on the issue and the trusted accounts, answering for one label at a time whether it counts, so the
 review label of "Sometimes" is read by the same rule, and the picker and the merge check cannot
 drift apart.
+
+**The owner's steps withhold work, so their label counts from anyone.** Some issues of a feature are
+steps only the owner can do, such as turning on a bucket or registering an app, and an agent handed
+one would build something in its place. An issue carrying the owner step label is never built,
+read or handed out, and holds back only what GitHub says it blocks, never the rest of its feature,
+which is ready without it. The label is read from the issue's labels alone, with no timeline, as
+the hold label is while it is on: it can only take a card away from the agents, never make one
+do anything, so letting anyone put it on fails closed by the rule above, and the worst it does is
+the hold label's worst, a card that waits. Asking for a trusted account was weighed in planning and
+dropped for that reason. It is decided before the hold label, since being the owner's step is the
+more lasting fact, and only on a card, since a feature's parent is not a step anyone does. A run
+already under way when the label is put on is not stopped; the card becomes the owner's step at
+the read after its run ends.
 
 The timeline is read with one GraphQL query per issue, `timelineItems` of the types `LABELED_EVENT`
 and `UNLABELED_EVENT`, each with its label's name and its actor's login, paged to the end. Half a

@@ -1137,14 +1137,19 @@ describe("the settings page", () => {
 
 		const picked = await section("How cards are picked");
 		expect(
-			["Pick-up label", "Hold label", "Attention label", "Review label"].map(
-				(label) => shown(picked.getByLabelText(label)),
-			),
+			[
+				"Pick-up label",
+				"Hold label",
+				"Attention label",
+				"Review label",
+				"Your steps label",
+			].map((label) => shown(picked.getByLabelText(label))),
 		).toEqual([
 			"devflow",
 			"devflow-hold",
 			"devflow-attention",
 			"devflow-review",
+			"owner-task",
 		]);
 		// Mine first, always on, with nothing to remove it by.
 		const trusted = within(
