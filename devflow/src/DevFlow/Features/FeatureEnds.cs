@@ -138,7 +138,7 @@ public sealed partial class FeatureEnds(UserDb database, ICodeHost host, TimePro
                     purpose = use;
                     break;
                 case BringInKey.Waits { Reason: var reason }:
-                    await Waits(transaction, feature.Id, current.DefaultHead, now, reason, cancellationToken);
+                    await Waits(transaction, feature.Id, defaultHead, now, reason, cancellationToken);
                     LogWaitsForGrant(log, projectId, feature.Number, current.DefaultBranch);
                     return false;
                 case BringInKey.NotRead { What: var what }:
@@ -201,7 +201,7 @@ public sealed partial class FeatureEnds(UserDb database, ICodeHost host, TimePro
                     LogConflict(log, projectId, feature.Number, current.DefaultBranch);
                     return false;
                 case BringInResult.Refused { Status: var status }:
-                    await Waits(transaction, feature.Id, current.DefaultHead, now, FeatureEnd.Refused(current.DefaultBranch, status), cancellationToken);
+                    await Waits(transaction, feature.Id, defaultHead, now, FeatureEnd.Refused(current.DefaultBranch, status), cancellationToken);
                     LogRefused(log, projectId, feature.Number, status);
                     return false;
                 case BringInResult.Unavailable:
@@ -221,9 +221,10 @@ public sealed partial class FeatureEnds(UserDb database, ICodeHost host, TimePro
         await host.BranchHead(userId, repository, branch, cancellationToken) is CodeHostResult<string>.Found { Value: var head } ? head : null;
 
     /// <summary>The feature waits for the owner with <paramref name="reason"/>, and bringing in is
-    /// not tried again until the default branch moves past the commit it failed at; a refusal's, and
-    /// one whose default branch changed CI without the app's grant.</summary>
-    private static Task<int> Waits(Npgsql.NpgsqlTransaction transaction, Guid id, string? head, DateTimeOffset now, string reason, CancellationToken cancellationToken) =>
+    /// not tried again until the default branch moves past <paramref name="head"/>, the commit it
+    /// compared and asked to bring in, read from the host when the watch has named none; a refusal's,
+    /// and one whose default branch changed CI without the app's grant.</summary>
+    private static Task<int> Waits(Npgsql.NpgsqlTransaction transaction, Guid id, string head, DateTimeOffset now, string reason, CancellationToken cancellationToken) =>
         transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             UPDATE features SET state = 'waiting_for_owner', reason = @reason, bring_in_failed_at = @head, changed_at = @now
