@@ -1,5 +1,7 @@
+using DevFlow.CodeHost;
 using DevFlow.Features;
 using DevFlow.Tests.Jobs;
+using DevFlow.Tests.Merging;
 
 namespace DevFlow.Tests.Features;
 
@@ -8,8 +10,11 @@ namespace DevFlow.Tests.Features;
 /// commit, as its watch named it, and brings it in again once it has moved past the one brought in,
 /// never while the feature is worked on; a conflict its agent could not resolve is not tried again
 /// until the default branch moves; and a card added to a feature at its end sends it back to building, its pull request open,
-/// and its end runs again once that card is done. Against real Postgres and the fake code host. See
-/// "The end of a feature" in devflow/README.md.
+/// and its end runs again once that card is done. A bring in, a feature's or a card's, whose base
+/// changed <c>.github/workflows/</c> since the two parted is asked with a key that may write them
+/// when GitHub has granted the app Workflows, and otherwise waits for the owner. Against real
+/// Postgres and the fake code host. See "The end of a feature" and "Registering the GitHub App" in
+/// devflow/README.md.
 /// </summary>
 public sealed class KeepingCurrentTests
 {
@@ -163,5 +168,96 @@ public sealed class KeepingCurrentTests
         row = await Ending.Row(jobs);
         Assert.Equal(("reviewing", (string?)null, number), (row.State, row.Reason, row.PullRequestNumber));
         Assert.Single(jobs.Fake.Writes(Ending.User), write => write.Kind == "pull_request" && write.Base == "main");
+    }
+
+    /// <summary>What a bring in's base changed since it parted from the branch, with a workflow among
+    /// them, as the code host's compare would list them.</summary>
+    private static readonly IReadOnlyList<string> WithAWorkflow = ["README.md", ".github/workflows/ci.yml"];
+
+    /// <summary>A feature's bring in and a card's.</summary>
+    public static TheoryData<string> BringIns() => ["feature", "card"];
+
+    /// <summary>
+    /// The project for <paramref name="which"/>: a feature at its end waiting for the owner with
+    /// main moved past it and read, or the harness's one card approved and behind main's tip; and
+    /// the minute that brings main in, the feature's end or the merge check.
+    /// </summary>
+    private static async Task<(Jobs.Jobs Jobs, Func<Task> Bring)> Behind(string which)
+    {
+        if (which == "feature")
+        {
+            var feature = await Ending.Feature();
+            await AtItsEnd(feature);
+            await Ending.MoveMain(feature);
+            feature.Routes.Time.Advance(TimeSpan.FromSeconds(1));
+            await feature.Routes.Read(feature.Project, Ending.User);
+            Assert.Equal("bringing_in", (await Ending.Row(feature)).State);
+            return (feature, () => Ending.End(feature));
+        }
+
+        var card = await Jobs.Jobs.Start();
+        await CardCurrentTests.Behind(card);
+        return (card, () => Merged.Check(card));
+    }
+
+    /// <summary>The state and reason of the feature or the card, as stored.</summary>
+    private static async Task<(string State, string? Reason)> Waiting(Jobs.Jobs jobs, string which)
+    {
+        if (which == "feature")
+        {
+            var row = await Ending.Row(jobs);
+            return (row.State, row.Reason);
+        }
+
+        var card = await PullRequests.Built.Card(jobs, Merged.Card);
+        return (card.State, card.Reason);
+    }
+
+    [Theory]
+    [MemberData(nameof(BringIns))]
+    public async Task ABringInCarryingWorkflowsAsksForThem(string which)
+    {
+        // Main changed a workflow since the branch parted from it, and the app may write them: the
+        // bring in is asked with a key for both, read by comparing the branch's head with main's
+        // tip. With no workflow among main's changes, it is asked with the merging key, as before,
+        // though the grant is there.
+        foreach (var (changed, purpose) in new[] { (WithAWorkflow, "merge_ci"), (["README.md"], "merge") })
+        {
+            var (jobs, bring) = await Behind(which);
+            await using var _ = jobs;
+            DispatchTests.Grant(jobs, FakeInstallation.Write);
+            jobs.Routes.Host.ChangedFilesAnswer = changed;
+            var tip = await jobs.Fake.BranchCommit(Ending.User, FeatureJobs.Repo, "main", Jobs.Jobs.Ct);
+
+            await bring();
+
+            var write = Assert.Single(Ending.BringIns(jobs));
+            Assert.Equal(("main", purpose), (write.Head, write.Purpose));
+            Assert.EndsWith($"...{tip}", jobs.Routes.Host.Calls.Last(call => call.Operation == "ChangedFiles").Argument, StringComparison.Ordinal);
+            Assert.False(await Ending.Stopped(jobs));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(BringIns))]
+    public async Task ABringInCarryingWorkflowsWithoutTheGrantWaits(string which)
+    {
+        var (jobs, bring) = await Behind(which);
+        await using var _ = jobs;
+        DispatchTests.Grant(jobs, FakeInstallation.Read);
+
+        // Main changed a workflow, and the app may not write them: nothing is asked, and it waits
+        // for the owner saying to grant it.
+        jobs.Routes.Host.ChangedFilesAnswer = WithAWorkflow;
+        var asked = Ending.Asked(jobs);
+        await bring();
+        await bring();
+
+        Assert.Equal(asked, Ending.Asked(jobs));
+        Assert.Empty(Ending.BringIns(jobs));
+        Assert.Equal(
+            ("waiting_for_owner", "main changed CI since this card started. Grant the app Workflows on GitHub to bring it in."),
+            await Waiting(jobs, which));
+        Assert.False(await Ending.Stopped(jobs));
     }
 }

@@ -229,9 +229,12 @@ public interface ICodeHost
     /// <summary>
     /// Brings <paramref name="head"/>, a branch, into <paramref name="baseBranch"/> with a merge
     /// commit saying <paramref name="message"/>, as the app, with a <see cref="WritePurpose.Merge"/>
-    /// key, whose <c>contents: write</c> it needs. Always a merge commit, never a rebase, and the base
-    /// only ever moves forward. A feature's end brings the default branch into the feature's branch
-    /// this way.
+    /// key, whose <c>contents: write</c> it needs, or a <see cref="WritePurpose.MergeCi"/> key when
+    /// <paramref name="head"/> changed <c>.github/workflows/</c> since the two parted, which GitHub
+    /// refuses to carry without <c>workflows: write</c>. Always a merge commit, never a rebase, and
+    /// the base only ever moves forward. A feature's end brings the default branch into the feature's
+    /// branch this way, and the merge check a card's base into the card's, see
+    /// <see cref="Features.BringInKeys"/>.
     /// </summary>
     Task<BringInResult> BringIn(Guid userId, AppWriteToken token, Repository repository, string baseBranch, string head, string message, CancellationToken cancellationToken);
 

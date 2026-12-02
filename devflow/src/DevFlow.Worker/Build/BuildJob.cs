@@ -598,15 +598,9 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
         }
     }
 
-    /// <summary>Whether <paramref name="path"/> is under <c>.github/workflows/</c>: its first two
-    /// folders are those two, whatever their case.</summary>
-    internal static bool IsWorkflow(string path)
-    {
-        var parts = path.Split('/');
-        return parts.Length > 2
-            && string.Equals(parts[0], ".github", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(parts[1], "workflows", StringComparison.OrdinalIgnoreCase);
-    }
+    /// <summary>Whether <paramref name="path"/> is under <c>.github/workflows/</c>, as
+    /// <see cref="CiChanges.IsWorkflow"/> says for Dev flow's bring in too.</summary>
+    internal static bool IsWorkflow(string path) => CiChanges.IsWorkflow(path);
 
     /// <summary>A fresh push key for the job's repository from the push key route, asked again
     /// while Dev flow is away; or null, with what Dev flow answered.</summary>

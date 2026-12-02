@@ -33,4 +33,24 @@ public static class CiChanges
     public static string Refusal(string ciChanges, string path) => ciChanges == NotGranted
         ? $"The work changes {path}, and this project lets agents change CI, but GitHub has not granted this app Workflows for the repository: accept it on the app's installation page"
         : $"The work changes {path}, which this project does not let agents push: turn on \"Agents may change CI\" in the project's settings to allow it";
+
+    /// <summary>
+    /// Why a bring in of <paramref name="into"/>, the base, waits for the owner: the base changed
+    /// <c>.github/workflows/</c> since the branch parted from it, and GitHub has not granted the app
+    /// Workflows, without which it refuses a write that carries them.
+    /// </summary>
+    public static string BaseChangedCi(string into) =>
+        $"{into} changed CI since this card started. Grant the app Workflows on GitHub to bring it in.";
+
+    /// <summary>Whether <paramref name="path"/> is under <c>.github/workflows/</c>: its first two
+    /// folders are those two, whatever their case, since a filesystem that ignores case writes into
+    /// the folder there is.</summary>
+    public static bool IsWorkflow(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        var parts = path.Split('/');
+        return parts.Length > 2
+            && string.Equals(parts[0], ".github", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(parts[1], "workflows", StringComparison.OrdinalIgnoreCase);
+    }
 }
