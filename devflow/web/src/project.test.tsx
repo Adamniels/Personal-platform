@@ -1896,6 +1896,60 @@ describe("the workers", () => {
 		expect(within(only).queryByRole("list", { name: "Workers" })).toBeNull();
 	});
 
+	test("the Workers card reads its workers and slots again every ten seconds while open", async () => {
+		// Only the intervals are fake, so the reads' own waiting still runs.
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const loadWorkers = vi
+			.fn<(id: string) => Promise<WorkerList>>()
+			.mockResolvedValueOnce({
+				...EMPTY,
+				slots: [slot(1, "waiting", "Waiting for the base image")],
+			})
+			.mockResolvedValue({
+				...EMPTY,
+				slots: [slot(1, "running")],
+				workers: [seen("fodr-1", NOW)],
+			});
+		renderPage({ loadWorkers });
+		const slots = await screen.findByRole("list", { name: "Slots" });
+		expect(within(slots).getByText("Waiting")).toBeTruthy();
+		expect(loadWorkers).toHaveBeenCalledTimes(1);
+
+		await vi.advanceTimersByTimeAsync(EVERY_MS - 1);
+		expect(loadWorkers).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
+		await waitFor(() => expect(loadWorkers).toHaveBeenCalledTimes(2));
+		// The slot's new state and the worker's hello, without a reload.
+		await within(await screen.findByRole("list", { name: "Slots" })).findByText(
+			"Running",
+		);
+		expect(screen.queryByText("Waiting for the base image")).toBeNull();
+		expect(countLine(await panel())).toBe("1 worker running");
+		await vi.advanceTimersByTimeAsync(EVERY_MS);
+		await waitFor(() => expect(loadWorkers).toHaveBeenCalledTimes(3));
+
+		// Once the page closes, it is read no more.
+		cleanup();
+		await vi.advanceTimersByTimeAsync(EVERY_MS * 3);
+		expect(loadWorkers).toHaveBeenCalledTimes(3);
+	});
+
+	test("a read that fails after one that worked keeps the last list, with no alert", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const loadWorkers = vi
+			.fn<(id: string) => Promise<WorkerList>>()
+			.mockResolvedValueOnce({ ...EMPTY, workers: [seen("fodr-1", NOW)] })
+			.mockRejectedValue(new Error("503"));
+		renderPage({ loadWorkers });
+		const card = await panel();
+		await within(card).findByText("fodr-1");
+
+		await vi.advanceTimersByTimeAsync(EVERY_MS);
+		await waitFor(() => expect(loadWorkers).toHaveBeenCalledTimes(2));
+		expect(within(card).getByText("fodr-1")).toBeTruthy();
+		expect(within(card).queryByRole("alert")).toBeNull();
+	});
+
 	test("a list that could not be read says so", async () => {
 		renderPage({ loadWorkers: () => Promise.reject(new Error("503")) });
 		const workers = within(await panel());

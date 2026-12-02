@@ -755,18 +755,33 @@ function WorkersPanel({
 	const [list, setList] = useState<WorkerList>();
 	const [readFailed, setReadFailed] = useState(false);
 
+	// Read as the card opens and again every EVERY_MS while it is open, as
+	// the Machines tab reads its list, so a slot's state and a worker's hello
+	// show without a reload; none is made while the tab is hidden, and none
+	// once the card closes. Only a read before any answer says it failed: a
+	// later one that fails keeps the last list shown.
 	useEffect(() => {
 		let current = true;
-		loadWorkers(id).then(
-			(answer) => {
-				if (current) setList(answer);
-			},
-			() => {
-				if (current) setReadFailed(true);
-			},
-		);
+		let answered = false;
+		const read = () =>
+			loadWorkers(id).then(
+				(answer) => {
+					if (!current) return;
+					answered = true;
+					setList(answer);
+					setReadFailed(false);
+				},
+				() => {
+					if (current && !answered) setReadFailed(true);
+				},
+			);
+		read();
+		const again = window.setInterval(() => {
+			if (!document.hidden) read();
+		}, EVERY_MS);
 		return () => {
 			current = false;
+			window.clearInterval(again);
 		};
 	}, [id, loadWorkers]);
 

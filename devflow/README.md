@@ -286,7 +286,10 @@ card, the card "When it runs" and the settings summary. The page has one primary
 its current step's, "Accept", "Merge" or "Check again"; otherwise none.
 
 The Workers card, the package's `Card` titled "Workers", is read from
-`GET /devflow/api/projects/{id}/workers` as the page loads. Beside its title is the `running`
+`GET /devflow/api/projects/{id}/workers` as the page loads and again every ten seconds while it is
+open, the Machines tab's interval, whatever its slots' states, so a slot's new state and a worker's
+hello show without a reload; no read is made while the tab is hidden. A read that fails after one
+that worked keeps the last list shown, with no alert; only a first read that fails says so. Beside its title is the `running`
 status "Running" while a worker was seen in the last ten minutes, else the `idle` status "Idle".
 When the list's `held` says the project hands out no work, it shows first the `needs-you` status
 "No work" and, in the attention box, "No work is handed out until you give your Claude login on the
