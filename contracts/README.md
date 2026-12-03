@@ -328,6 +328,19 @@ body as it is and the full ones are long:
   taken off: issue 15122's three label events, two put on and one taken off, each by a different
   bot, oldest first. The adapter reads `__typename`, `createdAt`, `actor.login` and `label.name`, and
   the same `NOT_FOUND` answer above for an issue that is not there.
+- `issues-open.json` and `issues-closed.json`, recorded on 2026 12 03 for the slice "Dev flow reads
+  every open issue": `gh api graphql` with the query `GitHubCodeHost.IssuesQuery` in the same file,
+  exactly, and `owner` `Adamniels`, `name` `Personal-platform`, the one with `states` `[OPEN]` and
+  no `since`, the other with `states` `[CLOSED]` and `since` `2026-11-18T23:00:00Z`, the start of
+  the Stockholm day 14 days back. Each answer was one page, of 27 issues and of 96, cut to three
+  with `jq '.data.repository.issues.nodes |= map(select(.number == 567 or .number == 562 or .number == 542))'`
+  and `jq '.data.repository.issues.nodes |= map(select(.number == 541 or .number == 516 or .number == 407))'`,
+  `pageInfo` kept as GitHub answered it: open, 567, an owner's step with a parent, 562, a parent
+  with five sub-issues, and 542, without a label; closed, 541, 516, a parent with eleven
+  sub-issues, and 407, the only one with an assignee. GraphQL's `repository.issues` lists issues
+  alone: 90 pull requests were closed in the closed answer's window, and none of their numbers is
+  among its 96. The adapter reads `number`, `title`, `url`, `closedAt`, `labels.nodes[].name`,
+  `parent.number`, `subIssuesSummary.total` and `assignees.nodes[].login`.
 
 `installation-token.json` is written by hand from GitHub's documented answer to
 `POST /app/installations/{installation_id}/access_tokens`, with a made up token. The tests set its

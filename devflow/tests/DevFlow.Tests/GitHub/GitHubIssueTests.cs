@@ -283,6 +283,150 @@ public sealed class GitHubIssueTests
             await host.CodeHost.LabelEvents(GitHubHost.User, GitHubHost.Platform, 15122, Ct));
     }
 
+    /// <summary>
+    /// Every open issue, labelled or not, read with one GraphQL query over the repository's issues,
+    /// a hundred a page, asked for again from the cursor while there are more. GitHub's
+    /// <c>repository.issues</c> lists issues alone, never a pull request, which is why the query
+    /// reads it rather than REST's list; contracts/README.md says how the recording shows it.
+    /// </summary>
+    [Fact]
+    public async Task OpenIssuesListsEveryOpenIssueButPullRequests()
+    {
+        using var host = new GitHubHost();
+        var first = Fixture.Node("issues-open.json");
+        var page = first["data"]!["repository"]!["issues"]!["pageInfo"]!;
+        page["hasNextPage"] = true;
+        page["endCursor"] = "issues-cursor";
+        var second = JsonNode.Parse("""
+            {"data": {"repository": {"issues": {
+              "pageInfo": {"hasNextPage": false, "endCursor": "issues-end"},
+              "nodes": [{"number": 12, "title": "Assigned", "url": "https://github.com/Adamniels/Personal-platform/issues/12", "closedAt": null,
+                         "labels": {"nodes": [{"name": "devflow"}, {"name": "priority: high"}]}, "parent": null,
+                         "subIssuesSummary": {"total": 0}, "assignees": {"nodes": [{"login": "Adamniels"}, {"login": "octo-helper"}]}}]
+            }}}}
+            """)!;
+        var answers = new Queue<string>([first.ToJsonString(), second.ToJsonString()]);
+        host.Stub.Answer = _ => StubGitHub.Json(answers.Dequeue());
+
+        var issues = Results.Value(await host.CodeHost.OpenIssues(GitHubHost.User, GitHubHost.Platform, Ct));
+
+        // Two POSTs to GraphQL, as the app, with the query exactly as recorded: the open ones, no
+        // time to look back to, from the first page and then from its cursor.
+        Assert.Equal(2, host.Stub.Reads.Count);
+        foreach (var asked in host.Stub.Reads)
+        {
+            Assert.Equal(HttpMethod.Post, asked.Method);
+            Assert.Equal("https://api.github.com/graphql", asked.Uri.ToString());
+            Assert.Equal($"Bearer {StubGitHub.FixtureToken}", asked.Header("Authorization"));
+            var sent = JsonNode.Parse(asked.Body!)!.AsObject();
+            Assert.Equal(DevFlow.CodeHost.GitHub.GitHubCodeHost.IssuesQuery, (string)sent["query"]!);
+            var variables = sent["variables"]!.AsObject();
+            Assert.Equal("Adamniels", (string)variables["owner"]!);
+            Assert.Equal("Personal-platform", (string)variables["name"]!);
+            Assert.Equal(["OPEN"], variables["states"]!.AsArray().Select(state => (string)state!));
+            Assert.Null(variables["since"]);
+        }
+
+        Assert.Null(JsonNode.Parse(host.Stub.Reads[0].Body!)!["variables"]!["after"]);
+        Assert.Equal("issues-cursor", (string)JsonNode.Parse(host.Stub.Reads[1].Body!)!["variables"]!["after"]!);
+
+        // Each issue as the file holds it, then the second page's.
+        var nodes = Fixture.Node("issues-open.json")["data"]!["repository"]!["issues"]!["nodes"]!.AsArray();
+        Assert.Equal(nodes.Count + 1, issues.Count);
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            AssertIssue(nodes[i]!, issues[i], open: true);
+        }
+
+        AssertIssue(second["data"]!["repository"]!["issues"]!["nodes"]![0]!, issues[^1], open: true);
+
+        // The recording holds an owner's step with a parent, a parent with sub-issues, and one
+        // without a label; the second page an issue with two assignees.
+        Assert.Equal([567, 562, 542, 12], issues.Select(issue => issue.Number));
+        Assert.Equal(["owner-task"], issues[0].Labels);
+        Assert.Equal(562, issues[0].Parent);
+        Assert.Equal(5, issues[1].SubIssues);
+        Assert.Null(issues[1].Parent);
+        Assert.Equal(["Adamniels", "octo-helper"], issues[3].Assignees);
+    }
+
+    /// <summary>
+    /// The issues closed since a time: the same query for the closed ones, those updated since it,
+    /// newest first, of which only those closed since it are kept, since an issue updated later can
+    /// have been closed long before.
+    /// </summary>
+    [Fact]
+    public async Task RecentlyClosedIssuesAreThoseClosedSinceTheTime()
+    {
+        using var host = new GitHubHost();
+        var since = new DateTimeOffset(2026, 11, 18, 23, 0, 0, TimeSpan.Zero);
+        var answer = Fixture.Node("issues-closed.json");
+        // Commented on since, and closed before it.
+        answer["data"]!["repository"]!["issues"]!["nodes"]!.AsArray().Add(JsonNode.Parse("""
+            {"number": 300, "title": "Closed long ago", "url": "https://github.com/Adamniels/Personal-platform/issues/300", "closedAt": "2026-11-10T09:00:00Z",
+             "labels": {"nodes": []}, "parent": null, "subIssuesSummary": {"total": 0}, "assignees": {"nodes": []}}
+            """));
+        host.Stub.Answer = _ => StubGitHub.Json(answer.ToJsonString());
+
+        var issues = Results.Value(await host.CodeHost.RecentlyClosedIssues(GitHubHost.User, GitHubHost.Platform, since, Ct));
+
+        var asked = Assert.Single(host.Stub.Reads);
+        var sent = JsonNode.Parse(asked.Body!)!.AsObject();
+        Assert.Equal(DevFlow.CodeHost.GitHub.GitHubCodeHost.IssuesQuery, (string)sent["query"]!);
+        var variables = sent["variables"]!.AsObject();
+        Assert.Equal(["CLOSED"], variables["states"]!.AsArray().Select(state => (string)state!));
+        Assert.Equal(since, Time(variables["since"]));
+
+        var nodes = Fixture.Node("issues-closed.json")["data"]!["repository"]!["issues"]!["nodes"]!.AsArray();
+        Assert.Equal(nodes.Count, issues.Count);
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            AssertIssue(nodes[i]!, issues[i], open: false);
+        }
+
+        Assert.DoesNotContain(issues, issue => issue.Number == 300);
+        Assert.Equal(["Adamniels"], Assert.Single(issues, issue => issue.Number == 407).Assignees);
+    }
+
+    /// <summary>Anything but every page of the list is unavailable, never part of it answered as
+    /// all of it; a repository GitHub does not show is not found.</summary>
+    [Theory]
+    [InlineData("""{"data": null, "errors": [{"type": "RATE_LIMITED", "message": "API rate limit exceeded"}]}""")]
+    [InlineData("""{"data": {"repository": {}}}""")]
+    [InlineData("""{"data": {"repository": {"issues": {"pageInfo": {"hasNextPage": true, "endCursor": null}, "nodes": []}}}}""")]
+    [InlineData("""{"data": {"repository": {"issues": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [{"number": 1, "title": "No address"}]}}}}""")]
+    public async Task IssuesGitHubCannotListWhollyAreUnavailable(string answer)
+    {
+        using var host = new GitHubHost();
+        host.Stub.Answer = _ => StubGitHub.Json(answer);
+        Assert.IsType<CodeHostResult<IReadOnlyList<RepositoryIssue>>.Unavailable>(
+            await host.CodeHost.OpenIssues(GitHubHost.User, GitHubHost.Platform, Ct));
+        Assert.IsType<CodeHostResult<IReadOnlyList<RepositoryIssue>>.Unavailable>(
+            await host.CodeHost.RecentlyClosedIssues(GitHubHost.User, GitHubHost.Platform, DateTimeOffset.UnixEpoch, Ct));
+
+        host.Stub.Answer = _ => new HttpResponseMessage(HttpStatusCode.BadGateway);
+        Assert.IsType<CodeHostResult<IReadOnlyList<RepositoryIssue>>.Unavailable>(
+            await host.CodeHost.OpenIssues(GitHubHost.User, GitHubHost.Platform, Ct));
+
+        host.Stub.Answer = _ => StubGitHub.Json("""{"data": {"repository": null}, "errors": [{"type": "NOT_FOUND", "message": "Could not resolve to a Repository"}]}""");
+        Assert.IsType<CodeHostResult<IReadOnlyList<RepositoryIssue>>.NotFound>(
+            await host.CodeHost.OpenIssues(GitHubHost.User, GitHubHost.Platform, Ct));
+    }
+
+    /// <summary>Each field of the record is what the node holds.</summary>
+    private static void AssertIssue(JsonNode node, RepositoryIssue issue, bool open)
+    {
+        Assert.Equal((int)node["number"]!, issue.Number);
+        Assert.Equal((string)node["title"]!, issue.Title);
+        Assert.Equal(new Uri((string)node["url"]!), issue.Url);
+        Assert.Equal(node["labels"]!["nodes"]!.AsArray().Select(label => (string)label!["name"]!), issue.Labels);
+        Assert.Equal((int?)node["parent"]?["number"], issue.Parent);
+        Assert.Equal((int)node["subIssuesSummary"]!["total"]!, issue.SubIssues);
+        Assert.Equal(node["assignees"]!["nodes"]!.AsArray().Select(assignee => (string)assignee!["login"]!), issue.Assignees);
+        Assert.Equal(open, issue.Open);
+        Assert.Equal(open ? null : Time(node["closedAt"]), issue.ClosedAt);
+    }
+
     private static DateTimeOffset Time(JsonNode? value) =>
         DateTimeOffset.Parse((string)value!, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
 }

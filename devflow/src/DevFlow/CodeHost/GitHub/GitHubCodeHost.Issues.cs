@@ -10,7 +10,9 @@ namespace DevFlow.CodeHost.GitHub;
 /// The reads picking cards needs, as the app: the open issues carrying a label, an issue's
 /// sub-issues and what an issue is blocked by, through REST like every other read; and who edited an issue's body and title,
 /// which REST does not say, through one GraphQL query, <see cref="EditsQuery"/>, posted by hand
-/// with the same installation token. See "Cards" in devflow/docs/devflow-architecture.md.
+/// with the same installation token. And the board's: every open issue and every one closed
+/// lately, labelled or not, through <see cref="IssuesQuery"/>, which reads each issue's parent and
+/// sub-issue count in the same page. See "Cards" in devflow/docs/devflow-architecture.md.
 /// </summary>
 public sealed partial class GitHubCodeHost
 {
@@ -60,6 +62,119 @@ public sealed partial class GitHubCodeHost
           }
         }
         """;
+
+    /// <summary>
+    /// A repository's issues in one state, labelled or not, a hundred a page, most recently updated
+    /// first, those updated since <c>since</c> when it is given; each with its labels, its parent,
+    /// how many sub-issues it has, its assignees and when it was closed. GraphQL's
+    /// <c>repository.issues</c> lists issues alone, never a pull request. GitHub allows an issue a
+    /// hundred labels and ten assignees, so the first hundred of each are all of them.
+    /// contracts/github/issues-open.json and issues-closed.json were recorded with exactly this
+    /// query.
+    /// </summary>
+    public const string IssuesQuery = """
+        query($owner: String!, $name: String!, $states: [IssueState!]!, $since: DateTime, $after: String) {
+          repository(owner: $owner, name: $name) {
+            issues(first: 100, after: $after, states: $states, filterBy: { since: $since }, orderBy: { field: UPDATED_AT, direction: DESC }) {
+              pageInfo { hasNextPage endCursor }
+              nodes {
+                number
+                title
+                url
+                closedAt
+                labels(first: 100) { nodes { name } }
+                parent { number }
+                subIssuesSummary { total }
+                assignees(first: 100) { nodes { login } }
+              }
+            }
+          }
+        }
+        """;
+
+    /// <summary><see cref="IssuesQuery"/> for the open issues, every one of them.</summary>
+    public Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> OpenIssues(Guid userId, Repository repository, CancellationToken cancellationToken) =>
+        ListIssues(repository, open: true, since: null, cancellationToken);
+
+    /// <summary><see cref="IssuesQuery"/> for the closed issues updated since
+    /// <paramref name="since"/>, which every one closed since then is, of which only those it closed
+    /// since are kept: an issue commented on now may have been closed long ago.</summary>
+    public async Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> RecentlyClosedIssues(Guid userId, Repository repository, DateTimeOffset since, CancellationToken cancellationToken) =>
+        Map(
+            await ListIssues(repository, open: false, since, cancellationToken),
+            issues => (IReadOnlyList<RepositoryIssue>)[.. issues.Where(issue => issue.ClosedAt >= since)]);
+
+    /// <summary>
+    /// <see cref="IssuesQuery"/>, posted to GraphQL as many times as the list has pages, at most
+    /// <see cref="MostPages"/>, failing as <see cref="Edits"/> does: not found for a repository that
+    /// is not there, and unavailable for any other error, an answer that does not parse, or any page
+    /// that is, so part of the list is never answered as all of it. A closed issue without its
+    /// closing time does not parse either.
+    /// </summary>
+    private async Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> ListIssues(Repository repository, bool open, DateTimeOffset? since, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        var issues = new List<RepositoryIssue>();
+        string? after = null;
+        for (var pages = 0; ; pages++)
+        {
+            if (pages == MostPages)
+            {
+                return new CodeHostResult<IReadOnlyList<RepositoryIssue>>.Unavailable(RetryAt: null);
+            }
+
+            var variables = new JsonObject
+            {
+                ["owner"] = repository.Owner,
+                ["name"] = repository.Name,
+                ["states"] = new JsonArray(open ? "OPEN" : "CLOSED"),
+                ["since"] = since?.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                ["after"] = after,
+            };
+            var answer = await GraphQl<IssuesData>(repository, IssuesQuery, variables, cancellationToken);
+            if (answer is not CodeHostResult<IssuesData>.Found { Value: var data })
+            {
+                return Fail<IssuesData, IReadOnlyList<RepositoryIssue>>(answer);
+            }
+
+            if (data.Repository is not { } found)
+            {
+                return new CodeHostResult<IReadOnlyList<RepositoryIssue>>.NotFound();
+            }
+
+            if (found.Issues is not { } list || Broken(list.PageInfo))
+            {
+                return new CodeHostResult<IReadOnlyList<RepositoryIssue>>.Unavailable(RetryAt: null);
+            }
+
+            foreach (var node in list.Nodes)
+            {
+                if (node.Url is null || node.Labels is null || node.SubIssuesSummary is null || node.Assignees is null
+                    || (!open && node.ClosedAt is null))
+                {
+                    return new CodeHostResult<IReadOnlyList<RepositoryIssue>>.Unavailable(RetryAt: null);
+                }
+
+                issues.Add(new RepositoryIssue(
+                    node.Number,
+                    node.Title,
+                    node.Url,
+                    [.. node.Labels.Nodes.Select(label => label.Name)],
+                    node.Parent?.Number,
+                    node.SubIssuesSummary.Total,
+                    [.. node.Assignees.Nodes.Select(assignee => assignee.Login)],
+                    open,
+                    open ? null : node.ClosedAt));
+            }
+
+            bool more;
+            (more, after) = Next(list.PageInfo);
+            if (!more)
+            {
+                return new CodeHostResult<IReadOnlyList<RepositoryIssue>>.Found(issues);
+            }
+        }
+    }
 
     /// <summary>GitHub's GraphQL address, on its API.</summary>
     private static readonly Uri GraphQlAddress = new(GitHubHttp.BaseAddress, "graphql");
@@ -403,4 +518,31 @@ public sealed partial class GitHubCodeHost
     private sealed record LabelEventsRepositoryAnswer(LabelEventsIssueAnswer? Issue);
 
     private sealed record LabelEventsData(LabelEventsRepositoryAnswer? Repository);
+
+    private sealed record LoginAnswer(string Login);
+
+    private sealed record NumberAnswer(int Number);
+
+    private sealed record TotalAnswer(int Total);
+
+    private sealed record NodesAnswer<T>(IReadOnlyList<T> Nodes);
+
+    /// <summary>An issue as <see cref="IssuesQuery"/> lists it; every field the query asks for may
+    /// be left out by an answer that does not parse, which the read refuses rather than this
+    /// record. <c>parent</c> and <c>closedAt</c> are null when there is none.</summary>
+    private sealed record IssueNodeAnswer(
+        int Number,
+        string Title,
+        Uri? Url = null,
+        DateTimeOffset? ClosedAt = null,
+        NodesAnswer<LabelNameAnswer>? Labels = null,
+        NumberAnswer? Parent = null,
+        TotalAnswer? SubIssuesSummary = null,
+        NodesAnswer<LoginAnswer>? Assignees = null);
+
+    private sealed record IssuesConnectionAnswer(PageInfoAnswer PageInfo, IReadOnlyList<IssueNodeAnswer> Nodes);
+
+    private sealed record IssuesRepositoryAnswer(IssuesConnectionAnswer? Issues = null);
+
+    private sealed record IssuesData(IssuesRepositoryAnswer? Repository);
 }

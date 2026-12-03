@@ -1,0 +1,70 @@
+{
+  "data": {
+    "repository": {
+      "issues": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMS0xOVQwNToxMzoxNlrPAAAAAX_ZLBk="
+        },
+        "nodes": [
+          {
+            "number": 541,
+            "title": "Your steps are never built",
+            "url": "https://github.com/Adamniels/Personal-platform/issues/541",
+            "closedAt": "2026-12-02T23:29:43Z",
+            "labels": {
+              "nodes": []
+            },
+            "parent": {
+              "number": 540
+            },
+            "subIssuesSummary": {
+              "total": 0
+            },
+            "assignees": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 516,
+            "title": "Dev flow: cleanup and fixes",
+            "url": "https://github.com/Adamniels/Personal-platform/issues/516",
+            "closedAt": "2026-12-02T19:26:52Z",
+            "labels": {
+              "nodes": []
+            },
+            "parent": null,
+            "subIssuesSummary": {
+              "total": 11
+            },
+            "assignees": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 407,
+            "title": "Review the redesign's slices before they go Ready",
+            "url": "https://github.com/Adamniels/Personal-platform/issues/407",
+            "closedAt": "2026-11-24T06:50:56Z",
+            "labels": {
+              "nodes": []
+            },
+            "parent": {
+              "number": 406
+            },
+            "subIssuesSummary": {
+              "total": 0
+            },
+            "assignees": {
+              "nodes": [
+                {
+                  "login": "Adamniels"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

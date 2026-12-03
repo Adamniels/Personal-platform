@@ -181,6 +181,47 @@ public sealed partial class FakeCodeHost : ICodeHost, ICodeHostSignIn
                 .Select(pull => new Issue(pull.Number, pull.Title, pull.Author, pull.Labels, pull.Body, pull.Url, pull.UpdatedAt, IsPullRequest: true)),
         ]);
 
+    /// <summary>Every open issue the world holds in the repository, labelled or not, in the order
+    /// staged; never a pull request.</summary>
+    public Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> OpenIssues(Guid userId, Repository repository, CancellationToken cancellationToken) =>
+        ListIssues(userId, repository, issue => issue.Open);
+
+    /// <summary>Every closed issue the world holds in the repository closed at or after
+    /// <paramref name="since"/>, in the order staged; one with no closing time staged was closed
+    /// before any read looks back.</summary>
+    public Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> RecentlyClosedIssues(Guid userId, Repository repository, DateTimeOffset since, CancellationToken cancellationToken) =>
+        ListIssues(userId, repository, issue => !issue.Open && issue.ClosedAt >= since);
+
+    /// <summary>The repository's issues <paramref name="listed"/> picks, each with its parent, the
+    /// issue of the same installation whose sub-issues name it, and how many sub-issues it has
+    /// staged.</summary>
+    private Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> ListIssues(Guid userId, Repository repository, Func<FakeIssue, bool> listed)
+    {
+        var installation = Of(userId).World.Installations.FirstOrDefault(candidate => candidate.Id == repository.Installation);
+        return Answer<IReadOnlyList<RepositoryIssue>>(userId, repository, found =>
+        [
+            .. found.Issues.Where(listed).Select(issue => new RepositoryIssue(
+                issue.Number,
+                issue.Title,
+                issue.Url,
+                issue.Labels,
+                ParentOf(installation!, found, issue.Number),
+                issue.SubIssues?.Count ?? 0,
+                issue.Assignees ?? [],
+                issue.Open,
+                issue.Open ? null : issue.ClosedAt)),
+        ]);
+    }
+
+    /// <summary>The number of the issue, in any repository of the installation, whose sub-issues
+    /// name the issue with <paramref name="number"/> in <paramref name="holder"/>; null when none
+    /// does.</summary>
+    private static int? ParentOf(FakeInstallation installation, FakeRepository holder, int number) =>
+        installation.Repositories
+            .SelectMany(repository => repository.Issues.Select(issue => (Repository: repository, Issue: issue)))
+            .FirstOrDefault(pair => (pair.Issue.SubIssues ?? []).Any(sub => sub.Number == number && (sub.Repository ?? pair.Repository.Id) == holder.Id))
+            .Issue?.Number;
+
     /// <summary>The issue's sub-issues as staged, in their order, each as its own repository holds
     /// it: an issue there, or a pull request, marked, made when it was last updated.</summary>
     public Task<CodeHostResult<IReadOnlyList<SubIssue>>> SubIssues(Guid userId, Repository repository, int number, CancellationToken cancellationToken)

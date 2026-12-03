@@ -60,6 +60,15 @@ public interface ICodeHost
     /// does not have lists nothing.</summary>
     Task<CodeHostResult<IReadOnlyList<Issue>>> LabelledIssues(Guid userId, Repository repository, string label, CancellationToken cancellationToken);
 
+    /// <summary>Every open issue of the repository, labelled or not, never a pull request, in no
+    /// particular order. Not found when the repository is not there.</summary>
+    Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> OpenIssues(Guid userId, Repository repository, CancellationToken cancellationToken);
+
+    /// <summary>Every issue of the repository closed at or after <paramref name="since"/> and closed
+    /// still, labelled or not, never a pull request, in no particular order. Not found when the
+    /// repository is not there.</summary>
+    Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> RecentlyClosedIssues(Guid userId, Repository repository, DateTimeOffset since, CancellationToken cancellationToken);
+
     /// <summary>The sub-issues of the issue with the number, open or closed, in this repository or
     /// another, in the host's order, which is the feature's. Not found when there is no such
     /// issue.</summary>

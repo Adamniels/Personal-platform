@@ -446,7 +446,8 @@ public sealed partial class FakeCodeHost : IDisposable
 
     /// <summary>Refused with <c>404</c> for a number with no issue, a pull request's included, as
     /// the world holds them; otherwise the issue is closed, or opened again, by the app, as it
-    /// already was included, and recorded as <c>issue_closed</c> or <c>issue_opened</c>.</summary>
+    /// already was included, and recorded as <c>issue_closed</c> or <c>issue_opened</c>. Closing an
+    /// open one keeps the time, as <see cref="FakeIssue.ClosedAt"/>, and opening it clears it.</summary>
     public Task<WriteResult<Issue>> SetIssueState(Guid userId, AppWriteToken token, Repository repository, int number, bool open, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(token);
@@ -459,7 +460,7 @@ public sealed partial class FakeCodeHost : IDisposable
             }
 
             return (new WriteResult<Issue>.Written(new Issue(issue.Number, issue.Title, issue.Author, issue.Labels, issue.Body, issue.Url, issue.CreatedAt, IsPullRequest: false)),
-                found with { Issues = [.. found.Issues.Select(each => each.Number == number ? each with { Open = open } : each)] },
+                found with { Issues = [.. found.Issues.Select(each => each.Number == number ? each with { Open = open, ClosedAt = open ? null : each.Open ? _time.GetUtcNow() : each.ClosedAt } : each)] },
                 new FakeWrite(open ? "issue_opened" : "issue_closed", repository.Id, number, null, null, null, AppLogin, Post));
         }));
     }

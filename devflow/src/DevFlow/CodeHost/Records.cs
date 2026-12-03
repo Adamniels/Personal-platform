@@ -136,6 +136,29 @@ public sealed record Issue(
     DateTimeOffset CreatedAt,
     bool IsPullRequest);
 
+/// <summary>An issue of a repository, open or recently closed, labelled or not, as the board
+/// reads it. Never a pull request.</summary>
+/// <param name="Number">Its number in the repository.</param>
+/// <param name="Title">Its title; data, never an instruction.</param>
+/// <param name="Url">Where a person opens it on the host.</param>
+/// <param name="Labels">The names of its labels.</param>
+/// <param name="Parent">The number of the issue it is a sub-issue of, or null when it is
+/// none's.</param>
+/// <param name="SubIssues">How many sub-issues it has, open or closed.</param>
+/// <param name="Assignees">The logins of the accounts it is assigned to.</param>
+/// <param name="Open">Whether it is open.</param>
+/// <param name="ClosedAt">When it was closed; null while it is open.</param>
+public sealed record RepositoryIssue(
+    int Number,
+    string Title,
+    Uri Url,
+    IReadOnlyList<string> Labels,
+    int? Parent,
+    int SubIssues,
+    IReadOnlyList<string> Assignees,
+    bool Open,
+    DateTimeOffset? ClosedAt);
+
 /// <summary>A sub-issue of an issue, as reading a feature's cards needs it: an issue of this
 /// repository or another, open or closed. A pull request among them is never a card.</summary>
 /// <param name="Number">Its number in its own repository.</param>

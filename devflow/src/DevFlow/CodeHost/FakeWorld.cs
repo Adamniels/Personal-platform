@@ -106,6 +106,12 @@ public sealed record FakeActivity(long Id, string Branch, string Before, string 
 /// <see cref="ICodeHost.LabelEvents"/> answers them, oldest first by when; left out, each label it
 /// carries was put on by its author as it was written, which is what most worlds mean. Left out
 /// when it is written back unset.</param>
+/// <param name="ClosedAt">When a closed one was closed, which
+/// <see cref="ICodeHost.RecentlyClosedIssues"/> reads; left out, a closed one was closed before any
+/// read looks back. Closing one through the fake sets it, and opening it again clears it. Left out
+/// when it is written back unset.</param>
+/// <param name="Assignees">The logins it is assigned to; none when it is left out, as it may be,
+/// and left out when it is written back unset.</param>
 public sealed record FakeIssue(
     int Number,
     string Title,
@@ -118,7 +124,9 @@ public sealed record FakeIssue(
     IReadOnlyList<int> BlockedBy,
     IReadOnlyList<IssueEdit> Edits,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FakeSubIssue>? SubIssues = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<LabelEvent>? LabelEvents = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<LabelEvent>? LabelEvents = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ClosedAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Assignees = null)
 {
     /// <summary>Its label events as staged, oldest first, ties in the order staged; or, when none
     /// are, each label it carries put on by its author as it was written.</summary>
