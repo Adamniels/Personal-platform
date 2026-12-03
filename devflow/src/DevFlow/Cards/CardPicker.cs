@@ -479,7 +479,7 @@ public static class CardPicker
 
     /// <summary><c>high</c> with the high label, else <c>low</c> with the low one, else
     /// <c>none</c>; labels matched whatever their case.</summary>
-    private static string Priority(IReadOnlyList<string> labels) =>
+    internal static string Priority(IReadOnlyList<string> labels) =>
         labels.Contains(HighPriority, StringComparer.OrdinalIgnoreCase) ? "high"
         : labels.Contains(LowPriority, StringComparer.OrdinalIgnoreCase) ? "low"
         : "none";
@@ -510,6 +510,6 @@ public static class CardPicker
         && string.Equals(name, repository.Name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary><c>#1</c>, <c>#1 and #2</c>, <c>#1, #2 and #3</c>.</summary>
-    private static string Listed(IReadOnlyList<string> names) =>
+    internal static string Listed(IReadOnlyList<string> names) =>
         names.Count == 1 ? names[0] : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
 }

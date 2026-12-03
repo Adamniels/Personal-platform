@@ -530,8 +530,13 @@ public static class CardStore
     /// <summary>Whether the card has started: it is past what picking sets, or it was sent back and
     /// is queued to be built again, which Dev flow did, so a read that finds its issue still closed,
     /// before the app opens it again, keeps it where it is.</summary>
-    private static bool HasStarted(StoredCard card) =>
-        !NotStarted.Contains(card.State, StringComparer.Ordinal) || (card.State == "queued" && card.SentBacks > 0);
+    private static bool HasStarted(StoredCard card) => Started(card.State, card.SentBacks);
+
+    /// <summary>Whether a card in <paramref name="state"/>, sent back <paramref name="sentBacks"/>
+    /// times, has started, by the rule of <see cref="HasStarted"/>; the board's actions read it
+    /// too.</summary>
+    public static bool Started(string state, int sentBacks) =>
+        !NotStarted.Contains(state, StringComparer.Ordinal) || (state == "queued" && sentBacks > 0);
 
     /// <summary>A card as stored, set by property: Dapper reads <c>text[]</c> as an array no
     /// constructor parameter matches.</summary>
