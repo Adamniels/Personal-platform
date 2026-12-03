@@ -183,6 +183,16 @@ public interface ICodeHost
     /// app. Refused with <c>404</c> when the issue does not carry it.</summary>
     Task<UnlabelResult> Unlabel(Guid userId, UserAccessToken token, Repository repository, int number, string label, CancellationToken cancellationToken);
 
+    /// <summary>Puts the label on the issue with the number, as the person whose token
+    /// <paramref name="token"/> is, so the issue's timeline shows them putting it on. Never as the
+    /// app. A label it carries already is added, as the host answers it.</summary>
+    Task<LabelResult> Label(Guid userId, UserAccessToken token, Repository repository, int number, string label, CancellationToken cancellationToken);
+
+    /// <summary>Closes the issue with the number as completed, as the person whose token
+    /// <paramref name="token"/> is. Never as the app. An issue closed already is closed, as the
+    /// host answers it.</summary>
+    Task<CloseResult> Close(Guid userId, UserAccessToken token, Repository repository, int number, CancellationToken cancellationToken);
+
     /// <summary>
     /// A new key for the app to write to <paramref name="repository"/> for
     /// <paramref name="purpose"/> alone, never kept by the code host: each call makes its own, so

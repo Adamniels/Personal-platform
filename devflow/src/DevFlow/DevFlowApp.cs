@@ -298,6 +298,7 @@ public static class DevFlowApp
         app.MapOwnerStops();
         app.MapCards();
         app.MapBoard();
+        app.MapBoardActions();
         app.MapCardScreenshots();
         app.MapFeatures();
         app.MapRecipe();

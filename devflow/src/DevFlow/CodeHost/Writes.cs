@@ -95,3 +95,38 @@ public abstract record UnlabelResult
     /// <summary>The host did not answer, so whether it is off is not known.</summary>
     public sealed record Unavailable(DateTimeOffset? RetryAt) : UnlabelResult;
 }
+/// <summary>What putting a label on an issue as a person answers. A closed set.</summary>
+public abstract record LabelResult
+{
+    private LabelResult()
+    {
+    }
+
+    /// <summary>The label is on, put on by the person, or carried already.</summary>
+    public sealed record Added : LabelResult;
+
+    /// <summary>The host refused it, with its HTTP <paramref name="Status"/> and its own words,
+    /// data, or null when it gave none.</summary>
+    public sealed record Refused(int Status, string? Message) : LabelResult;
+
+    /// <summary>The host did not answer, so whether it is on is not known.</summary>
+    public sealed record Unavailable(DateTimeOffset? RetryAt) : LabelResult;
+}
+
+/// <summary>What closing an issue as a person answers. A closed set.</summary>
+public abstract record CloseResult
+{
+    private CloseResult()
+    {
+    }
+
+    /// <summary>The issue is closed as completed, by the person, or was closed already.</summary>
+    public sealed record Closed : CloseResult;
+
+    /// <summary>The host refused it, with its HTTP <paramref name="Status"/> and its own words,
+    /// data, or null when it gave none.</summary>
+    public sealed record Refused(int Status, string? Message) : CloseResult;
+
+    /// <summary>The host did not answer, so whether it is closed is not known.</summary>
+    public sealed record Unavailable(DateTimeOffset? RetryAt) : CloseResult;
+}

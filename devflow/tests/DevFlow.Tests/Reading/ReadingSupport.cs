@@ -553,9 +553,9 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     public Task<CodeHostResult<IReadOnlyList<CodeHost.Repository>>> Repositories(Guid userId, string userToken, long installation, CancellationToken cancellationToken) =>
         inner.Repositories(userId, userToken, installation, cancellationToken);
 
-    /// <summary>How many writes, merges, comments and labels taken off, were asked of the code host
-    /// as a person.</summary>
-    public int Writes => Calls.Count(call => call.Operation is "Merge" or "Comment" or "Unlabel");
+    /// <summary>How many writes, merges, comments, labels put on or taken off and issues closed,
+    /// were asked of the code host as a person.</summary>
+    public int Writes => Calls.Count(call => call.Operation is "Merge" or "Comment" or "Unlabel" or "Label" or "Close");
 
     /// <summary>The token each write was asked with, in the order asked.</summary>
     public IReadOnlyList<UserAccessToken> WriteTokens => [.. _writeTokens];
@@ -620,6 +620,20 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
         _writeTokens.Enqueue(token);
         Record("Unlabel", userId, repository, $"{number} {label}");
         return inner.Unlabel(userId, token, repository, number, label, cancellationToken);
+    }
+
+    public Task<LabelResult> Label(Guid userId, UserAccessToken token, CodeHost.Repository repository, int number, string label, CancellationToken cancellationToken)
+    {
+        _writeTokens.Enqueue(token);
+        Record("Label", userId, repository, $"{number} {label}");
+        return inner.Label(userId, token, repository, number, label, cancellationToken);
+    }
+
+    public Task<CloseResult> Close(Guid userId, UserAccessToken token, CodeHost.Repository repository, int number, CancellationToken cancellationToken)
+    {
+        _writeTokens.Enqueue(token);
+        Record("Close", userId, repository, $"{number}");
+        return inner.Close(userId, token, repository, number, cancellationToken);
     }
 
     public Task<WriteResult<IReadOnlyList<string>>> RemoveLabel(Guid userId, AppWriteToken token, CodeHost.Repository repository, int number, string label, CancellationToken cancellationToken)

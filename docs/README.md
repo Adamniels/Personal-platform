@@ -120,7 +120,7 @@ features" in `High-level/docs/platform-architecture.md`.
   their routes and tables, its features, labelled parents with their sub-issues as cards, with
   their table, the board, with its route, its columns, lanes and the one rule of its actions, watching each project's default branch and each open feature's with the resume
   route and its tables, what waits for the owner, the loop that
-  reads it and refreshing a project, merging and sending back from the page and what each refusal
+  reads it and refreshing a project, merging, sending back and acting on the board from the page and what each refusal
   means, a worker's key per slot, minted by its machine, the worker scheme and the worker API with their routes and
   tables, where a project's workers run, with its placements, its slots and the setup slot, memory per
   worker, their routes and tables, machines, with the code a machine enrols with, its key, the machine scheme, its routes,

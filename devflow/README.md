@@ -1229,8 +1229,15 @@ The owner's write side, each as the person and never as the app:
   answer gives none, `Refused` with the status and words, or `Unavailable`;
 - `Unlabel(user, token, repository, number, label)`: takes the label off the issue, so its
   timeline shows the person taking it off, answering an `UnlabelResult`: `Removed`, `Refused` with
-  the status and words, `404` for a label the issue does not carry, or `Unavailable`. "Drop" is its
-  one caller, see "Acting from the page".
+  the status and words, `404` for a label the issue does not carry, or `Unavailable`. "Drop" and
+  the board's actions call it, see "Acting from the page";
+- `Label(user, token, repository, number, label)`: puts the label on the issue, so its timeline
+  shows the person putting it on, answering a `LabelResult`: `Added`, a label it carries already
+  included, `Refused` with the status and words, or `Unavailable`. The board's actions are its one
+  caller;
+- `Close(user, token, repository, number)`: closes the issue as completed, answering a
+  `CloseResult`: `Closed`, an issue closed already included, `Refused` with the status and words, or
+  `Unavailable`. `done` on the board is its one caller.
 
 Each takes a `UserAccessToken`, a type of its own, and nothing else that could authorise it. An
 installation's token is a string, so passing one to a write does not compile. The type's
@@ -1321,6 +1328,8 @@ can only read and what it does with GitHub's failures are "GitHub" in
 | `Merge` | `PUT /repos/{owner}/{repo}/pulls/{number}/merge` with `{"sha": "<commit>", "merge_method": "merge"}`, with the user's token: `200` merged, with the answer's `sha` as the merge commit, `409` head moved, `405` not mergeable, any other status refused with it |
 | `Comment` | `POST /repos/{owner}/{repo}/issues/{number}/comments` with `{"body": "<text>"}`, with the user's token: `201` posted, any other status refused with it |
 | `Unlabel` | `DELETE /repos/{owner}/{repo}/issues/{number}/labels/{name}`, the name escaped, with the user's token: `200` removed, any other status refused with it, `404` among them for a label the issue does not carry |
+| `Label` | `POST /repos/{owner}/{repo}/issues/{number}/labels` with `{"labels": ["<label>"]}`, with the user's token: `200` added, a label carried already included, any other status refused with it |
+| `Close` | `PATCH /repos/{owner}/{repo}/issues/{number}` with `{"state": "closed", "state_reason": "completed"}`, with the user's token: `200` closed, any other status refused with it |
 | `ForWrite` | `POST /app/installations/{id}/access_tokens` with `repository_ids` and the purpose's `permissions`, as the app |
 | `WorkflowsGranted` | `GET /app/installations/{id}`, as the app: true only for `"workflows": "write"` in its `permissions`, `404` not found; an answer is kept for five minutes per installation, a failure or an answer without `permissions` is unavailable and never kept |
 | `CloneAddress` | `https://github.com/{owner}/{repo}.git`, with no request |
@@ -2310,7 +2319,8 @@ sub-issues that are no card, by number; a card among them is on its own, tagged 
 `priority: high`, then none, then `priority: low`, each oldest first by number. Done holds the cards
 and issues that ended in the last 14 days, outside a finished feature, which keeps all its cards.
 
-**Actions**, `BoardActions.For`, the one rule the routes that act enforce. A card offers, in this
+**Actions**, `BoardActions.For`, the one rule the routes that act enforce, the board's route in
+"Acting from the page" among them. A card offers, in this
 order:
 
 - `start`, an open issue on its own that is no card, without the pick-up label and not the owner's
@@ -2425,11 +2435,47 @@ changes is Dev flow's own, and is shown at once.
   find the label just taken off; how a later read keeps a dropped card is "Stopped by you" under
   "Stops".
 
+**`POST /devflow/api/projects/{id}/board/{number}/{action}`** takes every action the board offers
+but merging and sending back, which keep their routes above, on `number`, a lane's parent or a
+card. It is `BoardActing`, in `src/DevFlow/Boards/`, under the same policy and origin check. Each
+action is a label put on or taken off, or the issue closed, as the caller with his linked token,
+through `ICodeHost.Label`, `Unlabel` and `Close`, and never as the app; a label he puts on is by his
+login, so it counts as a trusted account's by the rule in "Trusted accounts", and nothing else is
+recorded. The labels are the project's own, from "Settings":
+
+| `action` | On GitHub |
+|---|---|
+| `start` | puts `pickup_label` on, a feature's parent or a card on its own |
+| `back_to_backlog` | takes `pickup_label` off |
+| `hold`, `release` | puts `hold_label` on, takes it off |
+| `review`, `unreview` | puts `review_label` on, takes it off |
+| `priority` | with `{"priority": "high" \| "normal" \| "low"}`: `high` takes `priority: low` off, then puts `priority: high` on; `low` the reverse; `normal` takes both off |
+| `done` | closes the issue, as completed |
+
+`priority` takes the other label off first, so a refusal between its two writes leaves the card at
+normal priority, never carrying both. It checks, in this order, and answers the first that fails:
+
+| Answer | Title | When |
+|---|---|---|
+| `404` | No such action | `action` is none of the eight, `merge` and `send_back` among them. |
+| `404` | No such issue | The caller has no such project, or no lane or card with that number on its board, another user's included. |
+| `422` | The request breaks a rule | `priority` without `priority` being `high`, `normal` or `low`. |
+| `409` | This is not offered for #<n> | `BoardActions.For`, on the board as stored now, does not offer the action for it. |
+| `409` | GitHub is not linked | As merging. |
+| `409` | Your GitHub link has expired | As merging. |
+| `503` | GitHub did not answer | As merging: the token needed renewing and GitHub did not answer; nothing was sent. |
+
+Only then is GitHub written. A label already on, or already off, which GitHub answers `404` for, is
+success. Written, the project is read again and the answer is `204`. GitHub refusing is `409`
+"GitHub refused the change", with its status and words, after the project is read again when an
+earlier write of the same action landed; no answer `503` "GitHub did not answer", after the project
+is read again, since it may have been written.
+
 Reading again goes through `ProjectRefresher` and waits for the read as the refresh route does, at
 most ten seconds, so the list the page reads next is current. After either, whatever it answered,
 the page reads the list again and dispatches `platform-nav-attention` on `window`, so the nav bar
 asks `GET /devflow/api/attention` again and its dot follows; a refusal can change the answer too,
-an expired link among them. It is `askNavAgain` in `web/src/nav-attention.ts`. Neither route
+an expired link among them. It is `askNavAgain` in `web/src/nav-attention.ts`. Neither of the waiting list's two routes
 writes a label, a status or anything else the runner owns: after a comment, the runner sees the
 owner's input on its next turn and moves the label itself.
 

@@ -26,6 +26,7 @@ public sealed class OriginTests : IAsyncLifetime
     [InlineData("POST", "/devflow/api/waiting/0190a8f0-0000-7000-8000-000000000042/send-back")]
     [InlineData("POST", "/devflow/api/projects/0190a8f0-0000-7000-8000-000000000042/slots/0190a8f0-0000-7000-8000-000000000043/retry")]
     [InlineData("POST", "/devflow/api/projects/0190a8f0-0000-7000-8000-000000000042/features/10/decisions/0190a8f0-0000-7000-8000-000000000043/1/fine")]
+    [InlineData("POST", "/devflow/api/projects/0190a8f0-0000-7000-8000-000000000042/board/10/start")]
     public async Task AStateChangingRequestFromAnotherOriginIs403(string method, string path)
     {
         foreach (var origin in new (string, string)[][]
