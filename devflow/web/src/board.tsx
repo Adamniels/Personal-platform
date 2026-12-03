@@ -13,6 +13,7 @@
 // See "Acting from the page" in devflow/README.md.
 import {
 	Badge,
+	Button,
 	EmptyState,
 	Menu,
 	MenuGroup,
@@ -34,9 +35,11 @@ import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import styles from "./board.module.css";
 import { type StepMark, StepsBar, stateWord } from "./cards";
+import { CommentBox } from "./comment-box";
 import { askNavAgain } from "./nav-attention";
 import { cardPath, featurePath } from "./sections";
 import { linkable } from "./waiting";
+import { CardMergeDialog } from "./waiting-card";
 
 export type Board = components["schemas"]["Board"];
 export type BoardLane = Board["lanes"][number];
@@ -209,11 +212,35 @@ export function BoardPanel({
 		askNavAgain();
 	}
 
+	// The card whose merge is being confirmed, and the one whose comment box
+	// is open, at most one of each.
+	const [confirming, setConfirming] = useState<BoardCard | null>(null);
+	const [writing, setWriting] = useState<number | null>(null);
+
 	const acting: Acting = {
 		busy: (number) => busy.has(number),
 		act: (number, action, priority) =>
 			run(number, () => api.actOnBoard(project, number, action, priority)),
+		confirm: setConfirming,
+		writing,
+		write: setWriting,
+		sendBack: async (number, comment) => {
+			let sent = false;
+			await run(number, async () => {
+				await api.sendBackCard(project, number, comment);
+				sent = true;
+				setWriting(null);
+			});
+			return sent;
+		},
 	};
+
+	async function merge(card: BoardCard, headCommit: string) {
+		await run(card.number, () =>
+			api.mergeCard(project, card.number, headCommit),
+		);
+		setConfirming(null);
+	}
 
 	if (board === undefined) return null;
 	if (board === null) {
@@ -245,6 +272,20 @@ export function BoardPanel({
 					<Lane key={laneName(lane)} project={project} lane={lane} />
 				))}
 			</ActingContext.Provider>
+			{/* The same confirmation as a card's merge on "Waiting for you",
+			    with the commit the board showed. Rendered only while asked
+			    for. */}
+			{confirming?.merge ? (
+				<CardMergeDialog
+					question={`Merge the pull request of #${confirming.number}?`}
+					title={confirming.title}
+					headCommit={confirming.merge.head_commit}
+					onConfirm={() =>
+						merge(confirming, confirming.merge?.head_commit ?? "")
+					}
+					onCancel={() => setConfirming(null)}
+				/>
+			) : null}
 		</section>
 	);
 }
@@ -255,6 +296,15 @@ type Acting = {
 	busy: (number: number) => boolean;
 	/** Posts an action on #number. */
 	act: (number: number, action: string, priority?: Priority) => void;
+	/** Opens the confirmation of a card's merge. */
+	confirm: (card: BoardCard) => void;
+	/** The card whose comment box is open, null when none is. */
+	writing: number | null;
+	/** Opens a card's comment box, or closes it with null. */
+	write: (number: number | null) => void;
+	/** Sends #number back with the owner's comment, answering whether it was
+	 * sent. */
+	sendBack: (number: number, comment: string) => Promise<boolean>;
 };
 
 const ActingContext = createContext<Acting | null>(null);
@@ -273,17 +323,25 @@ function BoardMenu({
 	actions,
 	tags,
 	webUrl,
+	merge,
 }: {
 	number: number;
 	actions: string[];
 	tags: string[];
 	webUrl: string | null;
+	/** Opens the confirmation of its merge, for a card that has one. */
+	merge?: () => void;
 }) {
 	const acting = useActing();
 	const offered = MENU_ACTIONS.filter(
 		([action]) =>
-			actions.includes(action) && action !== "merge" && action !== "send_back",
+			actions.includes(action) && (action !== "merge" || merge !== undefined),
 	);
+	const choose = (action: string) => {
+		if (action === "merge") merge?.();
+		else if (action === "send_back") acting.write(number);
+		else acting.act(number, action);
+	};
 	const priority = actions.includes("priority");
 	const link = webUrl !== null && linkable(webUrl);
 	if (offered.length === 0 && !priority && !link) return null;
@@ -295,7 +353,7 @@ function BoardMenu({
 			className={styles.menu}
 		>
 			{offered.map(([action, words]) => (
-				<MenuItem key={action} onSelect={() => acting.act(number, action)}>
+				<MenuItem key={action} onSelect={() => choose(action)}>
 					{words}
 				</MenuItem>
 			))}
@@ -441,6 +499,9 @@ function LaneHeader({
 				</span>
 			)}
 			<span className={styles.laneEnd}>
+				{lane.actions.includes("start") ? (
+					<StartFeature number={lane.number} />
+				) : null}
 				<BoardMenu
 					number={lane.number}
 					actions={lane.actions}
@@ -505,6 +566,8 @@ function Cell({
  * the needs you colours. One in Needs you takes the accent outline. Its "…"
  * menu sits beside its number. */
 function CardItem({ project, card }: { project: string; card: BoardCard }) {
+	const acting = useActing();
+	const { merge } = card;
 	const classes = [styles.card, card.column === "needs_you" && styles.needsYou]
 		.filter(Boolean)
 		.join(" ");
@@ -519,6 +582,7 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 					actions={card.actions}
 					tags={card.tags}
 					webUrl={card.web_url}
+					merge={merge === null ? undefined : () => acting.confirm(card)}
 				/>
 			</div>
 			<CardLink project={project} card={card} className={styles.cardTitle}>
@@ -537,7 +601,29 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 					))}
 				</span>
 			)}
+			{acting.writing === card.number ? (
+				<CommentBox
+					label={`What should the developer change in #${card.number}?`}
+					cancel={() => acting.write(null)}
+					send={(comment) => acting.sendBack(card.number, comment)}
+				/>
+			) : null}
 		</li>
+	);
+}
+
+/** "Start feature", a secondary button on the header of a lane not
+ * started, which puts the pick-up label on its parent. */
+function StartFeature({ number }: { number: number }) {
+	const acting = useActing();
+	return (
+		<Button
+			kind="secondary"
+			disabled={acting.busy(number)}
+			onClick={() => acting.act(number, "start")}
+		>
+			Start feature
+		</Button>
 	);
 }
 

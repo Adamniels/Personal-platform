@@ -20,6 +20,18 @@ import {
 import styles from "./board.module.css";
 import css from "./board.module.css?raw";
 
+// jsdom has HTMLDialogElement and its `open` attribute, but neither showModal
+// nor close. These stand in for the browser's, as claude-login.test.tsx's do.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+	this.open = true;
+	this.querySelector("button")?.focus();
+};
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+	if (!this.open) return;
+	this.open = false;
+	this.dispatchEvent(new Event("close"));
+};
+
 afterEach(cleanup);
 
 const ID = "0190a8f0-0000-7000-8000-000000000001";
@@ -507,6 +519,13 @@ describe("acting from the board", () => {
 		// A card that has started offers only what it is offered.
 		expect(openMenu(544)).toEqual(["Unmark", "Open on GitHub"]);
 		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+		expect(openMenu(543)).toEqual([
+			"Mark for my review",
+			"Merge",
+			"Send back",
+			"Open on GitHub",
+		]);
+		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 		// The owner's step: Done before its priority.
 		expect(openMenu(564)).toEqual([
 			"Mark for my review",
@@ -521,15 +540,25 @@ describe("acting from the board", () => {
 		expect(openMenu(542)).toEqual(["Open on GitHub"]);
 		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
-		// A lane's menu lists its own actions the same way.
+		// A lane's menu lists its own actions the same way, and a lane not
+		// started has "Start feature" on its header, a secondary button.
 		expect(openMenu(550)).toEqual([
 			"Start",
 			"Mark for my review",
 			"Open on GitHub",
 		]);
 		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+		const start = within(laneOf("Feature #550")).getByRole("button", {
+			name: "Start feature",
+		});
+		expect(start.className).not.toMatch(/primary/);
 		expect(openMenu(540)).toEqual(["Mark for my review", "Open on GitHub"]);
 		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+		expect(
+			within(laneOf("Feature #540")).queryByRole("button", {
+				name: "Start feature",
+			}),
+		).toBeNull();
 		// The cards on their own have no menu of their own on their header.
 		const ownHeader = laneOf("On their own").querySelector("header");
 		if (ownHeader === null) throw new Error("the lane has no header");
@@ -578,6 +607,60 @@ describe("acting from the board", () => {
 		expect(api.actOnBoard).toHaveBeenLastCalledWith(ID, 564, "done", undefined);
 		await settled();
 
-		expect(api.reload).toHaveBeenCalledTimes(3);
+		// "Start feature" starts the lane's parent.
+		fireEvent.click(
+			within(laneOf("Feature #550")).getByRole("button", {
+				name: "Start feature",
+			}),
+		);
+		expect(api.actOnBoard).toHaveBeenLastCalledWith(
+			ID,
+			550,
+			"start",
+			undefined,
+		);
+		await settled();
+		expect(api.reload).toHaveBeenCalledTimes(4);
+	});
+
+	test("Merge confirms with the card's commit and Send back takes a comment", async () => {
+		const api = actions();
+		renderBoard(ACTING, api);
+
+		// Merge opens the confirmation, naming the commit the board showed.
+		openMenu(543);
+		choose("Merge");
+		const dialog = screen.getByRole("dialog", {
+			name: "Merge the pull request of #543?",
+		});
+		expect(within(dialog).getByText("Card 543")).toBeTruthy();
+		expect(within(dialog).getByText("abcdef0")).toBeTruthy();
+		expect(api.mergeCard).not.toHaveBeenCalled();
+		fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+		expect(api.mergeCard).toHaveBeenCalledWith(
+			ID,
+			543,
+			"abcdef0123456789abcdef0123456789abcdef01",
+		);
+		await settled();
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		expect(screen.queryByRole("dialog")).toBeNull();
+
+		// Send back opens the comment box on the card, and sends its words.
+		openMenu(543);
+		choose("Send back");
+		const box = screen.getByRole("textbox", {
+			name: "What should the developer change in #543?",
+		});
+		fireEvent.change(box, { target: { value: "Show it on every list." } });
+		fireEvent.click(screen.getByRole("button", { name: "Send" }));
+		expect(api.sendBackCard).toHaveBeenCalledWith(
+			ID,
+			543,
+			"Show it on every list.",
+		);
+		await settled();
+		expect(api.reload).toHaveBeenCalledTimes(2);
+		expect(screen.queryByRole("textbox")).toBeNull();
 	});
 });
