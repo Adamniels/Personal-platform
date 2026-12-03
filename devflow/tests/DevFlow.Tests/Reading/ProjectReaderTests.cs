@@ -178,7 +178,9 @@ public sealed class ProjectReaderTests
         // The default branch and its changes, for the watch; then the list, then for each of the
         // bot's pull requests with an owner label alone: its comments, its head's statuses and
         // check runs, and its slice's comments; then the issues carrying the pick-up label, none
-        // here; and last the recipe and project.json, for the version and whether .devflow/ is valid.
+        // here; then every open issue and those closed since the start of the Stockholm day 14
+        // days back; and last the recipe and project.json, for the version and whether .devflow/
+        // is valid.
         Assert.Equal(
             [
                 ("DefaultBranch", ""), ("Activity", "main "),
@@ -186,6 +188,7 @@ public sealed class ProjectReaderTests
                 ("Comments", "42"), ("Statuses", World.Head), ("CheckRuns", World.Head), ("Comments", "7"),
                 ("Comments", "43"), ("Statuses", new string('c', 40)), ("CheckRuns", new string('c', 40)), ("Comments", "7"),
                 ("LabelledIssues", "devflow"),
+                ("OpenIssues", ""), ("RecentlyClosedIssues", "2026-12-31T23:00:00.0000000+00:00"),
                 ("FolderFile", ".devflow/Dockerfile"),
                 ("FolderFile", ".devflow/project.json"),
             ],

@@ -133,6 +133,52 @@ public sealed class IsolationTests
         Assert.Equal(["alice's"], await Notes(door, Alice));
     }
 
+    /// <summary>
+    /// <c>project_issues</c> is guarded like every scoped table: through the door another user
+    /// neither sees a project's stored issues nor changes or deletes them, nor plants one in it; and
+    /// an issue cannot name a project of another user. See "Cards" under "What waits" in
+    /// devflow/README.md.
+    /// </summary>
+    [Fact]
+    public async Task IssuesAreTheUsersOwn()
+    {
+        await using var reading = await Reading.Reading.Start();
+        var project = await reading.Project(Alice);
+        const string insert = """
+            INSERT INTO project_issues (project_id, user_id, number, title, web_url, open, closed_at, parent_number, sub_issues, labels, assignees, waits_for, read_at)
+            VALUES (@project, @user, @number, 'An issue', 'https://github.com/Adamniels/Personal-platform/issues/7', true, NULL, NULL, 0, '{}', '{}', '{}', now())
+            """;
+        await reading.Door.InUserTransaction(Alice, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            insert, new { project, user = Alice, number = 7 }, transaction, cancellationToken: Ct)), Ct);
+
+        async Task<long> Count(Guid user) => await reading.Door.InUserTransaction(user, transaction => transaction.Connection!.QuerySingleAsync<long>(new CommandDefinition(
+            "SELECT count(*) FROM project_issues", transaction: transaction, cancellationToken: Ct)), Ct);
+        Assert.Equal(1, await Count(Alice));
+        Assert.Equal(0, await Count(Bob));
+
+        // Aimed at Alice's issue by her project, as Bob: it is not there for him.
+        foreach (var change in new[] { "UPDATE project_issues SET title = 'changed' WHERE project_id = @project", "DELETE FROM project_issues WHERE project_id = @project" })
+        {
+            Assert.Equal(0, await reading.Door.InUserTransaction(Bob, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                change, new { project }, transaction, cancellationToken: Ct)), Ct));
+        }
+
+        // Nor can he plant one as her, nor one of his own in her project.
+        var asHer = await Assert.ThrowsAsync<PostgresException>(() => reading.Door.InUserTransaction(Bob, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            insert, new { project, user = Alice, number = 8 }, transaction, cancellationToken: Ct)), Ct));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, asHer.SqlState);
+        Assert.Contains("row-level security", asHer.MessageText, StringComparison.Ordinal);
+        var planted = await Assert.ThrowsAsync<PostgresException>(() => reading.Door.InUserTransaction(Bob, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            insert, new { project, user = Bob, number = 9 }, transaction, cancellationToken: Ct)), Ct));
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, planted.SqlState);
+
+        await using var admin = await reading.Database.OpenAdmin(Ct);
+        Assert.Equal("An issue", await admin.QuerySingleAsync<string>(new CommandDefinition(
+            "SELECT title FROM project_issues WHERE project_id = @project AND number = 7", new { project }, cancellationToken: Ct)));
+        Assert.Equal(1, await admin.QuerySingleAsync<long>(new CommandDefinition(
+            "SELECT count(*) FROM project_issues", cancellationToken: Ct)));
+    }
+
     [Fact]
     public async Task TheDoorTakesOnlyAUser()
     {
