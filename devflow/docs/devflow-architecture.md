@@ -710,8 +710,8 @@ read stores them, see "Reading and the snapshot" above, and the route still read
 database.
 
 **Why the actions come from one rule.** Which actions a card or lane offers is answered by the
-board, `BoardActions.For`, and the routes that act, which a later slice adds, call the same
-function before acting. The page then never offers what a route would refuse, and a rule changed in
+board, `BoardActions.For`, and the routes that act, the board's own in "Acting from the page"
+among them, call the same function before acting. The page then never offers what a route would refuse, and a rule changed in
 one place changes both. The rule is narrow on purpose: once a card has started, Dev flow owns where
 it goes, so the board offers only what does not move it, marking it for review, and the merge and
 send back a waiting card already has on "Waiting for you".
@@ -754,9 +754,17 @@ the pull request, its commit and how many of the agent's decisions merging confi
 GitHub does. Nothing else is recorded about a decision in this part. Sending back needs no
 confirmation, since a comment can be answered.
 
-**The page never writes what the runner owns.** No label, no status, no board column: after a
-comment the runner sees the owner's input on its next turn and moves the label itself, and a merge
+**The page never writes what the runner owns.** No runner label, no status, no board column: after
+a comment the runner sees the owner's input on its next turn and moves the label itself, and a merge
 is the merge the runner's gate would make, a merge commit on a head with both checks green.
+
+**The board's actions are label changes as the owner.** Starting, holding, marking for review or
+setting a priority puts on or takes off the project's own labels, and done closes the owner's step,
+each with his token exactly as a merge is, so GitHub records it as his, a label he puts on counts as
+a trusted account's by the rule that already exists, and nothing else is recorded. The labels are
+the owner's input that Dev flow reads, never the runner's, so this keeps the rule above. The route
+checks `BoardActions.For` on what is stored before it writes, see "Why the actions come from one
+rule".
 
 **A whole feature is merged the same way**, as the owner, with his token, naming the commit the page
 showed, and asking first; what it adds, and why it is offered without the review's approval but
