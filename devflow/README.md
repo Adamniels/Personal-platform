@@ -2236,12 +2236,16 @@ and what each card and lane offers. Why it is built so is "The board" under "Car
   features of "Cards" above and `project_issues`, never GitHub. Another user's project, or none,
   is `404`. The column keys are `backlog`, `queued`, `in_progress`, `needs_you` and `done`, in that
   order, and a column's `count` counts its cards across every lane, collapsed ones included.
-- A lane is `{"kind", "number", "title", "web_url", "state", "progress", "collapsed", "actions", "cards"}`:
+- A lane is `{"kind", "number", "title", "web_url", "state", "progress", "collapsed", "merged_on", "actions", "cards"}`:
   `kind` is `feature` or `own`; for `own`, `number`, `web_url`, `state` and `progress` are null
   and `title` is "On their own". `state` is a feature's stored state, which the page says in the
   words of a feature's page, and `not_started` for an unlabelled issue with sub-issues. `progress`
   is `{"merged", "total"}`, a labelled feature's cards done of all of them, null otherwise.
-- A card is `{"number", "title", "web_url", "column", "line", "tags", "actions", "merge"}`. `merge`
+  `merged_on` is the day a finished feature merged, its `changed_at`, said in the user's zone as
+  "2 Dec", for the line it is folded to, and null for every other lane.
+- A card is `{"number", "title", "web_url", "card", "column", "line", "tags", "actions", "merge"}`.
+  `card` is true when Dev flow holds a card for it, which has a card's page, and false for an issue
+  that is no card, which the page links to on GitHub instead. `merge`
   is `{"head_commit"}`, the commit of the card's newest build or fix that succeeded, as "Waiting
   for you" offers its merge, only while the card waits for the owner with its pull request, and
   null otherwise.
