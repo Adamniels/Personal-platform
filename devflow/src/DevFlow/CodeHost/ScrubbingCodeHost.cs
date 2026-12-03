@@ -43,6 +43,12 @@ internal sealed class ScrubbingCodeHost(ICodeHost inner, ProjectValues values) :
     public Task<CodeHostResult<IReadOnlyList<Issue>>> LabelledIssues(Guid userId, Repository repository, string label, CancellationToken cancellationToken) =>
         inner.LabelledIssues(userId, repository, label, cancellationToken);
 
+    public Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> OpenIssues(Guid userId, Repository repository, CancellationToken cancellationToken) =>
+        inner.OpenIssues(userId, repository, cancellationToken);
+
+    public Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> RecentlyClosedIssues(Guid userId, Repository repository, DateTimeOffset since, CancellationToken cancellationToken) =>
+        inner.RecentlyClosedIssues(userId, repository, since, cancellationToken);
+
     public Task<CodeHostResult<IReadOnlyList<SubIssue>>> SubIssues(Guid userId, Repository repository, int number, CancellationToken cancellationToken) =>
         inner.SubIssues(userId, repository, number, cancellationToken);
 

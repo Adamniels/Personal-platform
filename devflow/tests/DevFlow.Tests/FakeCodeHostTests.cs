@@ -292,6 +292,79 @@ public sealed class FakeCodeHostTests
         Assert.IsType<CodeHostResult<IReadOnlyList<IssueEdit>>.Unavailable>(await host.Edits(Owner, Platform, 338, Ct));
     }
 
+    /// <summary>
+    /// The fake lists every open issue of its world, labelled or not, and those closed since a
+    /// time, as <see cref="ICodeHost.OpenIssues"/> and <see cref="ICodeHost.RecentlyClosedIssues"/>
+    /// answer them: never a pull request, each with its parent, how many sub-issues it has and who
+    /// it is assigned to. Closing one through the fake keeps when, so a test or the fake mode can
+    /// stage a Backlog and a Done.
+    /// </summary>
+    [Fact]
+    public async Task TheFakeHasOpenIssues()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(At.AddDays(20));
+        var host = new FakeCodeHost(time);
+        static FakeIssue Issue(int number, bool open, IReadOnlyList<string> labels, DateTimeOffset? closedAt = null, IReadOnlyList<string>? assignees = null, IReadOnlyList<FakeSubIssue>? subIssues = null) => new(
+            number, $"Issue {number}", "Adamniels", labels, $"Body of {number}",
+            new Uri($"https://github.com/Adamniels/Personal-platform/issues/{number}"), At, open, [], [],
+            SubIssues: subIssues, ClosedAt: closedAt, Assignees: assignees);
+        var world = World;
+        var repository = world.Installations[0].Repositories[0] with
+        {
+            PullRequests = [Waiting with { Labels = ["devflow"] }, Merged],
+            Issues =
+            [
+                Issue(400, open: true, [], subIssues: [new FakeSubIssue(401, null), new FakeSubIssue(402, null)]),
+                Issue(401, open: true, ["devflow"], assignees: ["Adamniels"]),
+                Issue(402, open: false, [], closedAt: At.AddDays(15)),
+                Issue(403, open: false, ["owner-task"], closedAt: At.AddDays(2)),
+                // Closed, with no time staged: closed before any read looks back.
+                Issue(404, open: false, []),
+                Issue(405, open: true, ["owner-task"]),
+            ],
+        };
+        var staged = world with { Installations = [world.Installations[0] with { Repositories = [repository] }] };
+        host.Replace(Owner, staged);
+
+        // Every open issue, labelled or not, and never the open pull request.
+        var open = Found(await host.OpenIssues(Owner, Platform, Ct));
+        Assert.Equal([400, 401, 405], open.Select(issue => issue.Number));
+        Assert.All(open, issue => Assert.True(issue.Open && issue.ClosedAt is null));
+        Assert.Equal((null, 2), (open[0].Parent, open[0].SubIssues));
+        Assert.Equal((400, 0), (open[1].Parent, open[1].SubIssues));
+        Assert.Equal(["Adamniels"], open[1].Assignees);
+        Assert.Equal(["devflow"], open[1].Labels);
+        Assert.Equal(("Issue 401", new Uri("https://github.com/Adamniels/Personal-platform/issues/401")), (open[1].Title, open[1].Url));
+        Assert.Empty(open[2].Assignees);
+
+        // Closed since the time, with when; one closed before it, or with no time, is left out.
+        var closed = Found(await host.RecentlyClosedIssues(Owner, Platform, At.AddDays(10), Ct));
+        var only = Assert.Single(closed);
+        Assert.Equal((402, false, At.AddDays(15), 400), (only.Number, only.Open, only.ClosedAt, only.Parent));
+        Assert.Equal([402, 403], Found(await host.RecentlyClosedIssues(Owner, Platform, At, Ct)).Select(issue => issue.Number));
+
+        // Closing one through the fake keeps the time it was closed, and opening it again forgets it.
+        var token = Found(await host.ForWrite(Owner, Platform, WritePurpose.Post, Ct));
+        Assert.IsType<WriteResult<Issue>.Written>(await host.SetIssueState(Owner, token, Platform, 405, open: false, Ct));
+        Assert.Equal([402, 405], Found(await host.RecentlyClosedIssues(Owner, Platform, At.AddDays(10), Ct)).Select(issue => issue.Number));
+        Assert.Equal(time.GetUtcNow(), Found(await host.RecentlyClosedIssues(Owner, Platform, At.AddDays(10), Ct))[1].ClosedAt);
+        Assert.IsType<WriteResult<Issue>.Written>(await host.SetIssueState(Owner, token, Platform, 405, open: true, Ct));
+        Assert.Contains(Found(await host.OpenIssues(Owner, Platform, Ct)), issue => issue.Number == 405);
+        Assert.Null(Assert.Single(host.World(Owner).Installations[0].Repositories[0].Issues, issue => issue.Number == 405).ClosedAt);
+
+        // The world reads back as it was put, the new fields among it.
+        host.Replace(Owner, staged);
+        var document = System.Text.Json.JsonSerializer.Serialize(host.World(Owner), FakeJson.Options);
+        Assert.Contains("\"closed_at\"", document, StringComparison.Ordinal);
+        Assert.Contains("\"assignees\"", document, StringComparison.Ordinal);
+
+        // Another account sees nothing of it, and a host that is down answers nothing.
+        Assert.IsType<CodeHostResult<IReadOnlyList<RepositoryIssue>>.NotFound>(await host.OpenIssues(Stranger, Platform, Ct));
+        host.SetUnavailable(Owner, unavailable: true);
+        Assert.IsType<CodeHostResult<IReadOnlyList<RepositoryIssue>>.Unavailable>(await host.OpenIssues(Owner, Platform, Ct));
+        Assert.IsType<CodeHostResult<IReadOnlyList<RepositoryIssue>>.Unavailable>(await host.RecentlyClosedIssues(Owner, Platform, At, Ct));
+    }
+
     /// <summary>A pull request's files are answered as staged, a rename with its old name, and as
     /// none for a pull request with nothing staged; one the world does not hold is not
     /// found.</summary>

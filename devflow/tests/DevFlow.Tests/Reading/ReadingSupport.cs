@@ -415,6 +415,28 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
         return inner.LabelledIssues(userId, repository, label, cancellationToken);
     }
 
+    public Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> OpenIssues(Guid userId, CodeHost.Repository repository, CancellationToken cancellationToken)
+    {
+        Record("OpenIssues", userId, repository, "");
+        if (Unavailable.ContainsKey("OpenIssues"))
+        {
+            return Task.FromResult<CodeHostResult<IReadOnlyList<RepositoryIssue>>>(new CodeHostResult<IReadOnlyList<RepositoryIssue>>.Unavailable(RetryAt: null));
+        }
+
+        return inner.OpenIssues(userId, repository, cancellationToken);
+    }
+
+    public Task<CodeHostResult<IReadOnlyList<RepositoryIssue>>> RecentlyClosedIssues(Guid userId, CodeHost.Repository repository, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        Record("RecentlyClosedIssues", userId, repository, since.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        if (Unavailable.ContainsKey("RecentlyClosedIssues"))
+        {
+            return Task.FromResult<CodeHostResult<IReadOnlyList<RepositoryIssue>>>(new CodeHostResult<IReadOnlyList<RepositoryIssue>>.Unavailable(RetryAt: null));
+        }
+
+        return inner.RecentlyClosedIssues(userId, repository, since, cancellationToken);
+    }
+
     public Task<CodeHostResult<IReadOnlyList<SubIssue>>> SubIssues(Guid userId, CodeHost.Repository repository, int number, CancellationToken cancellationToken)
     {
         Record("SubIssues", userId, repository, $"{number}");
@@ -429,6 +451,11 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     public Task<CodeHostResult<IReadOnlyList<Dependency>>> BlockedBy(Guid userId, CodeHost.Repository repository, int number, CancellationToken cancellationToken)
     {
         Record("BlockedBy", userId, repository, $"{number}");
+        if (Unavailable.ContainsKey("BlockedBy"))
+        {
+            return Task.FromResult<CodeHostResult<IReadOnlyList<Dependency>>>(new CodeHostResult<IReadOnlyList<Dependency>>.Unavailable(RetryAt: null));
+        }
+
         return inner.BlockedBy(userId, repository, number, cancellationToken);
     }
 

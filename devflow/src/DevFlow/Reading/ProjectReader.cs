@@ -40,8 +40,9 @@ public enum ReadResult
 /// one list, then, only for those by the project's <c>bot_login</c> that carry an owner label, the
 /// comments, the head's statuses and check runs, and the comments of the slice the body closes;
 /// each through <see cref="RunnerReader.Read"/>; then its cards, through
-/// <see cref="CardPicker.Pick"/>; and the result in place of the project's stored items, and
-/// merged into its cards, in one transaction through the door as the user, so the two always
+/// <see cref="CardPicker.Pick"/>; then every open issue and every one closed lately, through
+/// <see cref="ProjectIssues.Read"/>; and the result in place of the project's stored items and
+/// issues, and merged into its cards, in one transaction through the door as the user, so the two always
 /// describe the same read. A read that fails leaves the items as
 /// they were and records why, as a fixed phrase. The reads are as the app, through
 /// <see cref="ICodeHost"/>, so they work whether or not the user's own link does. Before all of it,
@@ -115,12 +116,18 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         IReadOnlyList<TakenComments> featureCommented = [];
         IReadOnlyList<ReadAgainComments> readAgain = [];
         IReadOnlyList<OpenDecisions> decisions = [];
+        IReadOnlyList<ReadIssue> issues = [];
         // Before the code host is asked anything, so a card dropped after it is known to have been
         // read with the label the drop took off.
         var readFrom = Now();
         try
         {
             (items, cards, followed, features, commented, featureCommented, readAgain, failure) = await Fetch(projectId, target, userId, cancellationToken);
+            if (failure is null)
+            {
+                (issues, failure) = await FetchIssues(target, userId, readFrom, cancellationToken);
+            }
+
             if (failure is null)
             {
                 decisions = await ReadDecisions(projectId, target, userId, cancellationToken);
@@ -137,7 +144,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         {
             try
             {
-                if (!await Store(projectId, userId, items, cards, followed, features, commented, featureCommented, readAgain, decisions, readFrom, now, cancellationToken))
+                if (!await Store(projectId, userId, items, cards, issues, followed, features, commented, featureCommented, readAgain, decisions, readFrom, now, cancellationToken))
                 {
                     return ReadResult.NoSuchProject;
                 }
@@ -169,8 +176,8 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
     /// Null when the user has no such project.</summary>
     private async Task<ProjectTarget?> Find(Guid projectId, Guid userId, CancellationToken cancellationToken) =>
         await database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<ProjectTarget>(new CommandDefinition(
-            """
-            SELECT p.installation_id AS Installation, p.repository_id AS RepositoryId, p.owner AS Owner, p.name AS Name,
+            $"""
+            SELECT {DevFlowTime.ZoneSql} AS TimeZone, p.installation_id AS Installation, p.repository_id AS RepositoryId, p.owner AS Owner, p.name AS Name,
                    p.bot_login AS Bot, a.login AS OwnerLogin,
                    s.pickup_label AS PickupLabel, s.hold_label AS HoldLabel, s.attention_label AS AttentionLabel,
                    s.review_label AS ReviewLabel, s.owner_task_label AS OwnerTaskLabel, s.waits_for_owner AS WaitsForOwner, s.wait_when_marked AS WaitWhenMarked,
@@ -428,6 +435,22 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         return (followed, null);
     }
 
+    /// <summary>The project's open issues and those closed in the last
+    /// <see cref="ProjectIssues.DaysBack"/> days of the user's zone, as the code host answers now,
+    /// or why they could not be read: a list that fails fails the read, as any read does.</summary>
+    private async Task<(IReadOnlyList<ReadIssue> Issues, string? Failure)> FetchIssues(ProjectTarget target, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var repository = new Repository(target.Installation, target.RepositoryId, target.Owner, target.Name);
+        var since = ProjectIssues.Since(now, DevFlowTime.Zone(target.TimeZone));
+        return await ProjectIssues.Read(host, userId, repository, target.OwnerTaskLabel, since, cancellationToken) switch
+        {
+            CodeHostResult<IReadOnlyList<ReadIssue>>.Found { Value: var found } => (found, null),
+            CodeHostResult<IReadOnlyList<ReadIssue>>.NotFound => ([], RepositoryNotFound),
+            CodeHostResult<IReadOnlyList<ReadIssue>>.Unavailable => ([], HostUnavailable),
+            _ => throw new InvalidOperationException("a code host result that is not one of the three"),
+        };
+    }
+
     /// <summary>The project's waiting items, and every open pull request they were read from, as
     /// the code host answers now, or why they could not be read.</summary>
     private async Task<(IReadOnlyList<RunnerItem> Items, IReadOnlyList<PullRequest> Open, string? Failure)> FetchItems(ProjectTarget target, Guid userId, CancellationToken cancellationToken)
@@ -489,7 +512,8 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
 
     /// <summary>
     /// The project's items replaced by <paramref name="items"/>, its cards merged with
-    /// <paramref name="cards"/>, features among them, by <see cref="CardStore.Store"/>, each waiting card whose pull
+    /// <paramref name="cards"/>, features among them, by <see cref="CardStore.Store"/>, its issues replaced by
+    /// <paramref name="issues"/> by <see cref="ProjectIssues.Store"/>, each waiting card whose pull
     /// request merged or closed moved on by <see cref="CardStore.Follow"/>, the owner's new comments
     /// taken into their cards by <see cref="OwnerComments.Take"/> and into their features by
     /// <see cref="FeatureComments.Take"/>, each card not yet started commented on or edited since its
@@ -502,7 +526,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
     /// for the transaction, and a project disconnected before it stores nothing.
     /// </summary>
     /// <returns>Whether the project was still there.</returns>
-    private async Task<bool> Store(Guid projectId, Guid userId, IReadOnlyList<RunnerItem> items, PickedProject cards, IReadOnlyList<FollowedPull> followed, IReadOnlyList<FollowedFeature> features, IReadOnlyList<TakenComments> commented, IReadOnlyList<TakenComments> featureCommented, IReadOnlyList<ReadAgainComments> readAgain, IReadOnlyList<OpenDecisions> decisions, DateTimeOffset readFrom, DateTimeOffset now, CancellationToken cancellationToken) =>
+    private async Task<bool> Store(Guid projectId, Guid userId, IReadOnlyList<RunnerItem> items, PickedProject cards, IReadOnlyList<ReadIssue> issues, IReadOnlyList<FollowedPull> followed, IReadOnlyList<FollowedFeature> features, IReadOnlyList<TakenComments> commented, IReadOnlyList<TakenComments> featureCommented, IReadOnlyList<ReadAgainComments> readAgain, IReadOnlyList<OpenDecisions> decisions, DateTimeOffset readFrom, DateTimeOffset now, CancellationToken cancellationToken) =>
         await database.InUserTransaction(userId, async transaction =>
         {
             if (await transaction.Connection!.ExecuteScalarAsync<int?>(new CommandDefinition(
@@ -522,6 +546,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
             }
 
             await CardStore.Store(transaction, projectId, userId, cards, readFrom, now, cancellationToken);
+            await ProjectIssues.Store(transaction, projectId, userId, issues, now, cancellationToken);
             foreach (var pull in followed)
             {
                 await CardStore.Follow(transaction, projectId, pull, now, cancellationToken);
@@ -748,6 +773,9 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         public string ReviewLabel { get; init; } = "";
 
         public string OwnerTaskLabel { get; init; } = "";
+
+        /// <summary>The user's zone as stored, which the days an issue closed are counted in.</summary>
+        public string TimeZone { get; init; } = "";
 
         public string WaitsForOwner { get; init; } = "";
 

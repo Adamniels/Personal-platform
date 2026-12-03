@@ -1,0 +1,70 @@
+{
+  "data": {
+    "repository": {
+      "issues": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0wMlQyMDoyODozNlrPAAAAAZKP4oI="
+        },
+        "nodes": [
+          {
+            "number": 567,
+            "title": "Delete the runner's labels, close the GitHub Projects, release",
+            "url": "https://github.com/Adamniels/Personal-platform/issues/567",
+            "closedAt": null,
+            "labels": {
+              "nodes": [
+                {
+                  "name": "owner-task"
+                }
+              ]
+            },
+            "parent": {
+              "number": 562
+            },
+            "subIssuesSummary": {
+              "total": 0
+            },
+            "assignees": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 562,
+            "title": "Dev flow: the runner retires",
+            "url": "https://github.com/Adamniels/Personal-platform/issues/562",
+            "closedAt": null,
+            "labels": {
+              "nodes": []
+            },
+            "parent": null,
+            "subIssuesSummary": {
+              "total": 5
+            },
+            "assignees": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 542,
+            "title": "Dev flow reads every open issue",
+            "url": "https://github.com/Adamniels/Personal-platform/issues/542",
+            "closedAt": null,
+            "labels": {
+              "nodes": []
+            },
+            "parent": {
+              "number": 540
+            },
+            "subIssuesSummary": {
+              "total": 0
+            },
+            "assignees": {
+              "nodes": []
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -481,6 +481,10 @@ request without an owner label costs nothing beyond the list, and the list is a 
 request, free when nothing changed, see "Reading cheaply" under "GitHub" above, so a minute's
 reads stay small.
 
+The board needs every issue, not only those carrying the pick-up label, so each read also lists
+every open issue and every one closed in the last 14 days, and stores them beside the cards in the
+same transaction; see "Every issue of a project" under "Cards" in `devflow/README.md`.
+
 **One seam asks for a read**, `ProjectRefresher.Request`: the loop for every project on each
 tick, the refresh route when the owner wants it now, merging and sending back after they act on a
 pull request, and GitHub's webhook once the platform is reachable from the internet, which the owner wants then.
