@@ -93,6 +93,10 @@ public sealed record BoardEntry
     /// card, carrying the owner step label.</summary>
     public bool IsOwnerStep => State == Cards.CardStore.OwnerStep || (State is null && Open && OwnerStepLabelled);
 
+    /// <summary>Whether it waits for the owner's merge: a card waiting for him with a commit to
+    /// merge.</summary>
+    public bool WaitsForMerge => State == "waiting_for_owner" && MergeHead is not null;
+
     /// <summary>Whether it is in Done: a card <c>done</c>, or an issue, no card, that is closed.</summary>
     public bool IsDone => State == "done" || (State is null && !Open);
 }
