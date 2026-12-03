@@ -81,9 +81,9 @@ public sealed record BoardEntry
     /// <summary>The round a card being fixed is in, null when the owner's comment started it.</summary>
     public int? FixRound { get; init; }
 
-    /// <summary>The commit merging it names, for a card that waits for the owner's merge; null for
-    /// every other.</summary>
-    public string? MergeHead { get; init; }
+    /// <summary>What merging it names and confirms, for a card that waits for the owner's merge;
+    /// null for every other.</summary>
+    public BoardMerge? Merge { get; init; }
 
     /// <summary>When it ended: a card's <c>changed_at</c> once it is done, or when the issue was
     /// closed; null while neither.</summary>
@@ -95,7 +95,7 @@ public sealed record BoardEntry
 
     /// <summary>Whether it waits for the owner's merge: a card waiting for him with a commit to
     /// merge.</summary>
-    public bool WaitsForMerge => State == "waiting_for_owner" && MergeHead is not null;
+    public bool WaitsForMerge => State == "waiting_for_owner" && Merge is not null;
 
     /// <summary>Whether it is in Done: a card <c>done</c>, or an issue, no card, that is closed.</summary>
     public bool IsDone => State == "done" || (State is null && !Open);

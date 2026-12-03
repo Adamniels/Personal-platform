@@ -83,8 +83,9 @@ public sealed class BoardRouteTests
                 """
                 INSERT INTO workers (project_id, id, user_id, name, recipe_version, base_image, first_seen_at, last_seen_at)
                 VALUES (@project, @worker, @user, 'board-worker', '1', 'base', now(), now());
-                INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, started_at, finished_at, result, run_minutes, head_commit)
-                VALUES (gen_random_uuid(), @project, @user, 12, @worker, 'build', 'devflow/12', 'main', @started, @started, 'succeeded', 90, @head);
+                INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, started_at, finished_at, result, run_minutes, head_commit, report)
+                VALUES (gen_random_uuid(), @project, @user, 12, @worker, 'build', 'devflow/12', 'main', @started, @started, 'succeeded', 90, @head,
+                        '{"summary": "Built.", "decisions": [{"chosen": "A", "for_owner": true}, {"chosen": "B", "for_owner": true}, {"chosen": "C", "for_owner": false}]}');
                 UPDATE cards SET state = 'waiting_for_owner', pull_request_number = 90, pull_request_url = 'https://github.com/Adamniels/Personal-platform/pull/90'
                 WHERE project_id = @project AND number = 12;
                 UPDATE cards SET state = 'reviewing', fix_rounds = 1 WHERE project_id = @project AND number = 11;
@@ -115,7 +116,13 @@ public sealed class BoardRouteTests
         Assert.Equal(
             ["actions", "card", "column", "line", "merge", "number", "tags", "title", "web_url"],
             waiting.Select(pair => pair.Key).Order(StringComparer.Ordinal));
-        Assert.Equal(("needs_you", "Approved. Waits for your merge", Head), ((string)waiting["column"]!, (string)waiting["line"]!, (string)waiting["merge"]!["head_commit"]!));
+        Assert.Equal(("needs_you", "Approved. Waits for your merge"), ((string)waiting["column"]!, (string)waiting["line"]!));
+        // What merging it names and confirms, as "Waiting for you" says it: the commit, the pull
+        // request, its base, and the two decisions marked for the owner, not the third.
+        var merge = waiting["merge"]!;
+        Assert.Equal(
+            (Head, 90, "main", 2),
+            ((string)merge["head_commit"]!, (int)merge["pull_request_number"]!, (string)merge["base"]!, (int)merge["decisions"]!));
         Assert.Equal(["review", "merge", "send_back"], waiting["actions"]!.AsArray().Select(action => (string)action!));
         Assert.Equal("Review, round 1 of 3", (string)CardOf(board, 11)["line"]!);
         Assert.Null(CardOf(board, 11)["merge"]);

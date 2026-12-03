@@ -272,12 +272,26 @@
       },
       "BoardMerge": {
         "properties": {
+          "base": {
+            "type": "string"
+          },
+          "decisions": {
+            "format": "int32",
+            "type": "integer"
+          },
           "head_commit": {
             "type": "string"
+          },
+          "pull_request_number": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
-          "head_commit"
+          "head_commit",
+          "pull_request_number",
+          "base",
+          "decisions"
         ],
         "type": "object"
       },

@@ -511,9 +511,9 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   Merge and Send back posts to `POST /devflow/api/projects/{id}/board/{number}/{action}`, see
   "Acting from the page", with `{"priority"}` for a priority and `{}` otherwise; Done asks nothing.
   Merge opens the confirmation a card's merge has on "Waiting for you", `CardMergeDialog`, asking
-  "Merge the pull request of #<n>?", with the card's title and `merge.head_commit`, which it
-  posts to `POST /devflow/api/projects/{id}/cards/{number}/merge`; the board does not know the
-  decisions, so it does not count them. Send back opens the comment box under the card, "What
+  "Merge #<pull request> into <base>?", with the card's title, `merge.head_commit`, which it
+  posts to `POST /devflow/api/projects/{id}/cards/{number}/merge`, and "This confirms <n>
+  decisions the agent made." from `merge.decisions`, as "Waiting for you" says it. Send back opens the comment box under the card, "What
   should the developer change in #<n>?", posted to `.../cards/{number}/send-back`. While an action
   is under way its menu button is `aria-disabled` and described as "Under way", and "Start
   feature" is disabled. Done, the board is read again and the nav bar asked again; there is no
@@ -2288,9 +2288,11 @@ and what each card and lane offers. Why it is built so is "The board" under "Car
 - A card is `{"number", "title", "web_url", "card", "column", "line", "tags", "actions", "merge"}`.
   `card` is true when Dev flow holds a card for it, which has a card's page, and false for an issue
   that is no card, which the page links to on GitHub instead. `merge`
-  is `{"head_commit"}`, the commit of the card's newest build or fix that succeeded, as "Waiting
-  for you" offers its merge, only while the card waits for the owner with its pull request, and
-  null otherwise.
+  is `{"head_commit", "pull_request_number", "base", "decisions"}`, only while the card waits for
+  the owner with its pull request, and null otherwise: the commit of the card's newest build or
+  fix that succeeded and the branch that run's pull request merges into, as "Waiting for you"
+  offers its merge, the pull request's number, and how many decisions marked for the owner
+  merging confirms, counted by `DecisionStore.ForOwnerSql` as the merge records them.
 
 **Columns, lines and tags**, `BoardPlace.Of`. A card is placed by its state, an issue that is no
 card by whether it is open and its labels:

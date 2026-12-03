@@ -2849,13 +2849,17 @@ def test_board_merges_a_card_from_its_menu(
 ):
     register_and_log_in(page, invite_code, base_url)
     project, ran = _built_card(page, base_url, devflow_world)
+    pull = _opened(page)
 
     page.goto(f"/devflow/projects/{project}")
     expect(_board_cell(page, "On their own", "Needs you")).to_contain_text(f"#{CARD}")
     _board_menu(page, CARD).get_by_role("menuitem", name="Merge", exact=True).click()
-    dialog = page.get_by_role("dialog", name=f"Merge the pull request of #{CARD}?")
+    # The confirmation "Waiting for you" has: the pull request and its base,
+    # the commit, and the decision merging confirms.
+    dialog = page.get_by_role("dialog", name=f"Merge #{pull['number']} into main?")
     expect(dialog).to_contain_text(CARD_TITLE)
     expect(dialog).to_contain_text(ran["head_commit"][:7])
+    expect(dialog).to_contain_text("This confirms 1 decision the agent made.")
     dialog.get_by_role("button", name="Merge").click()
 
     # Merged as "Waiting for you" merges it: as the owner, naming the commit

@@ -46,6 +46,8 @@ import { CardMergeDialog } from "./waiting-card";
 export type Board = components["schemas"]["Board"];
 export type BoardLane = Board["lanes"][number];
 export type BoardCard = BoardLane["cards"][number];
+/** What merging a card names and confirms, while it waits for the owner. */
+type BoardMerge = NonNullable<BoardCard["merge"]>;
 export type BoardColumn = Board["columns"][number];
 
 export const NOT_READ = "The board could not be read. Try again.";
@@ -234,7 +236,10 @@ export function BoardPanel({
 
 	// The card whose merge is being confirmed, and the one whose comment box
 	// is open, at most one of each.
-	const [confirming, setConfirming] = useState<BoardCard | null>(null);
+	const [confirming, setConfirming] = useState<{
+		card: BoardCard;
+		merge: BoardMerge;
+	} | null>(null);
 	const [writing, setWriting] = useState<number | null>(null);
 
 	const acting: Acting = {
@@ -243,7 +248,7 @@ export function BoardPanel({
 			refusals.board === board ? (refusals.said.get(number) ?? null) : null,
 		act: (number, action, priority) =>
 			run(number, () => api.actOnBoard(project, number, action, priority)),
-		confirm: setConfirming,
+		confirm: (card, merge) => setConfirming({ card, merge }),
 		writing,
 		write: setWriting,
 		sendBack: async (number, comment) => {
@@ -294,20 +299,19 @@ export function BoardPanel({
 					<Lane key={laneName(lane)} project={project} lane={lane} />
 				))}
 			</ActingContext.Provider>
-			{/* The same confirmation as a card's merge on "Waiting for you",
-			    with the commit the board showed. Rendered only while asked
-			    for. */}
-			{confirming?.merge ? (
+			{/* The same confirmation as a card's merge on "Waiting for you":
+			    its pull request and base, the commit the board showed, and the
+			    decisions merging confirms. Rendered only while asked for. */}
+			{confirming === null ? null : (
 				<CardMergeDialog
-					question={`Merge the pull request of #${confirming.number}?`}
-					title={confirming.title}
+					question={`Merge #${confirming.merge.pull_request_number} into ${confirming.merge.base}?`}
+					title={confirming.card.title}
 					headCommit={confirming.merge.head_commit}
-					onConfirm={() =>
-						merge(confirming, confirming.merge?.head_commit ?? "")
-					}
+					decisions={confirming.merge.decisions}
+					onConfirm={() => merge(confirming.card, confirming.merge.head_commit)}
 					onCancel={() => setConfirming(null)}
 				/>
-			) : null}
+			)}
 		</section>
 	);
 }
@@ -321,8 +325,8 @@ type Acting = {
 	refusal: (number: number) => string | null;
 	/** Posts an action on #number. */
 	act: (number: number, action: string, priority?: Priority) => void;
-	/** Opens the confirmation of a card's merge. */
-	confirm: (card: BoardCard) => void;
+	/** Opens the confirmation of a card's merge, with what it names. */
+	confirm: (card: BoardCard, merge: BoardMerge) => void;
 	/** The card whose comment box is open, null when none is. */
 	writing: number | null;
 	/** Opens a card's comment box, or closes it with null. */
@@ -608,7 +612,7 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 					actions={card.actions}
 					tags={card.tags}
 					webUrl={card.web_url}
-					merge={merge === null ? undefined : () => acting.confirm(card)}
+					merge={merge === null ? undefined : () => acting.confirm(card, merge)}
 				/>
 			</div>
 			<CardLink project={project} card={card} className={styles.cardTitle}>

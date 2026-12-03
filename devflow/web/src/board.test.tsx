@@ -420,7 +420,12 @@ const ACTING: Board = {
 				}),
 				card(543, "needs_you", "Approved. Waits for your merge", {
 					actions: ["review", "merge", "send_back"],
-					merge: { head_commit: "abcdef0123456789abcdef0123456789abcdef01" },
+					merge: {
+						head_commit: "abcdef0123456789abcdef0123456789abcdef01",
+						pull_request_number: 90,
+						base: "main",
+						decisions: 2,
+					},
 				}),
 				card(542, "done", "Merged · 1 Dec"),
 			],
@@ -628,14 +633,19 @@ describe("acting from the board", () => {
 		const api = actions();
 		renderBoard(ACTING, api);
 
-		// Merge opens the confirmation, naming the commit the board showed.
+		// Merge opens the confirmation "Waiting for you" has: the pull request
+		// and its base, the commit the board showed, and the decisions merging
+		// confirms.
 		openMenu(543);
 		choose("Merge");
 		const dialog = screen.getByRole("dialog", {
-			name: "Merge the pull request of #543?",
+			name: "Merge #90 into main?",
 		});
 		expect(within(dialog).getByText("Card 543")).toBeTruthy();
 		expect(within(dialog).getByText("abcdef0")).toBeTruthy();
+		expect(
+			within(dialog).getByText("This confirms 2 decisions the agent made."),
+		).toBeTruthy();
 		expect(api.mergeCard).not.toHaveBeenCalled();
 		fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
 		expect(api.mergeCard).toHaveBeenCalledWith(

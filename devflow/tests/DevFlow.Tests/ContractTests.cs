@@ -263,7 +263,7 @@ public sealed class ContractTests
         Assert.Equal(["count", "key"], Properties("BoardColumn"));
         Assert.Equal(["actions", "cards", "collapsed", "kind", "merged_on", "number", "progress", "state", "title", "web_url"], Properties("BoardLane"));
         Assert.Equal(["actions", "card", "column", "line", "merge", "number", "tags", "title", "web_url"], Properties("BoardCard"));
-        Assert.Equal(["head_commit"], Properties("BoardMerge"));
+        Assert.Equal(["base", "decisions", "head_commit", "pull_request_number"], Properties("BoardMerge"));
         Assert.Equal(["merged", "total"], Properties("BoardProgress"));
     }
 

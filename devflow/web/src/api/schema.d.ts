@@ -1625,7 +1625,12 @@ export interface components {
             web_url: null | string;
         };
         BoardMerge: {
+            base: string;
+            /** Format: int32 */
+            decisions: number;
             head_commit: string;
+            /** Format: int32 */
+            pull_request_number: number;
         };
         BoardProgress: {
             /** Format: int32 */

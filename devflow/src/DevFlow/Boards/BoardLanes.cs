@@ -3,8 +3,14 @@ namespace DevFlow.Boards;
 /// <summary>A column's key and how many cards it holds across every lane.</summary>
 public sealed record BoardColumn(string Key, int Count);
 
-/// <summary>What merging a card names: the commit its run built and checked.</summary>
-public sealed record BoardMerge(string HeadCommit);
+/// <summary>What merging a card names and confirms, as "Waiting for you" says it.</summary>
+/// <param name="HeadCommit">The commit its newest build or fix that succeeded built and checked,
+/// which merging names.</param>
+/// <param name="PullRequestNumber">Its pull request's number.</param>
+/// <param name="Base">The branch that run's pull request merges into.</param>
+/// <param name="Decisions">How many decisions marked for the owner merging confirms, counted as
+/// the merge records them.</param>
+public sealed record BoardMerge(string HeadCommit, int PullRequestNumber, string Base, int Decisions);
 
 /// <summary>A card or an issue on the board.</summary>
 /// <param name="Number">The issue's number.</param>
@@ -111,7 +117,7 @@ public static class BoardLanes
             return new BoardCard(
                 entry.Number, entry.Title, entry.WebUrl, entry.State is not null, placed.Column, placed.Line, placed.Tags,
                 BoardActions.For(entry, onItsOwn),
-                entry.WaitsForMerge ? new BoardMerge(entry.MergeHead!) : null);
+                entry.WaitsForMerge ? entry.Merge : null);
         }
 
         var started = new List<(BoardFeature Feature, BoardLane Lane)>();
