@@ -8,6 +8,19 @@ export { Select, type SelectProps } from "./field/select";
 export { TextArea, type TextAreaProps } from "./field/text-area";
 export { TextField, type TextFieldProps } from "./field/text-field";
 export {
+	Menu,
+	MenuGroup,
+	type MenuGroupProps,
+	MenuItem,
+	type MenuItemProps,
+	MenuLink,
+	type MenuLinkProps,
+	type MenuProps,
+	MenuRadio,
+	type MenuRadioProps,
+	MenuSeparator,
+} from "./menu/menu";
+export {
 	NeedsYouBanner,
 	type NeedsYouBannerProps,
 } from "./needs-you-banner/needs-you-banner";
