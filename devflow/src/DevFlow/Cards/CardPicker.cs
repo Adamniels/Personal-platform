@@ -96,8 +96,8 @@ public static class CardPicker
     /// the feature.</summary>
     public const string NotDirect = "Only a feature's direct sub-issues in this repository are its cards";
 
-    private const string HighPriority = "priority: high";
-    private const string LowPriority = "priority: low";
+    internal const string HighPriority = "priority: high";
+    internal const string LowPriority = "priority: low";
 
     /// <summary>Why each card of a feature that is not picked is ignored.</summary>
     public static string FeatureNotPicked(int feature) => string.Create(CultureInfo.InvariantCulture, $"Its feature, #{feature}, is not picked");

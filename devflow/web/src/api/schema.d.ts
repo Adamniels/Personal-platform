@@ -450,6 +450,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/projects/{id}/board/{number}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Act on a card or a lane of the board, as the caller
+         * @description Writes action on GitHub as the caller's linked GitHub account and never as the app, on number, a lane's parent or a card: start puts the pick-up label on, back_to_backlog takes it off, hold and release put the hold label on and take it off, review and unreview the review label, priority, with priority high, normal or low, puts priority: high or priority: low on and takes the other off, normal both off, and done closes the issue as completed. In order: 404 for a project or issue the caller does not have on the board, or an action that is none of these; 422 when priority is missing or none of the three; 409 when the board, on what is stored now, does not offer the action for number; 409 when GitHub is not linked or the link has expired, and 503 when its renewal got no answer; then GitHub is asked. A label already on, or already off, is success. 204 once written. 409 when GitHub refuses, with its status and words; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         */
+        post: operations["actOnBoard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/projects/{id}/cards": {
         parameters: {
             query?: never;
@@ -1570,6 +1590,9 @@ export interface components {
         Board: {
             columns: components["schemas"]["BoardColumn"][];
             lanes: components["schemas"]["BoardLane"][];
+        };
+        BoardActionRequest: {
+            priority: null | string;
         };
         BoardCard: {
             actions: string[];
@@ -4201,6 +4224,75 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    actOnBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                number: number;
+                action: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["BoardActionRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
