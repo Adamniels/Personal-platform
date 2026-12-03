@@ -42,12 +42,15 @@ public sealed class BoardLaneTests
         Assert.Equal(new BoardProgress(1, 3), feature.Progress);
         Assert.Equal([12, 11, 13], feature.Cards.Select(card => card.Number));
         Assert.Equal(["in_progress", "done", "queued"], feature.Cards.Select(card => card.Column));
+        Assert.Equal(["review"], feature.Actions);
 
         // An unlabelled issue with sub-issues: a lane not started, its sub-issues in Backlog.
         var notStarted = board.Lanes[1];
         Assert.Equal(("feature", "Issue 20", "not_started", (BoardProgress?)null), (notStarted.Kind, notStarted.Title, notStarted.State, notStarted.Progress));
         Assert.Equal([21, 22], notStarted.Cards.Select(card => card.Number));
         Assert.All(notStarted.Cards, card => Assert.Equal(("backlog", "Not started"), (card.Column, card.Line)));
+        Assert.Equal(["start", "review"], notStarted.Actions);
+        Assert.All(notStarted.Cards, card => Assert.Equal(["review"], card.Actions));
     }
 
     [Fact]
@@ -77,6 +80,7 @@ public sealed class BoardLaneTests
         Assert.Equal([40, 30, 60, 55, 50, 70, 80, null], LaneNumbers(board));
         var own = board.Lanes[^1];
         Assert.Equal(("own", "On their own", (string?)null, (string?)null, (BoardProgress?)null, false), (own.Kind, own.Title, own.WebUrl, own.State, own.Progress, own.Collapsed));
+        Assert.Empty(own.Actions);
 
         // In the order they are handed out: high, normal, low, each oldest first.
         Assert.Equal([4, 7, 2, 3, 9, 5], own.Cards.Select(card => card.Number));
@@ -114,6 +118,7 @@ public sealed class BoardLaneTests
         Assert.True(finished.Collapsed);
         Assert.Equal(("merged", new BoardProgress(2, 2)), (finished.State, finished.Progress));
         Assert.Equal([11, 12], finished.Cards.Select(card => card.Number));
+        Assert.Empty(finished.Actions);
         Assert.Equal([13], board.Lanes[1].Cards.Select(card => card.Number));
         // A collapsed lane's cards count in their column.
         Assert.Equal(3, board.Columns.Single(column => column.Key == "done").Count);
