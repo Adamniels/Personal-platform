@@ -89,6 +89,190 @@
         ],
         "type": "object"
       },
+      "Board": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/BoardColumn"
+            },
+            "type": "array"
+          },
+          "lanes": {
+            "items": {
+              "$ref": "#/components/schemas/BoardLane"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "lanes"
+        ],
+        "type": "object"
+      },
+      "BoardCard": {
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "column": {
+            "type": "string"
+          },
+          "line": {
+            "type": "string"
+          },
+          "merge": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BoardMerge"
+              }
+            ]
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "web_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "web_url",
+          "column",
+          "line",
+          "tags",
+          "actions",
+          "merge"
+        ],
+        "type": "object"
+      },
+      "BoardColumn": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "count"
+        ],
+        "type": "object"
+      },
+      "BoardLane": {
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/BoardCard"
+            },
+            "type": "array"
+          },
+          "collapsed": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "number": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "progress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BoardProgress"
+              }
+            ]
+          },
+          "state": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "web_url": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "number",
+          "title",
+          "web_url",
+          "state",
+          "progress",
+          "collapsed",
+          "actions",
+          "cards"
+        ],
+        "type": "object"
+      },
+      "BoardMerge": {
+        "properties": {
+          "head_commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "head_commit"
+        ],
+        "type": "object"
+      },
+      "BoardProgress": {
+        "properties": {
+          "merged": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "merged",
+          "total"
+        ],
+        "type": "object"
+      },
       "BudgetHold": {
         "properties": {
           "budget": {
@@ -7530,6 +7714,52 @@
           }
         },
         "summary": "Disconnect a project",
+        "tags": [
+          "DevFlow"
+        ]
+      }
+    },
+    "/devflow/api/projects/{id}/board": {
+      "get": {
+        "description": "The project's board as its last read found it: columns, each column's key, backlog, queued, in_progress, needs_you and done in that order, and count, its cards across every lane, collapsed ones included; and lanes, started features first by when they started, then features not started, newest issue first, then finished features, merged, collapsed, until 14 days after they merged, then the lane on their own, always last. A lane has its kind, feature or own, number, title and web_url, its parent's, null for own, whose title is \"On their own\", state, the feature's stored state, not_started for an unlabelled issue with sub-issues, null for own, progress, merged and total of a labelled feature's cards, null otherwise, collapsed, actions, and cards: a feature's in sub-issue order, then its sub-issues that are no card; on their own in the order cards are handed out, high, none, low, each oldest first. A card has its number, title and web_url, column, its column's key, line, one sentence of where it is, tags, actions, what it offers, of start, back_to_backlog, hold, release, review, unreview, priority, merge, send_back and done, and merge, with head_commit, the commit merging it names, only while it waits for the owner's merge, null otherwise. Done holds cards and issues of the last 14 days. Read from what Dev flow stored, never from GitHub; every text from GitHub is to be shown as text. 404 for a project the caller does not have. Without a valid token, 401 with an empty body.",
+        "operationId": "getBoard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Board"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "The project's board",
         "tags": [
           "DevFlow"
         ]

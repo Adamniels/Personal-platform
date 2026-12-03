@@ -2166,7 +2166,7 @@ primary key with the project, `title` and `web_url`, data shown as text as a car
 `sub_issues`, how many it has, `labels` and `assignees`, both `text[]`, `waits_for`, an `int[]` of
 the open issues of this repository a step is blocked by, empty for every other issue, and
 `read_at`. A blocker in another repository is not kept there, since its number alone would name an
-issue of this one. No route reads it yet; the board's does.
+issue of this one. The board's route reads it, see "The board".
 
 ### Features
 
@@ -2223,6 +2223,95 @@ last changed, and `read_at`. `merged` and `closed` are set by a read that finds 
 request merged or closed, see "Merging a feature". On `cards`, `feature_id` refers to a feature of the same project, null
 for a card on its own, and `position`, from 1, is set exactly when `feature_id` is, unique per
 feature at the end of each transaction.
+
+## The board
+
+A project's board: its features and cards in five columns, with every issue the last read stored,
+and what each card and lane offers. Why it is built so is "The board" under "Cards" in
+`docs/devflow-architecture.md`, and its design is `docs/board/`. It is `BoardEntry`, `BoardPlace`,
+`BoardLanes`, `BoardActions`, `BoardStore` and `BoardEndpoints` in `src/DevFlow/Boards/`.
+
+- `GET /devflow/api/projects/{id}/board`, under the `Api` policy, answers
+  `{"columns": [{"key", "count"}], "lanes": [...]}`. It reads what is stored, the cards and
+  features of "Cards" above and `project_issues`, never GitHub. Another user's project, or none,
+  is `404`. The column keys are `backlog`, `queued`, `in_progress`, `needs_you` and `done`, in that
+  order, and a column's `count` counts its cards across every lane, collapsed ones included.
+- A lane is `{"kind", "number", "title", "web_url", "state", "progress", "collapsed", "actions", "cards"}`:
+  `kind` is `feature` or `own`; for `own`, `number`, `web_url`, `state` and `progress` are null
+  and `title` is "On their own". `state` is a feature's stored state, which the page says in the
+  words of a feature's page, and `not_started` for an unlabelled issue with sub-issues. `progress`
+  is `{"merged", "total"}`, a labelled feature's cards done of all of them, null otherwise.
+- A card is `{"number", "title", "web_url", "column", "line", "tags", "actions", "merge"}`. `merge`
+  is `{"head_commit"}`, the commit of the card's newest build or fix that succeeded, as "Waiting
+  for you" offers its merge, only while the card waits for the owner with its pull request, and
+  null otherwise.
+
+**Columns, lines and tags**, `BoardPlace.Of`. A card is placed by its state, an issue that is no
+card by whether it is open and its labels:
+
+| What | Column | Line | Tags |
+|---|---|---|---|
+| Open issue, no card | Backlog | "Not started" | |
+| `ignored` | Backlog | its reason | Ignored |
+| `queued` | Queued | "Queued", or its reason, such as "Waits for #12" | |
+| `held` | Queued | "Held" | Held |
+| `reading` | In progress | "Being read" | |
+| `building`, `checking` | In progress | "Building", "Checking" | |
+| `reviewing` | In progress | "Review, round n of m" after fix round n, "Review" before any | |
+| `fixing` | In progress | "Fixing, round n of m", or "Fixing your comment" | |
+| `waiting_for_owner` | Needs you | its reason, or "Approved. Waits for your merge" with none | |
+| `needs_answers` | Needs you | "Waits for your answers" | |
+| `refused` | Needs you | "Too thin to build: edit or comment on it" | |
+| `stopped` | Needs you | its reason | |
+| `owner_step`, or an open issue, no card, with `owner_task_label`, with an open blocker | Backlog | "Waits for #n" | Your step |
+| the same with no open blocker | Needs you | "Nothing blocks it" | Your step |
+| `done` | Done | "Merged · 1 Dec", the day of its `changed_at` | |
+| a closed issue, no card | Done | "Closed by hand · 29 Nov", the day of its `closed_at` | |
+
+`m` is the project's fix rounds for a card. A day is said in the user's zone, see "Days are
+counted in one zone" in `docs/devflow-architecture.md`. After its state's tag a card carries
+"Sub-issue of #<n>" when it is on its own and its issue is a sub-issue of `<n>`, "For my review"
+when it or its feature's parent carries `review_label`, and "Priority high" or "Priority low" by
+its priority, an issue's read from its labels as a card's is. Labels are matched whatever their
+case.
+
+**Lanes**, `BoardLanes.Build`, in this order:
+
+1. Started features, a labelled feature past `queued`, `held` and `ignored` and not merged, by when
+   the first run of it or of a card of it started.
+2. Features not started, newest issue first, by number: a labelled feature still `queued`, `held`
+   or `ignored`, and an open issue with sub-issues that is no card and has no pick-up label, state
+   `not_started`.
+3. Finished features, those `merged`, newest merge first, by `changed_at`, with `collapsed: true`
+   and all their cards, until 14 days after they merged, and then not at all.
+4. "On their own", always last.
+
+A labelled feature's lane holds its cards in sub-issue order, then its sub-issues that are no card,
+by number, such as one closed by hand before it was built. A lane `not_started` holds its
+sub-issues that are no card, by number; a card among them is on its own, tagged "Sub-issue of
+#<n>". "On their own" holds every other card and issue, in the order cards are handed out:
+`priority: high`, then none, then `priority: low`, each oldest first by number. Done holds the cards
+and issues that ended in the last 14 days, outside a finished feature, which keeps all its cards.
+
+**Actions**, `BoardActions.For`, the one rule the routes that act enforce. A card offers, in this
+order:
+
+- `start`, an open issue on its own that is no card, without the pick-up label and not the owner's
+  step;
+- `back_to_backlog`, a `queued` or `held` card on its own;
+- `hold`, a `queued` card, and `release`, a `held` one;
+- `review` while neither its label nor its feature's parent's marks it for review, and `unreview`
+  while its own label does; neither while only its feature's does;
+- `priority`, a card or issue on its own;
+- `merge` and `send_back`, a card that waits for the owner's merge, with `merge` above;
+- `done`, the owner's step, a card or an issue, wherever it is.
+
+Nothing in Done, and a card that has started, by `CardStore.Started`, offers only `review` or
+`unreview`, and `merge` and `send_back` where they apply. A card of a feature never offers `start`,
+`back_to_backlog` or `priority` on its own. A lane offers `start` when it is `not_started`;
+`back_to_backlog` when it is a labelled feature none of whose cards started; `hold` when `queued`
+and `release` when `held`; and `review` or `unreview` by its parent's label. A feature merged or
+closed offers nothing, and "On their own" nothing.
 
 ## Acting from the page
 

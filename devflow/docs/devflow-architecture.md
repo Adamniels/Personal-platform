@@ -692,6 +692,33 @@ settings is not a designed table, and a column for behaviour not yet built would
 page shows and the code ignores. A row is made with each project by a trigger, so no way of making
 a project can forget it.
 
+### The board
+
+The board shows a project as five columns of cards, a lane per feature, and is the route and table
+in "The board" in `devflow/README.md`, its design in `docs/board/`.
+
+**Why the columns come from Dev flow's state.** A card's column is a function of what Dev flow
+already stored about it, its state, its reason and what it waits for, and of the issues each read
+stores, never of a board column kept on GitHub or in a table of its own. Dev flow moves a card by
+running it, so a column stored apart would be a second record of the same fact, and would go stale
+the moment a run moved the card without updating it; derived when it is asked for, it cannot
+disagree with the card's page or with "Waiting for you". The board needs every issue, not only the
+labelled ones, for a Backlog of what is not started and a Done of what was closed by hand, so each
+read stores them, see "Reading and the snapshot" above, and the route still reads only the
+database.
+
+**Why the actions come from one rule.** Which actions a card or lane offers is answered by the
+board, `BoardActions.For`, and the routes that act, which a later slice adds, call the same
+function before acting. The page then never offers what a route would refuse, and a rule changed in
+one place changes both. The rule is narrow on purpose: once a card has started, Dev flow owns where
+it goes, so the board offers only what does not move it, marking it for review, and the merge and
+send back a waiting card already has on "Waiting for you".
+
+**Why a finished feature collapses and then leaves.** A merged feature is answered folded to one
+line for 14 days, with its cards counted in Done, so what landed stays visible for as long as Done
+keeps a card closed by hand; after that it is history, on its page and on GitHub, and the board
+stays the size of the work in flight.
+
 ## Acting from the page
 
 From the waiting list the owner merges a pull request or sends it back with a comment, and GitHub
