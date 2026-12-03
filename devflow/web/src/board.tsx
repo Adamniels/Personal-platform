@@ -6,12 +6,35 @@
 // page, its line and its tags. Read from the board's route, which reads what Dev flow stored,
 // never GitHub; every text from GitHub is shown as text. See "The board" and "A project's page"
 // in devflow/README.md, and the design in devflow/docs/board/.
-import { Badge, EmptyState, Status, type StatusTone } from "@platform/ui";
-import { type ReactNode, useId, useState } from "react";
+//
+// Every card and every feature's header has a "…" menu of what it offers, from its `actions`, in
+// the slice's order; a feature not started has "Start feature". Each action is posted as the
+// owner, and once done the board is read again; a refusal shows on the card until the next read.
+// See "Acting from the page" in devflow/README.md.
+import {
+	Badge,
+	EmptyState,
+	Menu,
+	MenuGroup,
+	MenuItem,
+	MenuLink,
+	MenuRadio,
+	MenuSeparator,
+	Status,
+	type StatusTone,
+} from "@platform/ui";
+import {
+	createContext,
+	type ReactNode,
+	useContext,
+	useId,
+	useState,
+} from "react";
 import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import styles from "./board.module.css";
 import { type StepMark, StepsBar, stateWord } from "./cards";
+import { askNavAgain } from "./nav-attention";
 import { cardPath, featurePath } from "./sections";
 import { linkable } from "./waiting";
 
@@ -34,9 +57,58 @@ export const COLUMN_NAMES: Record<string, string> = {
 };
 const COLUMN_KEYS = Object.keys(COLUMN_NAMES);
 
-/** How the page reads a project's board, Dev flow's API in the page and a
- * test's own in a test. */
-export type BoardApi = {
+/** How the board acts on a card or a lane: the board's route for every
+ * action but merging and sending back, which keep the card's own routes, as
+ * "Waiting for you" uses them. Dev flow's API in the page and a test's own in
+ * a test. */
+export type BoardActionsApi = {
+	/** Posts `action` on a lane's parent or a card, with its priority for
+	 * `priority`. */
+	actOnBoard: (
+		id: string,
+		number: number,
+		action: string,
+		priority?: Priority,
+	) => Promise<void>;
+	/** Merges a card's pull request, naming the commit the board showed. */
+	mergeCard: (id: string, number: number, headCommit: string) => Promise<void>;
+	/** Sends a card back with the owner's comment. */
+	sendBackCard: (id: string, number: number, comment: string) => Promise<void>;
+};
+
+export type Priority = "high" | "normal" | "low";
+
+/** The menu's actions in the slice's order, by the route's names, each with
+ * its item's words. The priority and "Open on GitHub" follow them. */
+const MENU_ACTIONS: [action: string, words: string][] = [
+	["start", "Start"],
+	["release", "Release"],
+	["hold", "Hold"],
+	["back_to_backlog", "Back to Backlog"],
+	["review", "Mark for my review"],
+	["unreview", "Unmark"],
+	["merge", "Merge"],
+	["send_back", "Send back"],
+	["done", "Done"],
+];
+
+const PRIORITIES: [Priority, string][] = [
+	["high", "High"],
+	["normal", "Normal"],
+	["low", "Low"],
+];
+
+/** A card's priority, read from its tag, normal without one. */
+export const priorityOf = (tags: string[]): Priority =>
+	tags.includes("Priority high")
+		? "high"
+		: tags.includes("Priority low")
+			? "low"
+			: "normal";
+
+/** How the page reads a project's board and acts on it, Dev flow's API in
+ * the page and a test's own in a test. */
+export type BoardApi = BoardActionsApi & {
 	loadBoard: (id: string) => Promise<Board>;
 };
 
@@ -102,10 +174,47 @@ const laneName = (lane: BoardLane) =>
 export function BoardPanel({
 	project,
 	board,
+	api,
+	reload,
 }: {
 	project: string;
 	board?: Board | null;
+	api: BoardActionsApi;
+	/** Reads the board again. */
+	reload: () => Promise<unknown>;
 }) {
+	// The numbers of the cards and lanes whose action is under way.
+	const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
+	const mark = (number: number, under: boolean) =>
+		setBusy((was) => {
+			const now = new Set(was);
+			if (under) now.add(number);
+			else now.delete(number);
+			return now;
+		});
+
+	/** Runs an action on #number: its button is disabled meanwhile, and once
+	 * done the board is read again. */
+	async function run(number: number, action: () => Promise<void>) {
+		mark(number, true);
+		try {
+			await action();
+			await reload();
+		} catch {
+			// What a refusal shows comes with the refusals.
+		} finally {
+			mark(number, false);
+		}
+		// Whatever it answered, an action may change what needs the owner.
+		askNavAgain();
+	}
+
+	const acting: Acting = {
+		busy: (number) => busy.has(number),
+		act: (number, action, priority) =>
+			run(number, () => api.actOnBoard(project, number, action, priority)),
+	};
+
 	if (board === undefined) return null;
 	if (board === null) {
 		return (
@@ -131,10 +240,92 @@ export function BoardPanel({
 					</li>
 				))}
 			</ul>
-			{board.lanes.map((lane) => (
-				<Lane key={laneName(lane)} project={project} lane={lane} />
-			))}
+			<ActingContext.Provider value={acting}>
+				{board.lanes.map((lane) => (
+					<Lane key={laneName(lane)} project={project} lane={lane} />
+				))}
+			</ActingContext.Provider>
 		</section>
+	);
+}
+
+/** What a card or a lane needs to act, from the board that holds it. */
+type Acting = {
+	/** Whether an action on #number is under way. */
+	busy: (number: number) => boolean;
+	/** Posts an action on #number. */
+	act: (number: number, action: string, priority?: Priority) => void;
+};
+
+const ActingContext = createContext<Acting | null>(null);
+
+function useActing(): Acting {
+	const acting = useContext(ActingContext);
+	if (acting === null) throw new Error("A card acts only inside its board.");
+	return acting;
+}
+
+/** The "…" menu of a card or a lane: the actions it offers in the slice's
+ * order, its priority as a group of three when it offers one, and "Open on
+ * GitHub" last, when its address is https. Nothing when it would be empty. */
+function BoardMenu({
+	number,
+	actions,
+	tags,
+	webUrl,
+}: {
+	number: number;
+	actions: string[];
+	tags: string[];
+	webUrl: string | null;
+}) {
+	const acting = useActing();
+	const offered = MENU_ACTIONS.filter(
+		([action]) =>
+			actions.includes(action) && action !== "merge" && action !== "send_back",
+	);
+	const priority = actions.includes("priority");
+	const link = webUrl !== null && linkable(webUrl);
+	if (offered.length === 0 && !priority && !link) return null;
+	const current = priorityOf(tags);
+	return (
+		<Menu
+			label={`Actions for #${number}`}
+			busy={acting.busy(number)}
+			className={styles.menu}
+		>
+			{offered.map(([action, words]) => (
+				<MenuItem key={action} onSelect={() => acting.act(number, action)}>
+					{words}
+				</MenuItem>
+			))}
+			{priority ? (
+				<>
+					{offered.length > 0 ? <MenuSeparator /> : null}
+					<MenuGroup label="Priority">
+						{PRIORITIES.map(([value, words]) => (
+							<MenuRadio
+								key={value}
+								checked={value === current}
+								onSelect={() => {
+									if (value !== current) acting.act(number, "priority", value);
+								}}
+							>
+								{words}
+							</MenuRadio>
+						))}
+					</MenuGroup>
+				</>
+			) : null}
+			{link ? (
+				<>
+					{offered.length > 0 || priority ? <MenuSeparator /> : null}
+					<MenuLink href={webUrl} target="_blank" rel="noreferrer">
+						Open on GitHub
+					</MenuLink>
+				</>
+			) : null}
+		</Menu>
 	);
 }
 
@@ -199,7 +390,7 @@ function Lane({ project, lane }: { project: string; lane: BoardLane }) {
 
 /** A lane's header open: the chevron, then for a feature its mono number,
  * its title, its state and its steps; for the cards on their own, the title
- * alone. Actions on it come in a later slice. */
+ * alone. A feature's ends with its "…" menu. */
 function LaneHeader({
 	project,
 	lane,
@@ -249,6 +440,14 @@ function LaneHeader({
 					<span className={styles.counted}>{counted}</span>
 				</span>
 			)}
+			<span className={styles.laneEnd}>
+				<BoardMenu
+					number={lane.number}
+					actions={lane.actions}
+					tags={[]}
+					webUrl={lane.web_url}
+				/>
+			</span>
 		</header>
 	);
 }
@@ -303,17 +502,25 @@ function Cell({
 
 /** A card, by "Kanban column and card": its number in mono and its title,
  * both linking to its page, its line, and its tags as badges, "Your step" in
- * the needs you colours. One in Needs you takes the accent outline. The "…"
- * menu comes in a later slice. */
+ * the needs you colours. One in Needs you takes the accent outline. Its "…"
+ * menu sits beside its number. */
 function CardItem({ project, card }: { project: string; card: BoardCard }) {
 	const classes = [styles.card, card.column === "needs_you" && styles.needsYou]
 		.filter(Boolean)
 		.join(" ");
 	return (
 		<li className={classes}>
-			<CardLink project={project} card={card} className={styles.number}>
-				{`#${card.number}`}
-			</CardLink>
+			<div className={styles.cardTop}>
+				<CardLink project={project} card={card} className={styles.number}>
+					{`#${card.number}`}
+				</CardLink>
+				<BoardMenu
+					number={card.number}
+					actions={card.actions}
+					tags={card.tags}
+					webUrl={card.web_url}
+				/>
+			</div>
 			<CardLink project={project} card={card} className={styles.cardTitle}>
 				{card.title}
 			</CardLink>

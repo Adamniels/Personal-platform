@@ -204,6 +204,28 @@ a.cardTitle:hover {
 	border-color: var(--accent-border);
 }
 
+/* A card's first row: its number, and its "…" menu at the end. */
+.cardTop {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2);
+	width: 100%;
+	min-width: 0;
+}
+
+/* A lane's "…" menu, and "Start feature" before it, at the header's end. */
+.laneEnd {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	margin-left: auto;
+}
+
+.menu {
+	flex: none;
+}
+
 .number {
 	border-radius: var(--radius-sm);
 	color: var(--text-2);

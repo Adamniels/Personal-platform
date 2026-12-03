@@ -27,6 +27,7 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useRef,
 	useState,
 } from "react";
 import { describe } from "./actions";
@@ -247,6 +248,9 @@ export function ProjectPage({
 	loadSettings,
 	saveSettings,
 	loadBoard,
+	actOnBoard,
+	mergeCard,
+	sendBackCard,
 	loadSetup,
 	checkAgain,
 	mergeSetup,
@@ -382,6 +386,9 @@ export function ProjectPage({
 	// a reload. Only a read before any answer says it failed: a later one that
 	// fails keeps the board shown, as the Workers card does.
 	const boardShown = setup !== undefined && setup?.state !== "setting_up";
+	// Reads the board again, once an action on it is done; the read of the
+	// effect below while the board is shown, nothing otherwise.
+	const rereadBoard = useRef<() => Promise<unknown>>(() => Promise.resolve());
 	useEffect(() => {
 		if (!boardShown) return;
 		let current = true;
@@ -398,6 +405,7 @@ export function ProjectPage({
 				},
 			);
 		read();
+		rereadBoard.current = read;
 		const again = window.setInterval(() => {
 			if (!document.hidden) read();
 		}, BOARD_EVERY_MS);
@@ -407,6 +415,7 @@ export function ProjectPage({
 		window.addEventListener("focus", focused);
 		return () => {
 			current = false;
+			rereadBoard.current = () => Promise.resolve();
 			window.clearInterval(again);
 			window.removeEventListener("focus", focused);
 		};
@@ -541,7 +550,14 @@ export function ProjectPage({
 							values={{ loadValues, giveValue, removeValue }}
 						/>
 					) : null}
-					{boardShown ? <BoardPanel project={id} board={board} /> : null}
+					{boardShown ? (
+						<BoardPanel
+							project={id}
+							board={board}
+							api={{ actOnBoard, mergeCard, sendBackCard }}
+							reload={() => rereadBoard.current()}
+						/>
+					) : null}
 				</div>
 				<div className={styles.under}>
 					<div className={styles.workersColumn}>
