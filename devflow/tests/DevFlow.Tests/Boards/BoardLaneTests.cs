@@ -43,6 +43,9 @@ public sealed class BoardLaneTests
         Assert.Equal([12, 11, 13], feature.Cards.Select(card => card.Number));
         Assert.Equal(["in_progress", "done", "queued"], feature.Cards.Select(card => card.Column));
         Assert.Equal(["review"], feature.Actions);
+        // Every one of them is a card, and it has not merged.
+        Assert.All(feature.Cards, card => Assert.True(card.Card));
+        Assert.Null(feature.MergedOn);
 
         // An unlabelled issue with sub-issues: a lane not started, its sub-issues in Backlog.
         var notStarted = board.Lanes[1];
@@ -51,6 +54,8 @@ public sealed class BoardLaneTests
         Assert.All(notStarted.Cards, card => Assert.Equal(("backlog", "Not started"), (card.Column, card.Line)));
         Assert.Equal(["start", "review"], notStarted.Actions);
         Assert.All(notStarted.Cards, card => Assert.Equal(["review"], card.Actions));
+        // An issue that is no card says so, since it has no card's page.
+        Assert.All(notStarted.Cards, card => Assert.False(card.Card));
     }
 
     [Fact]
@@ -119,6 +124,8 @@ public sealed class BoardLaneTests
         Assert.Equal(("merged", new BoardProgress(2, 2)), (finished.State, finished.Progress));
         Assert.Equal([11, 12], finished.Cards.Select(card => card.Number));
         Assert.Empty(finished.Actions);
+        // The day it merged, in the user's zone, which its folded line says.
+        Assert.Equal("20 Nov", finished.MergedOn);
         Assert.Equal([13], board.Lanes[1].Cards.Select(card => card.Number));
         // A collapsed lane's cards count in their column.
         Assert.Equal(3, board.Columns.Single(column => column.Key == "done").Count);

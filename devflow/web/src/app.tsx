@@ -164,9 +164,9 @@ const projectApi: ProjectApi = {
 		client.get(
 			`/projects/${encodeURIComponent(id)}/settings` as "/projects/{id}/settings",
 		),
-	loadCards: (id) =>
+	loadBoard: (id) =>
 		client.get(
-			`/projects/${encodeURIComponent(id)}/cards` as "/projects/{id}/cards",
+			`/projects/${encodeURIComponent(id)}/board` as "/projects/{id}/board",
 		),
 	loadSetup: (id) =>
 		client.get(

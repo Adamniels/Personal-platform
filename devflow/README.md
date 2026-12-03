@@ -253,7 +253,7 @@ waits in "Waiting for you" as a setup item. The summary names no card and no wor
 say counts; the picture's card title and worker name would need the summary to carry them.
 
 A project's page, `src/project.tsx`, is at `/devflow/projects/<id>`, under the Projects tab, which
-stays selected there, and puts the project's cards first. Its header, the page header of section 2
+stays selected there, and puts the project's board first. Its header, the page header of section 2
 of `design/DESIGN.md`, is a link "Projects" with an arrow pointing back; a mono caption in capitals,
 "<owner>/<name> · read <age> ago", from the list's `last_read_at`, or "· not read yet", with beside
 it, once the settings are read, a `Badge` naming the preset they match, "Fully automatic",
@@ -261,8 +261,8 @@ it, once the settings are read, a `Badge` naming the preset they match, "Fully a
 saved, never the form while it is edited, and while the project is paused on its own a `Badge`
 "Paused" beside it; the repository's name as the page's title, in the heading
 font at `--text-display-size`; while paused, the line "Paused <date and time>. The run under way
-finishes; nothing new starts.", from the list's `paused_at`; and, once the cards are read, one summary line in body large, such as
-"9 cards: 2 being built, 2 need you, 2 queued, 3 done.", a group with none left out, or "No cards
+finishes; nothing new starts.", from the list's `paused_at`; and, once the board is read, one summary line in body large, such as
+"9 cards: 2 being built, 2 need you, 2 queued, 1 in backlog, 2 done.", a column with none left out, or "No cards
 yet.", with on the right the stat pills "In progress", "Needs you" and "Done", the list "Cards by
 group", not shown on phone, where the line says the same. Under the pills, on the right and aligned
 to the header's bottom, and under the titles on phone, are the page's actions: a secondary "Pause",
@@ -270,19 +270,18 @@ or once paused "Continue", `PUT /devflow/api/projects/{id}/paused`, and a ghost 
 danger colour, which opens a destructive `Dialog`, "Stop <owner>/<name> now?", "This pauses the
 project and ends every run under way at once. Each run's work is kept on its branch.", and only once
 confirmed posts to `POST /devflow/api/projects/{id}/stop-now`, see "Pausing" under "Jobs". Each reads
-the project again once Dev flow answered; one that fails says why as an alert under them. The line is counted in the page from its
-cards, features' and those on their own, in the four groups the projects list's `summary` counts,
-`CARD_GROUPS` in `src/cards.tsx` written after `ProjectSummaries.Groups`, an ignored card in none.
-While the project is setting up its cards are not read, and neither shows. A project the caller
+the project again once Dev flow answered; one that fails says why as an alert under them. The line
+and the pills are the counts of the board's five columns, as `GET /devflow/api/projects/{id}/board`
+answers them, see "The board"; "Cards by group" keeps its name. While the project is setting up its
+board is not read, and neither shows. A project the caller
 does not have is the `EmptyState` "There is no such project".
 
-Under the header are two columns, a wrapping row: the cards column, `flex: 999 1 560px`, and the
-side column, `flex: 1 1 300px`, both `min-width: 0`, so the side column stacks under the cards on
-phone. The cards column holds the region "Cards", see "Cards", or, while the project is setting up,
-the "Setting it up" card in its place, and above the cards the "Check failed" card when a
-registered project's newest check failed, as `setupShows` decides, see "Setting up a project". The
-side column holds the Workers
-card, the card "When it runs" and the settings summary. The page has one primary button at most: while a setup card shows,
+Under the header is the board, the region "Board", see "A project's board", or, while the project
+is setting up, the "Setting it up" card in its place, and above the board the "Check failed" card
+when a registered project's newest check failed, as `setupShows` decides, see "Setting up a
+project". Under them is a wrapping row of two, both `min-width: 0`: the Workers card,
+`flex: 1 1 420px`, and the side column, `flex: 1 1 300px`, the card "When it runs" over the
+settings summary, which stacks under the Workers card on phone. The page has one primary button at most: while a setup card shows,
 its current step's, "Accept", "Merge" or "Check again"; otherwise none.
 
 The Workers card, the package's `Card` titled "Workers", is read from
@@ -467,30 +466,44 @@ destructive `Dialog`, "Disconnect <owner>/<name>?", which says Dev flow forgets 
 everything it read for it and that nothing changes on GitHub. Once disconnected, the page goes to
 the Projects tab; a disconnect that fails says so as an alert.
 
-A project's cards, `src/cards.tsx`, are the region "Cards" in the cards column, read from
-`GET /devflow/api/projects/{id}/cards` as the page loads, unless the project is setting up. Each
-feature comes first, in the list "Features", in the order the answer gives, each the package's
-`Card` titled "Feature #<number>", its state as a status beside it; its title as the card's hero
-label, in the heading font at `--text-hero-size`, a link to the feature's page, see "A feature's
-page"; a mono line, "<landed> of <total> landed", its cards in `done` of its cards but an ignored
-one and the owner's steps, with its parent's number linked to the issue as a card's is; its reason; the steps of
-"Progress bar and meter", one 8px pill per card counted, landed in `--accent`, the first not landed,
-the current one, with no fill and a 1px `--accent-border`, the rest `--surface-3`, an image named by
-the mono line; and its cards in their order, in the list "Cards of #<number>", each an inset row:
-its number, `#12` in the mono font, a link to the issue on GitHub in a new tab when its address is
-https and plain text otherwise; its title, as text, a link to the card's page; its state as a
-status, "Queued", "Held" and the owner's step, "Your step", `idle`, "Ignored", "Stopped" and "Too thin to build", a card read as
-too thin, `failed`, "Reading", "Building", "Checking", "Reviewing" and "Fixing" `running`,
-"Waiting for you" and a feature's "Ready for you" `needs-you` and "Done" `done`; and its reason
-under them as a caption. A feature's fix rounds are on its own page, since the list carries none.
+A project's board, `src/board.tsx`, is the region "Board", one card of `--surface`, 1px `--border`,
+`--radius-lg` and `--card-pad`, read from `GET /devflow/api/projects/{id}/board`, see "The board",
+as the page loads, unless the project is setting up, and again every 60 seconds while the tab is
+visible and when the window regains focus. A read that fails after one that worked keeps the board
+shown, with no alert; only a first read that fails is the alert "The board could not be read. Try
+again.". With no card in any lane and no feature, it is the `EmptyState` "No cards yet", "Every
+open issue of the repository shows here once Dev flow has read it, and one with sub-issues as a
+feature.".
 
-The cards on their own follow, the package's `Table` "Cards on their own" in a card of its own of
-that label, saying "newest change first": "#", the number as above, "Card", its title linked to
-its page with its reason under it, and "State", priority 1, and "Changed", from `changed_at`, short,
-"now", "12m", "3h" or "2d", in the mono font, right aligned, priority 3 and so hidden on phone, the
-sorted column with `aria-sort`; pressing it turns the order round, "oldest change first". With no
-card and no feature, the `EmptyState` "No cards yet", "An open issue you wrote with the pick-up
-label becomes one, and one with sub-issues a feature."; cards that could not be read are an alert.
+Its design is `docs/board/board-desktop.png`, and its style "Kanban column and card" in
+`design/DESIGN.md`. Top to bottom:
+
+- **The columns**, the list "Columns": Backlog, Queued, In progress, Needs you and Done, each its
+  name in caption style, weight 600, `--text-2`, and its `count` in mono. Every row of the board is
+  a grid of `repeat(5, minmax(0, 1fr))`, so the five columns share the board's width equally and
+  line up down the page.
+- **A lane** per lane of the answer, in its order, the region named "Feature #<number>", or "On
+  their own" for the cards on their own, which come last. Its header: a chevron button, "Hide the
+  cards of Feature #<n>" or "Show ...", `aria-expanded`, that collapses it; for a feature its mono
+  "Feature #<n>", its title in the heading font at `--text-h2-size`, a link to the feature's page,
+  its state as a status label, `running` "Building", "Reviewing" and the other states of a feature
+  being worked on, `needs-you` while it waits for the owner or is ready, `done` "Merged" and `idle`
+  for the rest, "Not started" among them; and while it has cards counted, the steps of "Progress
+  bar and meter", landed `merged` of `total`, the current one marked while it runs, with the mono
+  "<merged> of <total> merged". Collapsing is the page's own state and is not stored. A finished
+  feature, `collapsed` in the answer, starts collapsed to one line on `--surface-2`: its title,
+  and "Merged · <merged_on>". Actions on the header come in a later slice.
+- **A lane's cells**, one per column, each the group named by its column, `--surface-2`,
+  `--radius-md`, padding and gap `--space-2`, its cards in the answer's order.
+- **A card**, by "Kanban column and card": its number in mono and its title at weight 500, both a
+  link to the card's page when `card` is true, and otherwise to the issue on GitHub in a new tab
+  when its address is https and plain text when not; its `line` in small text `--text-2`; its
+  `tags` as badges, "Your step" in the needs you colours. A card in Needs you takes the
+  `--accent-border` outline. The "..." menu comes in a later slice.
+
+Every title and line came from GitHub or Dev flow and is shown as text. Below 640px, until the
+board on the phone has its own layout, the columns' row is hidden and each lane shows its five
+cells stacked, each with its column's name above its cards, so nothing scrolls sideways.
 
 A card's page, `src/card.tsx`, is at `/devflow/projects/<id>/cards/<number>`, under the Projects
 tab, which stays selected there, read from `GET /devflow/api/projects/{id}/cards/{number}` as it
@@ -2236,12 +2249,16 @@ and what each card and lane offers. Why it is built so is "The board" under "Car
   features of "Cards" above and `project_issues`, never GitHub. Another user's project, or none,
   is `404`. The column keys are `backlog`, `queued`, `in_progress`, `needs_you` and `done`, in that
   order, and a column's `count` counts its cards across every lane, collapsed ones included.
-- A lane is `{"kind", "number", "title", "web_url", "state", "progress", "collapsed", "actions", "cards"}`:
+- A lane is `{"kind", "number", "title", "web_url", "state", "progress", "collapsed", "merged_on", "actions", "cards"}`:
   `kind` is `feature` or `own`; for `own`, `number`, `web_url`, `state` and `progress` are null
   and `title` is "On their own". `state` is a feature's stored state, which the page says in the
   words of a feature's page, and `not_started` for an unlabelled issue with sub-issues. `progress`
   is `{"merged", "total"}`, a labelled feature's cards done of all of them, null otherwise.
-- A card is `{"number", "title", "web_url", "column", "line", "tags", "actions", "merge"}`. `merge`
+  `merged_on` is the day a finished feature merged, its `changed_at`, said in the user's zone as
+  "2 Dec", for the line it is folded to, and null for every other lane.
+- A card is `{"number", "title", "web_url", "card", "column", "line", "tags", "actions", "merge"}`.
+  `card` is true when Dev flow holds a card for it, which has a card's page, and false for an issue
+  that is no card, which the page links to on GitHub instead. `merge`
   is `{"head_commit"}`, the commit of the card's newest build or fix that succeeded, as "Waiting
   for you" offers its merge, only while the card waits for the owner with its pull request, and
   null otherwise.

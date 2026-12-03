@@ -106,14 +106,14 @@ public sealed class BoardRouteTests
 
         var feature = lanes[0]!.AsObject();
         Assert.Equal(
-            ["actions", "cards", "collapsed", "kind", "number", "progress", "state", "title", "web_url"],
+            ["actions", "cards", "collapsed", "kind", "merged_on", "number", "progress", "state", "title", "web_url"],
             feature.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(("feature", "building", 0, 2), ((string)feature["kind"]!, (string)feature["state"]!, (int)feature["progress"]!["merged"]!, (int)feature["progress"]!["total"]!));
         Assert.Equal([12, 11], feature["cards"]!.AsArray().Select(card => (int)card!["number"]!));
 
         var waiting = CardOf(board, 12);
         Assert.Equal(
-            ["actions", "column", "line", "merge", "number", "tags", "title", "web_url"],
+            ["actions", "card", "column", "line", "merge", "number", "tags", "title", "web_url"],
             waiting.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(("needs_you", "Approved. Waits for your merge", Head), ((string)waiting["column"]!, (string)waiting["line"]!, (string)waiting["merge"]!["head_commit"]!));
         Assert.Equal(["review", "merge", "send_back"], waiting["actions"]!.AsArray().Select(action => (string)action!));

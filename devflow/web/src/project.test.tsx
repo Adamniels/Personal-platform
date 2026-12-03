@@ -8,9 +8,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "./api/client";
-import type { Card as CardView, Feature as FeatureView } from "./cards";
+import type { Board, BoardCard } from "./board";
 import { EVERY_MS, type Machine } from "./machines";
 import {
+	BOARD_EVERY_MS,
 	CHOOSE_WHERE,
 	FINISHES_FIRST,
 	heldNotice,
@@ -30,6 +31,7 @@ import {
 } from "./project";
 import styles from "./project.module.css";
 import css from "./project.module.css?raw";
+
 import type { Project } from "./projects";
 import type { ProjectSchedules, SchedulesRequest } from "./schedules";
 import type { ProjectSettings, SettingsRequest } from "./settings";
@@ -128,6 +130,55 @@ const countLine = (card: HTMLElement) =>
 /** The "Old workers" disclosure its summary's text is in. */
 const oldWorkers = (summary: HTMLElement) =>
 	summary.closest("details") as HTMLDetailsElement;
+
+const COLUMN_KEYS = ["backlog", "queued", "in_progress", "needs_you", "done"];
+
+/** A card on the board, in its column, with its line. */
+const boardCard = (
+	number: number,
+	column: string,
+	line = "Queued",
+): BoardCard => ({
+	number,
+	title: `Card ${number}`,
+	web_url: `https://github.com/Adamniels/Personal-platform/issues/${number}`,
+	card: true,
+	column,
+	line,
+	tags: [],
+	actions: [],
+	merge: null,
+});
+
+/** The cards on their own, a lane the board always has. */
+const OWN_LANE: Board["lanes"][number] = {
+	kind: "own",
+	number: null,
+	title: "On their own",
+	web_url: null,
+	state: null,
+	progress: null,
+	collapsed: false,
+	merged_on: null,
+	actions: [],
+	cards: [],
+};
+
+/** A board of its lanes, each column counting their cards, as the route
+ * answers it. */
+const boardOf = (lanes: Board["lanes"]): Board => ({
+	columns: COLUMN_KEYS.map((key) => ({
+		key,
+		count: lanes
+			.flatMap((lane) => lane.cards)
+			.filter((card) => card.column === key).length,
+	})),
+	lanes,
+});
+
+/** One queued card on its own, the board the page's tests read unless
+ * they say. */
+const ONE_CARD = boardOf([{ ...OWN_LANE, cards: [boardCard(12, "queued")] }]);
 
 const EMPTY: WorkerList = {
 	recipe_version: null,
@@ -257,7 +308,7 @@ function renderPage(
 			(_id: string, _settings: SettingsRequest): Promise<ProjectSettings> =>
 				Promise.reject(new Error("the project page's tests do not save")),
 		),
-		loadCards: vi.fn(() => Promise.resolve({ cards: [], features: [] })),
+		loadBoard: vi.fn(() => Promise.resolve(ONE_CARD)),
 		loadSetup: vi.fn(() => Promise.resolve(setup)),
 		mergeSetup: vi.fn(() => Promise.resolve()),
 		runSetupAgain: vi.fn(() => Promise.resolve()),
@@ -704,7 +755,7 @@ describe("a project's setup", () => {
 	});
 
 	test("a project setting up shows its steps in place of its cards, the current one open", async () => {
-		const { loadCards } = renderPage({ setup: twoDone });
+		const { loadBoard } = renderPage({ setup: twoDone });
 
 		const card = await screen.findByRole("article", { name: "Setting it up" });
 		// It needs me, so it has the accent border and says so, as its current
@@ -773,8 +824,8 @@ describe("a project's setup", () => {
 			.filter((button) => /primary/.test(button.className));
 		expect(primaries.map((button) => button.textContent)).toEqual(["Accept"]);
 		// Its cards are not shown, nor read.
-		expect(screen.queryByRole("region", { name: "Cards" })).toBeNull();
-		expect(loadCards).not.toHaveBeenCalled();
+		expect(screen.queryByRole("region", { name: "Board" })).toBeNull();
+		expect(loadBoard).not.toHaveBeenCalled();
 		cleanup();
 
 		// Steps need not finish in order: values done before the settings is
@@ -1115,7 +1166,7 @@ describe("a project's setup", () => {
 
 		// Every step is done: the cards stand in the steps' place, and the
 		// setup is not read again.
-		await screen.findByRole("region", { name: "Cards" });
+		await screen.findByRole("region", { name: "Board" });
 		expect(screen.queryByRole("article", { name: "Setting it up" })).toBeNull();
 		await vi.advanceTimersByTimeAsync(EVERY_MS * 3);
 		expect(loadSetup).toHaveBeenCalledTimes(3);
@@ -1168,7 +1219,7 @@ describe("a project's setup", () => {
 
 	test("a failed check shows its output, Check again and Send back with a comment, in place of the cards while setting up and above them once registered", async () => {
 		const failing = { ...failed, can_send_back: true };
-		const { loadCards } = renderPage({ setup: failing });
+		const { loadBoard } = renderPage({ setup: failing });
 
 		// Setting up: the check is the current step, mine, with its output,
 		// Check again as the primary and Send back with a comment.
@@ -1193,15 +1244,14 @@ describe("a project's setup", () => {
 		expect(
 			within(step).getByRole("button", { name: SEND_BACK }).className,
 		).not.toMatch(/primary/);
-		expect(screen.queryByRole("region", { name: "Cards" })).toBeNull();
-		expect(loadCards).not.toHaveBeenCalled();
+		expect(screen.queryByRole("region", { name: "Board" })).toBeNull();
+		expect(loadBoard).not.toHaveBeenCalled();
 		cleanup();
 
 		// Registered, a newer version's check failed: a card titled Check
 		// failed above the cards, with the same content and no step list.
 		renderPage({
 			setup: { ...failing, state: "registered" },
-			loadCards: () => Promise.resolve({ cards: [], features: [] }),
 		});
 		const above = await screen.findByRole("article", { name: "Check failed" });
 		expect(
@@ -1215,7 +1265,7 @@ describe("a project's setup", () => {
 			within(above).getByRole("button", { name: "Check again" }).className,
 		).toMatch(/primary/);
 		expect(within(above).getByRole("button", { name: SEND_BACK })).toBeTruthy();
-		const cards = await screen.findByRole("region", { name: "Cards" });
+		const cards = await screen.findByRole("region", { name: "Board" });
 		expect(
 			above.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
@@ -1235,7 +1285,6 @@ describe("a project's setup", () => {
 		// While a check of that version runs, it is not mine.
 		renderPage({
 			setup: { ...failing, state: "registered", checking: true },
-			loadCards: () => Promise.resolve({ cards: [], features: [] }),
 		});
 		const running = await screen.findByRole("article", {
 			name: "Check failed",
@@ -1247,7 +1296,7 @@ describe("a project's setup", () => {
 	test("a registered project with nothing failed shows no setup", async () => {
 		renderPage();
 
-		expect(await screen.findByRole("region", { name: "Cards" })).toBeTruthy();
+		expect(await screen.findByRole("region", { name: "Board" })).toBeTruthy();
 		expect(screen.queryByRole("article", { name: "Setting it up" })).toBeNull();
 		expect(screen.queryByRole("article", { name: "Check failed" })).toBeNull();
 	});
@@ -1372,14 +1421,28 @@ describe("a project's page", () => {
 		expect(screen.queryByRole("article", { name: "Settings" })).toBeNull();
 	});
 
-	test("shows its cards, then its workers and its settings beside them", async () => {
-		const { loadSettings, loadCards } = renderPage();
+	test("shows its board, then its workers and its settings under it", async () => {
+		const { loadSettings, loadBoard } = renderPage();
 
-		const cards = await screen.findByRole("region", { name: "Cards" });
+		const cards = await screen.findByRole("region", { name: "Board" });
+		// The board in place of the feature panels and the cards table.
+		expect(
+			screen.queryByRole("table", { name: "Cards on their own" }),
+		).toBeNull();
+		expect(screen.queryByRole("list", { name: "Features" })).toBeNull();
+		// Under it a wrapping row of two: Workers, and the settings beside.
+		const under = css.match(/\.under\s*\{([^}]*)\}/)?.[1] ?? "";
+		expect(under).toMatch(/flex-wrap:\s*wrap/);
+		expect(cards.closest(`.${styles.under}`)).toBeNull();
+		expect(
+			(await panel())
+				.closest(`.${styles.under}`)
+				?.contains(await screen.findByRole("article", { name: "Settings" })),
+		).toBe(true);
 		const workers = await panel();
 		const settings = await screen.findByRole("article", { name: "Settings" });
 		expect(loadSettings).toHaveBeenCalledWith(ID);
-		expect(loadCards).toHaveBeenCalledWith(ID);
+		expect(loadBoard).toHaveBeenCalledWith(ID);
 		expect(
 			cards.compareDocumentPosition(workers) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
@@ -1389,6 +1452,65 @@ describe("a project's page", () => {
 		).toBeTruthy();
 		// The settings are edited on their own page, never in a panel here.
 		expect(screen.queryByRole("article", { name: "Edit settings" })).toBeNull();
+	});
+
+	test("reads its board again every minute while open and when the window regains focus", async () => {
+		// Only the intervals are fake, so the reads' own waiting still runs.
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const moved = boardOf([
+			{ ...OWN_LANE, cards: [boardCard(12, "in_progress", "Building")] },
+		]);
+		const loadBoard = vi
+			.fn<(id: string) => Promise<Board>>()
+			.mockResolvedValueOnce(ONE_CARD)
+			.mockResolvedValue(moved);
+		renderPage({ loadBoard });
+		const board = await screen.findByRole("region", { name: "Board" });
+		expect(
+			within(within(board).getByRole("group", { name: "Queued" })).getByText(
+				"Card 12",
+			),
+		).toBeTruthy();
+		expect(loadBoard).toHaveBeenCalledTimes(1);
+
+		await vi.advanceTimersByTimeAsync(BOARD_EVERY_MS - 1);
+		expect(loadBoard).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
+		await waitFor(() => expect(loadBoard).toHaveBeenCalledTimes(2));
+		// The card moved, without a reload.
+		await within(
+			within(await screen.findByRole("region", { name: "Board" })).getByRole(
+				"group",
+				{ name: "In progress" },
+			),
+		).findByText("Card 12");
+
+		// The window regaining focus reads it at once.
+		window.dispatchEvent(new Event("focus"));
+		await waitFor(() => expect(loadBoard).toHaveBeenCalledTimes(3));
+
+		// Once the page closes, it is read no more.
+		cleanup();
+		window.dispatchEvent(new Event("focus"));
+		await vi.advanceTimersByTimeAsync(BOARD_EVERY_MS * 3);
+		expect(loadBoard).toHaveBeenCalledTimes(3);
+	});
+
+	test("a board read that fails after one that worked keeps the board, with no alert", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const loadBoard = vi
+			.fn<(id: string) => Promise<Board>>()
+			.mockResolvedValueOnce(ONE_CARD)
+			.mockRejectedValue(new Error("503"));
+		renderPage({ loadBoard });
+		const board = await screen.findByRole("region", { name: "Board" });
+
+		await vi.advanceTimersByTimeAsync(BOARD_EVERY_MS);
+		await waitFor(() => expect(loadBoard).toHaveBeenCalledTimes(2));
+		expect(within(board).getByText("Card 12")).toBeTruthy();
+		expect(
+			screen.queryByText("The board could not be read. Try again."),
+		).toBeNull();
 	});
 });
 
@@ -2338,46 +2460,38 @@ describe("a project's values", () => {
 });
 
 describe("a project's page, cards first", () => {
-	const card = (
-		number: number,
-		state: string,
-		reason: string | null = null,
-	): CardView => ({
-		number,
-		title: `Card ${number}`,
-		web_url: `https://github.com/Adamniels/Personal-platform/issues/${number}`,
-		state,
-		reason,
-		waits_for: [],
-		priority: "none",
-		changed_at: "2026-11-17T11:00:00+00:00",
-	});
-
 	/** A feature of three cards and seven cards on their own: two being built,
-	 * two needing me, two queued and three done, and one ignored, in none. */
-	const CARDS: { cards: CardView[]; features: FeatureView[] } = {
-		features: [
-			{
-				number: 40,
-				title: "Export the feeding plan",
-				web_url: "https://github.com/Adamniels/Personal-platform/issues/40",
-				state: "building",
-				reason: null,
-				priority: "none",
-				changed_at: "2026-11-17T11:00:00+00:00",
-				cards: [card(43, "done"), card(41, "building"), card(42, "queued")],
-			},
-		],
-		cards: [
-			card(12, "waiting_for_owner"),
-			card(13, "needs_answers"),
-			card(14, "reviewing"),
-			card(15, "held", "Held by the label devflow-hold"),
-			card(16, "done"),
-			card(17, "done"),
-			card(18, "ignored", "octo-stranger is not a trusted account"),
-		],
-	};
+	 * two needing me, two queued, one in backlog and three done. */
+	const BOARD = boardOf([
+		{
+			kind: "feature",
+			number: 40,
+			title: "Export the feeding plan",
+			web_url: "https://github.com/Adamniels/Personal-platform/issues/40",
+			state: "building",
+			progress: { merged: 1, total: 3 },
+			collapsed: false,
+			merged_on: null,
+			actions: [],
+			cards: [
+				boardCard(43, "done", "Merged · 16 Nov"),
+				boardCard(41, "in_progress", "Building"),
+				boardCard(42, "queued", "Waits for #41"),
+			],
+		},
+		{
+			...OWN_LANE,
+			cards: [
+				boardCard(12, "needs_you", "Approved. Waits for your merge"),
+				boardCard(13, "needs_you", "Waits for your answers"),
+				boardCard(14, "in_progress", "Review"),
+				boardCard(15, "queued", "Held"),
+				boardCard(16, "done", "Merged · 15 Nov"),
+				boardCard(17, "done", "Merged · 14 Nov"),
+				boardCard(18, "backlog", "octo-stranger is not a trusted account"),
+			],
+		},
+	]);
 
 	/** The rule a selector's block holds in the page's CSS. */
 	const rule = (selector: string): string => {
@@ -2386,7 +2500,7 @@ describe("a project's page, cards first", () => {
 	};
 
 	test("the header shows the name, the summary line and the stat pills", async () => {
-		const { back } = renderPage({ loadCards: () => Promise.resolve(CARDS) });
+		const { back } = renderPage({ loadBoard: () => Promise.resolve(BOARD) });
 
 		// The name as the page title, in the heading font at the display size.
 		const name = await screen.findByRole("heading", {
@@ -2413,9 +2527,9 @@ describe("a project's page, cards first", () => {
 		expect(rule(".caption")).toMatch(/font-family:\s*var\(--font-mono\)/);
 		expect(rule(".caption")).toMatch(/text-transform:\s*uppercase/);
 
-		// One summary line, counted from the cards, ignored in none.
+		// One summary line, counted from the board's columns.
 		const line = await header.findByText(
-			"9 cards: 2 being built, 2 need you, 2 queued, 3 done.",
+			"10 cards: 2 being built, 2 need you, 2 queued, 1 in backlog, 3 done.",
 		);
 		expect(line.classList.contains(styles.summary as string)).toBe(true);
 		expect(rule(".summary")).toMatch(/font-size:\s*var\(--text-body-lg-size\)/);
@@ -2437,8 +2551,7 @@ describe("a project's page, cards first", () => {
 			loadProjects: vi.fn(() =>
 				Promise.resolve([{ ...PLATFORM, last_read_at: null }]),
 			),
-			loadCards: () =>
-				Promise.resolve({ cards: [card(12, "queued")], features: [] }),
+			loadBoard: () => Promise.resolve(ONE_CARD),
 		});
 
 		expect(
@@ -2587,12 +2700,12 @@ describe("a project's page, cards first", () => {
 				again_asked: false,
 			},
 		};
-		const { loadCards } = renderPage({ setup: failing });
+		const { loadBoard } = renderPage({ setup: failing });
 
 		// Setting up: its steps in place of the cards, which are not read.
 		const setup = await screen.findByRole("article", { name: "Setting it up" });
-		expect(screen.queryByRole("region", { name: "Cards" })).toBeNull();
-		expect(loadCards).not.toHaveBeenCalled();
+		expect(screen.queryByRole("region", { name: "Board" })).toBeNull();
+		expect(loadBoard).not.toHaveBeenCalled();
 		// In the cards column, before the side column's workers.
 		expect(
 			setup.compareDocumentPosition(await panel()) &
@@ -2603,10 +2716,10 @@ describe("a project's page, cards first", () => {
 		// Registered, a newer version's check failed: above the cards.
 		renderPage({
 			setup: { ...failing, state: "registered" },
-			loadCards: () => Promise.resolve(CARDS),
+			loadBoard: () => Promise.resolve(BOARD),
 		});
 		const above = await screen.findByRole("article", { name: "Check failed" });
-		const cards = await screen.findByRole("region", { name: "Cards" });
+		const cards = await screen.findByRole("region", { name: "Board" });
 		expect(
 			above.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();

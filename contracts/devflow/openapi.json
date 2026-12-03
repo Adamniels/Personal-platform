@@ -118,6 +118,9 @@
             },
             "type": "array"
           },
+          "card": {
+            "type": "boolean"
+          },
           "column": {
             "type": "string"
           },
@@ -155,6 +158,7 @@
           "number",
           "title",
           "web_url",
+          "card",
           "column",
           "line",
           "tags",
@@ -199,6 +203,12 @@
           "kind": {
             "type": "string"
           },
+          "merged_on": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "number": {
             "format": "int32",
             "type": [
@@ -240,6 +250,7 @@
           "state",
           "progress",
           "collapsed",
+          "merged_on",
           "actions",
           "cards"
         ],
@@ -7721,7 +7732,7 @@
     },
     "/devflow/api/projects/{id}/board": {
       "get": {
-        "description": "The project's board as its last read found it: columns, each column's key, backlog, queued, in_progress, needs_you and done in that order, and count, its cards across every lane, collapsed ones included; and lanes, started features first by when they started, then features not started, newest issue first, then finished features, merged, collapsed, until 14 days after they merged, then the lane on their own, always last. A lane has its kind, feature or own, number, title and web_url, its parent's, null for own, whose title is \"On their own\", state, the feature's stored state, not_started for an unlabelled issue with sub-issues, null for own, progress, merged and total of a labelled feature's cards, null otherwise, collapsed, actions, and cards: a feature's in sub-issue order, then its sub-issues that are no card; on their own in the order cards are handed out, high, none, low, each oldest first. A card has its number, title and web_url, column, its column's key, line, one sentence of where it is, tags, actions, what it offers, of start, back_to_backlog, hold, release, review, unreview, priority, merge, send_back and done, and merge, with head_commit, the commit merging it names, only while it waits for the owner's merge, null otherwise. Done holds cards and issues of the last 14 days. Read from what Dev flow stored, never from GitHub; every text from GitHub is to be shown as text. 404 for a project the caller does not have. Without a valid token, 401 with an empty body.",
+        "description": "The project's board as its last read found it: columns, each column's key, backlog, queued, in_progress, needs_you and done in that order, and count, its cards across every lane, collapsed ones included; and lanes, started features first by when they started, then features not started, newest issue first, then finished features, merged, collapsed, until 14 days after they merged, then the lane on their own, always last. A lane has its kind, feature or own, number, title and web_url, its parent's, null for own, whose title is \"On their own\", state, the feature's stored state, not_started for an unlabelled issue with sub-issues, null for own, progress, merged and total of a labelled feature's cards, null otherwise, collapsed, merged_on, the day a finished feature merged in the user's zone, as 2 Dec, null otherwise, actions, and cards: a feature's in sub-issue order, then its sub-issues that are no card; on their own in the order cards are handed out, high, none, low, each oldest first. A card has its number, title and web_url, card, whether Dev flow holds a card for it, false for an issue that is no card, column, its column's key, line, one sentence of where it is, tags, actions, what it offers, of start, back_to_backlog, hold, release, review, unreview, priority, merge, send_back and done, and merge, with head_commit, the commit merging it names, only while it waits for the owner's merge, null otherwise. Done holds cards and issues of the last 14 days. Read from what Dev flow stored, never from GitHub; every text from GitHub is to be shown as text. 404 for a project the caller does not have. Without a valid token, 401 with an empty body.",
         "operationId": "getBoard",
         "parameters": [
           {

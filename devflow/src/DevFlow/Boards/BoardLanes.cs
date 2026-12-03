@@ -10,12 +10,14 @@ public sealed record BoardMerge(string HeadCommit);
 /// <param name="Number">The issue's number.</param>
 /// <param name="Title">The issue's title as last read; plain text to show as text.</param>
 /// <param name="WebUrl">Where the issue is on GitHub.</param>
+/// <param name="Card">Whether Dev flow holds a card for it, and so a card's page; false for an issue
+/// that is no card.</param>
 /// <param name="Column">The key of its column.</param>
 /// <param name="Line">One line of where it is, a sentence.</param>
 /// <param name="Tags">Its tags, in order.</param>
 /// <param name="Actions">What it offers, by <see cref="BoardActions.For(BoardEntry, bool)"/>.</param>
 /// <param name="Merge">What merging it names, only while it waits for the owner's merge.</param>
-public sealed record BoardCard(int Number, string Title, string WebUrl, string Column, string Line, IReadOnlyList<string> Tags, IReadOnlyList<string> Actions, BoardMerge? Merge);
+public sealed record BoardCard(int Number, string Title, string WebUrl, bool Card, string Column, string Line, IReadOnlyList<string> Tags, IReadOnlyList<string> Actions, BoardMerge? Merge);
 
 /// <summary>How many of a feature's cards are done, of all of them.</summary>
 public sealed record BoardProgress(int Merged, int Total);
@@ -29,9 +31,11 @@ public sealed record BoardProgress(int Merged, int Total);
 /// sub-issues; null for the cards on their own.</param>
 /// <param name="Progress">How many of a labelled feature's cards are done; null otherwise.</param>
 /// <param name="Collapsed">Whether it is a finished feature, shown folded to one line.</param>
+/// <param name="MergedOn">The day a finished feature merged, in the user's zone, as <c>2 Dec</c>;
+/// null for every other lane.</param>
 /// <param name="Actions">What it offers, by <see cref="BoardActions.For(BoardLaneFacts)"/>.</param>
 /// <param name="Cards">Its cards, in their order.</param>
-public sealed record BoardLane(string Kind, int? Number, string Title, string? WebUrl, string? State, BoardProgress? Progress, bool Collapsed, IReadOnlyList<string> Actions, IReadOnlyList<BoardCard> Cards);
+public sealed record BoardLane(string Kind, int? Number, string Title, string? WebUrl, string? State, BoardProgress? Progress, bool Collapsed, string? MergedOn, IReadOnlyList<string> Actions, IReadOnlyList<BoardCard> Cards);
 
 /// <summary>What <c>GET /devflow/api/projects/{id}/board</c> answers.</summary>
 public sealed record Board(IReadOnlyList<BoardColumn> Columns, IReadOnlyList<BoardLane> Lanes);
@@ -105,7 +109,7 @@ public static class BoardLanes
         {
             var placed = BoardPlace.Of(entry, mostRounds, zone, onItsOwn ? entry.Parent : null);
             return new BoardCard(
-                entry.Number, entry.Title, entry.WebUrl, placed.Column, placed.Line, placed.Tags,
+                entry.Number, entry.Title, entry.WebUrl, entry.State is not null, placed.Column, placed.Line, placed.Tags,
                 BoardActions.For(entry, onItsOwn),
                 entry.WaitsForMerge ? new BoardMerge(entry.MergeHead!) : null);
         }
@@ -127,6 +131,7 @@ public static class BoardLanes
                 "feature", feature.Number, feature.Title, feature.WebUrl, feature.State,
                 new BoardProgress(own.Count(card => card.State == "done"), own.Count),
                 isFinished,
+                isFinished ? BoardPlace.Day(feature.ChangedAt, zone) : null,
                 BoardActions.For(new BoardLaneFacts(feature.State, feature.ForReview, own.Any(card => card.Started))),
                 [.. own.Concat(closedSubs).Where(entry => isFinished || Recent(entry)).Select(entry => Shown(entry, onItsOwn: false))]);
             if (isFinished)
@@ -146,7 +151,7 @@ public static class BoardLanes
         foreach (var parent in notStarted)
         {
             waiting.Add((parent.Number, new BoardLane(
-                "feature", parent.Number, parent.Title, parent.WebUrl, NotStarted, null, false,
+                "feature", parent.Number, parent.Title, parent.WebUrl, NotStarted, null, false, null,
                 BoardActions.For(new BoardLaneFacts(NotStarted, parent.ForReview, false)),
                 [.. loose.Where(issue => issue.Parent == parent.Number && Recent(issue)).OrderBy(issue => issue.Number).Select(issue => Shown(issue, onItsOwn: false))])));
         }
@@ -163,7 +168,7 @@ public static class BoardLanes
             .. started.OrderBy(pair => pair.Feature.StartedAt ?? pair.Feature.ChangedAt).ThenBy(pair => pair.Feature.Number).Select(pair => pair.Lane),
             .. waiting.OrderByDescending(pair => pair.Number).Select(pair => pair.Lane),
             .. finished.OrderByDescending(pair => pair.Feature.ChangedAt).ThenByDescending(pair => pair.Feature.Number).Select(pair => pair.Lane),
-            new BoardLane("own", null, OnTheirOwn, null, null, null, false, [], [.. onTheirOwn.Select(entry => Shown(entry, onItsOwn: true))]),
+            new BoardLane("own", null, OnTheirOwn, null, null, null, false, null, [], [.. onTheirOwn.Select(entry => Shown(entry, onItsOwn: true))]),
         ];
         var shown = lanes.SelectMany(lane => lane.Cards).ToList();
         return new Board([.. BoardColumns.All.Select(key => new BoardColumn(key, shown.Count(card => card.Column == key)))], lanes);

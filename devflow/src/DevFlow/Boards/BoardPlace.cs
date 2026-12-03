@@ -96,6 +96,12 @@ public static class BoardPlace
     /// <summary>The day it ended, in the user's zone, as <c>1 Dec</c>.</summary>
     private static string Day(BoardEntry entry, TimeZoneInfo zone) =>
         entry.EndedAt is { } at
-            ? TimeZoneInfo.ConvertTime(at, zone).ToString("d MMM", CultureInfo.InvariantCulture)
+            ? Day(at, zone)
             : throw new ArgumentException("a card or issue in Done has when it ended", nameof(entry));
+
+    /// <summary>A day in the user's zone, as <c>1 Dec</c>, the way every date on the board is said.</summary>
+    /// <param name="at">The moment.</param>
+    /// <param name="zone">The user's zone.</param>
+    public static string Day(DateTimeOffset at, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTime(at, zone).ToString("d MMM", CultureInfo.InvariantCulture);
 }

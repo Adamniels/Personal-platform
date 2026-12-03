@@ -1,0 +1,271 @@
+/* A project's board: one card, the five columns' header row, then a lane per
+   feature and the cards on their own, from "Kanban column and card" in
+   design/DESIGN.md. The five columns share the board's width equally, in the
+   header and in every lane, so they line up down the page and nothing
+   scrolls sideways. */
+.board {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	min-width: 0;
+	padding: var(--card-pad);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+}
+
+.grid {
+	display: grid;
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+	gap: var(--space-2);
+	min-width: 0;
+}
+
+.columns {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.column {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--space-2);
+	min-width: 0;
+	padding: 0 var(--space-3);
+}
+
+.columnName {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	color: var(--text-2);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+	font-weight: 600;
+}
+
+.count {
+	color: var(--text-2);
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	line-height: var(--text-mono-line);
+	font-variant-numeric: tabular-nums;
+}
+
+.lane {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+}
+
+.laneHeader {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2) var(--space-3);
+	min-width: 0;
+}
+
+/* A finished feature folded to one line, an inset on --surface-2. */
+.folded {
+	padding: var(--space-2) var(--space-3);
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+}
+
+.chevron {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: var(--control-h);
+	height: var(--control-h);
+	padding: 0;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-full);
+	background: var(--surface);
+	color: var(--text-2);
+	cursor: pointer;
+}
+
+.chevron svg {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.chevron:hover {
+	color: var(--text);
+}
+
+.laneNumber,
+.counted,
+.mergedOn {
+	color: var(--text-2);
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	line-height: var(--text-mono-line);
+	font-variant-numeric: tabular-nums;
+}
+
+.heading {
+	min-width: 0;
+	margin: 0;
+}
+
+.laneTitle {
+	min-width: 0;
+	margin: 0;
+	border-radius: var(--radius-sm);
+	color: var(--text);
+	font-family: var(--font-heading);
+	font-size: var(--text-h2-size);
+	line-height: var(--text-h2-line);
+	font-weight: 600;
+	text-transform: uppercase;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+a.laneTitle:hover,
+a.foldedTitle:hover,
+a.cardTitle:hover {
+	text-decoration: underline;
+}
+
+.foldedTitle {
+	min-width: 0;
+	border-radius: var(--radius-sm);
+	color: var(--text);
+	font-weight: 600;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+.progress {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+}
+
+.steps {
+	width: 160px;
+}
+
+.cell {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	min-width: 0;
+	min-height: var(--row-h);
+	padding: var(--space-2);
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+}
+
+/* The column's name in its cell, shown only where the cells stack. */
+.cellName {
+	display: none;
+	margin: 0;
+	color: var(--text-2);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+	font-weight: 600;
+}
+
+.cards {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.card {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space-1);
+	min-width: 0;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--surface);
+	overflow-wrap: anywhere;
+}
+
+/* A card that needs the owner: the accent outline, in place of its border. */
+.needsYou {
+	border-color: var(--accent-border);
+}
+
+.number {
+	border-radius: var(--radius-sm);
+	color: var(--text-2);
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	line-height: var(--text-mono-line);
+	font-variant-numeric: tabular-nums;
+	text-decoration: none;
+}
+
+a.number:hover {
+	color: var(--text);
+}
+
+.cardTitle {
+	max-width: 100%;
+	border-radius: var(--radius-sm);
+	color: var(--text);
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	font-weight: 500;
+	text-decoration: none;
+}
+
+.line {
+	max-width: 100%;
+	margin: 0;
+	color: var(--text-2);
+	font-size: var(--text-small-size);
+	line-height: var(--text-small-line);
+}
+
+.tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1);
+	margin-top: var(--space-1);
+}
+
+/* "Your step" in the needs you colours; every other tag a plain badge. */
+.tags .yourStep {
+	background: var(--accent-soft);
+	color: var(--accent-text);
+}
+
+.error {
+	margin: 0;
+	color: var(--danger);
+}
+
+/* Until "The board on the phone": each lane's five cells stacked, each with
+   its column's name, and the header row given way to those names. */
+@media (max-width: 639.98px) {
+	.grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.columns {
+		display: none;
+	}
+
+	.cellName {
+		display: block;
+	}
+}

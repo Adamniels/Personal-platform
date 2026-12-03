@@ -58,7 +58,7 @@ function openAt(path: string, pauses: PausesApi = RUNS) {
 				retrySlot: () => new Promise(() => {}),
 				loadSettings: () => new Promise(() => {}),
 				saveSettings: () => new Promise(() => {}),
-				loadCards: () => new Promise(() => {}),
+				loadBoard: () => new Promise(() => {}),
 				loadSetup: () => new Promise(() => {}),
 				checkAgain: () => Promise.resolve(),
 				mergeSetup: () => Promise.resolve(),
