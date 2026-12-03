@@ -1,0 +1,208 @@
+using Dapper;
+
+using DevFlow.Cards;
+
+using PlatformData;
+
+namespace DevFlow.Boards;
+
+/// <summary>
+/// A project's board, read through the door as the project's user from what Dev flow stored: its
+/// cards and features, and <c>project_issues</c>, which each read of the project fills; never from
+/// GitHub. See "The board" in devflow/README.md.
+/// </summary>
+public static class BoardStore
+{
+    /// <summary>
+    /// The project's board at <paramref name="now"/>, or null when the user has no such project.
+    /// Each card takes its labels, and the parent it is a sub-issue of, from its stored issue, and
+    /// is marked for review by its own label or its feature's parent's; an issue that is neither a
+    /// card nor a labelled feature's parent is placed by its labels. Labels are matched whatever
+    /// their case, as picking matches them.
+    /// </summary>
+    public static async Task<Board?> Read(UserDb database, Guid userId, Guid projectId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        return await database.InUserTransaction<Board?>(userId, async transaction =>
+        {
+            var labels = await transaction.Connection!.QuerySingleOrDefaultAsync<Labels>(new CommandDefinition(
+                """
+                SELECT s.pickup_label AS Pickup, s.owner_task_label AS OwnerStep, s.review_label AS Review
+                FROM projects p LEFT JOIN project_settings s ON s.project_id = p.id
+                WHERE p.id = @projectId
+                """,
+                new { projectId },
+                transaction,
+                cancellationToken: cancellationToken));
+            if (labels is null)
+            {
+                return null;
+            }
+
+            var mostRounds = (await Projects.RunSettings.Read(transaction, projectId, cancellationToken))?.FixRoundsCard ?? Projects.RunSettings.Defaults.FixRoundsCard;
+            var zone = await DevFlowTime.ZoneOf(transaction, cancellationToken);
+            var issues = (await transaction.Connection!.QueryAsync<IssueRow>(new CommandDefinition(
+                """
+                SELECT number AS Number, title AS Title, web_url AS WebUrl, open AS Open, closed_at AS ClosedAt,
+                       parent_number AS Parent, sub_issues AS SubIssues, labels AS Labels, waits_for AS WaitsFor
+                FROM project_issues WHERE project_id = @projectId
+                """,
+                new { projectId },
+                transaction,
+                cancellationToken: cancellationToken))).ToDictionary(issue => issue.Number);
+            var features = (await transaction.Connection!.QueryAsync<FeatureRow>(new CommandDefinition(
+                """
+                SELECT f.number AS Number, f.title AS Title, f.web_url AS WebUrl, f.state AS State, f.changed_at AS ChangedAt,
+                       (SELECT min(r.started_at) FROM runs r
+                        WHERE r.project_id = f.project_id
+                          AND (r.feature_number = f.number
+                               OR r.card_number IN (SELECT c.number FROM cards c WHERE c.project_id = f.project_id AND c.feature_id = f.id))) AS StartedAt
+                FROM features f WHERE f.project_id = @projectId
+                """,
+                new { projectId },
+                transaction,
+                cancellationToken: cancellationToken))).ToList();
+            var cards = (await transaction.Connection!.QueryAsync<CardRow>(new CommandDefinition(
+                $"""
+                SELECT cards.number AS Number, cards.title AS Title, cards.web_url AS WebUrl, cards.state AS State,
+                       {CardStore.ShownReason} AS Reason, cards.waits_for AS WaitsFor, cards.priority AS Priority,
+                       f.number AS Feature, cards.position AS Position, cards.sent_backs AS SentBacks,
+                       cards.fix_rounds AS FixRounds, cards.fix_round AS FixRound, cards.changed_at AS ChangedAt,
+                       CASE WHEN cards.state = 'waiting_for_owner' AND cards.pull_request_number IS NOT NULL THEN
+                           (SELECT r.head_commit FROM runs r
+                            WHERE r.project_id = cards.project_id AND r.card_number = cards.number
+                              AND r.kind IN ('build', 'fix') AND r.result = 'succeeded'
+                            ORDER BY r.started_at DESC, r.id DESC LIMIT 1)
+                       END AS MergeHead
+                FROM cards LEFT JOIN features f ON f.id = cards.feature_id
+                WHERE cards.project_id = @projectId
+                """,
+                new { projectId },
+                transaction,
+                cancellationToken: cancellationToken))).ToList();
+
+            static bool Has(IssueRow? issue, string? label) => issue is not null && label is not null && issue.Labels.Contains(label, StringComparer.OrdinalIgnoreCase);
+            var featureNumbers = features.Select(feature => feature.Number).ToHashSet();
+            var cardNumbers = cards.Select(card => card.Number).ToHashSet();
+            var entries = new List<BoardEntry>();
+            foreach (var card in cards)
+            {
+                var issue = issues.GetValueOrDefault(card.Number);
+                entries.Add(new BoardEntry
+                {
+                    Number = card.Number,
+                    Title = card.Title,
+                    WebUrl = card.WebUrl,
+                    State = card.State,
+                    Reason = card.Reason,
+                    WaitsFor = card.WaitsFor,
+                    Open = card.State != "done",
+                    PickupLabelled = true,
+                    OwnerStepLabelled = Has(issue, labels.OwnerStep),
+                    ForReview = Has(issue, labels.Review),
+                    FeatureForReview = card.Feature is { } feature && Has(issues.GetValueOrDefault(feature), labels.Review),
+                    Priority = card.Priority,
+                    Parent = issue?.Parent,
+                    SubIssues = issue?.SubIssues ?? 0,
+                    Feature = card.Feature,
+                    Position = card.Position,
+                    Started = CardStore.Started(card.State, card.SentBacks),
+                    FixRounds = card.FixRounds,
+                    FixRound = card.FixRound,
+                    MergeHead = card.MergeHead,
+                    EndedAt = card.State == "done" ? Utc(card.ChangedAt) : null,
+                });
+            }
+
+            foreach (var issue in issues.Values.Where(issue => !cardNumbers.Contains(issue.Number) && !featureNumbers.Contains(issue.Number)))
+            {
+                entries.Add(new BoardEntry
+                {
+                    Number = issue.Number,
+                    Title = issue.Title,
+                    WebUrl = issue.WebUrl,
+                    WaitsFor = [.. issue.WaitsFor.Select(number => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"#{number}"))],
+                    Open = issue.Open,
+                    PickupLabelled = Has(issue, labels.Pickup),
+                    OwnerStepLabelled = Has(issue, labels.OwnerStep),
+                    ForReview = Has(issue, labels.Review),
+                    Priority = CardPicker.Priority(issue.Labels),
+                    Parent = issue.Parent,
+                    SubIssues = issue.SubIssues,
+                    EndedAt = issue.ClosedAt is { } closed ? Utc(closed) : null,
+                });
+            }
+
+            return BoardLanes.Build(
+                [.. features.Select(feature => new BoardFeature(
+                    feature.Number, feature.Title, feature.WebUrl, feature.State, Has(issues.GetValueOrDefault(feature.Number), labels.Review),
+                    feature.StartedAt is { } at ? Utc(at) : null, Utc(feature.ChangedAt)))],
+                entries,
+                mostRounds,
+                now,
+                zone);
+        }, cancellationToken);
+    }
+
+    private static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
+
+    /// <summary>The project's labels; each null only for a project with no settings row.</summary>
+    private sealed record Labels(string? Pickup, string? OwnerStep, string? Review);
+
+    /// <summary>A stored issue, set by property: Dapper reads an array no constructor parameter
+    /// matches.</summary>
+    private sealed class IssueRow
+    {
+        public int Number { get; init; }
+
+        public string Title { get; init; } = "";
+
+        public string WebUrl { get; init; } = "";
+
+        public bool Open { get; init; }
+
+        public DateTime? ClosedAt { get; init; }
+
+        public int? Parent { get; init; }
+
+        public int SubIssues { get; init; }
+
+        public string[] Labels { get; init; } = [];
+
+        public int[] WaitsFor { get; init; } = [];
+    }
+
+    private sealed record FeatureRow(int Number, string Title, string WebUrl, string State, DateTime ChangedAt, DateTime? StartedAt);
+
+    /// <summary>A stored card, set by property, as <see cref="IssueRow"/> is.</summary>
+    private sealed class CardRow
+    {
+        public int Number { get; init; }
+
+        public string Title { get; init; } = "";
+
+        public string WebUrl { get; init; } = "";
+
+        public string State { get; init; } = "";
+
+        public string? Reason { get; init; }
+
+        public string[] WaitsFor { get; init; } = [];
+
+        public string Priority { get; init; } = "";
+
+        public int? Feature { get; init; }
+
+        public int? Position { get; init; }
+
+        public int SentBacks { get; init; }
+
+        public int FixRounds { get; init; }
+
+        public int? FixRound { get; init; }
+
+        public DateTime ChangedAt { get; init; }
+
+        public string? MergeHead { get; init; }
+    }
+}

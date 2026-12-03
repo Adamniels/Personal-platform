@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 using DevFlow.Acting;
+using DevFlow.Boards;
 using DevFlow.Cards;
 using DevFlow.ClaudeLogin;
 using DevFlow.CodeHost;
@@ -296,6 +297,7 @@ public static class DevFlowApp
         app.MapRunLog();
         app.MapOwnerStops();
         app.MapCards();
+        app.MapBoard();
         app.MapCardScreenshots();
         app.MapFeatures();
         app.MapRecipe();

@@ -248,6 +248,26 @@ public sealed class ContractTests
     }
 
     [Fact]
+    public async Task TheBoardRouteIsInTheSchema()
+    {
+        // The board's route and its answer, so the page is written against the same shape the
+        // route answers.
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(Schema, TestContext.Current.CancellationToken))!;
+        var board = document["paths"]!["/devflow/api/projects/{id}/board"]?["get"];
+        Assert.Equal("getBoard", (string?)board?["operationId"]);
+        Assert.Equal("#/components/schemas/Board", (string?)board!["responses"]?["200"]?["content"]?["application/json"]?["schema"]?["$ref"]);
+        Assert.True(board["responses"]!.AsObject().ContainsKey("404"), "the board answers 404");
+        var schemas = document["components"]!["schemas"]!;
+        string[] Properties(string name) => [.. schemas[name]!["properties"]!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal)];
+        Assert.Equal(["columns", "lanes"], Properties("Board"));
+        Assert.Equal(["count", "key"], Properties("BoardColumn"));
+        Assert.Equal(["actions", "cards", "collapsed", "kind", "number", "progress", "state", "title", "web_url"], Properties("BoardLane"));
+        Assert.Equal(["actions", "column", "line", "merge", "number", "tags", "title", "web_url"], Properties("BoardCard"));
+        Assert.Equal(["head_commit"], Properties("BoardMerge"));
+        Assert.Equal(["merged", "total"], Properties("BoardProgress"));
+    }
+
+    [Fact]
     public async Task TheReportSchemaIsTheReportType()
     {
         // contracts/devflow/report.schema.json is what Report.Schema() writes, the schema every job

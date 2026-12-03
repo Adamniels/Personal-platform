@@ -118,7 +118,7 @@ features" in `High-level/docs/platform-architecture.md`.
   world in it, setting up a project, with the setup run, its command, its report and its pull request, the check at registration, the settings step, sending a failed check back, a project's values, sealed in the vault, their step and routes, carried by the jobs that run its code and scrubbed from what is stored and posted, its steps and its routes, linking a user's GitHub account and the one way to a token that acts as them,
   connecting a repository with its routes and tables, a project's settings, its schedules and the user's time zone, its daily budget, and its cards with
   their routes and tables, its features, labelled parents with their sub-issues as cards, with
-  their table, watching each project's default branch and each open feature's with the resume
+  their table, the board, with its route, its columns, lanes and the one rule of its actions, watching each project's default branch and each open feature's with the resume
   route and its tables, what waits for the owner, the loop that
   reads it and refreshing a project, merging and sending back from the page and what each refusal
   means, a worker's key per slot, minted by its machine, the worker scheme and the worker API with their routes and
@@ -153,7 +153,7 @@ features" in `High-level/docs/platform-architecture.md`.
   and why its fake sits there, acting as the owner on GitHub, projects, why the time zone is the user's and why a schedule is wall clock, a project's summary and its card groups, and how a
   loop learns whose they are, reading this repository's runner and the conventions it knows, reading every project
   into a stored picture the pages read instead of GitHub, cards and how one is picked, with why only
-  the owner's own count and why the settings table holds only what is read, acting from the page as the owner and
+  the owner's own count and why the settings table holds only what is read, the board, with why its columns come from Dev flow's state and its actions from one rule, acting from the page as the owner and
   never as the app, the program's own writes as the app with a key narrowed to one purpose,
   watching the default branch, what is fine there, what stops a project and how it is resumed,
   and a feature's branch, watched from its creation, with why a job's own push is judged when its

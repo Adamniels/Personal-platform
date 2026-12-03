@@ -430,6 +430,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/projects/{id}/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The project's board
+         * @description The project's board as its last read found it: columns, each column's key, backlog, queued, in_progress, needs_you and done in that order, and count, its cards across every lane, collapsed ones included; and lanes, started features first by when they started, then features not started, newest issue first, then finished features, merged, collapsed, until 14 days after they merged, then the lane on their own, always last. A lane has its kind, feature or own, number, title and web_url, its parent's, null for own, whose title is "On their own", state, the feature's stored state, not_started for an unlabelled issue with sub-issues, null for own, progress, merged and total of a labelled feature's cards, null otherwise, collapsed, actions, and cards: a feature's in sub-issue order, then its sub-issues that are no card; on their own in the order cards are handed out, high, none, low, each oldest first. A card has its number, title and web_url, column, its column's key, line, one sentence of where it is, tags, actions, what it offers, of start, back_to_backlog, hold, release, review, unreview, priority, merge, send_back and done, and merge, with head_commit, the commit merging it names, only while it waits for the owner's merge, null otherwise. Done holds cards and issues of the last 14 days. Read from what Dev flow stored, never from GitHub; every text from GitHub is to be shown as text. 404 for a project the caller does not have. Without a valid token, 401 with an empty body.
+         */
+        get: operations["getBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/projects/{id}/cards": {
         parameters: {
             query?: never;
@@ -1546,6 +1566,47 @@ export interface components {
         };
         Attention: {
             attention: boolean;
+        };
+        Board: {
+            columns: components["schemas"]["BoardColumn"][];
+            lanes: components["schemas"]["BoardLane"][];
+        };
+        BoardCard: {
+            actions: string[];
+            column: string;
+            line: string;
+            merge: null | components["schemas"]["BoardMerge"];
+            /** Format: int32 */
+            number: number;
+            tags: string[];
+            title: string;
+            web_url: string;
+        };
+        BoardColumn: {
+            /** Format: int32 */
+            count: number;
+            key: string;
+        };
+        BoardLane: {
+            actions: string[];
+            cards: components["schemas"]["BoardCard"][];
+            collapsed: boolean;
+            kind: string;
+            /** Format: int32 */
+            number: null | number;
+            progress: null | components["schemas"]["BoardProgress"];
+            state: null | string;
+            title: string;
+            web_url: null | string;
+        };
+        BoardMerge: {
+            head_commit: string;
+        };
+        BoardProgress: {
+            /** Format: int32 */
+            merged: number;
+            /** Format: int32 */
+            total: number;
         };
         BudgetHold: {
             /** Format: int64 */
@@ -4090,6 +4151,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
             };
             /** @description Unauthorized */
             401: {
