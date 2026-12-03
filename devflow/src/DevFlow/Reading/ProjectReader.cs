@@ -442,7 +442,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
     {
         var repository = new Repository(target.Installation, target.RepositoryId, target.Owner, target.Name);
         var since = ProjectIssues.Since(now, DevFlowTime.Zone(target.TimeZone));
-        return await ProjectIssues.Read(host, userId, repository, since, cancellationToken) switch
+        return await ProjectIssues.Read(host, userId, repository, target.OwnerTaskLabel, since, cancellationToken) switch
         {
             CodeHostResult<IReadOnlyList<ReadIssue>>.Found { Value: var found } => (found, null),
             CodeHostResult<IReadOnlyList<ReadIssue>>.NotFound => ([], RepositoryNotFound),

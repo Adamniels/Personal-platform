@@ -185,6 +185,56 @@ public sealed class ProjectIssuesTests
         Assert.All(replaced, issue => Assert.Equal(reading.Time.GetUtcNow().UtcDateTime, issue.ReadAt));
     }
 
+    /// <summary>
+    /// The open blockers of an open issue carrying the owner's step label, whatever its case, are
+    /// read and stored, whether or not it is labelled for Dev flow, so the board can tell a step
+    /// something still blocks from one nothing blocks. No other issue's blockers are read: only the
+    /// steps need them, and a card's stay with the card.
+    /// </summary>
+    [Fact]
+    public async Task AnOwnerStepsBlockersAreRead()
+    {
+        var (reading, project) = await Start();
+        await using var owned = reading;
+        var now = reading.Time.GetUtcNow();
+        Stage(reading,
+        [
+            Issue(20, labels: ["Owner-Task"], blockedBy: [21, 22]),
+            Issue(21),
+            Issue(22, open: false, closedAt: now.AddDays(-30)),
+            Issue(23, labels: ["devflow", "owner-task"], blockedBy: [21]),
+            Issue(24, blockedBy: [21]),
+            Issue(25, labels: ["owner-task"], open: false, closedAt: now.AddDays(-1), blockedBy: [21]),
+            Issue(26, labels: ["owner-task"]),
+        ]);
+
+        await Read(reading, project);
+        var stored = (await Issues(reading, project)).ToDictionary(issue => issue.Number);
+        Assert.Equal([21], stored[20].WaitsFor);
+        Assert.Equal([21], stored[23].WaitsFor);
+        Assert.Empty(stored[24].WaitsFor);
+        Assert.Empty(stored[25].WaitsFor);
+        Assert.Empty(stored[26].WaitsFor);
+
+        // Blocked-by is asked of the open steps alone: 23 once more by picking, as a card.
+        var asked = reading.Host.Calls.Where(call => call.Operation == "BlockedBy").Select(call => call.Argument).ToList();
+        Assert.Equal(["20", "23", "23", "26"], asked.Order(StringComparer.Ordinal));
+
+        // A blocker that closes frees the step at the next read.
+        Stage(reading,
+        [
+            Issue(20, labels: ["Owner-Task"], blockedBy: [21, 22]),
+            Issue(21, open: false, closedAt: now),
+            Issue(22, open: false, closedAt: now.AddDays(-30)),
+        ]);
+        await Read(reading, project);
+        Assert.Empty((await Issues(reading, project)).Single(issue => issue.Number == 20).WaitsFor);
+
+        // And one the host cannot answer fails the read, as any read does.
+        reading.Host.Unavailable["BlockedBy"] = true;
+        Assert.Equal(ReadResult.Failed, await reading.Reader.Read(project, Reading.Alice, Ct));
+    }
+
     /// <summary>A stored issue, set by property, since Dapper maps an array column only to a
     /// property.</summary>
     private sealed class IssueRow

@@ -1316,6 +1316,8 @@ can only read and what it does with GitHub's failures are "GitHub" in
 | `AddLabel` | `POST /repos/{owner}/{repo}/issues/{number}/labels` with `{"labels": ["<label>"]}`: `200` written |
 | `RemoveLabel` | `DELETE /repos/{owner}/{repo}/issues/{number}/labels/{name}`, the name escaped: `200` written |
 | `OpenIssue` | `POST /repos/{owner}/{repo}/issues` with `title`, `body` and `labels`: `201` written |
+| `OpenIssues` | `POST /graphql` with `GitHubCodeHost.IssuesQuery`, `states` `[OPEN]`: every open issue, a hundred a page, from each page's cursor; GraphQL's `repository.issues` never lists a pull request, and a page that does not parse makes the whole answer unavailable |
+| `RecentlyClosedIssues` | The same query with `states` `[CLOSED]` and `since`, the issues updated since, of which those closed since are kept |
 | `MergeAsApp` | `PUT /repos/{owner}/{repo}/pulls/{number}/merge` with `sha` and `merge_method` `merge`, answered as `Merge` |
 
 The app's writes carry the key `ForWrite` made, and any status but the one written is refused with
@@ -1431,8 +1433,14 @@ and no check runs, as GitHub answers for a commit nothing was posted on. An issu
 `blocked_by` names issues listed in the same repository, by number. An issue may also have
 `sub_issues`, its sub-issues in their order, each `{"number", "repository"}`, the id of another
 repository of the same installation or null for this one, naming an issue or a pull request listed
-there and never the issue itself; it and `label_events` are the two fields an issue may leave out,
-and each is left out when the world is written back unset. `ICodeHost.SubIssues` answers them in that order, each from its own
+there and never the issue itself. An issue may also have `closed_at`, when a closed one was closed,
+and `assignees`, the logins it is assigned to; `sub_issues`, `label_events`, `closed_at` and
+`assignees` are the fields an issue may leave out, and each is left out when the world is written
+back unset. `ICodeHost.OpenIssues` answers every open issue, labelled or not, and
+`ICodeHost.RecentlyClosedIssues` every closed one whose `closed_at` is at or after `since`; a closed
+issue without `closed_at` was closed before any read looks back. Each comes with its parent, the
+issue of the same installation whose `sub_issues` name it, and how many `sub_issues` it has. The
+app's `SetIssueState` sets `closed_at` as it closes an open issue and clears it as it opens one. `ICodeHost.SubIssues` answers them in that order, each from its own
 repository, a pull request marked. Listing issues by label answers
 the open issues carrying it, whatever its case, and the open pull requests carrying it, marked as
 pull requests, as GitHub lists them; an issue's edits are answered as staged, its body's first and
@@ -2139,6 +2147,26 @@ before the column, until its next read, and such a card is not handed out.
 `migrations/0014_card_pull_requests.sql` adds `pull_request_number` and `pull_request_url`, the
 card's pull request, both or neither, see "The pull request Dev flow opens".
 `migrations/0024_features.sql` adds `feature_id` and `position`, see "Features" below.
+
+**Every issue of a project.** The cards are only the labelled issues, and the board needs every
+issue, to show a Backlog and a Done that miss nothing, so each read also lists, as the app, every
+open issue of the project and every one closed in the last 14 days, labelled or not:
+`ICodeHost.OpenIssues` and `ICodeHost.RecentlyClosedIssues`, with `since` the start of the day 14
+days before today in the user's zone, as every day Dev flow counts, see "Days are counted in one
+zone" in `docs/devflow-architecture.md`. For each open issue carrying `owner_task_label`, whatever its case
+and whether or not it carries `pickup_label`, `ICodeHost.BlockedBy` reads what it is blocked by, so
+the board can tell a step something still blocks from one nothing blocks; no other issue's blockers
+are read, and a card's stay in `cards.waits_for`. `ProjectIssues.Store` replaces the project's rows
+in the transaction that stores its cards, so the two always describe the same read, and an issue no
+longer open nor recent is gone. A list or a blocked-by read that fails fails the read, as any read
+does. The table, from `migrations/0080_project_issues.sql`, guarded like every scoped table and
+following its project as `cards` does: `project_issues`, `project_id`, `user_id`, `number`, its
+primary key with the project, `title` and `web_url`, data shown as text as a card's are, `open`,
+`closed_at`, null exactly while it is open, `parent_number`, the issue it is a sub-issue of or null,
+`sub_issues`, how many it has, `labels` and `assignees`, both `text[]`, `waits_for`, an `int[]` of
+the open issues of this repository a step is blocked by, empty for every other issue, and
+`read_at`. A blocker in another repository is not kept there, since its number alone would name an
+issue of this one. No route reads it yet; the board's does.
 
 ### Features
 

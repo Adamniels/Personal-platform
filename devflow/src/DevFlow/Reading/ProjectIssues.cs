@@ -31,11 +31,17 @@ public static class ProjectIssues
     /// The repository's open issues, then those closed since <paramref name="since"/>, each once,
     /// as the code host answers now; the first list that fails fails the read, so part of the
     /// issues is never stored as all of them. An issue listed in both, closed between the two
-    /// lists, is kept as open, the first answer, until the next read.
+    /// lists, is kept as open, the first answer, until the next read. Each open issue carrying
+    /// <paramref name="ownerTaskLabel"/>, whatever its case and whether or not it is labelled for
+    /// Dev flow, has what it is blocked by read, and keeps the open blockers in this repository, by
+    /// number; no other issue's blockers are read, since only the owner's steps need them on the
+    /// board, and a card's stay with the card. A blocker in another repository is not kept, since
+    /// a number alone would name the wrong issue here.
     /// </summary>
-    public static async Task<CodeHostResult<IReadOnlyList<ReadIssue>>> Read(ICodeHost host, Guid userId, Repository repository, DateTimeOffset since, CancellationToken cancellationToken)
+    public static async Task<CodeHostResult<IReadOnlyList<ReadIssue>>> Read(ICodeHost host, Guid userId, Repository repository, string ownerTaskLabel, DateTimeOffset since, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(repository);
         var open = await host.OpenIssues(userId, repository, cancellationToken);
         if (open is not CodeHostResult<IReadOnlyList<RepositoryIssue>>.Found { Value: var opened })
         {
@@ -48,9 +54,34 @@ public static class ProjectIssues
             return Fail(closed);
         }
 
-        return new CodeHostResult<IReadOnlyList<ReadIssue>>.Found(
-            [.. opened.Concat(recent).DistinctBy(issue => issue.Number).Select(issue => new ReadIssue(issue, []))]);
+        var read = new List<ReadIssue>();
+        foreach (var issue in opened.Concat(recent).DistinctBy(issue => issue.Number))
+        {
+            if (!issue.Open || !issue.Labels.Contains(ownerTaskLabel, StringComparer.OrdinalIgnoreCase))
+            {
+                read.Add(new ReadIssue(issue, []));
+                continue;
+            }
+
+            var blockers = await host.BlockedBy(userId, repository, issue.Number, cancellationToken);
+            if (blockers is not CodeHostResult<IReadOnlyList<Dependency>>.Found { Value: var dependencies })
+            {
+                return Fail(blockers);
+            }
+
+            read.Add(new ReadIssue(issue, [.. dependencies
+                .Where(blocker => blocker.Open && IsHere(repository, blocker))
+                .Select(blocker => blocker.Number)
+                .Distinct()
+                .Order()]));
+        }
+
+        return new CodeHostResult<IReadOnlyList<ReadIssue>>.Found(read);
     }
+
+    private static bool IsHere(Repository repository, Dependency blocker) =>
+        string.Equals(blocker.Owner, repository.Owner, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(blocker.Name, repository.Name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The project's stored issues replaced by <paramref name="issues"/>, in
     /// <paramref name="transaction"/>, each read at <paramref name="now"/>: one no longer listed is
