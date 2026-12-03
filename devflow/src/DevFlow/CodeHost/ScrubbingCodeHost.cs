@@ -130,6 +130,12 @@ internal sealed class ScrubbingCodeHost(ICodeHost inner, ProjectValues values) :
     public Task<UnlabelResult> Unlabel(Guid userId, UserAccessToken token, Repository repository, int number, string label, CancellationToken cancellationToken) =>
         inner.Unlabel(userId, token, repository, number, label, cancellationToken);
 
+    public Task<LabelResult> Label(Guid userId, UserAccessToken token, Repository repository, int number, string label, CancellationToken cancellationToken) =>
+        inner.Label(userId, token, repository, number, label, cancellationToken);
+
+    public Task<CloseResult> Close(Guid userId, UserAccessToken token, Repository repository, int number, CancellationToken cancellationToken) =>
+        inner.Close(userId, token, repository, number, cancellationToken);
+
     public Task<WriteResult<IReadOnlyList<string>>> RemoveLabel(Guid userId, AppWriteToken token, Repository repository, int number, string label, CancellationToken cancellationToken) =>
         inner.RemoveLabel(userId, token, repository, number, label, cancellationToken);
 

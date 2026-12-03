@@ -10,10 +10,10 @@ namespace DevFlow.CodeHost;
 /// purpose. <c>GET /devflow/api/fake/writes</c> lists them, so a test asserts who wrote. The fields
 /// after <paramref name="By"/> are left out of the JSON when null, so a person's write reads as it
 /// always has.</summary>
-/// <param name="Kind"><c>merge</c>, <c>comment</c> or <c>label_removed</c>, by a person or the app;
-/// or, by the app alone, <c>pull_request</c>, <c>issue</c>, <c>issue_closed</c>, <c>issue_opened</c>,
-/// <c>pull_request_edited</c>, <c>label_added</c>, <c>branch</c> or <c>branch_merge</c>, a branch
-/// brought into another.</param>
+/// <param name="Kind"><c>merge</c>, <c>comment</c>, <c>label_added</c>, <c>label_removed</c> or
+/// <c>issue_closed</c>, by a person or the app; or, by the app alone, <c>pull_request</c>,
+/// <c>issue</c>, <c>issue_opened</c>, <c>pull_request_edited</c>, <c>branch</c> or
+/// <c>branch_merge</c>, a branch brought into another.</param>
 /// <param name="Repository">The repository's id.</param>
 /// <param name="Number">The issue's or pull request's number, the new one for what was
 /// opened; 0 for a branch made.</param>
@@ -51,10 +51,11 @@ public sealed record FakeWrite(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Branch = null);
 
 /// <summary>
-/// The fake's writes as a person, <see cref="ICodeHost.Merge"/>, <see cref="ICodeHost.Comment"/>
-/// and <see cref="ICodeHost.Unlabel"/>, answered as GitHub answers them and kept in the account's
-/// world: a merged pull request is merged there, a comment is in its conversation by the person,
-/// and a label taken off is off with the person on its timeline, so the next read sees each. Each takes only
+/// The fake's writes as a person, <see cref="ICodeHost.Merge"/>, <see cref="ICodeHost.Comment"/>,
+/// <see cref="ICodeHost.Unlabel"/>, <see cref="ICodeHost.Label"/> and <see cref="ICodeHost.Close"/>,
+/// answered as GitHub answers them and kept in the account's world: a merged pull request is merged
+/// there, a comment is in its conversation by the person, a label put on or taken off is so with
+/// the person on its timeline, and a closed issue is closed, so the next read sees each. Each takes only
 /// the account's current access token, from its sign in, and is refused as GitHub refuses a token
 /// it does not take otherwise. Every write taken is recorded, see <see cref="Writes"/>. See "The
 /// fake" in devflow/README.md.
@@ -223,6 +224,92 @@ public sealed partial class FakeCodeHost
             }
 
             return Task.FromResult(result);
+        }
+    }
+
+    /// <summary>Refused with <c>404</c> for a repository the world does not hold or a number with no
+    /// issue; otherwise the label is on, put on by the person, on the issue's timeline unless it
+    /// carried it already, as GitHub adds, and recorded as <c>label_added</c> by them.</summary>
+    public Task<LabelResult> Label(Guid userId, UserAccessToken token, Repository repository, int number, string label, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentException.ThrowIfNullOrEmpty(label);
+        return Task.FromResult(AsPerson<LabelResult>(
+            userId,
+            token,
+            repository,
+            new LabelResult.Unavailable(RetryAt: null),
+            (status, message) => new LabelResult.Refused(status, message),
+            (issue, login) => (
+                new LabelResult.Added(),
+                Relabelled(issue, issue.Labels.Contains(label, StringComparer.Ordinal) ? issue.Labels : [.. issue.Labels, label], label, add: true, login),
+                new FakeWrite("label_added", repository.Id, number, null, null, null, login, Label: label)),
+            number));
+    }
+
+    /// <summary>Refused with <c>404</c> for a repository the world does not hold or a number with no
+    /// issue; otherwise the issue is closed, by the person, one closed already included, keeping
+    /// when it was first closed, and recorded as <c>issue_closed</c> by them.</summary>
+    public Task<CloseResult> Close(Guid userId, UserAccessToken token, Repository repository, int number, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(repository);
+        return Task.FromResult(AsPerson<CloseResult>(
+            userId,
+            token,
+            repository,
+            new CloseResult.Unavailable(RetryAt: null),
+            (status, message) => new CloseResult.Refused(status, message),
+            (issue, login) => (
+                new CloseResult.Closed(),
+                issue with { Open = false, ClosedAt = issue.Open ? _time.GetUtcNow() : issue.ClosedAt },
+                new FakeWrite("issue_closed", repository.Id, number, null, null, null, login)),
+            number));
+    }
+
+    /// <summary>
+    /// One of a person's writes to an issue, under the lock: unavailable when the account says so,
+    /// refused as GitHub refuses a token it does not take, <c>401</c>, unless
+    /// <paramref name="token"/> is the account's current one, refused with <c>404</c> for a
+    /// repository the world does not hold or a number with no issue, and otherwise what
+    /// <paramref name="write"/> answers, its issue replacing the world's and its write recorded.
+    /// </summary>
+    private TResult AsPerson<TResult>(
+        Guid userId,
+        UserAccessToken token,
+        Repository repository,
+        TResult unavailable,
+        Func<int, string, TResult> refused,
+        Func<FakeIssue, string, (TResult Result, FakeIssue Changed, FakeWrite Write)> write,
+        int number)
+    {
+        lock (_changing)
+        {
+            var account = Of(userId);
+            if (account.Unavailable)
+            {
+                return unavailable;
+            }
+
+            if (ActingAs(userId, token.Value) is not { } person)
+            {
+                return refused(StatusCodes.Status401Unauthorized, BadCredentials);
+            }
+
+            if (Find(account.World, repository) is not { } found
+                || found.Issues.FirstOrDefault(issue => issue.Number == number) is not { } issue)
+            {
+                return refused(StatusCodes.Status404NotFound, NotFoundMessage);
+            }
+
+            var (result, changed, written) = write(issue, person.Login);
+            _accounts[userId] = account with
+            {
+                World = WithRepository(account.World, repository, found with { Issues = [.. found.Issues.Select(each => each.Number == number ? changed : each)] }),
+                Writes = [.. account.Writes, written],
+            };
+            return result;
         }
     }
 

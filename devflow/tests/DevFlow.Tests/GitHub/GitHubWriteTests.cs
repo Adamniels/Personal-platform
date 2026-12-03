@@ -86,6 +86,43 @@ public sealed class GitHubWriteTests
     }
 
     [Fact]
+    public async Task TheGitHubAdapterAddsALabelAndClosesAnIssueAsTheUser()
+    {
+        using var host = new GitHubHost();
+        host.Stub.Answer = request => request.Method == HttpMethod.Post
+            ? StubGitHub.Json("""[{"id":208045946,"name":"bug"},{"id":208045947,"name":"dev flow"}]""")
+            : StubGitHub.Json("""{"number":12,"state":"closed","state_reason":"completed"}""");
+
+        // Added and closed as the person, never as the app: no installation token was asked for.
+        Assert.IsType<LabelResult.Added>(await host.CodeHost.Label(GitHubHost.User, Token, GitHubHost.Platform, 12, "dev flow", Ct));
+        Assert.IsType<CloseResult.Closed>(await host.CodeHost.Close(GitHubHost.User, Token, GitHubHost.Platform, 12, Ct));
+        Assert.Empty(host.Stub.TokenRequests);
+        Assert.Equal(2, host.Stub.Reads.Count);
+        var (label, close) = (host.Stub.Reads[0], host.Stub.Reads[1]);
+        Assert.Equal(HttpMethod.Post, label.Method);
+        Assert.Equal("/repos/Adamniels/Personal-platform/issues/12/labels", label.Path);
+        Assert.True(JsonNode.DeepEquals(new JsonObject { ["labels"] = new JsonArray("dev flow") }, JsonNode.Parse(label.Body!)), label.Body);
+        Assert.Equal(HttpMethod.Patch, close.Method);
+        Assert.Equal("/repos/Adamniels/Personal-platform/issues/12", close.Path);
+        Assert.True(JsonNode.DeepEquals(new JsonObject { ["state"] = "closed", ["state_reason"] = "completed" }, JsonNode.Parse(close.Body!)), close.Body);
+        Assert.All(host.Stub.Reads, request =>
+        {
+            Assert.Equal($"Bearer {UserToken}", request.Header("Authorization"));
+            Assert.Equal("application/vnd.github+json", request.Header("Accept"));
+            Assert.Equal("2022-11-28", request.Header("X-GitHub-Api-Version"));
+        });
+
+        // Any other status is refused with GitHub's words; no answer is unavailable.
+        host.Stub.Answer = _ => Message(HttpStatusCode.Forbidden, "Must have admin rights to Repository.");
+        Assert.Equal(new LabelResult.Refused(403, "Must have admin rights to Repository."), await host.CodeHost.Label(GitHubHost.User, Token, GitHubHost.Platform, 12, "devflow", Ct));
+        Assert.Equal(new CloseResult.Refused(403, "Must have admin rights to Repository."), await host.CodeHost.Close(GitHubHost.User, Token, GitHubHost.Platform, 12, Ct));
+        host.Stub.Answer = _ => throw new HttpRequestException("the network is down");
+        Assert.IsType<LabelResult.Unavailable>(await host.CodeHost.Label(GitHubHost.User, Token, GitHubHost.Platform, 12, "devflow", Ct));
+        Assert.IsType<CloseResult.Unavailable>(await host.CodeHost.Close(GitHubHost.User, Token, GitHubHost.Platform, 12, Ct));
+        Assert.DoesNotContain(UserToken, string.Join('\n', host.Logs.Lines), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A409IsHeadMovedAndA405IsNotMergeable()
     {
         using var host = new GitHubHost();
@@ -130,14 +167,14 @@ public sealed class GitHubWriteTests
     [Fact]
     public void AWriteTakesAUserTokenAndNothingElseThatCouldAuthoriseIt()
     {
-        // The three writes take a UserAccessToken, and no string, a type an installation's token
+        // The five writes take a UserAccessToken, and no string, a type an installation's token
         // is, apart from the commit, the text and the label.
-        foreach (var name in new[] { nameof(ICodeHost.Merge), nameof(ICodeHost.Comment), nameof(ICodeHost.Unlabel) })
+        foreach (var name in new[] { nameof(ICodeHost.Merge), nameof(ICodeHost.Comment), nameof(ICodeHost.Unlabel), nameof(ICodeHost.Label), nameof(ICodeHost.Close) })
         {
             var parameters = typeof(ICodeHost).GetMethod(name)!.GetParameters();
             Assert.Single(parameters, parameter => parameter.ParameterType == typeof(UserAccessToken));
             Assert.Equal(
-                name switch { nameof(ICodeHost.Merge) => ["commit"], nameof(ICodeHost.Comment) => ["body"], _ => ["label"] },
+                name switch { nameof(ICodeHost.Merge) => ["commit"], nameof(ICodeHost.Comment) => ["body"], nameof(ICodeHost.Close) => [], _ => ["label"] },
                 parameters.Where(parameter => parameter.ParameterType == typeof(string)).Select(parameter => parameter.Name));
         }
 
