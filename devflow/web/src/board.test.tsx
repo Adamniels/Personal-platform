@@ -7,6 +7,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { ApiError } from "./api/client";
 import {
 	type Board,
 	type BoardActionsApi,
@@ -662,5 +663,43 @@ describe("acting from the board", () => {
 		await settled();
 		expect(api.reload).toHaveBeenCalledTimes(2);
 		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	test("a refusal shows on the card", async () => {
+		const api = actions();
+		vi.mocked(api.actOnBoard).mockRejectedValueOnce(
+			new ApiError({
+				status: 409,
+				title: "Your GitHub link has expired",
+				detail: "Link it again on the Projects tab.",
+			}),
+		);
+		const { rerender } = renderBoard(ACTING, api);
+
+		openMenu(561);
+		choose("Hold");
+		await settled();
+
+		// Under the card's line, starting "Error:", the title and the detail.
+		const own = laneOf("On their own");
+		const item = within(cell(own, "Queued"))
+			.getAllByRole("listitem")
+			.find((each) => within(each).queryByRole("link", { name: "#561" }));
+		if (item === undefined) throw new Error("#561 is not queued");
+		const refusal = within(item).getByRole("alert");
+		expect(refusal.textContent).toBe(
+			"Error: Your GitHub link has expired. Link it again on the Projects tab.",
+		);
+		expect(refusal.previousElementSibling?.textContent).toBe("Queued");
+		expect(refusal.classList.contains(styles.refusal as string)).toBe(true);
+		expect(rule(".refusal")).toMatch(/color:\s*var\(--danger\)/);
+		expect(rule(".refusal")).toMatch(/font-weight:\s*500/);
+		// Nothing moves: the board is not read again, and the button is back.
+		expect(api.reload).not.toHaveBeenCalled();
+		expect(menuButton(561).getAttribute("aria-disabled")).toBeNull();
+
+		// Until the next read.
+		rerender({ ...ACTING });
+		expect(within(laneOf("On their own")).queryByRole("alert")).toBeNull();
 	});
 });

@@ -29,8 +29,10 @@ import {
 	type ReactNode,
 	useContext,
 	useId,
+	useRef,
 	useState,
 } from "react";
+import { describe } from "./actions";
 import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import styles from "./board.module.css";
@@ -196,15 +198,33 @@ export function BoardPanel({
 			return now;
 		});
 
-	/** Runs an action on #number: its button is disabled meanwhile, and once
-	 * done the board is read again. */
+	// What each refused action said, by its card's or lane's number, kept
+	// with the board it was shown on, so the next read clears them all.
+	const shown = useRef(board);
+	shown.current = board;
+	const [refusals, setRefusals] = useState<{
+		board: Board | null | undefined;
+		said: ReadonlyMap<number, string>;
+	}>({ board: undefined, said: new Map() });
+	const say = (number: number, words: string | null) =>
+		setRefusals((was) => {
+			const said = new Map(was.board === shown.current ? was.said : []);
+			if (words === null) said.delete(number);
+			else said.set(number, words);
+			return { board: shown.current, said };
+		});
+
+	/** Runs an action on #number: its button is disabled meanwhile; once done
+	 * the board is read again, and a refusal shows on it, the board left as
+	 * it is. */
 	async function run(number: number, action: () => Promise<void>) {
 		mark(number, true);
 		try {
 			await action();
+			say(number, null);
 			await reload();
-		} catch {
-			// What a refusal shows comes with the refusals.
+		} catch (error) {
+			say(number, `Error: ${describe(error)}`);
 		} finally {
 			mark(number, false);
 		}
@@ -219,6 +239,8 @@ export function BoardPanel({
 
 	const acting: Acting = {
 		busy: (number) => busy.has(number),
+		refusal: (number) =>
+			refusals.board === board ? (refusals.said.get(number) ?? null) : null,
 		act: (number, action, priority) =>
 			run(number, () => api.actOnBoard(project, number, action, priority)),
 		confirm: setConfirming,
@@ -294,6 +316,9 @@ export function BoardPanel({
 type Acting = {
 	/** Whether an action on #number is under way. */
 	busy: (number: number) => boolean;
+	/** What the last action on #number was refused with, until the next
+	 * read; null when nothing was. */
+	refusal: (number: number) => string | null;
 	/** Posts an action on #number. */
 	act: (number: number, action: string, priority?: Priority) => void;
 	/** Opens the confirmation of a card's merge. */
@@ -430,6 +455,7 @@ function Lane({ project, lane }: { project: string; lane: BoardLane }) {
 			) : (
 				<LaneHeader project={project} lane={lane} chevron={chevron} />
 			)}
+			{lane.number === null ? null : <Refusal number={lane.number} />}
 			{open ? (
 				<div id={cells} className={styles.grid}>
 					{COLUMN_KEYS.map((key) => (
@@ -589,6 +615,7 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 				{card.title}
 			</CardLink>
 			<p className={styles.line}>{card.line}</p>
+			<Refusal number={card.number} />
 			{card.tags.length === 0 ? null : (
 				<span className={styles.tags}>
 					{card.tags.map((tag) => (
@@ -609,6 +636,17 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 				/>
 			) : null}
 		</li>
+	);
+}
+
+/** What an action on #number was refused with, under its card's line or
+ * its lane's header, until the next read. */
+function Refusal({ number }: { number: number }) {
+	const said = useActing().refusal(number);
+	return said === null ? null : (
+		<p className={styles.refusal} role="alert">
+			{said}
+		</p>
 	);
 }
 

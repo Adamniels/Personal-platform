@@ -271,6 +271,17 @@ a.number:hover {
 	color: var(--accent-text);
 }
 
+/* A refused action, under a card's line or a lane's header, until the next
+   read. */
+.refusal {
+	max-width: 100%;
+	margin: 0;
+	color: var(--danger);
+	font-size: var(--text-small-size);
+	line-height: var(--text-small-line);
+	font-weight: 500;
+}
+
 .error {
 	margin: 0;
 	color: var(--danger);

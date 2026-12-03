@@ -2717,6 +2717,158 @@ def test_i_merge_a_card_from_the_list(
     expect(_board_card(page, CARD)).to_contain_text("Merged ·")
 
 
+def _board_menu(page: Page, number: int) -> Locator:
+    """Opens the "…" menu of a card or a lane on the board, by its number, and
+    answers the menu."""
+    page.get_by_role("region", name="Board", exact=True).get_by_role(
+        "button", name=f"Actions for #{number}", exact=True
+    ).click()
+    menu = page.get_by_role("menu", name=f"Actions for #{number}", exact=True)
+    expect(menu).to_be_visible()
+    return menu
+
+
+def _board_world() -> dict:
+    """A feature not started, an unlabelled parent with two sub-issues, and on
+    their own a queued card and a held one, all the owner's."""
+    world = one_repository()
+    add_issue(world, 40, "Features and their cards", sub_issues=[41, 42])
+    add_issue(world, 41, "Read the sub-issues")
+    add_issue(world, 42, "Show each feature on the page")
+    add_issue(world, 12, "Add the settings panel", labels=["devflow"])
+    add_issue(world, 13, "Pick the cards", labels=["devflow", "devflow-hold"])
+    with_setup(world)
+    return world
+
+
+def _board_project(page: Page, base_url: str, devflow_world) -> str:
+    """Opens the project of `_board_world` on its page, once it is read. Its
+    id."""
+    _open_project(page, base_url, devflow_world, _board_world())
+    project = page.url.rsplit("/", 1)[1]
+    registered(page, base_url, project)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+    page.reload()
+    return project
+
+
+def test_board_holds_and_starts(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    _board_project(page, base_url, devflow_world)
+    expect(_board_card(page, 12)).to_contain_text("Queued")
+
+    # The held card's menu, open: what it offers, in the slice's order.
+    menu = _board_menu(page, 13)
+    expect(menu.get_by_role("menuitem")).to_have_text(
+        ["Release", "Back to Backlog", "Mark for my review", "Open on GitHub"]
+    )
+    expect(menu.get_by_role("group", name="Priority")).to_be_visible()
+    expect(
+        menu.get_by_role("menuitemradio", name="Normal", exact=True)
+    ).to_have_attribute("aria-checked", "true")
+    page.evaluate("document.fonts.ready.then(() => null)")
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_active_is_inverted,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    assert _axe_violations(page) == []
+    capture(page, "devflow-board-menu")
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+
+    # Holding the queued card moves it to Held.
+    _board_menu(page, 12).get_by_role("menuitem", name="Hold", exact=True).click()
+    expect(_board_card(page, 12)).to_contain_text("Held")
+    expect(_board_cell(page, "On their own", "Queued")).to_contain_text("#12")
+
+    # "Start feature" on the lane not started moves its cards to Queued.
+    lane = page.get_by_role("region", name="Board", exact=True).get_by_role(
+        "region", name="Feature #40", exact=True
+    )
+    expect(lane.locator("header")).to_contain_text("Not started")
+    expect(_board_cell(page, "Feature #40", "Backlog")).to_contain_text("#41")
+    lane.get_by_role("button", name="Start feature").click()
+    queued = _board_cell(page, "Feature #40", "Queued").get_by_role("listitem")
+    expect(queued).to_have_count(2)
+    expect(queued).to_contain_text(["#41", "#42"])
+    expect(lane.get_by_role("button", name="Start feature")).to_have_count(0)
+
+    # The fake GitHub records both labels as the owner's, never the app's.
+    labels = [
+        (write["number"], write["label"], write["by"], write.get("purpose"))
+        for write in _writes(page)
+        if write["kind"] == "label_added"
+    ]
+    assert labels == [
+        (12, "devflow-hold", "octo-owner", None),
+        (40, "devflow", "octo-owner", None),
+    ], labels
+
+
+def test_board_shows_a_refusal_on_the_card(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    _board_project(page, base_url, devflow_world)
+
+    # Revoked on GitHub, the link cannot be renewed: Release is refused, and
+    # the refusal shows on the card, which stays where it was.
+    revoked = page.request.post(
+        "/devflow/api/fake/revoke-token", headers={"Origin": base_url}
+    )
+    assert revoked.status == 204, revoked.text()
+    _board_menu(page, 13).get_by_role("menuitem", name="Release", exact=True).click()
+    refusal = _board_card(page, 13).get_by_role("alert")
+    expect(refusal).to_have_text(re.compile(r"^Error: Your GitHub link has expired"))
+    expect(_board_card(page, 13)).to_contain_text("Held")
+    expect(_board_cell(page, "On their own", "Queued")).to_contain_text("#13")
+    assert [w for w in _writes(page) if w["kind"].startswith("label")] == []
+
+    page.evaluate("document.fonts.ready.then(() => null)")
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_active_is_inverted,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    assert _axe_violations(page) == []
+    capture(page, "devflow-board-refused")
+
+
+def test_board_merges_a_card_from_its_menu(
+    page: Page, invite_code: str, base_url: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project, ran = _built_card(page, base_url, devflow_world)
+
+    page.goto(f"/devflow/projects/{project}")
+    expect(_board_cell(page, "On their own", "Needs you")).to_contain_text(f"#{CARD}")
+    _board_menu(page, CARD).get_by_role("menuitem", name="Merge", exact=True).click()
+    dialog = page.get_by_role("dialog", name=f"Merge the pull request of #{CARD}?")
+    expect(dialog).to_contain_text(CARD_TITLE)
+    expect(dialog).to_contain_text(ran["head_commit"][:7])
+    dialog.get_by_role("button", name="Merge").click()
+
+    # Merged as "Waiting for you" merges it: as the owner, naming the commit
+    # shown, never as the app; and the card is done.
+    expect(_board_cell(page, "On their own", "Done")).to_contain_text(f"#{CARD}")
+    expect(_board_card(page, CARD)).to_contain_text("Merged ·")
+    merges = [write for write in _writes(page) if write["kind"] == "merge"]
+    assert len(merges) == 1, merges
+    assert merges[0]["by"] == "octo-owner"
+    assert merges[0]["commit"] == ran["head_commit"]
+    assert "purpose" not in merges[0]
+
+
 def _entries(page: Page):
     """The entries of a card's timeline, How it got here, oldest first, its
     own and none nested in them."""
