@@ -4,6 +4,7 @@ using DevFlow.Acting;
 using DevFlow.Api;
 using DevFlow.CodeHost;
 using DevFlow.Link;
+using DevFlow.Reading;
 
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -47,7 +48,7 @@ public static class BoardActing
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .WithName("actOnBoard")
             .WithSummary("Act on a card or a lane of the board, as the caller")
-            .WithDescription("Writes action on GitHub as the caller's linked GitHub account and never as the app, on number, a lane's parent or a card: start puts the pick-up label on, back_to_backlog takes it off, hold and release put the hold label on and take it off, review and unreview the review label, priority, with priority high, normal or low, puts priority: high or priority: low on and takes the other off, normal both off, and done closes the issue as completed. In order: 404 for a project or issue the caller does not have on the board, or an action that is none of these; 422 when priority is missing or none of the three; 409 when the board, on what is stored now, does not offer the action for number; 409 when GitHub is not linked or the link has expired, and 503 when its renewal got no answer; then GitHub is asked. A label already on, or already off, is success. 204 once written. 409 when GitHub refuses, with its status and words; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.")
+            .WithDescription("Writes action on GitHub as the caller's linked GitHub account and never as the app, on number, a lane's parent or a card: start puts the pick-up label on, back_to_backlog takes it off, hold and release put the hold label on and take it off, review and unreview the review label, priority, with priority high, normal or low, puts priority: high or priority: low on and takes the other off, normal both off, and done closes the issue as completed. In order: 404 for a project or issue the caller does not have on the board, or an action that is none of these; 422 when priority is missing or none of the three; 409 when the board, on what is stored now, does not offer the action for number; 409 when GitHub is not linked or the link has expired, and 503 when its renewal got no answer; then GitHub is asked. A label already on, or already off, is success. 204 once written and the project read again. 409 when GitHub refuses, with its status and words; 503 when GitHub did not answer, after the project is read again. Without a valid token, 401 with an empty body; a change from another origin, 403.")
             .Produces(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -70,6 +71,7 @@ public static class BoardActing
         [FromServices] UserDb database,
         [FromServices] UserTokens tokens,
         [FromServices] ICodeHost host,
+        [FromServices] ProjectRefresher refresher,
         [FromServices] TimeProvider time)
     {
         var userId = context.UserId();
@@ -101,19 +103,30 @@ public static class BoardActing
             return ActionEndpoints.TokenProblem(userToken, context, time);
         }
 
+        var wrote = false;
         foreach (var write in Writes(action, priority, target))
         {
             switch (await Apply(host, userId, access, target.Repository, number, write, cancellationToken))
             {
                 case Outcome.Done:
+                    wrote = true;
                     break;
                 case Outcome.Refused { Status: var status, Message: var message }:
+                    // A priority's first write may have landed, so what GitHub has is read.
+                    if (wrote)
+                    {
+                        await ActionEndpoints.ReadAgain(refresher, target.ProjectId, userId, time, cancellationToken);
+                    }
+
                     return ActionEndpoints.Conflict("GitHub refused the change", ActionEndpoints.HostSaid(status, message));
                 case Outcome.Unavailable { RetryAt: var retryAt }:
-                    return ActionEndpoints.Unavailable(context, time, retryAt, "It is not known whether the change was made.");
+                    // It may have been written before the answer was lost, so the project is read again.
+                    await ActionEndpoints.ReadAgain(refresher, target.ProjectId, userId, time, cancellationToken);
+                    return ActionEndpoints.Unavailable(context, time, retryAt, "It is not known whether the change was made; the project was read again.");
             }
         }
 
+        await ActionEndpoints.ReadAgain(refresher, target.ProjectId, userId, time, cancellationToken);
         return TypedResults.NoContent();
     }
 

@@ -642,7 +642,7 @@ public static class ActionEndpoints
     /// <summary>Asks for the project to be read, and waits for it as the refresh route
     /// does, so the list the page reads next shows what the code host says now. A read still
     /// under way after <see cref="WaitingEndpoints.RefreshWait"/> goes on without the answer.</summary>
-    private static async Task ReadAgain(ProjectRefresher refresher, Guid projectId, Guid userId, TimeProvider time, CancellationToken cancellationToken)
+    internal static async Task ReadAgain(ProjectRefresher refresher, Guid projectId, Guid userId, TimeProvider time, CancellationToken cancellationToken)
     {
         try
         {

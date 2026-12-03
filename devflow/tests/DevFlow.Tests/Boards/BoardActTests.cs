@@ -65,6 +65,56 @@ public sealed class BoardActTests
     private static IReadOnlyList<FakeWrite> WritesSince(Jobs.Jobs jobs, int before) => [.. jobs.Fake.Writes(Jobs.Jobs.User).Skip(before)];
 
     [Fact]
+    public async Task StartLabelsAFeaturesParent()
+    {
+        await using var jobs = await Jobs.Jobs.Start(World(), signIn: true);
+        Assert.Equal(0, await Features(jobs, NotStarted));
+        var before = jobs.Fake.Writes(Jobs.Jobs.User).Count;
+
+        Assert.Equal(StatusCodes.Status204NoContent, (await Act(jobs, NotStarted, "start")).Response.StatusCode);
+
+        // One write, mine and not the app's: the pick-up label on the parent.
+        var write = Assert.Single(WritesSince(jobs, before));
+        Assert.Equal(("label_added", NotStarted, "devflow", Jobs.Jobs.Owner, (string?)null), (write.Kind, write.Number, write.Label, write.By, write.Purpose));
+        Assert.Contains("devflow", IssueAt(jobs, NotStarted).Labels);
+        // Read again before the answer: the parent is a labelled feature now.
+        Assert.Equal(1, await Features(jobs, NotStarted));
+    }
+
+    [Fact]
+    public async Task EachActionWritesItsLabel()
+    {
+        await using var jobs = await Jobs.Jobs.Start(World(), signIn: true);
+
+        // Each row acts on what the one before left, as the owner would on the board.
+        var table = new (int Number, string Action, object? Body, string Kind, string? Label)[]
+        {
+            (Loose, "start", null, "label_added", "devflow"),
+            (OnItsOwn, "hold", null, "label_added", "devflow-hold"),
+            (OnItsOwn, "release", null, "label_removed", "devflow-hold"),
+            (OnItsOwn, "review", null, "label_added", "devflow-review"),
+            (OnItsOwn, "unreview", null, "label_removed", "devflow-review"),
+            (OnItsOwn, "priority", new { priority = "high" }, "label_added", "priority: high"),
+            (OnItsOwn, "back_to_backlog", null, "label_removed", "devflow"),
+            (Feature, "hold", null, "label_added", "devflow-hold"),
+            (Feature, "release", null, "label_removed", "devflow-hold"),
+            (Feature, "review", null, "label_added", "devflow-review"),
+            (Feature, "back_to_backlog", null, "label_removed", "devflow"),
+        };
+        foreach (var (number, action, body, kind, label) in table)
+        {
+            var before = jobs.Fake.Writes(Jobs.Jobs.User).Count;
+
+            var answer = await Act(jobs, number, action, body);
+
+            Assert.True(answer.Response.StatusCode == StatusCodes.Status204NoContent, $"{action} on #{number}: {answer.Response.StatusCode} {await Harness.Body(answer)}");
+            var write = Assert.Single(WritesSince(jobs, before), each => each.Label == label);
+            Assert.Equal((kind, number, Jobs.Jobs.Owner, (string?)null), (write.Kind, write.Number, write.By, write.Purpose));
+            Assert.All(WritesSince(jobs, before), each => Assert.Equal(Jobs.Jobs.Owner, each.By));
+        }
+    }
+
+    [Fact]
     public async Task PriorityKeepsOneLabel()
     {
         await using var jobs = await Jobs.Jobs.Start(World("priority: low"), signIn: true);
@@ -91,6 +141,21 @@ public sealed class BoardActTests
         }
 
         Assert.Equal(before, jobs.Fake.Writes(Jobs.Jobs.User).Count);
+    }
+
+    [Fact]
+    public async Task DoneClosesTheOwnersStep()
+    {
+        await using var jobs = await Jobs.Jobs.Start(World(), signIn: true);
+        var before = jobs.Fake.Writes(Jobs.Jobs.User).Count;
+
+        Assert.Equal(StatusCodes.Status204NoContent, (await Act(jobs, Step, "done")).Response.StatusCode);
+
+        var write = Assert.Single(WritesSince(jobs, before));
+        Assert.Equal(("issue_closed", Step, Jobs.Jobs.Owner, (string?)null), (write.Kind, write.Number, write.By, write.Purpose));
+        Assert.False(IssueAt(jobs, Step).Open);
+        // Read again: the step is closed in what is stored, so it is in Done.
+        Assert.False(await StoredOpen(jobs, Step));
     }
 
     [Fact]
@@ -149,6 +214,13 @@ public sealed class BoardActTests
         Assert.Equal("GitHub refused the change", (string)refused["title"]!);
         Assert.Contains(FakeCodeHost.BadCredentials, (string)refused["detail"]!, StringComparison.Ordinal);
         Assert.DoesNotContain(jobs.Fake.Writes(Jobs.Jobs.User), write => write.Kind is "label_added" or "label_removed" or "issue_closed");
+
+        // GitHub not answering the write itself: 503, after the project is read again, since it may
+        // have been written.
+        jobs.Fake.SetUnavailable(Jobs.Jobs.User, unavailable: true);
+        var unavailable = await Acting.Acting.Problem(await Act(jobs, OnItsOwn, "hold"), StatusCodes.Status503ServiceUnavailable);
+        Assert.Equal("GitHub did not answer", (string)unavailable["title"]!);
+        Assert.Contains("read again", (string)unavailable["detail"]!, StringComparison.Ordinal);
     }
 
     [Fact]
