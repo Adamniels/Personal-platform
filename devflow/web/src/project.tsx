@@ -141,6 +141,9 @@ export const RETRY_FAILED = "Try again could not be asked. Try once more.";
 /** The list's held of a pause, the only holds before the daily budget. */
 const PAUSED = ["all_paused", "paused"];
 
+/** How often the board is read again while the page is open and visible. */
+export const BOARD_EVERY_MS = 60_000;
+
 /** The daily budget as the settings summary says it, in millions. */
 export const budgetLine = (budget: number | null) =>
 	budget === null ? "Off" : `${budget / 1_000_000} M tokens`;
@@ -373,21 +376,39 @@ export function ProjectPage({
 	}, [id, loadSetup, underWay]);
 
 	// The board is read once the setup says it is shown, and never while the
-	// project is setting up, when its steps stand in its place.
+	// project is setting up, when its steps stand in its place. It is read
+	// again every BOARD_EVERY_MS while the tab is visible and when the window
+	// regains focus, as Waiting for you is, so a card that moves shows without
+	// a reload. Only a read before any answer says it failed: a later one that
+	// fails keeps the board shown, as the Workers card does.
 	const boardShown = setup !== undefined && setup?.state !== "setting_up";
 	useEffect(() => {
 		if (!boardShown) return;
 		let current = true;
-		loadBoard(id).then(
-			(answer) => {
-				if (current) setBoard(answer);
-			},
-			() => {
-				if (current) setBoard(null);
-			},
-		);
+		let answered = false;
+		const read = () =>
+			loadBoard(id).then(
+				(answer) => {
+					if (!current) return;
+					answered = true;
+					setBoard(answer);
+				},
+				() => {
+					if (current && !answered) setBoard(null);
+				},
+			);
+		read();
+		const again = window.setInterval(() => {
+			if (!document.hidden) read();
+		}, BOARD_EVERY_MS);
+		const focused = () => {
+			read();
+		};
+		window.addEventListener("focus", focused);
 		return () => {
 			current = false;
+			window.clearInterval(again);
+			window.removeEventListener("focus", focused);
 		};
 	}, [id, loadBoard, boardShown]);
 

@@ -11,6 +11,7 @@ import { ApiError } from "./api/client";
 import type { Board, BoardCard } from "./board";
 import { EVERY_MS, type Machine } from "./machines";
 import {
+	BOARD_EVERY_MS,
 	CHOOSE_WHERE,
 	FINISHES_FIRST,
 	heldNotice,
@@ -1451,6 +1452,65 @@ describe("a project's page", () => {
 		).toBeTruthy();
 		// The settings are edited on their own page, never in a panel here.
 		expect(screen.queryByRole("article", { name: "Edit settings" })).toBeNull();
+	});
+
+	test("reads its board again every minute while open and when the window regains focus", async () => {
+		// Only the intervals are fake, so the reads' own waiting still runs.
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const moved = boardOf([
+			{ ...OWN_LANE, cards: [boardCard(12, "in_progress", "Building")] },
+		]);
+		const loadBoard = vi
+			.fn<(id: string) => Promise<Board>>()
+			.mockResolvedValueOnce(ONE_CARD)
+			.mockResolvedValue(moved);
+		renderPage({ loadBoard });
+		const board = await screen.findByRole("region", { name: "Board" });
+		expect(
+			within(within(board).getByRole("group", { name: "Queued" })).getByText(
+				"Card 12",
+			),
+		).toBeTruthy();
+		expect(loadBoard).toHaveBeenCalledTimes(1);
+
+		await vi.advanceTimersByTimeAsync(BOARD_EVERY_MS - 1);
+		expect(loadBoard).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
+		await waitFor(() => expect(loadBoard).toHaveBeenCalledTimes(2));
+		// The card moved, without a reload.
+		await within(
+			within(await screen.findByRole("region", { name: "Board" })).getByRole(
+				"group",
+				{ name: "In progress" },
+			),
+		).findByText("Card 12");
+
+		// The window regaining focus reads it at once.
+		window.dispatchEvent(new Event("focus"));
+		await waitFor(() => expect(loadBoard).toHaveBeenCalledTimes(3));
+
+		// Once the page closes, it is read no more.
+		cleanup();
+		window.dispatchEvent(new Event("focus"));
+		await vi.advanceTimersByTimeAsync(BOARD_EVERY_MS * 3);
+		expect(loadBoard).toHaveBeenCalledTimes(3);
+	});
+
+	test("a board read that fails after one that worked keeps the board, with no alert", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const loadBoard = vi
+			.fn<(id: string) => Promise<Board>>()
+			.mockResolvedValueOnce(ONE_CARD)
+			.mockRejectedValue(new Error("503"));
+		renderPage({ loadBoard });
+		const board = await screen.findByRole("region", { name: "Board" });
+
+		await vi.advanceTimersByTimeAsync(BOARD_EVERY_MS);
+		await waitFor(() => expect(loadBoard).toHaveBeenCalledTimes(2));
+		expect(within(board).getByText("Card 12")).toBeTruthy();
+		expect(
+			screen.queryByText("The board could not be read. Try again."),
+		).toBeNull();
 	});
 });
 
