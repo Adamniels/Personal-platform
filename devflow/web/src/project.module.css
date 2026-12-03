@@ -216,18 +216,28 @@
  * the cards column taking the room and the side column at least 300px, both
  * free to shrink, so the side column stacks under the cards on phone without
  * a breakpoint. */
-.columns {
+/* The setup and the board, then the row under them. */
+.stack,
+.main {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	min-width: 0;
+}
+
+/* Under the board, a wrapping row of two: the Workers card, and "When it
+   runs" over the settings; on phone the second stacks under the first. */
+.under {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: flex-start;
 	gap: var(--space-4);
 }
 
-.main {
+.workersColumn {
 	display: flex;
 	flex-direction: column;
-	gap: var(--space-4);
-	flex: 999 1 560px;
+	flex: 1 1 420px;
 	min-width: 0;
 }
 

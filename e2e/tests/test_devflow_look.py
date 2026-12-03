@@ -222,6 +222,10 @@ def open_devflow(page: Page, invite_code: str, base_url: str) -> None:
     register_and_log_in(page, invite_code, base_url)
     page.goto("/devflow")
     expect(sections(page, LABEL)).to_be_visible()
+    # The fake's banner comes with its own read, GET /devflow/api/status, and
+    # moves the page down when it answers: wait for it, so what is measured
+    # is the settled page.
+    expect(page.get_by_text("Fake GitHub. Nothing here is real.")).to_be_visible()
 
 
 def assert_inset_rows(page: Page, entries: Locator, count: int, where: str) -> None:
@@ -667,34 +671,34 @@ def test_a_project_page_follows_the_look(
     read(page, base_url, project)
 
     page.goto(f"/devflow/projects/{project}")
-    cards = page.get_by_role("region", name="Cards", exact=True)
-    expect(cards.get_by_role("article", name="Feature #40")).to_be_visible()
-    own = cards.get_by_role("table", name="Cards on their own")
-    expect(own.locator("tbody tr")).to_have_count(5)
+    board = page.get_by_role("region", name="Board", exact=True)
+    expect(board.get_by_role("region", name="Feature #40", exact=True)).to_be_visible()
+    own = board.get_by_role("region", name="On their own", exact=True)
+    expect(own.get_by_role("listitem")).to_have_count(5)
     workers = page.get_by_role("article", name="Workers", exact=True)
     expect(
         workers.get_by_role("list", name="Workers").get_by_role("listitem")
     ).to_have_count(1)
     settings = page.get_by_role("article", name="Settings", exact=True)
+    when = page.get_by_role("article", name="When it runs", exact=True)
     # The preset, questions, waiting, the daily budget, runs on and four labels.
     expect(settings.get_by_role("term")).to_have_count(9)
     expect(page.get_by_text("8 cards: 8 queued.")).to_be_visible()
 
-    # The cards column first; on desktop the side column beside it, on phone
-    # under it, where the table keeps its priority 1 columns and the stat
+    # The board first, then under it Workers, with "When it runs" over the
+    # settings beside it on desktop and under it on phone, where the stat
     # pills give way to the summary line.
-    main = cards.bounding_box()
-    side = workers.bounding_box()
-    changed = own.get_by_role("columnheader", name="Changed")
+    above = board.bounding_box()
+    main = workers.bounding_box()
+    side = when.bounding_box()
     pills = page.get_by_role("list", name="Cards by group")
+    assert main["y"] >= above["y"] + above["height"], (above, main)
     if viewport == "desktop":
         assert side["x"] >= main["x"] + main["width"], (main, side)
         assert abs(side["y"] - main["y"]) < 1, (main, side)
-        expect(changed).to_be_visible()
         expect(pills).to_be_visible()
     else:
         assert side["y"] >= main["y"] + main["height"], (main, side)
-        expect(changed).to_be_hidden()
         expect(pills).to_be_hidden()
     assert settings.bounding_box()["y"] > side["y"]
 
@@ -840,17 +844,13 @@ def test_a_project_setting_up_follows_the_look(
     ).to_be_visible()
     expect(steps.nth(2).get_by_role("region", name="The settings")).to_be_visible()
 
-    # The steps card where the cards would be: no cards, and the side column
-    # beside it on desktop, under it on phone.
-    expect(page.get_by_role("region", name="Cards", exact=True)).to_have_count(0)
+    # The steps card where the board would be: no board, and Workers under
+    # it, as under the board.
+    expect(page.get_by_role("region", name="Board", exact=True)).to_have_count(0)
     workers = page.get_by_role("article", name="Workers", exact=True)
     main = card.bounding_box()
     side = workers.bounding_box()
-    if viewport == "desktop":
-        assert side["x"] >= main["x"] + main["width"], (main, side)
-        assert abs(side["y"] - main["y"]) < 1, (main, side)
-    else:
-        assert side["y"] >= main["y"] + main["height"], (main, side)
+    assert side["y"] >= main["y"] + main["height"], (main, side)
 
     # It needs me: the accent border.
     accent_border = resolve(page, "--accent-border", "border-top-color")

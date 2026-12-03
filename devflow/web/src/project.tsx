@@ -1,10 +1,10 @@
-// A project's page, /devflow/projects/<id>, opened from its row on the Projects tab, cards first:
-// a header with the way back, a mono caption with the repository, when it was read and the preset
-// its saved settings match, the name as the page title, a summary line and the stat pills; then
-// the cards column, its features and cards on their own, or while the project is setting up its
-// Setup panel in their place; and beside it the side column, the Workers card, the card "When it
-// runs", with its windows' switches and when it runs next, and the settings summary, whose "Edit
-// settings" opens the project's settings page. The Workers card shows, under "Where its workers
+// A project's page, /devflow/projects/<id>, opened from its row on the Projects tab, its board
+// first: a header with the way back, a mono caption with the repository, when it was read and the
+// preset its saved settings match, the name as the page title, a summary line and the stat pills,
+// both counted from the board's columns; then the board, see board.tsx, or while the project is
+// setting up its Setup panel in its place; and under it a wrapping row of two, the Workers card,
+// and the card "When it runs", with its windows' switches and when it runs next, over the settings
+// summary, whose "Edit settings" opens the project's settings page. The Workers card shows, under "Where its workers
 // run", each of the user's machines with how many of the project's workers it should run and the
 // memory each gets, which the machine program makes so; then each slot as its machine program
 // last reported it, starting, building, running, waiting or failed, with what is wrong; then the
@@ -33,15 +33,14 @@ import { describe } from "./actions";
 import { navigate, plainClick } from "./address";
 import type { GetAnswer } from "./api/client";
 import type { components } from "./api/schema";
-import { RaiseTheBudget } from "./budget";
 import {
-	type CardCounts,
-	type CardList,
-	type CardsApi,
-	CardsPanel,
-	countCards,
-	summaryLine,
-} from "./cards";
+	type Board,
+	type BoardApi,
+	BoardPanel,
+	boardSummary,
+	countOf,
+} from "./board";
+import { RaiseTheBudget } from "./budget";
 import { EVERY_MS, type Machine } from "./machines";
 import styles from "./project.module.css";
 import type { Project } from "./projects";
@@ -174,7 +173,7 @@ export const OLD_MS = 24 * 60 * 60 * 1000;
 /** How the page reads and changes a project's workers, Dev flow's API in
  * the page and a test's own in a test. */
 export type ProjectApi = SettingsApi &
-	CardsApi &
+	BoardApi &
 	SetupApi &
 	ValuesApi &
 	SchedulesApi & {
@@ -220,14 +219,14 @@ const caption = (project: Project, now: number): string =>
 		? `${fullName(project)} · not read yet`
 		: `${fullName(project)} · read ${duration(Math.max(0, now - Date.parse(project.last_read_at)))} ago`;
 
-/** The stat pills, each a group of the summary line with its dot's tone. */
-const PILLS: { group: keyof CardCounts; label: string; tone: string }[] = [
-	{ group: "in_progress", label: "In progress", tone: "running" },
-	{ group: "needs_you", label: "Needs you", tone: "needs-you" },
-	{ group: "done", label: "Done", tone: "done" },
+/** The stat pills, each a column of the board with its dot's tone. */
+const PILLS: { column: string; label: string; tone: string }[] = [
+	{ column: "in_progress", label: "In progress", tone: "running" },
+	{ column: "needs_you", label: "Needs you", tone: "needs-you" },
+	{ column: "done", label: "Done", tone: "done" },
 ];
 
-/** The project's header, its cards column and its side column, or a not found state when the
+/** The project's header, its board and the row under it, or a not found state when the
  * caller has no project by that id. Nothing before the projects answer. */
 export function ProjectPage({
 	id,
@@ -244,7 +243,7 @@ export function ProjectPage({
 	stopNow,
 	loadSettings,
 	saveSettings,
-	loadCards,
+	loadBoard,
 	loadSetup,
 	checkAgain,
 	mergeSetup,
@@ -258,11 +257,11 @@ export function ProjectPage({
 }: ProjectPageProps) {
 	const [project, setProject] = useState<Project | null>();
 	const [failed, setFailed] = useState(false);
-	// The project's cards, read by the page since its header counts them:
-	// undefined before they answer, null when they could not be read.
-	const [cards, setCards] = useState<CardList | null>();
+	// The project's board, read by the page since its header counts it:
+	// undefined before it answers, null when it could not be read.
+	const [board, setBoard] = useState<Board | null>();
 	// The project's setup, which decides whether its steps stand in place of
-	// its cards; null when it could not be read, and the cards are shown.
+	// its board; null when it could not be read, and the board is shown.
 	const [setup, setSetup] = useState<ProjectSetup | null>();
 	const reloadSetup = useCallback(
 		() =>
@@ -373,24 +372,24 @@ export function ProjectPage({
 		};
 	}, [id, loadSetup, underWay]);
 
-	// The cards are read once the setup says they are shown, and never while
-	// the project is setting up, when its steps stand in their place.
-	const cardsShown = setup !== undefined && setup?.state !== "setting_up";
+	// The board is read once the setup says it is shown, and never while the
+	// project is setting up, when its steps stand in its place.
+	const boardShown = setup !== undefined && setup?.state !== "setting_up";
 	useEffect(() => {
-		if (!cardsShown) return;
+		if (!boardShown) return;
 		let current = true;
-		loadCards(id).then(
+		loadBoard(id).then(
 			(answer) => {
-				if (current) setCards(answer);
+				if (current) setBoard(answer);
 			},
 			() => {
-				if (current) setCards(null);
+				if (current) setBoard(null);
 			},
 		);
 		return () => {
 			current = false;
 		};
-	}, [id, loadCards, cardsShown]);
+	}, [id, loadBoard, boardShown]);
 
 	const backLink = (
 		<a
@@ -434,7 +433,7 @@ export function ProjectPage({
 		);
 	}
 
-	const counts = cardsShown && cards ? countCards(cards) : undefined;
+	const counted = boardShown && board ? board : undefined;
 	const preset = settings?.preset;
 	// While it is setting up, the header says how far, and whether the next
 	// step is the owner's.
@@ -462,8 +461,8 @@ export function ProjectPage({
 						<h2 className={styles.name}>{project.name}</h2>
 						{progress !== undefined ? (
 							<p className={styles.summary}>{settingUpLine(progress)}</p>
-						) : counts === undefined ? null : (
-							<p className={styles.summary}>{summaryLine(counts)}</p>
+						) : counted === undefined ? null : (
+							<p className={styles.summary}>{boardSummary(counted)}</p>
 						)}
 						{project.paused_at === null ? null : (
 							<p className={styles.pausedLine}>
@@ -473,17 +472,19 @@ export function ProjectPage({
 						)}
 					</div>
 					<div className={styles.end}>
-						{counts === undefined ? null : (
+						{counted === undefined ? null : (
 							<ul className={styles.pills} aria-label="Cards by group">
-								{PILLS.map(({ group, label, tone }) => (
-									<li key={group} className={styles.pill}>
+								{PILLS.map(({ column, label, tone }) => (
+									<li key={column} className={styles.pill}>
 										<span
 											className={styles.dot}
 											data-tone={tone}
 											aria-hidden="true"
 										/>
 										<span className={styles.pillLabel}>{label}</span>
-										<span className={styles.pillValue}>{counts[group]}</span>
+										<span className={styles.pillValue}>
+											{countOf(counted, column)}
+										</span>
 									</li>
 								))}
 							</ul>
@@ -497,13 +498,13 @@ export function ProjectPage({
 					</div>
 				</div>
 			</header>
-			{/* The cards column, then the side column, which stacks under it on
-			    phone. */}
-			<div className={styles.columns}>
+			{/* The setup and the board, then under them the Workers card beside
+			    "When it runs" over the settings, a row that wraps on phone. */}
+			<div className={styles.stack}>
 				<div className={styles.main}>
 					{/* While the project is setting up, its steps stand in place of
-					    its cards; a registered project whose newer version failed its
-					    check shows them above its cards. Nothing before the setup
+					    its board; a registered project whose newer version failed its
+					    check shows them above its board. Nothing before the setup
 					    answers. */}
 					{setupShown ? (
 						<SetupPanel
@@ -519,41 +520,45 @@ export function ProjectPage({
 							values={{ loadValues, giveValue, removeValue }}
 						/>
 					) : null}
-					{cardsShown ? <CardsPanel id={id} list={cards} now={now()} /> : null}
+					{boardShown ? <BoardPanel project={id} board={board} /> : null}
 				</div>
-				<div className={styles.side}>
-					{/* Read again once the project is paused or continued, since
+				<div className={styles.under}>
+					<div className={styles.workersColumn}>
+						{/* Read again once the project is paused or continued, since
 					    its held says so. */}
-					<WorkersPanel
-						key={project.paused_at ?? "running"}
-						id={id}
-						project={project.name}
-						now={now}
-						loadWorkers={loadWorkers}
-						retrySlot={retrySlot}
-						where={
-							<WhereItRuns
-								id={id}
-								memory={
-									settings === undefined || settings === null
-										? settings
-										: settings.worker_memory_gb
-								}
-								loadMachines={loadMachines}
-								loadPlacements={loadPlacements}
-								savePlacements={savePlacements}
-								saveWorkerMemory={saveWorkerMemory}
-								placed={reloadSetup}
-							/>
-						}
-					/>
-					<WhenItRunsCard
-						id={id}
-						className={styles.card}
-						loadSchedules={loadSchedules}
-						saveSchedules={saveSchedules}
-					/>
-					<SettingsSummary id={id} settings={settings} />
+						<WorkersPanel
+							key={project.paused_at ?? "running"}
+							id={id}
+							project={project.name}
+							now={now}
+							loadWorkers={loadWorkers}
+							retrySlot={retrySlot}
+							where={
+								<WhereItRuns
+									id={id}
+									memory={
+										settings === undefined || settings === null
+											? settings
+											: settings.worker_memory_gb
+									}
+									loadMachines={loadMachines}
+									loadPlacements={loadPlacements}
+									savePlacements={savePlacements}
+									saveWorkerMemory={saveWorkerMemory}
+									placed={reloadSetup}
+								/>
+							}
+						/>
+					</div>
+					<div className={styles.side}>
+						<WhenItRunsCard
+							id={id}
+							className={styles.card}
+							loadSchedules={loadSchedules}
+							saveSchedules={saveSchedules}
+						/>
+						<SettingsSummary id={id} settings={settings} />
+					</div>
 				</div>
 			</div>
 		</>

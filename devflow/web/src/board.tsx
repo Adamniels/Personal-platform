@@ -34,6 +34,37 @@ export const COLUMN_NAMES: Record<string, string> = {
 };
 const COLUMN_KEYS = Object.keys(COLUMN_NAMES);
 
+/** How the page reads a project's board, Dev flow's API in the page and a
+ * test's own in a test. */
+export type BoardApi = {
+	loadBoard: (id: string) => Promise<Board>;
+};
+
+/** How many cards a column holds across every lane, by its key. */
+export const countOf = (board: Board, key: string): number =>
+	board.columns.find((column) => column.key === key)?.count ?? 0;
+
+/** The board's counts as the page's one summary line, "9 cards: 2 being
+ * built, 2 need you, 2 queued, 1 in backlog, 2 done.", leaving out a column
+ * with none. */
+export function boardSummary(board: Board): string {
+	const [backlog, queued, inProgress, needsYou, done] = COLUMN_KEYS.map((key) =>
+		countOf(board, key),
+	) as [number, number, number, number, number];
+	const total = backlog + queued + inProgress + needsYou + done;
+	if (total === 0) return "No cards yet.";
+	const parts = [
+		inProgress > 0 ? `${inProgress} being built` : null,
+		needsYou > 0
+			? `${needsYou} ${needsYou === 1 ? "needs" : "need"} you`
+			: null,
+		queued > 0 ? `${queued} queued` : null,
+		backlog > 0 ? `${backlog} in backlog` : null,
+		done > 0 ? `${done} done` : null,
+	].filter((part) => part !== null);
+	return `${total} ${total === 1 ? "card" : "cards"}: ${parts.join(", ")}.`;
+}
+
 /** The tag a step of the owner's carries, which is drawn in the needs you
  * colours. */
 const YOUR_STEP = "Your step";
@@ -135,7 +166,7 @@ function Lane({ project, lane }: { project: string; lane: BoardLane }) {
 	return (
 		<section className={styles.lane} aria-label={name}>
 			{folded ? (
-				<div className={`${styles.laneHeader} ${styles.folded}`}>
+				<header className={`${styles.laneHeader} ${styles.folded}`}>
 					{chevron}
 					<span className={styles.laneNumber}>{name}</span>
 					<LaneTitle
@@ -146,7 +177,7 @@ function Lane({ project, lane }: { project: string; lane: BoardLane }) {
 					<span className={styles.mergedOn}>
 						{lane.merged_on === null ? "Merged" : `Merged · ${lane.merged_on}`}
 					</span>
-				</div>
+				</header>
 			) : (
 				<LaneHeader project={project} lane={lane} chevron={chevron} />
 			)}
@@ -180,10 +211,10 @@ function LaneHeader({
 }) {
 	if (lane.kind === "own" || lane.number === null || lane.state === null) {
 		return (
-			<div className={styles.laneHeader}>
+			<header className={styles.laneHeader}>
 				{chevron}
 				<h3 className={styles.laneTitle}>{lane.title}</h3>
-			</div>
+			</header>
 		);
 	}
 	const { word, tone } = laneStatus(lane.state);
@@ -193,7 +224,7 @@ function LaneHeader({
 			? null
 			: `${progress.merged} of ${progress.total} merged`;
 	return (
-		<div className={styles.laneHeader}>
+		<header className={styles.laneHeader}>
 			{chevron}
 			<span className={styles.laneNumber}>Feature #{lane.number}</span>
 			<h3 className={styles.heading}>
@@ -218,7 +249,7 @@ function LaneHeader({
 					<span className={styles.counted}>{counted}</span>
 				</span>
 			)}
-		</div>
+		</header>
 	);
 }
 
