@@ -173,6 +173,89 @@ public sealed class TrialTests
         Assert.Empty(error.ToString());
     }
 
+    [Fact]
+    public async Task ATrialWhoseWorkerFailsToStartIsTriedAgainNotFailed()
+    {
+        await using var routes = await Routes.Start(settings: MachineRoutes.Settings(("DEVFLOW_WORKER_IMAGE", Image)));
+        using var folder = Folder();
+        using var docker = new FakeDocker();
+        using var line = new DevFlowLine(routes.App.Server.CreateHandler());
+        var machine = await Enroll(routes, folder.State, docker, line);
+        var project = await routes.Project(Routes.User);
+        DevFlow.Tests.Workers.RecipeTests.Stage(routes, Routes.User, (".devflow/Dockerfile", Commit, Encoding.UTF8.GetBytes(TrialRecipe)));
+        await Slots.Place(routes, Routes.User, project, machine, 1);
+        docker.HasImage(Image);
+        // The image builds, and then Docker fails to start its container: the machine's problem,
+        // which says nothing of the recipe.
+        docker.Fails("run", "docker: Error response from daemon: failed to create task for container: no space left on device");
+        var trial = await routes.App.Services.GetRequiredService<TrialStore>().Ask(Routes.User, project, Commit, Ct)
+            ?? throw new InvalidOperationException("the trial was not asked");
+        var clock = new WatchedClock();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var run = Program(["run"], folder.State, docker, line, Writer(out var output), Writer(out var error), stop.Token, clock);
+
+        Assert.Equal(Every, await clock.NextWait());
+        await Eventually(() => output.ToString().Contains($"The worker of trial {trial} did not start", StringComparison.Ordinal)
+            || line.Calls.Any(call => call.Path == Protocol.MachineApi.TrialBuildFailedPath(trial)));
+        Assert.DoesNotContain(line.Calls, call => call.Path == Protocol.MachineApi.TrialBuildFailedPath(trial));
+        Assert.Equal("building", await TrialState(routes, trial));
+        // The image built for it alone goes, so a trial that never starts leaves none behind.
+        await Eventually(() => docker.Calls.Any(call => call is ["image", "rm", ..] && call[^1] == Tag));
+
+        // Tried again once the minute a failed start waits has passed, and started. The fake keeps
+        // the key of every run, the one that failed included.
+        Assert.Single(docker.RunKeys, started => started.Name == Name);
+        docker.Succeeds("run");
+        clock.Advance(Every);
+        Assert.Equal(Every, await clock.NextWait());
+        Assert.Single(docker.RunKeys, started => started.Name == Name);
+        clock.Advance(Reconciler.RetryFailedAfter);
+        Assert.Equal(Every, await clock.NextWait());
+        await Eventually(() => docker.RunKeys.Count(started => started.Name == Name) == 2);
+        Assert.Equal(2, docker.Calls.Count(call => call[0] == "build"));
+        Assert.DoesNotContain(line.Calls, call => call.Path == Protocol.MachineApi.TrialBuildFailedPath(trial));
+        Assert.Equal("building", await TrialState(routes, trial));
+
+        await stop.CancelAsync();
+        Assert.Equal(0, await run);
+        Assert.Empty(error.ToString());
+    }
+
+    [Fact]
+    public async Task ATrialBehindAnotherSlotsContainerIsNotFailed()
+    {
+        await using var routes = await Routes.Start(settings: MachineRoutes.Settings(("DEVFLOW_WORKER_IMAGE", Image)));
+        using var folder = Folder();
+        using var docker = new FakeDocker();
+        using var line = new DevFlowLine(routes.App.Server.CreateHandler());
+        var machine = await Enroll(routes, folder.State, docker, line);
+        var project = await routes.Project(Routes.User);
+        DevFlow.Tests.Workers.RecipeTests.Stage(routes, Routes.User, (".devflow/Dockerfile", Commit, Encoding.UTF8.GetBytes(TrialRecipe)));
+        await Slots.Place(routes, Routes.User, project, machine, 1);
+        docker.HasImage(Image);
+        // A project of the same name's trial worker on this machine holds the name.
+        docker.Named(Name, ("devflow.managed", "true"), ("devflow.slot", Guid.NewGuid().ToString()));
+        var trial = await routes.App.Services.GetRequiredService<TrialStore>().Ask(Routes.User, project, Commit, Ct)
+            ?? throw new InvalidOperationException("the trial was not asked");
+        var clock = new WatchedClock();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var run = Program(["run"], folder.State, docker, line, Writer(out var output), Writer(out var error), stop.Token, clock);
+
+        Assert.Equal(Every, await clock.NextWait());
+        await Eventually(() => output.ToString().Contains($"The worker of trial {trial} did not start", StringComparison.Ordinal)
+            || line.Calls.Any(call => call.Path == Protocol.MachineApi.TrialBuildFailedPath(trial)));
+        Assert.DoesNotContain(line.Calls, call => call.Path == Protocol.MachineApi.TrialBuildFailedPath(trial));
+        Assert.Equal("building", await TrialState(routes, trial));
+        // Nothing is built for a worker that cannot start.
+        Assert.DoesNotContain(docker.Calls, call => call[0] == "build");
+
+        await stop.CancelAsync();
+        Assert.Equal(0, await run);
+        Assert.Empty(error.ToString());
+    }
+
     private static async Task<string> TrialState(Routes routes, Guid trial)
     {
         await using var admin = await routes.Database.OpenAdmin(Ct);

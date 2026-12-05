@@ -29,8 +29,10 @@ namespace DevFlow.Machine;
 /// A trial slot is a worker slot whose recipe version is its trial's commit: its worker is built
 /// from that commit's recipe and replaced when the slot moves to the next trial; once its trial
 /// ended the slot is not wanted, and its worker is removed, and then the image built for it alone.
-/// A trial's image that failed to build is reported to Dev flow, which ends the trial failed with
-/// the build's last lines.
+/// A trial's image that failed to build, or its recipe refused, is reported to Dev flow, which ends
+/// the trial failed with the build's last lines. Any other failure to start a trial's worker, such
+/// as a container in the way or Docker failing to run it, says nothing of the recipe: it is tried
+/// again like any slot's, and a trial whose worker never takes its check ends lost in Dev flow.
 ///
 /// One reconcile at a time: <see cref="MachineLoop"/> starts the next only once the last has ended,
 /// so a build under way is never started twice. <see cref="Report"/> alone may be called while one
@@ -477,20 +479,29 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
 
         switch (await host.Start(slot, baseImage, key, () => Set(slot, SlotStates.Building, null), cancellationToken))
         {
-            case StartOutcome.Problem { State: var state, Text: var text, Output: var lines }:
+            case StartOutcome.Problem { State: var state, Text: var text, RecipeFailure: var recipeFailure }:
                 Set(slot, state, text);
                 if (state == SlotStates.Failed)
                 {
                     _failedAt[slot.Id] = (time.GetUtcNow(), slot.Trial);
                     if (slot is { Kind: "trial", Trial: { } trial } && trials is not null)
                     {
-                        // Its trial ends failed with the build's end; Dev flow then wants the slot
-                        // no more, or for the next trial. Dev flow away, it is reported again at
-                        // the next try, a minute on.
-                        var reported = await trials.TrialBuildFailed(trial, lines ?? text, cancellationToken);
-                        log.Write(reported.Kind == AnswerKind.Answered
-                            ? $"Reported that the image of trial {trial} failed to build."
-                            : $"Could not report that the image of trial {trial} failed to build ({reported.Detail}); trying again with its slot.");
+                        if (recipeFailure is not null)
+                        {
+                            // Its trial ends failed with the build's end; Dev flow then wants the
+                            // slot no more, or for the next trial. Dev flow away, it is reported
+                            // again at the next try, a minute on.
+                            var reported = await trials.TrialBuildFailed(trial, recipeFailure, cancellationToken);
+                            log.Write(reported.Kind == AnswerKind.Answered
+                                ? $"Reported that the image of trial {trial} failed to build."
+                                : $"Could not report that the image of trial {trial} failed to build ({reported.Detail}); trying again with its slot.");
+                        }
+                        else
+                        {
+                            // The machine's problem, not the recipe's: no verdict on it. Tried again
+                            // like any slot; one that never starts ends lost in Dev flow.
+                            log.Write($"The worker of trial {trial} did not start, which says nothing of its recipe; trying again in a minute.");
+                        }
                     }
                 }
                 else

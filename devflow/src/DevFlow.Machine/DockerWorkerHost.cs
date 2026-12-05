@@ -162,13 +162,24 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
             }
 
             arguments.Add(image);
-            await docker.Run(arguments, new Dictionary<string, string> { [KeyVariable] = key }, cancellationToken);
+            try
+            {
+                await docker.Run(arguments, new Dictionary<string, string> { [KeyVariable] = key }, cancellationToken);
+            }
+            catch (DockerFailedException) when (trial)
+            {
+                // A trial's image is of that trial alone and no container names it, so it goes now
+                // rather than be left behind; the next try builds it again.
+                await RemoveTrialImage(image, cancellationToken);
+                throw;
+            }
+
             return new StartOutcome.Started();
         }
         catch (DockerFailedException e)
         {
-            // Only a trial keeps the build's longer end, to end its trial with.
-            return new StartOutcome.Problem(SlotStates.Failed, e.Message, trial ? e.Output : null);
+            // Not the recipe's failure, which TrialImage answers itself: a trial is tried again.
+            return new StartOutcome.Problem(SlotStates.Failed, e.Message);
         }
     }
 
@@ -230,7 +241,10 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
     /// <paramref name="baseImage"/>, with the same build as a worker's, every time: it is that
     /// trial's alone and removed with its worker, so one left by a removal that failed is never
     /// taken for it. Apart from the project's workers' repository, so their clean up never meets
-    /// it. Throws <see cref="DockerFailedException"/> when Docker fails, with the build's end.
+    /// it. A build that ran and exited with an error, or a recipe Dev flow refused, is the recipe's
+    /// failure, a problem with <see cref="StartOutcome.Problem.RecipeFailure"/>. Throws
+    /// <see cref="DockerFailedException"/> when Docker fails otherwise, such as not answering
+    /// within its limit, which says nothing of the recipe.
     /// </summary>
     private async Task<ImageOutcome> TrialImage(MachineSlot slot, string baseImage, RecipeAnswer answer, Action building, CancellationToken cancellationToken)
     {
@@ -239,7 +253,16 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
             case RecipeAnswer.Found { Recipe: var recipe, Version: var version }:
                 var image = $"devflow/{slot.ProjectName}:trial-{version[..VersionInTag]}";
                 building();
-                await docker.Build(image, [new("DEVFLOW_BASE", baseImage), new("DEVFLOW_RECIPE_VERSION", version)], recipe, cancellationToken);
+                try
+                {
+                    await docker.Build(image, [new("DEVFLOW_BASE", baseImage), new("DEVFLOW_RECIPE_VERSION", version)], recipe, cancellationToken);
+                }
+                catch (DockerFailedException e) when (e.Output is { } lines)
+                {
+                    // Only a build that ran and exited with an error carries its lines.
+                    return new ImageOutcome.Unbuilt(new StartOutcome.Problem(SlotStates.Failed, e.Message, lines));
+                }
+
                 return new ImageOutcome.Built(image, version);
             case RecipeAnswer.Refused { Detail: var detail }:
                 return new ImageOutcome.Unbuilt(new StartOutcome.Problem(SlotStates.Failed, detail, detail));
@@ -360,6 +383,21 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         catch (DockerFailedException e)
         {
             throw new HostFailedException(e.Message);
+        }
+    }
+
+    /// <summary>Removes a trial's image whose worker did not start, never by force. One Docker
+    /// keeps is left: the trial's next try builds the same tag again, and the start's own failure
+    /// is what the slot reports.</summary>
+    private async Task RemoveTrialImage(string image, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await docker.RemoveImage(image, cancellationToken);
+        }
+        catch (DockerFailedException)
+        {
+            // Said by the start's failure, which is the slot's problem.
         }
     }
 

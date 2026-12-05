@@ -3117,8 +3117,14 @@ it the same way as `devflow/<project>:trial-<first 12 of the commit>`, every tim
 for a tag that is there: the image is that trial's alone. A trial's build that fails, or a recipe
 refused, is reported to Dev flow with the build's last 200 lines,
 `POST /devflow/api/machine/trials/{trial}/build-failed`, which ends the trial `failed`; reported
-while Dev flow is away, it is reported again at the slot's next try, a minute later. A trial slot
-builds nothing ahead of a replacement: its image is built when its worker starts.
+while Dev flow is away, it is reported again at the slot's next try, a minute later. Only that is
+the recipe's failure: a build that ran and exited with an error, or a recipe refused. Any other
+failure to start a trial's worker, a container in the way, `docker run` failing or Docker not
+answering, says nothing of the recipe, so it is not reported: the slot is `failed` with why and
+tried again a minute later, like any slot, and a trial whose worker never starts ends `lost` (see
+"A trial never handed out ends" under "Trying a recipe"). An image built for a trial whose
+`docker run` failed is removed at once. A trial slot builds nothing ahead of a replacement: its
+image is built when its worker starts.
 
 **Starting.**
 `docker run -d --name devflow-<project>-<number> --label devflow.managed=true --label devflow.slot=<id> --label devflow.recipe_version=<version> --label devflow.base_image=<base_image> --label devflow.memory_gb=<memory_gb> --restart unless-stopped --memory <memory_gb>g --shm-size 1g --add-host host.docker.internal:host-gateway -e DEVFLOW_URL=<the worker's address> -e DEVFLOW_PROJECT_KEY <image>`,
@@ -3775,7 +3781,8 @@ one that sets its own `ENTRYPOINT` or `CMD`, breaks the worker program, or repor
 `DEVFLOW_RECIPE_VERSION`, would leave its trial `building` and every later trial of its project
 waiting behind it. So each read of the project, beside the sweep of lost runs, ends a trial
 `building` for `BuildingLimit`, an hour from its machine taking the key, `lost` with why, and moves
-the slot on, so its machine removes the worker and its image. Why an hour, and why `lost`, is
+the slot on, so its machine removes the worker and its image. The same ends a trial whose machine
+cannot start its worker for an hour. Why an hour, and why `lost`, is
 "Workers" in `docs/devflow-architecture.md`. A trial still `wanted` is never ended so: its machine
 has not begun it, as it has begun none of its workers.
 

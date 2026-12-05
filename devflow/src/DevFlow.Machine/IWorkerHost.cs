@@ -36,9 +36,12 @@ internal abstract record StartOutcome
 
     /// <summary>It was not started: <paramref name="State"/>, <see cref="SlotStates.Waiting"/> for
     /// something outside it that comes by itself, or <see cref="SlotStates.Failed"/>, and why, for
-    /// the owner; with <paramref name="Output"/>, a build's longer end, which a trial
-    /// keeps.</summary>
-    public sealed record Problem(string State, string Text, string? Output = null) : StartOutcome;
+    /// the owner. <paramref name="RecipeFailure"/> is set only for a trial whose recipe itself
+    /// failed, its build exiting with an error or Dev flow refusing it: the build's longer end, or
+    /// the refusal, which ends the trial failed. Every other failure, such as a container in the
+    /// way or Docker failing to start the worker, says nothing of the recipe and leaves it
+    /// null.</summary>
+    public sealed record Problem(string State, string Text, string? RecipeFailure = null) : StartOutcome;
 }
 
 /// <summary>What removing the old base images came to.</summary>
