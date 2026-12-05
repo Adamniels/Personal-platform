@@ -222,9 +222,11 @@ public sealed class TrialTests
         var key = await TrialKey(jobs);
         await TrialHello(jobs, key, TrialWorker, Commit);
         var job = (await Workers.Json(await Next(jobs, key, TrialWorker))).AsObject();
+        // Its check takes a minute and a second, on the frozen clock.
+        jobs.Routes.Time.Advance(TimeSpan.FromSeconds(61));
 
         // Its check fails: the exit code, the last 200 lines, the worker and when it started and
-        // ended are stored against the commit.
+        // ended, so its duration, are stored against the commit.
         var lines = string.Join('\n', Enumerable.Range(1, 250).Select(n => $"line {n}"));
         var sent = await Result(jobs, key, TrialWorker, (Guid)job["job_id"]!, Checked(TrialWorker, 1, lines));
         Assert.Equal(StatusCodes.Status204NoContent, sent.Response.StatusCode);
@@ -236,8 +238,7 @@ public sealed class TrialTests
         Assert.Equal(string.Join('\n', Enumerable.Range(51, 200).Select(n => $"line {n}")), failed.Output);
         Assert.Equal("devflow-fodr-trial", failed.Worker);
         Assert.NotNull(failed.StartedAt);
-        Assert.NotNull(failed.EndedAt);
-        Assert.True(failed.EndedAt >= failed.StartedAt);
+        Assert.Equal(TimeSpan.FromSeconds(61), failed.EndedAt - failed.StartedAt);
         var run = Assert.Single(await jobs.Runs(), each => each.Kind == TrialStore.RunKind);
         Assert.Equal("check_failed", run.Result);
 
@@ -292,6 +293,10 @@ public sealed class TrialTests
         var (_, otherMachineKey) = await Slots.Machine(jobs.Routes, Jobs.User, "elsewhere");
         Assert.Equal(StatusCodes.Status404NotFound, (await BuildFailed(jobs.Routes, otherMachineKey, unbuilt, "nope")).Response.StatusCode);
         Assert.Equal("building", (await Trial(jobs.Routes, unbuilt)).State);
+        // Nor does a report for a trial still waiting behind the slot's: it was never built.
+        var behind = await Ask(jobs, Commit);
+        Assert.Equal(StatusCodes.Status404NotFound, (await BuildFailed(jobs.Routes, jobs.MachineKey, behind, "nope")).Response.StatusCode);
+        Assert.Equal(("wanted", (string?)null), ((await Trial(jobs.Routes, behind)).State, (await Trial(jobs.Routes, behind)).Output));
         var reported = await BuildFailed(jobs.Routes, jobs.MachineKey, unbuilt, "#5 [2/2] RUN apt-get install -y python3\nE: Unable to locate package python3");
         Assert.Equal(StatusCodes.Status204NoContent, reported.Response.StatusCode);
         var notBuilt = await Trial(jobs.Routes, unbuilt);

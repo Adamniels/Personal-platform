@@ -61,8 +61,10 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
     /// while a reconcile runs.</summary>
     private readonly Dictionary<Guid, MachineSlotReport> _reports = [];
 
-    /// <summary>When each slot's last start failed, until one succeeds.</summary>
-    private readonly Dictionary<Guid, DateTimeOffset> _failedAt = [];
+    /// <summary>When each slot's last start failed, and for which trial when it is a trial slot,
+    /// until one succeeds. A trial slot that moved on to another trial is not held back by the
+    /// last one's failure.</summary>
+    private readonly Dictionary<Guid, (DateTimeOffset At, Guid? Trial)> _failedAt = [];
 
     /// <summary>What each slot's new image was built for, ahead of replacing its worker, until it
     /// is replaced.</summary>
@@ -214,7 +216,7 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
         var clean = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var slot in toStart)
         {
-            if (_failedAt.TryGetValue(slot.Id, out var failed) && time.GetUtcNow() - failed < RetryFailedAfter)
+            if (_failedAt.TryGetValue(slot.Id, out var failed) && failed.Trial == slot.Trial && time.GetUtcNow() - failed.At < RetryFailedAfter)
             {
                 continue;
             }
@@ -479,7 +481,7 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
                 Set(slot, state, text);
                 if (state == SlotStates.Failed)
                 {
-                    _failedAt[slot.Id] = time.GetUtcNow();
+                    _failedAt[slot.Id] = (time.GetUtcNow(), slot.Trial);
                     if (slot is { Kind: "trial", Trial: { } trial } && trials is not null)
                     {
                         // Its trial ends failed with the build's end; Dev flow then wants the slot

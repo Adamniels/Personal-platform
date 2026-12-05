@@ -293,8 +293,9 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
     /// The machine of <paramref name="caller"/> could not build the image of
     /// <paramref name="trialId"/>, for <paramref name="output"/>, the build's last lines: the trial,
     /// still waiting or building, ends <c>failed</c> with them and no exit code, and the project's
-    /// slots are brought up to date. Only a trial of a project with a trial slot on that machine; one
-    /// already ended keeps how it ended.
+    /// slots are brought up to date. Only a trial of a project with a trial slot on that machine, and
+    /// only the one its slot is for, since a trial waiting behind it was never built; one already
+    /// ended keeps how it ended.
     /// </summary>
     public async Task<BuildFailure> BuildFailed(MachineCaller caller, Guid trialId, string output, CancellationToken cancellationToken)
     {
@@ -308,6 +309,7 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
                     SELECT t.project_id FROM recipe_trials t
                     WHERE t.id = @trialId
                       AND EXISTS (SELECT 1 FROM worker_slots s WHERE s.project_id = t.project_id AND s.machine_id = @machineId AND s.kind = '{WorkerSlots.Trial}')
+                      AND (t.ended_at IS NOT NULL OR t.id = (SELECT c.id FROM {CurrentSql("t.project_id")} c))
                     """,
                     new { trialId, caller.MachineId },
                     transaction,

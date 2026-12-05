@@ -3767,7 +3767,8 @@ answers the slot with `recipe_version`, the trial's commit, and `trial`, its id,
 memory per worker; its machine builds `devflow/<project>:trial-<first 12 of the commit>` from the
 commit's recipe with the same build as a worker's, starts it with its own minted key, and removes
 container and image once its trial ended or it was lost, see "Building" and "Starting" under "The
-machine program". Taking the slot's key moves the trial to `building`.
+machine program". Taking the slot's key moves the trial to `building`. A failed build holds back
+only a later start of the same trial, so a trial waiting behind it is built at the next sync.
 
 **A trial never handed out ends.** A recipe that builds but whose worker never asks for the check,
 one that sets its own `ENTRYPOINT` or `CMD`, breaks the worker program, or reports another

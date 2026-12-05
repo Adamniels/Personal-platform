@@ -26,6 +26,8 @@ public sealed class TrialTests
     private const string Image = "platform-hosted/devflow-worker:2026.11.29";
     private const string Commit = "1234567890abcdef1234567890abcdef12345678";
     private const string Tag = "devflow/personal-platform:trial-1234567890ab";
+    private const string Other = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
+    private const string OtherTag = "devflow/personal-platform:trial-abcdefabcdef";
     private const string Name = "devflow-personal-platform-trial";
     private const string MainRecipe = "ARG DEVFLOW_BASE\nFROM ${DEVFLOW_BASE}\nRUN echo main\n";
     private const string TrialRecipe = "ARG DEVFLOW_BASE\nFROM ${DEVFLOW_BASE}\nRUN apt-get install -y python3\n";
@@ -154,6 +156,17 @@ public sealed class TrialTests
             Assert.Equal("ERROR: failed to solve: process did not complete successfully", lines[^1]);
             Assert.Equal("#62 step 62", lines[0]);
         }
+
+        // A trial waiting behind it is built at the next sync, not held back for the minute a
+        // failed start of the same trial waits before it is tried again.
+        DevFlow.Tests.Workers.RecipeTests.Stage(routes, Routes.User, (".devflow/Dockerfile", Other, Encoding.UTF8.GetBytes(TrialRecipe)));
+        var next = await routes.App.Services.GetRequiredService<TrialStore>().Ask(Routes.User, project, Other, Ct)
+            ?? throw new InvalidOperationException("the next trial was not asked");
+        docker.Succeeds("build");
+        clock.Advance(Every);
+        Assert.Equal(Every, await clock.NextWait());
+        await Eventually(() => docker.Calls.Any(call => call[0] == "build" && call.Contains(OtherTag)));
+        Assert.Equal("building", await TrialState(routes, next));
 
         await stop.CancelAsync();
         Assert.Equal(0, await run);
