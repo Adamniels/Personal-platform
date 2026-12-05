@@ -64,7 +64,12 @@ const RESULTS: Record<string, { word: string; tone: StatusTone }> = {
 	failed_outside_card: { word: "Failed", tone: "failed" },
 	report_invalid: { word: "Report did not match", tone: "failed" },
 	lost: { word: "Lost", tone: "failed" },
+	trying: { word: "Checking on its own recipe", tone: "running" },
 };
+
+/** What the page says of a check a trial ran, on a worker built from the
+ * recipe of the run's head, because the card's change touches .devflow/. */
+export const OWN_RECIPE = "Checked on its own recipe";
 
 /** A run's kind as the pages name it. */
 export const KINDS: Record<string, string> = {
@@ -729,6 +734,7 @@ function CheckLine({ run }: { run: Run }) {
 							<code className={styles.code}>{run.head_commit.slice(0, 7)}</code>
 						</>
 					)}
+					{run.check.own_recipe ? `. ${OWN_RECIPE}` : null}
 				</span>
 				{" · "}
 				<button
@@ -1010,6 +1016,9 @@ function AtAGlance({ story }: { story: CardStory }) {
 										</code>
 									</>
 								)}
+								{built.check.own_recipe
+									? `, ${OWN_RECIPE.toLowerCase()}`
+									: null}
 							</dd>
 						</div>
 					)}
@@ -1172,6 +1181,7 @@ export function RunRow({
 							{run.head_commit === null
 								? null
 								: ` on ${run.head_commit.slice(0, 7)}`}
+							{run.check.own_recipe ? `. ${OWN_RECIPE}` : null}
 						</span>
 						<button
 							type="button"

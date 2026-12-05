@@ -48,8 +48,8 @@ public abstract record TrialSlot
 /// commit's check, as a <see cref="Protocol.Job.RecipeCheck"/> job on a run of kind
 /// <see cref="RunKind"/>, and nothing else; its result, or its image failing to build, or its run
 /// lost, ends it and moves the slot on, in the transaction that records it. A setup whose pushed
-/// head is valid asks for one, and moves when it ends; a card that changes <c>.devflow/</c> comes in a
-/// later slice. See "Trying a recipe" in devflow/README.md and "Workers" in
+/// head is valid asks for one, and moves when it ends; so does a card's build, fix or recheck whose
+/// change touches <c>.devflow/</c>, see <see cref="CardTrials"/>. See "Trying a recipe" in devflow/README.md and "Workers" in
 /// devflow/docs/devflow-architecture.md.
 /// </summary>
 public sealed class TrialStore(UserDb database, TimeProvider time)
@@ -130,12 +130,14 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
     /// <summary>
     /// What follows a trial of the project ending, inside the transaction that ended it, under the
     /// project's lock: the setup waiting for it moves by how it ended, see
-    /// <see cref="Setup.SetupRunStore.TrialEnded"/>, and the project's slots are brought up to date,
+    /// <see cref="Setup.SetupRunStore.TrialEnded"/>, and so does a card's run whose check it is, see
+    /// <see cref="Jobs.RunStore.TrialEnded"/>; and the project's slots are brought up to date,
     /// so its trial slot is the next trial's, or not wanted. Every way a trial ends comes here.
     /// </summary>
     private static async Task Ended(NpgsqlTransaction transaction, Guid projectId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await Setup.SetupRunStore.TrialEnded(transaction, projectId, now, cancellationToken);
+        await Jobs.RunStore.TrialEnded(transaction, projectId, now, cancellationToken);
         await WorkerSlots.Sync(transaction, projectId, cancellationToken);
     }
 

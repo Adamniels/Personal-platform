@@ -18,7 +18,10 @@ namespace DevFlow.Cards;
 public sealed record CardPullRequest(int Number, string Url);
 
 /// <summary>The check a run's worker ran, and the last lines of what it printed.</summary>
-public sealed record RunCheck(int ExitCode, string Output);
+/// <param name="OwnRecipe">Whether a trial ran it, on a worker built from the recipe of the run's
+/// head, because the card's change touches <c>.devflow/</c>, rather than the worker that ran the
+/// run: "Checked on its own recipe", see <see cref="Trials.CardTrials"/>.</param>
+public sealed record RunCheck(int ExitCode, string Output, bool OwnRecipe);
 
 /// <summary>One run of a card, or of a feature, as its page shows it. Every text from a worker or an
 /// agent is shown as text.</summary>
@@ -331,7 +334,8 @@ public static class CardStory
                r.check_output AS CheckOutput, r.head_commit AS HeadCommit, r.report::text AS Report,
                r.fix_round AS FixRound, r.fix_review_id AS FixReviewId, r.owner_comments::text AS OwnerComments,
                r.screenshots::text AS Screenshots, r.screenshots_note AS ScreenshotsNote, r.stderr AS Stderr,
-               EXISTS (SELECT 1 FROM run_log_lines l WHERE l.run_id = r.id) AS HasLog, r.log_pruned_at IS NOT NULL AS LogPruned
+               EXISTS (SELECT 1 FROM run_log_lines l WHERE l.run_id = r.id) AS HasLog, r.log_pruned_at IS NOT NULL AS LogPruned,
+               r.recipe_trial_id IS NOT NULL AS OwnRecipe
         FROM runs r JOIN workers w ON w.project_id = r.project_id AND w.id = r.worker_id
         """;
 
@@ -443,7 +447,7 @@ public static class CardStory
         row.AuthMethod,
         Usage.Tokens.OrNone(row.InputTokens, row.CacheCreationInputTokens, row.OutputTokens),
         row.CacheReadInputTokens,
-        row.CheckExitCode is { } exit ? new RunCheck(exit, row.CheckOutput ?? "") : null,
+        row.CheckExitCode is { } exit ? new RunCheck(exit, row.CheckOutput ?? "", row.OwnRecipe) : null,
         row.HeadCommit,
         row.Result is null or "succeeded" ? null : LastLines(row.Stderr ?? "", StderrLines),
         row.HasLog,
@@ -502,7 +506,8 @@ public static class CardStory
         string? ScreenshotsNote,
         string? Stderr,
         bool HasLog,
-        bool LogPruned);
+        bool LogPruned,
+        bool OwnRecipe);
 
     private sealed record SourceRow(long Installation, long RepositoryId, string Owner, string Name, string HeadCommit, string? Screenshots);
 }

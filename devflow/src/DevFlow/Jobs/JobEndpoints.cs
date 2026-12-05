@@ -38,7 +38,7 @@ public static partial class JobEndpoints
 
         routes.MapPost(WorkerApi.ResultRoute, Result)
             .WorkerRoute("workerJobResult", "A job has ended",
-                "What the worker sends when its job ends, whatever happened: outcome, succeeded with the agent's report, failed with the failure's reason and whether it lies in the card, or stopped, when the owner stopped the run, with report, failure, check and pictures null and the commit a pushing job pushed of what it did, or none; the check's exit code and the last 200 lines of its output, null when it did not run; the branch, which must be the job's, and its head commit; the auth method; Claude's usage as it came, an object; the duration in milliseconds; the last 200 lines of stderr; and permission_denials, the actions the agent was refused, an array or null. Each is stored on the run as it came. A build's report is read against contracts/devflow/report.schema.json, and one that does not match is a failure in the card; a review's report is its verdict, read against contracts/devflow/verdict.schema.json, and one that does not match is a failure in the run, never a verdict. A review's head_commit is the commit it was handed, or null on a failure; any other is 422. A run stopped is stopped_by_owner, never a failure: a card's build, review or fix leaves the card stopped, \"Stopped by you\", counting nothing; a feature's own run holds the feature; a reading, a setup or a check is put back. A failure outside the card puts the card back in queued, counting nothing against it; a failure in the card, a report that does not match, a report that stopped, a check that did not run or failed stop it with why; otherwise the card waits, checked, for its pull request. A check runs no agent: its report is null, a success means the check ran and carries its result, which is the verdict on the version, and pictures, its address taken at both sizes as PNGs of at most 5 MB, base64, named as screenshots names them; pictures on any other job are 422. A setup's success is validated by Dev flow at the commit it names, its .devflow/Dockerfile by the recipe route's rules and its .devflow/project.json by its schema, as its check; 503 when GitHub did not answer, and the worker sends the result again. 204. Only for the worker holding the job while it runs, and once; 404 otherwise. 422 naming a field that is missing or breaks a rule.",
+                "What the worker sends when its job ends, whatever happened: outcome, succeeded with the agent's report, failed with the failure's reason and whether it lies in the card, or stopped, when the owner stopped the run, with report, failure, check and pictures null and the commit a pushing job pushed of what it did, or none; the check's exit code and the last 200 lines of its output, null when it did not run; the branch, which must be the job's, and its head commit; the auth method; Claude's usage as it came, an object; the duration in milliseconds; the last 200 lines of stderr; and permission_denials, the actions the agent was refused, an array or null. Each is stored on the run as it came. A build's report is read against contracts/devflow/report.schema.json, and one that does not match is a failure in the card; a review's report is its verdict, read against contracts/devflow/verdict.schema.json, and one that does not match is a failure in the run, never a verdict. A review's head_commit is the commit it was handed, or null on a failure; any other is 422. A run stopped is stopped_by_owner, never a failure: a card's build, review or fix leaves the card stopped, \"Stopped by you\", counting nothing; a feature's own run holds the feature; a reading, a setup or a check is put back. A failure outside the card puts the card back in queued, counting nothing against it; a failure in the card, a report that does not match, a report that stopped, a check that did not run or failed stop it with why; otherwise the card waits, checked, for its pull request. A check runs no agent: its report is null, a success means the check ran and carries its result, which is the verdict on the version, and pictures, its address taken at both sizes as PNGs of at most 5 MB, base64, named as screenshots names them; pictures on any other job are 422. A setup's success is validated by Dev flow at the commit it names, its .devflow/Dockerfile by the recipe route's rules and its .devflow/project.json by its schema, as its check; 503 when GitHub did not answer, and the worker sends the result again. A card's build, fix or recheck whose head changes .devflow/ against its base, read from GitHub first, is checked on its own recipe: its own check is set aside, a trial of the head runs the card's check and its result is judged as the worker's would have been; 503 when GitHub did not answer, and the worker sends the result again. 204. Only for the worker holding the job while it runs, and once; 404 otherwise. 422 naming a field that is missing or breaks a rule.",
                 StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity, StatusCodes.Status503ServiceUnavailable);
 
         routes.MapPost(WorkerApi.LogRoute, Log)
@@ -234,7 +234,7 @@ public static partial class JobEndpoints
             result = validated;
         }
 
-        var recorded = await Complete(database, values, feed, caller, id, worker, result, Now(time), context.RequestAborted);
+        var recorded = await Complete(database, values, feed, host, caller, id, worker, result, Now(time), context.RequestAborted);
         if (recorded == Recorded.Stored)
         {
             // A review that approved has its card checked for a merge now, without the worker
@@ -247,20 +247,32 @@ public static partial class JobEndpoints
             Recorded.Stored => TypedResults.NoContent(),
             Recorded.WrongBranch => WorkerEndpoints.Invalid(new Dictionary<string, string[]> { ["branch"] = ["must be the job's branch"] }),
             Recorded.WrongCommit => WorkerEndpoints.Invalid(new Dictionary<string, string[]> { ["head_commit"] = ["must be the commit the review was handed, or null on a failure"] }),
+            // Whether the card's change touches .devflow/ decides what checks it, so GitHub not
+            // answering is no verdict: the worker sends the result again.
+            Recorded.Unread => TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "GitHub did not answer", detail: "Whether the card's change touches .devflow/ could not be read. Send the result again."),
             _ => WorkerEndpoints.NoSuchJob(),
         };
     }
 
     /// <summary>Records a result for the run, as a worker's result route does, every known value
     /// of the project scrubbed from it first; the fake worker completes its jobs through it too, so
-    /// nothing a worker sends is stored any other way.</summary>
-    internal static async Task<Recorded> Complete(UserDb database, Values.ProjectValues values, RunLogFeed feed, WorkerCaller caller, Guid runId, Guid workerId, RunResult result, DateTimeOffset now, CancellationToken cancellationToken)
+    /// nothing a worker sends is stored any other way. Whether a card's build, fix or recheck
+    /// changes <c>.devflow/</c> against its base is read from <paramref name="host"/> first, outside
+    /// the transaction, since it decides whether a trial checks it, see
+    /// <see cref="Trials.CardTrials.Read"/>; not read, nothing is stored.</summary>
+    internal static async Task<Recorded> Complete(UserDb database, Values.ProjectValues values, RunLogFeed feed, ICodeHost host, WorkerCaller caller, Guid runId, Guid workerId, RunResult result, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(caller);
+        var recipe = await Trials.CardTrials.Read(database, host, caller.UserId, caller.ProjectId, runId, workerId, result, cancellationToken);
+        if (recipe == Trials.RecipeChange.Unread)
+        {
+            return Recorded.Unread;
+        }
+
         var scrub = await values.ScrubFor(caller.UserId, caller.ProjectId, cancellationToken);
-        var recorded = await RunStore.Record(database, caller.UserId, caller.ProjectId, runId, workerId, Scrubbed(result, scrub), now, cancellationToken);
+        var recorded = await RunStore.Record(database, caller.UserId, caller.ProjectId, runId, workerId, Scrubbed(result, scrub), now, cancellationToken, recipe);
         if (recorded == Recorded.Stored)
         {
             // Once the run's end is committed, so a live log ends on a run that has.

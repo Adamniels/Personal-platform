@@ -88,7 +88,9 @@ public sealed record EarlierRound(int? Round, string? ReviewedCommit, string? Ve
 /// <param name="Earlier">What its earlier try on the same branch left, when it failed in the card,
 /// by <see cref="EarlierTries.OfCard"/>; null for none.</param>
 /// <param name="Recheck">The recheck whose failed check started its round, null when none did.</param>
-public sealed record ClaimedFix(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptReview? Review, IReadOnlyList<string> Comments, BriefFeature? Feature = null, BriefReading? Reading = null, BriefEarlierTry? Earlier = null, BriefFailedCheck? Recheck = null);
+/// <param name="Trial">The trial of the card's own recipe that was that recheck's check, in its
+/// place, null when none was.</param>
+public sealed record ClaimedFix(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptReview? Review, IReadOnlyList<string> Comments, BriefFeature? Feature = null, BriefReading? Reading = null, BriefEarlierTry? Earlier = null, BriefFailedCheck? Recheck = null, BriefFailedTrial? Trial = null);
 
 /// <summary>A feature taken to resolve its conflict with the default branch, with the run made for
 /// it.</summary>
@@ -289,9 +291,10 @@ public static class JobStore
     /// pull request, picked with its body kept, its conflict no agent's, no run of it under way, its
     /// branch at a merge commit Dev flow made bringing its base in cleanly, recorded in
     /// <c>merges_made</c> with the commit it merged into, which is not the head a worker checked,
-    /// <see cref="HeadOf"/>, and which no recheck found failing, and, for a card of a feature, its
-    /// feature's branch watched. A recheck that passed makes that commit the head, so it is checked
-    /// once; one that failed outside the card is handed out again. See "Jobs" in devflow/README.md.
+    /// <see cref="HeadOf"/>, and which no recheck found failing or waits for a trial of, and, for a
+    /// card of a feature, its feature's branch watched. A recheck that passed makes that commit the
+    /// head, so it is checked once; one that failed outside the card is handed out again. See "Jobs"
+    /// in devflow/README.md.
     /// </summary>
     internal const string Recheckable = $"""
         cards.project_id = @projectId AND cards.state = 'waiting_for_owner' AND cards.pull_request_number IS NOT NULL
@@ -303,7 +306,7 @@ public static class JobStore
         AND {BranchHeadOf} IS DISTINCT FROM {HeadOf}
         AND NOT EXISTS (SELECT 1 FROM runs x
                         WHERE x.project_id = cards.project_id AND x.card_number = cards.number AND x.kind = 'recheck'
-                          AND x.result = 'check_failed' AND x.head_commit = {BranchHeadOf})
+                          AND x.result IN ('check_failed', 'trying') AND x.head_commit = {BranchHeadOf})
         AND {Watching.WatchStore.FeatureWatchedSql}
         """;
 
@@ -699,23 +702,30 @@ public static class JobStore
             transaction,
             cancellationToken: cancellationToken));
         var review = card.ReviewId is { } reviewId ? await ReviewStore.Of(transaction, reviewId, cancellationToken) : null;
-        // A round a failed recheck started carries what its check printed, from its run.
-        var recheck = card.RecheckId is { } recheckId
-            ? await transaction.Connection!.QuerySingleOrDefaultAsync<BriefFailedCheck>(new CommandDefinition(
+        // A round a failed recheck started carries what its check printed, from its run. One a trial
+        // of its own recipe judged, see CardTrials, is quoted as that trial, which carries no exit
+        // code when no worker could be built from the recipe.
+        var failed = card.RecheckId is { } recheckId
+            ? await transaction.Connection!.QuerySingleOrDefaultAsync<FailedRecheck>(new CommandDefinition(
                 """
-                SELECT check_command AS Command, check_exit_code AS ExitCode, coalesce(check_output, '') AS Output, head_commit AS Commit, base AS Base
-                FROM runs WHERE id = @recheckId AND project_id = @projectId AND kind = 'recheck' AND check_exit_code IS NOT NULL
+                SELECT check_command AS Command, check_exit_code AS ExitCode, coalesce(check_output, '') AS Output, head_commit AS Commit, base AS Base,
+                       recipe_trial_id IS NOT NULL AS Tried
+                FROM runs WHERE id = @recheckId AND project_id = @projectId AND kind = 'recheck'
+                  AND (check_exit_code IS NOT NULL OR recipe_trial_id IS NOT NULL)
                 """,
                 new { recheckId, projectId },
                 transaction,
                 cancellationToken: cancellationToken))
             : null;
+        var recheck = failed is { Tried: false, ExitCode: { } exitCode } ? new BriefFailedCheck(failed.Command ?? check, exitCode, failed.Output, failed.Commit, failed.Base) : null;
+        var trial = failed is { Tried: true } ? new BriefFailedTrial(failed.Commit, failed.ExitCode, failed.Output) : null;
         var comments = JsonSerializer.Deserialize<List<string>>(card.Comments) ?? [];
         var claimed = new ClaimedFix(Guid.CreateVersion7(now), card.Number, card.Title, card.Body, card.Branch, card.Base, card.FromCommit, card.Round, card.Report, review, comments,
             await FeatureOf(transaction, projectId, card.Number, cancellationToken),
             new BriefReading(await Readings.ReadingStore.NoteOfCard(transaction, projectId, card.Number, cancellationToken), []),
             await EarlierTries.OfCard(transaction, projectId, card.Number, card.Branch, cancellationToken),
-            recheck);
+            recheck,
+            trial);
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, check_command, from_commit, fix_round,
@@ -1341,6 +1351,10 @@ public static class JobStore
     private sealed record ToResolve(Guid Id, int Number, string Title, string Body, string Branch, string FeatureCommit, string DefaultCommit);
 
     private sealed record CardToResolve(int Number, string Title, string Body, string Branch, string Base, string FeatureCommit, string DefaultCommit);
+
+    /// <summary>The recheck a fix round answers, as stored: tried when a trial of the card's own
+    /// recipe was its check.</summary>
+    private sealed record FailedRecheck(string? Command, int? ExitCode, string Output, string Commit, string Base, bool Tried);
 
     private sealed record ToFix(int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, Guid? ReviewId, Guid? RecheckId, string Comments, string? Report);
 

@@ -143,7 +143,7 @@ features" in `High-level/docs/platform-architecture.md`.
   comment, running again or dropping what the owner stopped and a project's wait after failures outside its cards, starting a worker, with the base
   image, the format of `.devflow/`, the recipe route, the
   address a worker calls, the memory rule and when a worker needs a rebuild, trying a recipe at any
-  commit with its trial, its slot, its check and its result, the worker program with its
+  commit with its trial, its slot, its check and its result, a card that changes `.devflow/` checked on its own recipe, the worker program with its
   settings, its loop, its exit codes, the agent interface, when a run succeeds, a build job step by
   step with the git rules it keeps, publishing it and its tests, the Claude login, its routes and its table, jobs, with handing out a card, a feature's cards one at a time and its branch, the job, a
   fresh push key, a job's progress and result and how each moves its card, a run's log, its heartbeat and its feed, stopping a run and what it leaves, pausing a project or everything and stopping a project now, a project's schedules holding its jobs, running a feature or a card now anyway and its end, a recheck of a card whose base was brought in, a lost run, the brief,

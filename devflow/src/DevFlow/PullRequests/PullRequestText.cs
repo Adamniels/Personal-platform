@@ -17,7 +17,9 @@ namespace DevFlow.PullRequests;
 /// <param name="Pictures">The pictures the worker took of the commit, null when it tried none.</param>
 /// <param name="Feature">The number of the feature the card is a card of, null for a card on its
 /// own; its pull request goes into the feature's branch, and closes nothing.</param>
-public sealed record PullRequestSource(int Card, Guid RunId, Report Report, string? Check, string Commit, int ExitCode, PullRequestPictures? Pictures = null, int? Feature = null);
+/// <param name="OwnRecipe">Whether a trial ran the check on a worker built from the commit's own
+/// <c>.devflow/</c>, the card's change touching it, see <see cref="Trials.CardTrials"/>.</param>
+public sealed record PullRequestSource(int Card, Guid RunId, Report Report, string? Check, string Commit, int ExitCode, PullRequestPictures? Pictures = null, int? Feature = null, bool OwnRecipe = false);
 
 /// <summary>The pictures a pull request's body embeds: the repository they are in, on
 /// <see cref="PageShots.Branch"/>, their names as the worker's result listed them, and its note.</summary>
@@ -58,7 +60,15 @@ public static partial class PullRequestText
         List(body, report.Decisions.Select(Decision));
 
         Section(body, "Verification");
-        body.Append(CultureInfo.InvariantCulture, $"Dev flow ran {Code(source.Check ?? "the project's check")} on {source.Commit[..Math.Min(7, source.Commit.Length)]}: exit {source.ExitCode}.\n\n");
+        body.Append(CultureInfo.InvariantCulture, $"Dev flow ran {Code(source.Check ?? "the project's check")} on {source.Commit[..Math.Min(7, source.Commit.Length)]}: exit {source.ExitCode}.");
+        if (source.OwnRecipe)
+        {
+            // The change touches .devflow/, so the check ran on a worker built from it, not on the
+            // default branch's recipe.
+            body.Append(CultureInfo.InvariantCulture, $" {Trials.CardTrials.OwnRecipe}: the change touches `.devflow/`, so a worker built from that commit's `.devflow/` ran it.");
+        }
+
+        body.Append("\n\n");
         foreach (var test in report.Tests)
         {
             body.Append(CultureInfo.InvariantCulture, $"- {Text(test.What)}: {Text(test.Result)}\n");

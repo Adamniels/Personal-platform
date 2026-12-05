@@ -368,7 +368,11 @@ describe("a feature's page", () => {
 								auth_method: "oauth_token",
 								tokens: 3412,
 								cache_reads: 51200,
-								check: { exit_code: 0, output: "Tests: 40 passed" },
+								check: {
+									exit_code: 0,
+									output: "Tests: 40 passed",
+									own_recipe: false,
+								},
 								head_commit: COMMIT,
 								stderr_tail: null,
 								has_log: false,

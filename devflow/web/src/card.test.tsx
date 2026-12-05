@@ -43,7 +43,7 @@ function story(overrides: Partial<CardStory> = {}): CardStory {
 				auth_method: "oauth_token",
 				tokens: 24358,
 				cache_reads: 512870,
-				check: { exit_code: 0, output: "Tests: 12 passed" },
+				check: { exit_code: 0, output: "Tests: 12 passed", own_recipe: false },
 				head_commit: HEAD,
 				stderr_tail: null,
 				has_log: false,
@@ -1114,7 +1114,7 @@ function run(overrides: Partial<CardStory["runs"][number]>) {
 		auth_method: "oauth_token",
 		tokens: 24358,
 		cache_reads: 512870,
-		check: { exit_code: 0, output: "Tests: 12 passed" },
+		check: { exit_code: 0, output: "Tests: 12 passed", own_recipe: false },
 		head_commit: HEAD,
 		stderr_tail: null,
 		has_log: false,
@@ -1305,6 +1305,56 @@ describe("running a card outside its schedule", () => {
 });
 
 describe("a card's page tells its story in order", () => {
+	test("a check a trial ran says it was on the card's own recipe", async () => {
+		open(() =>
+			Promise.resolve(
+				story({
+					state: "checking",
+					reason: "Built, and its check passed; its pull request opens next",
+					runs: [
+						run({
+							check: {
+								exit_code: 0,
+								output: "All 12 tests passed",
+								own_recipe: true,
+							},
+						}),
+					],
+				}),
+			),
+		);
+
+		const [build] = (await entries()).map((item) => within(item));
+		expect(build?.getByText(/Check exit 0 on/).textContent).toContain(
+			"Checked on its own recipe",
+		);
+		// At a glance, beside the check's exit code and commit.
+		expect(screen.getByText(/checked on its own recipe/).textContent).toMatch(
+			/^exit 0 .*, checked on its own recipe$/,
+		);
+	});
+
+	test("a run waiting for its trial says so, and a plain check says nothing of a recipe", async () => {
+		open(() =>
+			Promise.resolve(
+				story({
+					state: "checking",
+					reason: "Its check runs next on a worker built from its own recipe",
+					runs: [
+						run({ id: "b2", result: "trying", check: null }),
+						run({ id: "b1", started_at: "2026-11-18T09:00:00+00:00" }),
+					],
+				}),
+			),
+		);
+
+		const items = (await entries()).map((item) => within(item));
+		expect(
+			items.some((item) => item.queryByText("Checking on its own recipe")),
+		).toBe(true);
+		expect(screen.queryByText(/Checked on its own recipe/i)).toBeNull();
+	});
+
 	test("runs, reviews and rounds are one timeline, oldest first, ending in now", async () => {
 		open(() => Promise.resolve(story(builtFixedApproved())));
 
