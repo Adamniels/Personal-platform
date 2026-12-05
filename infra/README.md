@@ -67,7 +67,7 @@ docker compose up -d --force-recreate caddy
 Caddy is published on 443 unless `PLATFORM_HTTPS_PORT` in `.env` names another. Inside the
 container it listens on 443 either way. The dev stack's origin is then
 `https://platform.test:<port>`, or `https://platform.test` on 443, and
-`bash scripts/agent/services.sh origin` prints it. That one script is where everything else reads
+`bash scripts/dev/services.sh origin` prints it. That one script is where everything else reads
 it. `services.sh run <name> start` sets each service's origin variable to it, the variable the
 entry's `public_origin` names in `services.json`, so the services' check of the browser's `Origin`
 accepts the port. A host matcher in the Caddyfile ignores the port, so `platform.test` is served on
@@ -181,22 +181,22 @@ with one entry per service in start order.
 | `start`    | the command run from `dir` to start it in the foreground; it may use `$HOST`, 127.0.0.1 unless the caller sets it, and `$PORT`, the entry's port |
 | `database` | optional: `name`, its `owner` and `app` roles, `owner_password` and `app_password`, the names of their variables in `.env`, `owner_url`, the variable `migrate` reads the owner's URL from, and optionally `app_url`, the one `start` reads the app's URL from |
 | `ci`       | optional, for a C# service with a database: `{"init_script": "infra/postgres/initdb/<name>.sh"}`, the script `.github/workflows/dotnet.yml` creates its database and roles with |
-| `e2e`      | optional, its own e2e tests: globs under `e2e/`, such as `["tests/test_review*.py"]`. The agents' local gate runs them, with the tests every page shares, for a change under `dir`; a service without the field gets the whole suite, as the core does, since every test signs in through it. CI always runs the whole suite. See `scripts/agent/e2e-scope.sh` |
+| `e2e`      | optional, its own e2e tests: globs under `e2e/`, such as `["tests/test_review*.py"]`. The agents' local gate runs them, with the tests every page shares, for a change under `dir`; a service without the field gets the whole suite, as the core does, since every test signs in through it. CI always runs the whole suite. See `scripts/dev/e2e-scope.sh` |
 
 Each `uv run` in a command has `UV_LOCKED=1` in front and each `cargo` command `--locked`, as
 `scripts/ci/workflows-locked.test.sh` checks, since they also run outside CI's environment.
 
-It is read through `scripts/agent/services.sh` alone, which lists the services and runs one's
+It is read through `scripts/dev/services.sh` alone, which lists the services and runs one's
 `migrate` or `start` with its database URL built from `.env`, never printed. Its readers:
 
-- `scripts/agent/reset-db.sh`, which recreates every database it lists;
+- `scripts/dev/reset-db.sh`, which recreates every database it lists;
 - `scripts/ci/changed-areas.sh`, which maps each folder to its CI area, and sets every area when
   `services.json` itself changes, so a pull request cannot drop its own service to skip its checks;
   and lists each C# service to check in `dotnet_services`, with the fields `dotnet.yml` takes, so
   `ci.yml` runs `dotnet.yml` once for each;
 - `.github/workflows/e2e.yml`, which migrates, starts and waits for every service;
-- `scripts/agent/gate.sh`, the agents' local gate, which starts every service for e2e as
-  `e2e.yml` does, and `scripts/agent/e2e-scope.sh`, which reads each entry's `e2e` globs;
+- `scripts/dev/gate.sh`, the agents' local gate, which starts every service for e2e as
+  `e2e.yml` does, and `scripts/dev/e2e-scope.sh`, which reads each entry's `e2e` globs;
 - the agents' `pick-up-slice` skill, for its ports and password checks.
 
 So a new service in a language the platform already has is an entry here, and its Dockerfile and

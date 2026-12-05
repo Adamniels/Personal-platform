@@ -456,7 +456,7 @@ REVIEW_APP_DATABASE_URL="postgres://review_app:<password>@127.0.0.1:5432/review"
 
 The database is migrated first, as the owner, by `dotnet run --project src/Review -c Release
 --no-launch-profile -- migrate`, see "Migrating" below. Locally, from the repository root,
-`bash scripts/agent/services.sh run review migrate` and `bash scripts/agent/services.sh run review
+`bash scripts/dev/services.sh run review migrate` and `bash scripts/dev/services.sh run review
 start` do both, with the strings built from `infra/.env`.
 
 `dotnet run` runs it from this directory, where `web/dist` is, which `RunWorkingDirectory` in

@@ -137,10 +137,10 @@ and `has-decision` is missing. How a doc that disagrees with the plan is handled
 `pick-up-slice`.
 
 **The gate is what CI runs, scoped to what the change can reach**, so `ci-ok` passes on the first
-push. It is one script, `scripts/agent/gate.sh`, which the agent runs after every change: the areas
+push. It is one script, `scripts/dev/gate.sh`, which the agent runs after every change: the areas
 come from the branch's diff through `scripts/ci/changed-areas.sh`, each runs its workflow's steps,
 and an area that passed with the same content is not run again, so a fix round runs only what its
-change reaches. Locally, e2e runs the tests `scripts/agent/e2e-scope.sh` picks against the stack
+change reaches. Locally, e2e runs the tests `scripts/dev/e2e-scope.sh` picks against the stack
 through `https://platform.test`: a service's own tests, declared in `infra/services.json`, and the
 ones every page shares, or the whole suite for a change that reaches every page. The hosted check
 is not run locally. CI runs everything in full on every push, and what fails there comes back as a
@@ -152,7 +152,7 @@ disposable orphan branch `pr-screenshots` by `scripts/agent/screenshots.sh` and 
 request, since GitHub has no API for attaching images.
 
 **The Mac mini's dev databases are disposable.** Each run recreates every service's database in
-the dev stack empty with `scripts/agent/reset-db.sh` and applies the branch's migrations from scratch.
+the dev stack empty with `scripts/dev/reset-db.sh` and applies the branch's migrations from scratch.
 Migrations are forward only, so on a shared database one slice's unmerged migration would stall
 every other branch until it merged. What it costs is that nothing in the dev stack keeps data. The
 machine now also holds the hosted copy, the platform run for real, as a separate compose project,

@@ -263,7 +263,7 @@ as it starts:
 6. **Migrate**, each `<name>-migrate` service in the compose file's order, one at a time.
 7. **Start** the new containers, `docker compose up -d`, which replaces those whose image or
    settings changed.
-8. **Health.** Each health path `scripts/agent/services.sh health` lists answers `200` through the
+8. **Health.** Each health path `scripts/dev/services.sh health` lists answers `200` through the
    proxy's published address, within 180 seconds.
 9. **Record** the commit in `infra/hosted/.release`, git ignored, print what is running, and remove
    the images of releases older than the previous one, so a rollback always has its images.
@@ -569,7 +569,7 @@ and starts the stand in bucket. Then it starts the project `hostedcheck` the way
 released, with `scripts/deploy/release.sh --local`: every image built, Postgres and its scripts, a
 backup, every `*-migrate` service, the rest started and each health path answering through the
 proxy, see "Releasing". It starts the test front last, and waits up to 180 seconds for each health
-path `scripts/agent/services.sh health` lists to answer `200` through it. The test front,
+path `scripts/dev/services.sh health` lists to answer `200` through it. The test front,
 `front/`, is `caddy:2` with `tls internal`, serving `https://platform.test:9443` on
 `127.0.0.1:9443` and proxying to `proxy:80`, standing in for `tailscale serve`; its file is added
 with a second `-f` and is no part of the hosted copy. The stand in bucket, `s3stub`, is added the
@@ -665,7 +665,7 @@ failure it uploads `HOSTED_CHECK_LOGS` as the artifact `hosted-logs`.
 The job runs on `ubuntu-24.04-arm`, GitHub's `linux/arm64` runner, free for a public repository:
 the architecture of the Mac mini, where the hosted copy runs, so the images are proven on what is
 released, before it merges. Nothing builds them for `linux/amd64`, since nothing runs them there.
-The implementer's local gate, `scripts/agent/gate.sh`, does not run `check.sh`: it built every image
+The implementer's local gate, `scripts/dev/gate.sh`, does not run `check.sh`: it built every image
 and ran the whole suite a third time in every such run, for what this job checks on every pull
 request that sets `hosted`.
 

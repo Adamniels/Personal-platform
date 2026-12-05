@@ -3,7 +3,7 @@
 # dependencies passes --locked, every job that runs `uv run` sets UV_LOCKED to 1, and npm installs
 # only with `npm ci`, and every `dotnet restore` passes --locked-mode while `dotnet build` and
 # `dotnet test` pass --no-restore, so the one restore is the locked one. The commands in infra/services.json, which e2e.yml and the agents run through
-# scripts/agent/services.sh, are held to the same: cargo with --locked, and `uv run` with
+# scripts/dev/services.sh, are held to the same: cargo with --locked, and `uv run` with
 # UV_LOCKED=1 in front, since they also run outside any job's env. Without them cargo, uv and npm resolve again when a lockfile does not match
 # its manifest, and the push goes green. Every Dockerfile in the repository is held to the rules
 # infra/hosted/tests/agree.test.sh holds them to, through the same scripts/ci/dockerfile.sh, so
@@ -315,6 +315,30 @@ $tmp/dotnet.yml:10: dotnet test without --no-restore:       - run: dotnet test -
 $tmp/dotnet.yml:11: dotnet build without --no-restore:       - run: (cd x && dotnet restore --locked-mode && dotnet build -c Release)
 $tmp/dotnet.yml:12: dotnet restore without --locked-mode:       - run: dotnet restore > log --locked-mode
 checked 9" dotnet_unlocked "$tmp/dotnet.yml"
+
+# old_paths <root>: prints one line per tracked file and line under <root> that still names one of
+# the platform's dev tools at its old place in scripts/agent/, services.sh, gate.sh, e2e-scope.sh or
+# reset-db.sh and their tests, by its path from the root or from a sibling folder (../agent/). They
+# moved to scripts/dev/, where they outlive the runner. docs/superpowers/ and the recorded answers
+# in contracts/github/ are history and keep the old paths.
+old_paths() {
+  git -C "$1" grep -nE '(scripts/|\.\./)agent/(services|gate|e2e-scope|reset-db)(\.test)?\.sh' \
+    -- . ':(exclude)docs/superpowers' ':(exclude)contracts/github'
+}
+
+check "no_reference_to_the_old_paths" "" old_paths "$here/../.."
+
+old="scripts/agent" rel="../agent"
+mkdir -p "$tmp/refs/docs/superpowers/specs" "$tmp/refs/contracts/github" "$tmp/refs/scripts/ci" "$tmp/refs/infra"
+git -C "$tmp/refs" init -q
+printf 'bash %s/gate.sh\n' "$old" > "$tmp/refs/docs/superpowers/specs/x.md"
+printf '{"body": "%s/services.sh"}\n' "$old" > "$tmp/refs/contracts/github/x.json"
+printf 'bash "$here/%s/services.sh" areas\nbash scripts/dev/services.sh areas\n' "$rel" > "$tmp/refs/scripts/ci/x.sh"
+printf 'bash %s/merge-gate.sh 1\nbash %s/reset-db.sh\nbash %s/e2e-scope.test.sh\n' "$old" "$old" "$old" > "$tmp/refs/infra/README.md"
+git -C "$tmp/refs" add -A
+check "sample references to the old paths" "infra/README.md:2:bash $old/reset-db.sh
+infra/README.md:3:bash $old/e2e-scope.test.sh
+scripts/ci/x.sh:1:bash \"\$here/$rel/services.sh\" areas" old_paths "$tmp/refs"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

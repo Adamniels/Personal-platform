@@ -9,7 +9,7 @@ hosted copy's containers, from `infra/hosted/check.sh`, see "Against the hosted 
 
 The stack must be up, as `.claude/skills/pick-up-slice/SKILL.md` describes: from `infra/`,
 `docker compose up -d --wait` (step 4, Preflight); every service's migrations, through
-`scripts/agent/services.sh` (step 6, Branch); every frontend built, since Caddy serves the
+`scripts/dev/services.sh` (step 6, Branch); every frontend built, since Caddy serves the
 gallery, the brain serves the memory centre from `Brain/web/dist` and will not start without it, and the accessibility checks of the
 gallery, the nav bar and the memory centre inject `design/ui/node_modules/axe-core/axe.min.js`,
 from the repository root:
@@ -18,7 +18,7 @@ from the repository root:
 for dir in $(bash scripts/ci/frontends.sh); do (cd "$dir" && npm ci && npm run build); done
 ```
 
-and every service in `infra/services.json` on its port. `bash scripts/agent/gate.sh --start-platform`,
+and every service in `infra/services.json` on its port. `bash scripts/dev/gate.sh --start-platform`,
 from the repository root, does all of it but the preflight, and `--stop-platform` stops the services
 again. Then, from this directory:
 
@@ -32,8 +32,8 @@ uv run ruff format --check
 With the stack down the tests fail with a connection error, which is the expected red.
 Screenshots land in `screenshots/`, which is git ignored.
 
-The agents do not run the suite by hand: `scripts/agent/gate.sh` runs the tests a change can reach,
-the files `scripts/agent/e2e-scope.sh` picks from each service's `e2e` globs in
+The agents do not run the suite by hand: `scripts/dev/gate.sh` runs the tests a change can reach,
+the files `scripts/dev/e2e-scope.sh` picks from each service's `e2e` globs in
 `infra/services.json`. CI runs all of it on every push.
 
 ## Running in parallel
@@ -54,7 +54,7 @@ id in a field pytest 9 no longer reads, so the grouping silently does nothing.
 
 - `base_url` is the one address the suite uses: `https://platform.test` by default, set in
   `pyproject.toml`, and another with pytest's `--base-url`. The agents' run passes the dev stack's
-  origin, `bash scripts/agent/services.sh origin`, which carries a port on the Mac mini, see "The
+  origin, `bash scripts/dev/services.sh origin`, which carries a port on the Mac mini, see "The
   HTTPS port" in `infra/README.md`. A test that needs the address takes the
   `base_url` fixture and compares against it, as in `expect(page).to_have_url(f"{base_url}/review")`;
   none spells it out, which `tests/test_base_url.py` checks, and none reads it from an environment

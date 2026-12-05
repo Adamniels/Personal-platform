@@ -67,6 +67,7 @@ features" in `High-level/docs/platform-architecture.md`.
 | `contracts/`        | Contract fixtures, the bytes services in two languages test against          |
 | `e2e/`              | The acceptance suite, Playwright against the running stack                   |
 | `scripts/agent/`    | The runner, the merge gate and the other scripts the agents' workflow runs   |
+| `scripts/dev/`      | The tools anyone starts and checks the platform with: the service manifest's reader, the gate, its e2e scope and the database reset |
 | `scripts/ci/`       | The change detection and the `ci-ok` judgement that `ci.yml` runs            |
 | `scripts/deploy/`   | The release script, the owner's one command that puts a commit into the hosted copy |
 | `docs/`             | This index, and anything that fits nowhere else                              |

@@ -49,7 +49,7 @@ Two projects. `src/PlatformData/`, which a service's app references:
   every migration is applied`, and returns 1, with a line on `stderr` starting `<service>: ` and
   never holding the password, when it cannot go on.
 - **`DatabaseUrl.Parse`**, which turns `postgres://user:password@host:port/database`, the form
-  `scripts/agent/services.sh` builds, into Npgsql's settings, refusing anything else with a message
+  `scripts/dev/services.sh` builds, into Npgsql's settings, refusing anything else with a message
   that never repeats the value, since it holds a password.
 - **`StartupException`**, why a service refuses to start, which the door throws and the service
   throws for its own reasons too, so that it has one such exception.
