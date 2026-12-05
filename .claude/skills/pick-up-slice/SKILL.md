@@ -111,12 +111,12 @@ with a final line `Stopped: <reason>` and changes nothing (see Stop).
 3. **Environment.** `infra/.env` and `Core/.env` exist in the clone; they are git ignored, so they
    survive branch switches. If one is missing, end with `ENVIRONMENT: missing <file>`; never create
    secrets yourself, and never print or read them out. `infra/.env` sets every variable
-   `bash scripts/agent/services.sh password-vars` prints, the passwords of each service's database
+   `bash scripts/dev/services.sh password-vars` prints, the passwords of each service's database
    in `infra/services.json`, checked by name only, as in
-   `for v in $(bash scripts/agent/services.sh password-vars); do grep -q "^$v=." infra/.env || echo "$v"; done`;
+   `for v in $(bash scripts/dev/services.sh password-vars); do grep -q "^$v=." infra/.env || echo "$v"; done`;
    a missing one ends the run with `ENVIRONMENT: missing <name> in infra/.env`.
 4. **Ports.** An interrupted run can leave any service in `infra/services.json` listening on its
-   port, which `bash scripts/agent/services.sh ports` prints, the core on 8080, canary on 8081 and
+   port, which `bash scripts/dev/services.sh ports` prints, the core on 8080, canary on 8081 and
    the brain on 8082 today. For each port, `lsof -ti tcp:<port> -sTCP:LISTEN` lists what listens
    on it, and `ps -o command= -p <pid>` says what it is. Always with `-sTCP:LISTEN`: without it
    `lsof` also lists every process with a connection to the port, Docker Desktop's
@@ -198,11 +198,11 @@ refuses a pull request where the two disagree.
 **Database reset**, now that the slice's branch is checked out, in every mode. The Mac mini's
 database is disposable test data: nothing in it is kept, so each run starts empty and the
 branch's migrations apply from scratch, never on top of another branch's. Run
-`bash scripts/agent/reset-db.sh`. If it fails, end with `ENVIRONMENT: database reset failed`.
+`bash scripts/dev/reset-db.sh`. If it fails, end with `ENVIRONMENT: database reset failed`.
 
 **Migrations**, right after the reset. Apply every service's migrations, in manifest order, from
-the repository root, with each name `bash scripts/agent/services.sh names` prints:
-`bash scripts/agent/services.sh run <name> migrate`. It runs the entry's `migrate` command from its
+the repository root, with each name `bash scripts/dev/services.sh names` prints:
+`bash scripts/dev/services.sh run <name> migrate`. It runs the entry's `migrate` command from its
 folder as the database's owner role, a no op for a service without one. The owner's connection
 string is never written to a file such as `Core/.env`, since a running service must not hold the
 owner's credentials (see `migrate` in `Core/docs/core-architecture.md`); `services.sh` builds it
@@ -214,14 +214,14 @@ before a service had a database, "The databases" in `infra/README.md` says how t
 In new mode the branch equals `main`, so any `migrate` failing there ends the run with
 `ENVIRONMENT: migrate fails on main`. On a resumed or fixed branch it may be the slice's own
 migration, and is fixed as part of the work. After editing a migration this run already applied,
-run `bash scripts/agent/reset-db.sh` again before `migrate`.
+run `bash scripts/dev/reset-db.sh` again before `migrate`.
 
 **Before screenshots**, in new mode, for a slice that changes a page that exists. Now, before your
 first change, while the branch still equals `main`: start the platform with
-`bash scripts/agent/gate.sh --start-platform`, run the e2e tests that cover that page from `e2e/`,
-`UV_LOCKED=1 uv run pytest --base-url "$(bash ../scripts/agent/services.sh origin)" <test files>`,
+`bash scripts/dev/gate.sh --start-platform`, run the e2e tests that cover that page from `e2e/`,
+`UV_LOCKED=1 uv run pytest --base-url "$(bash ../scripts/dev/services.sh origin)" <test files>`,
 keep the PNGs `capture()` wrote as `<name>-<viewport>-before.png` in `<tmp>`, and stop it with
-`bash scripts/agent/gate.sh --stop-platform`.
+`bash scripts/dev/gate.sh --stop-platform`.
 
 Keep the pull request body in `<tmp>/body.md`. Start it from
 `templates.md`, copy the slice's Tasks checklist into it, and tick each task there as its commit
@@ -295,21 +295,21 @@ The gate is what CI runs, scoped to what the branch's change can reach, so that 
 the first push. It is one script, run from the repository root:
 
 ```
-bash scripts/agent/gate.sh
+bash scripts/dev/gate.sh
 ```
 
 It reads the branch's changes against `origin/main`, uncommitted and untracked ones included, and
 runs each area's workflow steps in order: the core, canary, the brain, the libraries, each C#
-service, the script tests, the frontends, and the e2e tests `scripts/agent/e2e-scope.sh` picks,
+service, the script tests, the frontends, and the e2e tests `scripts/dev/e2e-scope.sh` picks,
 against the platform it starts from the working tree. The hosted check is left to CI. Its header in
-`scripts/agent/gate.sh` is the exact behaviour. It prints one line per area, `ok`, `cached`, or
+`scripts/dev/gate.sh` is the exact behaviour. It prints one line per area, `ok`, `cached`, or
 `FAIL` with its log's path and last lines, and last `gate: passed` or `gate: failed`.
 
 - **Run it after every change.** An area that passed with the same content is `cached` and not
   run again, so only what the change can reach runs: a fix to one e2e test runs that test and the
   lint, not the core's tests.
 - **Run it in the background, and wait for its completion notice.** A Bash call is limited to ten
-  minutes and a gate can take longer: `bash scripts/agent/gate.sh > <tmp>/gate.log 2>&1` with
+  minutes and a gate can take longer: `bash scripts/dev/gate.sh > <tmp>/gate.log 2>&1` with
   `run_in_background`, then read `<tmp>/gate.log` when you are told it ended. Never poll it with a
   loop. While it runs you may draft the pull request body; change nothing in the tree, since the
   gate is checking it.
@@ -477,7 +477,7 @@ A design question is never a stop. Decide it (step 8).
 | "I'll watch CI before handing over, to be sure" | The runner reads `ci-ok` and calls you back on a failure. Hand over and end. |
 | "e2e is slow and my change is small" | The gate runs the e2e tests that reach the change whenever they are not cached. Never run pytest instead of the gate to save time. |
 | "I'll run the whole e2e suite to be safe" | CI runs it on every push. The gate runs what reaches the change, once. |
-| "I'll write my own gate script, it is quicker" | `scripts/agent/gate.sh` is the gate. A gate of your own misses steps and does not fail on a platform that never came up. |
+| "I'll write my own gate script, it is quicker" | `scripts/dev/gate.sh` is the gate. A gate of your own misses steps and does not fail on a platform that never came up. |
 | "One e2e test is flaky, I'll skip it" | A failing step is fixed, never skipped or weakened. |
 | "The finding is wrong, so I'll ignore it" | Argue it in the reply. Every finding gets an entry. |
 | "I'll quote the reviewer's first line in my reply" | Never write the marker text. The runner refuses it. |

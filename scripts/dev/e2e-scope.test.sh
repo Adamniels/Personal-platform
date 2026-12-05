@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for e2e-scope.sh, against the real manifest and e2e/tests/ of this repository, so a service
-# whose e2e globs stop matching any file fails here. Run: bash scripts/agent/e2e-scope.test.sh
+# whose e2e globs stop matching any file fails here. Run: bash scripts/dev/e2e-scope.test.sh
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline tests for reset-db.sh, with a fake `docker` on PATH that records its arguments and the SQL
 # it is fed, and exits with $FAKE_DOCKER_EXIT.
-# Run: bash scripts/agent/reset-db.test.sh
+# Run: bash scripts/dev/reset-db.test.sh
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -80,8 +80,8 @@ if [ "$rc" -eq 1 ]; then ok "exits 1 when docker is missing"; else bad "exits 1 
 # The databases come from the manifest, through services.sh: a fake repository with a copy of both
 # scripts and a manifest of its own.
 fake="$tmp/repo"
-mkdir -p "$fake/scripts/agent" "$fake/infra"
-cp "$here/reset-db.sh" "$here/services.sh" "$fake/scripts/agent/"
+mkdir -p "$fake/scripts/dev" "$fake/infra"
+cp "$here/reset-db.sh" "$here/services.sh" "$fake/scripts/dev/"
 db() { printf '"database": {"name": "%s", "owner": "%s", "app": "%s", "owner_password": "X_OWNER_PASSWORD", "app_password": "X_APP_PASSWORD", "owner_url": "X_OWNER_DATABASE_URL"}' "$1" "$2" "$3"; }
 manifest() {
   cat > "$fake/infra/services.json" <<EOF
@@ -94,7 +94,7 @@ EOF
 }
 fake_run() {
   rm -f "$tmp/args" "$tmp/sql" "$tmp/cwd"
-  (cd /tmp && FAKE_DIR="$tmp" PATH="$tmp/bin:$PATH" bash "$fake/scripts/agent/reset-db.sh" > "$tmp/out" 2>&1)
+  (cd /tmp && FAKE_DIR="$tmp" PATH="$tmp/bin:$PATH" bash "$fake/scripts/dev/reset-db.sh" > "$tmp/out" 2>&1)
 }
 
 manifest alpha alpha_owner

@@ -3,7 +3,7 @@
 # migrations apply from scratch. The Mac mini's databases are disposable test data: nothing in
 # them is kept, and no branch's migrations survive into the next run.
 #
-#   bash scripts/agent/reset-db.sh
+#   bash scripts/dev/reset-db.sh
 #
 # The databases are the manifest's, from `services.sh databases`, in manifest order. Runs psql
 # inside the compose `postgres` service as the `postgres` superuser over the local socket, so no
@@ -20,7 +20,7 @@ set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
 cd "$root" || { echo "database reset failed: cannot enter $root" >&2; exit 1; }
 
-if ! databases="$(bash "$root/scripts/agent/services.sh" databases)"; then
+if ! databases="$(bash "$root/scripts/dev/services.sh" databases)"; then
   echo "database reset failed: cannot read the databases from infra/services.json" >&2
   exit 1
 fi

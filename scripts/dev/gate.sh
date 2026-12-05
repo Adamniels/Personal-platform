@@ -3,9 +3,9 @@
 # and before the pull request, so ci-ok passes on the first push. /pick-up-slice calls it in step 9; the
 # skill no longer spells the steps out, so every run gates the same way.
 #
-#   bash scripts/agent/gate.sh [--no-cache] [--keep-running]
-#   bash scripts/agent/gate.sh --start-platform     starts the platform as e2e does, and leaves it running
-#   bash scripts/agent/gate.sh --stop-platform      stops what this clone's services listen on
+#   bash scripts/dev/gate.sh [--no-cache] [--keep-running]
+#   bash scripts/dev/gate.sh --start-platform     starts the platform as e2e does, and leaves it running
+#   bash scripts/dev/gate.sh --stop-platform      stops what this clone's services listen on
 #
 # The two platform modes run no area and use no cache. They are for what needs the platform outside the gate,
 # such as the before screenshots of /pick-up-slice step 6: start it, run the tests that cover the page, stop it.
@@ -32,7 +32,7 @@
 # comes back to the implementer as a CI fix round. Every area runs even after one fails, as CI's jobs do; a
 # failing step ends its own area.
 #
-# e2e runs the files scripts/agent/e2e-scope.sh picks for the same paths, or the whole suite when it prints
+# e2e runs the files scripts/dev/e2e-scope.sh picks for the same paths, or the whole suite when it prints
 # `all`; CI runs the whole suite on every push. First the platform is started from the working tree: any
 # service still listening from this clone is stopped, every frontend is built (unless web passed in this
 # call), Caddy is recreated so it reads the branch's Caddyfile, every service is migrated and started in the
@@ -98,7 +98,7 @@ areas="$(printf '%s\n' "$paths" | sed '/^$/d' | bash scripts/ci/changed-areas.sh
 area() { grep "^$1=" <<<"$areas" | cut -d= -f2-; }
 scope=""
 if [ "$(area e2e)" = true ]; then
-  scope="$(printf '%s\n' "$paths" | sed '/^$/d' | bash scripts/agent/e2e-scope.sh | tr '\n' ' ' | sed 's/ $//')" \
+  scope="$(printf '%s\n' "$paths" | sed '/^$/d' | bash scripts/dev/e2e-scope.sh | tr '\n' ' ' | sed 's/ $//')" \
     || die "e2e-scope.sh failed"
 fi
 
@@ -124,8 +124,8 @@ paths_of() {
 key() {
   # shellcheck disable=SC2046
   { echo "$1 $2"
-    GIT_INDEX_FILE="$index" git ls-files -s -- $(paths_of "$3" "$2") scripts/agent/gate.sh scripts/agent/services.sh \
-      scripts/agent/e2e-scope.sh scripts/ci/changed-areas.sh infra/services.json
+    GIT_INDEX_FILE="$index" git ls-files -s -- $(paths_of "$3" "$2") scripts/dev/gate.sh scripts/dev/services.sh \
+      scripts/dev/e2e-scope.sh scripts/ci/changed-areas.sh infra/services.json
   } | git hash-object --stdin
 }
 
@@ -165,7 +165,7 @@ core_area() {
   want="$(sed -n -E 's/.*cargo install sqlx-cli --version ([0-9.]+).*/\1/p' .github/workflows/core.yml)"
   cd Core
   run cargo fmt --check
-  (cd "$root" && run bash scripts/agent/services.sh run core migrate)
+  (cd "$root" && run bash scripts/dev/services.sh run core migrate)
   run cargo clippy --locked --all-targets -- -D warnings
   (export CORE_TEST_ADMIN_DATABASE_URL="$(admin_url)"; run cargo test --locked)
   (export CORE_OWNER_DATABASE_URL="$(url core_owner CORE_OWNER_PASSWORD core)"; run cargo test --locked --test app_roles -- --ignored)
@@ -190,7 +190,7 @@ brain_area() {
   run uv run ruff check
   run uv run ruff format --check
   run uv run mypy
-  (cd "$root" && run bash scripts/agent/services.sh run brain migrate)
+  (cd "$root" && run bash scripts/dev/services.sh run brain migrate)
   export BRAIN_TEST_ADMIN_DATABASE_URL BRAIN_APP_DATABASE_URL
   BRAIN_TEST_ADMIN_DATABASE_URL="$(admin_url)"
   BRAIN_APP_DATABASE_URL="$(url brain_app BRAIN_APP_PASSWORD brain)"
@@ -234,7 +234,7 @@ dotnet_area() {
   run dotnet format --verify-no-changes --no-restore
   run dotnet build --no-restore -c Release
   if [ "$(field postgres)" = true ]; then
-    (cd "$root" && run bash scripts/agent/services.sh run "$name" migrate)
+    (cd "$root" && run bash scripts/dev/services.sh run "$name" migrate)
     admin="$(printf '%s' "$name" | tr '[:lower:]-' '[:upper:]_')_TEST_ADMIN_DATABASE_URL"
     export "$admin=$(admin_url)"
     app_var="$(field app_url)"
@@ -273,7 +273,7 @@ web_area() {
 # and waits for the port to free. Anything else on the port is an error naming it.
 stop_services() {
   local port pid cmd cwd
-  for port in $(bash scripts/agent/services.sh ports); do
+  for port in $(bash scripts/dev/services.sh ports); do
     for pid in $(lsof -ti "tcp:$port" -sTCP:LISTEN 2> /dev/null); do
       cmd="$(ps -o command= -p "$pid" 2> /dev/null)"
       cwd="$(lsof -a -p "$pid" -d cwd -Fn 2> /dev/null | sed -n 's/^n//p')"
@@ -298,19 +298,19 @@ start_platform() {
   esac
   (cd infra && run docker compose up -d --wait --force-recreate caddy)
   (cd infra && run docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$logs/caddy-root.crt")
-  for name in $(bash scripts/agent/services.sh names); do
-    run bash scripts/agent/services.sh run "$name" migrate
+  for name in $(bash scripts/dev/services.sh names); do
+    run bash scripts/dev/services.sh run "$name" migrate
   done
   : > "$logs/.started"
-  for name in $(bash scripts/agent/services.sh names); do
+  for name in $(bash scripts/dev/services.sh names); do
     echo "== start $name, log $logs/service-$name.log"
-    nohup bash scripts/agent/services.sh run "$name" start > "$logs/service-$name.log" 2>&1 &
+    nohup bash scripts/dev/services.sh run "$name" start > "$logs/service-$name.log" 2>&1 &
   done
-  origin="$(bash scripts/agent/services.sh origin)"
+  origin="$(bash scripts/dev/services.sh origin)"
   up=false
   for _ in $(seq 1 "$health_tries"); do
     up=true
-    for health_path in $(bash scripts/agent/services.sh health); do
+    for health_path in $(bash scripts/dev/services.sh health); do
       [ "$(curl --cacert "$logs/caddy-root.crt" -s -o /dev/null -w '%{http_code}' "$origin$health_path")" = 200 ] \
         || { up=false; break; }
     done
@@ -319,7 +319,7 @@ start_platform() {
   done
   if [ "$up" != true ]; then
     echo "the platform never answered 200 on every health path at $origin; each service's log ends:"
-    for name in $(bash scripts/agent/services.sh names); do
+    for name in $(bash scripts/dev/services.sh names); do
       echo "--- $name"; tail -n 15 "$logs/service-$name.log" 2> /dev/null
     done
     return 1
@@ -330,7 +330,7 @@ start_platform() {
 e2e_area() {
   local origin
   start_platform
-  origin="$(bash scripts/agent/services.sh origin)"
+  origin="$(bash scripts/dev/services.sh origin)"
   cd e2e
   rm -f screenshots/*.png
   run uv run playwright install chromium
@@ -352,7 +352,7 @@ case "$mode" in
     keep=1
     echo "platform: logs in $logs"
     if start_platform > "$logs/platform.log" 2>&1; then
-      echo "platform: up at $(bash scripts/agent/services.sh origin)"; exit 0
+      echo "platform: up at $(bash scripts/dev/services.sh origin)"; exit 0
     fi
     tail -n 60 "$logs/platform.log"; exit 1
     ;;

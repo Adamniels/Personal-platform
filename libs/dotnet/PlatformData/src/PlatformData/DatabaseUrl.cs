@@ -4,7 +4,7 @@ namespace PlatformData;
 
 /// <summary>
 /// A database's address as the platform writes it, <c>postgres://user:password@host:port/database</c>,
-/// the form <c>scripts/agent/services.sh</c> builds, with the password percent encoded. Npgsql
+/// the form <c>scripts/dev/services.sh</c> builds, with the password percent encoded. Npgsql
 /// reads only its own <c>key=value</c> form, so this turns one into the other, once, at startup.
 /// </summary>
 public static class DatabaseUrl

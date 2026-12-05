@@ -136,7 +136,7 @@ wait_healthy() {
   # 0.0.0.0 or [::] when published on every interface; the loopback reaches it either way.
   base="http://127.0.0.1:${address##*:}"
   deadline=$(($(date +%s) + health_seconds))
-  for health_path in $(bash scripts/agent/services.sh health); do
+  for health_path in $(bash scripts/dev/services.sh health); do
     while :; do
       got="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$base$health_path")"
       [ "$got" = 200 ] && break

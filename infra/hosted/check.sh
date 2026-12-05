@@ -192,7 +192,7 @@ release() {
 # seconds in all.
 wait_healthy() {
   local deadline=$(($(date +%s) + 180)) health_path
-  for health_path in $(bash "$repo/scripts/agent/services.sh" health); do
+  for health_path in $(bash "$repo/scripts/dev/services.sh" health); do
     until [ "$(code "$health_path")" = 200 ]; do
       if [ "$(date +%s)" -ge "$deadline" ]; then
         echo "$health_path answered $(code "$health_path") after 180 seconds"

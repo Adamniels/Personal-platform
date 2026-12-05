@@ -65,9 +65,9 @@ check "a folder whose name starts like a service's is not it" "core=false canary
 # and services.sh, with a manifest of its own.
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/scripts/ci" "$tmp/scripts/agent" "$tmp/infra"
+mkdir -p "$tmp/scripts/ci" "$tmp/scripts/dev" "$tmp/infra"
 cp "$here/changed-areas.sh" "$tmp/scripts/ci/"
-cp "$here/../agent/services.sh" "$tmp/scripts/agent/"
+cp "$here/../dev/services.sh" "$tmp/scripts/dev/"
 cat > "$tmp/infra/services.json" <<'EOF'
 {"services": [
   {"name": "review", "dir": "Review", "port": 1, "language": "dotnet", "area": "canary", "start": "true"},

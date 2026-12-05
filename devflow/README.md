@@ -957,7 +957,7 @@ DEVFLOW_APP_DATABASE_URL="postgres://devflow_app:<password>@127.0.0.1:5432/devfl
 `src/DevFlow/DevFlow.csproj` sets; the Web SDK would otherwise run it from the project's folder. Its
 entry in `infra/services.json` starts it the same way, with `DEVFLOW_LISTEN_ADDR` set to the host
 and port the manifest gives, and `DEVFLOW_APP_DATABASE_URL` built from `infra/.env` by
-`scripts/agent/services.sh`. Port 8084 sits beside review's 8083, and the Caddyfile's upstream for
+`scripts/dev/services.sh`. Port 8084 sits beside review's 8083, and the Caddyfile's upstream for
 `/devflow` points at it. In the hosted copy it is the `devflow` container, built by `Dockerfile`
 here, see `infra/hosted/README.md`.
 
@@ -1060,7 +1060,7 @@ shared, since no service imports from another's directory.
 
 The defaults are right on the Mac mini and in CI, so neither sets them, the code host's fake
 included, except the listen address,
-which the manifest's `start` sets, and the database URLs, which `scripts/agent/services.sh` and
+which the manifest's `start` sets, and the database URLs, which `scripts/dev/services.sh` and
 `.github/workflows/dotnet.yml` build. The hosted copy sets `DEVFLOW_WORKER_IMAGE` to the base image
 of its own release, `platform-hosted/devflow-worker:<PLATFORM_RELEASE>`, `DEVFLOW_LOCAL_URL` to the proxy's published address,
 `http://<HOSTED_HTTP_BIND>`, `http://127.0.0.1:9080` unless set, and `DEVFLOW_RELEASE` to
