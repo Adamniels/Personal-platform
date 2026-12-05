@@ -178,6 +178,14 @@ export function laneStatus(state: string): { word: string; tone: StatusTone } {
 	return { word, tone };
 }
 
+/** The column chosen on phone until the owner chooses one: Needs you while
+ * it has a card, else the first column that has one, else Backlog. It follows
+ * each read until he chooses. */
+export function firstColumn(board: Board): string {
+	if (countOf(board, "needs_you") > 0) return "needs_you";
+	return COLUMN_KEYS.find((key) => countOf(board, key) > 0) ?? "backlog";
+}
+
 /** The lane's name, its region's label and the chevron's subject. */
 const laneName = (lane: BoardLane) =>
 	lane.kind === "own" || lane.number === null
@@ -295,7 +303,7 @@ export function BoardPanel({
 	) {
 		return <EmptyState title="No cards yet" detail={NO_CARDS} />;
 	}
-	const chosen = picked ?? "needs_you";
+	const chosen = picked ?? firstColumn(board);
 	return (
 		<section className={styles.board} aria-label="Board">
 			<ul className={`${styles.grid} ${styles.columns}`} aria-label="Columns">
@@ -485,8 +493,14 @@ function Lane({
 	);
 	// A finished feature folded: one line, its title, Merged and its date.
 	const folded = !open && lane.state === "merged";
+	// With no card in the chosen column, the phone shows the lane as one
+	// line in place of its header and its cells.
+	const nothing = !lane.cards.some((card) => card.column === chosen);
+	const classes = [styles.lane, nothing && styles.nothing]
+		.filter(Boolean)
+		.join(" ");
 	return (
-		<section className={styles.lane} aria-label={name}>
+		<section className={classes} aria-label={name}>
 			{folded ? (
 				<header className={`${styles.laneHeader} ${styles.folded}`}>
 					{chevron}
@@ -503,6 +517,9 @@ function Lane({
 			) : (
 				<LaneHeader project={project} lane={lane} chevron={chevron} />
 			)}
+			{nothing ? (
+				<p className={styles.nothingHere}>{`${lane.title} has nothing here`}</p>
+			) : null}
 			{lane.number === null ? null : <Refusal number={lane.number} />}
 			{open ? (
 				<div id={cells} className={styles.grid}>

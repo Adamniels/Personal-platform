@@ -471,6 +471,91 @@ describe("the board on the phone", () => {
 		rerender({ ...BOARD, columns: COLUMNS([2, 2, 1, 3, 3]) });
 		expect(tab("Done").getAttribute("aria-selected")).toBe("true");
 	});
+
+	test("the first tab is the one that needs you", () => {
+		// Needs you, while it has a card.
+		renderBoard();
+		expect(tab("Needs you").getAttribute("aria-selected")).toBe("true");
+		cleanup();
+
+		// Else the first column that has one, here Queued.
+		renderBoard({
+			columns: COLUMNS([0, 1, 1, 0, 1]),
+			lanes: [
+				lane(540, "building", [
+					card(545, "queued", "Waits for #544"),
+					card(544, "in_progress", "Review, round 2 of 3"),
+					card(542, "done", "Merged · 1 Dec"),
+				]),
+				lane(null, null, []),
+			],
+		});
+		expect(tab("Queued").getAttribute("aria-selected")).toBe("true");
+		expect(tab("Needs you").getAttribute("aria-selected")).toBe("false");
+		expect(shownOnPhone(laneOf("Feature #540"))).toEqual(["Queued"]);
+		cleanup();
+
+		// Until the owner chooses, it follows the board: a card that comes to
+		// need him on a later read chooses Needs you.
+		const quiet: Board = {
+			columns: COLUMNS([1, 0, 0, 0, 0]),
+			lanes: [lane(null, null, [card(570, "backlog", "Not started")])],
+		};
+		const { rerender } = renderBoard(quiet);
+		expect(tab("Backlog").getAttribute("aria-selected")).toBe("true");
+		rerender({
+			columns: COLUMNS([1, 0, 0, 1, 0]),
+			lanes: [
+				lane(null, null, [
+					card(570, "backlog", "Not started"),
+					card(571, "needs_you", "Nothing blocks it", {
+						tags: ["Your step"],
+					}),
+				]),
+			],
+		});
+		expect(tab("Needs you").getAttribute("aria-selected")).toBe("true");
+	});
+
+	test("a lane with nothing in the column folds", () => {
+		renderBoard();
+
+		// Needs you is chosen; the feature not started has nothing there: one
+		// line in its region, "<title> has nothing here".
+		const notStarted = laneOf("Feature #550");
+		const line = within(notStarted).getByText(
+			"Feature title 550 has nothing here",
+		);
+		expect(line.classList.contains(styles.nothingHere as string)).toBe(true);
+		expect(notStarted.classList.contains(styles.nothing as string)).toBe(true);
+		// A lane with a card in the column does not fold.
+		const building = laneOf("Feature #540");
+		expect(building.classList.contains(styles.nothing as string)).toBe(false);
+		expect(within(building).queryByText(/has nothing here$/)).toBeNull();
+
+		// On phone the line alone shows, in a bordered --surface box, its
+		// header and its cells hidden; from 640px the line is never drawn.
+		expect(rule(".nothingHere")).toMatch(/display:\s*none/);
+		expect(rule(".nothingHere", true)).toMatch(/display:\s*block/);
+		expect(rule(".nothingHere", true)).toMatch(
+			/border:\s*1px solid var\(--border\)/,
+		);
+		expect(rule(".nothingHere", true)).toMatch(
+			/background:\s*var\(--surface\)/,
+		);
+		expect(rule(".nothing > header", true)).toMatch(/display:\s*none/);
+		expect(rule(".nothing > .grid", true)).toMatch(/display:\s*none/);
+
+		// Choosing Backlog unfolds it, and folds the cards on their own, which
+		// have nothing there.
+		fireEvent.click(tab("Backlog"));
+		expect(
+			within(laneOf("Feature #550")).queryByText(/has nothing here$/),
+		).toBeNull();
+		expect(
+			within(laneOf("On their own")).getByText("On their own has nothing here"),
+		).toBeTruthy();
+	});
 });
 
 /** The board with what each card and lane offers, as the route gives it in

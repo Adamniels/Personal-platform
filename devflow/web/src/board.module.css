@@ -27,6 +27,12 @@
 	display: none;
 }
 
+/* A lane with nothing in the chosen column, as one line: drawn on phone
+   alone. */
+.nothingHere {
+	display: none;
+}
+
 .lanes {
 	display: flex;
 	flex-direction: column;
@@ -311,5 +317,26 @@ a.number:hover {
 
 	.chosen {
 		display: flex;
+	}
+
+	.nothing > header {
+		display: none;
+	}
+
+	.nothing > .grid {
+		display: none;
+	}
+
+	.nothingHere {
+		display: block;
+		margin: 0;
+		padding: var(--space-3) var(--space-4);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-md);
+		background: var(--surface);
+		color: var(--text-2);
+		font-size: var(--text-small-size);
+		line-height: var(--text-small-line);
+		overflow-wrap: anywhere;
 	}
 }
