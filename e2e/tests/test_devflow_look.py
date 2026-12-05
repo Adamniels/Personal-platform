@@ -674,7 +674,7 @@ def test_a_project_page_follows_the_look(
     board = page.get_by_role("region", name="Board", exact=True)
     expect(board.get_by_role("region", name="Feature #40", exact=True)).to_be_visible()
     own = board.get_by_role("region", name="On their own", exact=True)
-    expect(own.get_by_role("listitem")).to_have_count(5)
+    expect(own.get_by_role("listitem", include_hidden=True)).to_have_count(5)
     workers = page.get_by_role("article", name="Workers", exact=True)
     expect(
         workers.get_by_role("list", name="Workers").get_by_role("listitem")

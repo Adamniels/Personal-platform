@@ -226,7 +226,8 @@ describe("the board", () => {
 		).toEqual([]);
 
 		// The five columns share the width equally, in the header and in
-		// every lane; on phone each lane's cells stack, each with its name.
+		// every lane; the tabs that stand for the header on phone are not
+		// drawn from 640px.
 		expect(rule(".grid")).toMatch(
 			/grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/,
 		);
@@ -234,12 +235,7 @@ describe("the board", () => {
 		expect(rule(".cell")).toMatch(/border-radius:\s*var\(--radius-md\)/);
 		expect(rule(".cell")).toMatch(/padding:\s*var\(--space-2\)/);
 		expect(rule(".cell")).toMatch(/gap:\s*var\(--space-2\)/);
-		expect(rule(".cellName")).toMatch(/display:\s*none/);
-		expect(rule(".grid", true)).toMatch(
-			/grid-template-columns:\s*minmax\(0,\s*1fr\)/,
-		);
-		expect(rule(".columns", true)).toMatch(/display:\s*none/);
-		expect(rule(".cellName", true)).toMatch(/display:\s*block/);
+		expect(rule('.tabs > [role="tablist"]')).toMatch(/display:\s*none/);
 	});
 
 	test("each lane's state is said in the feature's words, in the four tones the slice gives", () => {
@@ -402,6 +398,260 @@ describe("the board", () => {
 		render(<BoardPanel project={ID} api={api} reload={api.reload} />);
 		expect(screen.queryByRole("region", { name: "Board" })).toBeNull();
 		expect(screen.queryByRole("alert")).toBeNull();
+	});
+});
+
+/** The board's tabs, which stand for its header row below 640px. */
+const tabs = () => within(board()).getByRole("tablist", { name: "Columns" });
+/** The tab of a column, by its name. */
+const tab = (column: string) =>
+	within(tabs()).getByRole("tab", { name: new RegExp(`^${column} \\d+$`) });
+
+/** The columns whose cells a lane shows on phone, by their names: the cells
+ * carrying the chosen mark, which the phone's rule alone shows. */
+const shownOnPhone = (lane: HTMLElement): string[] =>
+	within(lane)
+		.queryAllByRole("group")
+		.filter((each) => each.classList.contains(styles.chosen as string))
+		.map((each) => each.getAttribute("aria-label") ?? "");
+
+describe("the board on the phone", () => {
+	test("on phone the board shows the chosen column only", () => {
+		renderBoard();
+
+		// The tabs: the five columns, each with its count.
+		expect(
+			within(tabs())
+				.getAllByRole("tab")
+				.map((each) => each.textContent),
+		).toEqual([
+			"Backlog 2",
+			"Queued 2",
+			"In progress 1",
+			"Needs you 2",
+			"Done 3",
+		]);
+		// Below 640px the header row gives way to them, at the full width, as
+		// the package draws them on phone.
+		expect(rule(".columns", true)).toMatch(/display:\s*none/);
+		expect(rule('.tabs > [role="tablist"]', true)).toMatch(/display:\s*flex/);
+		// Each tab's count under its label, so the label has the tab's width.
+		expect(rule('.tabs [role="tab"]', true)).toMatch(
+			/flex-direction:\s*column/,
+		);
+		// They hold the lanes as the chosen tab's panel.
+		const panel = within(board()).getByRole("tabpanel");
+		expect(within(panel).getAllByRole("region")).toHaveLength(4);
+
+		// Each lane shows only the chosen column's cell, here Needs you, in
+		// one column; the phone's rule hides every other cell.
+		expect(tab("Needs you").getAttribute("aria-selected")).toBe("true");
+		expect(shownOnPhone(laneOf("Feature #540"))).toEqual(["Needs you"]);
+		expect(shownOnPhone(laneOf("On their own"))).toEqual(["Needs you"]);
+		expect(rule(".grid", true)).toMatch(
+			/grid-template-columns:\s*minmax\(0,\s*1fr\)/,
+		);
+		expect(rule(".cell", true)).toMatch(/display:\s*none/);
+		expect(rule(".chosen", true)).toMatch(/display:\s*flex/);
+		// From 640px every cell shows, whichever tab is chosen.
+		expect(rule(".chosen")).toBe("");
+
+		// Choosing Queued shows the queued cards in every lane that has them.
+		fireEvent.click(tab("Queued"));
+		expect(tab("Queued").getAttribute("aria-selected")).toBe("true");
+		expect(tab("Needs you").getAttribute("aria-selected")).toBe("false");
+		const building = laneOf("Feature #540");
+		expect(shownOnPhone(building)).toEqual(["Queued"]);
+		expect(
+			within(cell(building, "Queued")).getByRole("link", { name: "#545" }),
+		).toBeTruthy();
+		expect(shownOnPhone(laneOf("On their own"))).toEqual(["Queued"]);
+
+		// The chosen tab is the page's own: a new read keeps it.
+		const api = actions();
+		cleanup();
+		const { rerender } = renderBoard(BOARD, api);
+		fireEvent.click(tab("Done"));
+		rerender({ ...BOARD, columns: COLUMNS([2, 2, 1, 3, 3]) });
+		expect(tab("Done").getAttribute("aria-selected")).toBe("true");
+	});
+
+	test("the first tab is the one that needs you", () => {
+		// Needs you, while it has a card.
+		renderBoard();
+		expect(tab("Needs you").getAttribute("aria-selected")).toBe("true");
+		cleanup();
+
+		// Else the first column that has one, here Queued.
+		renderBoard({
+			columns: COLUMNS([0, 1, 1, 0, 1]),
+			lanes: [
+				lane(540, "building", [
+					card(545, "queued", "Waits for #544"),
+					card(544, "in_progress", "Review, round 2 of 3"),
+					card(542, "done", "Merged · 1 Dec"),
+				]),
+				lane(null, null, []),
+			],
+		});
+		expect(tab("Queued").getAttribute("aria-selected")).toBe("true");
+		expect(tab("Needs you").getAttribute("aria-selected")).toBe("false");
+		expect(shownOnPhone(laneOf("Feature #540"))).toEqual(["Queued"]);
+		cleanup();
+
+		// Until the owner chooses, it follows the board: a card that comes to
+		// need him on a later read chooses Needs you.
+		const quiet: Board = {
+			columns: COLUMNS([1, 0, 0, 0, 0]),
+			lanes: [lane(null, null, [card(570, "backlog", "Not started")])],
+		};
+		const { rerender } = renderBoard(quiet);
+		expect(tab("Backlog").getAttribute("aria-selected")).toBe("true");
+		rerender({
+			columns: COLUMNS([1, 0, 0, 1, 0]),
+			lanes: [
+				lane(null, null, [
+					card(570, "backlog", "Not started"),
+					card(571, "needs_you", "Nothing blocks it", {
+						tags: ["Your step"],
+					}),
+				]),
+			],
+		});
+		expect(tab("Needs you").getAttribute("aria-selected")).toBe("true");
+	});
+
+	test("a lane with nothing in the column folds", () => {
+		renderBoard();
+
+		// Needs you is chosen; the feature not started has nothing there: one
+		// line in its region, "<title> has nothing here".
+		const notStarted = laneOf("Feature #550");
+		const line = within(notStarted).getByText(
+			"Feature title 550 has nothing here",
+		);
+		expect(line.classList.contains(styles.nothingHere as string)).toBe(true);
+		expect(notStarted.classList.contains(styles.nothing as string)).toBe(true);
+		// A lane with a card in the column does not fold.
+		const building = laneOf("Feature #540");
+		expect(building.classList.contains(styles.nothing as string)).toBe(false);
+		expect(within(building).queryByText(/has nothing here$/)).toBeNull();
+
+		// On phone the line alone shows, in a bordered --surface box, its
+		// header and its cells hidden; from 640px the line is never drawn.
+		expect(rule(".nothingHere")).toMatch(/display:\s*none/);
+		expect(rule(".nothingHere", true)).toMatch(/display:\s*block/);
+		expect(rule(".nothingHere", true)).toMatch(
+			/border:\s*1px solid var\(--border\)/,
+		);
+		expect(rule(".nothingHere", true)).toMatch(
+			/background:\s*var\(--surface\)/,
+		);
+		expect(rule(".nothing > header", true)).toMatch(/display:\s*none/);
+		expect(rule(".nothing > .grid", true)).toMatch(/display:\s*none/);
+
+		// Choosing Backlog unfolds it, and folds the cards on their own, which
+		// have nothing there.
+		fireEvent.click(tab("Backlog"));
+		expect(
+			within(laneOf("Feature #550")).queryByText(/has nothing here$/),
+		).toBeNull();
+		expect(
+			within(laneOf("On their own")).getByText("On their own has nothing here"),
+		).toBeTruthy();
+	});
+
+	test("a card that needs you has its button", async () => {
+		const api = actions();
+		const merging: Board = {
+			...ACTING,
+			lanes: [
+				...ACTING.lanes,
+				lane(600, "building", [
+					card(601, "needs_you", "Approved. Waits for your merge", {
+						actions: ["review", "merge", "send_back"],
+						merge: {
+							head_commit: "0123456789abcdef0123456789abcdef01234567",
+							pull_request_number: 91,
+							base: "main",
+							decisions: 0,
+						},
+					}),
+				]),
+			],
+		};
+		renderBoard(merging, api);
+
+		// A card waiting for the owner's merge: Merge, primary on the first
+		// such card of the page, secondary after it, each beside Open.
+		const first = within(cell(laneOf("Feature #540"), "Needs you"));
+		const merge = first.getByRole("button", { name: "Merge #543" });
+		expect(merge.textContent).toBe("Merge");
+		expect(merge.className).toMatch(/primary/);
+		const open = first.getByRole("button", { name: "Open #543" });
+		expect(open.textContent).toBe("Open");
+		expect(open.className).toMatch(/secondary/);
+		const later = within(cell(laneOf("Feature #600"), "Needs you"));
+		expect(later.getByRole("button", { name: "Merge #601" }).className).toMatch(
+			/secondary/,
+		);
+
+		// A step of the owner: Done, secondary, beside Open.
+		const own = within(cell(laneOf("On their own"), "Needs you"));
+		const done = own.getByRole("button", { name: "Done #564" });
+		expect(done.textContent).toBe("Done");
+		expect(done.className).toMatch(/secondary/);
+		expect(own.getByRole("button", { name: "Open #564" })).toBeTruthy();
+
+		// A card that does not need the owner has none.
+		const queued = within(cell(laneOf("On their own"), "Queued"));
+		expect(queued.queryByRole("button", { name: /^(Merge|Done|Open) / })).toBe(
+			null,
+		);
+
+		// They show on phone only, where a button is --control-h, 44px high,
+		// which test_board_on_the_phone measures.
+		expect(rule(".cardButtons")).toMatch(/display:\s*none/);
+		expect(rule(".cardButtons", true)).toMatch(/display:\s*flex/);
+
+		// Merge acts as the menu's: the same confirmation, then the merge of
+		// the commit the board showed.
+		fireEvent.click(merge);
+		const dialog = screen.getByRole("dialog", {
+			name: "Merge #90 into main?",
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+		await settled();
+		expect(api.mergeCard).toHaveBeenCalledWith(
+			ID,
+			543,
+			"abcdef0123456789abcdef0123456789abcdef01",
+		);
+
+		// Done acts as the menu's: posted on the board's route at once.
+		fireEvent.click(done);
+		await settled();
+		expect(api.actOnBoard).toHaveBeenCalledWith(ID, 564, "done", undefined);
+		expect(api.reload).toHaveBeenCalled();
+
+		// Open opens the card's page, and an issue that is no card's on
+		// GitHub.
+		const pushed = vi.spyOn(window.history, "pushState");
+		fireEvent.click(open);
+		expect(pushed).toHaveBeenLastCalledWith(
+			null,
+			"",
+			`/devflow/projects/${ID}/cards/543`,
+		);
+		pushed.mockRestore();
+		const opened = vi.spyOn(window, "open").mockReturnValue(null);
+		fireEvent.click(own.getByRole("button", { name: "Open #564" }));
+		expect(opened).toHaveBeenCalledWith(
+			`${ISSUES}/564`,
+			"_blank",
+			"noreferrer",
+		);
+		opened.mockRestore();
 	});
 });
 

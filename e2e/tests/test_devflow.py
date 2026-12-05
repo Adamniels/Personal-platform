@@ -1321,22 +1321,45 @@ def _open_project(
 
 def _board_card(page: Page, number: int) -> Locator:
     """A card on the project page's board, by its number, in whichever lane
-    and column it is."""
+    and column it is. On phone a card outside the chosen column is in the
+    page but not shown, so it is found all the same; a test that clicks it or
+    checks it is visible chooses its column first, with `_board_column`."""
     return (
         page.get_by_role("region", name="Board", exact=True)
-        .get_by_role("listitem")
-        .filter(has=page.get_by_role("link", name=f"#{number}", exact=True))
+        .get_by_role("listitem", include_hidden=True)
+        .filter(
+            has=page.get_by_role(
+                "link", name=f"#{number}", exact=True, include_hidden=True
+            )
+        )
     )
 
 
 def _board_cell(page: Page, lane: str, column: str) -> Locator:
     """The cell of one column in one lane of the board, the lane by its name,
-    "Feature #60" or "On their own"."""
+    "Feature #60" or "On their own". Found on phone too when its column is not
+    the one chosen, as `_board_card` is; its cards are
+    `.get_by_role("listitem", include_hidden=True)`."""
     return (
         page.get_by_role("region", name="Board", exact=True)
         .get_by_role("region", name=lane, exact=True)
-        .get_by_role("group", name=column, exact=True)
+        .get_by_role("group", name=column, exact=True, include_hidden=True)
     )
+
+
+def _board_column(page: Page, column: str) -> None:
+    """On phone, where the board shows one column at a time, chooses the
+    column's tab, by its name; at desktop, where every column shows, does
+    nothing."""
+    if page.viewport_size["width"] >= 640:
+        return
+    tab = (
+        page.get_by_role("region", name="Board", exact=True)
+        .get_by_role("tablist", name="Columns")
+        .get_by_role("tab", name=re.compile(rf"^{re.escape(column)} \d+$"))
+    )
+    tab.click()
+    expect(tab).to_have_attribute("aria-selected", "true")
 
 
 def _edit_settings(page: Page) -> Locator:
@@ -1761,7 +1784,7 @@ def test_a_card_i_label_shows_as_queued(
     own = page.get_by_role("region", name="Board", exact=True).get_by_role(
         "region", name="On their own", exact=True
     )
-    expect(own.get_by_role("listitem")).to_have_count(6)
+    expect(own.get_by_role("listitem", include_hidden=True)).to_have_count(6)
     queued = _board_cell(page, "On their own", "Queued")
     backlog = _board_cell(page, "On their own", "Backlog")
 
@@ -1771,9 +1794,9 @@ def test_a_card_i_label_shows_as_queued(
     expect(row(12)).to_contain_text("Add the settings panel")
     expect(row(12)).to_contain_text("Queued")
     expect(queued).to_contain_text("#12")
-    expect(row(12).get_by_role("link", name="#12")).to_have_attribute(
-        "href", f"/devflow/projects/{project}/cards/12"
-    )
+    expect(
+        row(12).get_by_role("link", name="#12", include_hidden=True)
+    ).to_have_attribute("href", f"/devflow/projects/{project}/cards/12")
     expect(row(13)).to_contain_text("Held")
     expect(queued).to_contain_text("#13")
     expect(row(14)).to_contain_text("Waits for #15")
@@ -1849,7 +1872,7 @@ def test_a_strangers_label_starts_nothing(
     own = page.get_by_role("region", name="Board", exact=True).get_by_role(
         "region", name="On their own", exact=True
     )
-    expect(own.get_by_role("listitem")).to_have_count(2)
+    expect(own.get_by_role("listitem", include_hidden=True)).to_have_count(2)
 
     def row(number: int):
         return _board_card(page, number)
@@ -1909,13 +1932,17 @@ def test_a_labelled_feature_shows_its_cards_in_order(
     expect(board.get_by_role("region")).to_have_count(2)
     feature = board.get_by_role("region", name="Feature #40", exact=True)
     expect(
-        feature.get_by_role("link", name="Features and their cards")
+        feature.get_by_role(
+            "link", name="Features and their cards", include_hidden=True
+        )
     ).to_have_attribute("href", f"/devflow/projects/{project}/features/40")
     # Its state, in its lane's header.
     expect(feature.locator("header")).to_contain_text("Queued")
 
     # Its three cards in sub-issue order, queued, the last waiting.
-    rows = _board_cell(page, "Feature #40", "Queued").get_by_role("listitem")
+    rows = _board_cell(page, "Feature #40", "Queued").get_by_role(
+        "listitem", include_hidden=True
+    )
     expect(rows).to_have_count(3)
     expect(rows).to_contain_text(["#43", "#41", "#42"])
     expect(rows.nth(0)).to_contain_text("Store the feature")
@@ -1928,7 +1955,7 @@ def test_a_labelled_feature_shows_its_cards_in_order(
         "A card on its own"
     )
     expect(_board_cell(page, "On their own", "Backlog")).to_contain_text("#44")
-    expect(own.get_by_role("listitem")).to_have_count(2)
+    expect(own.get_by_role("listitem", include_hidden=True)).to_have_count(2)
     expect(_board_card(page, 40)).to_have_count(0)
 
     page.evaluate("document.fonts.ready.then(() => null)")
@@ -2001,11 +2028,15 @@ def test_a_features_cards_are_built_in_order(
     )
     # Its state, in its lane's header.
     expect(feature.locator("header")).to_contain_text("Building")
-    building = _board_cell(page, "Feature #60", "In progress").get_by_role("listitem")
+    building = _board_cell(page, "Feature #60", "In progress").get_by_role(
+        "listitem", include_hidden=True
+    )
     expect(building).to_have_count(1)
     expect(building.first).to_contain_text("#62")
     expect(building.first).to_contain_text("Building")
-    rows = _board_cell(page, "Feature #60", "Queued").get_by_role("listitem")
+    rows = _board_cell(page, "Feature #60", "Queued").get_by_role(
+        "listitem", include_hidden=True
+    )
     expect(rows).to_have_count(2)
     expect(rows).to_contain_text(["#61", "#63"])
     expect(rows.nth(0)).to_contain_text("Waits for #62, earlier in the feature")
@@ -2106,7 +2137,9 @@ def test_a_feature_is_read_before_it_is_built(
         # While it reads, both cards show as Reading, and nothing of the
         # feature is handed out to another worker.
         page.reload()
-        rows = _board_cell(page, "Feature #60", "In progress").get_by_role("listitem")
+        rows = _board_cell(page, "Feature #60", "In progress").get_by_role(
+            "listitem", include_hidden=True
+        )
         expect(rows).to_have_count(2)
         expect(rows.nth(0)).to_contain_text("Being read")
         expect(rows.nth(1)).to_contain_text("Being read")
@@ -2152,7 +2185,9 @@ def test_a_feature_is_read_before_it_is_built(
         worker.dispose()
 
     page.reload()
-    rows = _board_cell(page, "Feature #60", "Queued").get_by_role("listitem")
+    rows = _board_cell(page, "Feature #60", "Queued").get_by_role(
+        "listitem", include_hidden=True
+    )
     expect(rows).to_have_count(2)
     expect(rows).to_contain_text(["#61", "#62"])
 
@@ -2762,7 +2797,9 @@ def test_board_holds_and_starts(
     _board_project(page, base_url, devflow_world)
     expect(_board_card(page, 12)).to_contain_text("Queued")
 
-    # The held card's menu, open: what it offers, in the slice's order.
+    # The held card's menu, open: what it offers, in the slice's order. On
+    # phone its column is chosen first.
+    _board_column(page, "Queued")
     menu = _board_menu(page, 13)
     expect(menu.get_by_role("menuitem")).to_have_text(
         ["Release", "Back to Backlog", "Mark for my review", "Open on GitHub"]
@@ -2795,8 +2832,11 @@ def test_board_holds_and_starts(
     )
     expect(lane.locator("header")).to_contain_text("Not started")
     expect(_board_cell(page, "Feature #40", "Backlog")).to_contain_text("#41")
+    _board_column(page, "Backlog")
     lane.get_by_role("button", name="Start feature").click()
-    queued = _board_cell(page, "Feature #40", "Queued").get_by_role("listitem")
+    queued = _board_cell(page, "Feature #40", "Queued").get_by_role(
+        "listitem", include_hidden=True
+    )
     expect(queued).to_have_count(2)
     expect(queued).to_contain_text(["#41", "#42"])
     expect(lane.get_by_role("button", name="Start feature")).to_have_count(0)
@@ -2825,6 +2865,7 @@ def test_board_shows_a_refusal_on_the_card(
         "/devflow/api/fake/revoke-token", headers={"Origin": base_url}
     )
     assert revoked.status == 204, revoked.text()
+    _board_column(page, "Queued")
     _board_menu(page, 13).get_by_role("menuitem", name="Release", exact=True).click()
     refusal = _board_card(page, 13).get_by_role("alert")
     expect(refusal).to_have_text(re.compile(r"^Error: Your GitHub link has expired"))
@@ -2842,6 +2883,66 @@ def test_board_shows_a_refusal_on_the_card(
         check(page)
     assert _axe_violations(page) == []
     capture(page, "devflow-board-refused")
+
+
+def test_board_on_the_phone(page: Page, invite_code: str, base_url: str, devflow_world):
+    page.set_viewport_size(VIEWPORTS["phone"])
+    register_and_log_in(page, invite_code, base_url)
+    # The board's world, with a step of mine that nothing blocks.
+    world = _board_world()
+    add_issue(world, 91, "Change the branch protection", labels=["owner-task"])
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    registered(page, base_url, project)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+    page.reload()
+
+    # One column at a time: the tabs, each with its count, in place of the
+    # header row; Needs you chosen first, as it holds my step.
+    board = page.get_by_role("region", name="Board", exact=True)
+    tabs = board.get_by_role("tablist", name="Columns")
+    expect(tabs.get_by_role("tab")).to_have_text(
+        ["Backlog 2", "Queued 2", "In progress 0", "Needs you 1", "Done 0"]
+    )
+    expect(board.get_by_role("list", name="Columns")).to_be_hidden()
+    needs_you = tabs.get_by_role("tab", name=re.compile(r"^Needs you \d+$"))
+    expect(needs_you).to_have_attribute("aria-selected", "true")
+    step = _board_card(page, 91)
+    expect(step).to_be_visible()
+    expect(_board_card(page, 12)).to_be_hidden()
+    # The feature with nothing there folds to one line.
+    expect(
+        board.get_by_text("Features and their cards has nothing here", exact=True)
+    ).to_be_visible()
+
+    # Choosing Queued shows the queued cards, and not my step.
+    _board_column(page, "Queued")
+    expect(_board_card(page, 12)).to_be_visible()
+    expect(_board_card(page, 13)).to_be_visible()
+    expect(step).to_be_hidden()
+    assert_nothing_scrolls_sideways(page)
+
+    # Back in Needs you, my step has Done beside Open, each 44px high at
+    # least; Done closes it, as the menu's does.
+    _board_column(page, "Needs you")
+    done = step.get_by_role("button", name="Done #91", exact=True)
+    opened = step.get_by_role("button", name="Open #91", exact=True)
+    expect(done).to_be_visible()
+    expect(opened).to_be_visible()
+    for button in (done, opened):
+        assert button.bounding_box()["height"] >= 44, button.bounding_box()
+    done.click()
+    expect(needs_you).to_have_text("Needs you 0")
+    expect(_board_cell(page, "On their own", "Done")).to_contain_text("#91")
+    closed = [
+        (write["number"], write["by"], write.get("purpose"))
+        for write in _writes(page)
+        if write["kind"] == "issue_closed"
+    ]
+    assert closed == [(91, "octo-owner", None)], closed
 
 
 def test_board_merges_a_card_from_its_menu(
@@ -5149,11 +5250,15 @@ def test_a_features_card_lands_in_its_branch(
 
     # The project's page shows the first card Done and the second Building.
     page.goto(f"/devflow/projects/{project}")
-    done = _board_cell(page, "Feature #60", "Done").get_by_role("listitem")
+    done = _board_cell(page, "Feature #60", "Done").get_by_role(
+        "listitem", include_hidden=True
+    )
     expect(done).to_have_count(1)
     expect(done.first).to_contain_text("#61")
     expect(done.first).to_contain_text("Merged ·")
-    building = _board_cell(page, "Feature #60", "In progress").get_by_role("listitem")
+    building = _board_cell(page, "Feature #60", "In progress").get_by_role(
+        "listitem", include_hidden=True
+    )
     expect(building).to_have_count(1)
     expect(building.first).to_contain_text("#62")
     expect(building.first).to_contain_text("Building")
@@ -6352,13 +6457,19 @@ def test_project_board_shows_its_lanes(
     expect(board).to_be_visible()
 
     # The five columns with their counts, the finished feature's card among
-    # Done's; on phone, where the header row gives way to each cell's name,
-    # the summary line says the same counts.
+    # Done's: the header row on desktop, a tab per column on phone; and the
+    # summary line says the same counts.
     if viewport == "desktop":
         columns = board.get_by_role("list", name="Columns").get_by_role("listitem")
         expect(columns).to_have_text(
             ["Backlog3", "Queued2", "In progress1", "Needs you1", "Done1"]
         )
+    else:
+        tabs = board.get_by_role("tablist", name="Columns").get_by_role("tab")
+        expect(tabs).to_have_text(
+            ["Backlog 3", "Queued 2", "In progress 1", "Needs you 1", "Done 1"]
+        )
+        expect(board.get_by_role("list", name="Columns")).to_be_hidden()
     expect(
         page.get_by_text(
             "8 cards: 1 being built, 1 needs you, 2 queued, 3 in backlog, 1 done."
@@ -6375,7 +6486,9 @@ def test_project_board_shows_its_lanes(
     expect(lanes.nth(3)).to_have_attribute("aria-label", "On their own")
 
     # The feature being built: its title linking to its page, its state and
-    # its steps; its first card in progress, the second queued after it.
+    # its steps; its first card in progress, the second queued after it. On
+    # phone a column it has cards in is chosen, so its lane shows.
+    _board_column(page, "In progress")
     building = lanes.nth(0)
     expect(building.get_by_role("link", name="Dev flow: the board")).to_have_attribute(
         "href", f"/devflow/projects/{project}/features/70"
@@ -6393,6 +6506,7 @@ def test_project_board_shows_its_lanes(
     expect(second).to_contain_text("Waits for #71, earlier in the feature")
 
     # The feature not started: its issues in Backlog, my step waiting.
+    _board_column(page, "Backlog")
     expect(lanes.nth(1).locator("header")).to_contain_text("Not started")
     backlog = _board_cell(page, "Feature #80", "Backlog")
     expect(backlog.get_by_role("listitem")).to_have_count(2)
@@ -6405,6 +6519,7 @@ def test_project_board_shows_its_lanes(
     expect(_board_card(page, 82)).to_contain_text("Your step")
 
     # The finished feature: one line, folded, with Merged and its date.
+    _board_column(page, "Done")
     finished = lanes.nth(2)
     expect(finished).to_contain_text("The feature's branch")
     expect(finished).to_contain_text(re.compile(r"Merged · \d{1,2} [A-Z][a-z]{2}"))
@@ -6447,6 +6562,8 @@ def test_project_board_shows_its_lanes(
     finished.get_by_role("button", name="Show the cards of Feature #60").click()
     expect(_board_cell(page, "Feature #60", "Done")).to_contain_text("#61")
     finished.get_by_role("button", name="Hide the cards of Feature #60").click()
+    # On phone the picture is of Needs you, the column chosen first.
+    _board_column(page, "Needs you")
     _look(page, "devflow-board")
 
 
@@ -6474,16 +6591,17 @@ def test_project_board_never_scrolls_sideways(
     assert refreshed.status == 204, refreshed.text()
     page.reload()
 
-    expect(_board_card(page, 41)).to_be_visible()
-    expect(_board_card(page, 55)).to_be_visible()
     page.evaluate("document.fonts.ready.then(() => null)")
     # The page is no wider than the window, and nothing in it scrolls
-    # sideways.
-    wide = page.evaluate(
-        "() => [document.documentElement.scrollWidth, window.innerWidth]"
-    )
-    assert wide[0] <= wide[1], wide
-    assert_nothing_scrolls_sideways(page)
+    # sideways, with each long card shown; on phone, in its own column.
+    for number, column in ((41, "Backlog"), (55, "Needs you")):
+        _board_column(page, column)
+        expect(_board_card(page, number)).to_be_visible()
+        wide = page.evaluate(
+            "() => [document.documentElement.scrollWidth, window.innerWidth]"
+        )
+        assert wide[0] <= wide[1], wide
+        assert_nothing_scrolls_sideways(page)
 
 
 ELEVEN_CARDS = (

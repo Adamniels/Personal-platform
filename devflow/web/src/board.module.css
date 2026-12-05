@@ -21,6 +21,31 @@
 	min-width: 0;
 }
 
+/* The tabs that stand for the header row on phone, which are not drawn from
+   640px; their panel holds the lanes, at the board's spacing. */
+.tabs > [role="tablist"] {
+	display: none;
+}
+
+/* The buttons of a card that needs the owner: drawn on phone alone, where a
+   button is --control-h, 44px, high. */
+.cardButtons {
+	display: none;
+}
+
+/* A lane with nothing in the chosen column, as one line: drawn on phone
+   alone. */
+.nothingHere {
+	display: none;
+}
+
+.lanes {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	min-width: 0;
+}
+
 .columns {
 	margin: 0;
 	padding: 0;
@@ -167,16 +192,6 @@ a.cardTitle:hover {
 	background: var(--surface-2);
 }
 
-/* The column's name in its cell, shown only where the cells stack. */
-.cellName {
-	display: none;
-	margin: 0;
-	color: var(--text-2);
-	font-size: var(--text-caption-size);
-	line-height: var(--text-caption-line);
-	font-weight: 600;
-}
-
 .cards {
 	display: flex;
 	flex-direction: column;
@@ -287,8 +302,8 @@ a.number:hover {
 	color: var(--danger);
 }
 
-/* Until "The board on the phone": each lane's five cells stacked, each with
-   its column's name, and the header row given way to those names. */
+/* Below 640px: the header row gives way to the tabs, and each lane shows
+   the chosen column's cell alone, in one column. */
 @media (max-width: 639.98px) {
 	.grid {
 		grid-template-columns: minmax(0, 1fr);
@@ -298,7 +313,55 @@ a.number:hover {
 		display: none;
 	}
 
-	.cellName {
+	.tabs > [role="tablist"] {
+		display: flex;
+	}
+
+	/* Each tab's count under its label, as board-phone.png draws them, so a
+	   label has the tab's whole width before it is cut with an ellipsis; both
+	   fit in the 44px a tab is on phone. */
+	.tabs [role="tab"] {
+		flex-direction: column;
+		gap: 0;
+	}
+
+	.tabs [role="tab"] > * {
+		max-width: 100%;
+	}
+
+	.cell {
+		display: none;
+	}
+
+	.chosen {
+		display: flex;
+	}
+
+	.nothing > header {
+		display: none;
+	}
+
+	.nothing > .grid {
+		display: none;
+	}
+
+	.cardButtons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		margin-top: var(--space-2);
+	}
+
+	.nothingHere {
 		display: block;
+		margin: 0;
+		padding: var(--space-3) var(--space-4);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-md);
+		background: var(--surface);
+		color: var(--text-2);
+		font-size: var(--text-small-size);
+		line-height: var(--text-small-line);
+		overflow-wrap: anywhere;
 	}
 }

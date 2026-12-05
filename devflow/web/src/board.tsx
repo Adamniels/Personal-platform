@@ -11,6 +11,12 @@
 // the slice's order; a feature not started has "Start feature". Each action is posted as the
 // owner, and once done the board is read again; a refusal shows on the card until the next read.
 // See "Acting from the page" in devflow/README.md.
+//
+// Below 640px the board shows one column at a time: the header row gives way to the package's
+// Tabs, one per column with its count, and each lane shows the chosen column's cell, or one line
+// when it has nothing there. Which column is chosen is the page's own state; the layout is CSS
+// alone, so nothing reads the window's width. A card that needs the owner carries its main action
+// as a button there.
 import {
 	Badge,
 	Button,
@@ -23,6 +29,9 @@ import {
 	MenuSeparator,
 	Status,
 	type StatusTone,
+	Tab,
+	TabPanel,
+	Tabs,
 } from "@platform/ui";
 import {
 	createContext,
@@ -169,6 +178,30 @@ export function laneStatus(state: string): { word: string; tone: StatusTone } {
 	return { word, tone };
 }
 
+/** The column chosen on phone until the owner chooses one: Needs you while
+ * it has a card, else the first column that has one, else Backlog. It follows
+ * each read until he chooses. */
+export function firstColumn(board: Board): string {
+	if (countOf(board, "needs_you") > 0) return "needs_you";
+	return COLUMN_KEYS.find((key) => countOf(board, key) > 0) ?? "backlog";
+}
+
+/** What merging a card names, when it waits for the owner's merge and
+ * offers it; null otherwise. */
+const mergeOf = (card: BoardCard): BoardMerge | null =>
+	card.column === "needs_you" && card.actions.includes("merge")
+		? card.merge
+		: null;
+
+/** The first card of the board, in its lanes' order, that offers its merge. */
+function firstMerge(board: Board): number | null {
+	for (const lane of board.lanes) {
+		const card = lane.cards.find((each) => mergeOf(each) !== null);
+		if (card !== undefined) return card.number;
+	}
+	return null;
+}
+
 /** The lane's name, its region's label and the chevron's subject. */
 const laneName = (lane: BoardLane) =>
 	lane.kind === "own" || lane.number === null
@@ -190,6 +223,10 @@ export function BoardPanel({
 	/** Reads the board again. */
 	reload: () => Promise<unknown>;
 }) {
+	// The column the owner chose on phone, null until he chooses one. Not
+	// stored: a new read keeps it, a new visit starts again.
+	const [picked, setPicked] = useState<string | null>(null);
+
 	// The numbers of the cards and lanes whose action is under way.
 	const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
 	const mark = (number: number, under: boolean) =>
@@ -243,6 +280,7 @@ export function BoardPanel({
 	const [writing, setWriting] = useState<number | null>(null);
 
 	const acting: Acting = {
+		primaryMerge: board ? firstMerge(board) : null,
 		busy: (number) => busy.has(number),
 		refusal: (number) =>
 			refusals.board === board ? (refusals.said.get(number) ?? null) : null,
@@ -282,23 +320,44 @@ export function BoardPanel({
 	) {
 		return <EmptyState title="No cards yet" detail={NO_CARDS} />;
 	}
+	const chosen = picked ?? firstColumn(board);
 	return (
 		<section className={styles.board} aria-label="Board">
 			<ul className={`${styles.grid} ${styles.columns}`} aria-label="Columns">
 				{COLUMN_KEYS.map((key) => (
 					<li key={key} className={styles.column}>
 						<span className={styles.columnName}>{COLUMN_NAMES[key]}</span>
-						<span className={styles.count}>
-							{board.columns.find((column) => column.key === key)?.count ?? 0}
-						</span>
+						<span className={styles.count}>{countOf(board, key)}</span>
 					</li>
 				))}
 			</ul>
-			<ActingContext.Provider value={acting}>
-				{board.lanes.map((lane) => (
-					<Lane key={laneName(lane)} project={project} lane={lane} />
+			{/* Below 640px the header row's place: a tab per column with its
+			    count, the lanes the chosen tab's panel. From 640px CSS draws no
+			    tabs, and every lane shows its five cells whichever is chosen. */}
+			<Tabs
+				label="Columns"
+				value={chosen}
+				onChange={setPicked}
+				className={styles.tabs}
+			>
+				{COLUMN_KEYS.map((key) => (
+					<Tab key={key} value={key} count={countOf(board, key)}>
+						{COLUMN_NAMES[key]}
+					</Tab>
 				))}
-			</ActingContext.Provider>
+				<TabPanel value={chosen} className={styles.lanes}>
+					<ActingContext.Provider value={acting}>
+						{board.lanes.map((lane) => (
+							<Lane
+								key={laneName(lane)}
+								project={project}
+								lane={lane}
+								chosen={chosen}
+							/>
+						))}
+					</ActingContext.Provider>
+				</TabPanel>
+			</Tabs>
 			{/* The same confirmation as a card's merge on "Waiting for you":
 			    its pull request and base, the commit the board showed, and the
 			    decisions merging confirms. Rendered only while asked for. */}
@@ -318,6 +377,9 @@ export function BoardPanel({
 
 /** What a card or a lane needs to act, from the board that holds it. */
 type Acting = {
+	/** The card whose Merge button is primary on phone, the first one of the
+	 * page, since a page has at most one primary button; null when none. */
+	primaryMerge: number | null;
 	/** Whether an action on #number is under way. */
 	busy: (number: number) => boolean;
 	/** What the last action on #number was refused with, until the next
@@ -416,10 +478,20 @@ function BoardMenu({
 	);
 }
 
-/** A lane: its header, then, unless collapsed, its five cells. Whether it
- * is collapsed is the page's own state and is not stored; a finished
- * feature starts collapsed, every other lane open. */
-function Lane({ project, lane }: { project: string; lane: BoardLane }) {
+/** A lane: its header, then, unless collapsed, its five cells, of which
+ * the phone shows the chosen column's alone. Whether it is collapsed is the
+ * page's own state and is not stored; a finished feature starts collapsed,
+ * every other lane open. */
+function Lane({
+	project,
+	lane,
+	chosen,
+}: {
+	project: string;
+	lane: BoardLane;
+	/** The column chosen on phone, by its key. */
+	chosen: string;
+}) {
 	const [open, setOpen] = useState(!lane.collapsed);
 	const cells = useId();
 	const name = laneName(lane);
@@ -441,8 +513,14 @@ function Lane({ project, lane }: { project: string; lane: BoardLane }) {
 	);
 	// A finished feature folded: one line, its title, Merged and its date.
 	const folded = !open && lane.state === "merged";
+	// With no card in the chosen column, the phone shows the lane as one
+	// line in place of its header and its cells.
+	const nothing = !lane.cards.some((card) => card.column === chosen);
+	const classes = [styles.lane, nothing && styles.nothing]
+		.filter(Boolean)
+		.join(" ");
 	return (
-		<section className={styles.lane} aria-label={name}>
+		<section className={classes} aria-label={name}>
 			{folded ? (
 				<header className={`${styles.laneHeader} ${styles.folded}`}>
 					{chevron}
@@ -459,6 +537,9 @@ function Lane({ project, lane }: { project: string; lane: BoardLane }) {
 			) : (
 				<LaneHeader project={project} lane={lane} chevron={chevron} />
 			)}
+			{nothing ? (
+				<p className={styles.nothingHere}>{`${lane.title} has nothing here`}</p>
+			) : null}
 			{lane.number === null ? null : <Refusal number={lane.number} />}
 			{open ? (
 				<div id={cells} className={styles.grid}>
@@ -467,6 +548,7 @@ function Lane({ project, lane }: { project: string; lane: BoardLane }) {
 							key={key}
 							project={project}
 							name={COLUMN_NAMES[key] ?? key}
+							chosen={key === chosen}
 							cards={lane.cards.filter((card) => card.column === key)}
 						/>
 					))}
@@ -562,24 +644,27 @@ function LaneTitle({
 	);
 }
 
-/** One column's cell in a lane: its name, shown on phone where the cells
- * stack, and its cards in their order. A group named by its column. */
+/** One column's cell in a lane: its cards in their order. A group named by
+ * its column, marked when its column is the one chosen, which the phone
+ * shows alone. */
 function Cell({
 	project,
 	name,
+	chosen,
 	cards,
 }: {
 	project: string;
 	name: string;
+	chosen: boolean;
 	cards: BoardCard[];
 }) {
+	const classes = [styles.cell, chosen && styles.chosen]
+		.filter(Boolean)
+		.join(" ");
 	return (
 		// A group of cards, not of form controls, which a fieldset is for.
 		// biome-ignore lint/a11y/useSemanticElements: see above.
-		<div className={styles.cell} role="group" aria-label={name}>
-			<p className={styles.cellName} aria-hidden="true">
-				{name}
-			</p>
+		<div className={classes} role="group" aria-label={name}>
 			{cards.length === 0 ? null : (
 				<ul className={styles.cards}>
 					{cards.map((card) => (
@@ -632,6 +717,7 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 					))}
 				</span>
 			)}
+			<CardButtons project={project} card={card} />
 			{acting.writing === card.number ? (
 				<CommentBox
 					label={`What should the developer change in #${card.number}?`}
@@ -640,6 +726,58 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 				/>
 			) : null}
 		</li>
+	);
+}
+
+/** A card that needs the owner's main action as a button, shown on phone
+ * alone: Merge, primary on the first such card of the page and secondary
+ * after it, or Done for a step of the owner, secondary; each beside a
+ * secondary Open. Both act through the same code as the menu. Nothing for
+ * any other card. */
+function CardButtons({ project, card }: { project: string; card: BoardCard }) {
+	const acting = useActing();
+	if (card.column !== "needs_you") return null;
+	const merge = mergeOf(card);
+	const done = card.actions.includes("done");
+	if (merge === null && !done) return null;
+	const busy = acting.busy(card.number);
+	const open = card.card
+		? () => navigate(cardPath(project, card.number))
+		: linkable(card.web_url)
+			? () => window.open(card.web_url, "_blank", "noreferrer")
+			: null;
+	return (
+		<div className={styles.cardButtons}>
+			{merge === null ? null : (
+				<Button
+					kind={acting.primaryMerge === card.number ? "primary" : "secondary"}
+					aria-label={`Merge #${card.number}`}
+					disabled={busy}
+					onClick={() => acting.confirm(card, merge)}
+				>
+					Merge
+				</Button>
+			)}
+			{done ? (
+				<Button
+					kind="secondary"
+					aria-label={`Done #${card.number}`}
+					disabled={busy}
+					onClick={() => acting.act(card.number, "done")}
+				>
+					Done
+				</Button>
+			) : null}
+			{open === null ? null : (
+				<Button
+					kind="secondary"
+					aria-label={`Open #${card.number}`}
+					onClick={open}
+				>
+					Open
+				</Button>
+			)}
+		</div>
 	);
 }
 
