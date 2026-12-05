@@ -11,6 +11,12 @@
 // the slice's order; a feature not started has "Start feature". Each action is posted as the
 // owner, and once done the board is read again; a refusal shows on the card until the next read.
 // See "Acting from the page" in devflow/README.md.
+//
+// Below 640px the board shows one column at a time: the header row gives way to the package's
+// Tabs, one per column with its count, and each lane shows the chosen column's cell, or one line
+// when it has nothing there. Which column is chosen is the page's own state; the layout is CSS
+// alone, so nothing reads the window's width. A card that needs the owner carries its main action
+// as a button there.
 import {
 	Badge,
 	Button,
@@ -23,6 +29,9 @@ import {
 	MenuSeparator,
 	Status,
 	type StatusTone,
+	Tab,
+	TabPanel,
+	Tabs,
 } from "@platform/ui";
 import {
 	createContext,
@@ -190,6 +199,10 @@ export function BoardPanel({
 	/** Reads the board again. */
 	reload: () => Promise<unknown>;
 }) {
+	// The column the owner chose on phone, null until he chooses one. Not
+	// stored: a new read keeps it, a new visit starts again.
+	const [picked, setPicked] = useState<string | null>(null);
+
 	// The numbers of the cards and lanes whose action is under way.
 	const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
 	const mark = (number: number, under: boolean) =>
@@ -282,23 +295,44 @@ export function BoardPanel({
 	) {
 		return <EmptyState title="No cards yet" detail={NO_CARDS} />;
 	}
+	const chosen = picked ?? "needs_you";
 	return (
 		<section className={styles.board} aria-label="Board">
 			<ul className={`${styles.grid} ${styles.columns}`} aria-label="Columns">
 				{COLUMN_KEYS.map((key) => (
 					<li key={key} className={styles.column}>
 						<span className={styles.columnName}>{COLUMN_NAMES[key]}</span>
-						<span className={styles.count}>
-							{board.columns.find((column) => column.key === key)?.count ?? 0}
-						</span>
+						<span className={styles.count}>{countOf(board, key)}</span>
 					</li>
 				))}
 			</ul>
-			<ActingContext.Provider value={acting}>
-				{board.lanes.map((lane) => (
-					<Lane key={laneName(lane)} project={project} lane={lane} />
+			{/* Below 640px the header row's place: a tab per column with its
+			    count, the lanes the chosen tab's panel. From 640px CSS draws no
+			    tabs, and every lane shows its five cells whichever is chosen. */}
+			<Tabs
+				label="Columns"
+				value={chosen}
+				onChange={setPicked}
+				className={styles.tabs}
+			>
+				{COLUMN_KEYS.map((key) => (
+					<Tab key={key} value={key} count={countOf(board, key)}>
+						{COLUMN_NAMES[key]}
+					</Tab>
 				))}
-			</ActingContext.Provider>
+				<TabPanel value={chosen} className={styles.lanes}>
+					<ActingContext.Provider value={acting}>
+						{board.lanes.map((lane) => (
+							<Lane
+								key={laneName(lane)}
+								project={project}
+								lane={lane}
+								chosen={chosen}
+							/>
+						))}
+					</ActingContext.Provider>
+				</TabPanel>
+			</Tabs>
 			{/* The same confirmation as a card's merge on "Waiting for you":
 			    its pull request and base, the commit the board showed, and the
 			    decisions merging confirms. Rendered only while asked for. */}
@@ -416,10 +450,20 @@ function BoardMenu({
 	);
 }
 
-/** A lane: its header, then, unless collapsed, its five cells. Whether it
- * is collapsed is the page's own state and is not stored; a finished
- * feature starts collapsed, every other lane open. */
-function Lane({ project, lane }: { project: string; lane: BoardLane }) {
+/** A lane: its header, then, unless collapsed, its five cells, of which
+ * the phone shows the chosen column's alone. Whether it is collapsed is the
+ * page's own state and is not stored; a finished feature starts collapsed,
+ * every other lane open. */
+function Lane({
+	project,
+	lane,
+	chosen,
+}: {
+	project: string;
+	lane: BoardLane;
+	/** The column chosen on phone, by its key. */
+	chosen: string;
+}) {
 	const [open, setOpen] = useState(!lane.collapsed);
 	const cells = useId();
 	const name = laneName(lane);
@@ -467,6 +511,7 @@ function Lane({ project, lane }: { project: string; lane: BoardLane }) {
 							key={key}
 							project={project}
 							name={COLUMN_NAMES[key] ?? key}
+							chosen={key === chosen}
 							cards={lane.cards.filter((card) => card.column === key)}
 						/>
 					))}
@@ -562,24 +607,27 @@ function LaneTitle({
 	);
 }
 
-/** One column's cell in a lane: its name, shown on phone where the cells
- * stack, and its cards in their order. A group named by its column. */
+/** One column's cell in a lane: its cards in their order. A group named by
+ * its column, marked when its column is the one chosen, which the phone
+ * shows alone. */
 function Cell({
 	project,
 	name,
+	chosen,
 	cards,
 }: {
 	project: string;
 	name: string;
+	chosen: boolean;
 	cards: BoardCard[];
 }) {
+	const classes = [styles.cell, chosen && styles.chosen]
+		.filter(Boolean)
+		.join(" ");
 	return (
 		// A group of cards, not of form controls, which a fieldset is for.
 		// biome-ignore lint/a11y/useSemanticElements: see above.
-		<div className={styles.cell} role="group" aria-label={name}>
-			<p className={styles.cellName} aria-hidden="true">
-				{name}
-			</p>
+		<div className={classes} role="group" aria-label={name}>
 			{cards.length === 0 ? null : (
 				<ul className={styles.cards}>
 					{cards.map((card) => (

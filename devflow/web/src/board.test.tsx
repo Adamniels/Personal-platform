@@ -226,7 +226,8 @@ describe("the board", () => {
 		).toEqual([]);
 
 		// The five columns share the width equally, in the header and in
-		// every lane; on phone each lane's cells stack, each with its name.
+		// every lane; the tabs that stand for the header on phone are not
+		// drawn from 640px.
 		expect(rule(".grid")).toMatch(
 			/grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/,
 		);
@@ -234,12 +235,7 @@ describe("the board", () => {
 		expect(rule(".cell")).toMatch(/border-radius:\s*var\(--radius-md\)/);
 		expect(rule(".cell")).toMatch(/padding:\s*var\(--space-2\)/);
 		expect(rule(".cell")).toMatch(/gap:\s*var\(--space-2\)/);
-		expect(rule(".cellName")).toMatch(/display:\s*none/);
-		expect(rule(".grid", true)).toMatch(
-			/grid-template-columns:\s*minmax\(0,\s*1fr\)/,
-		);
-		expect(rule(".columns", true)).toMatch(/display:\s*none/);
-		expect(rule(".cellName", true)).toMatch(/display:\s*block/);
+		expect(rule('.tabs > [role="tablist"]')).toMatch(/display:\s*none/);
 	});
 
 	test("each lane's state is said in the feature's words, in the four tones the slice gives", () => {
@@ -402,6 +398,78 @@ describe("the board", () => {
 		render(<BoardPanel project={ID} api={api} reload={api.reload} />);
 		expect(screen.queryByRole("region", { name: "Board" })).toBeNull();
 		expect(screen.queryByRole("alert")).toBeNull();
+	});
+});
+
+/** The board's tabs, which stand for its header row below 640px. */
+const tabs = () => within(board()).getByRole("tablist", { name: "Columns" });
+/** The tab of a column, by its name. */
+const tab = (column: string) =>
+	within(tabs()).getByRole("tab", { name: new RegExp(`^${column} \\d+$`) });
+
+/** The columns whose cells a lane shows on phone, by their names: the cells
+ * carrying the chosen mark, which the phone's rule alone shows. */
+const shownOnPhone = (lane: HTMLElement): string[] =>
+	within(lane)
+		.queryAllByRole("group")
+		.filter((each) => each.classList.contains(styles.chosen as string))
+		.map((each) => each.getAttribute("aria-label") ?? "");
+
+describe("the board on the phone", () => {
+	test("on phone the board shows the chosen column only", () => {
+		renderBoard();
+
+		// The tabs: the five columns, each with its count.
+		expect(
+			within(tabs())
+				.getAllByRole("tab")
+				.map((each) => each.textContent),
+		).toEqual([
+			"Backlog 2",
+			"Queued 2",
+			"In progress 1",
+			"Needs you 2",
+			"Done 3",
+		]);
+		// Below 640px the header row gives way to them, at the full width, as
+		// the package draws them on phone.
+		expect(rule(".columns", true)).toMatch(/display:\s*none/);
+		expect(rule('.tabs > [role="tablist"]', true)).toMatch(/display:\s*flex/);
+		// They hold the lanes as the chosen tab's panel.
+		const panel = within(board()).getByRole("tabpanel");
+		expect(within(panel).getAllByRole("region")).toHaveLength(4);
+
+		// Each lane shows only the chosen column's cell, here Needs you, in
+		// one column; the phone's rule hides every other cell.
+		expect(tab("Needs you").getAttribute("aria-selected")).toBe("true");
+		expect(shownOnPhone(laneOf("Feature #540"))).toEqual(["Needs you"]);
+		expect(shownOnPhone(laneOf("On their own"))).toEqual(["Needs you"]);
+		expect(rule(".grid", true)).toMatch(
+			/grid-template-columns:\s*minmax\(0,\s*1fr\)/,
+		);
+		expect(rule(".cell", true)).toMatch(/display:\s*none/);
+		expect(rule(".chosen", true)).toMatch(/display:\s*flex/);
+		// From 640px every cell shows, whichever tab is chosen.
+		expect(rule(".chosen")).toBe("");
+
+		// Choosing Queued shows the queued cards in every lane that has them.
+		fireEvent.click(tab("Queued"));
+		expect(tab("Queued").getAttribute("aria-selected")).toBe("true");
+		expect(tab("Needs you").getAttribute("aria-selected")).toBe("false");
+		const building = laneOf("Feature #540");
+		expect(shownOnPhone(building)).toEqual(["Queued"]);
+		expect(
+			within(cell(building, "Queued")).getByRole("link", { name: "#545" }),
+		).toBeTruthy();
+		expect(shownOnPhone(laneOf("On their own"))).toEqual(["Queued"]);
+
+		// The chosen tab is the page's own: a new read keeps it.
+		const api = actions();
+		cleanup();
+		const { rerender } = renderBoard(BOARD, api);
+		fireEvent.click(tab("Done"));
+		rerender({ ...BOARD, columns: COLUMNS([2, 2, 1, 3, 3]) });
+		expect(tab("Done").getAttribute("aria-selected")).toBe("true");
 	});
 });
 
