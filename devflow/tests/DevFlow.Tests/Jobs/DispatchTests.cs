@@ -369,7 +369,7 @@ public sealed class DispatchTests
             Setup.SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", Setup.SetupRunTests.GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.ProjectFile()));
             var first = await Setup.SetupRunTests.Push(jobs);
             Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, job, Setup.SetupRunTests.Result(first))).Response.StatusCode);
-            await Setup.SetupRunTests.Tend(jobs);
+            await Setup.SetupRunTests.Wanted(jobs); await Setup.SetupRunTests.Tried(jobs); await Setup.SetupRunTests.Tend(jobs);
             var review = await Setup.SetupRunTests.Next(jobs);
             Assert.Equal(CiChangesOf.Off, (string)review["ci_changes"]!);
             var changes = Jobs.Result(Setup.SetupRunTests.SetupWorker, "devflow/setup", PullRequests.Built.Verdict("changes", PullRequests.Built.Finding(file: ".devflow/Dockerfile", line: 3, what: "Too much", why: "Only the client")), checkExit: null);

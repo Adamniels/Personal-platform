@@ -47,8 +47,9 @@ public abstract record TrialSlot
 /// built from the recipe at the commit and reporting the commit as its version, is handed that
 /// commit's check, as a <see cref="Protocol.Job.RecipeCheck"/> job on a run of kind
 /// <see cref="RunKind"/>, and nothing else; its result, or its image failing to build, or its run
-/// lost, ends it and moves the slot on, in the transaction that records it. Callers come in later
-/// slices. See "Trying a recipe" in devflow/README.md and "Workers" in
+/// lost, ends it and moves the slot on, in the transaction that records it. A setup whose pushed
+/// head is valid asks for one, and moves when it ends; a card that changes <c>.devflow/</c> comes in a
+/// later slice. See "Trying a recipe" in devflow/README.md and "Workers" in
 /// devflow/docs/devflow-architecture.md.
 /// </summary>
 public sealed class TrialStore(UserDb database, TimeProvider time)
@@ -100,18 +101,42 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
                 return null;
             }
 
-            var id = await transaction.Connection!.QuerySingleAsync<Guid>(new CommandDefinition(
-                """
-                INSERT INTO recipe_trials (id, project_id, user_id, commit, state, asked_at)
-                SELECT @id, id, user_id, @commit, 'wanted', @now FROM projects WHERE id = @projectId
-                RETURNING id
-                """,
-                new { id = Guid.CreateVersion7(now), projectId, commit, now },
-                transaction,
-                cancellationToken: cancellationToken));
-            await WorkerSlots.Sync(transaction, projectId, cancellationToken);
-            return id;
+            return await AskIn(transaction, projectId, commit, now, cancellationToken);
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Asks for a trial of <paramref name="commit"/> inside <paramref name="transaction"/>, which
+    /// runs as the project's user and holds the project's lock, as <see cref="Ask"/> takes it: a
+    /// trial <c>wanted</c>, and the project's slots brought up to date. Its id. A setup whose
+    /// pushed head is valid asks for one so, in the transaction that records its run.
+    /// </summary>
+    internal static async Task<Guid> AskIn(NpgsqlTransaction transaction, Guid projectId, string commit, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        var id = await transaction.Connection!.QuerySingleAsync<Guid>(new CommandDefinition(
+            """
+            INSERT INTO recipe_trials (id, project_id, user_id, commit, state, asked_at)
+            SELECT @id, id, user_id, @commit, 'wanted', @now FROM projects WHERE id = @projectId
+            RETURNING id
+            """,
+            new { id = Guid.CreateVersion7(now), projectId, commit, now },
+            transaction,
+            cancellationToken: cancellationToken));
+        await WorkerSlots.Sync(transaction, projectId, cancellationToken);
+        return id;
+    }
+
+    /// <summary>
+    /// What follows a trial of the project ending, inside the transaction that ended it, under the
+    /// project's lock: the setup waiting for it moves by how it ended, see
+    /// <see cref="Setup.SetupRunStore.TrialEnded"/>, and the project's slots are brought up to date,
+    /// so its trial slot is the next trial's, or not wanted. Every way a trial ends comes here.
+    /// </summary>
+    private static async Task Ended(NpgsqlTransaction transaction, Guid projectId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await Setup.SetupRunStore.TrialEnded(transaction, projectId, now, cancellationToken);
+        await WorkerSlots.Sync(transaction, projectId, cancellationToken);
     }
 
     /// <summary>
@@ -227,8 +252,7 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
     /// records the run's end, under the project's lock: <c>passed</c> when its check exited 0,
     /// <c>failed</c> for any other exit code, each with the exit code and the check's last 200
     /// lines; and <c>lost</c>, with why, when the check did not run, was stopped by the owner, or
-    /// its run was lost. Then the project's slots are brought up to date, so its trial slot is the
-    /// next trial's, or not wanted.
+    /// its run was lost. Then what follows any trial's end, <see cref="Ended"/>.
     /// </summary>
     internal static async Task End(NpgsqlTransaction transaction, Guid projectId, Guid runId, int? exitCode, string output, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -243,7 +267,7 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
             new { projectId, runId, exitCode, output = Cut(output), now },
             transaction,
             cancellationToken: cancellationToken));
-        await WorkerSlots.Sync(transaction, projectId, cancellationToken);
+        await Ended(transaction, projectId, now, cancellationToken);
     }
 
     /// <summary>
@@ -275,7 +299,7 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
                 cancellationToken: cancellationToken))).ToList();
             if (ended.Count > 0)
             {
-                await WorkerSlots.Sync(transaction, projectId, cancellationToken);
+                await Ended(transaction, projectId, now, cancellationToken);
             }
 
             return ended;
@@ -330,7 +354,7 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
                 new { trialId, output = Cut(output), now },
                 transaction,
                 cancellationToken: cancellationToken));
-            await WorkerSlots.Sync(transaction, projectId, cancellationToken);
+            await Ended(transaction, projectId, now, cancellationToken);
             return BuildFailure.Recorded;
         }, cancellationToken);
     }
@@ -358,7 +382,7 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
                 new { projectId, trialId, why = Cut(why), now },
                 transaction,
                 cancellationToken: cancellationToken));
-            await WorkerSlots.Sync(transaction, projectId, cancellationToken);
+            await Ended(transaction, projectId, now, cancellationToken);
             return ended;
         }, cancellationToken);
     }

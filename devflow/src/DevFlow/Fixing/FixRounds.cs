@@ -27,6 +27,11 @@ public static class FixRounds
     public static string CheckFailed(int round, int most) =>
         string.Create(CultureInfo.InvariantCulture, $"Round {round} of {most}: the check failed once its base was brought in; a fix runs next");
 
+    /// <summary>What a setup says when the trial of its recipe failed and round
+    /// <paramref name="round"/> of <paramref name="most"/> is next.</summary>
+    public static string TrialFailed(int round, int most) =>
+        string.Create(CultureInfo.InvariantCulture, $"Round {round} of {most}: the trial of its recipe failed; a fix runs next");
+
     /// <summary>What a card says while its fix waits to be handed out: round
     /// <paramref name="round"/>'s line, <see cref="CheckFailed"/>'s when a failed recheck started it,
     /// <paramref name="checkFailed"/>, and otherwise <see cref="Asked"/>'s, or <see cref="Commented"/>

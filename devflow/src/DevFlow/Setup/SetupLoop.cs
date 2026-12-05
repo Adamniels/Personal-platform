@@ -57,7 +57,7 @@ public sealed partial class SetupLoop(UserDb database, ICodeHost host, TimeProvi
                 continue;
             }
 
-            var body = SetupText.Body(report, setup.Number, setup.RunId, setup.HeadCommit);
+            var body = SetupText.Body(report, setup.Number, setup.RunId, setup.HeadCommit, setup.TrialWorker, SetupText.Minutes(setup.TrialStartedAt, setup.TrialEndedAt));
             if (setup.PullRequestNumber is { } number)
             {
                 if (await host.EditPullRequestBody(userId, key, repository, number, body, cancellationToken) is WriteResult<PullRequest>.Written)

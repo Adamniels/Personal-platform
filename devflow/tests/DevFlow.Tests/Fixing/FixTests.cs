@@ -635,7 +635,7 @@ public sealed class FixTests
             Setup.SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", Setup.SetupRunTests.GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.Jobs.ProjectFile()));
             var head = await Setup.SetupRunTests.Push(jobs);
             Assert.Equal(StatusCodes.Status204NoContent, (await Setup.SetupRunTests.Send(jobs, job, Setup.SetupRunTests.Result(head))).Response.StatusCode);
-            await Setup.SetupRunTests.Tend(jobs);
+            await Setup.SetupRunTests.Wanted(jobs); await Setup.SetupRunTests.Tried(jobs); await Setup.SetupRunTests.Tend(jobs);
             var review = await Setup.SetupRunTests.Next(jobs);
             var changes = Jobs.Jobs.Result(Setup.SetupRunTests.SetupWorker, "devflow/setup", Built.Verdict("changes"), checkExit: null);
             changes["head_commit"] = head;

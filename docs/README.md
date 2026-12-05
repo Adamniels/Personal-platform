@@ -115,7 +115,7 @@ features" in `High-level/docs/platform-architecture.md`.
   a project's settings page, what Waiting for you
   shows, the schema it pins, how to run it and its tests, its settings, its database and roles, migrating, the door, the vault that
   seals a user's secrets and its key, the code host's interface, its fake and how a test stages a
-  world in it, setting up a project, with the setup run, its command, its report and its pull request, the check at registration, the settings step, sending a failed check back, a project's values, sealed in the vault, their step and routes, carried by the jobs that run its code and scrubbed from what is stored and posted, its steps and its routes, linking a user's GitHub account and the one way to a token that acts as them,
+  world in it, setting up a project, with the setup run, its command, its report, its trial before review and its pull request, the check at registration, the settings step, sending a failed check back, a project's values, sealed in the vault, their step and routes, carried by the jobs that run its code and scrubbed from what is stored and posted, its steps and its routes, linking a user's GitHub account and the one way to a token that acts as them,
   connecting a repository with its routes and tables, a project's settings, its schedules and the user's time zone, its daily budget, and its cards with
   their routes and tables, its features, labelled parents with their sub-issues as cards, with
   their table, the board, with its route, its columns, lanes and the one rule of its actions, watching each project's default branch and each open feature's with the resume
@@ -164,7 +164,7 @@ features" in `High-level/docs/platform-architecture.md`.
   one-time code, why its key and its scheme copy the worker's, outbound only and the platform's own
   machine, the machine program as a console loop calling `docker`, touching only its own containers, why it reconciles and why a worker is idle before it is removed, and Docker's memory set against what is placed, the worker
   program, the agent interface and the rule a run succeeds by, setting up a project, with why it is a
-  worker's job, why every version of `.devflow/` is checked once and first and why the version covers
+  worker's job, why its recipe is tried before review, why every version of `.devflow/` is checked once and first and why the version covers
   `project.json`, why a project's values are a step that holds nothing back, sealed in their project's own table and scrubbed in two places with one function, a build job's two users, why its
   check runs on a clean copy, why its branch is pushed whatever the check said and why a worker
   running a check stays heard, the Claude login Dev flow holds for
