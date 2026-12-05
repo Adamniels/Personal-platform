@@ -65,8 +65,11 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
     /// start and hello, so only a worker that will never ask for the check is left by it.</summary>
     public static readonly TimeSpan BuildingLimit = TimeSpan.FromHours(1);
 
-    /// <summary>Why a trial whose worker never took its check ended.</summary>
-    public const string NeverTaken = "Its worker did not take the check within an hour of its building starting: the recipe may keep the worker program from starting or from reporting this commit as its version, or its machine went away";
+    /// <summary>Why a trial whose worker never took its check ended. The hour counts from the
+    /// key being taken, so it includes any time the project's own holds kept the check back,
+    /// and the reason names that beside the recipe and the machine: lost is no verdict on the
+    /// recipe.</summary>
+    public const string NeverTaken = "Its worker did not take the check within an hour of its building starting: the recipe may keep the worker program from starting or from reporting this commit as its version, its machine could not start the worker or went away, or the project's holds, such as a pause or its daily budget, kept the check back";
 
     /// <summary>The trial a project's trial slot is for, as SQL for project <paramref name="project"/>:
     /// the oldest not ended, with its <c>id</c> and <c>commit</c>.</summary>

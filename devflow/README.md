@@ -3782,7 +3782,9 @@ one that sets its own `ENTRYPOINT` or `CMD`, breaks the worker program, or repor
 waiting behind it. So each read of the project, beside the sweep of lost runs, ends a trial
 `building` for `BuildingLimit`, an hour from its machine taking the key, `lost` with why, and moves
 the slot on, so its machine removes the worker and its image. The same ends a trial whose machine
-cannot start its worker for an hour. Why an hour, and why `lost`, is
+cannot start its worker for an hour. The hour counts from the key being taken, so it includes any
+time the project's own holds, such as a pause or its daily budget, kept the check back; the reason
+names them beside the recipe and the machine, since `lost` is no verdict on the recipe. Why an hour, and why `lost`, is
 "Workers" in `docs/devflow-architecture.md`. A trial still `wanted` is never ended so: its machine
 has not begun it, as it has begun none of its workers.
 
