@@ -96,6 +96,10 @@ public enum Recorded
 
     /// <summary>A review's result names another commit than the one it was handed.</summary>
     WrongCommit,
+
+    /// <summary>Whether the card's change touches <c>.devflow/</c> could not be read from the code
+    /// host, so nothing was stored and the worker sends the result again.</summary>
+    Unread,
 }
 
 /// <summary>
@@ -106,7 +110,7 @@ public enum Recorded
 /// do. See "Jobs" in devflow/README.md and "Handing out work" in
 /// devflow/docs/devflow-architecture.md.
 /// </summary>
-public static class RunStore
+public static partial class RunStore
 {
     /// <summary>What a card that built and passed its check says, until its pull request is
     /// opened.</summary>
@@ -517,7 +521,7 @@ public static class RunStore
     /// commit it names in <c>pushes_made</c>, and the pushes the watch awaited are judged, see
     /// <see cref="Watching.BranchWatch.JudgeAwaited"/>.
     /// </summary>
-    public static async Task<Recorded> Record(UserDb database, Guid userId, Guid projectId, Guid runId, Guid workerId, RunResult result, DateTimeOffset now, CancellationToken cancellationToken)
+    public static async Task<Recorded> Record(UserDb database, Guid userId, Guid projectId, Guid runId, Guid workerId, RunResult result, DateTimeOffset now, CancellationToken cancellationToken, Trials.RecipeChange recipe = Trials.RecipeChange.Unchanged)
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(result);
@@ -598,6 +602,16 @@ public static class RunStore
                 Setup.SetupRunStore.SetupKind or Setup.SetupRunStore.ReviewKind => Setup.SetupRunStore.Judge(run.Kind, result, run.FromCommit, run.RoundsUsed, settings.FixRoundsCard, handed),
                 _ => Judge(result),
             };
+
+            // A card whose change touches .devflow/ is checked on its own recipe: its work is judged
+            // as if the worker's check had passed, and when only the check is left to decide, a trial
+            // of its head is asked for in its place and the worker's own check is set aside.
+            var tried = recipe == Trials.RecipeChange.Changed && !result.Stopped ? await AskTrial(transaction, projectId, run, result, handed, settings, now, cancellationToken) : null;
+            if (tried is not null)
+            {
+                ending = new RunEnding(Trying, Trials.CardTrials.Trying, "checking");
+            }
+
             var usage = result.Usage;
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                 """
@@ -610,7 +624,8 @@ public static class RunStore
                     cost_usd = @cost, turns = @turns, duration_ms = @durationMs, stderr = @stderr,
                     permission_denials = @permissionDenials::jsonb,
                     screenshots = @screenshots::jsonb, screenshots_note = @screenshotsNote,
-                    timed_out = @timedOut, resets_at = @resetsAt, remerge_diff = @remergeDiff
+                    timed_out = @timedOut, resets_at = @resetsAt, remerge_diff = @remergeDiff,
+                    recipe_trial_id = @tried
                 WHERE id = @runId
                 """,
                 new
@@ -620,8 +635,10 @@ public static class RunStore
                     result = ending.Result,
                     reason = ending.Reason,
                     report = result.Report?.GetRawText(),
-                    checkExitCode = result.CheckExitCode,
-                    checkOutput = result.CheckOutput is { } output ? Tail(output) : null,
+                    // A check a trial takes over is not the card's: the trial's is, once it ends.
+                    checkExitCode = tried is null ? result.CheckExitCode : null,
+                    checkOutput = tried is null && result.CheckOutput is { } output ? Tail(output) : null,
+                    tried,
                     // A reading, a check and a recheck push nothing, so they name no commit whatever
                     // their worker sent; a recheck keeps the one it was handed.
                     headCommit = read || check || recheck || trial ? null : result.HeadCommit,
@@ -692,10 +709,17 @@ public static class RunStore
                     await ProjectWaits.Failed(transaction, projectId, userId, ending.Reason ?? "", result.ResetsAt, now, cancellationToken);
                 }
             }
-            else if (ending.Result == "succeeded" || ((check || recheck || trial) && ending.Result == "check_failed"))
+            else if (ending.Result is "succeeded" or Trying || ((check || recheck || trial) && ending.Result == "check_failed"))
             {
                 // A check that ran, whatever it found, is a run the machine could do.
                 await ProjectWaits.Succeeded(transaction, projectId, cancellationToken);
+            }
+
+            // A card's run whose check a trial took over waits for it, and its card with it.
+            if (tried is not null)
+            {
+                await WaitForTrial(transaction, projectId, run.CardNumber!.Value, run.Kind, now, cancellationToken);
+                return Recorded.Stored;
             }
 
             // A trial's check ends its trial, whatever came of it: the exit code and the check's lines
@@ -787,48 +811,13 @@ public static class RunStore
                 await ReviewStore.Record(transaction, projectId, userId, card, runId, run.HeadCommit!, verdict, now, cancellationToken);
             }
 
-            // A failure in the card runs it again once; the second in a row, with its branch where
-            // the first left it, stops it. A success starts the count afresh.
-            if (ending.Retry)
-            {
-                ending = await InARow(transaction, projectId, card, run.Kind, ending, cancellationToken);
-            }
-            else if (ending.Result == "succeeded")
-            {
-                await transaction.Connection!.ExecuteAsync(new CommandDefinition(
-                    "UPDATE cards SET in_card_failures = 0, failed_at_commit = NULL WHERE project_id = @projectId AND number = @number",
-                    new { projectId, number = card },
-                    transaction,
-                    cancellationToken: cancellationToken));
-            }
-
-            // A card put back in the queue says nothing, as one never started does; the next read
-            // gives it its reason, if it waits for something.
-            var cardReason = ending.CardReason ?? ending.CardState switch
-            {
-                "queued" => null,
-                "checking" => Built,
-                "reviewing" => PullRequestOpener.ToReview,
-                "waiting_for_owner" => MergeCheck.Checking,
-                "fixing" => FixRounds.Waiting(run.FixRound, settings.FixRoundsCard, run.FixRecheckId is not null),
-                _ => ending.Reason,
-            };
             var running = run.Kind switch
             {
                 Job.Review => UnderReview,
                 Job.Fix => Fixing,
                 _ => Building,
             };
-            var moved = await EndCard(transaction, projectId, card, running, ending.CardState, cardReason, now, cancellationToken);
-            if (moved && ending.CardState == "waiting_for_owner")
-            {
-                // Approved: the merge check reads it next, right after this and on each minute.
-                await transaction.Connection!.ExecuteAsync(new CommandDefinition(
-                    "UPDATE cards SET merge_check_due = true WHERE project_id = @projectId AND number = @number",
-                    new { projectId, number = card },
-                    transaction,
-                    cancellationToken: cancellationToken));
-            }
+            var moved = await MoveCard(transaction, projectId, card, run.Kind, run.FixRound, run.FixRecheckId is not null, settings.FixRoundsCard, ending, running, now, cancellationToken);
 
             if (moved && review && ending.CardState == "fixing")
             {
@@ -1029,6 +1018,55 @@ public static class RunStore
             var counted = await InARow(transaction, projectId, number, Job.Read, ending, cancellationToken);
             return (counted.CardState, counted.CardReason);
         }, now, cancellationToken);
+    }
+
+    /// <summary>
+    /// Moves card <paramref name="number"/> as the end of its run of <paramref name="kind"/> says,
+    /// <paramref name="ending"/>, only while it is still one of <paramref name="running"/>: a failure
+    /// in the card runs it again once and the second in a row, with its branch where the first left
+    /// it, stops it, see <see cref="InARow"/>; a success starts the count afresh; and a card that
+    /// waits for the owner is due for the merge check. Its line is the ending's, or its state's own:
+    /// a fix round's from <paramref name="fixRound"/> of <paramref name="mostRounds"/>. Whether it
+    /// was moved.
+    /// </summary>
+    private static async Task<bool> MoveCard(NpgsqlTransaction transaction, Guid projectId, int number, string kind, int? fixRound, bool fixAnswersRecheck, int mostRounds, RunEnding ending, string[] running, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (ending.Retry)
+        {
+            ending = await InARow(transaction, projectId, number, kind, ending, cancellationToken);
+        }
+        else if (ending.Result == "succeeded")
+        {
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                "UPDATE cards SET in_card_failures = 0, failed_at_commit = NULL WHERE project_id = @projectId AND number = @number",
+                new { projectId, number },
+                transaction,
+                cancellationToken: cancellationToken));
+        }
+
+        // A card put back in the queue says nothing, as one never started does; the next read
+        // gives it its reason, if it waits for something.
+        var cardReason = ending.CardReason ?? ending.CardState switch
+        {
+            "queued" => null,
+            "checking" => Built,
+            "reviewing" => PullRequestOpener.ToReview,
+            "waiting_for_owner" => MergeCheck.Checking,
+            "fixing" => FixRounds.Waiting(fixRound, mostRounds, fixAnswersRecheck),
+            _ => ending.Reason,
+        };
+        var moved = await EndCard(transaction, projectId, number, running, ending.CardState, cardReason, now, cancellationToken);
+        if (moved && ending.CardState == "waiting_for_owner")
+        {
+            // Approved: the merge check reads it next, right after this and on each minute.
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                "UPDATE cards SET merge_check_due = true WHERE project_id = @projectId AND number = @number",
+                new { projectId, number },
+                transaction,
+                cancellationToken: cancellationToken));
+        }
+
+        return moved;
     }
 
     /// <summary>What a card says when one failure in the card runs it again.</summary>

@@ -234,7 +234,7 @@ public static partial class JobEndpoints
             result = validated;
         }
 
-        var recorded = await Complete(database, values, feed, caller, id, worker, result, Now(time), context.RequestAborted);
+        var recorded = await Complete(database, values, feed, host, caller, id, worker, result, Now(time), context.RequestAborted);
         if (recorded == Recorded.Stored)
         {
             // A review that approved has its card checked for a merge now, without the worker
@@ -247,20 +247,32 @@ public static partial class JobEndpoints
             Recorded.Stored => TypedResults.NoContent(),
             Recorded.WrongBranch => WorkerEndpoints.Invalid(new Dictionary<string, string[]> { ["branch"] = ["must be the job's branch"] }),
             Recorded.WrongCommit => WorkerEndpoints.Invalid(new Dictionary<string, string[]> { ["head_commit"] = ["must be the commit the review was handed, or null on a failure"] }),
+            // Whether the card's change touches .devflow/ decides what checks it, so GitHub not
+            // answering is no verdict: the worker sends the result again.
+            Recorded.Unread => TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "GitHub did not answer", detail: "Whether the card's change touches .devflow/ could not be read. Send the result again."),
             _ => WorkerEndpoints.NoSuchJob(),
         };
     }
 
     /// <summary>Records a result for the run, as a worker's result route does, every known value
     /// of the project scrubbed from it first; the fake worker completes its jobs through it too, so
-    /// nothing a worker sends is stored any other way.</summary>
-    internal static async Task<Recorded> Complete(UserDb database, Values.ProjectValues values, RunLogFeed feed, WorkerCaller caller, Guid runId, Guid workerId, RunResult result, DateTimeOffset now, CancellationToken cancellationToken)
+    /// nothing a worker sends is stored any other way. Whether a card's build, fix or recheck
+    /// changes <c>.devflow/</c> against its base is read from <paramref name="host"/> first, outside
+    /// the transaction, since it decides whether a trial checks it, see
+    /// <see cref="Trials.CardTrials.Read"/>; not read, nothing is stored.</summary>
+    internal static async Task<Recorded> Complete(UserDb database, Values.ProjectValues values, RunLogFeed feed, ICodeHost host, WorkerCaller caller, Guid runId, Guid workerId, RunResult result, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(caller);
+        var recipe = await Trials.CardTrials.Read(database, host, caller.UserId, caller.ProjectId, runId, workerId, result, cancellationToken);
+        if (recipe == Trials.RecipeChange.Unread)
+        {
+            return Recorded.Unread;
+        }
+
         var scrub = await values.ScrubFor(caller.UserId, caller.ProjectId, cancellationToken);
-        var recorded = await RunStore.Record(database, caller.UserId, caller.ProjectId, runId, workerId, Scrubbed(result, scrub), now, cancellationToken);
+        var recorded = await RunStore.Record(database, caller.UserId, caller.ProjectId, runId, workerId, Scrubbed(result, scrub), now, cancellationToken, recipe);
         if (recorded == Recorded.Stored)
         {
             // Once the run's end is committed, so a live log ends on a run that has.

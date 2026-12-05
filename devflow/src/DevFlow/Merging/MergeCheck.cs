@@ -403,7 +403,7 @@ public static class MergeCheck
         // judged the card runs scripts from its own branch, so a change to them could have weakened
         // it. .devflow/ needs nothing more read; the paths the project lists are the default
         // branch's, which the card cannot change for itself.
-        if (FirstUnder(files, [DotDevflow]) is { } recipe)
+        if (FirstUnderDotDevflow(files) is { } recipe)
         {
             return Final(ChangesTheCheck(recipe));
         }
@@ -571,6 +571,12 @@ public static class MergeCheck
     /// name, <c>.githubrc</c>, or holds such a folder further down does not count. See "The merge
     /// check" in devflow/docs/devflow-architecture.md.</summary>
     public static string? FirstUnderDotGithub(IReadOnlyList<ChangedFile> files) => FirstUnder(files, [".github/"]);
+
+    /// <summary>The first path of <paramref name="files"/>, as <see cref="FirstUnderDotGithub"/>
+    /// reads them, whose first folder is <c>.devflow</c>, whatever its case: a change to how the
+    /// project is built and checked, which always waits for the owner and is checked on a worker
+    /// built from its own recipe, see <see cref="Trials.CardTrials"/>; or null when none is.</summary>
+    public static string? FirstUnderDotDevflow(IReadOnlyList<ChangedFile> files) => FirstUnder(files, [DotDevflow]);
 
     /// <summary>The folder that says how a project is built and checked, which always waits.</summary>
     private const string DotDevflow = ".devflow/";
