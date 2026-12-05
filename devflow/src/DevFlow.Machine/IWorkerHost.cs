@@ -12,7 +12,9 @@ namespace DevFlow.Machine;
 /// <param name="BaseImage">The base image it runs on.</param>
 /// <param name="MemoryGb">The memory it was started with, in whole gigabytes; null for one started
 /// before the program labelled it, which is then not the slot's.</param>
-internal sealed record HostedWorker(Guid Slot, string Name, string State, string? RecipeVersion, string BaseImage, int? MemoryGb = null)
+/// <param name="TrialImage">For a trial's worker, the image built for it alone, which is removed
+/// once the worker is; null for any other.</param>
+internal sealed record HostedWorker(Guid Slot, string Name, string State, string? RecipeVersion, string BaseImage, int? MemoryGb = null, string? TrialImage = null)
 {
     /// <summary>The state of a worker that runs.</summary>
     public const string Running = "running";
@@ -34,8 +36,9 @@ internal abstract record StartOutcome
 
     /// <summary>It was not started: <paramref name="State"/>, <see cref="SlotStates.Waiting"/> for
     /// something outside it that comes by itself, or <see cref="SlotStates.Failed"/>, and why, for
-    /// the owner.</summary>
-    public sealed record Problem(string State, string Text) : StartOutcome;
+    /// the owner; with <paramref name="Output"/>, a build's longer end, which a trial
+    /// keeps.</summary>
+    public sealed record Problem(string State, string Text, string? Output = null) : StartOutcome;
 }
 
 /// <summary>What removing the old base images came to.</summary>
@@ -98,9 +101,23 @@ internal interface IWorkerHost
     /// <see cref="HostFailedException"/> when it could not.</summary>
     Task RemoveUnusedImages(string projectName, CancellationToken cancellationToken);
 
+    /// <summary>Removes the image <paramref name="image"/>, never by force, so one a container uses
+    /// stays: a trial's, once its worker is gone. Throws <see cref="HostFailedException"/> when it
+    /// could not.</summary>
+    Task RemoveImage(string image, CancellationToken cancellationToken);
+
     /// <summary>Removes <paramref name="worker"/>, running or not. Throws
     /// <see cref="HostFailedException"/> when it could not.</summary>
     Task Remove(HostedWorker worker, CancellationToken cancellationToken);
+}
+
+/// <summary>Where the program reports that a trial's image failed to build: Dev flow's
+/// <see cref="MachineApi.TrialBuildFailedPath"/>, through <see cref="MachineClient"/>.</summary>
+internal interface ITrialReports
+{
+    /// <summary>Reports that the image of <paramref name="trialId"/> failed to build, for
+    /// <paramref name="output"/>. Never throws for Dev flow being away.</summary>
+    Task<Answer> TrialBuildFailed(Guid trialId, string output, CancellationToken cancellationToken);
 }
 
 /// <summary>Where the program gets a slot's key, each time it starts the slot's worker: Dev flow's

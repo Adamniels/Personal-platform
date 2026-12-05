@@ -123,6 +123,12 @@ internal sealed class FakeWorkerHost : IWorkerHost
         return Task.CompletedTask;
     }
 
+    public Task RemoveImage(string image, CancellationToken cancellationToken)
+    {
+        Events.Add($"remove image {image}");
+        return Task.CompletedTask;
+    }
+
     public Task Remove(HostedWorker worker, CancellationToken cancellationToken)
     {
         Removed.Add(worker);

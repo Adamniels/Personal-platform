@@ -117,8 +117,10 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
         if (outcome.ExitCode != 0)
         {
             // BuildKit writes its progress to standard error and its error last: the lines before
-            // it say which step failed and how.
-            throw new DockerFailedException(outcome.LastLines("docker build", BuildLines, DevFlow.Protocol.SlotStates.MostProblem));
+            // it say which step failed and how. A trial keeps more of them than a slot's problem.
+            throw new DockerFailedException(
+                outcome.LastLines("docker build", BuildLines, DevFlow.Protocol.SlotStates.MostProblem),
+                outcome.LastLines("docker build", DevFlow.Protocol.TrialBuildFailedRequest.Lines, DevFlow.Protocol.TrialBuildFailedRequest.MostOutput));
         }
     }
 
@@ -256,13 +258,15 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
             var recipe = labels.GetValueOrDefault(DockerLabels.RecipeVersion);
             var image = labels.GetValueOrDefault(DockerLabels.BaseImage) is { Length: > 0 } labelled ? labelled : Text(container, "Image");
             int? memory = int.TryParse(labels.GetValueOrDefault(DockerLabels.MemoryGb), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var gb) && gb > 0 ? gb : null;
+            var trialImage = labels.GetValueOrDefault(DockerLabels.TrialImage);
             return new DockerContainer(
                 slot,
                 name,
                 state.Length > 0 ? Cut(state) : "unknown",
                 string.IsNullOrEmpty(recipe) || recipe == DockerLabels.NoRecipe ? null : Cut(recipe),
                 image.Length > 0 ? Cut(image) : "unknown",
-                memory);
+                memory,
+                string.IsNullOrEmpty(trialImage) ? null : trialImage);
         }
         catch (JsonException)
         {

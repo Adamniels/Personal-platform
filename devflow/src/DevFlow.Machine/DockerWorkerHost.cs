@@ -9,7 +9,11 @@ namespace DevFlow.Machine;
 /// <c>devflow-&lt;project&gt;:&lt;first 12 of its version&gt;-&lt;first 12 of the base's
 /// SHA-256&gt;</c>, skipped when that tag exists, so every slot of one version and base shares one
 /// build; ahead of a replacement, <see cref="Build"/> fetches it with the machine's key instead, so
-/// the old worker keeps its own. A setup slot builds nothing and runs the base image itself. Each worker is started labelled as the program's, with its slot's memory, restarted by
+/// the old worker keeps its own. A setup slot builds nothing and runs the base image itself. A trial
+/// slot's recipe is fetched with its key at its trial's commit and built the same way, always, as
+/// <c>devflow/&lt;project&gt;:trial-&lt;first 12 of the commit&gt;</c>, an image of that trial
+/// alone, named on its container by <see cref="DockerLabels.TrialImage"/> so it is removed with
+/// it. Each worker is started labelled as the program's, with its slot's memory, restarted by
 /// Docker unless stopped, able to reach the machine as <c>host.docker.internal</c>, and with its key
 /// only in the <c>docker</c> process's environment, never in an argument or a file. A container of
 /// its name that the program did not start, or started for another slot, is never removed: the
@@ -31,7 +35,7 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         try
         {
             return [.. (await docker.Containers(cancellationToken)).Select(container =>
-                new HostedWorker(container.Slot, container.Name, container.State, container.RecipeVersion, container.BaseImage, container.MemoryGb))];
+                new HostedWorker(container.Slot, container.Name, container.State, container.RecipeVersion, container.BaseImage, container.MemoryGb, container.TrialImage))];
         }
         catch (DockerFailedException e)
         {
@@ -56,8 +60,9 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         ArgumentNullException.ThrowIfNull(slot);
         ArgumentNullException.ThrowIfNull(building);
         var setup = slot.Kind == "setup";
-        var name = setup
-            ? $"devflow-{slot.ProjectName}-setup"
+        var trial = slot.Kind == "trial";
+        var name = setup ? $"devflow-{slot.ProjectName}-setup"
+            : trial ? $"devflow-{slot.ProjectName}-trial"
             : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"devflow-{slot.ProjectName}-{slot.Number}");
         try
         {
@@ -89,6 +94,26 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
             {
                 image = baseImage;
                 version = DockerLabels.NoRecipe;
+            }
+            else if (trial)
+            {
+                if (slot.RecipeVersion is not { } commit)
+                {
+                    // A trial slot no trial wants is not wanted, so this is not reached; said all the same.
+                    return new StartOutcome.Problem(SlotStates.Waiting, "Dev flow named no trial for the slot");
+                }
+
+                switch (await TrialImage(slot, baseImage, await devFlow.Recipe(key, cancellationToken, commit), building, cancellationToken))
+                {
+                    case ImageOutcome.Built { Image: var built, Version: var read }:
+                        image = built;
+                        version = read;
+                        break;
+                    case ImageOutcome.Unbuilt { Problem: var problem }:
+                        return problem;
+                    default:
+                        throw new InvalidOperationException("an image outcome that is not one of the two");
+                }
             }
             else
             {
@@ -130,13 +155,20 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
                 arguments.AddRange(["-e", $"DEVFLOW_BASE_IMAGE={baseImage}"]);
             }
 
+            if (trial)
+            {
+                // The trial's own image, removed with its worker.
+                arguments.InsertRange(arguments.IndexOf("--restart"), ["--label", $"{DockerLabels.TrialImage}={image}"]);
+            }
+
             arguments.Add(image);
             await docker.Run(arguments, new Dictionary<string, string> { [KeyVariable] = key }, cancellationToken);
             return new StartOutcome.Started();
         }
         catch (DockerFailedException e)
         {
-            return new StartOutcome.Problem(SlotStates.Failed, e.Message);
+            // Only a trial keeps the build's longer end, to end its trial with.
+            return new StartOutcome.Problem(SlotStates.Failed, e.Message, trial ? e.Output : null);
         }
     }
 
@@ -144,7 +176,9 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
     {
         ArgumentNullException.ThrowIfNull(slot);
         ArgumentNullException.ThrowIfNull(building);
-        if (slot.Kind == "setup")
+        // A setup slot runs the base image itself, and a trial's image is built when its worker
+        // starts, being of that trial alone.
+        if (slot.Kind is "setup" or "trial")
         {
             return null;
         }
@@ -183,6 +217,32 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
                 return new ImageOutcome.Built(image, version);
             case RecipeAnswer.Refused { Detail: var detail }:
                 return new ImageOutcome.Unbuilt(new StartOutcome.Problem(SlotStates.Failed, detail));
+            case RecipeAnswer.NotNow { Detail: var detail }:
+                return new ImageOutcome.Unbuilt(new StartOutcome.Problem(SlotStates.Waiting, detail));
+            default:
+                throw new InvalidOperationException("a recipe answer that is not one of the three");
+        }
+    }
+
+    /// <summary>
+    /// A trial's image, <c>devflow/&lt;project&gt;:trial-&lt;first 12 of the commit&gt;</c>, built
+    /// from <paramref name="answer"/>, the recipe at the trial's commit, FROM
+    /// <paramref name="baseImage"/>, with the same build as a worker's, every time: it is that
+    /// trial's alone and removed with its worker, so one left by a removal that failed is never
+    /// taken for it. Apart from the project's workers' repository, so their clean up never meets
+    /// it. Throws <see cref="DockerFailedException"/> when Docker fails, with the build's end.
+    /// </summary>
+    private async Task<ImageOutcome> TrialImage(MachineSlot slot, string baseImage, RecipeAnswer answer, Action building, CancellationToken cancellationToken)
+    {
+        switch (answer)
+        {
+            case RecipeAnswer.Found { Recipe: var recipe, Version: var version }:
+                var image = $"devflow/{slot.ProjectName}:trial-{version[..VersionInTag]}";
+                building();
+                await docker.Build(image, [new("DEVFLOW_BASE", baseImage), new("DEVFLOW_RECIPE_VERSION", version)], recipe, cancellationToken);
+                return new ImageOutcome.Built(image, version);
+            case RecipeAnswer.Refused { Detail: var detail }:
+                return new ImageOutcome.Unbuilt(new StartOutcome.Problem(SlotStates.Failed, detail, detail));
             case RecipeAnswer.NotNow { Detail: var detail }:
                 return new ImageOutcome.Unbuilt(new StartOutcome.Problem(SlotStates.Waiting, detail));
             default:
@@ -283,6 +343,19 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
             }
 
             return new OldBaseImages(removed, failed, Done: tags.All(tag => tag == image || removed.Contains(tag)));
+        }
+        catch (DockerFailedException e)
+        {
+            throw new HostFailedException(e.Message);
+        }
+    }
+
+    public async Task RemoveImage(string image, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        try
+        {
+            await docker.RemoveImage(image, cancellationToken);
         }
         catch (DockerFailedException e)
         {

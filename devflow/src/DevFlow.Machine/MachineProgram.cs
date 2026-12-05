@@ -119,6 +119,6 @@ internal static class MachineProgram
         log.Write($"Workers call Dev flow at {workerUrl}.");
         var host = new DockerWorkerHost(docker, devFlow, workerUrl);
         var update = new SelfUpdate(machine, folder, program, devFlow, codesign, time, log);
-        return await new MachineLoop(devFlow, machine, docker, host, new Reconciler(host, devFlow, devFlow, time, log), update, time, log).Run(stopping);
+        return await new MachineLoop(devFlow, machine, docker, host, new Reconciler(host, devFlow, devFlow, time, log, devFlow), update, time, log).Run(stopping);
     }
 }

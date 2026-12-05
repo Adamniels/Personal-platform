@@ -26,6 +26,12 @@ namespace DevFlow.Machine;
 /// through <see cref="Report"/>. It knows nothing of Docker: everything goes through
 /// <see cref="IWorkerHost"/>.
 ///
+/// A trial slot is a worker slot whose recipe version is its trial's commit: its worker is built
+/// from that commit's recipe and replaced when the slot moves to the next trial; once its trial
+/// ended the slot is not wanted, and its worker is removed, and then the image built for it alone.
+/// A trial's image that failed to build is reported to Dev flow, which ends the trial failed with
+/// the build's last lines.
+///
 /// One reconcile at a time: <see cref="MachineLoop"/> starts the next only once the last has ended,
 /// so a build under way is never started twice. <see cref="Report"/> alone may be called while one
 /// runs. See "The machine program" in devflow/README.md, and "Machines" in
@@ -33,7 +39,9 @@ namespace DevFlow.Machine;
 /// </summary>
 /// <param name="contexts">Where the base image's build context is fetched, Dev flow's
 /// <see cref="MachineApi.BaseContextPath"/>.</param>
-internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts contexts, TimeProvider time, MachineLog log)
+/// <param name="trials">Where a trial's image that failed to build is reported, Dev flow's
+/// <see cref="MachineApi.TrialBuildFailedPath"/>.</param>
+internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts contexts, TimeProvider time, MachineLog log, ITrialReports? trials = null)
 {
     /// <summary>How long a slot whose start failed waits before it is tried again.</summary>
     public static readonly TimeSpan RetryFailedAfter = TimeSpan.FromMinutes(1);
@@ -376,7 +384,7 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
     /// image, or its memory, a worker started before the program labelled its memory
     /// included.</summary>
     private static Staleness? Stale(HostedWorker worker, MachineSlot slot, string baseImage) =>
-        slot.Kind == "worker" && slot.RecipeVersion is { } recipe && worker.RecipeVersion != recipe ? new Staleness("its recipe is not the slot's", NeedsImage: true)
+        slot.Kind is "worker" or "trial" && slot.RecipeVersion is { } recipe && worker.RecipeVersion != recipe ? new Staleness("its recipe is not the slot's", NeedsImage: true)
         : worker.BaseImage != baseImage ? new Staleness("its base image is not the one released", NeedsImage: true)
         : worker.MemoryGb != slot.MemoryGb ? new Staleness("its memory is not the slot's", NeedsImage: false)
         : null;
@@ -467,11 +475,21 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
 
         switch (await host.Start(slot, baseImage, key, () => Set(slot, SlotStates.Building, null), cancellationToken))
         {
-            case StartOutcome.Problem { State: var state, Text: var text }:
+            case StartOutcome.Problem { State: var state, Text: var text, Output: var lines }:
                 Set(slot, state, text);
                 if (state == SlotStates.Failed)
                 {
                     _failedAt[slot.Id] = time.GetUtcNow();
+                    if (slot is { Kind: "trial", Trial: { } trial } && trials is not null)
+                    {
+                        // Its trial ends failed with the build's end; Dev flow then wants the slot
+                        // no more, or for the next trial. Dev flow away, it is reported again at
+                        // the next try, a minute on.
+                        var reported = await trials.TrialBuildFailed(trial, lines ?? text, cancellationToken);
+                        log.Write(reported.Kind == AnswerKind.Answered
+                            ? $"Reported that the image of trial {trial} failed to build."
+                            : $"Could not report that the image of trial {trial} failed to build ({reported.Detail}); trying again with its slot.");
+                    }
                 }
                 else
                 {
@@ -493,13 +511,29 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
         {
             await host.Remove(worker, cancellationToken);
             log.Write($"Removed {worker.Name}: {why}.");
-            return null;
         }
         catch (HostFailedException e)
         {
             log.Write($"Could not remove {worker.Name} ({e.Message}); trying again at the next sync.");
             return $"Could not remove its worker {worker.Name}: {e.Message}";
         }
+
+        if (worker.TrialImage is { } image)
+        {
+            // A trial's image is of that trial alone, so it goes with its worker; never forced, so
+            // one a container still uses stays.
+            try
+            {
+                await host.RemoveImage(image, cancellationToken);
+                log.Write($"Removed the image {image} of {worker.Name}'s trial.");
+            }
+            catch (HostFailedException e)
+            {
+                log.Write($"Could not remove the image {image} of {worker.Name}'s trial ({e.Message}); it is left on the machine.");
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Forgets the slots Dev flow no longer lists, and those not wanted with no worker
@@ -546,7 +580,12 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
             _reports[slot.Id] = report;
         }
 
-        var name = slot.Kind == "setup" ? $"{slot.ProjectName}'s setup slot" : $"{slot.ProjectName}'s worker slot {slot.Number}";
+        var name = slot.Kind switch
+        {
+            "setup" => $"{slot.ProjectName}'s setup slot",
+            "trial" => $"{slot.ProjectName}'s trial slot",
+            _ => $"{slot.ProjectName}'s worker slot {slot.Number}",
+        };
         log.Write(problem is null ? $"{name}: {state}." : $"{name}: {state}, {problem}");
     }
 

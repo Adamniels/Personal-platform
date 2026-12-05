@@ -107,7 +107,7 @@ internal interface IBaseContexts
 /// flow being away: every failure to reach it is an <see cref="AnswerKind.Away"/>, so the caller
 /// decides what follows. Only stopping, through the token, ends a call with an exception.
 /// </summary>
-internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts
+internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts, ITrialReports
 {
     /// <summary>How long one call may take before Dev flow counts as away.</summary>
     public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(30);
@@ -167,13 +167,21 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts
     /// <see cref="WorkerApi.RecipeVersionHeader"/>, a commit id. Never throws for Dev flow being
     /// away.
     /// </summary>
-    public async Task<RecipeAnswer> Recipe(string key, CancellationToken stopping)
+    public async Task<RecipeAnswer> Recipe(string key, CancellationToken stopping, string? commit = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, WorkerApi.RecipePath);
+        // A trial's worker is built from the recipe at its trial's commit, which the route reads
+        // at that commit and records as no version of the project's.
+        using var request = new HttpRequestMessage(HttpMethod.Get, commit is null ? WorkerApi.RecipePath : WorkerApi.RecipeAt(commit));
         // A header on the request is sent instead of the client's own, the machine's key.
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         return await FetchRecipe(request, "Dev flow refused the slot's key, replaced since; it is started again with a new one.", stopping);
     }
+
+    /// <summary>Reports that the image of the trial <paramref name="trialId"/> failed to build, at
+    /// <see cref="MachineApi.TrialBuildFailedPath"/>, with the build's last lines. Never throws for
+    /// Dev flow being away.</summary>
+    public Task<Answer> TrialBuildFailed(Guid trialId, string output, CancellationToken cancellationToken) =>
+        Post(MachineApi.TrialBuildFailedPath(trialId), new TrialBuildFailedRequest(output), cancellationToken);
 
     /// <summary>
     /// The recipe of the machine's worker slot <paramref name="slotId"/>, fetched with the
@@ -398,6 +406,9 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts
                         return new Answer(AnswerKind.Answered, status, answer.RootElement.Clone());
                     }
 
+                case HttpStatusCode.NoContent:
+                    // Done, with nothing to read: a trial's build failure recorded.
+                    return new Answer(AnswerKind.Answered, status);
                 case HttpStatusCode.Unauthorized:
                     return new Answer(AnswerKind.Refused, status);
                 case HttpStatusCode.UnprocessableEntity:
