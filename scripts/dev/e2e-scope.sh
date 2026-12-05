@@ -2,10 +2,10 @@
 # Reads changed paths on stdin, one per line, and prints the e2e test files the implementer's local
 # gate runs for them, one per line relative to e2e/, or the single line `all` for the whole suite.
 # Nothing printed means no test reaches the change. CI runs the whole suite on every push; this only
-# narrows the local run in scripts/agent/gate.sh, so a slice is not held up by the tests of pages it
+# narrows the local run in scripts/dev/gate.sh, so a slice is not held up by the tests of pages it
 # cannot reach. See "The gate" in High-level/docs/agent-workflow.md.
 #
-#   git diff --name-only <base> | bash scripts/agent/e2e-scope.sh
+#   git diff --name-only <base> | bash scripts/dev/e2e-scope.sh
 #
 # Each path is first put to scripts/ci/changed-areas.sh: one that does not set e2e there adds nothing,
 # so the two never disagree about what reaches e2e. One that does adds:

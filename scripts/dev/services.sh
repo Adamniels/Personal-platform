@@ -3,15 +3,15 @@
 # start order. Scripts, CI and the agents' skill read the manifest only through this, so a new
 # service is an entry there and no change here. See "The service manifest" in infra/README.md.
 #
-#   bash scripts/agent/services.sh names            each service's name, one per line
-#   bash scripts/agent/services.sh ports            each service's port
-#   bash scripts/agent/services.sh health           each health path, for a service that has one
-#   bash scripts/agent/services.sh areas            "<dir> <area>" per service, for changed-areas.sh
-#   bash scripts/agent/services.sh databases        "<database> <owner role> <app role>" per database
-#   bash scripts/agent/services.sh password-vars    every password variable infra/.env must set
-#   bash scripts/agent/services.sh dotnet-services  one compact JSON object per C# service
-#   bash scripts/agent/services.sh origin           the dev stack's origin, https://platform.test[:port]
-#   bash scripts/agent/services.sh run <name> migrate|start
+#   bash scripts/dev/services.sh names            each service's name, one per line
+#   bash scripts/dev/services.sh ports            each service's port
+#   bash scripts/dev/services.sh health           each health path, for a service that has one
+#   bash scripts/dev/services.sh areas            "<dir> <area>" per service, for changed-areas.sh
+#   bash scripts/dev/services.sh databases        "<database> <owner role> <app role>" per database
+#   bash scripts/dev/services.sh password-vars    every password variable infra/.env must set
+#   bash scripts/dev/services.sh dotnet-services  one compact JSON object per C# service
+#   bash scripts/dev/services.sh origin           the dev stack's origin, https://platform.test[:port]
+#   bash scripts/dev/services.sh run <name> migrate|start
 #
 # `origin` is https://platform.test with the port Caddy is published on: PLATFORM_HTTPS_PORT in
 # infra/.env, or 443, the default, which the origin leaves out. A machine where something else

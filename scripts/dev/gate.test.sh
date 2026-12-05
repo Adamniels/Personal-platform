@@ -4,7 +4,7 @@
 # docker, curl and lsof first on PATH: each logs its call and the folder it ran in, so no case builds, tests or
 # starts anything. The last case holds gate.sh to the workflows under .github/workflows/: every command they run
 # for a check is in gate.sh, so a step added to CI is not silently missing from the local gate.
-# Run: bash scripts/agent/gate.test.sh
+# Run: bash scripts/dev/gate.test.sh
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -42,9 +42,9 @@ n=0
 setup() {
   n=$((n + 1))
   R="$tmp/r$n"
-  mkdir -p "$R/scripts/agent" "$R/scripts/ci" "$R/infra" "$R/.github" "$R/e2e/tests"
+  mkdir -p "$R/scripts/dev" "$R/scripts/ci" "$R/infra" "$R/.github" "$R/e2e/tests"
   R="$(cd "$R" && pwd -P)"   # macOS's /var is /private/var, and the fakes log the physical folder
-  cp "$repo/scripts/agent/gate.sh" "$repo/scripts/agent/services.sh" "$repo/scripts/agent/e2e-scope.sh" "$R/scripts/agent/"
+  cp "$repo/scripts/dev/gate.sh" "$repo/scripts/dev/services.sh" "$repo/scripts/dev/e2e-scope.sh" "$R/scripts/dev/"
   cp "$repo/scripts/ci/changed-areas.sh" "$repo/scripts/ci/frontends.sh" "$R/scripts/ci/"
   cp "$repo/infra/services.json" "$R/infra/"
   cp -R "$repo/.github/workflows" "$R/.github/"
@@ -57,7 +57,7 @@ setup() {
   echo "x" > "$R/e2e/conftest.py"
   # The passwords are recognisable, so a case can tell whether one reached a log.
   { echo "POSTGRES_PASSWORD=pw-super-secret"
-    for v in $(cd "$R" && bash scripts/agent/services.sh password-vars); do echo "$v=pw-$v-secret"; done
+    for v in $(cd "$R" && bash scripts/dev/services.sh password-vars); do echo "$v=pw-$v-secret"; done
     echo "PLATFORM_HTTPS_PORT=8443"; } > "$R/infra/.env"
   printf 'infra/.env\ne2e/screenshots/\n' > "$R/.gitignore"
   git -C "$R" init -q -b main
@@ -69,7 +69,7 @@ setup() {
   unset FAKE_FAIL FAKE_DOWN
 }
 commit() { git -C "$R" -c user.email=t@t -c user.name=t add -A && git -C "$R" -c user.email=t@t -c user.name=t commit -q -m "$1"; }
-gate() { : > "$FAKE_LOG"; out="$(cd "$R" && bash scripts/agent/gate.sh "$@" 2>&1)"; rc=$?; }
+gate() { : > "$FAKE_LOG"; out="$(cd "$R" && bash scripts/dev/gate.sh "$@" 2>&1)"; rc=$?; }
 called() { grep -qF -- "$1" "$FAKE_LOG"; }
 said() { grep -qxF -- "$1" <<<"$out"; }
 

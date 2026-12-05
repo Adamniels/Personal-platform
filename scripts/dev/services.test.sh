@@ -3,7 +3,7 @@
 # services and an infra/.env. Each service's commands are a recorder that writes the directory it
 # ran in and its environment to a file, so the tests see what the command was given without a
 # real service, and can check that services.sh itself never prints a password.
-# Run: bash scripts/agent/services.test.sh
+# Run: bash scripts/dev/services.test.sh
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -17,8 +17,8 @@ bad() { echo "FAIL $1"; [ -n "${2:-}" ] && echo "     $2"; fail=$((fail + 1)); }
 same() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected: $(printf '%s' "$3" | tr '\n' '|')  got: $(printf '%s' "$2" | tr '\n' '|')"; fi; }
 
 repo="$tmp/repo"
-mkdir -p "$repo/scripts/agent" "$repo/infra" "$repo/Alpha" "$repo/beta" "$repo/Gamma/svc"
-cp "$here/services.sh" "$repo/scripts/agent/services.sh"
+mkdir -p "$repo/scripts/dev" "$repo/infra" "$repo/Alpha" "$repo/beta" "$repo/Gamma/svc"
+cp "$here/services.sh" "$repo/scripts/dev/services.sh"
 
 # The recorder: the step it was asked for, then its directory, then its environment.
 cat > "$tmp/record" <<'EOF'
@@ -71,7 +71,7 @@ GAMMA_OWNER_PASSWORD=gamma-owner-s3cret
 GAMMA_APP_PASSWORD=gamma-app-s3cret
 EOF
 
-services="$repo/scripts/agent/services.sh"
+services="$repo/scripts/dev/services.sh"
 all_output="$tmp/all-output"
 : > "$all_output"
 
@@ -125,7 +125,7 @@ cp -R "$repo" "$tmp/dotnet-repo"
 jq '.services[2].language = "dotnet" | .services[2].area = "dotnet"
   | .services[2].ci = {"init_script": "infra/postgres/initdb/gamma.sh"}' \
   "$repo/infra/services.json" > "$tmp/dotnet-repo/infra/services.json"
-out="$(bash "$tmp/dotnet-repo/scripts/agent/services.sh" dotnet-services 2>&1)"
+out="$(bash "$tmp/dotnet-repo/scripts/dev/services.sh" dotnet-services 2>&1)"
 same "dotnet-services prints each C# service as one line of the fields dotnet.yml takes" "$out" \
   "{\"name\":\"gamma\",\"dir\":\"Gamma/svc\",\"postgres\":true,\"init_script\":\"infra/postgres/initdb/gamma.sh\",\"migrate\":\"$tmp/record migrate\",\"database\":\"gamma\",\"owner\":\"gamma_owner\",\"app\":\"gamma_app\",\"owner_url\":\"GAMMA_OWNER_DATABASE_URL\",\"app_url\":\"\",\"owner_password\":\"GAMMA_OWNER_PASSWORD\",\"app_password\":\"GAMMA_APP_PASSWORD\"}"
 

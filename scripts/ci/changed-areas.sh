@@ -7,7 +7,7 @@
 # A change under .github/workflows/ sets every area, since a workflow edit can break any of them,
 # and so does a change to infra/services.json, so a pull request cannot drop or rename its own
 # service to skip its checks. A change under a service's folder sets that service's area and e2e,
-# the folders and areas read from the manifest through scripts/agent/services.sh; a change under
+# the folders and areas read from the manifest through scripts/dev/services.sh; a change under
 # contracts/ sets every area that tests against its fixtures; a change under infra/postgres/ sets
 # the core and the brain, whose jobs each run their database setup script; a change under
 # libs/python/, or elsewhere in libs/ outside libs/dotnet/, sets the libraries and every Python
@@ -44,8 +44,8 @@ esac
 # "<dir> <area>" per service, and one JSON object per C# service. Read before any output, so a
 # manifest that cannot be read fails the job instead of printing areas that read as "nothing
 # changed".
-if ! services="$(bash "$here/../agent/services.sh" areas)" || [ -z "$services" ] ||
-  ! dotnet_entries="$(bash "$here/../agent/services.sh" dotnet-services)"; then
+if ! services="$(bash "$here/../dev/services.sh" areas)" || [ -z "$services" ] ||
+  ! dotnet_entries="$(bash "$here/../dev/services.sh" dotnet-services)"; then
   echo "changed-areas: cannot read the services from infra/services.json" >&2
   exit 1
 fi
