@@ -20,7 +20,7 @@ bad() { echo "FAIL $1"; [ -n "${2:-}" ] && echo "     $2"; fail=$((fail + 1)); }
 # problems <root>: prints one line per problem found in <root>'s manifest, nothing when it is
 # sound. <root> holds infra/services.json, infra/features.toml, infra/Caddyfile,
 # infra/.env.example, the services' folders, scripts/ci/changed-areas.sh and
-# scripts/agent/services.sh.
+# scripts/dev/services.sh.
 problems() {
   local root="$1" manifest="$1/infra/services.json"
 
@@ -199,9 +199,9 @@ if [ "$names" = "core canary brain review devflow " ]; then ok "describes the co
 expect() {
   local name="$1" pattern="$2" filter="$3" file="${4:-}" script="${5:-}" root
   root="$tmp/$name"
-  mkdir -p "$root/infra/postgres/initdb" "$root/scripts/ci" "$root/scripts/agent"
+  mkdir -p "$root/infra/postgres/initdb" "$root/scripts/ci" "$root/scripts/dev"
   cp "$repo/scripts/ci/changed-areas.sh" "$root/scripts/ci/"
-  cp "$repo/scripts/agent/services.sh" "$root/scripts/agent/"
+  cp "$repo/scripts/dev/services.sh" "$root/scripts/dev/"
   cp "$repo/infra/features.toml" "$repo/infra/Caddyfile" "$repo/infra/.env.example" "$root/infra/"
   cp "$repo"/infra/postgres/initdb/*.sh "$root/infra/postgres/initdb/"
   jq -r '.services[].dir' "$repo/infra/services.json" | while IFS= read -r d; do mkdir -p "$root/$d"; done
@@ -254,9 +254,9 @@ expect "a ci init script that does not exist" "ci.init_script infra/postgres/ini
 
 # A C# service, with its CI init script, is sound: canary's entry rewritten as one.
 root="$tmp/a C# service"
-mkdir -p "$root/infra/postgres/initdb" "$root/scripts/ci" "$root/scripts/agent"
+mkdir -p "$root/infra/postgres/initdb" "$root/scripts/ci" "$root/scripts/dev"
 cp "$repo/scripts/ci/changed-areas.sh" "$root/scripts/ci/"
-cp "$repo/scripts/agent/services.sh" "$root/scripts/agent/"
+cp "$repo/scripts/dev/services.sh" "$root/scripts/dev/"
 cp "$repo/infra/features.toml" "$repo/infra/Caddyfile" "$repo/infra/.env.example" "$root/infra/"
 # Every init script, so a service whose entry names one of its own needs no change here.
 cp "$repo"/infra/postgres/initdb/*.sh "$root/infra/postgres/initdb/"

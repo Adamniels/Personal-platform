@@ -93,9 +93,9 @@ chmod +x "$tmp/bin/docker" "$tmp/bin/git" "$tmp/bin/curl"
 # --- The fake repository. -------------------------------------------------------------------------
 
 repo="$tmp/repo"
-mkdir -p "$repo/scripts/deploy" "$repo/scripts/agent" "$repo/infra/hosted/postgres" "$repo/infra/postgres/initdb"
+mkdir -p "$repo/scripts/deploy" "$repo/scripts/dev" "$repo/infra/hosted/postgres" "$repo/infra/postgres/initdb"
 cp "$root/scripts/deploy/release.sh" "$repo/scripts/deploy/"
-cp "$root/scripts/agent/services.sh" "$repo/scripts/agent/"
+cp "$root/scripts/dev/services.sh" "$repo/scripts/dev/"
 cp "$root/infra/services.json" "$repo/infra/"
 cp "$root/infra/hosted/compose.yaml" "$root/infra/hosted/.env.example" "$repo/infra/hosted/"
 cp "$root/infra/hosted/postgres/backup-role.sh" "$repo/infra/hosted/postgres/"

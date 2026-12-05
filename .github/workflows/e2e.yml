@@ -47,7 +47,7 @@ jobs:
             echo BRAIN_OWNER_PASSWORD=ci-only-brain-owner
             echo BRAIN_APP_PASSWORD=ci-only-brain-app
           } > infra/.env
-          for var in $(bash scripts/agent/services.sh password-vars); do
+          for var in $(bash scripts/dev/services.sh password-vars); do
             grep -q "^$var=" infra/.env || echo "$var=ci-only-$(printf '%s' "$var" | tr '[:upper:]_' '[:lower:]-')" >> infra/.env
           done
 
@@ -130,10 +130,10 @@ jobs:
       # reads its address from Core/.env instead.
       - name: Migrate and start every service
         run: |
-          for name in $(bash scripts/agent/services.sh names); do
+          for name in $(bash scripts/dev/services.sh names); do
             echo "== $name"
-            bash scripts/agent/services.sh run "$name" migrate
-            HOST=0.0.0.0 nohup bash scripts/agent/services.sh run "$name" start > "$RUNNER_TEMP/$name.log" 2>&1 &
+            bash scripts/dev/services.sh run "$name" migrate
+            HOST=0.0.0.0 nohup bash scripts/dev/services.sh run "$name" start > "$RUNNER_TEMP/$name.log" 2>&1 &
           done
 
       # Every service's health path through Caddy, /login for the core
@@ -141,7 +141,7 @@ jobs:
       # local CA is not trusted here.
       - name: Wait for the platform
         run: |
-          paths="$(bash scripts/agent/services.sh health)"
+          paths="$(bash scripts/dev/services.sh health)"
           for _ in $(seq 1 180); do
             up=true
             for health_path in $paths; do
@@ -156,7 +156,7 @@ jobs:
             sleep 2
           done
           echo "platform.test never answered 200 on every one of: $paths" >&2
-          for name in $(bash scripts/agent/services.sh names); do
+          for name in $(bash scripts/dev/services.sh names); do
             echo "--- $name log" >&2
             tail -n 50 "$RUNNER_TEMP/$name.log" >&2 || true
           done
@@ -181,7 +181,7 @@ jobs:
       - name: Show the server logs
         if: failure()
         run: |
-          for name in $(bash scripts/agent/services.sh names); do
+          for name in $(bash scripts/dev/services.sh names); do
             echo "--- $name log"
             tail -n 100 "$RUNNER_TEMP/$name.log" || true
           done

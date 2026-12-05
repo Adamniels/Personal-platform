@@ -111,7 +111,7 @@ ORDER BY a.grantee, a.privilege_type;
 SQL
 )" || restore_error "cannot read the grants on $model"
     # One statement per line, not one transaction, since DROP and CREATE DATABASE cannot run in
-    # one; as scripts/agent/reset-db.sh does.
+    # one; as scripts/dev/reset-db.sh does.
     {
       [ "$exists" = 1 ] && echo "DROP DATABASE $target WITH (FORCE);"
       echo "CREATE DATABASE $target OWNER $(printf '%s' "$owner" | sed 's/"/""/g; s/.*/"&"/');"
