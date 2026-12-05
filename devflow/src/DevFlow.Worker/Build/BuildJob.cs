@@ -40,6 +40,10 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
     /// <summary>The longest the check may take.</summary>
     public static readonly TimeSpan CheckLimit = TimeSpan.FromMinutes(30);
 
+    /// <summary>The variable a card's check finds the commit its branch was made from in, so it can
+    /// scope itself to what the card changed; see <see cref="BaseOf"/>.</summary>
+    public const string BaseCommitVariable = "DEVFLOW_BASE_COMMIT";
+
     /// <summary>How often the worker says again that the check runs, which marks it seen: under
     /// Dev flow's 10 minutes, after which a run handed out its minutes and 10 more ago is lost.</summary>
     public static readonly TimeSpan SeenEvery = TimeSpan.FromMinutes(5);
@@ -509,7 +513,8 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
     }
 
     /// <summary>The project's check, as <c>agent</c>, on a new clone of the head commit, with an
-    /// environment built from nothing and <c>CI=true</c>, for at most 30 minutes, each line of its
+    /// environment built from nothing, <c>CI=true</c> and, for a card's, <see cref="BaseCommitVariable"/>,
+    /// for at most 30 minutes, each line of its
     /// output a check line of the job's log as it is written: its exit code and the last 200 lines
     /// of its output, standard error with it in the order written. Stopped by the owner, before it
     /// starts or while it runs, it is ended and throws <see cref="WorkerJob.StoppedByOwner"/>.</summary>
@@ -521,11 +526,17 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
         }
 
         await CloneForAgent(job, paths, [$"refs/heads/{job.Branch}"], paths.Check, [], "The clean copy for the check could not be made", stopping);
+        List<(string Name, string Value)> variables = [("CI", "true")];
+        if (await BaseOf(job, paths, stopping) is { } baseCommit)
+        {
+            variables.Add((BaseCommitVariable, baseCommit));
+        }
+
         Log.Write($"Running the check: {job.Check}");
         var check = await WhileSeen(
             job,
             () => Tools.AsAgent.Run(
-                new ProcessSpec("sh", ["-c", $"exec 2>&1\n{job.Check}"], paths.Check, Tools.User.WithValues(job.Values, ("CI", "true")), Lines: CheckLines(), Stop: Stop),
+                new ProcessSpec("sh", ["-c", $"exec 2>&1\n{job.Check}"], paths.Check, Tools.User.WithValues(job.Values, [.. variables]), Lines: CheckLines(), Stop: Stop),
                 CheckLimit,
                 stopping),
             stopping);
@@ -543,6 +554,34 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
 
         Log.Write($"The check exited with {check.ExitCode}.");
         return new CheckResult(check.ExitCode, output);
+    }
+
+    /// <summary>
+    /// The commit the job's branch was made from, which the check is given as
+    /// <see cref="BaseCommitVariable"/>: where the branch at its head parts from its base, by
+    /// <c>git merge-base</c>, read as root in its own repository. For a card's build, the base's head
+    /// when its branch was made; for a recheck, the base Dev flow brought in, however far the base
+    /// moved since; for a conflict, the default branch's commit it merged. It is an ancestor of the
+    /// head, so the check's clone of the head holds it. Null for a check of the project's recipe,
+    /// which is no card's, so a check that scopes itself checks everything; and when git finds no
+    /// such commit, said in the log, for the same reason.
+    /// </summary>
+    private async Task<string?> BaseOf(Job job, JobPaths paths, CancellationToken stopping)
+    {
+        if (job.Kind == Job.RecipeCheck)
+        {
+            return null;
+        }
+
+        var parted = await Git.AsRoot(paths, ["merge-base", $"refs/heads/{job.Base}", $"refs/heads/{job.Branch}"], stopping);
+        var commit = parted.Stdout.Trim();
+        if (parted.ExitCode == 0 && CommitId().IsMatch(commit))
+        {
+            return commit;
+        }
+
+        Log.Write($"Where {job.Branch} parts from {job.Base} could not be read, so the check is given no base: {Said(parted.Stderr)}");
+        return null;
     }
 
     /// <summary>Root pushes the head commit to the job's branch from its own repository, with a

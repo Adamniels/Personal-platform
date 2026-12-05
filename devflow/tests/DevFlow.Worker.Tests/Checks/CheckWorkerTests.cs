@@ -24,7 +24,7 @@ public sealed class CheckWorkerTests
     /// <summary>A check job of <paramref name="commit"/>, made from the job Dev flow hands out, a
     /// build, under a job id of its own, so the result goes nowhere: no card, the default branch,
     /// no brief, model or token, the check's 30 minutes.</summary>
-    private static async Task<JsonElement> CheckJob(Bench bench, string commit, string check, string start = Start, string url = Url)
+    internal static async Task<JsonElement> CheckJob(Bench bench, string commit, string check, string start = Start, string url = Url)
     {
         var job = JsonNode.Parse((await bench.NextJob()).GetRawText())!.AsObject();
         job["job_id"] = Guid.CreateVersion7();
@@ -171,7 +171,7 @@ public sealed class CheckWorkerTests
     /// Dev flow hands out, a build of the card, under a job id of its own, so the result goes
     /// nowhere: the card, its branch and main as its base, no brief, model or token, nothing to
     /// start, the check's 30 minutes.</summary>
-    private static async Task<JsonElement> RecheckJob(Bench bench, string commit, string check)
+    internal static async Task<JsonElement> RecheckJob(Bench bench, string commit, string check)
     {
         var job = JsonNode.Parse((await bench.NextJob()).GetRawText())!.AsObject();
         job["job_id"] = Guid.CreateVersion7();
@@ -192,7 +192,7 @@ public sealed class CheckWorkerTests
 
     /// <summary>A merge of the remote's <paramref name="from"/> into its <paramref name="branch"/>,
     /// as Dev flow's bring in makes one, pushed there by someone else; the merge commit's id.</summary>
-    private static async Task<string> MergeOnRemote(Bench bench, string branch, string from)
+    internal static async Task<string> MergeOnRemote(Bench bench, string branch, string from)
     {
         var clone = Path.Combine(bench.Root, $"merge-{Guid.NewGuid():N}");
         await Bench.Git(bench.Root, "clone", "--quiet", "--branch", branch, bench.Remote, clone);

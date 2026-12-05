@@ -47,7 +47,7 @@ public sealed class GitSafetyTests
         var paths = bench.Folders.For(job.GetProperty("job_id").GetGuid());
         var asRoot = bench.AsRoot.Started;
         Assert.NotEmpty(asRoot);
-        foreach (var (_, spec) in asRoot)
+        foreach (var (_, spec, _) in asRoot)
         {
             var arguments = spec.Arguments;
             Assert.Equal("git", spec.FileName);
