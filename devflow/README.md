@@ -3764,9 +3764,10 @@ A trial builds a worker from the `.devflow/` of any commit, not only the default
 one check on it, and removes it, so a recipe is tried before it is merged. Why a recipe is
 identified by its commit is "Workers" in `docs/devflow-architecture.md`. The code is
 `src/DevFlow/Trials/`; the machine's side is "The machine program". A setup whose pushed head is
-valid asks for one, and moves when it ends, see "It is tried" under "Setting up a project"; a card
-that changes `.devflow/` comes in a later slice. `TrialStore.Ask` is also called by the tests and,
-in the fake mode, by `POST /devflow/api/fake/trials`.
+valid asks for one, and moves when it ends, see "It is tried" under "Setting up a project"; so does
+a card that changes `.devflow/`, see "A card that changes `.devflow/`" under "The worker".
+`TrialStore.Ask` is also called by the tests and, in the fake mode, by
+`POST /devflow/api/fake/trials`.
 
 **A trial** is `(project, commit)`: a request for one check of that commit on a worker built from
 that commit's `.devflow/`. Its row in `recipe_trials`, from `migrations/0081_recipe_trials.sql`,
@@ -3871,6 +3872,29 @@ minutes. It sends the exit code and the last 200 lines, `succeeded` whatever the
 report, no commit and no pictures, since the card's pictures are of its own work; no agent runs,
 no push key is asked for and the project is not started. Whatever stops the check from running is a
 failure outside the card.
+
+**A card that changes `.devflow/`** is still built, fixed and rechecked here, by its project's normal
+worker, but this worker's check is not the card's: it ran on the default branch's recipe, and the
+card changes the recipe. When a build's or a fix's result succeeds with a head, or a recheck's with
+the merge it was handed, Dev flow first reads as the app whether that head changes any path whose
+first folder is `.devflow`, whatever its case, against its base's tip, `ICodeHost.ChangedFiles` from
+`BranchHead` of the base, `CardTrials.Read`; a comparison at GitHub's limit of 300 files counts as a
+change, a base or commit GitHub does not have as none, and GitHub not answering is `503`, and the
+worker sends the result again. Changed, the run is judged as if its check had passed; when only the
+check is left to decide, a trial of the head is asked for in the same transaction, see "Trying a
+recipe", the run's result is `trying` with no check stored, `runs.recipe_trial_id` names the trial,
+from `migrations/0084_card_trials.sql`, and its card waits, "Its check runs next on a worker built
+from its own recipe": a build's or a fix's `checking`, so no pull request opens and no review is
+handed out, a recheck's waiting for the owner, not due and not rechecked again. When the trial ends,
+`RunStore.TrialEnded`, its exit code, its last 200 lines and the command it ran become the run's
+check, and `RunStore.JudgeTried` judges it as this worker's check would have been: passed, the card
+goes on as after a check that passed; failed, or no worker built from the recipe, "No worker could
+be built from its own recipe, so the check did not run", a failed check of the card, a build or a
+fix run again once and stopped the second time in a row, a recheck's card given its next fix round
+with the trial in its brief, as "A recheck" above has it. A lost trial is no verdict and lies
+outside the card: the same head is asked for again, counting nothing. A conflict is not tried, since
+its worker pushes the merge only once its own check passed. The card's page and its pull request say
+"Checked on its own recipe". Tests: `tests/DevFlow.Tests/Trials/CardTrialTests.cs`.
 
 **Its settings**, from the environment:
 
@@ -5247,7 +5271,8 @@ decisions' issues, in that order, see "Review" and "The merge check".
 blank line and `Closes #<card>`; `## Tasks`, the report's tasks as a checklist, `- [x]` or `- [ ]`;
 `## Decisions the agent made`, each "<chosen>. Alternative: <alternative>. Why: <why>.", a part
 left out when the agent wrote nothing for it and one marked `for_owner` beginning `**For you.**`;
-`## Verification`, "Dev flow ran `<check>` on <commit, seven characters>: exit <code>.", then the
+`## Verification`, "Dev flow ran `<check>` on <commit, seven characters>: exit <code>.", with
+"Checked on its own recipe" and why when a trial ran it, then the
 report's tests, each "<what>: <result>", then, when the report names pages, "The pages the change
 affects:" with each as "`<path>`: <why>.", one the agent did not look at itself ending
 "**The agent did not look at this page.**", then, when the worker tried pictures, "Screenshots the
@@ -5424,7 +5449,9 @@ failure whether it lay in the card, true for `failed_in_card`, `report_invalid`,
 `check_failed` and false for `failed_outside_card` and `lost`, null otherwise, `auth_method`,
 `tokens`, `input_tokens + cache_creation_input_tokens + output_tokens` by `Tokens.Of`, and
 `cache_reads`, beside them and never in them, each null when Claude gave none of their figures,
-`check`, `{"exit_code", "output"}` or null when it did not run,
+`check`, `{"exit_code", "output", "own_recipe"}` or null when it did not run, `own_recipe` true
+when a trial ran it on a worker built from the head's own `.devflow/`, see "A card that changes
+`.devflow/`" under "The worker", and `result` `trying` while that trial runs,
 `head_commit`, for a review the commit it reviewed, and `stderr_tail`, for a run that failed the
 last 50 lines of the stderr its worker sent, stored scrubbed as "A project's values" says, so
 nothing is scrubbed again here, empty when it sent none, and null for a run that succeeded or
@@ -5990,7 +6017,16 @@ card, so no setting lets one through; why each is a fixed rule and not a preset 
 "The merge check" in `docs/devflow-architecture.md`. Rows 26 and 27 read `check_paths` from the
 default branch's `project.json`, never the card's own copy, so a card cannot shorten the list for
 itself, and a change to the list is under `.devflow/`, row 25, itself. A setup's own pull request,
-which writes `.devflow/`, is not a card, and the owner merges it. Rows 16, 18 and 28 read the labels by `LabelActors.Judge`, as picking does,
+which writes `.devflow/`, is not a card, and the owner merges it.
+
+A card that row 25 holds was not checked on the default branch's recipe it changes: its check was
+a trial of its head, on a worker built from its own `.devflow/`, see "A card that changes
+`.devflow/`" under "The worker", and so was the recheck of every clean bring in whose merge still
+changes `.devflow/`. So the head the merge check reads, `JobStore.HeadOf`, is one whose own recipe
+built and passed the project's check, and its pull request says "Checked on its own recipe"; the
+card still waits for the owner, as row 25 says, since the trial shows the recipe builds and its check
+passes, not that its change is wanted. Paths in `check_paths` other than `.devflow/` change how a
+card is checked, not what a worker is built from, and are checked as before. Rows 16, 18 and 28 read the labels by `LabelActors.Judge`, as picking does,
 see "Cards" above: the review label as one that holds back, so it counts while it is on, whoever put
 it there, and while a trusted account put it on and only someone untrusted took it off since.
 Patterns are matched as "Paths" under "Settings" above has them. Screenshots, whether tests were written and the agent's report are not on the list,

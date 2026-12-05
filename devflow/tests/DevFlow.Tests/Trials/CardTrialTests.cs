@@ -91,7 +91,10 @@ public sealed class CardTrialTests
         Assert.Equal(("succeeded", (int?)0, "Tests: 12 passed"), (run.Result, run.CheckExitCode, run.CheckOutput));
         Assert.Equal(("checking", RunStore.Built), ((await jobs.Card(1)).State, (await jobs.Card(1)).Reason));
         await Open(jobs);
-        Assert.Single(Built.Opened(jobs));
+        var opened = Assert.Single(Built.Opened(jobs));
+        Assert.DoesNotContain(CardTrials.OwnRecipe, opened.Body, StringComparison.Ordinal);
+        var story = (await Built.Get(jobs, $"/devflow/api/projects/{jobs.Project}/cards/1")).Body!;
+        Assert.False((bool)story["runs"]![0]!["check"]!["own_recipe"]!);
     }
 
     [Fact]
@@ -176,6 +179,27 @@ public sealed class CardTrialTests
         Assert.Equal((Job.Fix, merge), ((string)fix["kind"]!, (string)fix["to_fix"]!["commit"]!));
         Assert.Contains("FAIL after the merge", (string)fix["brief"]!, StringComparison.Ordinal);
         Assert.Contains("exit code 3", (string)fix["brief"]!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheCardSaysItsRecipeWasTried()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var job = await jobs.Job();
+        var head = await Changes(jobs, job, ".devflow/project.json", Jobs.Jobs.ProjectFile(check: "make check"));
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, head, exit: 0, output: "Tests: 12 passed")).Response.StatusCode);
+        await SetupRunTests.Tried(jobs);
+        await Open(jobs);
+
+        // The card's page: its build's check is the trial's, run on its own recipe.
+        var story = (await Built.Get(jobs, $"/devflow/api/projects/{jobs.Project}/cards/1")).Body!;
+        var check = story["runs"]![0]!["check"]!;
+        Assert.Equal((0, SetupRunTests.TrialPassed, true), ((int)check["exit_code"]!, (string)check["output"]!, (bool)check["own_recipe"]!));
+
+        // Its pull request says so, beside the check the trial ran, its head's own.
+        var body = Assert.Single(Built.Opened(jobs)).Body;
+        Assert.Contains(CardTrials.OwnRecipe, body, StringComparison.Ordinal);
+        Assert.Contains($"Dev flow ran `make check` on {head[..7]}: exit 0.", body, StringComparison.Ordinal);
     }
 
     /// <summary>A lost trial is no verdict on the recipe and lies outside the card: the same head is

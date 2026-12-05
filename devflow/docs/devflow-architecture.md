@@ -884,8 +884,9 @@ never takes its check, a recipe that builds but breaks or replaces the worker pr
 every later one; so a trial building for an hour without its check handed out ends. An hour is well
 past the machine's 30 minute build limit and a worker's start and hello, so a slow build is never
 cut short. It ends `lost`, not `failed`: Dev flow cannot tell that recipe from a machine that went
-away, and `lost` leaves whoever asked to decide whether to ask again. How it is done is "Trying a recipe" in `devflow/README.md`; who
-asks for a trial, the setup run and a card that changes `.devflow/`, comes in the slices after it.
+away, and `lost` leaves whoever asked to decide whether to ask again. How it is done is "Trying a recipe" in `devflow/README.md`; the
+setup run asks for one, and so does a card that changes `.devflow/`, whose check is the trial's
+rather than its own worker's, since that worker was built from the recipe the card changes.
 
 **A worker on an old recipe or base image gets no work**, and the page says its machine rebuilds
 it. The version Dev flow compares with is the one it last read, by the recipe route or the
