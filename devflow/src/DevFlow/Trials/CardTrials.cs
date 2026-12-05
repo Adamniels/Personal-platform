@@ -43,6 +43,14 @@ public static class CardTrials
     /// lost trial is outside the card, so it never counts against it.</summary>
     public static string LostAgain(string why) => RunStore.Cut($"The trial of its own recipe was lost, so it is tried again: {why}");
 
+    /// <summary>What a card says when the trial of its head was lost a second time in a row, which
+    /// stops it, as a setup's does: the owner runs it again as any stopped card.</summary>
+    public static string LostTwice(string why) => RunStore.Cut($"The trial of its own recipe was lost twice in a row: {why}");
+
+    /// <summary>Why a card's run ended lost when the trial of its head was lost after the card had
+    /// moved on: nothing waits for it, so it is not asked for again.</summary>
+    public static string LostNotWaited(string why) => RunStore.Cut($"The trial of its own recipe was lost, and the card no longer waits for it: {why}");
+
     /// <summary>The kinds of a card's run whose check a trial takes over: those that run the
     /// project's check on the card's branch. A conflict's worker pushes its merge only once its own
     /// check passed, so it has no head to try otherwise, and stays as it is.</summary>

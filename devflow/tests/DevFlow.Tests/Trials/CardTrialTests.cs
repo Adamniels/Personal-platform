@@ -203,9 +203,11 @@ public sealed class CardTrialTests
     }
 
     /// <summary>A lost trial is no verdict on the recipe and lies outside the card: the same head is
-    /// asked for again, the card still held, and nothing counts against it.</summary>
+    /// asked for again once, the card still held, and nothing counts against it. The second lost in
+    /// a row stops the card, as #552 stops a setup, so a recipe whose worker never takes its check
+    /// costs two builds and ends with the owner, who runs it again as any stopped card.</summary>
     [Fact]
-    public async Task ALostTrialOfACardIsTriedAgain()
+    public async Task ALostTrialOfACardIsTriedAgainOnce()
     {
         await using var jobs = await Jobs.Jobs.Start();
         var job = await jobs.Job();
@@ -213,20 +215,79 @@ public sealed class CardTrialTests
         Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, head, exit: 0, output: "Tests: 12 passed")).Response.StatusCode);
 
         // Its machine took the key, but its worker never took the check within the hour.
-        await SetupRunTests.TrialKey(jobs);
-        jobs.Routes.Time.Advance(TrialStore.BuildingLimit + TimeSpan.FromMinutes(1));
-        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User));
-        await SetupRunTests.Wanted(jobs);
+        await NeverTaken(jobs);
         Assert.Equal(head, await SetupRunTests.Trying(jobs));
         Assert.Equal(2, await SetupRunTests.Trials(jobs));
         var card = await jobs.Card(1);
         Assert.Equal(("checking", CardTrials.LostAgain(TrialStore.NeverTaken)), (card.State, card.Reason));
-        var run = Assert.Single(await jobs.Runs());
+        var run = await CardRun(jobs);
         Assert.Equal("trying", run.Result);
 
-        // The trial asked again passes: the card goes on as one tried the first time.
+        // Lost again: the card stops, with why, its run ends lost, and nothing is asked again.
+        await NeverTaken(jobs);
+        Assert.Null(await SetupRunTests.Trying(jobs));
+        Assert.Equal(2, await SetupRunTests.Trials(jobs));
+        card = await jobs.Card(1);
+        Assert.Equal(("stopped", CardTrials.LostTwice(TrialStore.NeverTaken)), (card.State, card.Reason));
+        Assert.Equal("lost", (await CardRun(jobs)).Result);
+        await Open(jobs);
+        Assert.Empty(Built.Opened(jobs));
+    }
+
+    /// <summary>A trial asked again passes: the card goes on as one tried the first time.</summary>
+    [Fact]
+    public async Task ATrialAskedAgainThatPassesIsTheCardsCheck()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var job = await jobs.Job();
+        var head = await Changes(jobs, job, ".devflow/Dockerfile", Recipe);
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, head, exit: 0, output: "Tests: 12 passed")).Response.StatusCode);
+
+        await NeverTaken(jobs);
         await SetupRunTests.Tried(jobs);
         Assert.Equal(("checking", RunStore.Built), ((await jobs.Card(1)).State, (await jobs.Card(1)).Reason));
+        Assert.Equal("succeeded", (await CardRun(jobs)).Result);
+    }
+
+    /// <summary>A trial is the check of a card that waits for it, and only while it does: once the
+    /// card has moved on, its pull request closed or merged, its label taken off or the owner
+    /// stopping it, a lost trial is not asked again and the trial's end moves nothing.</summary>
+    [Theory]
+    [InlineData("lost")]
+    [InlineData("passed")]
+    public async Task ATrialOfACardThatMovedOnMovesNothing(string ending)
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var job = await jobs.Job();
+        var head = await Changes(jobs, job, ".devflow/Dockerfile", Recipe);
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, head, exit: 0, output: "Tests: 12 passed")).Response.StatusCode);
+        Assert.Equal(head, await SetupRunTests.Trying(jobs));
+
+        // The card moves on while its trial waits: stopped, say, with a reason of its own.
+        const string Moved = "Moved on while its trial waited";
+        await using (var admin = await jobs.Routes.Database.OpenAdmin(Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                "UPDATE cards SET state = 'stopped', reason = @reason WHERE project_id = @project AND number = 1",
+                new { project = jobs.Project, reason = Moved },
+                cancellationToken: Ct));
+        }
+
+        if (ending == "lost")
+        {
+            await NeverTaken(jobs);
+            Assert.Equal("lost", (await CardRun(jobs)).Result);
+        }
+        else
+        {
+            await SetupRunTests.Tried(jobs);
+            Assert.Equal("succeeded", (await CardRun(jobs)).Result);
+        }
+
+        Assert.Null(await SetupRunTests.Trying(jobs));
+        Assert.Equal(1, await SetupRunTests.Trials(jobs));
+        var card = await jobs.Card(1);
+        Assert.Equal(("stopped", Moved), (card.State, card.Reason));
     }
 
     /// <summary>Whether the card's change touches .devflow/ decides what checks it, so GitHub not
@@ -241,7 +302,7 @@ public sealed class CardTrialTests
         jobs.Fake.SetUnavailable(Jobs.Jobs.User, true);
         var refused = await Send(jobs, job, head, exit: 0, output: "Tests: 12 passed");
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, refused.Response.StatusCode);
-        Assert.Null(Assert.Single(await jobs.Runs()).FinishedAt);
+        Assert.Null((await CardRun(jobs)).FinishedAt);
         Assert.Equal(0, await SetupRunTests.Trials(jobs));
 
         jobs.Fake.SetUnavailable(Jobs.Jobs.User, false);
@@ -333,6 +394,21 @@ public sealed class CardTrialTests
     }
 
     /// <summary>The project's built cards' pull requests opened, as on the minute.</summary>
+    /// <summary>The card's own run, the one build: the project's runs but the trials'.</summary>
+    private static async Task<Jobs.Jobs.RunRow> CardRun(Jobs.Jobs jobs) =>
+        Assert.Single(await jobs.Runs(), run => run.Kind != TrialStore.RunKind);
+
+    /// <summary>The project's trial under way ends lost: its machine took the slot's key, but its
+    /// worker never took the check within the hour, and the read that finds it ends it. The
+    /// harness's worker slot is wanted again after, see <see cref="SetupRunTests.Wanted"/>.</summary>
+    private static async Task NeverTaken(Jobs.Jobs jobs)
+    {
+        await SetupRunTests.TrialKey(jobs);
+        jobs.Routes.Time.Advance(TrialStore.BuildingLimit + TimeSpan.FromMinutes(1));
+        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User));
+        await SetupRunTests.Wanted(jobs);
+    }
+
     private static Task Open(Jobs.Jobs jobs) =>
         jobs.Routes.App.Services.GetRequiredService<DevFlow.PullRequests.PullRequestOpener>().OpenPending(jobs.Project, Jobs.Jobs.User, Ct);
 

@@ -3892,7 +3892,11 @@ goes on as after a check that passed; failed, or no worker built from the recipe
 be built from its own recipe, so the check did not run", a failed check of the card, a build or a
 fix run again once and stopped the second time in a row, a recheck's card given its next fix round
 with the trial in its brief, as "A recheck" above has it. A lost trial is no verdict and lies
-outside the card: the same head is asked for again, counting nothing. A conflict is not tried, since
+outside the card: the same head is asked for again once, counting nothing against it, and the second
+lost in a row stops the card, as a setup's does, for the owner to run again. A trial moves its card
+only while the card still waits for it, where the trial holds it and the run its newest build, fix or
+recheck; one that moved on, closed, merged, unlabelled or stopped, stays where it is, and a lost trial
+of it is not asked for again. A conflict is not tried, since
 its worker pushes the merge only once its own check passed. The card's page and its pull request say
 "Checked on its own recipe". Tests: `tests/DevFlow.Tests/Trials/CardTrialTests.cs`.
 

@@ -106,11 +106,16 @@ public static partial class RunStore
     /// <summary>
     /// Moves every card's run of the project waiting for a trial that has now ended, inside the
     /// transaction that ended it, under the project's lock. Passed or failed, the trial's exit code,
-    /// its last lines and the command it ran become the run's check, and the run and its card are
-    /// judged by <see cref="JudgeTried"/> as the worker's check would have been. Lost, which is no
-    /// verdict on the recipe and lies outside the card, the same head is asked for again, counting
-    /// nothing against the card, and the card says why. Nothing for a run waiting for a trial not
-    /// ended.
+    /// its last lines and the command it ran become the run's check, and the run is judged by
+    /// <see cref="JudgeTried"/> as the worker's check would have been. Lost, which is no verdict on
+    /// the recipe and lies outside the card, the same head is asked for again once, counting nothing
+    /// against the card, and the card says why; the second lost in a row ends the run lost and stops
+    /// the card, as #552 stops a setup, so the owner runs it again as any stopped card. Only a card
+    /// that still waits for the run is moved, or has its trial asked again: one still where the
+    /// trial holds it, <c>checking</c> or a recheck's waiting for the owner, whose newest build, fix
+    /// or recheck the run is. A card that moved on, its pull request closed or merged, its label
+    /// taken off or stopped, keeps where it is, and a lost trial of it ends its run lost. Nothing for
+    /// a run waiting for a trial not ended.
     /// </summary>
     internal static async Task TrialEnded(NpgsqlTransaction transaction, Guid projectId, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -121,13 +126,23 @@ public static partial class RunStore
                    r.fix_recheck_id IS NOT NULL AS AnswersRecheck,
                    coalesce((SELECT c.fix_rounds FROM cards c WHERE c.project_id = r.project_id AND c.number = r.card_number), 0) AS RoundsUsed,
                    t.commit AS Commit, t.state AS State, t.exit_code AS ExitCode, t.output AS Output,
-                   (SELECT x.check_command FROM runs x WHERE x.project_id = t.project_id AND x.trial_id = t.id) AS Command
+                   (SELECT x.check_command FROM runs x WHERE x.project_id = t.project_id AND x.trial_id = t.id) AS Command,
+                   -- The trials of the run's head lost since its work ended, this one included: every
+                   -- trial asked for the run since then, since a passed or failed one ends its wait.
+                   (SELECT count(*) FROM recipe_trials p
+                    WHERE p.project_id = r.project_id AND p.commit = t.commit AND p.state = 'lost' AND p.asked_at >= r.finished_at)::int AS LostInARow,
+                   EXISTS (SELECT 1 FROM cards c
+                           WHERE c.project_id = r.project_id AND c.number = r.card_number
+                             AND c.state = CASE WHEN r.kind = 'recheck' THEN 'waiting_for_owner' ELSE 'checking' END)
+                   AND NOT EXISTS (SELECT 1 FROM runs n
+                                   WHERE n.project_id = r.project_id AND n.card_number = r.card_number AND n.kind = ANY(@kinds)
+                                     AND (n.started_at, n.id) > (r.started_at, r.id)) AS Waits
             FROM runs r JOIN recipe_trials t ON t.id = r.recipe_trial_id AND t.project_id = r.project_id
             WHERE r.project_id = @projectId AND r.result = 'trying' AND t.ended_at IS NOT NULL
             ORDER BY r.started_at, r.id
             FOR UPDATE OF r
             """,
-            new { projectId },
+            new { projectId, kinds = CardTrials.Kinds.ToArray() },
             transaction,
             cancellationToken: cancellationToken))).ToList();
         if (waiting.Count == 0)
@@ -154,6 +169,11 @@ public static partial class RunStore
                 new { projectId, run.RunId, result = ending.Result, reason = ending.Reason, exitCode = run.ExitCode, output = Tail(run.Output ?? ""), command = run.Command },
                 transaction,
                 cancellationToken: cancellationToken));
+            if (!run.Waits)
+            {
+                continue;
+            }
+
             if (run.Kind == Job.Recheck)
             {
                 await EndRecheck(transaction, projectId, run.Card, run.RunId, run.RoundsUsed, ending, now, cancellationToken);
@@ -164,22 +184,46 @@ public static partial class RunStore
         }
     }
 
-    /// <summary>A trial of the run's head was lost: the same head is asked for again, and the run
-    /// and its card, still held, say why.</summary>
+    /// <summary>
+    /// A trial of the run's head was lost. Its card waiting for it, the first lost in a row asks
+    /// for the same head again, the run and its card, still held, saying why, and the second ends
+    /// the run lost and stops the card with why, not counted as a failure in the card. Its card no
+    /// longer waiting, the run ends lost and nothing is asked for.
+    /// </summary>
     private static async Task TrialLost(NpgsqlTransaction transaction, Guid projectId, TriedRun run, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var again = await TrialStore.AskIn(transaction, projectId, run.Commit, now, cancellationToken);
-        var reason = CardTrials.LostAgain(run.Output ?? "");
+        var why = run.Output ?? "";
+        if (run.Waits && run.LostInARow < 2)
+        {
+            var again = await TrialStore.AskIn(transaction, projectId, run.Commit, now, cancellationToken);
+            var reason = CardTrials.LostAgain(why);
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE runs SET recipe_trial_id = @again, reason = @reason WHERE id = @runId AND project_id = @projectId;
+                UPDATE cards SET reason = @reason, changed_at = @now
+                WHERE project_id = @projectId AND number = @card AND state = @state;
+                """,
+                new { projectId, run.RunId, again, reason, card = run.Card, state = WaitingIn(run.Kind), now },
+                transaction,
+                cancellationToken: cancellationToken));
+            return;
+        }
+
+        var ended = run.Waits ? CardTrials.LostTwice(why) : CardTrials.LostNotWaited(why);
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE runs SET recipe_trial_id = @again, reason = @reason WHERE id = @runId AND project_id = @projectId;
-            UPDATE cards SET reason = @reason, changed_at = @now
-            WHERE project_id = @projectId AND number = @card AND state = @state;
-            """,
-            new { projectId, run.RunId, again, reason, card = run.Card, state = run.Kind == Job.Recheck ? "waiting_for_owner" : "checking", now },
+            "UPDATE runs SET result = 'lost', reason = @ended WHERE id = @runId AND project_id = @projectId AND result = 'trying'",
+            new { projectId, run.RunId, ended },
             transaction,
             cancellationToken: cancellationToken));
+        if (run.Waits)
+        {
+            await EndCard(transaction, projectId, run.Card, [WaitingIn(run.Kind)], "stopped", ended, now, cancellationToken);
+        }
     }
 
-    private sealed record TriedRun(Guid RunId, int Card, string Kind, int? FixRound, bool AnswersRecheck, int RoundsUsed, string Commit, string State, int? ExitCode, string? Output, string? Command);
+    /// <summary>Where a card waits while a trial runs the check of its run of
+    /// <paramref name="kind"/>, see <see cref="WaitForTrial"/>.</summary>
+    private static string WaitingIn(string kind) => kind == Job.Recheck ? "waiting_for_owner" : "checking";
+
+    private sealed record TriedRun(Guid RunId, int Card, string Kind, int? FixRound, bool AnswersRecheck, int RoundsUsed, string Commit, string State, int? ExitCode, string? Output, string? Command, int LostInARow, bool Waits);
 }
