@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 using DevFlow.Worker.Agents;
 using DevFlow.Worker.Tests.Build;
 
@@ -10,7 +12,8 @@ using Jobs = DevFlow.Tests.Jobs.Jobs;
 /// <summary>
 /// What a project's check may rely on besides its clean clone: <c>DEVFLOW_BASE_COMMIT</c>, the commit
 /// the job's branch was made from, in the clone, so a check can scope itself to what the card
-/// changed. See "The worker" in devflow/README.md.
+/// changed; and <c>DEVFLOW_CACHE_DIR</c>, a folder of the agent's that outlives the job on its
+/// worker, so a check can keep its build caches. See "The worker" in devflow/README.md.
 /// </summary>
 public sealed class CheckEnvironmentTests
 {
@@ -68,5 +71,34 @@ public sealed class CheckEnvironmentTests
             Assert.False(CheckOf(bench, check.GetProperty("job_id").GetGuid()).Spec.Environment.ContainsKey("DEVFLOW_BASE_COMMIT"));
             Assert.Equal(0, (int)bench.SentResult(check.GetProperty("job_id").GetGuid())["check"]!["exit_code"]!);
         }
+    }
+
+    [Fact]
+    public async Task TheCheckHasACacheThatSurvives()
+    {
+        // Each check lists the cache and leaves a file of its own there.
+        await using var bench = await Bench.Start(
+            check: $"printf '%s\\n' \"$DEVFLOW_CACHE_DIR\" > '{Bench.Out}' && ls -A \"$DEVFLOW_CACHE_DIR\" >> '{Bench.Out}' && echo warm > \"$DEVFLOW_CACHE_DIR/$(git rev-parse HEAD)\"",
+            cards: [Jobs.Card(1, Bench.Title), Jobs.Card(2)]);
+        var cache = Path.Combine(bench.User.Home, ".cache", "devflow");
+
+        var first = await bench.RunJob(new ScriptedAgent(async (run, _) => await ScriptedAgent.Commit(run, "greeting.txt", "Hello\n", "Add the greeting")));
+
+        // The first check had the agent's folder, made by the agent and empty.
+        Assert.Equal([cache], await File.ReadAllLinesAsync(bench.OutFile, Ct));
+        Assert.Equal(cache, CheckOf(bench, first.GetProperty("job_id").GetGuid()).Spec.Environment["DEVFLOW_CACHE_DIR"]);
+        Assert.Contains(bench.AsAgent.Started, started => started.Spec.FileName == "mkdir" && started.Spec.Arguments.SequenceEqual(["-p", cache]));
+        Assert.DoesNotContain(bench.AsRoot.Started, started => started.Spec.Arguments.Contains(cache));
+        var firstHead = (await bench.RemoteHead())!;
+
+        // The job's folders are gone, and the cache is not.
+        Assert.Empty(Directory.EnumerateFileSystemEntries(bench.Folders.Work));
+        Assert.True(File.Exists(Path.Combine(cache, firstHead)));
+
+        // The next check on the same worker finds what the first left there.
+        var second = await bench.RunJob(new ScriptedAgent(async (run, _) => await ScriptedAgent.Commit(run, "other.txt", "Other\n", "Add the other")));
+
+        Assert.Equal(2, (int)JsonNode.Parse(second.GetRawText())!["card"]!["number"]!);
+        Assert.Equal([cache, firstHead], await File.ReadAllLinesAsync(bench.OutFile, Ct));
     }
 }

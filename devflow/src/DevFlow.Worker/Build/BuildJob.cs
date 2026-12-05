@@ -40,6 +40,10 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
     /// <summary>The longest the check may take.</summary>
     public static readonly TimeSpan CheckLimit = TimeSpan.FromMinutes(30);
 
+    /// <summary>The variable every check finds its cache in, <see cref="AgentUser.Cache"/>, which it
+    /// may use to keep its build caches between checks on the worker, or ignore.</summary>
+    public const string CacheDirVariable = "DEVFLOW_CACHE_DIR";
+
     /// <summary>The variable a card's check finds the commit its branch was made from in, so it can
     /// scope itself to what the card changed; see <see cref="BaseOf"/>.</summary>
     public const string BaseCommitVariable = "DEVFLOW_BASE_COMMIT";
@@ -513,7 +517,8 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
     }
 
     /// <summary>The project's check, as <c>agent</c>, on a new clone of the head commit, with an
-    /// environment built from nothing, <c>CI=true</c> and, for a card's, <see cref="BaseCommitVariable"/>,
+    /// environment built from nothing, <c>CI=true</c>, <see cref="CacheDirVariable"/> and, for a
+    /// card's, <see cref="BaseCommitVariable"/>,
     /// for at most 30 minutes, each line of its
     /// output a check line of the job's log as it is written: its exit code and the last 200 lines
     /// of its output, standard error with it in the order written. Stopped by the owner, before it
@@ -526,7 +531,9 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
         }
 
         await CloneForAgent(job, paths, [$"refs/heads/{job.Branch}"], paths.Check, [], "The clean copy for the check could not be made", stopping);
-        List<(string Name, string Value)> variables = [("CI", "true")];
+        // Made as the agent, so it is the agent's, and made again should a job have removed it.
+        await Agent("mkdir", ["-p", Tools.User.Cache], paths.Work, FailureSide.OutsideCard, "The check's cache could not be made", stopping);
+        List<(string Name, string Value)> variables = [("CI", "true"), (CacheDirVariable, Tools.User.Cache)];
         if (await BaseOf(job, paths, stopping) is { } baseCommit)
         {
             variables.Add((BaseCommitVariable, baseCommit));
