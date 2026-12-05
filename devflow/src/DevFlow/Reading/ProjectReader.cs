@@ -101,6 +101,10 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
                 // Its end is committed, so a live log of it ends.
                 feed.End(lost);
             }
+
+            // And a trial whose worker never took its check, so it never holds its project's
+            // later trials.
+            await Trials.TrialStore.SweepNeverTaken(database, userId, projectId, Now(), cancellationToken);
         }
         catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

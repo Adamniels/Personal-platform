@@ -879,7 +879,12 @@ worker is handed that one check and nothing else, and a card's worker never a tr
 recipe cannot change what a card is built on. Its image is of that trial alone, tagged apart from
 the project's workers' and built every time, so a removal that failed is never taken for a later
 trial, and is removed with its worker. Its check is sent as the check job a worker already runs, so
-the worker program is unchanged. How it is done is "Trying a recipe" in `devflow/README.md`; who
+the worker program is unchanged. Since trials of a project run one at a time, one whose worker
+never takes its check, a recipe that builds but breaks or replaces the worker program, would hold
+every later one; so a trial building for an hour without its check handed out ends. An hour is well
+past the machine's 30 minute build limit and a worker's start and hello, so a slow build is never
+cut short. It ends `lost`, not `failed`: Dev flow cannot tell that recipe from a machine that went
+away, and `lost` leaves whoever asked to decide whether to ask again. How it is done is "Trying a recipe" in `devflow/README.md`; who
 asks for a trial, the setup run and a card that changes `.devflow/`, comes in the slices after it.
 
 **A worker on an old recipe or base image gets no work**, and the page says its machine rebuilds

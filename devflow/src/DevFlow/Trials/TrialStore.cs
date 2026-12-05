@@ -60,6 +60,14 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
     /// check's lines are rarely more, and a longer one keeps its end.</summary>
     public const int MostOutput = Protocol.TrialBuildFailedRequest.MostOutput;
 
+    /// <summary>How long a trial may stay <c>building</c>, from its machine taking its slot's key,
+    /// before it ends <c>lost</c>: well past the machine's 30 minute build limit and its worker's
+    /// start and hello, so only a worker that will never ask for the check is left by it.</summary>
+    public static readonly TimeSpan BuildingLimit = TimeSpan.FromHours(1);
+
+    /// <summary>Why a trial whose worker never took its check ended.</summary>
+    public const string NeverTaken = "Its worker did not take the check within an hour of its building starting: the recipe may keep the worker program from starting or from reporting this commit as its version, or its machine went away";
+
     /// <summary>The trial a project's trial slot is for, as SQL for project <paramref name="project"/>:
     /// the oldest not ended, with its <c>id</c> and <c>commit</c>.</summary>
     internal static string CurrentSql(string project) => $"""
@@ -233,6 +241,42 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
             transaction,
             cancellationToken: cancellationToken));
         await WorkerSlots.Sync(transaction, projectId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Ends the project's trial that has been <c>building</c> for <see cref="BuildingLimit"/> without
+    /// its check being handed out, <c>lost</c> with <see cref="NeverTaken"/>, and brings the
+    /// project's slots up to date, so its slot is the next trial's, or not wanted, and its machine
+    /// removes the worker and its image. A trial still <c>wanted</c> is left: its machine has not
+    /// begun it, as it has begun none of its workers. Called on each read of the project, as its
+    /// user, under the project's lock as a trial's end takes it. The trials ended, which may be none.
+    /// </summary>
+    public static async Task<IReadOnlyList<Guid>> SweepNeverTaken(UserDb database, Guid userId, Guid projectId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        return await database.InUserTransaction<IReadOnlyList<Guid>>(userId, async transaction =>
+        {
+            if (!await WorkerSlots.Lock(transaction, projectId, cancellationToken))
+            {
+                return [];
+            }
+
+            var ended = (await transaction.Connection!.QueryAsync<Guid>(new CommandDefinition(
+                """
+                UPDATE recipe_trials SET state = 'lost', output = @why, ended_at = @now
+                WHERE project_id = @projectId AND state = 'building' AND started_at <= @startedBefore
+                RETURNING id
+                """,
+                new { projectId, why = NeverTaken, now, startedBefore = now - BuildingLimit },
+                transaction,
+                cancellationToken: cancellationToken))).ToList();
+            if (ended.Count > 0)
+            {
+                await WorkerSlots.Sync(transaction, projectId, cancellationToken);
+            }
+
+            return ended;
+        }, cancellationToken);
     }
 
     /// <summary>What ending the trial of a build that failed came to.</summary>

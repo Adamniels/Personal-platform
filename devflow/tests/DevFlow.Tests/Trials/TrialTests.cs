@@ -32,6 +32,9 @@ public sealed class TrialTests
     /// <summary>Another commit, tried after it.</summary>
     private const string Other = "abcdefabcdefabcdefabcdefabcdefabcdefabcd";
 
+    /// <summary>A commit no trial is asked for, which a worker can still report as its version.</summary>
+    private const string Third = "fedcba9876543210fedcba9876543210fedcba98";
+
     /// <summary>The check the tried commit's own project.json runs, not the default branch's.</summary>
     private const string TrialCheck = "make check-with-the-new-recipe";
 
@@ -298,6 +301,46 @@ public sealed class TrialTests
         Assert.NotNull(notBuilt.EndedAt);
         Assert.Equal(StatusCodes.Status204NoContent, (await BuildFailed(jobs.Routes, jobs.MachineKey, unbuilt, "again")).Response.StatusCode);
         Assert.Equal("#5 [2/2] RUN apt-get install -y python3\nE: Unable to locate package python3", (await Trial(jobs.Routes, unbuilt)).Output);
+    }
+
+    [Fact]
+    public async Task ATrialNeverHandedOutEndsLost()
+    {
+        await using var jobs = await Jobs.Start([Jobs.Card(1)]);
+        StageCommit(jobs, Commit);
+        StageCommit(jobs, Other);
+        var stuck = await Ask(jobs, Commit);
+        var waiting = await Ask(jobs, Other);
+
+        // A trial its machine has not begun waits, however long: its machine may be off, as every
+        // worker of it is.
+        jobs.Routes.Time.Advance(TrialStore.BuildingLimit + TimeSpan.FromMinutes(1));
+        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.User));
+        Assert.Equal("wanted", (await Trial(jobs.Routes, stuck)).State);
+
+        // Its machine begins it, but the recipe makes its worker report another version, so the
+        // worker is never handed the trial's check.
+        var key = await TrialKey(jobs);
+        await TrialHello(jobs, key, TrialWorker, Third);
+        Assert.Equal(StatusCodes.Status204NoContent, (await Next(jobs, key, TrialWorker)).Response.StatusCode);
+
+        // Up to the limit it is still building.
+        jobs.Routes.Time.Advance(TrialStore.BuildingLimit - TimeSpan.FromSeconds(1));
+        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.User));
+        Assert.Equal("building", (await Trial(jobs.Routes, stuck)).State);
+
+        // At the limit the project's read ends it lost, saying why, and its slot moves on to the
+        // trial that waited.
+        jobs.Routes.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.User));
+        var lost = await Trial(jobs.Routes, stuck);
+        Assert.Equal(("lost", (int?)null, TrialStore.NeverTaken, (string?)null), (lost.State, lost.ExitCode, lost.Output, lost.Worker));
+        Assert.Equal(TrialStore.BuildingLimit, lost.EndedAt - lost.StartedAt);
+        var slot = Assert.Single(await SyncSlots(jobs.Routes, jobs.MachineKey), each => (string)each["kind"]! == "trial");
+        Assert.Equal(Other, (string)slot["recipe_version"]!);
+        Assert.Equal(waiting, (Guid)slot["trial"]!);
+        Assert.Equal("wanted", (await Trial(jobs.Routes, waiting)).State);
+        Assert.Empty(await jobs.Runs());
     }
 
     /// <summary>The recipe at <paramref name="commit"/>, as the machine program fetches it for a

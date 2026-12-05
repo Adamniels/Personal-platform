@@ -3751,8 +3751,9 @@ order it was asked in, `started_at` and `ended_at`. Its states:
   refused, with the build's last 200 lines and no exit code, or when its commit's
   `.devflow/project.json` is missing or not valid, saying why;
 - `lost`, when its check did not run, a failure outside the project such as the commit not
-  fetched, was stopped by the owner, or its run was lost, with why in `output`. A trial is never
-  handed out twice: whoever asked for it asks again.
+  fetched, was stopped by the owner, or its run was lost, with why in `output`; and when it has
+  been `building` for an hour, `TrialStore.BuildingLimit`, without its worker taking its check,
+  saying so. A trial is never handed out twice: whoever asked for it asks again.
 
 `ended_at` is set with each of the last three, and its duration is from `started_at` to it.
 
@@ -3767,6 +3768,15 @@ memory per worker; its machine builds `devflow/<project>:trial-<first 12 of the 
 commit's recipe with the same build as a worker's, starts it with its own minted key, and removes
 container and image once its trial ended or it was lost, see "Building" and "Starting" under "The
 machine program". Taking the slot's key moves the trial to `building`.
+
+**A trial never handed out ends.** A recipe that builds but whose worker never asks for the check,
+one that sets its own `ENTRYPOINT` or `CMD`, breaks the worker program, or reports another
+`DEVFLOW_RECIPE_VERSION`, would leave its trial `building` and every later trial of its project
+waiting behind it. So each read of the project, beside the sweep of lost runs, ends a trial
+`building` for `BuildingLimit`, an hour from its machine taking the key, `lost` with why, and moves
+the slot on, so its machine removes the worker and its image. Why an hour, and why `lost`, is
+"Workers" in `docs/devflow-architecture.md`. A trial still `wanted` is never ended so: its machine
+has not begun it, as it has begun none of its workers.
 
 **Its check** is the commit's own `project.json` `check`, run exactly as a card's check: the worker
 is handed a check job, `kind` `check`, with `to_check` naming the commit as its `version` and its
@@ -3791,7 +3801,8 @@ commit, each line of the check's output and "The check exited with N.", and ends
 `result`, a check's when `for_check` is true, or a passed check without one.
 
 **Its tests**: `ARecipeIsServedByCommit`, `ATrialIsADesiredWorker`,
-`ATrialWorkerTakesOnlyItsCheck` and `ATrialsResultIsRecorded` in `tests/DevFlow.Tests/Trials/`,
+`ATrialWorkerTakesOnlyItsCheck`, `ATrialsResultIsRecorded` and `ATrialNeverHandedOutEndsLost` in
+`tests/DevFlow.Tests/Trials/`,
 `TheMachineBuildsATrialAndRemovesIt` and `ATrialWhoseImageFailsToBuildIsReported` in
 `tests/DevFlow.Machine.Tests/TrialTests.cs`, and `test_trial_runs_in_the_fake_world` in
 `e2e/tests/test_devflow.py`.
