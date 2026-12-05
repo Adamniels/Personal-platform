@@ -204,6 +204,12 @@ public static partial class JobEndpoints
         var kind = request.WorkerId is { } asking && asking != Guid.Empty
             ? await RunStore.KindOf(database, caller.UserId, caller.ProjectId, id, asking, context.RequestAborted)
             : null;
+        // A trial's check goes to its worker as a check job, and its result is a check's.
+        if (kind == Trials.TrialStore.RunKind)
+        {
+            kind = Job.RecipeCheck;
+        }
+
         if (Read(request, kind) is not { } result)
         {
             return WorkerEndpoints.Invalid(Errors(request, kind));

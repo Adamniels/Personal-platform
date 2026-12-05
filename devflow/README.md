@@ -2759,9 +2759,10 @@ memory when it changed.
 **A placement** is a project, one of its user's machines and a count, 0 to 8, in
 `worker_placements`. A project may be placed on several machines.
 
-**A slot** is the place of one worker, in `worker_slots`, `worker` or `setup`. With a recipe, a
-placement of N wants worker slots 1 to N on its machine. Without one, the project wants one setup
-slot and no worker slot, see "Setting up a project". A slot no longer wanted is kept, `wanted`
+**A slot** is the place of one worker, in `worker_slots`, `worker`, `setup` or `trial`. With a
+recipe, a placement of N wants worker slots 1 to N on its machine. Without one, the project wants one setup
+slot and no worker slot, see "Setting up a project". While a trial of it has not ended, it also
+wants one trial slot on the machine its setup slot is wanted on, see "Trying a recipe". A slot no longer wanted is kept, `wanted`
 false, until its machine reports it gone, so a card under way on it is never cut off, and the same
 row is wanted again when its number is. `WorkerSlots.Sync` brings a project's slots up to date in
 the same transaction as every change that moves what it wants: a placement, the recipe found or
@@ -2807,8 +2808,8 @@ user, and removing the machine or disconnecting the project removes them:
 - `worker_placements`: `project_id` and `machine_id`, together its primary key, `user_id`,
   `workers`, 0 to 8, and `placed_at`, since when it has had at least one worker, which decides the
   first placed machine.
-- `worker_slots`: `id`, `project_id`, `machine_id`, `user_id`, `kind`, `worker` or `setup`, `number`,
-  1 to 8 and always 1 for `setup`, and `wanted`, unique on `(project_id, machine_id, kind, number)`;
+- `worker_slots`: `id`, `project_id`, `machine_id`, `user_id`, `kind`, `worker`, `setup` or `trial`,
+  from `0081_recipe_trials.sql`, `number`, 1 to 8 and always 1 for `setup` and `trial`, and `wanted`, unique on `(project_id, machine_id, kind, number)`;
   and, from `0070_slot_state.sql` and `0071_slot_replacing.sql`, `state`, `starting`, `building`,
   `rebuilding`, `replacing`, `running`, `waiting` or `failed`, and `problem`, 1 to 500 characters, not only spaces, both null until the machine first
   reports the slot in `sync` and kept when a sync says nothing of it.
@@ -2889,20 +2890,23 @@ The routes, in `MachineEndpoints`:
   keeping what it had, marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is
   reported, only when `listed` is true, since a machine whose Docker could not list may still
   have every container, and answers
-  `{"base_image", "slots": [{"id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy", "retry"}]}`:
+  `{"base_image", "slots": [{"id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy", "retry", "trial"}]}`:
   `base_image`, `DEVFLOW_WORKER_IMAGE`; every slot left on the machine, wanted or not, never
   another machine's; `project_name`, the project's name as containers are named,
   `ContainerNames.Project` in `DevFlow.Protocol`, its repository's name lowercased with every
   other run of characters one hyphen, at most 40 characters, `project` if nothing is left;
   `memory_gb`, the project's memory per worker; `recipe_version`, the project's recipe as last
-  read, for a worker slot, null for a setup slot; `busy`, whether a worker of the slot holds a
+  read, for a worker slot, the commit of the trial it is for, for a trial slot, null for a setup
+  slot; `trial`, for a trial slot, the trial it is for, the oldest of its project's not ended, null
+  for any other slot and for a trial slot no trial wants; `busy`, whether a worker of the slot holds a
   run handed out and not ended or found lost, so the program waits for it before replacing or
   removing the worker; and `retry`, true once after the owner pressed "Try again" on the slot,
   which this sync clears in the same transaction, `worker_slots.retry` from
   `0072_slot_retry.sql`. It is `MachineStore.Sync`.
 - `POST /devflow/api/machine/slots/{id}/key`, the machine's, with no body, answers
   `{"key": "dfw_…"}` with `Cache-Control: no-store` for a wanted slot of the calling machine,
-  replacing its last key at once, see "Workers"; `409` for one of its slots not wanted, since no
+  replacing its last key at once, see "Workers", and for a trial slot beginning its trial's
+  building, see "Trying a recipe"; `409` for one of its slots not wanted, since no
   worker is to start in it; `404` for any other slot, another machine's or another user's among
   them, the same as for none. The program asks for one each time it starts a worker.
 - `GET /devflow/api/machine/slots/{id}/recipe`, the machine's, answers what
@@ -2913,6 +2917,13 @@ The routes, in `MachineEndpoints`:
   of the machine's worker slots, its setup slot among them, which has no recipe, and another
   machine's or another user's, the same as for none. It is `MachineEndpoints.SlotRecipe`, sharing
   `RecipeEndpoints.Answer`.
+- `POST /devflow/api/machine/trials/{id}/build-failed`, the machine's, with `{"output"}`, the
+  build's last 200 lines, 1 to 100,000 characters, not only spaces, else `422` naming it: the
+  trial, while it waits or builds, ends `failed` with them and no exit code, and its project's
+  trial slot moves to its next trial or is no longer wanted. `204`, also for a trial that had ended,
+  which keeps how it ended; `404` for a trial whose project has no trial slot on the machine,
+  another machine's and another user's among them. It is `TrialStore.BuildFailed`, see "Trying a
+  recipe".
 - `GET /devflow/api/machine/base-context`, the machine's, answers the base image's build context,
   the tarball Dev flow's image holds, as `application/gzip` with `X-Devflow-Base-Image`, the image
   it builds, `ETag`, its SHA-256, and `Cache-Control: no-store`; `404` when Dev flow has none
@@ -3058,7 +3069,7 @@ tried again with it. A base image named by digest, or without a tag, has no othe
 `Reconciler`, through `IWorkerHost.BuildBaseImage` and `RemoveOldBaseImages`.
 
 **Replacing.** A live worker of a wanted slot is current when its `devflow.recipe_version` is the
-slot's `recipe_version`, for a worker slot whose recipe Dev flow has read, its `devflow.base_image`
+slot's `recipe_version`, for a worker slot whose recipe Dev flow has read or a trial slot, its `devflow.base_image`
 is `sync`'s `base_image`, and its `devflow.memory_gb` is the slot's `memory_gb`; one that is not is
 replaced, setup workers included, in three steps. First the new image is built, at once, while the
 slot is still `busy` if it is, so the replacement waits only for the swap: the host fetches the
@@ -3100,12 +3111,24 @@ tag may; it is in the tag so a new base image builds a new image even of the sam
 than finding the old one under the version's tag. A refused recipe, `404` or `422`, is the slot's
 `failed` problem with Dev flow's detail, such as the line that copies files; a `5xx` or no answer
 is `waiting`; a build that fails is `failed` with its last 20 lines. A `setup` slot builds nothing
-and runs the base image itself.
+and runs the base image itself. A `trial` slot fetches the recipe at its trial's commit,
+`GET /devflow/api/worker/recipe?commit=<the slot's recipe_version>`, with its fresh key, and builds
+it the same way as `devflow/<project>:trial-<first 12 of the commit>`, every time, never skipped
+for a tag that is there: the image is that trial's alone. A trial's build that fails, or a recipe
+refused, is reported to Dev flow with the build's last 200 lines,
+`POST /devflow/api/machine/trials/{trial}/build-failed`, which ends the trial `failed`; reported
+while Dev flow is away, it is reported again at the slot's next try, a minute later. A trial slot
+builds nothing ahead of a replacement: its image is built when its worker starts.
 
 **Starting.**
 `docker run -d --name devflow-<project>-<number> --label devflow.managed=true --label devflow.slot=<id> --label devflow.recipe_version=<version> --label devflow.base_image=<base_image> --label devflow.memory_gb=<memory_gb> --restart unless-stopped --memory <memory_gb>g --shm-size 1g --add-host host.docker.internal:host-gateway -e DEVFLOW_URL=<the worker's address> -e DEVFLOW_PROJECT_KEY <image>`,
 named `devflow-<project>-setup` for a setup slot, whose recipe version label is `none` and which
-also gets `-e DEVFLOW_BASE_IMAGE=<base_image>`, since no recipe's `ONBUILD` sets it. `<project>` is
+also gets `-e DEVFLOW_BASE_IMAGE=<base_image>`, since no recipe's `ONBUILD` sets it; and
+`devflow-<project>-trial` for a trial slot, whose recipe version label is the trial's commit and
+which also gets `--label devflow.trial_image=<its image>`. A worker of the program's whose
+container has that label has the image removed right after the container, whenever it is removed,
+its slot not wanted once its trial ended, gone from Dev flow, or moved to the next trial, never
+forced, so Docker refuses one a container still uses; one it could not remove is logged and left. `<project>` is
 `project_name` from `sync`. The key is only in the environment the `docker` process is started
 with, never in an argument, a file or the log. Before building, the host reads the labels of any
 container already named so: one of the program's own whose `devflow.slot` is this slot, or that
@@ -3271,7 +3294,9 @@ says, `ReconcilerTests` the reconciler against `FakeWorkerHost`, replacing a wor
 current among it, `BaseImageTests` building the base image from Dev flow's context and removing the
 old ones, against the fake `docker` and the context route in memory, `DockerWorkerHostTests` building, building ahead, starting, a container in the
 way and removing a project's unused images against the fake `docker`, which checks the key reaches its
-environment and none of its arguments, `WorkerUrlTests` the worker's address, and
+environment and none of its arguments, `WorkerUrlTests` the worker's address, `TrialTests` a trial built from its commit's recipe,
+started, and removed with its image once its check ended, and one whose image fails to build
+reported with its last 200 lines, against Dev flow in process and the fake `docker`, and
 `MachinePublishTests` that it publishes as one file for each runtime, by the file's header and
 machine, and that Dev flow's image publishes it for the three with the release,
 `DevFlowsImageHoldsThePrograms`. `InstallScriptTests` run `install.sh` with `sh` against
@@ -3376,7 +3401,13 @@ project's setup version, the newest commit of the default branch that changed an
 `.devflow/`, its recipe or its `project.json`, as `text/plain` with
 `X-Devflow-Recipe-Version: <that commit>`, `X-Content-Type-Options: nosniff` and
 `Cache-Control: no-store`. It records the commit as the project's `recipe_version`, whose column
-keeps its name though it is the version of the whole folder. A line beginning
+keeps its name though it is the version of the whole folder. With `?commit=<a full commit id>`,
+40 or 64 lowercase hex digits, it answers the `.devflow/Dockerfile` of that commit instead, read as
+the app at it, with the commit in `X-Devflow-Recipe-Version`, by the same rules, and records
+nothing: a commit is no version of the project's default branch. That is what a trial's worker is
+built from, see "Trying a recipe". Another text as `commit` is `422` naming it; a commit the
+repository does not have, or without the file, is `404` "This repository has no such commit, or no
+.devflow/Dockerfile at it". A line beginning
 `COPY` or `ADD`, in any case, alone or after `ONBUILD`, after continued lines are joined, comment
 lines inside them dropped and the `escape` directive honoured, is `422` with `line` and a detail
 naming it; text that is not UTF-8, or over 64 KB, is `422` too; no file is `404` "This repository
@@ -3403,7 +3434,8 @@ been read judges its workers by their base image alone. The comparison is in SQL
 
 ## Setting up a project
 
-A project hands out no card until its setup has been tried. Every version of its `.devflow/`, the
+A project hands out no card until its setup has been tried. A recipe can also be tried at any
+commit, before it is merged, see "Trying a recipe" below; what follows is the default branch's. Every version of its `.devflow/`, the
 newest commit of the default branch that changed anything under it, is checked once, by a job a
 worker built from that version runs, before that worker takes any other job. Why it is built so is
 "Setting up a project" in `docs/devflow-architecture.md`. The code is `src/DevFlow/Setup/`, the
@@ -3694,6 +3726,75 @@ after setting up never meets it; with `for_check`, its prepared result ends the 
 with `keep_running` too it takes the check and leaves it running, sending nothing back. The
 tests' harness takes every version its workers report as checked, `RecipesChecked`, unless a test of
 setting up turns it off.
+
+## Trying a recipe
+
+A trial builds a worker from the `.devflow/` of any commit, not only the default branch's, runs
+one check on it, and removes it, so a recipe is tried before it is merged. Why a recipe is
+identified by its commit is "Workers" in `docs/devflow-architecture.md`. The code is
+`src/DevFlow/Trials/`; the machine's side is "The machine program". Who asks for a trial, the setup
+run and a card that changes `.devflow/`, comes in later slices: today `TrialStore.Ask` is called by
+the tests and, in the fake mode, by `POST /devflow/api/fake/trials`.
+
+**A trial** is `(project, commit)`: a request for one check of that commit on a worker built from
+that commit's `.devflow/`. Its row in `recipe_trials`, from `migrations/0081_recipe_trials.sql`,
+guarded like every scoped table and gone with its project: `id`, `project_id`, `user_id`,
+`commit`, a full commit id, `state`, `exit_code`, `output`, `worker`, `asked_at` and `asked`, the
+order it was asked in, `started_at` and `ended_at`. Its states:
+
+- `wanted`, asked for, waiting behind another trial of its project or for its machine;
+- `building`, once its machine took its slot's key to build and start its worker, from then
+  `started_at`;
+- `checking`, once its worker was handed its check, `worker` the name it said hello with;
+- `passed`, its check exited 0, or `failed`, any other exit code, each with `exit_code` and the
+  check's last 200 lines in `output`; `failed` too when its image did not build or its recipe was
+  refused, with the build's last 200 lines and no exit code, or when its commit's
+  `.devflow/project.json` is missing or not valid, saying why;
+- `lost`, when its check did not run, a failure outside the project such as the commit not
+  fetched, was stopped by the owner, or its run was lost, with why in `output`. A trial is never
+  handed out twice: whoever asked for it asks again.
+
+`ended_at` is set with each of the last three, and its duration is from `started_at` to it.
+
+**Its slot.** While a trial of a project has not ended, the project wants one slot of kind
+`trial`, number 1, on its setup machine, the first placed by `placed_at` with at least one worker,
+as the setup slot is, beside whatever else it wants; placed nowhere, no machine takes it, and it
+waits. One trial at a time: the slot is for the oldest not ended, and a second waits, `wanted`,
+until the first ends and the slot, the same row, moves to it. `WorkerSlots.Sync` brings the slots up
+to date in the transaction that asks for a trial and in the one that ends it. The machine's `sync`
+answers the slot with `recipe_version`, the trial's commit, and `trial`, its id, with the project's
+memory per worker; its machine builds `devflow/<project>:trial-<first 12 of the commit>` from the
+commit's recipe with the same build as a worker's, starts it with its own minted key, and removes
+container and image once its trial ended or it was lost, see "Building" and "Starting" under "The
+machine program". Taking the slot's key moves the trial to `building`.
+
+**Its check** is the commit's own `project.json` `check`, run exactly as a card's check: the worker
+is handed a check job, `kind` `check`, with `to_check` naming the commit as its `version` and its
+`commit`, the default branch as `branch` and `base`, the commit's `check`, no `start` and no `url`,
+so no pictures are taken, the project's values, a key that only fetches and `limits.minutes` 30, the
+check limit; the worker runs it on a clean clone of that commit, as `agent`, see "The check job"
+under "Setting up a project", and sends its result as a check's. Its run is of kind `trial`, names
+the trial in `runs.trial_id`, and is the trial's only one. It is handed out under the project's
+lock while the project is not stopped, paused, past its daily budget, outside its schedules or
+unwatched, as a check is. A trial slot's worker is handed its trial's check and nothing else, only
+when it said hello with the trial's commit as its version, so a worker of the slot's last trial
+gets nothing; and no other worker is ever handed a trial's check. A trial's worker is judged for a
+rebuild by its base image alone, since its recipe is its trial's, not the project's. The check at
+registration on the default branch is unchanged: it still runs after a merge.
+
+**In the fake mode**, `POST /devflow/api/fake/trials` with `{"project_id", "commit"}` asks for a
+trial and answers it, `{"id", "commit", "state", "exit_code", "output", "worker"}`, and
+`GET /devflow/api/fake/trials/{id}` reads it again. The fake worker with `"trial": true` says hello
+in the project's trial slot as built from the commit of the trial it is for, takes its check
+through the same dispatcher, posts the run's log as a check's worker does, a line naming the
+commit, each line of the check's output and "The check exited with N.", and ends it with its
+`result`, a check's when `for_check` is true, or a passed check without one.
+
+**Its tests**: `ARecipeIsServedByCommit`, `ATrialIsADesiredWorker`,
+`ATrialWorkerTakesOnlyItsCheck` and `ATrialsResultIsRecorded` in `tests/DevFlow.Tests/Trials/`,
+`TheMachineBuildsATrialAndRemovesIt` and `ATrialWhoseImageFailsToBuildIsReported` in
+`tests/DevFlow.Machine.Tests/TrialTests.cs`, and `test_trial_runs_in_the_fake_world` in
+`e2e/tests/test_devflow.py`.
 
 ## The worker
 

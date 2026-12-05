@@ -79,7 +79,8 @@ public sealed partial class Dispatcher(
     WorkerImage image,
     TimeProvider time,
     ILogger<Dispatcher> log,
-    Values.ProjectValues values)
+    Values.ProjectValues values,
+    Trials.TrialStore trials)
 {
     /// <summary>Where a project keeps its facts for Dev flow, on its default branch.</summary>
     public const string ProjectFilePath = ProjectFile.Path;
@@ -133,13 +134,24 @@ public sealed partial class Dispatcher(
     public async Task<NextJob> Next(WorkerCaller caller, Guid workerId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        switch (await workers.Seen(caller, workerId, image.Name, cancellationToken))
+        var seen = await workers.Seen(caller, workerId, image.Name, cancellationToken);
+        switch (seen)
         {
             case WorkerState.Unknown:
                 return new NextJob.Unknown();
             case WorkerState.NotWanted:
                 // Its slot is not wanted: no new work, as for a worker needing a rebuild, so its
                 // machine can remove it once a run it holds has ended.
+                return new NextJob.None();
+        }
+
+        // A trial slot's worker is handed its trial's one check and nothing else, and no other
+        // worker ever reaches a trial's check, which no rule below hands out.
+        switch (await Trials.TrialStore.For(database, caller, workerId, cancellationToken))
+        {
+            case Trials.TrialSlot.Due { Trial: var trial } when seen == WorkerState.Current:
+                return await HandOutTrial(caller, workerId, trial, cancellationToken);
+            case Trials.TrialSlot.Due or Trials.TrialSlot.NoneDue:
                 return new NextJob.None();
         }
 
@@ -335,6 +347,95 @@ public sealed partial class Dispatcher(
             Start: facts.Start,
             Url: facts.Url,
             ToCheck: new JobCheck(claimed.Version, claimed.Commit),
+            Values: carried));
+    }
+
+    /// <summary>
+    /// Hands a trial's worker the trial's one check, as <see cref="HandOutCheck"/> hands out a
+    /// check: what the job needs is read first, as the app, outside the lock, the default branch,
+    /// the clone address, the app's committer, the trial's commit's own <c>project.json</c> and a
+    /// key that only fetches; then the check is taken under the project's lock, while the project is
+    /// not stopped, paused, past its daily budget, outside its schedules or unwatched. The job is a
+    /// <see cref="Job.RecipeCheck"/> of the commit, its version the commit, with the commit's check
+    /// and no start or address, so no pictures are taken. A commit whose <c>project.json</c> is
+    /// missing or not valid ends the trial failed with why, since trying again finds the same. No
+    /// work when the code host does not answer.
+    /// </summary>
+    private async Task<NextJob> HandOutTrial(WorkerCaller caller, Guid workerId, Trials.DueTrial trial, CancellationToken cancellationToken)
+    {
+        var (userId, projectId) = (caller.UserId, caller.ProjectId);
+        if (await workers.RepositoryOf(caller, cancellationToken) is not { } repository
+            || await host.DefaultBranch(userId, repository, cancellationToken) is not CodeHostResult<string>.Found { Value: var defaultBranch }
+            || await host.CloneAddress(userId, repository, cancellationToken) is not CodeHostResult<Uri>.Found { Value: var clone }
+            || await host.AppCommitter(userId, repository, cancellationToken) is not CodeHostResult<Committer>.Found { Value: var committer })
+        {
+            LogNotRead(log, projectId, "what a trial's check needs");
+            return new NextJob.None();
+        }
+
+        ProjectFile project;
+        switch (await host.File(userId, repository, ProjectFilePath, trial.Commit, cancellationToken))
+        {
+            case CodeHostResult<byte[]>.Found { Value: var bytes }:
+                if (!ProjectFile.TryRead(Encoding.UTF8.GetString(bytes), out var read, out var error))
+                {
+                    await trials.Unusable(userId, projectId, trial.Id, $"{ProjectFilePath} at {trial.Commit} is not valid: {error}", cancellationToken);
+                    return new NextJob.None();
+                }
+
+                project = read;
+                break;
+            case CodeHostResult<byte[]>.NotFound:
+                await trials.Unusable(userId, projectId, trial.Id, $"There is no {ProjectFilePath} at {trial.Commit}, so the trial has no check to run.", cancellationToken);
+                return new NextJob.None();
+            default:
+                LogNotRead(log, projectId, ProjectFilePath);
+                return new NextJob.None();
+        }
+
+        if (await Key(projectId, userId, repository, WritePurpose.Fetch, cancellationToken) is not { } key)
+        {
+            return new NextJob.None();
+        }
+
+        var now = Now();
+        var (claimed, carried) = await database.InUserTransaction<(Trials.ClaimedTrial?, IReadOnlyList<JobValue>)>(userId, async transaction =>
+        {
+            if (await watch.HoldUnderLock(transaction, projectId, cancellationToken) != ProjectHold.None
+                || await Pauses.HeldUnderLock(transaction, projectId, cancellationToken) != PauseHold.None
+                || await Usage.DailyBudget.ReachedIn(transaction, projectId, now, cancellationToken) is not null
+                || await Schedules.ScheduleStore.OutsideUnderLock(transaction, projectId, now, cancellationToken)
+                || await Trials.TrialStore.Claim(transaction, projectId, userId, workerId, trial, defaultBranch, project.Check, now, cancellationToken) is not { } taken)
+            {
+                return (null, []);
+            }
+
+            // A trial runs the project's check, so it carries the project's values, as a check does.
+            return (taken, await values.Open(transaction, userId, projectId, cancellationToken));
+        }, cancellationToken);
+        if (claimed is null)
+        {
+            return new NextJob.None();
+        }
+
+        LogTrialHandedOut(log, claimed.Commit, projectId, claimed.RunId);
+        return new NextJob.Handed(new Job(
+            claimed.RunId,
+            Job.RecipeCheck,
+            null,
+            new JobRepository(repository.Owner, repository.Name, clone, defaultBranch),
+            defaultBranch,
+            defaultBranch,
+            "",
+            NoSchema,
+            project.Check,
+            null,
+            key.Value,
+            key.ExpiresAt,
+            new JobCommitter(committer.Name, committer.Email),
+            new JobLimits(0, 0m, SetupStore.CheckMinutes),
+            "",
+            ToCheck: new JobCheck(claimed.Commit, claimed.Commit),
             Values: carried));
     }
 
@@ -1018,6 +1119,9 @@ public sealed partial class Dispatcher(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Handed out the setup's {Kind} of project {ProjectId} as run {RunId}")]
     private static partial void LogSetupHandedOut(ILogger logger, string kind, Guid projectId, Guid runId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Handed out the trial of commit {Commit} of project {ProjectId} as run {RunId}")]
+    private static partial void LogTrialHandedOut(ILogger logger, string commit, Guid projectId, Guid runId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Handed out the check of version {Version} of project {ProjectId} as run {RunId}")]
     private static partial void LogCheckHandedOut(ILogger logger, string version, Guid projectId, Guid runId);

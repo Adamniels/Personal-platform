@@ -44,8 +44,19 @@ namespace DevFlow.Jobs;
 /// branch in the fake's world is what Dev flow validates there. Without <paramref name="SettingsWait"/>,
 /// a project whose settings step is not done has its settings taken as accepted, as they are, as if
 /// the owner had saved them, before the job is asked for, so a test of anything after setting up
-/// never meets the step, as it never meets the check; with it, the step is left waiting.</summary>
-public sealed record FakeWorkerRun(Guid? ProjectId, ResultRequest? Result, bool? LeaveNoCommit = null, IReadOnlyDictionary<string, byte[]>? Pictures = null, bool? KeepRunning = null, bool? ForCheck = null, bool? Setup = null, bool? SettingsWait = null);
+/// never meets the step, as it never meets the check; with it, the step is left waiting. With
+/// <paramref name="Trial"/>, it says hello in the project's trial slot as a worker built from the
+/// commit of the trial that slot is for, and takes that trial's check: it posts its log as a check's
+/// worker does, the check's lines and how it exited, and ends it with the prepared result, which
+/// <paramref name="ForCheck"/> then names a check's, or passes it without one.</summary>
+public sealed record FakeWorkerRun(Guid? ProjectId, ResultRequest? Result, bool? LeaveNoCommit = null, IReadOnlyDictionary<string, byte[]>? Pictures = null, bool? KeepRunning = null, bool? ForCheck = null, bool? Setup = null, bool? SettingsWait = null, bool? Trial = null);
+
+/// <summary>What the fake asks for: a trial of <paramref name="Commit"/> in the caller's project,
+/// as the slices after this one ask for one.</summary>
+public sealed record FakeTrialAsk(Guid? ProjectId, string? Commit);
+
+/// <summary>A trial as the fake answers it, for a test to read how it ended.</summary>
+public sealed record FakeTrial(Guid Id, string Commit, string State, int? ExitCode, string? Output, string? Worker);
 
 /// <summary>What the fake worker did: the job it took, its kind, its card, or for a conflict or a
 /// reading its feature, null for a check, the commit it left on the branch, or for a review the commit it reviewed,
@@ -104,6 +115,13 @@ public static class FakeWorkerEndpoints
         routes.MapPost("/devflow/api/fake/worker/run", Run)
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .ExcludeFromDescription();
+        // Callers of trials come in later slices; until then, the fake asks for one and reads it.
+        routes.MapPost("/devflow/api/fake/trials", AskTrial)
+            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .ExcludeFromDescription();
+        routes.MapGet("/devflow/api/fake/trials/{id:guid}", ReadTrial)
+            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .ExcludeFromDescription();
         return routes;
     }
 
@@ -111,11 +129,11 @@ public static class FakeWorkerEndpoints
     /// The fake worker's slot in the project, on a machine of its own, so it takes jobs as the
     /// worker of a slot, as every worker does, and the e2e suite needs no machine and no machine
     /// program. The machine is the user's, made at its first run and seen at each, and the slot,
-    /// worker or setup as the run asks, number 1, is made wanted at each run: no placement wants
+    /// worker, setup or trial as the run asks, number 1, is made wanted at each run: no placement wants
     /// it, so a change to what the project wants marks it not wanted, and the fake's next run
     /// wants it again. The machine never syncs, so the slot is never deleted. Fake mode only.
     /// </summary>
-    private static Task<Guid> SlotOf(UserDb database, Guid userId, Guid projectId, bool setup, DateTimeOffset now, CancellationToken cancellationToken) =>
+    private static Task<Guid> SlotOf(UserDb database, Guid userId, Guid projectId, string kind, DateTimeOffset now, CancellationToken cancellationToken) =>
         database.InUserTransaction(userId, async transaction =>
         {
             // One machine per user, however many runs ask for it at once.
@@ -145,7 +163,7 @@ public static class FakeWorkerEndpoints
                 ON CONFLICT (project_id, machine_id, kind, number) DO UPDATE SET wanted = true
                 RETURNING id
                 """,
-                new { projectId, machine, userId, kind = setup ? Placements.WorkerSlots.Setup : Placements.WorkerSlots.Worker },
+                new { projectId, machine, userId, kind },
                 transaction,
                 cancellationToken: cancellationToken));
         }, cancellationToken);
@@ -171,6 +189,7 @@ public static class FakeWorkerEndpoints
         [FromServices] Readings.RefusalMarker refusals,
         [FromServices] Setup.SetupLoop setups,
         [FromServices] RunLogFeed feed,
+        [FromServices] Trials.TrialStore trials,
         [FromServices] TimeProvider time)
     {
         var cancellationToken = context.RequestAborted;
@@ -194,7 +213,13 @@ public static class FakeWorkerEndpoints
             return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such project", detail: "the project does not exist");
         }
 
-        var caller = new WorkerCaller(projectId, userId, await SlotOf(database, userId, projectId, request.Setup == true, Now(time), cancellationToken));
+        if (request.Trial == true)
+        {
+            return await RunTrial(request, projectId, userId, database, dispatcher, workers, image, values, feed, trials, time, cancellationToken);
+        }
+
+        var kind = request.Setup == true ? Placements.WorkerSlots.Setup : Placements.WorkerSlots.Worker;
+        var caller = new WorkerCaller(projectId, userId, await SlotOf(database, userId, projectId, kind, Now(time), cancellationToken));
         if (request.SettingsWait != true)
         {
             await Projects.ProjectSettingsStore.AcceptAsTheyAre(database, userId, projectId, Now(time), cancellationToken);
@@ -478,6 +503,75 @@ public static class FakeWorkerEndpoints
             ? TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "The fake's git failed", detail: "no commit was made on the job's branch, so the job ended as a failure outside the card and the card is queued again")
             : TypedResults.Ok(new FakeWorkerRan(job.JobId, job.Kind, job.Card?.Number, job.Branch, commit, job.Brief));
     }
+
+    /// <summary>
+    /// The fake worker as a trial's: in the project's trial slot, saying hello as built from the
+    /// commit of the trial the slot is for, it takes that trial's check through the dispatcher,
+    /// posts the check's log, its first line, each line of the check's output and how it exited, as
+    /// a check's worker posts them, and ends it with the prepared result, or a passed check.
+    /// </summary>
+    private static async Task<Results<Ok<FakeWorkerRan>, NoContent, ProblemHttpResult>> RunTrial(
+        FakeWorkerRun request, Guid projectId, Guid userId, UserDb database, Dispatcher dispatcher, WorkerStore workers, WorkerImage image,
+        Values.ProjectValues values, RunLogFeed feed, Trials.TrialStore trials, TimeProvider time, CancellationToken cancellationToken)
+    {
+        if (await trials.CurrentCommit(userId, projectId, cancellationToken) is not { } commit)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "No trial", detail: "no trial of the project waits");
+        }
+
+        var caller = new WorkerCaller(projectId, userId, await SlotOf(database, userId, projectId, Placements.WorkerSlots.Trial, Now(time), cancellationToken));
+        await workers.Hello(caller, new WorkerHello(WorkerId, Name, commit, image.Name), cancellationToken);
+        if (await dispatcher.Next(caller, WorkerId, cancellationToken) is not NextJob.Handed { Job: var job })
+        {
+            return TypedResults.NoContent();
+        }
+
+        var prepared = request.ForCheck == true && request.Result is { } given ? given : null;
+        var result = (prepared ?? new ResultRequest(WorkerId, ResultRequest.Succeeded, null, null, new CheckResult(0, PassedOutput), job.Branch, null, null,
+            System.Text.Json.JsonSerializer.SerializeToElement(new { }), 0, "")) with
+        { WorkerId = WorkerId, Branch = job.Branch, HeadCommit = null };
+        if (JobEndpoints.Read(result, Job.RecipeCheck) is not { } checkResult)
+        {
+            return Invalid(string.Join("; ", JobEndpoints.Errors(result, Job.RecipeCheck).Select(pair => $"result.{pair.Key} {pair.Value[0]}")));
+        }
+
+        var now = Now(time);
+        var lines = new List<LogLine> { new(1, now, LogKinds.System, $"Checking {job.Repository.Owner}/{job.Repository.Name} at {commit}, a trial of its recipe") };
+        foreach (var text in (checkResult.CheckOutput ?? "").Split('\n'))
+        {
+            lines.Add(new(lines.Count + 1, now, LogKinds.Check, text.Length == 0 ? " " : text));
+        }
+
+        lines.Add(new(lines.Count + 1, now, LogKinds.System, checkResult.CheckExitCode is { } exit
+            ? string.Create(CultureInfo.InvariantCulture, $"The check exited with {exit}.")
+            : "The check did not run."));
+        await JobEndpoints.Hear(database, values, feed, caller, job.JobId, WorkerId, new LogRequest(WorkerId, lines), now, cancellationToken);
+        if (request.KeepRunning == true)
+        {
+            return TypedResults.Ok(new FakeWorkerRan(job.JobId, job.Kind, null, job.Branch, commit, job.Brief));
+        }
+
+        await JobEndpoints.Complete(database, values, feed, caller, job.JobId, WorkerId, checkResult, now, cancellationToken);
+        return TypedResults.Ok(new FakeWorkerRan(job.JobId, job.Kind, null, job.Branch, commit, job.Brief));
+    }
+
+    private static async Task<Results<Ok<FakeTrial>, ProblemHttpResult>> AskTrial(FakeTrialAsk request, HttpContext context, [FromServices] Trials.TrialStore trials)
+    {
+        if (request.ProjectId is not { } projectId || !WorkerApi.IsCommitId(request.Commit))
+        {
+            return Invalid("project_id, and commit, a full commit id, are both required");
+        }
+
+        return await trials.Ask(context.UserId(), projectId, request.Commit!, context.RequestAborted) is { } id
+            && await trials.Read(context.UserId(), id, context.RequestAborted) is { } trial
+            ? TypedResults.Ok(trial)
+            : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such project", detail: "the project does not exist");
+    }
+
+    private static async Task<Results<Ok<FakeTrial>, ProblemHttpResult>> ReadTrial(Guid id, HttpContext context, [FromServices] Trials.TrialStore trials) =>
+        await trials.Read(context.UserId(), id, context.RequestAborted) is { } trial
+            ? TypedResults.Ok(trial)
+            : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such trial", detail: "the trial does not exist");
 
     /// <summary>What the fake sends for a check it passes unasked: the check ran and exited 0, and
     /// the project has no pages to show.</summary>

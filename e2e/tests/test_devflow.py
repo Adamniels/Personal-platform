@@ -6988,6 +6988,98 @@ def _setup_report() -> dict:
     }
 
 
+TRIAL_COMMIT = "1234567890abcdef1234567890abcdef12345678"
+
+
+def test_trial_runs_in_the_fake_world(
+    page: Page, invite_code: str, base_url: str, devflow_world
+):
+    """A trial of a commit that is not on the default branch: the fake worker,
+    built from that commit's .devflow/, is handed its one check, that commit's
+    own, and its result shows in the run's log and on the trial. See "Trying a
+    recipe" in devflow/README.md."""
+    register_and_log_in(page, invite_code, base_url)
+    # The default branch's setup checks one thing; the commit tried, another.
+    world = one_repository()
+    with_setup(world)
+    add_file(
+        world,
+        ".devflow/Dockerfile",
+        b"ARG DEVFLOW_BASE\nFROM ${DEVFLOW_BASE}\nRUN apt-get install -y python3\n",
+        branch=TRIAL_COMMIT,
+    )
+    add_file(
+        world,
+        ".devflow/project.json",
+        json.dumps(
+            {"version": 1, "check": "make trial-check", "start": "", "url": ""}
+        ).encode(),
+        branch=TRIAL_COMMIT,
+    )
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+
+    # A trial is asked for, as the slices after this one will: it waits.
+    asked = page.request.post(
+        "/devflow/api/fake/trials",
+        data={"project_id": project, "commit": TRIAL_COMMIT},
+        headers={"Origin": base_url},
+    )
+    assert asked.status == 200, asked.text()
+    trial = asked.json()
+    assert (trial["commit"], trial["state"]) == (TRIAL_COMMIT, "wanted")
+
+    # The fake worker takes it as the trial's worker: a check of the commit,
+    # whose check fails.
+    output = "> make trial-check\npython3: found\n1 test failed"
+    ran = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={
+            "project_id": project,
+            "trial": True,
+            "for_check": True,
+            "result": {
+                "outcome": "succeeded",
+                "report": None,
+                "failure": None,
+                "check": {"exit_code": 2, "output": output},
+                "auth_method": None,
+                "usage": {},
+                "duration_ms": 42000,
+                "stderr": "",
+            },
+        },
+        headers={"Origin": base_url},
+    )
+    assert ran.status == 200, ran.text()
+    assert ran.json()["kind"] == "check"
+    assert ran.json()["card"] is None
+    assert ran.json()["head_commit"] == TRIAL_COMMIT
+    run = ran.json()["job_id"]
+
+    # Its result shows in the run's log: the commit checked, the check's
+    # lines, and how it exited.
+    log = page.request.get(f"/devflow/api/projects/{project}/runs/{run}/log")
+    assert log.status == 200, log.text()
+    lines = [(line["kind"], line["text"]) for line in log.json()["lines"]]
+    assert lines[0][0] == "system" and TRIAL_COMMIT in lines[0][1]
+    assert [text for kind, text in lines if kind == "check"] == output.split("\n")
+    assert lines[-1] == ("system", "The check exited with 2.")
+
+    # And on the trial, stored against the commit.
+    ended = page.request.get(f"/devflow/api/fake/trials/{trial['id']}").json()
+    assert (ended["state"], ended["exit_code"], ended["output"]) == (
+        "failed",
+        2,
+        output,
+    )
+    assert ended["worker"] == "devflow-fake-worker"
+
+
 def _fake_setup(page: Page, base_url: str, project: str, report: dict) -> dict:
     """The fake worker, started from the base image with no recipe, takes
     the project's next setup job and ends it with `report`. What it

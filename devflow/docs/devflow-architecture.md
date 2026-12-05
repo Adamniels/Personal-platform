@@ -863,6 +863,25 @@ naming the line, before Docker gives a stranger error. The recipe's version is t
 the default branch that changed anything under `.devflow/`, so it changes when the setup does and
 not with every push; see "Setting up a project" below for why it covers `project.json` too.
 
+**A recipe is identified by its commit, so it can be tried before it is merged**, as "Dev flow:
+the platform moves over" decided on 2026-12-02. A worker was only ever built from the default
+branch's `.devflow/`, so a recipe was first checked after it had merged: a setup run's recipe, or a
+card that changes `.devflow/`, reached the default branch before any worker had run its check, and
+a broken one held back every worker of the project until it was fixed. Naming a recipe by the
+commit it is read at, rather than by "the default branch's newest", lets Dev flow build a worker
+from any commit, run that commit's own check once, and remove it, before review. A trial is
+`(project, commit)`, a row of its own rather than a version of the project's: the default branch's
+recipe version, and the check at registration that follows a merge, stay exactly as they were, and
+a commit read for a trial records nothing on the project. It runs as a slot of its own kind on the
+project's setup machine, one at a time, so a trial is placed by the same desired state as every
+other worker, needs no command to the machine, and never takes a slot a card's worker has; its
+worker is handed that one check and nothing else, and a card's worker never a trial's, so trying a
+recipe cannot change what a card is built on. Its image is of that trial alone, tagged apart from
+the project's workers' and built every time, so a removal that failed is never taken for a later
+trial, and is removed with its worker. Its check is sent as the check job a worker already runs, so
+the worker program is unchanged. How it is done is "Trying a recipe" in `devflow/README.md`; who
+asks for a trial, the setup run and a card that changes `.devflow/`, comes in the slices after it.
+
 **A worker on an old recipe or base image gets no work**, and the page says its machine rebuilds
 it. The version Dev flow compares with is the one it last read, by the recipe route or the
 loop, so a recipe pushed to the default branch is noticed within a minute; a project whose recipe

@@ -562,6 +562,8 @@ public static class RunStore
             var review = run.Kind is Job.Review or Job.FeatureReview or Setup.SetupRunStore.ReviewKind;
             var read = run.Kind == Job.Read;
             var check = run.Kind == Job.RecipeCheck;
+            // A trial's check runs as a check does, and ends its trial rather than recording a version.
+            var trial = run.Kind == Trials.TrialStore.RunKind;
             // A recheck is a check of a card's merge commit: it runs no agent and pushes nothing.
             var recheck = run.Kind == Job.Recheck;
             // The cards a reading was handed, which its reading must name each exactly once.
@@ -589,7 +591,7 @@ public static class RunStore
                 Job.FeatureReview => JudgeFeatureReview(result),
                 Job.FeatureFix => JudgeFeatureFix(result, handed!),
                 Job.Read => JudgeRead(result, readCards),
-                Job.RecipeCheck => Setup.SetupStore.Judge(result),
+                Job.RecipeCheck or Trials.TrialStore.RunKind => Setup.SetupStore.Judge(result),
                 // The rounds as the project has them now, as a card's review reads them.
                 Job.Recheck => JudgeRecheck(result, run.RoundsUsed, settings.FixRoundsCard),
                 // The rounds as the project has them now, as a card's review reads them.
@@ -622,7 +624,7 @@ public static class RunStore
                     checkOutput = result.CheckOutput is { } output ? Tail(output) : null,
                     // A reading, a check and a recheck push nothing, so they name no commit whatever
                     // their worker sent; a recheck keeps the one it was handed.
-                    headCommit = read || check || recheck ? null : result.HeadCommit,
+                    headCommit = read || check || recheck || trial ? null : result.HeadCommit,
                     authMethod = result.AuthMethod,
                     usage = usage.GetRawText(),
                     inputTokens = Count(usage, "input_tokens"),
@@ -635,8 +637,8 @@ public static class RunStore
                     stderr = Tail(result.Stderr),
                     permissionDenials = result.PermissionDenials?.GetRawText(),
                     // A review, a reading and a recheck take none; only a build's are kept.
-                    screenshots = !review && !read && !recheck && result.Screenshots is { Names: { } names } ? JsonSerializer.Serialize(names) : null,
-                    screenshotsNote = review || read || recheck ? null : result.Screenshots?.Note,
+                    screenshots = !review && !read && !recheck && !trial && result.Screenshots is { Names: { } names } ? JsonSerializer.Serialize(names) : null,
+                    screenshotsNote = review || read || recheck || trial ? null : result.Screenshots?.Note,
                     timedOut = !result.Succeeded && result.TimedOut,
                     resetsAt = result.Succeeded ? null : result.ResetsAt,
                     // Only a conflict's, cut as its worker cuts it.
@@ -649,7 +651,7 @@ public static class RunStore
             // A review, of a whole feature among them, names the commit it read and pushed nothing,
             // a fix that names the commit it was handed pushed nothing new, and a reading pushes
             // nothing at all.
-            if (!read && !check && !recheck && await transaction.Connection!.ExecuteScalarAsync<bool>(new CommandDefinition(
+            if (!read && !check && !recheck && !trial && await transaction.Connection!.ExecuteScalarAsync<bool>(new CommandDefinition(
                     "SELECT EXISTS (SELECT 1 FROM features WHERE project_id = @projectId AND branch = @branch)",
                     new { projectId, branch = run.Branch },
                     transaction,
@@ -679,7 +681,7 @@ public static class RunStore
             // once, on the key.
             if (ending.Result == "failed_outside_card")
             {
-                var limit = !check && !recheck && run.Credential == JobCredential.Subscription && ProjectWaits.Believed(result.ResetsAt, now);
+                var limit = !check && !recheck && !trial && run.Credential == JobCredential.Subscription && ProjectWaits.Believed(result.ResetsAt, now);
                 if (limit)
                 {
                     await SubscriptionLimits.Record(transaction, userId, result.ResetsAt!.Value, now, cancellationToken);
@@ -690,10 +692,20 @@ public static class RunStore
                     await ProjectWaits.Failed(transaction, projectId, userId, ending.Reason ?? "", result.ResetsAt, now, cancellationToken);
                 }
             }
-            else if (ending.Result == "succeeded" || ((check || recheck) && ending.Result == "check_failed"))
+            else if (ending.Result == "succeeded" || ((check || recheck || trial) && ending.Result == "check_failed"))
             {
                 // A check that ran, whatever it found, is a run the machine could do.
                 await ProjectWaits.Succeeded(transaction, projectId, cancellationToken);
+            }
+
+            // A trial's check ends its trial, whatever came of it: the exit code and the check's lines
+            // when it ran, and lost, with why, when it did not or was stopped. It moves no card.
+            if (trial)
+            {
+                var ran = !result.Stopped && result.Succeeded && result.CheckExitCode is not null;
+                await Trials.TrialStore.End(transaction, projectId, runId, ran ? result.CheckExitCode : null,
+                    ran ? result.CheckOutput ?? "" : ending.Reason ?? "The check did not run", now, cancellationToken);
+                return Recorded.Stored;
             }
 
             // A stop is no failure and no success: it leaves the project's wait as it was, and moves
@@ -871,6 +883,13 @@ public static class RunStore
             {
                 // A lost run lies outside the card: it never counts against it, and its project waits.
                 await ProjectWaits.Failed(transaction, projectId, userId, LostReason, null, now, cancellationToken);
+                if (kind == Trials.TrialStore.RunKind)
+                {
+                    // A trial's check lost ends its trial lost: it is not handed out again.
+                    await Trials.TrialStore.End(transaction, projectId, id, null, LostReason, now, cancellationToken);
+                    continue;
+                }
+
                 if (kind == Job.Read)
                 {
                     // A reading, of a feature or of a card, is put back: its cards are read again.

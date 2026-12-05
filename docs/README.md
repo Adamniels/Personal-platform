@@ -141,7 +141,8 @@ features" in `High-level/docs/platform-architecture.md`.
   stops, with what stops a card, its mark on GitHub, running it again on the owner's
   comment, running again or dropping what the owner stopped and a project's wait after failures outside its cards, starting a worker, with the base
   image, the format of `.devflow/`, the recipe route, the
-  address a worker calls, the memory rule and when a worker needs a rebuild, the worker program with its
+  address a worker calls, the memory rule and when a worker needs a rebuild, trying a recipe at any
+  commit with its trial, its slot, its check and its result, the worker program with its
   settings, its loop, its exit codes, the agent interface, when a run succeeds, a build job step by
   step with the git rules it keeps, publishing it and its tests, the Claude login, its routes and its table, jobs, with handing out a card, a feature's cards one at a time and its branch, the job, a
   fresh push key, a job's progress and result and how each moves its card, a run's log, its heartbeat and its feed, stopping a run and what it leaves, pausing a project or everything and stopping a project now, a project's schedules holding its jobs, running a feature or a card now anyway and its end, a recheck of a card whose base was brought in, a lost run, the brief,
@@ -159,7 +160,7 @@ features" in `High-level/docs/platform-architecture.md`.
   and a feature's branch, watched from its creation, with why a job's own push is judged when its
   run ends and why a stop on one branch is never replaced by another's, workers
   and how a worker's key leads to its project's user, why the page says what should exist rather
-  than sending commands, why a slot not wanted is kept until its machine reports it gone, machines, with why one is enrolled with a
+  than sending commands, why a recipe is identified by its commit so it is tried before it is merged, why a slot not wanted is kept until its machine reports it gone, machines, with why one is enrolled with a
   one-time code, why its key and its scheme copy the worker's, outbound only and the platform's own
   machine, the machine program as a console loop calling `docker`, touching only its own containers, why it reconciles and why a worker is idle before it is removed, and Docker's memory set against what is placed, the worker
   program, the agent interface and the rule a run succeeds by, setting up a project, with why it is a
