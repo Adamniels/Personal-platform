@@ -25,6 +25,16 @@ public static class WorkerApi
     /// program fetches with a slot's key to build the slot's worker.</summary>
     public const string RecipePath = Prefix + "/recipe";
 
+    /// <summary>The recipe at <paramref name="commit"/>, a full commit id, rather than the default
+    /// branch's: what a trial's worker is built from. See "Trying a recipe" in
+    /// devflow/README.md.</summary>
+    public static string RecipeAt(string commit) => $"{RecipePath}?commit={Uri.EscapeDataString(commit)}";
+
+    /// <summary>Whether <paramref name="text"/> is a full commit id, 40 or 64 lowercase hex
+    /// digits, the only way a recipe's commit is named.</summary>
+    public static bool IsCommitId(string? text) =>
+        text is { Length: 40 or 64 } && text.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
+
     /// <summary>The header the recipe's answer carries the commit it was read at in, the version
     /// the worker built from it reports.</summary>
     public const string RecipeVersionHeader = "X-Devflow-Recipe-Version";
