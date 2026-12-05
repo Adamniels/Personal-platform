@@ -7219,6 +7219,79 @@ def test_a_project_is_set_up_by_an_agent(
     assert page.request.get("/devflow/api/waiting").json()["setup_runs"] == []
 
 
+def test_setup_shows_its_trial(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """A valid setup is tried before review: its step shows the trial while a
+    worker built from its recipe runs the project's check, then how it ended,
+    and only then its pull request. See "Setting up a project" in
+    devflow/README.md."""
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository(name="Fodr")
+    add_file(world, ".devflow/Dockerfile", RECIPE, branch="devflow/setup")
+    add_file(
+        world,
+        ".devflow/project.json",
+        json.dumps({"version": 1, "check": CHECK, "start": "", "url": ""}).encode(),
+        branch="devflow/setup",
+    )
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    given = page.request.put(
+        "/devflow/api/claude-login",
+        data={"token": CLAUDE_TOKEN},
+        headers={"Origin": base_url},
+    )
+    assert given.status == 200, given.text()
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+
+    # The setup's run is valid: its head is tried, and no pull request opens.
+    ran = _fake_setup(page, base_url, project, _setup_report())
+    assert ran["kind"] == "setup"
+    head = ran["head_commit"]
+    answered = page.request.get(f"/devflow/api/projects/{project}/setup").json()
+    assert answered["setup"]["state"] == "trying"
+    assert answered["setup"]["trial"]["commit"] == head
+
+    # The fake worker, built from the recipe at that head, takes the check
+    # and keeps it running: the step says where and since when.
+    taken = _fake_trial(page, base_url, project, keep_running=True)
+    assert taken["kind"] == "check"
+    page.reload()
+    run = page.get_by_role("article", name="Setting it up", exact=True).get_by_role(
+        "region", name="The setup run"
+    )
+    expect(run.get_by_text("Being tried", exact=True)).to_be_visible()
+    trial = run.get_by_role("region", name="The trial")
+    expect(
+        trial.get_by_text(
+            re.compile(r"^Trying the recipe on devflow-fake-worker since \d")
+        )
+    ).to_be_visible()
+    expect(run.get_by_role("link", name=re.compile(r"Pull request"))).to_have_count(0)
+    assert _axe_violations(page) == []
+    capture(page, "devflow-setup-trial")
+
+    # It passes: the step says so, and the pull request opens, saying it too.
+    ended = _fake_trial(page, base_url, project)
+    assert ended["job_id"] == taken["job_id"]
+    page.reload()
+    expect(
+        trial.get_by_text(
+            re.compile(r"^Tried on devflow-fake-worker: passed in \d+ min\.")
+        )
+    ).to_be_visible()
+    expect(
+        run.get_by_role("link", name=re.compile(r"Pull request #\d+"))
+    ).to_be_visible()
+    staged = page.request.get("/devflow/api/fake/world").json()
+    (pull,) = repository(staged)["pull_requests"]
+    assert "Tried on devflow-fake-worker: passed in" in pull["body"]
+
+
 def test_a_stopped_setup_runs_again_on_my_comment(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):

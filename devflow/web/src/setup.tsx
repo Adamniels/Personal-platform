@@ -49,6 +49,7 @@ export type SetupApi = {
 };
 
 export type SetupRunInfo = NonNullable<ProjectSetup["setup"]>;
+export type SetupTrialInfo = NonNullable<SetupRunInfo["trial"]>;
 export type SetupRunItem = GetAnswer<"/waiting">["setup_runs"][number];
 
 /** Each step's title, by the route's word. */
@@ -114,6 +115,27 @@ export const CHOOSE_WHERE_SETUP =
 	"Choose where its workers run, under Workers: its setup worker runs on the first machine you place it on.";
 export const NOT_MERGED =
 	"It was not merged. Look at it on GitHub, or try again.";
+/** What the setup step says of a trial whose worker is still being built. */
+export const TRIAL_BUILDING =
+	"Trying the recipe: a worker is being built from it.";
+/** What the setup step says of a trial whose check runs. */
+export const trialRunningLine = (worker: string, since: string) =>
+	`Trying the recipe on ${worker} since ${TIME.format(new Date(since))}`;
+/** What the setup step says of a trial that ended, as a check's result
+ * reads: where it ran and how it ended. */
+export const trialEndedLine = (trial: SetupTrialInfo) => {
+	const on = trial.worker === null ? "Tried" : `Tried on ${trial.worker}`;
+	switch (trial.state) {
+		case "passed":
+			return `${on}: passed in ${trial.minutes ?? 1} min`;
+		case "failed":
+			return trial.exit_code === null
+				? `${on}: failed before its check ran`
+				: `${on}: failed, its check exited with ${trial.exit_code}`;
+		default:
+			return `${on}: lost, which says nothing of the recipe`;
+	}
+};
 export const RUN_SETUP_AGAIN = "Comment to run again";
 export const COMMENT_RUNS_AGAIN = "A comment runs it again.";
 export const COMMENT_ON_PULL =
@@ -134,6 +156,7 @@ const SETUP_STATES: Record<
 	{ label: string; tone: "needs-you" | "done" | "idle" | "failed" | "running" }
 > = {
 	queued: { label: "Queued", tone: "idle" },
+	trying: { label: "Being tried", tone: "running" },
 	checking: { label: "Opening its pull request", tone: "running" },
 	reviewing: { label: "Being reviewed", tone: "running" },
 	fixing: { label: "Being fixed", tone: "running" },
@@ -720,6 +743,9 @@ function SetupRunSection({
 							</span>
 						</p>
 					)}
+					{run.trial === null || run.trial === undefined ? null : (
+						<TrialResult trial={run.trial} />
+					)}
 					{run.review === null ? null : (
 						<p className={styles.line}>
 							<Status
@@ -838,6 +864,52 @@ function SetupRunSection({
 							</Button>
 						</div>
 					) : null}
+				</>
+			)}
+		</section>
+	);
+}
+
+/** The setup's newest trial, a worker built from the recipe at its head
+ * running the project's check: while it runs, where and since when; once it
+ * ended, how, with its output when it did not pass. */
+function TrialResult({ trial }: { trial: SetupTrialInfo }) {
+	const running = trial.ended_at === null;
+	const tone = running
+		? "running"
+		: trial.state === "passed"
+			? "done"
+			: trial.state === "failed"
+				? "failed"
+				: "idle";
+	const label = running
+		? "Running"
+		: trial.state === "passed"
+			? "Passed"
+			: trial.state === "failed"
+				? "Failed"
+				: "Lost";
+	return (
+		<section className={styles.check} aria-label="The trial">
+			<p className={styles.result}>
+				<Status tone={tone}>{label}</Status>
+				<span>
+					{running
+						? trial.worker !== null && trial.started_at !== null
+							? trialRunningLine(trial.worker, trial.started_at)
+							: TRIAL_BUILDING
+						: `${trialEndedLine(trial)}.`}{" "}
+					<span className={styles.muted}>
+						at <span className={styles.mono}>{trial.commit.slice(0, 7)}</span>
+					</span>
+				</span>
+			</p>
+			{running || trial.state === "passed" || trial.output === null ? null : (
+				<>
+					<p className={styles.label}>Its output, the last 200 lines</p>
+					<pre className={styles.output}>
+						<code>{trial.output}</code>
+					</pre>
 				</>
 			)}
 		</section>

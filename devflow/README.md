@@ -3490,17 +3490,36 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
   a validation that failed each run it again once, a fix that leaves the branch where it was handed
   being none of them, "Failed once, so it runs again", and stop it the
   second time in a row, as a card's do; a failure outside puts it back and makes the project wait.
+- **It is tried**, once what it pushed is valid: the setup is `trying`, "Written, and valid; a
+  worker built from its recipe runs the project's check next", and a trial of its head is asked for
+  in the transaction that records the run, `TrialStore.AskIn`, see "Trying a recipe" below; its
+  newest trial is `setups.trial_id`, from `migrations/0082_setup_trials.sql`. A head whose newest
+  trial passed is not tried again, as when a fix argued and left the branch where it was; a head that
+  moved is. Every way a trial ends moves the setup trying it, `SetupRunStore.TrialEnded`, in the
+  transaction that ends it: passed, its pull request opens next, or, open already, the head goes to
+  review; failed, a check that exited other than 0, an image that did not build or a `project.json`
+  that could not be read, a fix round as a card's failed check starts one, "Round n of m: the trial
+  of its recipe failed; a fix runs next", counted against `fix_rounds_card`, and once they are used
+  up it stops, "Fix rounds used up"; lost, no verdict on the recipe, the same head is tried once
+  more, and the second lost in a row stops it, "The trial was lost twice in a row: <why>". The fix's
+  brief has "The trial that failed" under "What to fix", with the commit, the exit code and the
+  trial's last 200 lines fenced as output; `setups.fix_trial_id`, from
+  `migrations/0083_setup_trial_fixes.sql`, names the trial it answers. The order is the setup run,
+  the validation, the trial, the review, then the owner.
 - **Its pull request**, on the minute, `SetupLoop`: opened as the app from its branch into the
   default branch, titled "Set up Dev flow", its body `SetupText` with the summary, what it could not
-  settle, what it proposes, the values its tests need, its decisions and the validation, every text
-  made safe as a card's is, and rewritten after each fix. It opens only once what it wrote is
-  valid: one that stopped before then has none, and is run again from its step.
+  settle, what it proposes, the values its tests need, its decisions, the validation and the trial,
+  "Tried on <worker>: passed in <n> min", every text made safe as a card's is, and rewritten after
+  each fix. It opens only once what it wrote is valid and its head passed a trial, and its body is
+  written only from a head that did, so the owner never sees an untried recipe: one that stopped
+  before then has none, and is run again from its step.
 - **Reviewed and fixed like a card's**: a `review` job, the setup's pull request as its card,
   `Briefs/setup-reviewer.md`, which also asks whether the recipe installs only what the check and
   the start need, the reviewing model, a key that only fetches; `changes` starts a fix round, a
   `setup` job with `to_fix`, in the project's `fix_rounds_card`, and its rounds used up stop it. A
-  fix that succeeded goes back to review whether or not it moved the branch, and its head is
-  reviewed again once no review of it was recorded since that fix ended.
+  fix that succeeded is tried when it moved the branch, and then, or at once when its head was
+  tried and passed already, goes back to review, and its head is reviewed again once no review of
+  it was recorded since that fix ended.
   Its fix brief is a card's "What to fix", with each finding and comment under its label, and its
   report answers them in `replies`, checked as a card's fix's are, see "The replies are checked"
   under "Fixing"; `decisions` keeps only real decisions. Its re-review's `review/earlier.json`
@@ -3521,10 +3540,11 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
   request was closed", until my comment there.
 
 The table, `setups`, guarded like every scoped one: one row per setup, `(project_id, number)`,
-its branch, state (`queued`, `checking`, `reviewing`, `fixing`, `waiting_for_owner`, `stopped`,
-`done`), reason, pull request, which every state but `queued`, `checking`, `fixing` and `stopped`
-has, fix rounds, the comments its next run answers, and its failures in a row; at most one not done
-per project. `runs.setup_number` names a setup's runs.
+its branch, state (`queued`, `trying`, `checking`, `reviewing`, `fixing`, `waiting_for_owner`,
+`stopped`, `done`), reason, pull request, which every state but `queued`, `trying`, `checking`,
+`fixing` and `stopped` has, fix rounds, the comments and the failed trial its next run answers, its
+newest trial, which a setup `trying` always has, and its failures in a row, its runs' and its lost
+trials'; at most one not done per project. `runs.setup_number` names a setup's runs.
 
 **The settings step.** After the setup's pull request and before a worker on the recipe, the
 owner accepts the settings the newest setup run that succeeded proposed, its `proposed` preset and
@@ -3643,7 +3663,9 @@ route ever answers a value once given. The code is `src/DevFlow/Values/`.
   `can_send_back`. It also answers `problem`, why `.devflow/` is not valid, or null;
   `placed`, whether it is placed on a machine with at least one worker; `setup_machine`, the machine
 its setup slot is wanted on, or null; and `setup`, the newest setup run with its state, reason, pull request, head,
-  newest report in its form and the review of its head, or null. `check` is the newest check of
+  newest report in its form, the review of its head and `trial`, its newest trial, or null: `state`,
+  `commit`, `worker`, `started_at`, `ended_at`, `minutes`, rounded to the nearest and at least 1, and
+  `exit_code` and `output` once it ended. `check` is the newest check of
   the project's version, or of any before it is known, with `id`, `version`, `commit`, `passed`,
   `exit_code`, `output`, `pictures`, `pictures_note`, `checked_at` and `again_asked`; `checking`
   says a check of that version runs, `check_worker` names the worker running it, as the Workers
@@ -3693,8 +3715,10 @@ passes or fails shows without a reload; once every step is done, or the page clo
 more, and a read that fails leaves what is shown. The current step shows:
 
 - **The setup run**: why it is due, the machine its setup worker starts on or that where its
-  workers run is to be chosen, and the run, where it is, its pull
-  request, its review, what it could not settle by kind, what it proposes, the values its tests
+  workers run is to be chosen, and the run, where it is, "Being tried" while it is `trying`, its pull
+  request, its trial, "The trial", as a check reads, "Trying the recipe on <worker> since <time>"
+  while its check runs, or that its worker is being built, then "Tried on <worker>: passed in <n>
+  min", or failed or lost with its output, the last 200 lines, its review, what it could not settle by kind, what it proposes, the values its tests
   need, "Merge" as the step's primary when it waits for me, and, when it stopped, "Comment on its
   pull request, and it runs again." or, with no pull request, "Comment to run again", which opens a
   box labelled "A comment runs it again." with Send.
@@ -3728,7 +3752,8 @@ each; a project merely setting up is not listed, since a project connected only 
 this repository's runner would sit there for good.
 
 **In the fake mode**, the fake worker passes a check it is handed unasked, so a test of anything
-after setting up never meets it; with `for_check`, its prepared result ends the check instead, and
+after setting up never meets it, and as a setup's worker it passes a trial under way before it asks
+for the setup's next job, so a test of what follows a setup run never meets the trial either; with `for_check`, its prepared result ends the check instead, and
 with `keep_running` too it takes the check and leaves it running, sending nothing back. The
 tests' harness takes every version its workers report as checked, `RecipesChecked`, unless a test of
 setting up turns it off.
@@ -3738,9 +3763,10 @@ setting up turns it off.
 A trial builds a worker from the `.devflow/` of any commit, not only the default branch's, runs
 one check on it, and removes it, so a recipe is tried before it is merged. Why a recipe is
 identified by its commit is "Workers" in `docs/devflow-architecture.md`. The code is
-`src/DevFlow/Trials/`; the machine's side is "The machine program". Who asks for a trial, the setup
-run and a card that changes `.devflow/`, comes in later slices: today `TrialStore.Ask` is called by
-the tests and, in the fake mode, by `POST /devflow/api/fake/trials`.
+`src/DevFlow/Trials/`; the machine's side is "The machine program". A setup whose pushed head is
+valid asks for one, and moves when it ends, see "It is tried" under "Setting up a project"; a card
+that changes `.devflow/` comes in a later slice. `TrialStore.Ask` is also called by the tests and,
+in the fake mode, by `POST /devflow/api/fake/trials`.
 
 **A trial** is `(project, commit)`: a request for one check of that commit on a worker built from
 that commit's `.devflow/`. Its row in `recipe_trials`, from `migrations/0081_recipe_trials.sql`,
@@ -3808,14 +3834,19 @@ trial and answers it, `{"id", "commit", "state", "exit_code", "output", "worker"
 in the project's trial slot as built from the commit of the trial it is for, takes its check
 through the same dispatcher, posts the run's log as a check's worker does, a line naming the
 commit, each line of the check's output and "The check exited with N.", and ends it with its
-`result`, a check's when `for_check` is true, or a passed check without one.
+`result`, a check's when `for_check` is true, or a passed check without one; with `keep_running`
+it leaves the check running, and its next run with `"trial": true` ends that check so instead of
+taking another. The fake tends the setup after a trial's end, as after a setup's run.
 
 **Its tests**: `ARecipeIsServedByCommit`, `ATrialIsADesiredWorker`,
 `ATrialWorkerTakesOnlyItsCheck`, `ATrialsResultIsRecorded` and `ATrialNeverHandedOutEndsLost` in
 `tests/DevFlow.Tests/Trials/`,
 `TheMachineBuildsATrialAndRemovesIt` and `ATrialWhoseImageFailsToBuildIsReported` in
 `tests/DevFlow.Machine.Tests/TrialTests.cs`, and `test_trial_runs_in_the_fake_world` in
-`e2e/tests/test_devflow.py`.
+`e2e/tests/test_devflow.py`. A setup's trial: `AValidSetupIsTriedBeforeReview`,
+`AFailedTrialIsAFixRound`, `ALostTrialIsTriedAgainOnce`, `AFixIsTriedAgain` and
+`TheTrialIsInTheSetupsText` in `tests/DevFlow.Tests/Setup/SetupTrialTests.cs`, and
+`test_setup_shows_its_trial` in `e2e/tests/test_devflow.py`.
 
 ## The worker
 

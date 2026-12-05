@@ -68,10 +68,26 @@ public sealed record SetupReview(string Verdict, string Summary, int Blocking, s
 /// <param name="Report">The newest report in its form, null before one came back.</param>
 /// <param name="Review">The review of its head, null without one.</param>
 /// <param name="SentBack">Whether the owner started it by sending a failed check back.</param>
-public sealed record SetupRun(int Number, string Branch, string State, string? Reason, int? PullRequestNumber, string? PullRequestUrl, bool Running, string? HeadCommit, SetupReport? Report, SetupReview? Review, bool SentBack);
+/// <param name="Trial">Its newest trial, the one it waits for while trying, null before one was
+/// asked for.</param>
+public sealed record SetupRun(int Number, string Branch, string State, string? Reason, int? PullRequestNumber, string? PullRequestUrl, bool Running, string? HeadCommit, SetupReport? Report, SetupReview? Review, bool SentBack, SetupTrial? Trial = null);
 
-/// <summary>A setup whose pull request is to be opened, or whose body is to be written again.</summary>
-public sealed record PendingSetup(int Number, string Branch, string State, int? PullRequestNumber, Guid RunId, string Report, string HeadCommit);
+/// <summary>A setup's trial as its step shows it, read as a card's check reads.</summary>
+/// <param name="State">wanted, building, checking, passed, failed or lost.</param>
+/// <param name="Commit">The head it tries.</param>
+/// <param name="Worker">The worker that took its check, null before one did.</param>
+/// <param name="StartedAt">When its machine began building its worker, null before then.</param>
+/// <param name="EndedAt">When it ended, null while it is under way.</param>
+/// <param name="Minutes">How long it took, by <see cref="SetupText.Minutes"/>, null while it is
+/// under way.</param>
+/// <param name="ExitCode">Its check's exit code, null when the check did not run.</param>
+/// <param name="Output">The check's last 200 lines, the build's, or why it was lost; null while it
+/// is under way.</param>
+public sealed record SetupTrial(string State, string Commit, string? Worker, DateTimeOffset? StartedAt, DateTimeOffset? EndedAt, int? Minutes, int? ExitCode, string? Output);
+
+/// <summary>A setup whose pull request is to be opened, or whose body is to be written again, with
+/// the trial of its head that passed: the worker that ran its check and how long it took.</summary>
+public sealed record PendingSetup(int Number, string Branch, string State, int? PullRequestNumber, Guid RunId, string Report, string HeadCommit, string TrialWorker, DateTime TrialStartedAt, DateTime TrialEndedAt);
 
 /// <summary>A setup whose pull request is followed on the minute: merged, closed, or commented.</summary>
 public sealed record FollowedSetup(int Number, string State, string? Reason, int PullRequestNumber, long? ReadThrough, bool Running, DateTime ChangedAt);
@@ -696,13 +712,15 @@ public static class SetupRunStore
         return [.. await database.InUserTransaction(userId, transaction => transaction.Connection!.QueryAsync<PendingSetup>(new CommandDefinition(
             """
             SELECT s.number AS Number, s.branch AS Branch, s.state AS State, s.pull_request_number AS PullRequestNumber,
-                   b.id AS RunId, b.report::text AS Report, b.head_commit AS HeadCommit
+                   b.id AS RunId, b.report::text AS Report, b.head_commit AS HeadCommit,
+                   t.worker AS TrialWorker, t.started_at AS TrialStartedAt, t.ended_at AS TrialEndedAt
             FROM setups s
             JOIN LATERAL (SELECT * FROM runs WHERE runs.project_id = s.project_id AND runs.setup_number = s.number AND runs.kind = 'setup'
                           AND runs.report IS NOT NULL AND runs.head_commit IS NOT NULL AND runs.result = 'succeeded'
                           ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1) b ON true
+            JOIN LATERAL (SELECT * FROM recipe_trials WHERE recipe_trials.project_id = s.project_id AND recipe_trials.commit = b.head_commit
+                          AND recipe_trials.state = 'passed' ORDER BY recipe_trials.asked DESC LIMIT 1) t ON true
             WHERE s.project_id = @projectId
-              AND EXISTS (SELECT 1 FROM recipe_trials t WHERE t.project_id = s.project_id AND t.commit = b.head_commit AND t.state = 'passed')
               AND ((s.pull_request_number IS NULL AND s.state = 'checking')
                    OR (s.pull_request_number IS NOT NULL AND s.state IN ('reviewing', 'fixing', 'waiting_for_owner') AND s.body_run_id IS DISTINCT FROM b.id))
             ORDER BY s.number
@@ -851,8 +869,12 @@ public static class SetupRunStore
                     AND r.report IS NOT NULL ORDER BY r.started_at DESC, r.id DESC LIMIT 1) AS Report,
                    (SELECT v.report::text FROM runs v WHERE v.project_id = s.project_id AND v.setup_number = s.number AND v.kind = 'setup_review'
                     AND v.result = 'succeeded' AND v.head_commit = {HeadOf} ORDER BY v.finished_at DESC, v.id DESC LIMIT 1) AS Verdict,
-                   s.sent_back_check IS NOT NULL AS SentBack
-            FROM setups s WHERE s.project_id = @projectId ORDER BY s.number DESC LIMIT 1
+                   s.sent_back_check IS NOT NULL AS SentBack,
+                   t.state AS TrialState, t.commit AS TrialCommit, t.worker AS TrialWorker, t.started_at AS TrialStartedAt,
+                   t.ended_at AS TrialEndedAt, t.exit_code AS TrialExitCode, t.output AS TrialOutput
+            FROM setups s
+            LEFT JOIN recipe_trials t ON t.id = s.trial_id AND t.project_id = s.project_id
+            WHERE s.project_id = @projectId ORDER BY s.number DESC LIMIT 1
             """,
             new { projectId },
             transaction,
@@ -879,7 +901,12 @@ public static class SetupRunStore
             }
         }
 
-        return new SetupRun(row.Number, row.Branch, row.State, row.Reason, row.PullRequestNumber, row.PullRequestUrl, row.Running, row.HeadCommit, report, review, row.SentBack);
+        var trial = row.TrialState is { } state
+            ? new SetupTrial(state, row.TrialCommit!, row.TrialWorker, Utc(row.TrialStartedAt), Utc(row.TrialEndedAt),
+                row is { TrialStartedAt: { } started, TrialEndedAt: { } ended } ? SetupText.Minutes(started, ended) : null,
+                row.TrialExitCode, row.TrialEndedAt is null ? null : row.TrialOutput)
+            : null;
+        return new SetupRun(row.Number, row.Branch, row.State, row.Reason, row.PullRequestNumber, row.PullRequestUrl, row.Running, row.HeadCommit, report, review, row.SentBack, trial);
     }
 
     /// <summary>
@@ -965,5 +992,8 @@ public static class SetupRunStore
 
     private sealed record ToReview(int Number, string Branch, int PullRequest, string Commit, string Report, int? ExitCode, string? Output);
 
-    private sealed record NewestRow(int Number, string Branch, string State, string? Reason, int? PullRequestNumber, string? PullRequestUrl, bool Running, string? HeadCommit, string? Report, string? Verdict, bool SentBack);
+    private static DateTimeOffset? Utc(DateTime? at) => at is { } value ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null;
+
+    private sealed record NewestRow(int Number, string Branch, string State, string? Reason, int? PullRequestNumber, string? PullRequestUrl, bool Running, string? HeadCommit, string? Report, string? Verdict, bool SentBack,
+        string? TrialState, string? TrialCommit, string? TrialWorker, DateTime? TrialStartedAt, DateTime? TrialEndedAt, int? TrialExitCode, string? TrialOutput);
 }

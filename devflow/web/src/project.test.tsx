@@ -57,6 +57,8 @@ import {
 	STEP_TITLES,
 	STEP_TO_COME,
 	setupWorkerLine,
+	TRIAL_BUILDING,
+	trialRunningLine,
 } from "./setup";
 import { NOTHING_LISTED, type ProjectValueList, VALUES_LINE } from "./values";
 
@@ -541,6 +543,98 @@ describe("a project's setup", () => {
 		// Merged from the step as the owner, at the commit shown.
 		fireEvent.click(within(run).getByRole("button", { name: "Merge" }));
 		await waitFor(() => expect(mergeSetup).toHaveBeenCalledWith(ID, HEAD));
+	});
+
+	/** The setup's head tried: `trial` its newest trial. */
+	const trying = (
+		state: string,
+		trial: Partial<NonNullable<NonNullable<ProjectSetup["setup"]>["trial"]>>,
+	): ProjectSetup => ({
+		...waiting,
+		setup: {
+			...(waiting.setup as NonNullable<ProjectSetup["setup"]>),
+			state,
+			reason: null,
+			pull_request_number: null,
+			pull_request_url: null,
+			review: null,
+			trial: {
+				state: "checking",
+				commit: HEAD,
+				worker: "devflow-fodr-trial",
+				started_at: "2026-12-05T10:00:00Z",
+				ended_at: null,
+				minutes: null,
+				exit_code: null,
+				output: null,
+				...trial,
+			},
+		},
+	});
+
+	test("the setup step shows its trial while it runs, then how it ended", async () => {
+		renderPage({
+			setup: trying("trying", { state: "building", worker: null }),
+		});
+		let trial = await screen.findByRole("region", { name: "The trial" });
+		expect(within(trial).getByText("Running")).toBeTruthy();
+		expect(
+			within(trial).getByText(TRIAL_BUILDING, { exact: false }),
+		).toBeTruthy();
+		cleanup();
+
+		renderPage({ setup: trying("trying", {}) });
+		const run = await screen.findByRole("region", { name: "The setup run" });
+		expect(within(run).getByText("Being tried")).toBeTruthy();
+		trial = within(run).getByRole("region", { name: "The trial" });
+		expect(
+			within(trial).getByText(
+				trialRunningLine("devflow-fodr-trial", "2026-12-05T10:00:00Z"),
+				{ exact: false },
+			),
+		).toBeTruthy();
+		expect(
+			within(trial).queryByText("Its output, the last 200 lines"),
+		).toBeNull();
+		cleanup();
+
+		renderPage({
+			setup: trying("checking", {
+				state: "passed",
+				ended_at: "2026-12-05T10:04:00Z",
+				minutes: 4,
+				exit_code: 0,
+				output: "All 12 tests passed",
+			}),
+		});
+		trial = await screen.findByRole("region", { name: "The trial" });
+		expect(within(trial).getByText("Passed")).toBeTruthy();
+		expect(
+			within(trial).getByText("Tried on devflow-fodr-trial: passed in 4 min.", {
+				exact: false,
+			}),
+		).toBeTruthy();
+		expect(within(trial).queryByText("All 12 tests passed")).toBeNull();
+		cleanup();
+
+		renderPage({
+			setup: trying("fixing", {
+				state: "failed",
+				ended_at: "2026-12-05T10:02:00Z",
+				minutes: 2,
+				exit_code: 2,
+				output: "1 test failed",
+			}),
+		});
+		trial = await screen.findByRole("region", { name: "The trial" });
+		expect(within(trial).getByText("Failed")).toBeTruthy();
+		expect(
+			within(trial).getByText(
+				"Tried on devflow-fodr-trial: failed, its check exited with 2.",
+				{ exact: false },
+			),
+		).toBeTruthy();
+		expect(within(trial).getByText("1 test failed")).toBeTruthy();
 	});
 
 	/** The setup stopped before it had a pull request, twice in a row. */

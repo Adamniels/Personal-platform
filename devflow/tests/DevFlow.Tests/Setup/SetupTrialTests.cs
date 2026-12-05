@@ -199,4 +199,46 @@ public sealed class SetupTrialTests
         Assert.Equal((Job.Review, second), ((string)again["kind"]!, (string)again["to_review"]!["commit"]!));
     }
 
+    [Fact]
+    public async Task TheTrialIsInTheSetupsText()
+    {
+        await using var jobs = await Unset();
+        var head = await Written(jobs);
+
+        // Asked for, the setup route answers the trial waiting, of the head.
+        var trial = (await Steps(jobs))["setup"]!["trial"]!;
+        Assert.Equal(("wanted", head), ((string)trial["state"]!, (string)trial["commit"]!));
+        Assert.Null(trial["worker"]);
+
+        // Its machine builds its worker, which takes the check: checking, on that worker, since then.
+        // The project is read first, as on each minute, so its default branch is watched throughout.
+        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.User));
+        var key = await TrialKey(jobs);
+        Assert.Equal("building", (string)(await Steps(jobs))["setup"]!["trial"]!["state"]!);
+        var started = jobs.Routes.Time.GetUtcNow();
+        var worker = Guid.CreateVersion7();
+        var asked = await TrialAsks(jobs, key, worker, head);
+        var check = (await Workers.Workers.Json(asked)).AsObject();
+        await Wanted(jobs);
+        trial = (await Steps(jobs))["setup"]!["trial"]!;
+        Assert.Equal(("checking", TrialWorkerName), ((string)trial["state"]!, (string?)trial["worker"]));
+        Assert.Equal(started, DateTimeOffset.Parse((string)trial["started_at"]!, CultureInfo.InvariantCulture), TimeSpan.FromSeconds(1));
+        Assert.Null(trial["minutes"]);
+
+        // It passed, four minutes after it began.
+        jobs.Routes.Time.Advance(TimeSpan.FromMinutes(4));
+        await TrialEnds(jobs, key, worker, check, 0, TrialPassed);
+        await Wanted(jobs);
+        trial = (await Steps(jobs))["setup"]!["trial"]!;
+        Assert.Equal(("passed", 0, 4), ((string)trial["state"]!, (int)trial["exit_code"]!, (int)trial["minutes"]!));
+        Assert.Equal(TrialPassed, (string)trial["output"]!);
+        Assert.NotNull(trial["ended_at"]);
+
+        // The pull request opens at that head, saying so.
+        await Tend(jobs);
+        var opened = Assert.Single(jobs.Fake.Writes(Jobs.User), write => write.Kind == "pull_request");
+        Assert.Contains($"Tried on {TrialWorkerName}: passed in 4 min.", opened.Body, StringComparison.Ordinal);
+        Assert.Contains($"a worker built from the recipe at {head[..7]}", opened.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("cannot run the project's check", opened.Body, StringComparison.Ordinal);
+    }
 }

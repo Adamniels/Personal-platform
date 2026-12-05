@@ -1264,6 +1264,14 @@ recipe. Dev flow validates what it pushed instead, both files at the commit, jud
 check that failed; and the check that counts is the check at registration, which the first worker
 built from the merged recipe runs before any card.
 
+**Its recipe is tried before review.** Validation proves only that the files are well formed, and
+the check at registration runs only once the owner merged, so a recipe that does not build or a
+check that never passes would reach him reviewed but untried, and fail after his merge. A trial runs
+the check on a worker built from the head itself, before review, so the reviewer and the owner read
+only a recipe that passed, and a failure goes back to the setup agent with its output as a fix round,
+as a card's failed check does. A lost trial says nothing of the recipe, so it is tried once more
+before the setup stops, as a failure in its run is.
+
 **Its pull request always waits for the owner.** The recipe decides what runs as root in his
 containers on his machine, so whatever the project's settings, Dev flow never merges it: the merge
 check reads only cards, so no setting can reach it. It is reviewed and fixed like a card's first,
