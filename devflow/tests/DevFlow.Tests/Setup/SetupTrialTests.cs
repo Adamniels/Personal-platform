@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 
 using Dapper;
@@ -85,6 +86,84 @@ public sealed class SetupTrialTests
         Assert.Equal("reviewing", (await Setup(jobs)).State);
         var review = await Next(jobs);
         Assert.Equal((Job.Review, head), ((string)review["kind"]!, (string)review["to_review"]!["commit"]!));
+    }
+
+    [Fact]
+    public async Task AFailedTrialIsAFixRound()
+    {
+        await using var jobs = await Unset();
+        await Merging.Merged.Sql(jobs, "UPDATE project_settings SET fix_rounds_card = 1 WHERE project_id = @project");
+        var head = await Written(jobs);
+
+        // The check fails, printing more than 200 lines.
+        var output = string.Join('\n', Enumerable.Range(1, 250).Select(line => string.Create(CultureInfo.InvariantCulture, $"check line {line:D3}")));
+        await Tried(jobs, exit: 2, output: output);
+
+        // A fix round, counted against the project's rounds, and no pull request.
+        var setup = await Setup(jobs);
+        Assert.Equal(("fixing", 1, (int?)null), (setup.State, setup.FixRounds, setup.PullRequest));
+        Assert.Equal("Round 1 of 1: the trial of its recipe failed; a fix runs next", setup.Reason);
+        await Tend(jobs);
+        Assert.DoesNotContain(jobs.Fake.Writes(Jobs.User), write => write.Kind == "pull_request");
+
+        // The fix is a setup job from the head, in round 1, whose brief carries the check's exit code
+        // and its last 200 lines under "What to fix".
+        var fix = await Next(jobs);
+        Assert.Equal(Job.Setup, (string)fix["kind"]!);
+        Assert.Equal((head, 1), ((string)fix["to_fix"]!["commit"]!, (int)fix["to_fix"]!["round"]!));
+        var brief = (string)fix["brief"]!;
+        var whatToFix = brief[brief.IndexOf("## What to fix", StringComparison.Ordinal)..];
+        Assert.Contains("This is fix round 1 of 1: the trial of the recipe failed.", whatToFix, StringComparison.Ordinal);
+        Assert.Contains("### The trial that failed", whatToFix, StringComparison.Ordinal);
+        Assert.Contains($"`{head}`", whatToFix, StringComparison.Ordinal);
+        Assert.Contains("ended with exit code 2", whatToFix, StringComparison.Ordinal);
+        Assert.Contains("check line 051", whatToFix, StringComparison.Ordinal);
+        Assert.Contains("check line 250", whatToFix, StringComparison.Ordinal);
+        Assert.DoesNotContain("check line 050", brief, StringComparison.Ordinal);
+
+        // The fix moves the branch, and its trial fails too: the project's one round is used up,
+        // and the setup stops as a card's does.
+        var second = await Push(jobs, from: "devflow/setup");
+        Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, fix, Result(second, Report("Installs the test runner too.")))).Response.StatusCode);
+        await Wanted(jobs);
+        Assert.Equal("trying", (await Setup(jobs)).State);
+        Assert.Equal(second, await Tried(jobs, exit: 1, output: "still failing"));
+        setup = await Setup(jobs);
+        Assert.Equal(("stopped", 1), (setup.State, setup.FixRounds));
+        Assert.Equal(DevFlow.Fixing.FixRounds.UsedUp, setup.Reason);
+        Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next(SetupWorker)).Response.StatusCode);
+        await Tend(jobs);
+        Assert.DoesNotContain(jobs.Fake.Writes(Jobs.User), write => write.Kind == "pull_request");
+    }
+
+    /// <summary>A lost trial is no verdict on the recipe: the head is tried again once, and the
+    /// second lost in a row stops the setup, as a failure in its run does.</summary>
+    [Fact]
+    public async Task ALostTrialIsTriedAgainOnce()
+    {
+        await using var jobs = await Unset();
+        var head = await Written(jobs);
+
+        // Its machine took the slot's key, but its worker never took the check within the hour:
+        // the read that finds it ends it lost, and the same head is asked for again.
+        await TrialKey(jobs);
+        jobs.Routes.Time.Advance(DevFlow.Trials.TrialStore.BuildingLimit + TimeSpan.FromMinutes(1));
+        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.User));
+        Assert.Equal([(head, "lost"), (head, "wanted")], await TrialRows(jobs));
+        var setup = await Setup(jobs);
+        Assert.Equal(("trying", 1), (setup.State, setup.Failures));
+        Assert.Equal(DevFlow.Setup.SetupRunStore.TrialLostOnce(DevFlow.Trials.TrialStore.NeverTaken), setup.Reason);
+
+        // Lost again: it stops, with why, and no pull request opens.
+        await TrialKey(jobs);
+        jobs.Routes.Time.Advance(DevFlow.Trials.TrialStore.BuildingLimit + TimeSpan.FromMinutes(1));
+        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.User));
+        setup = await Setup(jobs);
+        Assert.Equal(("stopped", (int?)null), (setup.State, setup.PullRequest));
+        Assert.Equal(DevFlow.Setup.SetupRunStore.TrialLostTwice(DevFlow.Trials.TrialStore.NeverTaken), setup.Reason);
+        Assert.Equal(2, await Trials(jobs));
+        await Tend(jobs);
+        Assert.DoesNotContain(jobs.Fake.Writes(Jobs.User), write => write.Kind == "pull_request");
     }
 
     [Fact]

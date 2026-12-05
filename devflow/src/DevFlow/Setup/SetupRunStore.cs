@@ -31,7 +31,9 @@ namespace DevFlow.Setup;
 /// one the project needed because its <c>.devflow/</c> was not valid.</param>
 /// <param name="Earlier">What its earlier try on its branch left, when it failed in it, by
 /// <see cref="EarlierTries.OfSetup"/>; null for none.</param>
-public sealed record ClaimedSetup(Guid RunId, int Number, string Branch, string Base, string? FromCommit, int? Round, string? Report, ReviewVerdict? Review, IReadOnlyList<string> Comments, Briefs.SetupSentBack? SentBack, Briefs.BriefEarlierTry? Earlier = null);
+/// <param name="Trial">The failed trial the fix answers, null when a review or the owner's comment
+/// started it.</param>
+public sealed record ClaimedSetup(Guid RunId, int Number, string Branch, string Base, string? FromCommit, int? Round, string? Report, ReviewVerdict? Review, IReadOnlyList<string> Comments, Briefs.SetupSentBack? SentBack, Briefs.BriefEarlierTry? Earlier = null, Briefs.BriefFailedTrial? Trial = null);
 
 /// <summary>A setup taken for its review, with the run made for it and what the review reads.</summary>
 /// <param name="RunId">The review run's id, the job's.</param>
@@ -98,6 +100,13 @@ public static class SetupRunStore
 
     /// <summary>What a setup whose run succeeded and was valid says while its recipe is tried.</summary>
     public const string Trying = "Written, and valid; a worker built from its recipe runs the project's check next";
+
+    /// <summary>What a setup whose trial was lost says while the trial asked again in its place
+    /// waits: a lost trial is no verdict on the recipe, so it is tried once more.</summary>
+    public static string TrialLostOnce(string why) => RunStore.Cut($"The trial was lost, so it is tried again: {why}");
+
+    /// <summary>Why a setup whose trial was lost twice in a row stopped.</summary>
+    public static string TrialLostTwice(string why) => RunStore.Cut($"The trial was lost twice in a row: {why}");
 
     /// <summary>What a setup whose pull request is open says until it is reviewed.</summary>
     public const string ToReviewReason = "Its pull request is open; the reviewer reads it next";
@@ -312,8 +321,10 @@ public static class SetupRunStore
                    coalesce(s.fix_comments, '[]'::jsonb)::text AS Comments,
                    (SELECT r.report::text FROM runs r WHERE r.project_id = s.project_id AND r.setup_number = s.number AND r.kind = 'setup'
                     AND r.result = 'succeeded' ORDER BY r.started_at DESC, r.id DESC LIMIT 1) AS Report,
-                   (SELECT v.report::text FROM runs v WHERE v.project_id = s.project_id AND v.id = s.fix_review_id) AS Verdict
+                   (SELECT v.report::text FROM runs v WHERE v.project_id = s.project_id AND v.id = s.fix_review_id) AS Verdict,
+                   t.commit AS TrialCommit, t.exit_code AS TrialExitCode, t.output AS TrialOutput
             FROM setups s
+            LEFT JOIN recipe_trials t ON t.id = s.fix_trial_id AND t.project_id = s.project_id
             WHERE {Fixable} AND {NeedsSetup}
             ORDER BY s.number LIMIT 1 FOR UPDATE OF s SKIP LOCKED
             """,
@@ -325,6 +336,7 @@ public static class SetupRunStore
             return null;
         }
 
+        var trial = setup.TrialCommit is { } tried ? new Briefs.BriefFailedTrial(tried, setup.TrialExitCode, setup.TrialOutput ?? "") : null;
         var comments = JsonSerializer.Deserialize<List<string>>(setup.Comments) ?? [];
         ReviewVerdict? review = null;
         if (setup.Verdict is { } verdict)
@@ -334,7 +346,7 @@ public static class SetupRunStore
         }
 
         var claimed = new ClaimedSetup(Guid.CreateVersion7(now), setup.Number, setup.Branch, defaultBranch, setup.FromCommit, setup.Round, setup.Report, review, comments, await SentBackOf(transaction, projectId, setup.Number, cancellationToken),
-            await EarlierTries.OfSetup(transaction, projectId, setup.Number, setup.Branch, cancellationToken));
+            await EarlierTries.OfSetup(transaction, projectId, setup.Number, setup.Branch, cancellationToken), trial);
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             UPDATE setups SET reason = @reason, changed_at = @now WHERE project_id = @projectId AND number = @number
@@ -566,6 +578,7 @@ public static class SetupRunStore
                 fix_round = CASE WHEN @changes THEN @round ELSE fix_round END,
                 fix_review_id = CASE WHEN @changes THEN @runId ELSE fix_review_id END,
                 fix_comments = CASE WHEN @changes OR (@succeeded AND @kind = 'setup') THEN NULL ELSE fix_comments END,
+                fix_trial_id = CASE WHEN @changes OR (@succeeded AND @kind = 'setup') THEN NULL ELSE fix_trial_id END,
                 trial_id = coalesce(@trial, trial_id),
                 changed_at = @now
             WHERE project_id = @projectId AND number = @number AND state <> 'done'
@@ -609,16 +622,23 @@ public static class SetupRunStore
 
     /// <summary>
     /// Moves the project's setup trying a trial that has now ended, inside the transaction that
-    /// ended it, under the project's lock: passed, its pull request opens next, or, open already,
-    /// its head goes to review. Nothing for a setup that is not trying, such as one whose pull
-    /// request was closed or merged meanwhile, nor for a trial of anything else.
+    /// ended it, under the project's lock. Passed: its pull request opens next, or, open already,
+    /// its head goes to review. Failed, its check exiting other than 0 or its image not built: a fix
+    /// round answering the trial, as a card's failed recheck starts one, counted against the
+    /// project's <c>fix_rounds_card</c> as read now, and once they are used up it stops, as a card's
+    /// does. Lost, which is no verdict on the recipe: a trial of the same head is asked for again
+    /// once, and the second lost in a row stops it, the setup's failures counting them as they count
+    /// its runs'. Nothing for a setup that is not trying, such as one whose pull request was closed
+    /// or merged meanwhile, nor for a trial of anything else.
     /// </summary>
     internal static async Task TrialEnded(NpgsqlTransaction transaction, Guid projectId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         var ended = await transaction.Connection!.QuerySingleOrDefaultAsync<EndedTrial>(new CommandDefinition(
             """
-            SELECT s.number AS Number, t.state AS State
+            SELECT s.number AS Number, s.fix_rounds AS FixRounds, s.failures AS Failures,
+                   coalesce((SELECT ps.fix_rounds_card FROM project_settings ps WHERE ps.project_id = s.project_id), 0) AS MostRounds,
+                   t.id AS TrialId, t.commit AS Commit, t.state AS State, t.output AS Output
             FROM setups s JOIN recipe_trials t ON t.id = s.trial_id AND t.project_id = s.project_id
             WHERE s.project_id = @projectId AND s.state = 'trying' AND t.ended_at IS NOT NULL
             FOR UPDATE OF s
@@ -626,26 +646,48 @@ public static class SetupRunStore
             new { projectId },
             transaction,
             cancellationToken: cancellationToken));
-        if (ended is null || ended.State != "passed")
+        if (ended is null)
         {
             return;
         }
 
-        await transaction.Connection!.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE setups SET
+        var why = ended.Output ?? "";
+        var (sql, values) = ended.State switch
+        {
+            "passed" => (
+                """
                 state = CASE WHEN pull_request_number IS NULL THEN 'checking' ELSE 'reviewing' END,
                 reason = CASE WHEN pull_request_number IS NULL THEN @opening ELSE @toReview END,
-                failures = 0, changed_at = @now
-            WHERE project_id = @projectId AND number = @number AND state = 'trying'
-            """,
-            new { projectId, number = ended.Number, opening = Opening, toReview = ToReviewReason, now },
+                failures = 0
+                """,
+                new DynamicParameters(new { opening = Opening, toReview = ToReviewReason })),
+            "failed" when ended.FixRounds >= ended.MostRounds => (
+                "state = 'stopped', reason = @reason, failures = 0",
+                new DynamicParameters(new { reason = FixRounds.UsedUp })),
+            "failed" => (
+                """
+                state = 'fixing', reason = @reason, failures = 0, fix_rounds = @round, fix_round = @round,
+                fix_review_id = NULL, fix_comments = NULL, fix_trial_id = @trialId
+                """,
+                new DynamicParameters(new { reason = FixRounds.TrialFailed(ended.FixRounds + 1, ended.MostRounds), round = ended.FixRounds + 1, trialId = ended.TrialId })),
+            _ when ended.Failures == 0 => (
+                "reason = @reason, failures = 1, trial_id = @again",
+                new DynamicParameters(new { reason = TrialLostOnce(why), again = await Trials.TrialStore.AskIn(transaction, projectId, ended.Commit, now, cancellationToken) })),
+            _ => (
+                "state = 'stopped', reason = @reason",
+                new DynamicParameters(new { reason = TrialLostTwice(why) })),
+        };
+        values.AddDynamicParams(new { projectId, number = ended.Number, now });
+        await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            $"UPDATE setups SET {sql}, changed_at = @now WHERE project_id = @projectId AND number = @number AND state = 'trying'",
+            values,
             transaction,
             cancellationToken: cancellationToken));
     }
 
-    /// <summary>The setups of the project whose pull request is to be opened, one written and valid,
-    /// and those whose body was written from an older run than their newest that succeeded. Each
+    /// <summary>The setups of the project whose pull request is to be opened, one written, valid and
+    /// tried, and those whose body was written from an older run than their newest that succeeded,
+    /// once a trial of that run's head passed, so a body never names an untried head. Each
     /// with that run's report, as stored. A setup that stopped before it had a pull request gets
     /// none: it is run again from its step, see <see cref="RunAgain"/>.</summary>
     public static async Task<IReadOnlyList<PendingSetup>> Pending(UserDb database, Guid userId, Guid projectId, CancellationToken cancellationToken)
@@ -660,6 +702,7 @@ public static class SetupRunStore
                           AND runs.report IS NOT NULL AND runs.head_commit IS NOT NULL AND runs.result = 'succeeded'
                           ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1) b ON true
             WHERE s.project_id = @projectId
+              AND EXISTS (SELECT 1 FROM recipe_trials t WHERE t.project_id = s.project_id AND t.commit = b.head_commit AND t.state = 'passed')
               AND ((s.pull_request_number IS NULL AND s.state = 'checking')
                    OR (s.pull_request_number IS NOT NULL AND s.state IN ('reviewing', 'fixing', 'waiting_for_owner') AND s.body_run_id IS DISTINCT FROM b.id))
             ORDER BY s.number
@@ -757,7 +800,7 @@ public static class SetupRunStore
                 $"""
                 UPDATE setups s SET
                     state = CASE WHEN {BranchHeadOf} IS NULL THEN 'queued' ELSE 'fixing' END,
-                    reason = @reason, fix_round = NULL, fix_review_id = NULL, failures = 0,
+                    reason = @reason, fix_round = NULL, fix_review_id = NULL, fix_trial_id = NULL, failures = 0,
                     fix_comments = coalesce(s.fix_comments, '[]'::jsonb) || @comments::jsonb,
                     pull_request_number = CASE WHEN @closed THEN NULL ELSE s.pull_request_number END,
                     pull_request_url = CASE WHEN @closed THEN NULL ELSE s.pull_request_url END,
@@ -786,7 +829,7 @@ public static class SetupRunStore
             $"""
             UPDATE setups s SET
                 state = CASE WHEN {BranchHeadOf} IS NULL THEN 'queued' ELSE 'fixing' END,
-                reason = @reason, fix_round = NULL, fix_review_id = NULL, failures = 0,
+                reason = @reason, fix_round = NULL, fix_review_id = NULL, fix_trial_id = NULL, failures = 0,
                 fix_comments = coalesce(s.fix_comments, '[]'::jsonb) || @comments::jsonb,
                 changed_at = @now
             WHERE s.project_id = @projectId AND s.state = 'stopped' AND s.pull_request_number IS NULL AND NOT {Running} AND {NeedsSetup}
@@ -916,9 +959,9 @@ public static class SetupRunStore
         return SetupReport.TryReadStored(document.RootElement, out var report) ? report : null;
     }
 
-    private sealed record EndedTrial(int Number, string State);
+    private sealed record EndedTrial(int Number, int FixRounds, int Failures, int MostRounds, Guid TrialId, string Commit, string State, string? Output);
 
-    private sealed record ToFix(int Number, string Branch, string FromCommit, int? Round, Guid? ReviewId, string Comments, string? Report, string? Verdict);
+    private sealed record ToFix(int Number, string Branch, string FromCommit, int? Round, Guid? ReviewId, string Comments, string? Report, string? Verdict, string? TrialCommit, int? TrialExitCode, string? TrialOutput);
 
     private sealed record ToReview(int Number, string Branch, int PullRequest, string Commit, string Report, int? ExitCode, string? Output);
 

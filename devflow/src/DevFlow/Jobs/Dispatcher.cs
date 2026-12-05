@@ -571,7 +571,7 @@ public sealed partial class Dispatcher(
 
             var ciChanges = CiGrant.ChangesFor(run.AgentsChangeCi, grant!);
             var fix = claimed.FromCommit is not null || claimed.Comments.Count > 0
-                ? new FixInput(claimed.FromCommit is null ? null : claimed.Round, claimed.Report, claimed.Review, claimed.Comments, run.FixRoundsCard)
+                ? new FixInput(claimed.FromCommit is null ? null : claimed.Round, claimed.Report, claimed.Review, claimed.Comments, run.FixRoundsCard, Trial: claimed.Trial)
                 : null;
             await JobStore.RecordModel(transaction, claimed.RunId, run.ModelFor(Job.Setup), credential, cancellationToken);
             await JobStore.RecordCiChanges(transaction, claimed.RunId, ciChanges, cancellationToken);
