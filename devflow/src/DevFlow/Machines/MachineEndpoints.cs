@@ -84,13 +84,13 @@ public static class MachineEndpoints
 
         routes.MapPost(MachineApi.SyncPath, (MachineSyncRequest request, HttpContext context, [FromServices] MachineStore store) => Sync(request, context, store, image))
             .MachineRoute("machineSync", "A machine reports what it runs and is told its slots",
-                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false; and slots, how each slot stands on the machine as the program last reconciled it, at most 256, each slot_id, given once, state, starting, building, rebuilding, replacing, running, waiting or failed, and problem, 1 to 500 characters, not only spaces, or null. Stores each reported slot's state and problem when it is one of the machine's, a slot it says nothing of keeping what it had, and another machine's changing nothing. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker or setup, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, null for a setup slot, busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost, and retry, true once after the owner pressed \"Try again\" on the slot, which this sync clears, so the program tries again at once a build or a start that failed. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
+                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false; and slots, how each slot stands on the machine as the program last reconciled it, at most 256, each slot_id, given once, state, starting, building, rebuilding, replacing, running, waiting or failed, and problem, 1 to 500 characters, not only spaces, or null. Stores each reported slot's state and problem when it is one of the machine's, a slot it says nothing of keeping what it had, and another machine's changing nothing. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker, setup or trial, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, the commit of the trial it is for for a trial slot, null for a setup slot, trial, the trial a trial slot is for, the oldest of its project's not ended, null for any other slot and for a trial slot no trial wants, busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost, and retry, true once after the owner pressed \"Try again\" on the slot, which this sync clears, so the program tries again at once a build or a start that failed. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
                 StatusCodes.Status422UnprocessableEntity)
             .Produces<MachineSyncAnswer>(StatusCodes.Status200OK);
 
         routes.MapPost(MachineApi.SlotKeyRoute, SlotKey)
             .MachineRoute("machineSlotKey", "A machine gets a new key for one of its slots",
-                "A new worker key for the slot, dfw_ and the base64url of 32 random bytes, answered this once as key with Cache-Control: no-store, which the machine program hands the worker it starts there through its environment. Dev flow keeps only its SHA-256. It replaces the slot's last key at once, so a worker holding that one is refused from its next request; another slot's key is untouched. The program asks for one each time it starts a worker. 409 for a slot of the machine's that is not wanted, since no worker is to start in it; 404 for any other slot, another machine's or another user's among them, the same as for none.",
+                "A new worker key for the slot, dfw_ and the base64url of 32 random bytes, answered this once as key with Cache-Control: no-store, which the machine program hands the worker it starts there through its environment. Dev flow keeps only its SHA-256. It replaces the slot's last key at once, so a worker holding that one is refused from its next request; another slot's key is untouched. The program asks for one each time it starts a worker; for a trial slot, the trial it is for begins building. 409 for a slot of the machine's that is not wanted, since no worker is to start in it; 404 for any other slot, another machine's or another user's among them, the same as for none.",
                 StatusCodes.Status404NotFound, StatusCodes.Status409Conflict)
             .Produces<SlotKeyAnswer>(StatusCodes.Status200OK);
 
@@ -100,6 +100,11 @@ public static class MachineEndpoints
                 StatusCodes.Status404NotFound, StatusCodes.Status503ServiceUnavailable)
             .Produces<string>(StatusCodes.Status200OK, "text/plain")
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        routes.MapPost(MachineApi.TrialBuildFailedRoute, TrialBuildFailed)
+            .MachineRoute("machineTrialBuildFailed", "A machine reports that a trial's image failed to build",
+                $"output, the build's last lines, 1 to {Trials.TrialStore.MostOutput:N0} characters. The trial, while it waits or builds, ends failed with them and no exit code, its last 200 lines kept, and its project's trial slot moves to its next trial or is no longer wanted. 204, also for a trial that had ended already, which keeps how it ended. 404 for a trial whose project has no trial slot on the machine, another machine's and another user's among them, the same as for none. 422 naming output when it is missing or breaks its rule.",
+                StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity);
 
         routes.MapGet(MachineApi.BaseContextPath, (HttpContext context, [FromServices] BaseContext packed) => BaseContextAnswer(context, packed, image))
             .MachineRoute("machineBaseContext", "A machine fetches the base image's build context",
@@ -225,11 +230,26 @@ public static class MachineEndpoints
         }
     }
 
-    private static async Task<Results<Ok<SlotKeyAnswer>, ProblemHttpResult>> SlotKey(Guid id, HttpContext context, [FromServices] WorkerKeys keys)
+    private static async Task<Results<NoContent, ProblemHttpResult>> TrialBuildFailed(Guid id, TrialBuildFailedRequest request, HttpContext context, [FromServices] Trials.TrialStore trials)
+    {
+        if (request.Output is not { } output || output.Trim().Length == 0 || output.Length > Trials.TrialStore.MostOutput)
+        {
+            return WorkerEndpoints.Invalid(new Dictionary<string, string[]> { ["output"] = [$"must be text of 1 to {Trials.TrialStore.MostOutput} characters, not only spaces"] });
+        }
+
+        return await trials.BuildFailed(context.Machine(), id, output, context.RequestAborted) == Trials.TrialStore.BuildFailure.Recorded
+            ? TypedResults.NoContent()
+            : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such trial", detail: "this machine has no trial slot for such a trial");
+    }
+
+    private static async Task<Results<Ok<SlotKeyAnswer>, ProblemHttpResult>> SlotKey(Guid id, HttpContext context, [FromServices] WorkerKeys keys, [FromServices] Trials.TrialStore trials)
     {
         switch (await keys.Make(context.Machine(), id, context.RequestAborted))
         {
             case Workers.SlotKey.Made { Key: var key }:
+                // A trial slot's worker starting is its trial building, recorded apart, under the
+                // project's row, so it never waits on a trial's end the other way round.
+                await trials.Building(context.Machine(), id, context.RequestAborted);
                 // Sent once, and kept by no cache on the way.
                 context.Response.Headers.CacheControl = "no-store";
                 return TypedResults.Ok(new SlotKeyAnswer(key));

@@ -68,7 +68,7 @@ public sealed class MachineSyncTests
         var slots = answer["slots"]!.AsArray().Select(slot => slot!.AsObject()).ToList();
         foreach (var slot in slots)
         {
-            Assert.Equal(["id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy", "retry"], slot.Select(pair => pair.Key));
+            Assert.Equal(["id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy", "retry", "trial"], slot.Select(pair => pair.Key));
         }
 
         // Every slot on the Mac mini, and none on the build box or Bob's.

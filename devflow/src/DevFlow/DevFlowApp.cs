@@ -128,6 +128,9 @@ public static class DevFlowApp
         // Merging and sending back from the page, as the user and never as the app. See "Acting
         // from the page" in devflow/README.md.
         builder.Services.AddSingleton(new ActionStore(database));
+        // Trials of a recipe at a commit, each one check on a worker built from that commit's
+        // .devflow/. See "Trying a recipe" in devflow/README.md.
+        builder.Services.AddSingleton(provider => new Trials.TrialStore(database, provider.GetRequiredService<TimeProvider>()));
         // Each project's worker key, and the second way a request authenticates, a worker's key,
         // which leads to its project's user. See "Workers" in devflow/README.md.
         builder.Services.AddSingleton(provider => new WorkerKeys(database, provider.GetRequiredService<TimeProvider>()));
@@ -195,7 +198,8 @@ public static class DevFlowApp
             provider.GetRequiredService<WorkerImage>(),
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<ILogger<Dispatcher>>(),
-            provider.GetRequiredService<ProjectValues>()));
+            provider.GetRequiredService<ProjectValues>(),
+            provider.GetRequiredService<Trials.TrialStore>()));
         // Opening each built card's pull request as the app, on the same minute as the reads. See
         // "The pull request Dev flow opens" in devflow/README.md.
         builder.Services.AddSingleton(provider => new PullRequestOpener(

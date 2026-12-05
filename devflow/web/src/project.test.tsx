@@ -1813,11 +1813,17 @@ describe("the workers", () => {
 						slot_number: 1,
 						rebuild: "base_image",
 					},
+					{
+						...worker("fodr-trial", "2026-11-17T11:59:00+00:00"),
+						machine_name: "build-box",
+						slot_kind: "trial",
+						slot_number: 1,
+					},
 				],
 			},
 		});
 
-		const [mini, box, setup] = within(
+		const [mini, box, setup, trial] = within(
 			await screen.findByRole("list", { name: "Workers" }),
 		).getAllByRole("listitem");
 		expect(
@@ -1833,6 +1839,11 @@ describe("the workers", () => {
 		).toBeTruthy();
 		expect(
 			within(setup as HTMLElement).getByText("On build-box, the setup worker"),
+		).toBeTruthy();
+		expect(
+			within(trial as HTMLElement).getByText(
+				"On build-box, the worker trying a recipe",
+			),
 		).toBeTruthy();
 		expect(
 			within(setup as HTMLElement).getByText(
