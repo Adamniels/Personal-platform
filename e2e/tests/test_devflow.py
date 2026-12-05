@@ -2885,6 +2885,66 @@ def test_board_shows_a_refusal_on_the_card(
     capture(page, "devflow-board-refused")
 
 
+def test_board_on_the_phone(page: Page, invite_code: str, base_url: str, devflow_world):
+    page.set_viewport_size(VIEWPORTS["phone"])
+    register_and_log_in(page, invite_code, base_url)
+    # The board's world, with a step of mine that nothing blocks.
+    world = _board_world()
+    add_issue(world, 91, "Change the branch protection", labels=["owner-task"])
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    registered(page, base_url, project)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+    page.reload()
+
+    # One column at a time: the tabs, each with its count, in place of the
+    # header row; Needs you chosen first, as it holds my step.
+    board = page.get_by_role("region", name="Board", exact=True)
+    tabs = board.get_by_role("tablist", name="Columns")
+    expect(tabs.get_by_role("tab")).to_have_text(
+        ["Backlog 2", "Queued 2", "In progress 0", "Needs you 1", "Done 0"]
+    )
+    expect(board.get_by_role("list", name="Columns")).to_be_hidden()
+    needs_you = tabs.get_by_role("tab", name=re.compile(r"^Needs you \d+$"))
+    expect(needs_you).to_have_attribute("aria-selected", "true")
+    step = _board_card(page, 91)
+    expect(step).to_be_visible()
+    expect(_board_card(page, 12)).to_be_hidden()
+    # The feature with nothing there folds to one line.
+    expect(
+        board.get_by_text("Features and their cards has nothing here", exact=True)
+    ).to_be_visible()
+
+    # Choosing Queued shows the queued cards, and not my step.
+    _board_column(page, "Queued")
+    expect(_board_card(page, 12)).to_be_visible()
+    expect(_board_card(page, 13)).to_be_visible()
+    expect(step).to_be_hidden()
+    assert_nothing_scrolls_sideways(page)
+
+    # Back in Needs you, my step has Done beside Open, each 44px high at
+    # least; Done closes it, as the menu's does.
+    _board_column(page, "Needs you")
+    done = step.get_by_role("button", name="Done #91", exact=True)
+    opened = step.get_by_role("button", name="Open #91", exact=True)
+    expect(done).to_be_visible()
+    expect(opened).to_be_visible()
+    for button in (done, opened):
+        assert button.bounding_box()["height"] >= 44, button.bounding_box()
+    done.click()
+    expect(needs_you).to_have_text("Needs you 0")
+    expect(_board_cell(page, "On their own", "Done")).to_contain_text("#91")
+    closed = [
+        (write["number"], write["by"], write.get("purpose"))
+        for write in _writes(page)
+        if write["kind"] == "issue_closed"
+    ]
+    assert closed == [(91, "octo-owner", None)], closed
+
+
 def test_board_merges_a_card_from_its_menu(
     page: Page, invite_code: str, base_url: str, devflow_world
 ):

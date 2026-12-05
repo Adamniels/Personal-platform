@@ -27,6 +27,12 @@
 	display: none;
 }
 
+/* The buttons of a card that needs the owner: drawn on phone alone, where a
+   button is --control-h, 44px, high. */
+.cardButtons {
+	display: none;
+}
+
 /* A lane with nothing in the chosen column, as one line: drawn on phone
    alone. */
 .nothingHere {
@@ -311,6 +317,18 @@ a.number:hover {
 		display: flex;
 	}
 
+	/* Each tab's count under its label, as board-phone.png draws them, so a
+	   label has the tab's whole width before it is cut with an ellipsis; both
+	   fit in the 44px a tab is on phone. */
+	.tabs [role="tab"] {
+		flex-direction: column;
+		gap: 0;
+	}
+
+	.tabs [role="tab"] > * {
+		max-width: 100%;
+	}
+
 	.cell {
 		display: none;
 	}
@@ -325,6 +343,13 @@ a.number:hover {
 
 	.nothing > .grid {
 		display: none;
+	}
+
+	.cardButtons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		margin-top: var(--space-2);
 	}
 
 	.nothingHere {

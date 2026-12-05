@@ -494,7 +494,7 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   feature, `collapsed` in the answer, starts collapsed to one line on `--surface-2`: its title,
   and "Merged · <merged_on>". A feature's open header ends with its "…" menu, below, and, while its
   `actions` hold `start`, a secondary "Start feature" before it, which posts `start` on its parent.
-  The board has no primary button.
+  The board has no primary button on desktop; on phone, the first card's Merge, below.
 - **A lane's cells**, one per column, each the group named by its column, `--surface-2`,
   `--radius-md`, padding and gap `--space-2`, its cards in the answer's order.
 - **A card**, by "Kanban column and card": its number in mono and its title at weight 500, both a
@@ -521,9 +521,28 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   header, in `--danger`, weight 500, as "Error: <title>. <detail>", the board left as it is, until
   the next read.
 
-Every title and line came from GitHub or Dev flow and is shown as text. Below 640px, until the
-board on the phone has its own layout, the columns' row is hidden and each lane shows its five
-cells stacked, each with its column's name above its cards, so nothing scrolls sideways.
+Every title and line came from GitHub or Dev flow and is shown as text.
+
+**On a phone**, below 640px, the board shows one column at a time, as `devflow/docs/board/board-phone.png`
+draws it. The layout is CSS alone, so nothing reads the window's width:
+
+- **The tabs.** The columns' row gives way to the package's `Tabs`, named "Columns", at the full
+  width, one tab per column with its count, a label that does not fit cut with an ellipsis. The
+  lanes are the chosen tab's panel. Which tab is chosen is the page's own state and is not
+  stored: until the owner chooses one it is Needs you while that holds a card, else the first
+  column that holds one, else Backlog, and it follows each read; once he chooses, a read keeps
+  his choice. From 640px the tabs are not drawn and every lane shows its five cells.
+- **A lane** shows its header, then the chosen column's cell alone, `--surface-2`. A lane with no
+  card in that column folds to one line in a bordered `--surface` box, "<title> has nothing
+  here", in place of its header and its cells.
+- **A card that needs the owner**, in Needs you, carries its main action as a button under its
+  tags: Merge when its `actions` hold `merge`, primary on the first such card of the board in its
+  lanes' order and secondary after it, since a page has at most one primary button; Done,
+  secondary, for a step of the owner. Each sits beside a secondary "Open", which opens the card's
+  page, or for an issue that is no card the issue on GitHub in a new tab when its address is
+  https. Each is named with its card's number, as "Merge #<n>", and acts through the same code
+  as the menu: Merge opens the same confirmation, Done posts `done`. Every button is
+  `--control-h` high, 44px on phone. From 640px they are not drawn, and the menu alone acts.
 
 A card's page, `src/card.tsx`, is at `/devflow/projects/<id>/cards/<number>`, under the Projects
 tab, which stays selected there, read from `GET /devflow/api/projects/{id}/cards/{number}` as it

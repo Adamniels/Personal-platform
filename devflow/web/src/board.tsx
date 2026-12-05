@@ -186,6 +186,22 @@ export function firstColumn(board: Board): string {
 	return COLUMN_KEYS.find((key) => countOf(board, key) > 0) ?? "backlog";
 }
 
+/** What merging a card names, when it waits for the owner's merge and
+ * offers it; null otherwise. */
+const mergeOf = (card: BoardCard): BoardMerge | null =>
+	card.column === "needs_you" && card.actions.includes("merge")
+		? card.merge
+		: null;
+
+/** The first card of the board, in its lanes' order, that offers its merge. */
+function firstMerge(board: Board): number | null {
+	for (const lane of board.lanes) {
+		const card = lane.cards.find((each) => mergeOf(each) !== null);
+		if (card !== undefined) return card.number;
+	}
+	return null;
+}
+
 /** The lane's name, its region's label and the chevron's subject. */
 const laneName = (lane: BoardLane) =>
 	lane.kind === "own" || lane.number === null
@@ -264,6 +280,7 @@ export function BoardPanel({
 	const [writing, setWriting] = useState<number | null>(null);
 
 	const acting: Acting = {
+		primaryMerge: board ? firstMerge(board) : null,
 		busy: (number) => busy.has(number),
 		refusal: (number) =>
 			refusals.board === board ? (refusals.said.get(number) ?? null) : null,
@@ -360,6 +377,9 @@ export function BoardPanel({
 
 /** What a card or a lane needs to act, from the board that holds it. */
 type Acting = {
+	/** The card whose Merge button is primary on phone, the first one of the
+	 * page, since a page has at most one primary button; null when none. */
+	primaryMerge: number | null;
 	/** Whether an action on #number is under way. */
 	busy: (number: number) => boolean;
 	/** What the last action on #number was refused with, until the next
@@ -697,6 +717,7 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 					))}
 				</span>
 			)}
+			<CardButtons project={project} card={card} />
 			{acting.writing === card.number ? (
 				<CommentBox
 					label={`What should the developer change in #${card.number}?`}
@@ -705,6 +726,58 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 				/>
 			) : null}
 		</li>
+	);
+}
+
+/** A card that needs the owner's main action as a button, shown on phone
+ * alone: Merge, primary on the first such card of the page and secondary
+ * after it, or Done for a step of the owner, secondary; each beside a
+ * secondary Open. Both act through the same code as the menu. Nothing for
+ * any other card. */
+function CardButtons({ project, card }: { project: string; card: BoardCard }) {
+	const acting = useActing();
+	if (card.column !== "needs_you") return null;
+	const merge = mergeOf(card);
+	const done = card.actions.includes("done");
+	if (merge === null && !done) return null;
+	const busy = acting.busy(card.number);
+	const open = card.card
+		? () => navigate(cardPath(project, card.number))
+		: linkable(card.web_url)
+			? () => window.open(card.web_url, "_blank", "noreferrer")
+			: null;
+	return (
+		<div className={styles.cardButtons}>
+			{merge === null ? null : (
+				<Button
+					kind={acting.primaryMerge === card.number ? "primary" : "secondary"}
+					aria-label={`Merge #${card.number}`}
+					disabled={busy}
+					onClick={() => acting.confirm(card, merge)}
+				>
+					Merge
+				</Button>
+			)}
+			{done ? (
+				<Button
+					kind="secondary"
+					aria-label={`Done #${card.number}`}
+					disabled={busy}
+					onClick={() => acting.act(card.number, "done")}
+				>
+					Done
+				</Button>
+			) : null}
+			{open === null ? null : (
+				<Button
+					kind="secondary"
+					aria-label={`Open #${card.number}`}
+					onClick={open}
+				>
+					Open
+				</Button>
+			)}
+		</div>
 	);
 }
 

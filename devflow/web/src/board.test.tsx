@@ -435,6 +435,10 @@ describe("the board on the phone", () => {
 		// the package draws them on phone.
 		expect(rule(".columns", true)).toMatch(/display:\s*none/);
 		expect(rule('.tabs > [role="tablist"]', true)).toMatch(/display:\s*flex/);
+		// Each tab's count under its label, so the label has the tab's width.
+		expect(rule('.tabs [role="tab"]', true)).toMatch(
+			/flex-direction:\s*column/,
+		);
 		// They hold the lanes as the chosen tab's panel.
 		const panel = within(board()).getByRole("tabpanel");
 		expect(within(panel).getAllByRole("region")).toHaveLength(4);
@@ -555,6 +559,99 @@ describe("the board on the phone", () => {
 		expect(
 			within(laneOf("On their own")).getByText("On their own has nothing here"),
 		).toBeTruthy();
+	});
+
+	test("a card that needs you has its button", async () => {
+		const api = actions();
+		const merging: Board = {
+			...ACTING,
+			lanes: [
+				...ACTING.lanes,
+				lane(600, "building", [
+					card(601, "needs_you", "Approved. Waits for your merge", {
+						actions: ["review", "merge", "send_back"],
+						merge: {
+							head_commit: "0123456789abcdef0123456789abcdef01234567",
+							pull_request_number: 91,
+							base: "main",
+							decisions: 0,
+						},
+					}),
+				]),
+			],
+		};
+		renderBoard(merging, api);
+
+		// A card waiting for the owner's merge: Merge, primary on the first
+		// such card of the page, secondary after it, each beside Open.
+		const first = within(cell(laneOf("Feature #540"), "Needs you"));
+		const merge = first.getByRole("button", { name: "Merge #543" });
+		expect(merge.textContent).toBe("Merge");
+		expect(merge.className).toMatch(/primary/);
+		const open = first.getByRole("button", { name: "Open #543" });
+		expect(open.textContent).toBe("Open");
+		expect(open.className).toMatch(/secondary/);
+		const later = within(cell(laneOf("Feature #600"), "Needs you"));
+		expect(later.getByRole("button", { name: "Merge #601" }).className).toMatch(
+			/secondary/,
+		);
+
+		// A step of the owner: Done, secondary, beside Open.
+		const own = within(cell(laneOf("On their own"), "Needs you"));
+		const done = own.getByRole("button", { name: "Done #564" });
+		expect(done.textContent).toBe("Done");
+		expect(done.className).toMatch(/secondary/);
+		expect(own.getByRole("button", { name: "Open #564" })).toBeTruthy();
+
+		// A card that does not need the owner has none.
+		const queued = within(cell(laneOf("On their own"), "Queued"));
+		expect(queued.queryByRole("button", { name: /^(Merge|Done|Open) / })).toBe(
+			null,
+		);
+
+		// They show on phone only, where a button is --control-h, 44px high,
+		// which test_board_on_the_phone measures.
+		expect(rule(".cardButtons")).toMatch(/display:\s*none/);
+		expect(rule(".cardButtons", true)).toMatch(/display:\s*flex/);
+
+		// Merge acts as the menu's: the same confirmation, then the merge of
+		// the commit the board showed.
+		fireEvent.click(merge);
+		const dialog = screen.getByRole("dialog", {
+			name: "Merge #90 into main?",
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+		await settled();
+		expect(api.mergeCard).toHaveBeenCalledWith(
+			ID,
+			543,
+			"abcdef0123456789abcdef0123456789abcdef01",
+		);
+
+		// Done acts as the menu's: posted on the board's route at once.
+		fireEvent.click(done);
+		await settled();
+		expect(api.actOnBoard).toHaveBeenCalledWith(ID, 564, "done", undefined);
+		expect(api.reload).toHaveBeenCalled();
+
+		// Open opens the card's page, and an issue that is no card's on
+		// GitHub.
+		const pushed = vi.spyOn(window.history, "pushState");
+		fireEvent.click(open);
+		expect(pushed).toHaveBeenLastCalledWith(
+			null,
+			"",
+			`/devflow/projects/${ID}/cards/543`,
+		);
+		pushed.mockRestore();
+		const opened = vi.spyOn(window, "open").mockReturnValue(null);
+		fireEvent.click(own.getByRole("button", { name: "Open #564" }));
+		expect(opened).toHaveBeenCalledWith(
+			`${ISSUES}/564`,
+			"_blank",
+			"noreferrer",
+		);
+		opened.mockRestore();
 	});
 });
 
