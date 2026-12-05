@@ -6,18 +6,48 @@
 // page, its line and its tags. Read from the board's route, which reads what Dev flow stored,
 // never GitHub; every text from GitHub is shown as text. See "The board" and "A project's page"
 // in devflow/README.md, and the design in devflow/docs/board/.
-import { Badge, EmptyState, Status, type StatusTone } from "@platform/ui";
-import { type ReactNode, useId, useState } from "react";
+//
+// Every card and every feature's header has a "…" menu of what it offers, from its `actions`, in
+// the slice's order; a feature not started has "Start feature". Each action is posted as the
+// owner, and once done the board is read again; a refusal shows on the card until the next read.
+// See "Acting from the page" in devflow/README.md.
+import {
+	Badge,
+	Button,
+	EmptyState,
+	Menu,
+	MenuGroup,
+	MenuItem,
+	MenuLink,
+	MenuRadio,
+	MenuSeparator,
+	Status,
+	type StatusTone,
+} from "@platform/ui";
+import {
+	createContext,
+	type ReactNode,
+	useContext,
+	useId,
+	useRef,
+	useState,
+} from "react";
+import { describe } from "./actions";
 import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import styles from "./board.module.css";
 import { type StepMark, StepsBar, stateWord } from "./cards";
+import { CommentBox } from "./comment-box";
+import { askNavAgain } from "./nav-attention";
 import { cardPath, featurePath } from "./sections";
 import { linkable } from "./waiting";
+import { CardMergeDialog } from "./waiting-card";
 
 export type Board = components["schemas"]["Board"];
 export type BoardLane = Board["lanes"][number];
 export type BoardCard = BoardLane["cards"][number];
+/** What merging a card names and confirms, while it waits for the owner. */
+type BoardMerge = NonNullable<BoardCard["merge"]>;
 export type BoardColumn = Board["columns"][number];
 
 export const NOT_READ = "The board could not be read. Try again.";
@@ -34,9 +64,58 @@ export const COLUMN_NAMES: Record<string, string> = {
 };
 const COLUMN_KEYS = Object.keys(COLUMN_NAMES);
 
-/** How the page reads a project's board, Dev flow's API in the page and a
- * test's own in a test. */
-export type BoardApi = {
+/** How the board acts on a card or a lane: the board's route for every
+ * action but merging and sending back, which keep the card's own routes, as
+ * "Waiting for you" uses them. Dev flow's API in the page and a test's own in
+ * a test. */
+export type BoardActionsApi = {
+	/** Posts `action` on a lane's parent or a card, with its priority for
+	 * `priority`. */
+	actOnBoard: (
+		id: string,
+		number: number,
+		action: string,
+		priority?: Priority,
+	) => Promise<void>;
+	/** Merges a card's pull request, naming the commit the board showed. */
+	mergeCard: (id: string, number: number, headCommit: string) => Promise<void>;
+	/** Sends a card back with the owner's comment. */
+	sendBackCard: (id: string, number: number, comment: string) => Promise<void>;
+};
+
+export type Priority = "high" | "normal" | "low";
+
+/** The menu's actions in the slice's order, by the route's names, each with
+ * its item's words. The priority and "Open on GitHub" follow them. */
+const MENU_ACTIONS: [action: string, words: string][] = [
+	["start", "Start"],
+	["release", "Release"],
+	["hold", "Hold"],
+	["back_to_backlog", "Back to Backlog"],
+	["review", "Mark for my review"],
+	["unreview", "Unmark"],
+	["merge", "Merge"],
+	["send_back", "Send back"],
+	["done", "Done"],
+];
+
+const PRIORITIES: [Priority, string][] = [
+	["high", "High"],
+	["normal", "Normal"],
+	["low", "Low"],
+];
+
+/** A card's priority, read from its tag, normal without one. */
+export const priorityOf = (tags: string[]): Priority =>
+	tags.includes("Priority high")
+		? "high"
+		: tags.includes("Priority low")
+			? "low"
+			: "normal";
+
+/** How the page reads a project's board and acts on it, Dev flow's API in
+ * the page and a test's own in a test. */
+export type BoardApi = BoardActionsApi & {
 	loadBoard: (id: string) => Promise<Board>;
 };
 
@@ -102,10 +181,94 @@ const laneName = (lane: BoardLane) =>
 export function BoardPanel({
 	project,
 	board,
+	api,
+	reload,
 }: {
 	project: string;
 	board?: Board | null;
+	api: BoardActionsApi;
+	/** Reads the board again. */
+	reload: () => Promise<unknown>;
 }) {
+	// The numbers of the cards and lanes whose action is under way.
+	const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
+	const mark = (number: number, under: boolean) =>
+		setBusy((was) => {
+			const now = new Set(was);
+			if (under) now.add(number);
+			else now.delete(number);
+			return now;
+		});
+
+	// What each refused action said, by its card's or lane's number, kept
+	// with the board it was shown on, so the next read clears them all.
+	const shown = useRef(board);
+	shown.current = board;
+	const [refusals, setRefusals] = useState<{
+		board: Board | null | undefined;
+		said: ReadonlyMap<number, string>;
+	}>({ board: undefined, said: new Map() });
+	const say = (number: number, words: string | null) =>
+		setRefusals((was) => {
+			const said = new Map(was.board === shown.current ? was.said : []);
+			if (words === null) said.delete(number);
+			else said.set(number, words);
+			return { board: shown.current, said };
+		});
+
+	/** Runs an action on #number: its button is disabled meanwhile; once done
+	 * the board is read again, and a refusal shows on it, the board left as
+	 * it is. */
+	async function run(number: number, action: () => Promise<void>) {
+		mark(number, true);
+		try {
+			await action();
+			say(number, null);
+			await reload();
+		} catch (error) {
+			say(number, `Error: ${describe(error)}`);
+		} finally {
+			mark(number, false);
+		}
+		// Whatever it answered, an action may change what needs the owner.
+		askNavAgain();
+	}
+
+	// The card whose merge is being confirmed, and the one whose comment box
+	// is open, at most one of each.
+	const [confirming, setConfirming] = useState<{
+		card: BoardCard;
+		merge: BoardMerge;
+	} | null>(null);
+	const [writing, setWriting] = useState<number | null>(null);
+
+	const acting: Acting = {
+		busy: (number) => busy.has(number),
+		refusal: (number) =>
+			refusals.board === board ? (refusals.said.get(number) ?? null) : null,
+		act: (number, action, priority) =>
+			run(number, () => api.actOnBoard(project, number, action, priority)),
+		confirm: (card, merge) => setConfirming({ card, merge }),
+		writing,
+		write: setWriting,
+		sendBack: async (number, comment) => {
+			let sent = false;
+			await run(number, async () => {
+				await api.sendBackCard(project, number, comment);
+				sent = true;
+				setWriting(null);
+			});
+			return sent;
+		},
+	};
+
+	async function merge(card: BoardCard, headCommit: string) {
+		await run(card.number, () =>
+			api.mergeCard(project, card.number, headCommit),
+		);
+		setConfirming(null);
+	}
+
 	if (board === undefined) return null;
 	if (board === null) {
 		return (
@@ -131,10 +294,125 @@ export function BoardPanel({
 					</li>
 				))}
 			</ul>
-			{board.lanes.map((lane) => (
-				<Lane key={laneName(lane)} project={project} lane={lane} />
-			))}
+			<ActingContext.Provider value={acting}>
+				{board.lanes.map((lane) => (
+					<Lane key={laneName(lane)} project={project} lane={lane} />
+				))}
+			</ActingContext.Provider>
+			{/* The same confirmation as a card's merge on "Waiting for you":
+			    its pull request and base, the commit the board showed, and the
+			    decisions merging confirms. Rendered only while asked for. */}
+			{confirming === null ? null : (
+				<CardMergeDialog
+					question={`Merge #${confirming.merge.pull_request_number} into ${confirming.merge.base}?`}
+					title={confirming.card.title}
+					headCommit={confirming.merge.head_commit}
+					decisions={confirming.merge.decisions}
+					onConfirm={() => merge(confirming.card, confirming.merge.head_commit)}
+					onCancel={() => setConfirming(null)}
+				/>
+			)}
 		</section>
+	);
+}
+
+/** What a card or a lane needs to act, from the board that holds it. */
+type Acting = {
+	/** Whether an action on #number is under way. */
+	busy: (number: number) => boolean;
+	/** What the last action on #number was refused with, until the next
+	 * read; null when nothing was. */
+	refusal: (number: number) => string | null;
+	/** Posts an action on #number. */
+	act: (number: number, action: string, priority?: Priority) => void;
+	/** Opens the confirmation of a card's merge, with what it names. */
+	confirm: (card: BoardCard, merge: BoardMerge) => void;
+	/** The card whose comment box is open, null when none is. */
+	writing: number | null;
+	/** Opens a card's comment box, or closes it with null. */
+	write: (number: number | null) => void;
+	/** Sends #number back with the owner's comment, answering whether it was
+	 * sent. */
+	sendBack: (number: number, comment: string) => Promise<boolean>;
+};
+
+const ActingContext = createContext<Acting | null>(null);
+
+function useActing(): Acting {
+	const acting = useContext(ActingContext);
+	if (acting === null) throw new Error("A card acts only inside its board.");
+	return acting;
+}
+
+/** The "…" menu of a card or a lane: the actions it offers in the slice's
+ * order, its priority as a group of three when it offers one, and "Open on
+ * GitHub" last, when its address is https. Nothing when it would be empty. */
+function BoardMenu({
+	number,
+	actions,
+	tags,
+	webUrl,
+	merge,
+}: {
+	number: number;
+	actions: string[];
+	tags: string[];
+	webUrl: string | null;
+	/** Opens the confirmation of its merge, for a card that has one. */
+	merge?: () => void;
+}) {
+	const acting = useActing();
+	const offered = MENU_ACTIONS.filter(
+		([action]) =>
+			actions.includes(action) && (action !== "merge" || merge !== undefined),
+	);
+	const choose = (action: string) => {
+		if (action === "merge") merge?.();
+		else if (action === "send_back") acting.write(number);
+		else acting.act(number, action);
+	};
+	const priority = actions.includes("priority");
+	const link = webUrl !== null && linkable(webUrl);
+	if (offered.length === 0 && !priority && !link) return null;
+	const current = priorityOf(tags);
+	return (
+		<Menu
+			label={`Actions for #${number}`}
+			busy={acting.busy(number)}
+			className={styles.menu}
+		>
+			{offered.map(([action, words]) => (
+				<MenuItem key={action} onSelect={() => choose(action)}>
+					{words}
+				</MenuItem>
+			))}
+			{priority ? (
+				<>
+					{offered.length > 0 ? <MenuSeparator /> : null}
+					<MenuGroup label="Priority">
+						{PRIORITIES.map(([value, words]) => (
+							<MenuRadio
+								key={value}
+								checked={value === current}
+								onSelect={() => {
+									if (value !== current) acting.act(number, "priority", value);
+								}}
+							>
+								{words}
+							</MenuRadio>
+						))}
+					</MenuGroup>
+				</>
+			) : null}
+			{link ? (
+				<>
+					{offered.length > 0 || priority ? <MenuSeparator /> : null}
+					<MenuLink href={webUrl} target="_blank" rel="noreferrer">
+						Open on GitHub
+					</MenuLink>
+				</>
+			) : null}
+		</Menu>
 	);
 }
 
@@ -181,6 +459,7 @@ function Lane({ project, lane }: { project: string; lane: BoardLane }) {
 			) : (
 				<LaneHeader project={project} lane={lane} chevron={chevron} />
 			)}
+			{lane.number === null ? null : <Refusal number={lane.number} />}
 			{open ? (
 				<div id={cells} className={styles.grid}>
 					{COLUMN_KEYS.map((key) => (
@@ -199,7 +478,7 @@ function Lane({ project, lane }: { project: string; lane: BoardLane }) {
 
 /** A lane's header open: the chevron, then for a feature its mono number,
  * its title, its state and its steps; for the cards on their own, the title
- * alone. Actions on it come in a later slice. */
+ * alone. A feature's ends with its "…" menu. */
 function LaneHeader({
 	project,
 	lane,
@@ -249,6 +528,17 @@ function LaneHeader({
 					<span className={styles.counted}>{counted}</span>
 				</span>
 			)}
+			<span className={styles.laneEnd}>
+				{lane.actions.includes("start") ? (
+					<StartFeature number={lane.number} />
+				) : null}
+				<BoardMenu
+					number={lane.number}
+					actions={lane.actions}
+					tags={[]}
+					webUrl={lane.web_url}
+				/>
+			</span>
 		</header>
 	);
 }
@@ -303,21 +593,33 @@ function Cell({
 
 /** A card, by "Kanban column and card": its number in mono and its title,
  * both linking to its page, its line, and its tags as badges, "Your step" in
- * the needs you colours. One in Needs you takes the accent outline. The "…"
- * menu comes in a later slice. */
+ * the needs you colours. One in Needs you takes the accent outline. Its "…"
+ * menu sits beside its number. */
 function CardItem({ project, card }: { project: string; card: BoardCard }) {
+	const acting = useActing();
+	const { merge } = card;
 	const classes = [styles.card, card.column === "needs_you" && styles.needsYou]
 		.filter(Boolean)
 		.join(" ");
 	return (
 		<li className={classes}>
-			<CardLink project={project} card={card} className={styles.number}>
-				{`#${card.number}`}
-			</CardLink>
+			<div className={styles.cardTop}>
+				<CardLink project={project} card={card} className={styles.number}>
+					{`#${card.number}`}
+				</CardLink>
+				<BoardMenu
+					number={card.number}
+					actions={card.actions}
+					tags={card.tags}
+					webUrl={card.web_url}
+					merge={merge === null ? undefined : () => acting.confirm(card, merge)}
+				/>
+			</div>
 			<CardLink project={project} card={card} className={styles.cardTitle}>
 				{card.title}
 			</CardLink>
 			<p className={styles.line}>{card.line}</p>
+			<Refusal number={card.number} />
 			{card.tags.length === 0 ? null : (
 				<span className={styles.tags}>
 					{card.tags.map((tag) => (
@@ -330,7 +632,40 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 					))}
 				</span>
 			)}
+			{acting.writing === card.number ? (
+				<CommentBox
+					label={`What should the developer change in #${card.number}?`}
+					cancel={() => acting.write(null)}
+					send={(comment) => acting.sendBack(card.number, comment)}
+				/>
+			) : null}
 		</li>
+	);
+}
+
+/** What an action on #number was refused with, under its card's line or
+ * its lane's header, until the next read. */
+function Refusal({ number }: { number: number }) {
+	const said = useActing().refusal(number);
+	return said === null ? null : (
+		<p className={styles.refusal} role="alert">
+			{said}
+		</p>
+	);
+}
+
+/** "Start feature", a secondary button on the header of a lane not
+ * started, which puts the pick-up label on its parent. */
+function StartFeature({ number }: { number: number }) {
+	const acting = useActing();
+	return (
+		<Button
+			kind="secondary"
+			disabled={acting.busy(number)}
+			onClick={() => acting.act(number, "start")}
+		>
+			Start feature
+		</Button>
 	);
 }
 

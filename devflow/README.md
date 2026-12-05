@@ -492,14 +492,34 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   bar and meter", landed `merged` of `total`, the current one marked while it runs, with the mono
   "<merged> of <total> merged". Collapsing is the page's own state and is not stored. A finished
   feature, `collapsed` in the answer, starts collapsed to one line on `--surface-2`: its title,
-  and "Merged · <merged_on>". Actions on the header come in a later slice.
+  and "Merged · <merged_on>". A feature's open header ends with its "…" menu, below, and, while its
+  `actions` hold `start`, a secondary "Start feature" before it, which posts `start` on its parent.
+  The board has no primary button.
 - **A lane's cells**, one per column, each the group named by its column, `--surface-2`,
   `--radius-md`, padding and gap `--space-2`, its cards in the answer's order.
 - **A card**, by "Kanban column and card": its number in mono and its title at weight 500, both a
   link to the card's page when `card` is true, and otherwise to the issue on GitHub in a new tab
   when its address is https and plain text when not; its `line` in small text `--text-2`; its
   `tags` as badges, "Your step" in the needs you colours. A card in Needs you takes the
-  `--accent-border` outline. The "..." menu comes in a later slice.
+  `--accent-border` outline. Its "…" menu sits beside its number.
+- **The "…" menu** of a card or a lane, `Menu` from `@platform/ui`, its button named "Actions for
+  #<n>", lists only what its `actions` hold, in this order: Start, Release or Hold, Back to
+  Backlog, Mark for my review or Unmark, Merge, Send back, Done; then, when it offers `priority`,
+  the group "Priority" of High, Normal and Low, the one its tag says checked, Normal without one;
+  then always "Open on GitHub", in a new tab, when its address is https. A separator comes before
+  the group and before the link. "On their own" and a folded lane have no menu. Each action but
+  Merge and Send back posts to `POST /devflow/api/projects/{id}/board/{number}/{action}`, see
+  "Acting from the page", with `{"priority"}` for a priority and `{}` otherwise; Done asks nothing.
+  Merge opens the confirmation a card's merge has on "Waiting for you", `CardMergeDialog`, asking
+  "Merge #<pull request> into <base>?", with the card's title, `merge.head_commit`, which it
+  posts to `POST /devflow/api/projects/{id}/cards/{number}/merge`, and "This confirms <n>
+  decisions the agent made." from `merge.decisions`, as "Waiting for you" says it. Send back opens the comment box under the card, "What
+  should the developer change in #<n>?", posted to `.../cards/{number}/send-back`. While an action
+  is under way its menu button is `aria-disabled` and described as "Under way", and "Start
+  feature" is disabled. Done, the board is read again and the nav bar asked again; there is no
+  toast, the card moving is the answer. A refusal shows under the card's line, or the lane's
+  header, in `--danger`, weight 500, as "Error: <title>. <detail>", the board left as it is, until
+  the next read.
 
 Every title and line came from GitHub or Dev flow and is shown as text. Below 640px, until the
 board on the phone has its own layout, the columns' row is hidden and each lane shows its five
@@ -2268,9 +2288,11 @@ and what each card and lane offers. Why it is built so is "The board" under "Car
 - A card is `{"number", "title", "web_url", "card", "column", "line", "tags", "actions", "merge"}`.
   `card` is true when Dev flow holds a card for it, which has a card's page, and false for an issue
   that is no card, which the page links to on GitHub instead. `merge`
-  is `{"head_commit"}`, the commit of the card's newest build or fix that succeeded, as "Waiting
-  for you" offers its merge, only while the card waits for the owner with its pull request, and
-  null otherwise.
+  is `{"head_commit", "pull_request_number", "base", "decisions"}`, only while the card waits for
+  the owner with its pull request, and null otherwise: the commit of the card's newest build or
+  fix that succeeded and the branch that run's pull request merges into, as "Waiting for you"
+  offers its merge, the pull request's number, and how many decisions marked for the owner
+  merging confirms, counted by `DecisionStore.ForOwnerSql` as the merge records them.
 
 **Columns, lines and tags**, `BoardPlace.Of`. A card is placed by its state, an issue that is no
 card by whether it is open and its labels:

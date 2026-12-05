@@ -34,7 +34,7 @@ public sealed class BoardPlaceTests
             ("reviewing, before any round", Card(10, "reviewing"), "in_progress", "Review", []),
             ("fixing", Card(11, "fixing") with { FixRounds = 1, FixRound = 1 }, "in_progress", "Fixing, round 1 of 3", []),
             ("fixing the owner's comment", Card(12, "fixing"), "in_progress", "Fixing your comment", []),
-            ("waiting for the merge", Card(13, "waiting_for_owner") with { MergeHead = new string('a', 40) }, "needs_you", "Approved. Waits for your merge", []),
+            ("waiting for the merge", Card(13, "waiting_for_owner") with { Merge = new BoardMerge(new string('a', 40), 90, "main", 0) }, "needs_you", "Approved. Waits for your merge", []),
             ("waiting, with a reason", Card(14, "waiting_for_owner") with { Reason = "It changes a path you watch" }, "needs_you", "It changes a path you watch", []),
             ("needs answers", Card(15, "needs_answers"), "needs_you", "Waits for your answers", []),
             ("refused", Card(16, "refused"), "needs_you", "Too thin to build: edit or comment on it", []),

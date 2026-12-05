@@ -70,6 +70,7 @@ Height `--control-h`, padding 0 18px (ghost 0 14px), `--radius-full`, 14px label
 
 ### Icon button and arrow link
 * Icon button: a 44px circle with an 18px or 20px stroke icon and an `aria-label`. For a tool: `--surface` fill, 1px `--border`, icon in `--text-2`. Inverted, `--text` fill and `--bg` icon, for the main media action, as for the active nav item.
+* Compact icon button: where a 44px circle would crowd what it sits in, such as a filter pill or a kanban card, a 26px round ghost button with a 14px or 16px stroke icon, `--text-2`, filled `--surface-2` under the pointer, its target still reaching 44px around it. A menu's "…" button is one.
 * Arrow link: a 36px `--surface-2` circle with an arrow pointing up and right, in a card's header on the right. It opens the page the card is a summary of, and its `aria-label` says which.
 
 ### Text field, textarea, select

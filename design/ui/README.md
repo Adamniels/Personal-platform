@@ -193,8 +193,27 @@ included, and each follows its entry in section 4 of `DESIGN.md`.
   and above the bottom tab bar on phone. The provider's `clock`, read once, is where the five
   seconds come from: the window's timers unless a test passes its own.
 
-The dialog and the toast are the floating layers, and the only components with a shadow, as hard
-rule 3 of `DESIGN.md` says. `Dialog` takes everything a `dialog` takes apart from what it sets
+- `Menu`, with `MenuItem`, `MenuLink`, `MenuRadio`, `MenuGroup` and `MenuSeparator`: "Menus" under
+  "Navigation" in `DESIGN.md`. `Menu` takes `label`, the accessible name of its button, such as
+  "Actions for #560", which names the menu too; `busy`, while an action it started is under way;
+  and its items as children, in their order. Its button is the compact icon button, a 26px round
+  ghost button with "…" whose target reaches 44px, with `aria-haspopup="menu"` and
+  `aria-expanded`; the menu floats under it, its right edge on the button's, with `--surface`,
+  a 1px `--border`, `--radius-md` and `--shadow-1`, each item `--row-h` high. `MenuItem` is a
+  button with `onSelect`; `MenuLink` a real link, everything an `a` takes passing through, such as
+  `target`; `MenuRadio` a `menuitemradio` with `checked`, which shows a check, and `onSelect`;
+  `MenuGroup` a group under its `label`, a heading in the caption style, such as "Priority"; and
+  `MenuSeparator` a 1px `--border` line. It follows the keyboard pattern for a menu button: Enter,
+  Space or Down opens it on the first item and Up on the last; Up and Down move and wrap, Home and
+  End go to the ends; Escape closes it and gives focus back to the button, as choosing an item
+  does, which closes it and then calls `onSelect`; Tab and a press outside close it and leave
+  focus where it went. Every item is out of the tab order, `tabindex="-1"`. It is rendered only
+  while open, so a page holds no hidden items. While `busy`, the button is `aria-disabled`, keeps
+  its focus, opens nothing and is described as "Under way". `Menu` takes everything a `div` takes
+  for its wrapper.
+
+The dialog, the toast and the menu are the floating layers, and the only components with a
+shadow, as hard rule 3 of `DESIGN.md` says. `Dialog` takes everything a `dialog` takes apart from what it sets
 itself: `open`, `aria-labelledby`, and the `onCancel`, `onClose`, `onClick`, `onMouseDown` and
 `onKeyDown` it handles. `ToastProvider` renders no element of its own beside the stack.
 

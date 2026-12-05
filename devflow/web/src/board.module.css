@@ -204,6 +204,28 @@ a.cardTitle:hover {
 	border-color: var(--accent-border);
 }
 
+/* A card's first row: its number, and its "…" menu at the end. */
+.cardTop {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2);
+	width: 100%;
+	min-width: 0;
+}
+
+/* A lane's "…" menu, and "Start feature" before it, at the header's end. */
+.laneEnd {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	margin-left: auto;
+}
+
+.menu {
+	flex: none;
+}
+
 .number {
 	border-radius: var(--radius-sm);
 	color: var(--text-2);
@@ -247,6 +269,17 @@ a.number:hover {
 .tags .yourStep {
 	background: var(--accent-soft);
 	color: var(--accent-text);
+}
+
+/* A refused action, under a card's line or a lane's header, until the next
+   read. */
+.refusal {
+	max-width: 100%;
+	margin: 0;
+	color: var(--danger);
+	font-size: var(--text-small-size);
+	line-height: var(--text-small-line);
+	font-weight: 500;
 }
 
 .error {

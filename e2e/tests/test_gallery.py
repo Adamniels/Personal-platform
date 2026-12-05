@@ -221,7 +221,7 @@ def test_gallery_headings_are_capitals(page: Page, theme: str):
         }, heading.text_content()
 
 
-@pytest.mark.parametrize("opened", ["page", "dialog", "toasts"])
+@pytest.mark.parametrize("opened", ["page", "dialog", "toasts", "menu"])
 @pytest.mark.parametrize("theme", THEMES)
 def test_the_gallery_passes_the_accessibility_check(
     page: Page, viewport: str, theme: str, opened: str
@@ -231,6 +231,8 @@ def test_the_gallery_passes_the_accessibility_check(
         open_dialog(page)
     elif opened == "toasts":
         raise_toasts(page)
+    elif opened == "menu":
+        open_menu(page)
     page.add_script_tag(path=str(AXE))
 
     violations = page.evaluate(
@@ -1972,3 +1974,105 @@ def test_a_toast_action_dismisses_it_in_the_browser(page: Page):
     expect(error).to_have_count(0)
     success.get_by_role("button", name="Undo", exact=True).click()
     expect(success).to_have_count(0)
+
+
+# "Menus" under "Navigation" in section 3 of design/DESIGN.md, opened by the
+# compact icon button of "Icon button and arrow link".
+
+
+def open_menu(page: Page) -> Locator:
+    """Opens the gallery's card menu, and answers it."""
+    page.get_by_role("region", name="Menu").get_by_role(
+        "button", name="Actions for #560"
+    ).click()
+    menu = page.get_by_role("menu", name="Actions for #560")
+    expect(menu).to_be_visible()
+    return menu
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a_menu_reads_its_values(page: Page, viewport: str, theme: str):
+    open_gallery(page, theme)
+    button = page.get_by_role("region", name="Menu").get_by_role(
+        "button", name="Actions for #560"
+    )
+
+    # The button: a 26px round ghost button, text-2, whose target reaches 44px
+    # on phone.
+    box = button.bounding_box()
+    assert box is not None and box["width"] == 26 and box["height"] == 26
+    style = button.evaluate(TABLE_STYLE)
+    assert style["radii"] == radii(page, "--radius-full")
+    assert style["background"] == resolve(page, None, "background-color")
+    assert style["color"] == resolve(page, "--text-2", "color")
+    if viewport == "phone":
+        assert remove_target_reaches(page, button, 21.5), "the target is under 44px"
+
+    # The menu: the surface, a 1px border, the medium radius and the first
+    # shadow, each item a row high.
+    menu = open_menu(page)
+    style = menu.evaluate(FLOATING_STYLE)
+    assert style["background"] == resolve(page, "--surface", "background-color")
+    assert style["borders"] == [resolve(page, "--border", "color")] * 4
+    assert style["borderWidths"] == ["1px"] * 4
+    assert style["radii"] == radii(page, "--radius-md")
+    assert style["shadow"] == resolve(page, "--shadow-1", "box-shadow")
+    row = float(resolve(page, "--row-h", "height").removesuffix("px"))
+    items = menu.locator('[role^="menuitem"]')
+    assert items.count() == 7
+    for index in range(items.count()):
+        item = items.nth(index).bounding_box()
+        assert item is not None and item["height"] == row
+
+    # A separator is a 1px border line; the group's heading is a caption.
+    separator = menu.get_by_role("separator").first.evaluate(TABLE_STYLE)
+    assert separator["borderWidths"][0] == "1px"
+    assert separator["borders"][0] == resolve(page, "--border", "color")
+    heading = menu.get_by_text("Priority", exact=True).evaluate(TABLE_STYLE)
+    assert heading["fontSize"] == resolve(page, "--text-caption-size", "font-size")
+    assert heading["color"] == resolve(page, "--text-2", "color")
+
+    # It floats over the page, which never scrolls sideways for it.
+    assert_nothing_scrolls_sideways(page)
+    capture(page, f"gallery-menu-{theme}")
+
+
+def test_a_menu_follows_the_keyboard_in_the_browser(page: Page):
+    open_gallery(page, "light")
+    button = page.get_by_role("region", name="Menu").get_by_role(
+        "button", name="Actions for #560"
+    )
+    button.focus()
+    page.keyboard.press("Enter")
+    menu = page.get_by_role("menu", name="Actions for #560")
+    expect(menu.get_by_role("menuitem", name="Release")).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(menu.get_by_role("menuitem", name="Open on GitHub")).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    expect(menu.get_by_role("menuitem", name="Back to Backlog")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(button).to_be_focused()
+
+    # Choosing with the keyboard closes it, and the choice is made.
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("End")
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("Enter")
+    expect(menu).to_have_count(0)
+    expect(page.get_by_text("#560 is now low priority.")).to_be_visible()
+    button.click()
+    expect(menu.get_by_role("menuitemradio", name="Low")).to_have_attribute(
+        "aria-checked", "true"
+    )
+    # A press outside closes it.
+    page.get_by_role("heading", name="Component gallery").click()
+    expect(menu).to_have_count(0)
+
+    # One under way is disabled and says so.
+    busy = page.get_by_role("region", name="Menu").get_by_role(
+        "button", name="Actions for #561"
+    )
+    expect(busy).to_have_attribute("aria-disabled", "true")
+    expect(busy).to_have_accessible_description("Under way")

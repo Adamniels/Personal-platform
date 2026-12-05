@@ -65,6 +65,47 @@ export function cardTiles(card: CardItem): Tile[] {
 export const mergeConfirms = (decisions: number) =>
 	`Merging confirms the ${count(decisions, "decision")}`;
 
+/** The confirmation before a card's merge, on "Waiting for you" and on the
+ * board: the question, the card's title and the commit merged, and how many
+ * decisions merging confirms when that is known. */
+export function CardMergeDialog({
+	question,
+	title,
+	headCommit,
+	decisions,
+	onConfirm,
+	onCancel,
+}: {
+	question: string;
+	title: string;
+	headCommit: string;
+	decisions?: number;
+	onConfirm: () => Promise<void>;
+	onCancel: () => void;
+}) {
+	return (
+		<Dialog
+			open
+			title={question}
+			confirmLabel="Merge"
+			onConfirm={onConfirm}
+			onCancel={onCancel}
+		>
+			<div className={styles.confirm}>
+				<p className={styles.text}>{title}</p>
+				<p className={styles.text}>
+					<code className={styles.commit}>{short(headCommit)}</code>
+				</p>
+				{decisions !== undefined && decisions > 0 ? (
+					<p className={styles.text}>
+						This confirms {count(decisions, "decision")} the agent made.
+					</p>
+				) : null}
+			</div>
+		</Dialog>
+	);
+}
+
 /** One waiting card: its frame, what the owner needs to judge it, and its
  * Merge, Send back and Open on GitHub. */
 export function WaitingCard({
@@ -198,28 +239,14 @@ export function WaitingCard({
 					)}
 					{/* Rendered only while asked for, so a card holds no hidden text. */}
 					{confirming ? (
-						<Dialog
-							open
-							title={`Merge #${card.pull_request_number} into ${card.base}?`}
-							confirmLabel="Merge"
+						<CardMergeDialog
+							question={`Merge #${card.pull_request_number} into ${card.base}?`}
+							title={card.title}
+							headCommit={card.head_commit}
+							decisions={card.decisions.length}
 							onConfirm={merge}
 							onCancel={() => setConfirming(false)}
-						>
-							<div className={styles.confirm}>
-								<p className={styles.text}>{card.title}</p>
-								<p className={styles.text}>
-									<code className={styles.commit}>
-										{short(card.head_commit)}
-									</code>
-								</p>
-								{card.decisions.length > 0 ? (
-									<p className={styles.text}>
-										This confirms {count(card.decisions.length, "decision")} the
-										agent made.
-									</p>
-								) : null}
-							</div>
-						</Dialog>
+						/>
 					) : null}
 				</>
 			}

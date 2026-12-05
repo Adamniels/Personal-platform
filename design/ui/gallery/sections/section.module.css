@@ -70,3 +70,11 @@
 	grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
 	gap: var(--space-4);
 }
+
+/* An example that sits at the end of its row, such as a menu's button, so
+ * what it opens leftwards stays inside the section. */
+.end {
+	display: flex;
+	justify-content: flex-end;
+	width: 100%;
+}

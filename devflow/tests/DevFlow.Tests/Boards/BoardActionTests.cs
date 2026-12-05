@@ -29,8 +29,8 @@ public sealed class BoardActionTests
             ("building", Card(11, "building"), true, ["review"]),
             ("queued again after a send back", Card(12) with { Started = true }, true, ["review"]),
             ("needs answers", Card(13, "needs_answers"), true, ["review"]),
-            ("waiting for the merge", Card(14, "waiting_for_owner") with { MergeHead = head }, true, ["review", "merge", "send_back"]),
-            ("waiting for the merge, marked", Card(15, "waiting_for_owner") with { MergeHead = head, ForReview = true }, true, ["unreview", "merge", "send_back"]),
+            ("waiting for the merge", Card(14, "waiting_for_owner") with { Merge = new BoardMerge(head, 90, "main", 0) }, true, ["review", "merge", "send_back"]),
+            ("waiting for the merge, marked", Card(15, "waiting_for_owner") with { Merge = new BoardMerge(head, 90, "main", 0), ForReview = true }, true, ["unreview", "merge", "send_back"]),
             ("waiting, with no merge offered", Card(16, "waiting_for_owner"), true, ["review"]),
             ("stopped", Card(17, "stopped"), true, ["review"]),
             ("done", Card(18, "done") with { Open = false, EndedAt = Now }, true, []),
@@ -38,7 +38,7 @@ public sealed class BoardActionTests
             ("a feature's held card", Card(20, "held") with { Feature = 100, Position = 1 }, false, ["release", "review"]),
             ("a card marked only through its feature", Card(21) with { Feature = 100, Position = 1, FeatureForReview = true }, false, ["hold"]),
             ("a feature's owner's step", Card(22, "owner_step") with { Feature = 100, Position = 1 }, false, ["review", "done"]),
-            ("a feature's card waiting for the merge", Card(23, "waiting_for_owner") with { Feature = 100, Position = 1, MergeHead = head }, false, ["review", "merge", "send_back"]),
+            ("a feature's card waiting for the merge", Card(23, "waiting_for_owner") with { Feature = 100, Position = 1, Merge = new BoardMerge(head, 90, "main", 0) }, false, ["review", "merge", "send_back"]),
             ("an issue in a lane not started", Issue(24) with { Parent = 200 }, false, ["review"]),
         };
         foreach (var row in cards)

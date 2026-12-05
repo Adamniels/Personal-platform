@@ -68,13 +68,18 @@ public static class BoardStore
                        {CardStore.ShownReason} AS Reason, cards.waits_for AS WaitsFor, cards.priority AS Priority,
                        f.number AS Feature, cards.position AS Position, cards.sent_backs AS SentBacks,
                        cards.fix_rounds AS FixRounds, cards.fix_round AS FixRound, cards.changed_at AS ChangedAt,
-                       CASE WHEN cards.state = 'waiting_for_owner' AND cards.pull_request_number IS NOT NULL THEN
-                           (SELECT r.head_commit FROM runs r
-                            WHERE r.project_id = cards.project_id AND r.card_number = cards.number
-                              AND r.kind IN ('build', 'fix') AND r.result = 'succeeded'
-                            ORDER BY r.started_at DESC, r.id DESC LIMIT 1)
-                       END AS MergeHead
+                       cards.pull_request_number AS MergePullRequest, m.head_commit AS MergeHead, m.base AS MergeBase,
+                       CASE WHEN m.head_commit IS NOT NULL THEN
+                           (SELECT count(*) FROM ({Decisions.DecisionStore.ForOwnerSql("cards.project_id", "cards.number")}) o)::int
+                       ELSE 0 END AS MergeDecisions
                 FROM cards LEFT JOIN features f ON f.id = cards.feature_id
+                -- What a card waiting for the owner's merge names, from its newest build or fix
+                -- that succeeded, as "Waiting for you" reads it.
+                LEFT JOIN LATERAL (SELECT r.head_commit, r.base FROM runs r
+                                   WHERE cards.state = 'waiting_for_owner' AND cards.pull_request_number IS NOT NULL
+                                     AND r.project_id = cards.project_id AND r.card_number = cards.number
+                                     AND r.kind IN ('build', 'fix') AND r.result = 'succeeded'
+                                   ORDER BY r.started_at DESC, r.id DESC LIMIT 1) m ON true
                 WHERE cards.project_id = @projectId
                 """,
                 new { projectId },
@@ -109,7 +114,9 @@ public static class BoardStore
                     Started = CardStore.Started(card.State, card.SentBacks),
                     FixRounds = card.FixRounds,
                     FixRound = card.FixRound,
-                    MergeHead = card.MergeHead,
+                    Merge = card.MergeHead is { } head && card.MergePullRequest is { } pullRequest && card.MergeBase is { } mergeBase
+                        ? new BoardMerge(head, pullRequest, mergeBase, card.MergeDecisions)
+                        : null,
                     EndedAt = card.State == "done" ? Utc(card.ChangedAt) : null,
                 });
             }
@@ -203,6 +210,12 @@ public static class BoardStore
 
         public DateTime ChangedAt { get; init; }
 
+        public int? MergePullRequest { get; init; }
+
         public string? MergeHead { get; init; }
+
+        public string? MergeBase { get; init; }
+
+        public int MergeDecisions { get; init; }
     }
 }

@@ -1,3 +1,4 @@
+import { ToastProvider } from "@platform/ui";
 import {
 	cleanup,
 	fireEvent,
@@ -5,9 +6,11 @@ import {
 	screen,
 	within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { ApiError } from "./api/client";
 import {
 	type Board,
+	type BoardActionsApi,
 	type BoardCard,
 	type BoardLane,
 	BoardPanel,
@@ -17,6 +20,18 @@ import {
 } from "./board";
 import styles from "./board.module.css";
 import css from "./board.module.css?raw";
+
+// jsdom has HTMLDialogElement and its `open` attribute, but neither showModal
+// nor close. These stand in for the browser's, as claude-login.test.tsx's do.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+	this.open = true;
+	this.querySelector("button")?.focus();
+};
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+	if (!this.open) return;
+	this.open = false;
+	this.dispatchEvent(new Event("close"));
+};
 
 afterEach(cleanup);
 
@@ -101,8 +116,33 @@ const BOARD: Board = {
 	],
 };
 
-function renderBoard(board: Board | null | undefined = BOARD) {
-	render(<BoardPanel project={ID} board={board} />);
+/** The board's actions as a test's own, each answering at once unless a
+ * test says otherwise. */
+const actions = (): BoardActionsApi & { reload: () => Promise<void> } => ({
+	actOnBoard: vi.fn(() => Promise.resolve()),
+	mergeCard: vi.fn(() => Promise.resolve()),
+	sendBackCard: vi.fn(() => Promise.resolve()),
+	reload: vi.fn(() => Promise.resolve()),
+});
+
+function renderBoard(
+	board: Board | null | undefined = BOARD,
+	api: ReturnType<typeof actions> = actions(),
+) {
+	const view = render(
+		<ToastProvider>
+			<BoardPanel project={ID} board={board} api={api} reload={api.reload} />
+		</ToastProvider>,
+	);
+	return {
+		api,
+		rerender: (next: Board) =>
+			view.rerender(
+				<ToastProvider>
+					<BoardPanel project={ID} board={next} api={api} reload={api.reload} />
+				</ToastProvider>,
+			),
+	};
 }
 
 const board = () => screen.getByRole("region", { name: "Board" });
@@ -358,8 +398,318 @@ describe("the board", () => {
 		cleanup();
 
 		// Nothing before the board answers.
-		render(<BoardPanel project={ID} />);
+		const api = actions();
+		render(<BoardPanel project={ID} api={api} reload={api.reload} />);
 		expect(screen.queryByRole("region", { name: "Board" })).toBeNull();
 		expect(screen.queryByRole("alert")).toBeNull();
+	});
+});
+
+/** The board with what each card and lane offers, as the route gives it in
+ * its own order: a feature being built, one not started, and the cards on
+ * their own, a held one among them. */
+const ACTING: Board = {
+	columns: COLUMNS([1, 2, 1, 1, 1]),
+	lanes: [
+		lane(
+			540,
+			"building",
+			[
+				card(544, "in_progress", "Review, round 2 of 3", {
+					actions: ["unreview"],
+				}),
+				card(543, "needs_you", "Approved. Waits for your merge", {
+					actions: ["review", "merge", "send_back"],
+					merge: {
+						head_commit: "abcdef0123456789abcdef0123456789abcdef01",
+						pull_request_number: 90,
+						base: "main",
+						decisions: 2,
+					},
+				}),
+				card(542, "done", "Merged · 1 Dec"),
+			],
+			{ actions: ["review"], progress: { merged: 1, total: 3 } },
+		),
+		lane(550, "not_started", [card(551, "backlog", "Not started")], {
+			actions: ["start", "review"],
+		}),
+		lane(null, null, [
+			card(560, "queued", "Held", {
+				tags: ["Held", "Priority low"],
+				actions: ["back_to_backlog", "release", "review", "priority"],
+			}),
+			card(561, "queued", "Queued", {
+				actions: ["back_to_backlog", "hold", "review", "priority"],
+			}),
+			card(564, "needs_you", "Nothing blocks it", {
+				card: false,
+				tags: ["Your step"],
+				actions: ["review", "priority", "done"],
+			}),
+		]),
+	],
+};
+
+/** The "…" button of a card or a lane, by its number. */
+const menuButton = (number: number) =>
+	screen.getByRole("button", { name: `Actions for #${number}` });
+
+/** Opens the menu of #number and answers what it lists, items and the
+ * priority group's radios in their order. */
+function openMenu(number: number): string[] {
+	fireEvent.click(menuButton(number));
+	const menu = screen.getByRole("menu", { name: `Actions for #${number}` });
+	return itemsOf(menu).map((item) => item.textContent ?? "");
+}
+
+/** A menu's items, plain and radio, in their order. */
+const itemsOf = (menu: HTMLElement): HTMLElement[] =>
+	Array.from(menu.querySelectorAll<HTMLElement>('[role^="menuitem"]'));
+
+/** Chooses an item in the open menu by its name. */
+function choose(name: string) {
+	const item = itemsOf(screen.getByRole("menu")).find(
+		(each) => each.textContent === name,
+	);
+	if (item === undefined) throw new Error(`the menu has no ${name}`);
+	fireEvent.click(item);
+}
+
+/** Waits for the promises an action chains to settle. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("acting from the board", () => {
+	test("the menu offers exactly the card's actions", () => {
+		renderBoard(ACTING);
+
+		// A held card on its own: Release, Back to Backlog, Mark for my review,
+		// its priority and Open on GitHub, in the slice's order, not the
+		// route's.
+		expect(openMenu(560)).toEqual([
+			"Release",
+			"Back to Backlog",
+			"Mark for my review",
+			"High",
+			"Normal",
+			"Low",
+			"Open on GitHub",
+		]);
+		const menu = screen.getByRole("menu");
+		expect(within(menu).getByRole("group", { name: "Priority" })).toBeTruthy();
+		// Its priority, read from its tag, is the checked one.
+		expect(
+			within(menu)
+				.getAllByRole("menuitemradio")
+				.map((item) => item.getAttribute("aria-checked")),
+		).toEqual(["false", "false", "true"]);
+		const github = within(menu).getByRole("menuitem", {
+			name: "Open on GitHub",
+		});
+		expect(github.getAttribute("href")).toBe(`${ISSUES}/560`);
+		expect(github.getAttribute("target")).toBe("_blank");
+		fireEvent.keyDown(menu, { key: "Escape" });
+
+		// A queued card offers Hold in Release's place.
+		expect(openMenu(561)).toEqual([
+			"Hold",
+			"Back to Backlog",
+			"Mark for my review",
+			"High",
+			"Normal",
+			"Low",
+			"Open on GitHub",
+		]);
+		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+
+		// A card that has started offers only what it is offered.
+		expect(openMenu(544)).toEqual(["Unmark", "Open on GitHub"]);
+		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+		expect(openMenu(543)).toEqual([
+			"Mark for my review",
+			"Merge",
+			"Send back",
+			"Open on GitHub",
+		]);
+		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+		// The owner's step: Done before its priority.
+		expect(openMenu(564)).toEqual([
+			"Mark for my review",
+			"Done",
+			"High",
+			"Normal",
+			"Low",
+			"Open on GitHub",
+		]);
+		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+		// Nothing in Done but its link.
+		expect(openMenu(542)).toEqual(["Open on GitHub"]);
+		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+
+		// A lane's menu lists its own actions the same way, and a lane not
+		// started has "Start feature" on its header, a secondary button.
+		expect(openMenu(550)).toEqual([
+			"Start",
+			"Mark for my review",
+			"Open on GitHub",
+		]);
+		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+		const start = within(laneOf("Feature #550")).getByRole("button", {
+			name: "Start feature",
+		});
+		expect(start.className).not.toMatch(/primary/);
+		expect(openMenu(540)).toEqual(["Mark for my review", "Open on GitHub"]);
+		fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+		expect(
+			within(laneOf("Feature #540")).queryByRole("button", {
+				name: "Start feature",
+			}),
+		).toBeNull();
+		// The cards on their own have no menu of their own on their header.
+		const ownHeader = laneOf("On their own").querySelector("header");
+		if (ownHeader === null) throw new Error("the lane has no header");
+		expect(
+			within(ownHeader).queryByRole("button", { name: /^Actions for #/ }),
+		).toBeNull();
+	});
+
+	test("an action posts and the board reads again", async () => {
+		const api = actions();
+		let finish = () => {};
+		vi.mocked(api.actOnBoard).mockImplementationOnce(
+			() =>
+				new Promise<void>((resolve) => {
+					finish = resolve;
+				}),
+		);
+		renderBoard(ACTING, api);
+
+		openMenu(561);
+		choose("Hold");
+		expect(api.actOnBoard).toHaveBeenCalledWith(ID, 561, "hold", undefined);
+		// While it is under way the card's menu button is disabled, and says
+		// so; the board is not read yet.
+		expect(menuButton(561).getAttribute("aria-disabled")).toBe("true");
+		expect(api.reload).not.toHaveBeenCalled();
+		finish();
+		await settled();
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		expect(menuButton(561).getAttribute("aria-disabled")).toBeNull();
+
+		// A priority is posted with its value.
+		openMenu(560);
+		choose("High");
+		expect(api.actOnBoard).toHaveBeenLastCalledWith(
+			ID,
+			560,
+			"priority",
+			"high",
+		);
+		await settled();
+
+		// Done asks nothing.
+		openMenu(564);
+		choose("Done");
+		expect(api.actOnBoard).toHaveBeenLastCalledWith(ID, 564, "done", undefined);
+		await settled();
+
+		// "Start feature" starts the lane's parent.
+		fireEvent.click(
+			within(laneOf("Feature #550")).getByRole("button", {
+				name: "Start feature",
+			}),
+		);
+		expect(api.actOnBoard).toHaveBeenLastCalledWith(
+			ID,
+			550,
+			"start",
+			undefined,
+		);
+		await settled();
+		expect(api.reload).toHaveBeenCalledTimes(4);
+	});
+
+	test("Merge confirms with the card's commit and Send back takes a comment", async () => {
+		const api = actions();
+		renderBoard(ACTING, api);
+
+		// Merge opens the confirmation "Waiting for you" has: the pull request
+		// and its base, the commit the board showed, and the decisions merging
+		// confirms.
+		openMenu(543);
+		choose("Merge");
+		const dialog = screen.getByRole("dialog", {
+			name: "Merge #90 into main?",
+		});
+		expect(within(dialog).getByText("Card 543")).toBeTruthy();
+		expect(within(dialog).getByText("abcdef0")).toBeTruthy();
+		expect(
+			within(dialog).getByText("This confirms 2 decisions the agent made."),
+		).toBeTruthy();
+		expect(api.mergeCard).not.toHaveBeenCalled();
+		fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+		expect(api.mergeCard).toHaveBeenCalledWith(
+			ID,
+			543,
+			"abcdef0123456789abcdef0123456789abcdef01",
+		);
+		await settled();
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		expect(screen.queryByRole("dialog")).toBeNull();
+
+		// Send back opens the comment box on the card, and sends its words.
+		openMenu(543);
+		choose("Send back");
+		const box = screen.getByRole("textbox", {
+			name: "What should the developer change in #543?",
+		});
+		fireEvent.change(box, { target: { value: "Show it on every list." } });
+		fireEvent.click(screen.getByRole("button", { name: "Send" }));
+		expect(api.sendBackCard).toHaveBeenCalledWith(
+			ID,
+			543,
+			"Show it on every list.",
+		);
+		await settled();
+		expect(api.reload).toHaveBeenCalledTimes(2);
+		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	test("a refusal shows on the card", async () => {
+		const api = actions();
+		vi.mocked(api.actOnBoard).mockRejectedValueOnce(
+			new ApiError({
+				status: 409,
+				title: "Your GitHub link has expired",
+				detail: "Link it again on the Projects tab.",
+			}),
+		);
+		const { rerender } = renderBoard(ACTING, api);
+
+		openMenu(561);
+		choose("Hold");
+		await settled();
+
+		// Under the card's line, starting "Error:", the title and the detail.
+		const own = laneOf("On their own");
+		const item = within(cell(own, "Queued"))
+			.getAllByRole("listitem")
+			.find((each) => within(each).queryByRole("link", { name: "#561" }));
+		if (item === undefined) throw new Error("#561 is not queued");
+		const refusal = within(item).getByRole("alert");
+		expect(refusal.textContent).toBe(
+			"Error: Your GitHub link has expired. Link it again on the Projects tab.",
+		);
+		expect(refusal.previousElementSibling?.textContent).toBe("Queued");
+		expect(refusal.classList.contains(styles.refusal as string)).toBe(true);
+		expect(rule(".refusal")).toMatch(/color:\s*var\(--danger\)/);
+		expect(rule(".refusal")).toMatch(/font-weight:\s*500/);
+		// Nothing moves: the board is not read again, and the button is back.
+		expect(api.reload).not.toHaveBeenCalled();
+		expect(menuButton(561).getAttribute("aria-disabled")).toBeNull();
+
+		// Until the next read.
+		rerender({ ...ACTING });
+		expect(within(laneOf("On their own")).queryByRole("alert")).toBeNull();
 	});
 });

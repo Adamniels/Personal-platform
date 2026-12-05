@@ -115,6 +115,34 @@ const projectsApi: ProjectsApi = {
 	},
 };
 
+/** Merges a card's pull request as the caller, from "Waiting for you" or
+ * the board. */
+const mergeCard: ActionsApi["mergeCard"] = async (
+	projectId,
+	number,
+	headCommit,
+) => {
+	await client.send(
+		"POST",
+		`/projects/${encodeURIComponent(projectId)}/cards/${number}/merge`,
+		{ head_commit: headCommit },
+	);
+};
+
+/** Sends a card back with the caller's comment, from "Waiting for you" or
+ * the board. */
+const sendBackCard: ActionsApi["sendBackCard"] = async (
+	projectId,
+	number,
+	comment,
+) => {
+	await client.send(
+		"POST",
+		`/projects/${encodeURIComponent(projectId)}/cards/${number}/send-back`,
+		{ comment },
+	);
+};
+
 /** A project's page, through Dev flow's API. */
 const projectApi: ProjectApi = {
 	loadProjects: projectsApi.loadProjects,
@@ -168,6 +196,15 @@ const projectApi: ProjectApi = {
 		client.get(
 			`/projects/${encodeURIComponent(id)}/board` as "/projects/{id}/board",
 		),
+	actOnBoard: async (id, number, action, priority) => {
+		await client.send(
+			"POST",
+			`/projects/${encodeURIComponent(id)}/board/${number}/${encodeURIComponent(action)}`,
+			priority === undefined ? {} : { priority },
+		);
+	},
+	mergeCard,
+	sendBackCard,
 	loadSetup: (id) =>
 		client.get(
 			`/projects/${encodeURIComponent(id)}/setup` as "/projects/{id}/setup",
@@ -475,20 +512,8 @@ const actionsApi: ActionsApi = {
 			{ commit },
 		);
 	},
-	mergeCard: async (projectId, number, headCommit) => {
-		await client.send(
-			"POST",
-			`/projects/${encodeURIComponent(projectId)}/cards/${number}/merge`,
-			{ head_commit: headCommit },
-		);
-	},
-	sendBackCard: async (projectId, number, comment) => {
-		await client.send(
-			"POST",
-			`/projects/${encodeURIComponent(projectId)}/cards/${number}/send-back`,
-			{ comment },
-		);
-	},
+	mergeCard,
+	sendBackCard,
 	sendBackFeature: async (projectId, number, comment) => {
 		await client.send(
 			"POST",

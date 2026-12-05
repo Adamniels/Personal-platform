@@ -1,0 +1,127 @@
+/* A menu and the icon button that opens it, from "Menus" under "Navigation"
+ * in design/DESIGN.md, with the compact icon button of "Icon button and arrow
+ * link". Colours and sizes are tokens; the 26px button is the filter pill's
+ * remove button's, and the menu's 200px least width keeps an item's words on
+ * one line. The focus ring comes from the base rule in tokens.css and is
+ * never overridden here. */
+
+.wrap {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+}
+
+/* The button: a 26px round ghost button, no fill and text-2, filled with
+ * surface-2 under the pointer as a ghost button is. Its target reaches 44px
+ * around it (hard rule 10). */
+.button {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-full);
+	background: transparent;
+	color: var(--text-2);
+	cursor: pointer;
+}
+
+.button::after {
+	content: "";
+	position: absolute;
+	inset: -9px;
+}
+
+.button:hover,
+.button[aria-expanded="true"] {
+	background: var(--surface-2);
+	color: var(--text);
+}
+
+/* Under way: the disabled look of a button, and no fill under the pointer. */
+.button[aria-disabled="true"] {
+	background: transparent;
+	color: var(--text-3);
+	cursor: default;
+}
+
+/* The menu floats under its button, its right edge on the button's, over
+ * what follows it on the page. */
+.menu {
+	position: absolute;
+	top: calc(100% + var(--space-1));
+	right: 0;
+	z-index: 10;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	width: max-content;
+	min-width: 200px;
+	max-width: calc(100vw - 2 * var(--page-pad));
+	padding: var(--space-1);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--surface);
+	box-shadow: var(--shadow-1);
+}
+
+.item {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
+	width: 100%;
+	min-height: var(--row-h);
+	margin: 0;
+	padding: 0 var(--space-3);
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	text-align: left;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.item:hover,
+.item:focus {
+	background: var(--surface-2);
+}
+
+.text {
+	min-width: 0;
+}
+
+.check {
+	flex: none;
+	color: var(--text);
+}
+
+.group {
+	display: flex;
+	flex-direction: column;
+}
+
+/* A group's heading, in the caption style. */
+.heading {
+	padding: var(--space-2) var(--space-3) var(--space-1);
+	color: var(--text-2);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+	font-weight: 500;
+}
+
+.separator {
+	height: 0;
+	margin: var(--space-1) var(--space-2);
+	border: 0;
+	border-top: 1px solid var(--border);
+}
