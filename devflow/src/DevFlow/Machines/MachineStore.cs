@@ -131,7 +131,8 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
     /// nothing runs there any more, unless <paramref name="reported"/> is null, Docker could not
     /// list the containers, when nothing is known gone and nothing is deleted; stores how each slot
     /// in <paramref name="reports"/> stands, when it is the machine's; and answers every slot left on it, each with its project's name
-    /// as containers are named, its memory, the recipe version a worker slot is built from,
+    /// as containers are named, its memory, the recipe version a worker slot is built from, or for a
+    /// trial slot the commit of the trial it is for, with that trial,
     /// whether a worker of it holds a run in progress, and whether the owner pressed "Try again"
     /// on it since the last sync, which it clears. Only the machine's own slots are read or
     /// deleted; a reported id of another machine's slot changes nothing. Null when the machine is
@@ -196,12 +197,15 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
                 $"""
                 SELECT s.id AS Id, s.project_id AS ProjectId, p.name AS Repository, s.kind AS Kind, s.number AS Number, s.wanted AS Wanted,
                        coalesce(ps.worker_memory_gb, @memory) AS MemoryGb,
-                       CASE WHEN s.kind = '{Placements.WorkerSlots.Worker}' THEN p.recipe_version END AS RecipeVersion,
+                       CASE WHEN s.kind = '{Placements.WorkerSlots.Worker}' THEN p.recipe_version
+                            WHEN s.kind = '{Placements.WorkerSlots.Trial}' THEN trial.commit END AS RecipeVersion,
                        EXISTS (SELECT 1 FROM runs r JOIN workers w ON w.project_id = r.project_id AND w.id = r.worker_id
-                               WHERE w.slot_id = s.id AND r.finished_at IS NULL) AS Busy
+                               WHERE w.slot_id = s.id AND r.finished_at IS NULL) AS Busy,
+                       CASE WHEN s.kind = '{Placements.WorkerSlots.Trial}' THEN trial.id END AS Trial
                 FROM worker_slots s
                 JOIN projects p ON p.id = s.project_id
                 LEFT JOIN project_settings ps ON ps.project_id = s.project_id
+                LEFT JOIN LATERAL {Trials.TrialStore.CurrentSql("s.project_id")} trial ON true
                 WHERE s.machine_id = @machineId
                 ORDER BY p.name, s.project_id, s.kind, s.number
                 """,
@@ -212,7 +216,7 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
         }, cancellationToken);
         return rows?.Slots.Select(row => new Protocol.MachineSlot(
             row.Id, row.ProjectId, Protocol.ContainerNames.Project(row.Repository), row.Kind, row.Number, row.Wanted, row.MemoryGb, row.RecipeVersion, row.Busy,
-            rows.Value.Retried.Contains(row.Id))).ToList();
+            rows.Value.Retried.Contains(row.Id), row.Trial)).ToList();
     }
 
     /// <summary>The project of the machine's worker slot <paramref name="slotId"/>, as its user,
@@ -236,7 +240,7 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
         return now.AddTicks(-(now.Ticks % 10));
     }
 
-    private sealed record SlotRow(Guid Id, Guid ProjectId, string Repository, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy);
+    private sealed record SlotRow(Guid Id, Guid ProjectId, string Repository, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy, Guid? Trial);
 
     private sealed record Row(Guid Id, string Name, string Os, string Arch, string? ProgramVersion, string? Docker, long? DockerMemoryBytes, int MemoryPlacedGb, bool Online, DateTime LastSeenAt, string? UpdateProblem);
 }

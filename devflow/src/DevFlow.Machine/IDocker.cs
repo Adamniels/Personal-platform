@@ -20,10 +20,18 @@ internal sealed record DockerState(string Docker, long? MemoryBytes)
 /// <param name="MemoryGb">The memory it was started with in whole gigabytes,
 /// <see cref="DockerLabels.MemoryGb"/>; null when it has no such label, or one that is no
 /// number.</param>
-internal sealed record DockerContainer(Guid Slot, string Name, string State, string? RecipeVersion, string BaseImage, int? MemoryGb = null);
+/// <param name="TrialImage">For a trial's worker, the image built for it alone,
+/// <see cref="DockerLabels.TrialImage"/>, removed with it; null for any other.</param>
+internal sealed record DockerContainer(Guid Slot, string Name, string State, string? RecipeVersion, string BaseImage, int? MemoryGb = null, string? TrialImage = null);
 
-/// <summary>Docker could not be asked, or did not answer: why, in a line for the log.</summary>
-internal sealed class DockerFailedException(string reason) : Exception(reason);
+/// <summary>Docker could not be asked, or did not answer: why, in a line for the log; and for a
+/// build that failed, its longer end, <paramref name="output"/>, which a trial keeps.</summary>
+internal sealed class DockerFailedException(string reason, string? output = null) : Exception(reason)
+{
+    /// <summary>A build's last <see cref="Protocol.TrialBuildFailedRequest.Lines"/> lines, or
+    /// null for any other failure.</summary>
+    public string? Output { get; } = output;
+}
 
 /// <summary>
 /// The labels the program puts on every container it starts, and the only containers it ever
@@ -37,6 +45,9 @@ internal static class DockerLabels
     public const string RecipeVersion = "devflow.recipe_version";
     public const string BaseImage = "devflow.base_image";
     public const string MemoryGb = "devflow.memory_gb";
+
+    /// <summary>On a trial's worker, the image built for that trial alone, which goes with it.</summary>
+    public const string TrialImage = "devflow.trial_image";
 
     /// <summary>The recipe label's value for a setup worker, which runs the base image itself and
     /// so was built from no recipe.</summary>

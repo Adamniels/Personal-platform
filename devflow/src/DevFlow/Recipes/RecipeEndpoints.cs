@@ -13,7 +13,9 @@ namespace DevFlow.Recipes;
 /// <summary>
 /// The recipe route, under <see cref="WorkerAuthentication.Policy"/>: the project's
 /// <c>.devflow/Dockerfile</c> from its default branch, read as the app, handed to whoever holds the
-/// project's key, which is the command on the project's page building a worker. Served as text
+/// project's key, which is the command on the project's page building a worker; or, with
+/// <c>?commit=</c>, the file at that commit, which a trial's worker is built from, recording no
+/// version of the project's. Served as text
 /// whose type is fixed and never the host's, never sniffed or kept, with the project's setup
 /// version in <see cref="VersionHeader"/>, the newest commit that changed anything under
 /// <see cref="SetupFolder"/>, at which it was read, which the build turns into the version the
@@ -42,6 +44,9 @@ public static class RecipeEndpoints
 
     public const string Missing = "This repository has no .devflow/Dockerfile";
 
+    /// <summary>What a commit the project does not have, or one without the recipe, answers.</summary>
+    public const string MissingAt = "This repository has no such commit, or no .devflow/Dockerfile at it";
+
     private static readonly UTF8Encoding Strict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     public static IEndpointRouteBuilder MapRecipe(this IEndpointRouteBuilder routes)
@@ -52,7 +57,7 @@ public static class RecipeEndpoints
             .RequireAuthorization(WorkerAuthentication.Policy)
             .WithName("workerRecipe")
             .WithSummary("The project's recipe, to build a worker from")
-            .WithDescription($"The file {RecipePath} of the key's project, from its repository's default branch, read as the app at the newest commit that changed anything under {SetupFolder}/, the project's setup version: text/plain, with that commit's id in {VersionHeader}, X-Content-Type-Options: nosniff and Cache-Control: no-store. 404 when the repository has none; 422 naming the line when it copies files into the image, a COPY or an ADD in any case, after continued lines are joined, or when it is not UTF-8 text of at most 64 KB; 503 when GitHub did not answer. Takes the project's worker key as Authorization: Bearer dfw_…, and nothing else: without a key the project has now, 401 with an empty body.")
+            .WithDescription($"The file {RecipePath} of the key's project, from its repository's default branch, read as the app at the newest commit that changed anything under {SetupFolder}/, the project's setup version, which is recorded as the project's recipe_version; or, with commit, a full commit id of 40 or 64 lowercase hex digits, read as the app at that commit, which a trial's worker is built from, recording nothing: text/plain, with that commit's id in {VersionHeader}, X-Content-Type-Options: nosniff and Cache-Control: no-store. 404 when the repository has none, or has no such commit or no recipe at it; 422 naming commit when it is not a full commit id, and naming the line when it copies files into the image, a COPY or an ADD in any case, after continued lines are joined, or when it is not UTF-8 text of at most 64 KB; 503 when GitHub did not answer. Takes the project's worker key as Authorization: Bearer dfw_…, and nothing else: without a key the project has now, 401 with an empty body.")
             .Produces<string>(StatusCodes.Status200OK, "text/plain")
             .Produces(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -62,19 +67,27 @@ public static class RecipeEndpoints
         return routes;
     }
 
-    private static Task<Results<ContentHttpResult, ProblemHttpResult>> Serve(
-        HttpContext context, [FromServices] WorkerStore store, [FromServices] ICodeHost host, [FromServices] TimeProvider time)
+    private static async Task<Results<ContentHttpResult, ProblemHttpResult>> Serve(
+        HttpContext context, [FromQuery] string? commit, [FromServices] WorkerStore store, [FromServices] ICodeHost host, [FromServices] TimeProvider time)
     {
         var caller = context.Worker();
-        return Answer(context, caller.UserId, caller.ProjectId, store, host, time);
+        if (commit is not null && !WorkerApi.IsCommitId(commit))
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return WorkerEndpoints.Invalid(new Dictionary<string, string[]> { ["commit"] = ["must be a full commit id, 40 or 64 lowercase hex digits"] });
+        }
+
+        return await Answer(context, caller.UserId, caller.ProjectId, store, host, time, commit);
     }
 
     /// <summary>The recipe of <paramref name="projectId"/>, read as <paramref name="userId"/>, as
     /// the recipe route answers it, and the version it was read at recorded: the worker's route,
     /// with the project of its key, and the machine's for one of its slots, with the slot's, see
-    /// <see cref="Machines.MachineEndpoints"/>.</summary>
+    /// <see cref="Machines.MachineEndpoints"/>. With <paramref name="commit"/>, a full commit id,
+    /// the recipe at that commit instead, and nothing recorded: a commit is no version of the
+    /// project's default branch.</summary>
     public static async Task<Results<ContentHttpResult, ProblemHttpResult>> Answer(
-        HttpContext context, Guid userId, Guid projectId, WorkerStore store, ICodeHost host, TimeProvider time)
+        HttpContext context, Guid userId, Guid projectId, WorkerStore store, ICodeHost host, TimeProvider time, string? commit = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(store);
@@ -91,7 +104,16 @@ public static class RecipeEndpoints
             return NotFound("The key's project is gone.");
         }
 
-        switch (await host.FolderFile(userId, repository, SetupFolder, RecipePath, cancellationToken))
+        var read = commit is null
+            ? await host.FolderFile(userId, repository, SetupFolder, RecipePath, cancellationToken)
+            : await host.File(userId, repository, RecipePath, commit, cancellationToken) switch
+            {
+                CodeHostResult<byte[]>.Found { Value: var bytes } => new CodeHostResult<FileAtCommit>.Found(new FileAtCommit(bytes, commit)),
+                CodeHostResult<byte[]>.NotFound => new CodeHostResult<FileAtCommit>.NotFound(),
+                CodeHostResult<byte[]>.Unavailable { RetryAt: var at } => new CodeHostResult<FileAtCommit>.Unavailable(at),
+                _ => throw new InvalidOperationException("a code host result that is not one of the three"),
+            };
+        switch (read)
         {
             case CodeHostResult<FileAtCommit>.Found { Value: var file }:
                 if (file.Content.Length > MostBytes || Text(file.Content) is not { } text)
@@ -107,11 +129,15 @@ public static class RecipeEndpoints
                         refused.Line);
                 }
 
-                await store.RecipeRead(userId, projectId, file.Commit, cancellationToken);
+                if (commit is null)
+                {
+                    await store.RecipeRead(userId, projectId, file.Commit, cancellationToken);
+                }
+
                 headers[VersionHeader] = file.Commit;
                 return TypedResults.Text(text, "text/plain", Encoding.UTF8);
             case CodeHostResult<FileAtCommit>.NotFound:
-                return NotFound(Missing);
+                return NotFound(commit is null ? Missing : MissingAt);
             case CodeHostResult<FileAtCommit>.Unavailable { RetryAt: var retryAt }:
                 if (retryAt is { } at)
                 {

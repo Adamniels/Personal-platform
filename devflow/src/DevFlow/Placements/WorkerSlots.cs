@@ -9,7 +9,8 @@ namespace DevFlow.Placements;
 /// recipe, a placement of N on a machine wants worker slots 1 to N there. Without one, no valid
 /// <c>.devflow/</c> on its default branch and so no <c>recipe_version</c>, it wants one setup slot,
 /// number 1, on its first placed machine by when it was placed, and no worker slot; a placement of
-/// 0 is no placed machine. A project placed nowhere wants nothing. A slot that is not wanted is kept,
+/// 0 is no placed machine. While a trial of it has not ended, it also wants one trial slot, number
+/// 1, on that same machine, see <see cref="Trials.TrialStore"/>. A project placed nowhere wants nothing. A slot that is not wanted is kept,
 /// wanted false, until its machine reports it gone, so a card under way on it is never cut off, and
 /// a slot is the same row when its number is wanted again. Every change that moves what is wanted
 /// calls <see cref="Sync"/> in its own transaction: a placement, the recipe found or lost, a
@@ -22,6 +23,10 @@ public static class WorkerSlots
 
     /// <summary>The setup slot, the one worker of a project with no recipe, which sets it up.</summary>
     public const string Setup = "setup";
+
+    /// <summary>The trial slot, whose worker is built from the recipe at a trial's commit and runs
+    /// that commit's one check.</summary>
+    public const string Trial = "trial";
 
     /// <summary>Whether project <c>p</c> is placed on a machine with at least one worker, as SQL;
     /// without, its setup step and its Workers card say to choose where its workers run.</summary>
@@ -84,6 +89,13 @@ public static class WorkerSlots
         (SELECT pl.project_id, pl.machine_id, pl.user_id, '{Setup}' AS kind, 1 AS number
          FROM worker_placements pl JOIN projects p ON p.id = pl.project_id
          WHERE pl.project_id = @projectId AND p.recipe_version IS NULL AND pl.workers > 0
+         ORDER BY pl.placed_at, pl.machine_id
+         LIMIT 1)
+        UNION ALL
+        (SELECT pl.project_id, pl.machine_id, pl.user_id, '{Trial}' AS kind, 1 AS number
+         FROM worker_placements pl
+         WHERE pl.project_id = @projectId AND pl.workers > 0
+           AND EXISTS (SELECT 1 FROM recipe_trials t WHERE t.project_id = @projectId AND t.ended_at IS NULL)
          ORDER BY pl.placed_at, pl.machine_id
          LIMIT 1)
         """;

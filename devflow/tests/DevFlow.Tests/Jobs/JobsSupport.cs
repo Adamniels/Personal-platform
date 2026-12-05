@@ -35,11 +35,13 @@ internal sealed class Jobs : IAsyncDisposable
 
     private static readonly DateTimeOffset At = new(2026, 11, 17, 8, 0, 0, TimeSpan.Zero);
 
-    private Jobs(Routes routes, Guid project, string key)
+    private Jobs(Routes routes, Guid project, string key, Guid machine, string machineKey)
     {
         Routes = routes;
         Project = project;
         Key = key;
+        Machine = machine;
+        MachineKey = machineKey;
     }
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -51,6 +53,12 @@ internal sealed class Jobs : IAsyncDisposable
     public Guid Project { get; }
 
     public string Key { get; }
+
+    /// <summary>The machine the project's first worker's slot is on, its one placed machine.</summary>
+    public Guid Machine { get; }
+
+    /// <summary>That machine's key, which asks for a key for another of its slots.</summary>
+    public string MachineKey { get; }
 
     public FakeCodeHost Fake => Routes.Fake;
 
@@ -137,7 +145,8 @@ internal sealed class Jobs : IAsyncDisposable
                 await Reading.Reading.Link(routes.Door, User, Owner);
             }
 
-            var jobs = new Jobs(routes, project, await Workers.Workers.NewKey(routes, project));
+            var (key, _, machineKey, machine) = await Machines.Slots.WorkerKey(routes, User, project);
+            var jobs = new Jobs(routes, project, key, machine, machineKey);
             await jobs.SayHello(FirstWorker);
             if (login)
             {

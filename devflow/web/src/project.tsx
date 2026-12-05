@@ -106,7 +106,9 @@ export const rebuildNotice = (
 const placeLine = (machine: string, kind: string, number: number) =>
 	kind === "setup"
 		? `On ${machine}, the setup worker`
-		: `On ${machine}, worker ${number}`;
+		: kind === "trial"
+			? `On ${machine}, the worker trying a recipe`
+			: `On ${machine}, worker ${number}`;
 
 /** Where a worker runs: its machine, and its slot there. */
 export const slotLine = (worker: Worker) =>

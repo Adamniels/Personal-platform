@@ -193,12 +193,15 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
     /// A worker built from no recipe, <see cref="Protocol.WorkerApi.NoVersion"/>, the base image
     /// itself as a setup run starts it, needs one only once its project's <c>.devflow/</c> is valid
     /// and no failed check of it was sent back to a setup not done: until then it is the worker the
-    /// setup's jobs go to. See "Setting up a project" in devflow/README.md.
+    /// setup's jobs go to. A trial's worker is built from its trial's commit, not the project's
+    /// recipe, so it is judged by its base image alone. See "Setting up a project" and "Trying a
+    /// recipe" in devflow/README.md.
     /// </summary>
     internal const string RebuildSql = $"""
         CASE
             WHEN w.recipe_version = '{Protocol.WorkerApi.NoVersion}' AND p.devflow_valid AND NOT {Setup.SetupRunStore.SentBackPending} THEN 'recipe'
-            WHEN w.recipe_version <> '{Protocol.WorkerApi.NoVersion}' AND p.recipe_version IS NOT NULL AND w.recipe_version <> p.recipe_version THEN 'recipe'
+            WHEN w.recipe_version <> '{Protocol.WorkerApi.NoVersion}' AND p.recipe_version IS NOT NULL AND w.recipe_version <> p.recipe_version
+                 AND NOT EXISTS (SELECT 1 FROM worker_slots ts WHERE ts.id = w.slot_id AND ts.kind = '{Placements.WorkerSlots.Trial}') THEN 'recipe'
             WHEN w.base_image <> @image THEN 'base_image'
         END AS Rebuild
         """;
