@@ -92,8 +92,12 @@ public static class SetupRunStore
     /// <summary>What a setup to be run says.</summary>
     public const string Queued = "An agent reads the repository and writes .devflow/ next";
 
-    /// <summary>What a setup whose run succeeded and was valid says, until its pull request opens.</summary>
-    public const string Opening = "Written, and valid; its pull request opens next";
+    /// <summary>What a setup whose head was valid and passed its trial says, until its pull request
+    /// opens.</summary>
+    public const string Opening = "Written, valid and tried; its pull request opens next";
+
+    /// <summary>What a setup whose run succeeded and was valid says while its recipe is tried.</summary>
+    public const string Trying = "Written, and valid; a worker built from its recipe runs the project's check next";
 
     /// <summary>What a setup whose pull request is open says until it is reviewed.</summary>
     public const string ToReviewReason = "Its pull request is open; the reviewer reads it next";
@@ -500,6 +504,26 @@ public static class SetupRunStore
     {
         var (state, reason) = (ending.CardState, ending.CardReason ?? ending.Reason);
         var failures = 0;
+
+        // A run that left a valid head is tried before anything else: a trial of that head is asked
+        // for, unless the newest trial of it passed, as when a fix leaves the branch where it was.
+        Guid? trial = null;
+        if (kind == SetupKind && ending.Result == "succeeded"
+            && await transaction.Connection!.QuerySingleOrDefaultAsync<string?>(new CommandDefinition(
+                $"""
+                SELECT {HeadOf} FROM setups s
+                WHERE s.project_id = @projectId AND s.number = @number AND s.state <> 'done'
+                  AND NOT (s.state = 'stopped' AND s.reason = @closed AND s.pull_request_number IS NOT NULL)
+                """,
+                new { projectId, number, closed = Closed },
+                transaction,
+                cancellationToken: cancellationToken)) is { } head
+            && !await Passed(transaction, projectId, head, cancellationToken))
+        {
+            trial = await Trials.TrialStore.AskIn(transaction, projectId, head, now, cancellationToken);
+            (state, reason) = ("trying", Trying);
+        }
+
         if (ending.Retry)
         {
             var before = await transaction.Connection!.ExecuteScalarAsync<int>(new CommandDefinition(
@@ -542,6 +566,7 @@ public static class SetupRunStore
                 fix_round = CASE WHEN @changes THEN @round ELSE fix_round END,
                 fix_review_id = CASE WHEN @changes THEN @runId ELSE fix_review_id END,
                 fix_comments = CASE WHEN @changes OR (@succeeded AND @kind = 'setup') THEN NULL ELSE fix_comments END,
+                trial_id = coalesce(@trial, trial_id),
                 changed_at = @now
             WHERE project_id = @projectId AND number = @number AND state <> 'done'
               AND NOT (state = 'stopped' AND reason = @closed AND pull_request_number IS NOT NULL)
@@ -549,6 +574,7 @@ public static class SetupRunStore
             new
             {
                 projectId,
+                trial,
                 number,
                 closed = Closed,
                 state,
@@ -563,6 +589,57 @@ public static class SetupRunStore
                 toReview = ToReviewReason,
                 now,
             },
+            transaction,
+            cancellationToken: cancellationToken));
+    }
+
+    /// <summary>Whether the newest trial of <paramref name="commit"/> in the project that ended
+    /// passed, read inside <paramref name="transaction"/>: a head tried and passed is not tried
+    /// again.</summary>
+    private static async Task<bool> Passed(NpgsqlTransaction transaction, Guid projectId, string commit, CancellationToken cancellationToken) =>
+        await transaction.Connection!.QuerySingleOrDefaultAsync<bool>(new CommandDefinition(
+            """
+            SELECT t.state = 'passed' FROM recipe_trials t
+            WHERE t.project_id = @projectId AND t.commit = @commit AND t.ended_at IS NOT NULL
+            ORDER BY t.asked DESC LIMIT 1
+            """,
+            new { projectId, commit },
+            transaction,
+            cancellationToken: cancellationToken));
+
+    /// <summary>
+    /// Moves the project's setup trying a trial that has now ended, inside the transaction that
+    /// ended it, under the project's lock: passed, its pull request opens next, or, open already,
+    /// its head goes to review. Nothing for a setup that is not trying, such as one whose pull
+    /// request was closed or merged meanwhile, nor for a trial of anything else.
+    /// </summary>
+    internal static async Task TrialEnded(NpgsqlTransaction transaction, Guid projectId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        var ended = await transaction.Connection!.QuerySingleOrDefaultAsync<EndedTrial>(new CommandDefinition(
+            """
+            SELECT s.number AS Number, t.state AS State
+            FROM setups s JOIN recipe_trials t ON t.id = s.trial_id AND t.project_id = s.project_id
+            WHERE s.project_id = @projectId AND s.state = 'trying' AND t.ended_at IS NOT NULL
+            FOR UPDATE OF s
+            """,
+            new { projectId },
+            transaction,
+            cancellationToken: cancellationToken));
+        if (ended is null || ended.State != "passed")
+        {
+            return;
+        }
+
+        await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE setups SET
+                state = CASE WHEN pull_request_number IS NULL THEN 'checking' ELSE 'reviewing' END,
+                reason = CASE WHEN pull_request_number IS NULL THEN @opening ELSE @toReview END,
+                failures = 0, changed_at = @now
+            WHERE project_id = @projectId AND number = @number AND state = 'trying'
+            """,
+            new { projectId, number = ended.Number, opening = Opening, toReview = ToReviewReason, now },
             transaction,
             cancellationToken: cancellationToken));
     }
@@ -838,6 +915,8 @@ public static class SetupRunStore
         using var document = JsonDocument.Parse(text);
         return SetupReport.TryReadStored(document.RootElement, out var report) ? report : null;
     }
+
+    private sealed record EndedTrial(int Number, string State);
 
     private sealed record ToFix(int Number, string Branch, string FromCommit, int? Round, Guid? ReviewId, string Comments, string? Report, string? Verdict);
 

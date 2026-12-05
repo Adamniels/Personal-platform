@@ -144,11 +144,13 @@ public sealed class SetupSendBackTests
         // The recipe's worker, its version failed, still gets nothing.
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
 
-        // What it pushed is valid: its pull request opens as the setup's does, from its branch, and
-        // its review is handed to the setup worker next.
+        // What it pushed is valid and passed its trial: its pull request opens as the setup's does,
+        // from its branch, and its review is handed to the setup worker next.
         SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup-2", SetupRunTests.GoodRecipe + "RUN apt-get install -y redis-server\n"), (".devflow/project.json", "devflow/setup-2", Jobs.ProjectFile()));
         var head = await SetupRunTests.Push(jobs, branch: "devflow/setup-2");
         Assert.Equal(StatusCodes.Status204NoContent, (await SetupRunTests.Send(jobs, job, SetupRunTests.Result(head, branch: "devflow/setup-2"))).Response.StatusCode);
+        await SetupRunTests.Wanted(jobs);
+        Assert.Equal(head, await SetupRunTests.Tried(jobs));
         await SetupRunTests.Tend(jobs);
         var opened = Assert.Single(jobs.Fake.Writes(Jobs.User), write => write.Kind == "pull_request");
         Assert.Equal(("devflow/setup-2", "main", "Set up Dev flow"), (opened.Head, opened.Base, opened.Title));

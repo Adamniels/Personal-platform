@@ -7080,6 +7080,19 @@ def test_trial_runs_in_the_fake_world(
     assert ended["worker"] == "devflow-fake-worker"
 
 
+def _fake_trial(page: Page, base_url: str, project: str, **extra) -> dict:
+    """The fake worker, built from the commit of the project's trial under
+    way, takes that trial's check and passes it, unless `extra` says
+    otherwise, as `keep_running` does. What it answered."""
+    ran = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={"project_id": project, "trial": True, **extra},
+        headers={"Origin": base_url},
+    )
+    assert ran.status == 200, ran.text()
+    return ran.json()
+
+
 def _fake_setup(page: Page, base_url: str, project: str, report: dict) -> dict:
     """The fake worker, started from the base image with no recipe, takes
     the project's next setup job and ends it with `report`. What it
@@ -7561,6 +7574,8 @@ def test_i_send_a_failed_check_back(
     assert "## Sent back" in ran["brief"]
     assert "Tests  1 failed | 24 passed" in ran["brief"]
     assert comment in ran["brief"]
+    # Valid, it is tried, and once that passed its pull request opens.
+    assert _fake_trial(page, base_url, project)["kind"] == "check"
     page.reload()
     expect(
         run.get_by_role("link", name=re.compile(r"Pull request #\d+"))

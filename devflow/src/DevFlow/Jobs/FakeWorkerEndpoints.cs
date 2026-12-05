@@ -48,7 +48,10 @@ namespace DevFlow.Jobs;
 /// <paramref name="Trial"/>, it says hello in the project's trial slot as a worker built from the
 /// commit of the trial that slot is for, and takes that trial's check: it posts its log as a check's
 /// worker does, the check's lines and how it exited, and ends it with the prepared result, which
-/// <paramref name="ForCheck"/> then names a check's, or passes it without one.</summary>
+/// <paramref name="ForCheck"/> then names a check's, or passes it without one; a trial's check it
+/// left running with <paramref name="KeepRunning"/> is ended so by its next run with
+/// <paramref name="Trial"/>. A trial under way, as a valid setup asks for one, passes before a
+/// setup's next job is asked for, as a check handed unasked does.</summary>
 public sealed record FakeWorkerRun(Guid? ProjectId, ResultRequest? Result, bool? LeaveNoCommit = null, IReadOnlyDictionary<string, byte[]>? Pictures = null, bool? KeepRunning = null, bool? ForCheck = null, bool? Setup = null, bool? SettingsWait = null, bool? Trial = null);
 
 /// <summary>What the fake asks for: a trial of <paramref name="Commit"/> in the caller's project,
@@ -194,9 +197,9 @@ public static class FakeWorkerEndpoints
     {
         var cancellationToken = context.RequestAborted;
         var keepRunning = request.KeepRunning == true;
-        if (request.ProjectId is not { } projectId || (request.Result is null && !keepRunning))
+        if (request.ProjectId is not { } projectId || (request.Result is null && !keepRunning && request.Trial != true))
         {
-            return Invalid("project_id and result are both required, unless keep_running is true");
+            return Invalid("project_id and result are both required, unless keep_running or trial is true");
         }
 
         // The prepared result is checked before a job is taken, with stand ins for what the fake
@@ -215,7 +218,15 @@ public static class FakeWorkerEndpoints
 
         if (request.Trial == true)
         {
-            return await RunTrial(request, projectId, userId, database, dispatcher, workers, image, values, feed, trials, time, cancellationToken);
+            return await RunTrial(request, projectId, userId, database, dispatcher, workers, image, values, feed, trials, setups, time, cancellationToken);
+        }
+
+        // A trial under way, such as the one a valid setup asked for, passes before a setup's next
+        // job is asked for, as a check handed unasked does, so a test of what follows a setup run
+        // never meets it; a test of the trial runs it with trial.
+        if (request.Setup == true && await trials.CurrentCommit(userId, projectId, cancellationToken) is not null)
+        {
+            await RunTrial(new FakeWorkerRun(projectId, null), projectId, userId, database, dispatcher, workers, image, values, feed, trials, setups, time, cancellationToken);
         }
 
         var kind = request.Setup == true ? Placements.WorkerSlots.Setup : Placements.WorkerSlots.Worker;
@@ -508,11 +519,14 @@ public static class FakeWorkerEndpoints
     /// The fake worker as a trial's: in the project's trial slot, saying hello as built from the
     /// commit of the trial the slot is for, it takes that trial's check through the dispatcher,
     /// posts the check's log, its first line, each line of the check's output and how it exited, as
-    /// a check's worker posts them, and ends it with the prepared result, or a passed check.
+    /// a check's worker posts them, and ends it with the prepared result, or a passed check. A
+    /// trial's check it left running with <c>keep_running</c> is ended by its next run so, with no
+    /// new check taken. The project's setup is tended after, as after a setup's run, so a setup
+    /// whose trial passed opens its pull request.
     /// </summary>
     private static async Task<Results<Ok<FakeWorkerRan>, NoContent, ProblemHttpResult>> RunTrial(
         FakeWorkerRun request, Guid projectId, Guid userId, UserDb database, Dispatcher dispatcher, WorkerStore workers, WorkerImage image,
-        Values.ProjectValues values, RunLogFeed feed, Trials.TrialStore trials, TimeProvider time, CancellationToken cancellationToken)
+        Values.ProjectValues values, RunLogFeed feed, Trials.TrialStore trials, Setup.SetupLoop setups, TimeProvider time, CancellationToken cancellationToken)
     {
         if (await trials.CurrentCommit(userId, projectId, cancellationToken) is not { } commit)
         {
@@ -520,19 +534,43 @@ public static class FakeWorkerEndpoints
         }
 
         var caller = new WorkerCaller(projectId, userId, await SlotOf(database, userId, projectId, Placements.WorkerSlots.Trial, Now(time), cancellationToken));
-        await workers.Hello(caller, new WorkerHello(WorkerId, Name, commit, image.Name), cancellationToken);
-        if (await dispatcher.Next(caller, WorkerId, cancellationToken) is not NextJob.Handed { Job: var job })
+        var held = await database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<(Guid, string)?>(new CommandDefinition(
+            $"SELECT id, branch FROM runs WHERE project_id = @projectId AND kind = '{Trials.TrialStore.RunKind}' AND finished_at IS NULL AND worker_id = @workerId",
+            new { projectId, workerId = WorkerId },
+            transaction,
+            cancellationToken: cancellationToken)), cancellationToken);
+        Job? job = null;
+        string branch;
+        if (held is var (_, heldBranch))
         {
-            return TypedResults.NoContent();
+            branch = heldBranch;
+        }
+        else
+        {
+            await workers.Hello(caller, new WorkerHello(WorkerId, Name, commit, image.Name), cancellationToken);
+            if (await dispatcher.Next(caller, WorkerId, cancellationToken) is not NextJob.Handed { Job: var handed })
+            {
+                return TypedResults.NoContent();
+            }
+
+            (job, branch) = (handed, handed.Branch);
         }
 
         var prepared = request.ForCheck == true && request.Result is { } given ? given : null;
-        var result = (prepared ?? new ResultRequest(WorkerId, ResultRequest.Succeeded, null, null, new CheckResult(0, PassedOutput), job.Branch, null, null,
+        var result = (prepared ?? new ResultRequest(WorkerId, ResultRequest.Succeeded, null, null, new CheckResult(0, PassedOutput), branch, null, null,
             System.Text.Json.JsonSerializer.SerializeToElement(new { }), 0, "")) with
-        { WorkerId = WorkerId, Branch = job.Branch, HeadCommit = null };
+        { WorkerId = WorkerId, Branch = branch, HeadCommit = null };
         if (JobEndpoints.Read(result, Job.RecipeCheck) is not { } checkResult)
         {
             return Invalid(string.Join("; ", JobEndpoints.Errors(result, Job.RecipeCheck).Select(pair => $"result.{pair.Key} {pair.Value[0]}")));
+        }
+
+        if (job is null)
+        {
+            var heldId = held!.Value.Item1;
+            await JobEndpoints.Complete(database, values, feed, caller, heldId, WorkerId, checkResult, Now(time), cancellationToken);
+            await setups.TendPending(projectId, userId, cancellationToken);
+            return TypedResults.Ok(new FakeWorkerRan(heldId, Job.RecipeCheck, null, branch, commit, ""));
         }
 
         var now = Now(time);
@@ -552,6 +590,7 @@ public static class FakeWorkerEndpoints
         }
 
         await JobEndpoints.Complete(database, values, feed, caller, job.JobId, WorkerId, checkResult, now, cancellationToken);
+        await setups.TendPending(projectId, userId, cancellationToken);
         return TypedResults.Ok(new FakeWorkerRan(job.JobId, job.Kind, null, job.Branch, commit, job.Brief));
     }
 

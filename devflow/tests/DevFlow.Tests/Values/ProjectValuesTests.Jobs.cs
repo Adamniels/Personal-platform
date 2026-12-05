@@ -126,7 +126,7 @@ public sealed partial class ProjectValuesTests
             SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", SetupRunTests.GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.ProjectFile()));
             var head = await SetupRunTests.Push(jobs);
             Assert.Equal(StatusCodes.Status204NoContent, (await SetupRunTests.Send(jobs, setup, SetupRunTests.Result(head))).Response.StatusCode);
-            await SetupRunTests.Tend(jobs);
+            await SetupRunTests.Wanted(jobs); await SetupRunTests.Tried(jobs); await SetupRunTests.Tend(jobs);
             var review = await SetupRunTests.Next(jobs);
             Assert.Equal("review", (string)review["kind"]!);
             CarriesNone(review);

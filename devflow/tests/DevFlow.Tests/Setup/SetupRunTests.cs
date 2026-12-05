@@ -123,6 +123,113 @@ public sealed class SetupRunTests
         return await jobs.Job(SetupWorker);
     }
 
+    /// <summary>The name a trial's worker says hello with.</summary>
+    internal const string TrialWorkerName = "devflow-fodr-trial";
+
+    /// <summary>What a trial's check that passed printed.</summary>
+    internal const string TrialPassed = "> make check\nAll 12 tests passed";
+
+    /// <summary>The commit of the project's trial under way, the oldest not ended, or null with
+    /// none.</summary>
+    internal static async Task<string?> Trying(Jobs jobs)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        return await admin.QuerySingleOrDefaultAsync<string?>(new CommandDefinition(
+            "SELECT commit FROM recipe_trials WHERE project_id = @project AND ended_at IS NULL ORDER BY asked LIMIT 1",
+            new { project = jobs.Project },
+            cancellationToken: Ct));
+    }
+
+    /// <summary>How many trials the project has had, ended or not.</summary>
+    internal static async Task<int> Trials(Jobs jobs)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        return await admin.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT count(*) FROM recipe_trials WHERE project_id = @project", new { project = jobs.Project }, cancellationToken: Ct));
+    }
+
+    /// <summary>The harness's worker slot, the one the setup worker says hello in, wanted again: the
+    /// slots brought up to date when a trial is asked for or ends leave it not wanted, its project
+    /// having no recipe, where a placement would want the setup slot instead.</summary>
+    internal static async Task Wanted(Jobs jobs)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        await admin.ExecuteAsync(new CommandDefinition(
+            "UPDATE worker_slots SET wanted = true WHERE project_id = @project AND kind = 'worker'", new { project = jobs.Project }, cancellationToken: Ct));
+    }
+
+    /// <summary>A key for the project's trial slot, as its machine takes one to build and start the
+    /// trial's worker.</summary>
+    internal static async Task<string> TrialKey(Jobs jobs)
+    {
+        Guid slot;
+        await using (var admin = await jobs.Routes.Database.OpenAdmin(Ct))
+        {
+            slot = await admin.QuerySingleAsync<Guid>(new CommandDefinition(
+                "SELECT id FROM worker_slots WHERE project_id = @project AND kind = 'trial'", new { project = jobs.Project }, cancellationToken: Ct));
+        }
+
+        return await Machines.Slots.NewKey(jobs.Routes, jobs.MachineKey, slot);
+    }
+
+    /// <summary>A trial's worker, built from <paramref name="commit"/>, says hello with
+    /// <paramref name="key"/> and asks for work; its answer.</summary>
+    internal static async Task<HttpContext> TrialAsks(Jobs jobs, string key, Guid worker, string commit)
+    {
+        var hello = new JsonObject { ["worker_id"] = worker, ["name"] = TrialWorkerName, ["recipe_version"] = commit, ["base_image"] = Jobs.Image };
+        var said = await Workers.Workers.AsWorker(jobs.Routes.App, Workers.Workers.HelloPath, hello.ToJsonString(), null, Workers.Workers.Bearer(key));
+        Assert.Equal(StatusCodes.Status204NoContent, said.Response.StatusCode);
+        return await Workers.Workers.AsWorker(jobs.Routes.App, Workers.Workers.NextPath, Workers.Workers.Next(worker), null, Workers.Workers.Bearer(key));
+    }
+
+    /// <summary>The trial's check, handed to <paramref name="worker"/>, ends: it ran and exited with
+    /// <paramref name="exit"/>, printing <paramref name="output"/>.</summary>
+    internal static async Task TrialEnds(Jobs jobs, string key, Guid worker, JsonObject job, int exit, string output)
+    {
+        var result = new JsonObject
+        {
+            ["worker_id"] = worker,
+            ["outcome"] = "succeeded",
+            ["report"] = null,
+            ["failure"] = null,
+            ["check"] = new JsonObject { ["exit_code"] = exit, ["output"] = output },
+            ["branch"] = (string)job["branch"]!,
+            ["head_commit"] = null,
+            ["auth_method"] = null,
+            ["usage"] = new JsonObject(),
+            ["duration_ms"] = 61000,
+            ["stderr"] = "",
+            ["screenshots"] = new JsonObject { ["names"] = new JsonArray(), ["note"] = DevFlow.Protocol.PageShots.NoPages },
+            ["pictures"] = null,
+        };
+        var sent = await Workers.Workers.AsWorker(jobs.Routes.App, WorkerApi.ResultPath((Guid)job["job_id"]!), result.ToJsonString(), null, Workers.Workers.Bearer(key));
+        Assert.Equal(StatusCodes.Status204NoContent, sent.Response.StatusCode);
+    }
+
+    /// <summary>
+    /// The project's trial under way run through, as its machine and its worker would: the machine
+    /// takes the trial slot's key, the worker built from the trial's commit says hello and is handed
+    /// that commit's check, which takes a minute and exits with <paramref name="exit"/>, printing
+    /// <paramref name="output"/>. The project is read after, as the loop reads it each minute, so
+    /// its default branch is watched however long a test runs, and the harness's worker slot is
+    /// wanted again, see <see cref="Wanted"/>. The commit tried.
+    /// </summary>
+    internal static async Task<string> Tried(Jobs jobs, int exit = 0, string output = TrialPassed)
+    {
+        var commit = await Trying(jobs) ?? throw new InvalidOperationException("no trial of the project is under way");
+        var key = await TrialKey(jobs);
+        var worker = Guid.CreateVersion7();
+        var asked = await TrialAsks(jobs, key, worker, commit);
+        Assert.Equal(StatusCodes.Status200OK, asked.Response.StatusCode);
+        var job = (await Workers.Workers.Json(asked)).AsObject();
+        Assert.Equal((Job.RecipeCheck, commit), ((string)job["kind"]!, (string)job["to_check"]!["commit"]!));
+        jobs.Routes.Time.Advance(TimeSpan.FromMinutes(1));
+        await TrialEnds(jobs, key, worker, job, exit, output);
+        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.User));
+        await Wanted(jobs);
+        return commit;
+    }
+
     internal static async Task<SetupRow> Setup(Jobs jobs, int number = 1)
     {
         await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
@@ -232,10 +339,14 @@ public sealed class SetupRunTests
         var first = await Push(jobs);
         Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, Result(first))).Response.StatusCode);
 
-        // Valid: its pull request opens next, as the app, from the setup's branch into the default
-        // branch, titled "Set up Dev flow", saying what it wrote and could not settle.
-        Assert.Equal("checking", (await Setup(jobs)).State);
+        // Valid: its head is tried, see SetupTrialTests, and once that passed its pull request opens,
+        // as the app, from the setup's branch into the default branch, titled "Set up Dev flow",
+        // saying what it wrote and could not settle.
+        Assert.Equal("trying", (await Setup(jobs)).State);
         Assert.Equal(("setup", (string?)"succeeded", (string?)null, (int?)0, (string?)DevFlow.Setup.SetupFiles.Validation), Assert.Single(await Runs(jobs)));
+        await Wanted(jobs);
+        await Tried(jobs);
+        Assert.Equal("checking", (await Setup(jobs)).State);
         await Tend(jobs);
         var opened = Assert.Single(jobs.Fake.Writes(Jobs.User), write => write.Kind == "pull_request");
         Assert.Equal(("devflow/setup", "main", "Set up Dev flow"), (opened.Head, opened.Base, opened.Title));
@@ -271,10 +382,13 @@ public sealed class SetupRunTests
         Assert.Contains("The recipe installs Postgres's server and its docs", (string)fix["brief"]!, StringComparison.Ordinal);
         Assert.Contains("# Set this project up for Dev flow", (string)fix["brief"]!, StringComparison.Ordinal);
 
-        // The fix pushes a new commit, valid: reviewed again, of the new head, and the body is
-        // written again from the fix's report.
+        // The fix pushes a new commit, valid: tried, then reviewed again, of the new head, and the
+        // body is written again from the fix's report.
         var second = await Push(jobs, from: "devflow/setup");
         Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, fix, Result(second, Answering("Installs Postgres's client only.", ("B1", "Fixed: only the client is installed."))))).Response.StatusCode);
+        Assert.Equal("trying", (await Setup(jobs)).State);
+        await Wanted(jobs);
+        await Tried(jobs);
         Assert.Equal("reviewing", (await Setup(jobs)).State);
         await Tend(jobs);
         var edited = Assert.Single(jobs.Fake.Writes(Jobs.User), write => write.Kind == "pull_request_edited");
@@ -295,6 +409,8 @@ public sealed class SetupRunTests
         Stage(jobs, (".devflow/Dockerfile", "devflow/setup", GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.ProjectFile()));
         var head = await Push(jobs);
         Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, Result(head))).Response.StatusCode);
+        await Wanted(jobs);
+        await Tried(jobs);
         await Tend(jobs);
         var review = await Next(jobs);
         var changes = Jobs.Result(SetupWorker, "devflow/setup", PullRequestSupport.Verdict("changes"), checkExit: null);
@@ -302,7 +418,8 @@ public sealed class SetupRunTests
         Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, review, changes)).Response.StatusCode);
         Assert.Equal(("fixing", 1), ((await Setup(jobs)).State, (await Setup(jobs)).FixRounds));
 
-        // The fix changes nothing and argues: it succeeded, and the setup goes back to review.
+        // The fix changes nothing and argues: it succeeded, and the setup goes back to review, with
+        // no new trial, since the newest trial of that head passed.
         var fix = await Next(jobs);
         Assert.Equal((Job.Setup, head), ((string)fix["kind"]!, (string)fix["to_fix"]!["commit"]!));
         var argued = Answering("Kept the recipe as it was.", ("B1", "Not changed: the tests start Postgres, so the server is needed."));
@@ -310,6 +427,7 @@ public sealed class SetupRunTests
         var last = (await Runs(jobs))[^1];
         Assert.Equal(("setup", (string?)"succeeded", (string?)null), (last.Kind, last.Result, last.Reason));
         Assert.Equal("reviewing", (await Setup(jobs)).State);
+        Assert.Equal(1, await Trials(jobs));
 
         // Its review is handed out again, of the same commit.
         await Tend(jobs);
@@ -475,6 +593,8 @@ public sealed class SetupRunTests
         Stage(jobs, (".devflow/Dockerfile", "devflow/setup", GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.ProjectFile()));
         var head = await Push(jobs);
         Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, Result(head))).Response.StatusCode);
+        await Wanted(jobs);
+        await Tried(jobs);
         await Tend(jobs);
         var review = await Next(jobs);
 
@@ -498,20 +618,25 @@ public sealed class SetupRunTests
         Assert.Equal(head, (string)fix["to_fix"]!["commit"]!);
         Assert.Contains("Keep the recipe, and open it again.", (string)fix["brief"]!, StringComparison.Ordinal);
         Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, fix, Result(await Push(jobs, from: "devflow/setup"), Answering("Kept the recipe.", ("C1", "Kept the recipe; its pull request opens again."))))).Response.StatusCode);
+        Assert.Equal("trying", (await Setup(jobs)).State);
+        await Wanted(jobs);
+        await Tried(jobs);
         Assert.Equal("checking", (await Setup(jobs)).State);
         await Tend(jobs);
         Assert.Equal(2, jobs.Fake.Writes(Jobs.User).Count(write => write.Kind == "pull_request"));
         Assert.Equal("reviewing", (await Setup(jobs)).State);
     }
 
-    /// <summary>The setup run through to its approved pull request, valid and reviewed; the commit
-    /// it waits at.</summary>
+    /// <summary>The setup run through to its approved pull request, valid, tried and reviewed; the
+    /// commit it waits at.</summary>
     internal static async Task<string> Approved(Jobs jobs)
     {
         var job = await Next(jobs);
         Stage(jobs, (".devflow/Dockerfile", "devflow/setup", GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.ProjectFile()));
         var head = await Push(jobs);
         Assert.Equal(StatusCodes.Status204NoContent, (await Send(jobs, job, Result(head))).Response.StatusCode);
+        await Wanted(jobs);
+        await Tried(jobs);
         await Tend(jobs);
         var review = await Next(jobs);
         var approve = Jobs.Result(SetupWorker, "devflow/setup", PullRequestSupport.Verdict(), checkExit: null);
