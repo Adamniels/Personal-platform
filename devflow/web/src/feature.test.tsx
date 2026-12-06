@@ -347,6 +347,29 @@ describe("a feature's page", () => {
 		).toBeNull();
 	});
 
+	test("says a re-run of failed CI on its head among its own runs", async () => {
+		open({
+			loadFeature: () =>
+				Promise.resolve(
+					story({
+						ci_reruns: [
+							{
+								commit: COMMIT,
+								checks: ["ci-ok"],
+								outcome: "passed",
+								requested_at: "2026-11-20T09:00:00+00:00",
+							},
+						],
+					}),
+				),
+		});
+
+		const runs = await screen.findByRole("article", { name: "Its own runs" });
+		expect(runs.textContent).toContain(
+			"CI failed on ci-ok at abc1234 and passed when Dev flow ran its failed jobs again: a check that fails only sometimes.",
+		);
+	});
+
 	test("shows its own runs, a conflict resolved among them", async () => {
 		open({
 			loadFeature: () =>
