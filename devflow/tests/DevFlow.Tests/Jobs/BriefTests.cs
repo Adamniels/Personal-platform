@@ -291,6 +291,52 @@ public sealed class BriefTests
         Assert.Equal(["scripts/devflow/"], file.CheckPaths);
     }
 
+    /// <summary>The setup brief asks for a check that scopes itself to what a card changed, read
+    /// from <c>DEVFLOW_BASE_COMMIT</c>, runs everything when it cannot tell, and reuses the
+    /// project's own CI scoping when it finds one, as Settled in the slice "The setup brief asks for
+    /// a scoped, cached check": scoping is a speed-up, never a weaker check. See "Setting up a
+    /// project" in devflow/README.md.</summary>
+    [Fact]
+    public void TheSetupBriefAsksForAScopedCheck()
+    {
+        var brief = Brief.Setup(new SetupFacts("devflow/setup", "main"));
+
+        Assert.Contains("git diff --name-only \"$DEVFLOW_BASE_COMMIT\"", brief, StringComparison.Ordinal);
+        Assert.Contains("runs only what those paths can reach", brief, StringComparison.Ordinal);
+        Assert.Contains("never a weaker check", brief, StringComparison.Ordinal);
+        Assert.Contains("when it cannot tell what a path reaches, it runs everything", brief, StringComparison.Ordinal);
+        Assert.Contains("When `DEVFLOW_BASE_COMMIT` is unset", brief, StringComparison.Ordinal);
+        Assert.Contains("reuse the project's own scoping", brief, StringComparison.Ordinal);
+    }
+
+    /// <summary>The setup brief asks for the check's build caches under <c>DEVFLOW_CACHE_DIR</c>,
+    /// and never for a result trusted from the cache alone: a cached result counts only under a key
+    /// of everything that can change it, as Settled in the slice.</summary>
+    [Fact]
+    public void TheSetupBriefAsksForCaches()
+    {
+        var brief = Brief.Setup(new SetupFacts("devflow/setup", "main"));
+
+        Assert.Contains("Keep its build caches under `DEVFLOW_CACHE_DIR`", brief, StringComparison.Ordinal);
+        Assert.Contains("only under a key of every input that can change it", brief, StringComparison.Ordinal);
+        Assert.Contains("never trusted from the cache alone", brief, StringComparison.Ordinal);
+    }
+
+    /// <summary>The setup's reviewer brief asks whether the check scopes, runs everything when it
+    /// cannot tell, and keys its caches by their inputs, and holds a check that does not for
+    /// blocking.</summary>
+    [Fact]
+    public void TheSetupReviewerJudgesTheScope()
+    {
+        var brief = Brief.SetupReviewer(new ReviewFacts(new string('a', 40), "devflow/setup", "main"));
+
+        Assert.Contains("**The check scopes, and never weakens.**", brief, StringComparison.Ordinal);
+        Assert.Contains("`DEVFLOW_BASE_COMMIT`", brief, StringComparison.Ordinal);
+        Assert.Contains("runs everything when it cannot tell", brief, StringComparison.Ordinal);
+        Assert.Contains("keyed by every input that can change it", brief, StringComparison.Ordinal);
+        Assert.Contains("a scope that skips what it cannot place, or a result trusted from a cache alone", brief, StringComparison.Ordinal);
+    }
+
     /// <summary>The job base-image.test.sh runs the brief's commands as.</summary>
     private static readonly Guid ImageJob = Guid.Parse("00000000-0000-4000-8000-000000000347");
 

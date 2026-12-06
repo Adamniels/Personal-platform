@@ -56,6 +56,30 @@ fields and no other:
   names that path in its report, and the worker opens it on a fresh start, where only what
   `start` creates exists.
 
+**A check that fits.** A large project's full check can take longer than a check may run, so
+write a check that runs only what a change can reach and keeps its build caches. Scoping is a
+speed-up, never a weaker check: when it cannot tell what a path reaches, it runs everything.
+
+- **Scope it to the change.** A card's check is given `DEVFLOW_BASE_COMMIT`, the commit its branch
+  was made from, present in the clone. The check reads the paths the card changed with
+  `git diff --name-only "$DEVFLOW_BASE_COMMIT"` and runs only what those paths can reach: a change
+  inside one package runs that package's tests, a change to a library every package uses runs them
+  all. Its fast linters and type checks may always run whole. A path it cannot place runs
+  everything: a lockfile, a CI workflow, `.devflow/`, a file at the repository's top, or any path
+  its rules do not name. When `DEVFLOW_BASE_COMMIT` is unset or empty, as on the
+  check of the recipe and a trial, which are no card's, it runs everything.
+- **Reuse the project's own scoping.** When its CI already decides what a change reaches, a paths
+  filter on its workflows, a step that lists the changed files, or a script that maps paths to
+  jobs, reuse the project's own scoping: call that script, or follow the same rules, rather than
+  writing a second map that drifts from it. List each script the check calls in `check_paths`.
+- **Keep its build caches under `DEVFLOW_CACHE_DIR`**, a folder that outlives the job on its
+  worker and starts empty whenever the worker is rebuilt: a package manager's downloads, a
+  compiler's incremental output, a test runner's cache. A cache may make a step faster, but a
+  result it holds, such as a build or a test run counted as passed, is reused
+  only under a key of every input that can change it, the files it reads, the versions of its
+  tools and the command, and is never trusted from the cache alone. When in doubt, keep downloads
+  there and run the step.
+
 ## How to work
 
 1. Read the repository first: its `README`, its `CLAUDE.md` or `AGENTS.md`, its docs, its CI

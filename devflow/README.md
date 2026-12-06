@@ -3565,6 +3565,14 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
   `contracts/devflow/setup.schema.json`, an empty `check`, the building model, the project's limits
   and a key that pushes. The worker runs the agent, commits what it left and pushes, and runs no
   check, see "The worker".
+- **The check it asks for fits.** The brief asks for a check that runs only what a change can reach,
+  read with `git diff --name-only "$DEVFLOW_BASE_COMMIT"`, and runs everything when it cannot tell
+  what a path reaches or the variable is unset, as on the check of the recipe and a trial; that
+  reuses the project's own CI scoping, a paths filter or a script mapping paths to jobs, when it
+  finds one; and that keeps its build caches under `DEVFLOW_CACHE_DIR`, a cached result reused only
+  under a key of every input that can change it, never from the cache alone, as `scripts/dev/gate.sh`
+  keeps its own. Scoping is a speed-up, never a weaker check. What the two variables are is "What a
+  check may rely on" under "Starting a worker".
 - **The report**, `DevFlow.Protocol`'s `SetupReport`: `summary`; `proposed`, `preset`
   (`fully_automatic`, `guided` or `only_i_merge`), `why` and `paths`; `variables`, each `name` and
   `why`; `unsettled`, each `kind`, `real_secret`, `containers_in_tests`, `macos_needed` or `other`, and
@@ -3604,7 +3612,9 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
   before then has none, and is run again from its step.
 - **Reviewed and fixed like a card's**: a `review` job, the setup's pull request as its card,
   `Briefs/setup-reviewer.md`, which also asks whether the recipe installs only what the check and
-  the start need, the reviewing model, a key that only fetches; `changes` starts a fix round, a
+  the start need, and whether the check scopes, runs everything when it cannot tell and keys its
+  caches by their inputs, a scope that skips what it cannot place or a result trusted from a cache
+  alone being blocking, the reviewing model, a key that only fetches; `changes` starts a fix round, a
   `setup` job with `to_fix`, in the project's `fix_rounds_card`, and its rounds used up stop it. A
   fix that succeeded is tried when it moved the branch, and then, or at once when its head was
   tried and passed already, goes back to review, and its head is reviewed again once no review of
