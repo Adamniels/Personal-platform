@@ -1384,7 +1384,10 @@ can only read and what it does with GitHub's failures are "GitHub" in
 | `Label` | `POST /repos/{owner}/{repo}/issues/{number}/labels` with `{"labels": ["<label>"]}`, with the user's token: `200` added, a label carried already included, any other status refused with it |
 | `Close` | `PATCH /repos/{owner}/{repo}/issues/{number}` with `{"state": "closed", "state_reason": "completed"}`, with the user's token: `200` closed, any other status refused with it |
 | `ForWrite` | `POST /app/installations/{id}/access_tokens` with `repository_ids` and the purpose's `permissions`, as the app |
-| `WorkflowsGranted` | `GET /app/installations/{id}`, as the app: true only for `"workflows": "write"` in its `permissions`, `404` not found; an answer is kept for five minutes per installation, a failure or an answer without `permissions` is unavailable and never kept |
+| `WorkflowsGranted` | `GET /app/installations/{id}`, as the app: true only for `"workflows": "write"` in its `permissions`, `404` not found; the installation's `permissions` are kept for five minutes per installation, and serve `ActionsGranted` too, a failure or an answer without `permissions` is unavailable and never kept |
+| `ActionsGranted` | The same kept read of `GET /app/installations/{id}`: true only for `"actions": "write"` |
+| `WorkflowRuns` | `GET /repos/{owner}/{repo}/actions/runs?head_sha={sha}&per_page=100`, every page, with a `RerunCi` key it asks for itself, never the read token: each run's `id`, `name`, `status`, `conclusion`, mapped as a check run's, and `run_attempt`; no key, the installation not having granted Actions to write among the reasons, is not found, and a word the adapter does not know makes the whole answer unavailable |
+| `RerunFailedJobs` | `POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs`, with no body and a `RerunCi` key it asks for itself: `201` written, with the run's id; `5xx` or no answer unavailable; any other status refused with it, `403` and `404` among them; no key refused as `404`, with nothing posted |
 | `CloneAddress` | `https://github.com/{owner}/{repo}.git`, with no request |
 | `OpenPullRequest` | `POST /repos/{owner}/{repo}/pulls` with `title`, `head`, `base` and `body`: `201` written |
 | `CommentOnIssue` | `POST /repos/{owner}/{repo}/issues/{number}/comments` with `body`: `201` written |
@@ -1437,8 +1440,8 @@ network and a `FakeTimeProvider`: no test reaches GitHub. They build it as Dev f
 ### The fake
 
 `FakeCodeHost` keeps a world per platform account, in memory, lost at a restart: installations,
-their repositories, and each repository's pull requests, conversations, commits with their statuses
-and check runs, files, and issues, each with what it is blocked by and its edits, and what changed
+their repositories, and each repository's pull requests, conversations, commits with their statuses,
+check runs and workflow runs, files, and issues, each with what it is blocked by and its edits, and what changed
 its branches. Per account, since every acceptance test registers its own account and
 they all run against one Dev flow. A world is one JSON document whose shape is the interface's
 records, so staging something is writing what the interface would answer:
@@ -1461,7 +1464,9 @@ records, so staging something is writing what the interface would answer:
           "commits": [ { "id": "<40 hex>",
             "statuses": [ { "context": "review-ok", "state": "success", "description": null } ],
             "check_runs": [ { "name": "ci-ok", "status": "completed", "conclusion": "success",
-              "app": "github-actions" } ] } ],
+              "app": "github-actions" } ],
+            "workflow_runs": [ { "id": 47097112054, "name": "CI", "status": "completed",
+              "conclusion": "failure", "attempt": 1 } ] } ],
           "files": [ { "path": "AGENTS.md", "branch": "main", "content": "<base64>" } ],
           "issues": [ { "number": 338, "title": "Settings and picking cards", "author": "octo-owner",
             "labels": ["devflow"], "body": "...", "url": "https://github.com/...",
@@ -1494,9 +1499,23 @@ An installation may also say what it has granted the app of the `workflows` perm
 `"workflows": "write"` or `"read"`, nothing when it is left out, as GitHub's `permissions` holds only
 what was granted. `WorkflowsGranted` reads it from the world as it stands, never kept, so a test that
 grants it by staging the world again sees it at once; it is left out when it is read back unset.
+It may say the same of `actions`, `"actions": "write"`, `"read"` or `"none"`, which
+`ActionsGranted` reads the same way; left out it is `write`, so a world runs CI again unless it says
+otherwise, and without `write` a `RerunCi` key is not found, so neither `WorkflowRuns` nor
+`RerunFailedJobs` is answered.
+
+A commit may also list its GitHub Actions workflow runs, `workflow_runs`, each with its `id`,
+`name`, `status`, `conclusion` and `attempt`, its latest, as `workflow_run` in
+`e2e/devflow_worlds.py` makes one; none when it is left out, and `WorkflowRuns` answers none for a
+commit not listed, as GitHub lists none. A run's id is unique across the repository's commits,
+since running it again is addressed by it alone. `RerunFailedJobs` refuses a run on none of them
+with `404` and one not completed with `403`, `This workflow run is not completed`; otherwise it
+moves the run to its next attempt, `in_progress` with no conclusion, and records a
+`rerun_failed_jobs` write with the run's id. A test reads that at `GET /devflow/api/fake/writes`,
+and completes the run by staging the world again with its conclusion.
 
 It is read strictly, by `FakeJson` in `src/DevFlow/CodeHost/FakeWorld.cs`: every field present but
-`user`, an installation's `workflows`, a repository's `default_branch`, its `activity` and its `conflicts`, null only where the record allows it, no field the records do not have, numbers as numbers, and states
+`user`, an installation's `workflows` and `actions`, a commit's `workflow_runs`, a repository's `default_branch`, its `activity` and its `conflicts`, null only where the record allows it, no field the records do not have, numbers as numbers, and states
 as their snake case words, `open`, `in_progress`, `timed_out`. What identifies a thing is listed
 once: an installation's id, a repository's id within it, a pull request's or a conversation's
 number, a commit's id, a file's path and branch, a change's id, and an issue's number, which no
@@ -1634,14 +1653,15 @@ of what Dev flow is:
   `{"kind": "merge", "repository": 1001, "number": 304, "commit": "<40 hex>", "method": "merge",
   "body": null, "by": "octo-owner"}`, or with `kind` `comment`, the `body`, and `commit` and
   `method` null, or `label_removed`, with `label`, a label the person took off an issue, which the
-  issue's timeline shows as theirs. A write by the app has `by` `devflow-fake[bot]` and a `purpose`, `post`, `merge`
-  or `push`, and may be of `kind` `pull_request`, with `title`, `head`, `base`, its head commit and
+  issue's timeline shows as theirs. A write by the app has `by` `devflow-fake[bot]` and a `purpose`, `post`, `merge`,
+  `merge_ci`, `push` or `rerun_ci`, and may be of `kind` `pull_request`, with `title`, `head`, `base`, its head commit and
   its body; `pull_request_edited`, with its new body; `issue`, with `title` and `body`;
   `label_added` or `label_removed`, with `label`; `branch`, a branch made with a push key, `number`
   0, with `branch` and the `commit` it was made at, in the fake's git repository, the default branch
   given a first commit when it has none; or `branch_merge`, a branch brought into another with a
   merge key, `number` 0, with `head`, `base`, the merge `commit`, `method` `merge` and its message as
-  `body`. A field
+  `body`; or `rerun_failed_jobs`, a workflow run's failed jobs run again with a rerun key, `number`
+  0, with the `commit` it is on and its id as `run`. A field
   that is null past `by` is left out, so the owner's writes read as before.
 
 In the GitHub mode none of them exists, `404`. An acceptance test stages a world through the

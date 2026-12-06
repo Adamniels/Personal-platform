@@ -269,6 +269,7 @@ public static partial class FakeJson
         Duplicate(repository.PullRequests, pullRequest => pullRequest.Number, i => $"{at}.pull_requests[{i}].number")
         ?? Duplicate(repository.Conversations, conversation => conversation.Number, i => $"{at}.conversations[{i}].number")
         ?? Duplicate(repository.Commits, commit => commit.Id, i => $"{at}.commits[{i}].id")
+        ?? Duplicate([.. repository.Commits.SelectMany(commit => commit.WorkflowRuns ?? [])], run => run.Id, i => $"{at}.commits[].workflow_runs[{i}].id")
         ?? Duplicate(repository.Files, file => (file.Path, file.Branch), i => $"{at}.files[{i}]")
         ?? Duplicate(repository.Issues, issue => issue.Number, i => $"{at}.issues[{i}].number")
         ?? Duplicate(repository.Activity ?? [], activity => activity.Id, i => $"{at}.activity[{i}].id")
