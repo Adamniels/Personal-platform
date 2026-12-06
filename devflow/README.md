@@ -2167,7 +2167,11 @@ a project" under "What waits", and stores both in one transaction:
   longer listed is deleted, unless its run is under way, when it is marked `unlabelled`, or it is
   `done` with a pull request, when it is kept, since its pull request's `Closes` line closed its
   issue as it merged and the card is its story, or the owner dropped it, see "Stopped by you"
-  under "Stops".
+  under "Stops". A card or feature whose row a worker, a review, a merge, a stop or the owner
+  changed while the read stored is left whole, its state, reason, title, place and record, for the
+  next read, a minute later or on the next refresh; the read still succeeds, and the cards it wrote
+  beside a card left in its feature are numbered around the place that card keeps. Why it is a
+  version check and not a lock is "Features and their cards" in `docs/devflow-architecture.md`.
 - A card that has not started, `queued`, `needs_answers` or `refused`, that a trusted account edits
   or comments on after it was read is read again before it is handed out, and one waiting for the
   owner is queued for it; once it has started nothing reads it again. See "It is read again" under

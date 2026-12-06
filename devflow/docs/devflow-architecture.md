@@ -674,7 +674,15 @@ second card or a second feature.
 a card on its own stays one when sub-issues are added, and a closed sub-issue is a card only when
 Dev flow built it, meaning it has started. Both need the card's stored state, which `CardStore`
 reads inside the read's transaction; `CardPicker` reads only the code host. So a card taken by a
-worker while the read ran is seen as started rather than turned into a feature.
+worker before the read's store began is seen as started rather than turned into a feature, and one
+taken while it stores is not written over: the store reads each row's version, its `xmin`, with
+its state, and every write it decides from that read carries `xmin::text = @version` in its
+`WHERE`. Under read committed Postgres evaluates that condition again on the newest row once it
+holds its lock, so a row another writer committed meanwhile is left whole for the next read. It is
+not done with row locks, `SELECT … FOR UPDATE`, because a claim takes cards `FOR UPDATE SKIP
+LOCKED`: a read holding every card's lock while it stores would make a worker that asks then get
+no job. Nor with a version column, which every writer of `cards` and `features`, later ones
+included, would have to bump; `xmin` changes with every row version, whoever writes it.
 
 **A feature goes with its last card.** Taking the label off the parent does to each of its cards
 what taking a card's own label off does, and the feature is kept, marked unlabelled, while any card
