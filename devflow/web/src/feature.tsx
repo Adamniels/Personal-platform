@@ -802,7 +802,7 @@ function OwnRuns({
 						return (
 							<div key={`ci-rerun-${row.rerun.commit}`} className={styles.fact}>
 								<dt>CI run again</dt>
-								<dd>
+								<dd className={own.rerunLine}>
 									<CiRerunLine rerun={row.rerun} />
 								</dd>
 							</div>

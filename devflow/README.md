@@ -636,7 +636,20 @@ card is on Waiting for you, but for "Run now anyway" under its title. Top to bot
     live; it is live on "Running now". The last entry is "Now",
     the card's state as a status, with its reason under it, and the filled accent dot when it
     needs the owner; while a run is under way its own entry says "Running". With no run yet, "No
-    run has taken this card yet." over "Now".
+    run has taken this card yet." over "Now". Each re-run of failed CI on one of its heads, the
+    route's `ci_reruns`, is an entry of its own among them, by `requested_at`, a plain line with no
+    status and no attention, since nothing waits on it: what waits for the owner is the card's
+    reason. Its checks are joined with commas and its commit is its first seven characters, in
+    the wording of its outcome:
+    - `passed`: "CI failed on <checks> at <commit> and passed when Dev flow ran its failed jobs
+      again: a check that fails only sometimes."
+    - `failed`: "CI failed on <checks> at <commit>, and failed again when Dev flow ran its failed
+      jobs again."
+    - `running`: "CI failed on <checks> at <commit>; Dev flow is running its failed jobs again."
+    - `not_run`: "CI failed on <checks> at <commit>; Dev flow could not run it again."
+
+    It is `CiRerunLine` of `src/ci-rerun.tsx`, which a feature's page shares. See "Failed CI is
+    run again once" under "The merge check".
 - **The side column**, at a glance and its pictures, which stacks under the main column on phone:
   - "At a glance": for a card Dev flow merged as the app, "The merge" first, "Into <base>, by Dev
     flow as the app." and, muted, "Merge commit <commit> of the approved <commit>, on <time>.";
@@ -1114,8 +1127,9 @@ GitHub link's two, `github_sign_ins` and `github_accounts`, from
 `migrations/0004_projects.sql`, see "Connecting a repository", and `waiting_items` with
 `project_reads`, from `migrations/0005_waiting_items.sql`, see "What waits", and `worker_keys`,
 `worker_key_lookup` and `workers`, from `migrations/0007_workers.sql`, see "Workers", and, of
-those that came later, `ci_reruns`, from `migrations/0085_ci_reruns.sql`, see "Failed CI is run
-again once" under "The merge check".
+those that came later, `ci_reruns`, from `migrations/0085_ci_reruns.sql`, with the card or feature
+each is of from `migrations/0086_ci_rerun_owner.sql`, see "Failed CI is run again once" under "The
+merge check".
 `poll_targets` and `worker_key_lookup` are the two tables without row level security, which
 `devflow_app` may only read.
 
@@ -1520,7 +1534,10 @@ commit not listed, as GitHub lists none. A run's id is unique across the reposit
 since running it again is addressed by it alone. `RerunFailedJobs` refuses a run on none of them
 with `404` and one not completed with `403`, `This workflow run is not completed`; otherwise it
 moves the run to its next attempt, `in_progress` with no conclusion, and records a
-`rerun_failed_jobs` write with the run's id. A test reads that at `GET /devflow/api/fake/writes`,
+`rerun_failed_jobs` write with the run's id. Every check run on the commit by GitHub Actions,
+`"app": "github-actions"`, that failed or timed out is in progress again with it, as GitHub makes
+the jobs' check runs again; the fake does not tie a check run to its workflow run, so it moves them
+all, and another app's check runs and those that passed are left as they were. A test reads that at `GET /devflow/api/fake/writes`,
 and completes the run by staging the world again with its conclusion.
 
 It is read strictly, by `FakeJson` in `src/DevFlow/CodeHost/FakeWorld.cs`: every field present but
@@ -5235,6 +5252,9 @@ job and sends nothing back, as a worker still at it, answering `head_commit` nul
 takes, kept running or not, first posts the first three lines of its log through the same code the
 log route stores them with, a `system` line "Cloning <owner>/<name> at <base>", a `text` line and a
 `tool` line, so a run it ends has its log as a real worker's has. It says hello in the caller's project as `devflow-fake-worker` on the image expected,
+first does what the project's minute does before a worker would ask, checking each approved card
+due for it for a merge, `MergeChecker.CheckPending`, and deciding each finished feature's
+readiness, so a test that stages CI on a head and asks with `keep_running` has the head checked,
 takes its next job through the same `Dispatcher`, makes a commit on the job's branch in the fake's
 git repository, by the job's committer, on top of the base branch, giving the base branch a first
 commit of its own when the fake's git has none, as a real repository has, ends the job with the
@@ -5539,7 +5559,11 @@ recommendation until then, and whether it is the recommendation, `commented`, wh
 for the reading, Dev flow's of its questions or of its refusal or his answers, is on the card yet,
 and `answered`, whether he answered its questions; or null before a reading came back, see "Reading
 a card"; and `earlier_readings`, the readings before the newest, newest first, each in the same
-shape with the answers given to it, empty for a card read once; and `run_now`,
+shape with the answers given to it, empty for a card read once; `ci_reruns`, each re-run of
+failed CI on one of its heads, oldest first, each `{"commit", "checks", "outcome",
+"requested_at"}`, the head in full, the names that had failed, `running`, `passed`, `failed` or
+`not_run`, and when Dev flow asked for it, empty when there was none, see "Failed CI is run again
+once" under "The merge check"; and `run_now`,
 `{"outside_schedule", "something_to_run", "on"}`, see "Run now anyway" under "Jobs", read in the
 same transaction, `something_to_run` false for a card of a feature, whose feature is run now
 instead. A project or
@@ -5579,8 +5603,9 @@ answers `runs`, the feature's own runs, none of its cards', a conflict's among t
 each as "A card's page" answers a run, a whole feature's review among them, and `tokens` and
 `cache_reads`, summed over them by the same definition, 0 before any; `reviews`, the reviews of the whole feature,
 newest first, each as "A card's page" answers a review, see "Reviewing a feature"; and
-`fix_rounds` and `rounds`, its fix rounds, see "Fixing a feature" under "Reviewing a feature"; and
-`run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now anyway" under "Jobs",
+`fix_rounds` and `rounds`, its fix rounds, see "Fixing a feature" under "Reviewing a feature";
+`ci_reruns`, each re-run of failed CI on its own head, none of its cards', as "A card's page"
+answers them; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now anyway" under "Jobs",
 read in the same transaction by `FeatureStory.ForPage`.
 
 **Answering.** `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`
@@ -5684,7 +5709,10 @@ The side column:
   words, the developer's replies, each its label in code, what that label names and the answer, an
   old reply its own words for its finding, and the commit it left with the review of it. Before any, "The
   whole feature has not been reviewed yet."
-- **"Its own runs"**, only when the feature has a run of its own: label and value rows, the run's
+- **"Its own runs"**, only when the feature has a run of its own or a re-run of failed CI on its
+  own head: among the runs, newest first by `requested_at`, each re-run is a row labelled "CI run
+  again" with its line, plain, in the four wordings "A card's page" gives under "How it got here",
+  from the same `CiRerunLine`. Each run is label and value rows, the run's
   kind, "Conflict" or "Review of the feature" among them, and its result, how long it took and its
   tokens with their cache reads beside, "3,412 tokens · 51,200 cache reads", as a card's run says
   them; a
@@ -6107,7 +6135,13 @@ posted, inserted in its own transaction with `ON CONFLICT (project_id, head_comm
 and only the caller whose insert made the row posts, so two checks at once post one. A row holds
 `project_id`, `user_id`, `head_commit`, the `run_ids` run again, the failed `checks`,
 `requested_at`, its `outcome` and `decided_at`; it is unique per project and head, guarded by
-`user_id` like every scoped table and follows its project. Its `outcome` is `running` until CI on
+`user_id` like every scoped table and follows its project. From
+`migrations/0086_ci_rerun_owner.sql` it also names whose head it was, `card_number`, the card whose
+merge check ran it again, or `feature_number`, the feature whose readiness did, never both, so a
+card's page and a feature's page list their own; a head alone does not say, since a card's head
+may be Dev flow's bringing in of its base and a feature's a push by the owner. Rows from before it
+were given theirs from the runs, merges and pushes on their head, and one none of those finds names
+neither and shows on no page. Its `outcome` is `running` until CI on
 the head is next decided: `passed` when the card merges or the feature's CI passed there, `failed`
 when CI failed there again; and `not_run` at once when GitHub refused any of the runs or did not
 answer.
