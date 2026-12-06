@@ -720,6 +720,92 @@ describe("the settings page's form", () => {
 		);
 	});
 
+	test("running failed CI again shows its saved value, saves a change, and says what GitHub granted", async () => {
+		/** The line that describes the switch, as a screen reader hears it. */
+		const line = (control: HTMLElement) =>
+			document.getElementById(control.getAttribute("aria-describedby") ?? "")
+				?.textContent;
+		const NAME = "Run failed CI again once";
+
+		// On, as saved, and granted. Settings that match "Only I merge", so the
+		// preset has a name to keep.
+		const { saveSettings } = renderPage({
+			loadSettings: () =>
+				Promise.resolve({ ...DEFAULTS, waits_for_owner: "always" }),
+		});
+		const settings = await page();
+		const alone = within(
+			settings.getByRole("article", { name: "How much happens alone" }),
+		);
+		const rerun = alone.getByRole("switch", { name: NAME });
+		expect((rerun as HTMLInputElement).checked).toBe(true);
+		expect(line(rerun)).toBe(
+			"On: when CI fails on a pull request's head, its failed jobs run once more before it waits for you.",
+		);
+		// Directly under "Agents may change CI": the next switch after it.
+		const switches = alone.getAllByRole("switch");
+		const ci = alone.getByRole("switch", { name: "Agents may change CI" });
+		expect(switches.indexOf(rerun)).toBe(switches.indexOf(ci) + 1);
+
+		// Turned off it says so, is no preset's business, and is saved.
+		fireEvent.click(rerun);
+		expect(line(rerun)).toBe("Off: a CI failure waits for you.");
+		expect(
+			(alone.getByRole("radio", { name: "Only I merge" }) as HTMLInputElement)
+				.checked,
+		).toBe(true);
+		expect(settings.getByText("1 unsaved change")).toBeTruthy();
+		fireEvent.click(settings.getByRole("button", { name: "Save" }));
+		expect(await settings.findByText(SAVED)).toBeTruthy();
+		expect(saveSettings).toHaveBeenCalledWith(ID, {
+			...REQUEST,
+			waits_for_owner: "always",
+			rerun_failed_ci: false,
+			trusted_logins: ["octo-owner"],
+		});
+		cleanup();
+
+		// Off, as saved, whatever GitHub granted.
+		renderPage({
+			loadSettings: () =>
+				Promise.resolve({
+					...DEFAULTS,
+					rerun_failed_ci: false,
+					actions_grant: "not_granted",
+				}),
+		});
+		const off = (await page()).getByRole("switch", { name: NAME });
+		expect((off as HTMLInputElement).checked).toBe(false);
+		expect(line(off)).toBe("Off: a CI failure waits for you.");
+		cleanup();
+
+		// On, and not granted: where to accept it, the installation's page.
+		renderPage({
+			loadSettings: () =>
+				Promise.resolve({ ...DEFAULTS, actions_grant: "not_granted" }),
+		});
+		const notGranted = (await page()).getByRole("switch", { name: NAME });
+		expect(line(notGranted)).toBe(
+			"GitHub has not granted the app Actions, so nothing is run again. Accept it on the app's installation page.",
+		);
+		expect(
+			screen
+				.getByRole("link", { name: "Accept it on the app's installation page" })
+				.getAttribute("href"),
+		).toBe("https://github.com/settings/installations/41");
+		cleanup();
+
+		// On, and GitHub did not answer.
+		renderPage({
+			loadSettings: () =>
+				Promise.resolve({ ...DEFAULTS, actions_grant: "unread" }),
+		});
+		const unread = (await page()).getByRole("switch", { name: NAME });
+		expect(line(unread)).toBe(
+			"Dev flow could not read what GitHub granted; it tries again shortly.",
+		);
+	});
+
 	test("a value Dev flow refuses is named under its field", async () => {
 		renderPage({
 			saveSettings: () =>
