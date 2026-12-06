@@ -28,8 +28,13 @@ public static partial class CardStore
 
     /// <summary>
     /// Merges what a read found into the project's features and cards, inside the read's
-    /// transaction. First, two rules that hang on what is stored, read here under the read's
-    /// transaction so a card taken meanwhile is seen as started:
+    /// transaction. Each row is read here with its version, its <c>xmin</c>, and every write
+    /// decided from that read checks it, so a row a worker, a review, a merge, a stop or the owner
+    /// changed while the read stored is left whole for the next read, never written over, without
+    /// a lock that would hide a card from a claim; see "Features and their cards" in
+    /// devflow/docs/devflow-architecture.md. The cards written beside a card left in its feature
+    /// are numbered around the place it keeps. First, two rules that hang on what is stored, so a
+    /// card taken before the store began is seen as started:
     /// <list type="bullet">
     /// <item>A feature whose parent has started as a card on its own stays that card, and its open
     /// sub-issues are ignored on their own, <see cref="CardPicker.ParentIsACard"/>.</item>
