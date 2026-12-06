@@ -963,3 +963,199 @@ describe("acting from the board", () => {
 		expect(within(laneOf("On their own")).queryByRole("alert")).toBeNull();
 	});
 });
+
+/** The board with cards that may and may not be dragged: on their own an
+ * issue not started in Backlog, a queued card and a held one, and one that
+ * has started; a feature being built with a queued card and a started one,
+ * and a feature not started with its sub-issue in Backlog. */
+const DRAGGING: Board = {
+	columns: COLUMNS([2, 3, 2, 0, 0]),
+	lanes: [
+		lane(
+			540,
+			"building",
+			[
+				card(545, "queued", "Waits for #544", { actions: ["hold", "review"] }),
+				card(544, "in_progress", "Building", { actions: ["review"] }),
+			],
+			{ actions: ["review"] },
+		),
+		lane(550, "not_started", [card(551, "backlog", "Not started")], {
+			actions: ["start", "review"],
+		}),
+		lane(null, null, [
+			card(570, "backlog", "Not started", {
+				card: false,
+				actions: ["start", "review", "priority"],
+			}),
+			card(560, "queued", "Held", {
+				tags: ["Held"],
+				actions: ["back_to_backlog", "release", "review", "priority"],
+			}),
+			card(561, "queued", "Queued", {
+				actions: ["back_to_backlog", "hold", "review", "priority"],
+			}),
+			card(562, "in_progress", "Building", { actions: ["review"] }),
+		]),
+	],
+};
+
+/** The list item of #number on the board, wherever it is. */
+function cardItem(number: number): HTMLElement {
+	const item = within(board())
+		.getAllByRole("listitem")
+		.find((each) => within(each).queryByRole("link", { name: `#${number}` }));
+	if (item === undefined) throw new Error(`#${number} is not on the board`);
+	return item;
+}
+
+/** What a drag event carries, as a browser's would: jsdom has no
+ * DataTransfer. */
+const transfer = () => {
+	const types: string[] = [];
+	return {
+		types,
+		setData: (type: string) => {
+			types.push(type);
+		},
+		getData: () => "",
+		clearData: () => {},
+		setDragImage: () => {},
+		dropEffect: "none",
+		effectAllowed: "all",
+		items: [],
+		files: [],
+	};
+};
+
+/** The window as wide as a desktop's, or below 640px with `wide` false:
+ * jsdom has no matchMedia. */
+function windowWide(wide: boolean) {
+	window.matchMedia = ((query: string) => ({
+		matches: query === "(min-width: 640px)" ? wide : false,
+		media: query,
+		onchange: null,
+		addListener: () => {},
+		removeListener: () => {},
+		addEventListener: () => {},
+		removeEventListener: () => {},
+		dispatchEvent: () => false,
+	})) as typeof window.matchMedia;
+}
+
+/** Waits a frame, the one the library starts a drag in. */
+const frame = () =>
+	new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+
+/** Starts dragging #number, as a browser does once the pointer moves. */
+async function dragStart(number: number) {
+	fireEvent.dragStart(cardItem(number), { dataTransfer: transfer() });
+	await frame();
+}
+
+/** Moves the drag over an element. */
+function dragOver(target: HTMLElement) {
+	fireEvent.dragEnter(target, { dataTransfer: transfer() });
+	fireEvent.dragOver(target, { dataTransfer: transfer() });
+}
+
+/** The cells marked as where the drag may drop. */
+const marked = () =>
+	Array.from(
+		board().querySelectorAll<HTMLElement>(`.${styles.dropTarget as string}`),
+	);
+
+describe("dragging on the board", () => {
+	afterEach(() => {
+		// A drag a test left under way would stop the next from starting.
+		fireEvent.dragEnd(document.body, { dataTransfer: transfer() });
+	});
+
+	test("only cards that offer start or back to backlog can be dragged", async () => {
+		windowWide(true);
+		renderBoard(DRAGGING);
+		// On their own, the issue not started in Backlog and the queued and
+		// held cards in Queued.
+		for (const number of [570, 560, 561]) {
+			expect(cardItem(number).getAttribute("draggable")).toBe("true");
+		}
+		// A card of a feature, in Backlog or Queued, and a card that has
+		// started, wherever it is, are not.
+		for (const number of [551, 545, 544, 562]) {
+			expect(cardItem(number).getAttribute("draggable")).not.toBe("true");
+		}
+		// A card dragged by its title drags the card, never the link.
+		for (const link of within(cardItem(570)).getAllByRole("link")) {
+			expect(link.getAttribute("draggable")).toBe("false");
+		}
+
+		// The cell it may drop into is marked while the drag is over it, by
+		// the style the slice gives.
+		await dragStart(570);
+		const own = laneOf("On their own");
+		expect(marked()).toEqual([]);
+		dragOver(cell(own, "Queued"));
+		expect(marked()).toEqual([cell(own, "Queued")]);
+		expect(rule(".dropTarget")).toMatch(/background:\s*var\(--info-soft\)/);
+		expect(rule(".dropTarget")).toMatch(/outline:\s*2px dashed var\(--info\)/);
+		expect(rule(".dropTarget")).toMatch(/outline-offset:\s*-2px/);
+		// The card dragged leaves a faded copy at its place.
+		expect(cardItem(570).classList.contains(styles.dragging as string)).toBe(
+			true,
+		);
+		expect(rule(".dragging")).toMatch(/opacity:/);
+		expect(rule(".lifted")).toMatch(/box-shadow:\s*var\(--shadow-1\)/);
+		expect(rule(".lifted")).toMatch(/outline:\s*2px solid var\(--focus\)/);
+		fireEvent.dragEnd(cardItem(570), { dataTransfer: transfer() });
+		expect(marked()).toEqual([]);
+		expect(cardItem(570).classList.contains(styles.dragging as string)).toBe(
+			false,
+		);
+	});
+
+	test("below 640px no card is dragged", async () => {
+		windowWide(false);
+		const { api } = renderBoard(DRAGGING);
+		const own = laneOf("On their own");
+		await dragStart(570);
+		dragOver(cell(own, "Queued"));
+		fireEvent.drop(cell(own, "Queued"), { dataTransfer: transfer() });
+		await settled();
+		expect(marked()).toEqual([]);
+		expect(api.actOnBoard).not.toHaveBeenCalled();
+	});
+
+	test("a drop anywhere else does nothing", async () => {
+		windowWide(true);
+		const { api } = renderBoard(DRAGGING);
+		const own = laneOf("On their own");
+		await dragStart(570);
+		// Another column of its lane, its own cell, and another lane's
+		// Queued: nothing is marked.
+		for (const target of [
+			cell(own, "In progress"),
+			cell(own, "Backlog"),
+			cell(laneOf("Feature #540"), "Queued"),
+			cell(laneOf("Feature #550"), "Queued"),
+		]) {
+			dragOver(target);
+			expect(marked()).toEqual([]);
+		}
+		fireEvent.drop(cell(laneOf("Feature #540"), "Queued"), {
+			dataTransfer: transfer(),
+		});
+		fireEvent.dragEnd(cardItem(570), { dataTransfer: transfer() });
+		await settled();
+
+		// A queued card dropped on another column of its lane.
+		await dragStart(561);
+		dragOver(cell(own, "Done"));
+		expect(marked()).toEqual([]);
+		fireEvent.drop(cell(own, "Done"), { dataTransfer: transfer() });
+		fireEvent.dragEnd(cardItem(561), { dataTransfer: transfer() });
+		await settled();
+
+		expect(api.actOnBoard).not.toHaveBeenCalled();
+		expect(api.reload).not.toHaveBeenCalled();
+	});
+});

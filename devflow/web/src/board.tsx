@@ -17,6 +17,17 @@
 // when it has nothing there. Which column is chosen is the page's own state; the layout is CSS
 // alone, so nothing reads the window's width. A card that needs the owner carries its main action
 // as a button there.
+//
+// On desktop a card on its own is dragged between its lane's Backlog and
+// Queued: Backlog to Queued starts it, Queued to Backlog takes it back, each
+// only when its `actions` hold it. The cell it may drop into is marked while
+// the drag is over it, and a drop acts through the same code as the menu.
+// Below 640px nothing is dragged; the menu does it. Built on the element
+// adapter of @atlaskit/pragmatic-drag-and-drop.
+import {
+	draggable,
+	dropTargetForElements,
+} from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 import {
 	Badge,
 	Button,
@@ -36,11 +47,14 @@ import {
 import {
 	createContext,
 	type ReactNode,
+	type RefObject,
 	useContext,
+	useEffect,
 	useId,
 	useRef,
 	useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { describe } from "./actions";
 import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
@@ -121,6 +135,34 @@ export const priorityOf = (tags: string[]): Priority =>
 		: tags.includes("Priority low")
 			? "low"
 			: "normal";
+
+/** A move a card makes by dragging: the column it ends in, by its key, and
+ * the action that moves it there. */
+export type Move = { to: string; action: "start" | "back_to_backlog" };
+
+/** The move a card may make by dragging, the one rule the board drags by: a
+ * card on its own goes from Backlog to Queued when its `actions` hold
+ * `start`, and from Queued to Backlog when they hold `back_to_backlog`. A
+ * card of a feature, and every other card, has none: a feature is started
+ * from its header. */
+export function moveOf(card: BoardCard, onItsOwn: boolean): Move | null {
+	if (!onItsOwn) return null;
+	if (card.column === "backlog" && card.actions.includes("start"))
+		return { to: "queued", action: "start" };
+	if (card.column === "queued" && card.actions.includes("back_to_backlog"))
+		return { to: "backlog", action: "back_to_backlog" };
+	return null;
+}
+
+/** Dragging is for a window this wide; below it the menu does the moves. */
+const DRAG_WIDTH = "(min-width: 640px)";
+
+/** What a dragged card carries, which a cell reads to know whether it may
+ * drop there. */
+type Dragged = { boardCard: true; number: number; to: string };
+
+const isDragged = (data: Record<string | symbol, unknown>): boolean =>
+	data.boardCard === true;
 
 /** How the page reads a project's board and acts on it, Dev flow's API in
  * the page and a test's own in a test. */
@@ -547,8 +589,9 @@ function Lane({
 						<Cell
 							key={key}
 							project={project}
-							name={COLUMN_NAMES[key] ?? key}
+							column={key}
 							chosen={key === chosen}
+							onItsOwn={lane.kind === "own"}
 							cards={lane.cards.filter((card) => card.column === key)}
 						/>
 					))}
@@ -646,29 +689,63 @@ function LaneTitle({
 
 /** One column's cell in a lane: its cards in their order. A group named by
  * its column, marked when its column is the one chosen, which the phone
- * shows alone. */
+ * shows alone. In "On their own" Backlog and Queued are where a dragged card
+ * may drop, each taking only the move that ends in it, and each is marked
+ * while such a drag is over it. */
 function Cell({
 	project,
-	name,
+	column,
 	chosen,
+	onItsOwn,
 	cards,
 }: {
 	project: string;
-	name: string;
+	/** Its column's key. */
+	column: string;
 	chosen: boolean;
+	onItsOwn: boolean;
 	cards: BoardCard[];
 }) {
-	const classes = [styles.cell, chosen && styles.chosen]
+	const element = useRef<HTMLDivElement>(null);
+	const [over, setOver] = useState(false);
+	const target = onItsOwn && (column === "backlog" || column === "queued");
+	useEffect(() => {
+		const cell = element.current;
+		if (!target || cell === null) return;
+		return dropTargetForElements({
+			element: cell,
+			canDrop: ({ source }) =>
+				isDragged(source.data) && (source.data as Dragged).to === column,
+			onDragEnter: () => setOver(true),
+			onDragLeave: () => setOver(false),
+			onDrop: () => setOver(false),
+		});
+	}, [target, column]);
+	const classes = [
+		styles.cell,
+		chosen && styles.chosen,
+		over && styles.dropTarget,
+	]
 		.filter(Boolean)
 		.join(" ");
 	return (
 		// A group of cards, not of form controls, which a fieldset is for.
 		// biome-ignore lint/a11y/useSemanticElements: see above.
-		<div className={classes} role="group" aria-label={name}>
+		<div
+			ref={element}
+			className={classes}
+			role="group"
+			aria-label={COLUMN_NAMES[column] ?? column}
+		>
 			{cards.length === 0 ? null : (
 				<ul className={styles.cards}>
 					{cards.map((card) => (
-						<CardItem key={card.number} project={project} card={card} />
+						<CardItem
+							key={card.number}
+							project={project}
+							card={card}
+							move={moveOf(card, onItsOwn)}
+						/>
 					))}
 				</ul>
 			)}
@@ -680,16 +757,38 @@ function Cell({
  * both linking to its page, its line, and its tags as badges, "Your step" in
  * the needs you colours. One in Needs you takes the accent outline. Its "…"
  * menu sits beside its number. */
-function CardItem({ project, card }: { project: string; card: BoardCard }) {
+function CardItem({
+	project,
+	card,
+	move,
+}: {
+	project: string;
+	card: BoardCard;
+	/** The move it may make by dragging, null when it is not dragged. */
+	move: Move | null;
+}) {
 	const acting = useActing();
 	const { merge } = card;
-	const classes = [styles.card, card.column === "needs_you" && styles.needsYou]
+	const drag = useDrag(card.number, move);
+	const classes = [
+		styles.card,
+		card.column === "needs_you" && styles.needsYou,
+		drag.state === "lifted" && styles.lifted,
+		drag.state === "dragging" && styles.dragging,
+	]
 		.filter(Boolean)
 		.join(" ");
+	// Dragged by its title, a movable card drags itself, never its link.
+	const fixed = move === null ? undefined : false;
 	return (
-		<li className={classes}>
+		<li ref={drag.ref} className={classes}>
 			<div className={styles.cardTop}>
-				<CardLink project={project} card={card} className={styles.number}>
+				<CardLink
+					project={project}
+					card={card}
+					className={styles.number}
+					draggable={fixed}
+				>
 					{`#${card.number}`}
 				</CardLink>
 				<BoardMenu
@@ -700,7 +799,12 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 					merge={merge === null ? undefined : () => acting.confirm(card, merge)}
 				/>
 			</div>
-			<CardLink project={project} card={card} className={styles.cardTitle}>
+			<CardLink
+				project={project}
+				card={card}
+				className={styles.cardTitle}
+				draggable={fixed}
+			>
 				{card.title}
 			</CardLink>
 			<p className={styles.line}>{card.line}</p>
@@ -727,6 +831,43 @@ function CardItem({ project, card }: { project: string; card: BoardCard }) {
 			) : null}
 		</li>
 	);
+}
+
+/** Makes a movable card draggable, while the window is 640px wide or more
+ * and no action on it is under way. Its state: `lifted` while the browser
+ * takes its picture, which the pointer then carries, with `--shadow-1` and
+ * the focus outline; `dragging` while the drag goes on, its place showing a
+ * faded copy; `idle` otherwise. */
+function useDrag(
+	number: number,
+	move: Move | null,
+): {
+	ref: RefObject<HTMLLIElement | null>;
+	state: "idle" | "lifted" | "dragging";
+} {
+	const acting = useActing();
+	const ref = useRef<HTMLLIElement>(null);
+	const [state, setState] = useState<"idle" | "lifted" | "dragging">("idle");
+	// Read when a drag starts, so the effect is not made again each render.
+	const busy = useRef(acting.busy);
+	busy.current = acting.busy;
+	const to = move?.to ?? null;
+	useEffect(() => {
+		const element = ref.current;
+		if (to === null || element === null) return;
+		return draggable({
+			element,
+			getInitialData: (): Dragged => ({ boardCard: true, number, to }),
+			canDrag: () =>
+				window.matchMedia(DRAG_WIDTH).matches && !busy.current(number),
+			// The browser takes the drag's picture once this returns, so the
+			// lifted style is drawn at once rather than at React's next turn.
+			onGenerateDragPreview: () => flushSync(() => setState("lifted")),
+			onDragStart: () => setState("dragging"),
+			onDrop: () => setState("idle"),
+		});
+	}, [number, to]);
+	return { ref, state };
 }
 
 /** A card that needs the owner's main action as a button, shown on phone
@@ -814,16 +955,23 @@ function CardLink({
 	project,
 	card,
 	className,
+	draggable,
 	children,
 }: {
 	project: string;
 	card: BoardCard;
 	className?: string;
+	/** False in a card that is dragged, so the card moves and not the link. */
+	draggable?: false;
 	children: string;
 }) {
 	if (card.card) {
 		return (
-			<PageLink className={className} href={cardPath(project, card.number)}>
+			<PageLink
+				className={className}
+				href={cardPath(project, card.number)}
+				draggable={draggable}
+			>
 				{children}
 			</PageLink>
 		);
@@ -834,6 +982,7 @@ function CardLink({
 			href={card.web_url}
 			target="_blank"
 			rel="noreferrer"
+			draggable={draggable}
 		>
 			{children}
 		</a>
@@ -846,16 +995,19 @@ function CardLink({
 function PageLink({
 	href,
 	className,
+	draggable,
 	children,
 }: {
 	href: string;
 	className?: string;
+	draggable?: false;
 	children: string;
 }) {
 	return (
 		<a
 			className={className}
 			href={href}
+			draggable={draggable}
 			onClick={(event) => {
 				if (plainClick(event)) {
 					event.preventDefault();
