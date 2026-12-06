@@ -159,7 +159,7 @@ const DRAG_WIDTH = "(min-width: 640px)";
 
 /** What a dragged card carries, which a cell reads to know whether it may
  * drop there. */
-type Dragged = { boardCard: true; number: number; to: string };
+type Dragged = { boardCard: true; number: number } & Move;
 
 const isDragged = (data: Record<string | symbol, unknown>): boolean =>
 	data.boardCard === true;
@@ -708,6 +708,10 @@ function Cell({
 }) {
 	const element = useRef<HTMLDivElement>(null);
 	const [over, setOver] = useState(false);
+	// Read at the drop, so the effect is not made again each render.
+	const acting = useActing();
+	const act = useRef(acting.act);
+	act.current = acting.act;
 	const target = onItsOwn && (column === "backlog" || column === "queued");
 	useEffect(() => {
 		const cell = element.current;
@@ -718,7 +722,13 @@ function Cell({
 				isDragged(source.data) && (source.data as Dragged).to === column,
 			onDragEnter: () => setOver(true),
 			onDragLeave: () => setOver(false),
-			onDrop: () => setOver(false),
+			// Posted as the menu posts it: the board reads again once done,
+			// and a refusal shows on the card.
+			onDrop: ({ source }) => {
+				setOver(false);
+				const dragged = source.data as Dragged;
+				act.current(dragged.number, dragged.action);
+			},
 		});
 	}, [target, column]);
 	const classes = [
@@ -852,12 +862,18 @@ function useDrag(
 	const busy = useRef(acting.busy);
 	busy.current = acting.busy;
 	const to = move?.to ?? null;
+	const action = move?.action ?? null;
 	useEffect(() => {
 		const element = ref.current;
-		if (to === null || element === null) return;
+		if (to === null || action === null || element === null) return;
 		return draggable({
 			element,
-			getInitialData: (): Dragged => ({ boardCard: true, number, to }),
+			getInitialData: (): Dragged => ({
+				boardCard: true,
+				number,
+				to,
+				action,
+			}),
 			canDrag: () =>
 				window.matchMedia(DRAG_WIDTH).matches && !busy.current(number),
 			// The browser takes the drag's picture once this returns, so the
@@ -866,7 +882,7 @@ function useDrag(
 			onDragStart: () => setState("dragging"),
 			onDrop: () => setState("idle"),
 		});
-	}, [number, to]);
+	}, [number, to, action]);
 	return { ref, state };
 }
 

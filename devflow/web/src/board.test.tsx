@@ -1125,6 +1125,59 @@ describe("dragging on the board", () => {
 		expect(api.actOnBoard).not.toHaveBeenCalled();
 	});
 
+	test("a drop posts the action the move means", async () => {
+		windowWide(true);
+		const { api } = renderBoard(DRAGGING);
+		const own = laneOf("On their own");
+
+		// Backlog to Queued starts it.
+		await dragStart(570);
+		dragOver(cell(own, "Queued"));
+		fireEvent.drop(cell(own, "Queued"), { dataTransfer: transfer() });
+		expect(api.actOnBoard).toHaveBeenCalledWith(ID, 570, "start", undefined);
+		await settled();
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		expect(marked()).toEqual([]);
+
+		// Queued to Backlog takes it back, the held card too.
+		for (const number of [561, 560]) {
+			await dragStart(number);
+			dragOver(cell(own, "Backlog"));
+			expect(marked()).toEqual([cell(own, "Backlog")]);
+			fireEvent.drop(cell(own, "Backlog"), { dataTransfer: transfer() });
+			expect(api.actOnBoard).toHaveBeenLastCalledWith(
+				ID,
+				number,
+				"back_to_backlog",
+				undefined,
+			);
+			await settled();
+		}
+		expect(api.reload).toHaveBeenCalledTimes(3);
+	});
+
+	test("a drop that is refused shows on the card, as the menu's does", async () => {
+		windowWide(true);
+		const api = actions();
+		vi.mocked(api.actOnBoard).mockRejectedValueOnce(
+			new ApiError({
+				status: 409,
+				title: "Your GitHub link has expired",
+				detail: "Link it again on the Projects tab.",
+			}),
+		);
+		renderBoard(DRAGGING, api);
+		const own = laneOf("On their own");
+		await dragStart(561);
+		dragOver(cell(own, "Backlog"));
+		fireEvent.drop(cell(own, "Backlog"), { dataTransfer: transfer() });
+		await settled();
+		expect(within(cardItem(561)).getByRole("alert").textContent).toBe(
+			"Error: Your GitHub link has expired. Link it again on the Projects tab.",
+		);
+		expect(api.reload).not.toHaveBeenCalled();
+	});
+
 	test("a drop anywhere else does nothing", async () => {
 		windowWide(true);
 		const { api } = renderBoard(DRAGGING);

@@ -520,11 +520,25 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   toast, the card moving is the answer. A refusal shows under the card's line, or the lane's
   header, in `--danger`, weight 500, as "Error: <title>. <detail>", the board left as it is, until
   the next read.
+- **Dragging**, from 640px up. A card on its own is dragged between its lane's Backlog and Queued,
+  and nothing else is: from Backlog to Queued when its `actions` hold `start`, which posts `start`,
+  and from Queued to Backlog when they hold `back_to_backlog`, which posts `back_to_backlog`. A card
+  of a feature never moves, since a feature is started from its header, and neither does a card that
+  has started, which offers neither. While the drag is over the one cell it may drop into, that
+  cell is marked with `--info-soft` and a 2px dashed `--info` outline inside its edge; over any
+  other cell, or another lane, nothing is marked and a drop there does nothing. The browser's picture
+  of the card takes `--shadow-1` and a 2px `--focus` outline, and its place shows a faded copy, by
+  "Kanban column and card" in `design/DESIGN.md`. A drop posts its action through the same code as
+  the menu: the board is read again once done, and a refusal shows on the card. A card's links are
+  not draggable, so taking it by its title moves the card. It is `moveOf` and `useDrag` in
+  `src/board.tsx`, on the element adapter of `@atlaskit/pragmatic-drag-and-drop`, whose documentation
+  asks for a way to make every move without a pointer: the menu is that way.
 
 Every title and line came from GitHub or Dev flow and is shown as text.
 
 **On a phone**, below 640px, the board shows one column at a time, as `devflow/docs/board/board-phone.png`
-draws it. The layout is CSS alone, so nothing reads the window's width:
+draws it. The layout is CSS alone, so nothing reads the window's width but a drag, which asks it
+as it starts and does not start below 640px, where the menu makes the same moves:
 
 - **The tabs.** The columns' row gives way to the package's `Tabs`, named "Columns", at the full
   width, one tab per column with its count, a label that does not fit cut with an ellipsis. The
@@ -7106,6 +7120,13 @@ details, with no MVC. JSON is snake case on the wire, as review's, the brain's a
 `Microsoft.Extensions.TimeProvider.Testing` for the clock, review's test packages at its versions.
 Npgsql and Dapper come through `PlatformData`, at its versions, so `Directory.Packages.props` does
 not list them; review's brain client package, Kiota, is left out until Dev flow needs it.
+
+**`@atlaskit/pragmatic-drag-and-drop` at exactly `4.0.0`**, Apache 2.0, for dragging a card on the
+board, its element adapter alone and not its auto-scroll package. Chosen in planning on 2026-12-02
+over `@dnd-kit/core`, with no release for two years, and `@dnd-kit/react`, before 1.0: it is
+Atlassian's, the one their boards run on, small, and built on the browser's own drag and drop, so
+it adds no layer of pointer handling of its own. It brings `raf-schd`, `bind-event-listener` and
+`@babel/runtime`.
 
 **The page** is review's stack, React, Vite, Vitest, Biome and TypeScript, at its versions; see
 "Libraries the brain is built on" in `Brain/README.md` for why each was chosen.
