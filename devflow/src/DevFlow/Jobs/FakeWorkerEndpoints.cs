@@ -237,9 +237,11 @@ public static class FakeWorkerEndpoints
         }
 
         await workers.Hello(caller, new WorkerHello(WorkerId, Name, request.Setup == true ? WorkerApi.NoVersion : list.RecipeVersion ?? "fake", image.Name), cancellationToken);
-        // Whether a finished feature needs its review, or is ready, is decided on the minute; a
-        // worker asks after a minute has, so the fake decides it first, and a test that reads a
-        // project and then asks finds its feature's review as a worker would.
+        // Whether a finished feature needs its review, or is ready, is decided on the minute, and an
+        // approved card due for it is checked for a merge; a worker asks after a minute has, so the
+        // fake does both first, and a test that reads a project and then asks finds its feature's
+        // review as a worker would, or stages CI on a card's head and asks to have it checked.
+        await merger.CheckPending(projectId, userId, cancellationToken);
         await readiness.DecidePending(projectId, userId, cancellationToken);
         if (await dispatcher.Next(caller, WorkerId, cancellationToken) is not NextJob.Handed { Job: var job }
             || await workers.RepositoryOf(caller, cancellationToken) is not { } repository)

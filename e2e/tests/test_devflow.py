@@ -47,6 +47,7 @@ from devflow_worlds import (
     reviewer_comment,
     status,
     with_setup,
+    workflow_run,
 )
 from look import (
     assert_active_is_inverted,
@@ -4644,14 +4645,138 @@ def test_a_project_that_cannot_run_its_cards_says_so(
 # waits for the owner with why. See "The merge check" in devflow/README.md.
 
 
-def _stage_ci(page: Page, devflow_world, commit: str, check_runs: list[dict]) -> None:
-    """Stages `check_runs` on the commit in the fake world, as CI posting them
+def _stage_ci(
+    page: Page,
+    devflow_world,
+    commit: str,
+    check_runs: list[dict],
+    workflow_runs: list[dict] | None = None,
+) -> None:
+    """Stages `check_runs` on the commit in the fake world, and with
+    `workflow_runs` the GitHub Actions runs they came from, as CI posting them
     would leave GitHub, keeping everything else the world holds."""
     world = page.request.get("/devflow/api/fake/world").json()
+    staged: dict = {"id": commit, "statuses": [], "check_runs": check_runs}
+    if workflow_runs:
+        staged["workflow_runs"] = workflow_runs
     repository(world)["commits"] = [
         each for each in repository(world)["commits"] if each["id"] != commit
-    ] + [{"id": commit, "statuses": [], "check_runs": check_runs}]
+    ] + [staged]
     devflow_world(world)
+
+
+def _minute(page: Page, base_url: str, project: str) -> None:
+    """The project's next minute, as the fake worker asks for work there is
+    none of: an approved card due for it is checked for a merge, and each
+    finished feature's readiness decided."""
+    asked = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={"project_id": project, "keep_running": True},
+        headers={"Origin": base_url},
+    )
+    assert asked.status == 204, asked.text()
+
+
+# Failed CI run again once, and what the card's and the feature's pages say of
+# it. See "Failed CI is run again once" and "A card's page" in
+# devflow/README.md.
+
+CI_RUN = 7001
+
+
+def _ci_failed_and_run_again(
+    page: Page, base_url: str, devflow_world
+) -> tuple[str, str]:
+    """A card built, CI failing on its head's one workflow run, then approved:
+    the merge check runs that run's failed jobs again, as the app, and the card
+    says so. The project's id and the card's head."""
+    project, ran = _built_card(page, base_url, devflow_world, review=False)
+    head = ran["head_commit"]
+    _stage_ci(
+        page,
+        devflow_world,
+        head,
+        [check_run("ci-ok", "failure")],
+        [workflow_run(CI_RUN, "CI", "failure")],
+    )
+    _fake_review(page, base_url, project, _verdict("approve"))
+    reruns = [write for write in _writes(page) if write["kind"] == "rerun_failed_jobs"]
+    assert [(write["run"], write["by"]) for write in reruns] == [(CI_RUN, APP_LOGIN)]
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+    expect(
+        page.get_by_text(
+            f"CI failed on ci-ok at {head[:7]}; Dev flow is running its failed jobs again."
+        )
+    ).to_be_visible()
+    return project, head
+
+
+def test_a_flaky_ci_is_run_again_and_the_card_merges(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project, head = _ci_failed_and_run_again(page, base_url, devflow_world)
+
+    # The run completes green on its second attempt, and the next minute
+    # merges the card as the app.
+    _stage_ci(
+        page,
+        devflow_world,
+        head,
+        [check_run("ci-ok")],
+        [workflow_run(CI_RUN, "CI", "success", attempt=2)],
+    )
+    _minute(page, base_url, project)
+    merges = [write for write in _writes(page) if write["kind"] == "merge"]
+    assert [(write["by"], write["commit"]) for write in merges] == [(APP_LOGIN, head)]
+
+    # Its page says CI failed on ci-ok and passed when run again, as a plain
+    # line in its history, and nothing waits for me.
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+    expect(page.get_by_text("Done", exact=True).first).to_be_visible()
+    timeline = page.get_by_role("list", name="How it got here")
+    expect(timeline).to_contain_text(
+        f"CI failed on ci-ok at {head[:7]} and passed when Dev flow ran its failed"
+        " jobs again: a check that fails only sometimes."
+    )
+    _look(page, "card-ci-run-again-passed")
+    page.goto("/devflow")
+    expect(_waiting_row(page)).to_have_count(0)
+
+
+def test_ci_failing_twice_waits_for_me(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project, head = _ci_failed_and_run_again(page, base_url, devflow_world)
+
+    # It fails again on its second attempt: the next minute leaves it mine,
+    # and nothing more is run again.
+    _stage_ci(
+        page,
+        devflow_world,
+        head,
+        [check_run("ci-ok", "failure")],
+        [workflow_run(CI_RUN, "CI", "failure", attempt=2)],
+    )
+    _minute(page, base_url, project)
+    assert len([w for w in _writes(page) if w["kind"] == "rerun_failed_jobs"]) == 1
+    assert not [w for w in _writes(page) if w["kind"] == "merge"]
+
+    # "Waiting for you" shows it with why.
+    page.goto("/devflow")
+    card = _waiting_card(page)
+    expect(card).to_contain_text(
+        "CI failed: ci-ok, again after Dev flow ran its failed jobs again"
+    )
+
+    # Its page says it failed again.
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+    expect(page.get_by_role("list", name="How it got here")).to_contain_text(
+        f"CI failed on ci-ok at {head[:7]}, and failed again when Dev flow ran its"
+        " failed jobs again."
+    )
+    _look(page, "card-ci-run-again-failed")
 
 
 QUESTIONS = [
@@ -6469,6 +6594,64 @@ def _reviewed_feature(
     )
     assert asked.status == 204, asked.text()
     return project, opened[0]["number"], head
+
+
+def test_a_features_flaky_ci_is_run_again(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """CI failing once on a feature's approved head is run again; it passes,
+    the feature is ready, and its page says so among its own runs."""
+    register_and_log_in(page, invite_code, base_url)
+    project, _ = _published_feature(page, base_url, devflow_world)
+    reviewed = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={
+            "project_id": project,
+            "result": {
+                "outcome": "succeeded",
+                "report": _verdict("approve"),
+                "failure": None,
+                "check": None,
+                "auth_method": "oauth_token",
+                "usage": {"usage": {"input_tokens": 30, "output_tokens": 1200}},
+                "duration_ms": 95000,
+                "stderr": "",
+            },
+        },
+        headers={"Origin": base_url},
+    )
+    assert reviewed.status == 200, reviewed.text()
+    assert reviewed.json()["kind"] == "feature_review"
+    head = reviewed.json()["head_commit"]
+
+    # CI fails on the head: the next minute runs it again, as the app.
+    _stage_ci(
+        page,
+        devflow_world,
+        head,
+        [check_run("ci-ok", "failure")],
+        [workflow_run(CI_RUN, "CI", "failure")],
+    )
+    _minute(page, base_url, project)
+    reruns = [write for write in _writes(page) if write["kind"] == "rerun_failed_jobs"]
+    assert [(write["run"], write["by"]) for write in reruns] == [(CI_RUN, APP_LOGIN)]
+
+    # It passes on its second attempt, and the feature is ready.
+    _stage_ci(
+        page,
+        devflow_world,
+        head,
+        [check_run("ci-ok")],
+        [workflow_run(CI_RUN, "CI", "success", attempt=2)],
+    )
+    _minute(page, base_url, project)
+    page.goto(f"/devflow/projects/{project}/features/60")
+    runs = page.get_by_role("article", name="Its own runs")
+    expect(runs).to_contain_text(
+        f"CI failed on ci-ok at {head[:7]} and passed when Dev flow ran its failed"
+        " jobs again: a check that fails only sometimes."
+    )
+    _look(page, "feature-ci-run-again-passed")
 
 
 def test_i_merge_a_feature_into_main(
