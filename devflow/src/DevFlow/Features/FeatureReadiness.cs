@@ -14,10 +14,12 @@ namespace DevFlow.Features;
 /// whether it is ready for the owner, by <see cref="FeatureReady.Decide"/>. What it decides from is
 /// what Dev flow stored, the head the feature branch's watch named among it, so a review is never
 /// asked for a commit the watch has not seen and judged; only CI on a head an approve covers is read
-/// from the code host, as the app, as the merge check reads it. It writes nothing to the code host.
-/// See "Reviewing a feature" in devflow/README.md and devflow/docs/devflow-architecture.md.
+/// from the code host, as the app, as the merge check reads it. CI that failed on that head is run
+/// again once through <see cref="CiReruns"/>, as a card's is, the one thing it posts to the code
+/// host. See "Reviewing a feature" and "Failed CI is run again once" in devflow/README.md and
+/// devflow/docs/devflow-architecture.md.
 /// </summary>
-public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, TimeProvider time, ILogger<FeatureReadiness> log)
+public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, CiReruns reruns, TimeProvider time, ILogger<FeatureReadiness> log)
 {
     /// <summary>
     /// Decides every feature of the project that is due, as the project's user,
@@ -46,7 +48,20 @@ public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, Ti
                     ci = await Ci(userId, repository, feature, cancellationToken);
                 }
 
-                await Move(userId, feature, decision, CiPassed(feature, ci), cancellationToken);
+                // CI that failed on a head an approve covers is run again once before the feature is
+                // the owner's, as a card's; CI passing there settles a re-run of it.
+                if (repository is not null && FailedCi(ci, decision) is { } failed)
+                {
+                    decision = decision with { Reason = (await reruns.Answer(userId, projectId, repository, feature.Head, failed, cancellationToken)).Reason };
+                }
+
+                var passed = CiPassed(feature, ci);
+                if (passed is not null && passed != feature.CiPassed)
+                {
+                    await reruns.Passed(userId, projectId, passed, cancellationToken);
+                }
+
+                await Move(userId, feature, decision, passed, cancellationToken);
             }
             catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -62,6 +77,19 @@ public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, Ti
             await host.Statuses(userId, repository, feature.Head, cancellationToken),
             time.GetUtcNow(),
             feature.PushedAt);
+
+    /// <summary>The names of what failed in CI on the head when the feature waits for the owner
+    /// because of it, by <see cref="MergeCheck.Ci"/>, as <see cref="FeatureReady.Decide"/> decides;
+    /// null otherwise, CI not read or another reason among it.</summary>
+    private static IReadOnlyList<string>? FailedCi(ReadyCi? ci, ReadyDecision decision) =>
+        ci is not null && decision.State == "waiting_for_owner"
+        && ci.CheckRuns is CodeHostResult<IReadOnlyList<CheckRun>>.Found { Value: var runs }
+        && ci.Statuses is CodeHostResult<IReadOnlyList<CommitStatus>>.Found { Value: var statuses }
+        && MergeCheck.Ci(ci.CheckRuns, ci.Statuses, ci.Now, ci.PushedAt) is { } wait
+        && wait.Reason == decision.Reason
+        && MergeCheck.FailedChecks(runs, statuses) is { Count: > 0 } failed
+            ? failed
+            : null;
 
     /// <summary>
     /// The head CI passed on, as the merge check reads CI by <see cref="MergeCheck.Ci"/>, or null:
