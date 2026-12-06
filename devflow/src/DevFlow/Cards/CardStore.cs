@@ -105,7 +105,7 @@ public static partial class CardStore
             }
         }
 
-        var featureIds = await StoreFeatures(transaction, projectId, userId, features, now, cancellationToken);
+        var featureIds = await StoreFeatures(transaction, projectId, userId, features, now, log, cancellationToken);
         var placed = new List<(PickedCard Card, Guid? Feature, int? Position)>();
         foreach (var feature in features)
         {
@@ -338,17 +338,21 @@ public static partial class CardStore
     [LoggerMessage(Level = LogLevel.Debug, Message = "A read of project {Project} left card {Number}, changed while it stored, for the next read")]
     private static partial void LogCardLeft(ILogger logger, Guid project, int number);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A read of project {Project} left feature {Number}, changed while it stored, for the next read")]
+    private static partial void LogFeatureLeft(ILogger logger, Guid project, int number);
+
     /// <summary>
     /// Merges the features found into the project's, as <see cref="Store"/> merges cards: a new
     /// one is inserted where picking put it, one that has not started is put there now, and one
     /// that has started, which only a later slice does, stays where it is unless it is now
-    /// ignored; its record is replaced when it was picked. Each found is labelled again. Answers
-    /// each feature's id by its number.
+    /// ignored; its record is replaced when it was picked. Each found is labelled again. A feature
+    /// whose row changed since it was read here is left whole for the next read, as a card is.
+    /// Answers each feature's id by its number, a feature left among them.
     /// </summary>
-    private static async Task<Dictionary<int, Guid>> StoreFeatures(NpgsqlTransaction transaction, Guid projectId, Guid userId, IReadOnlyList<PickedFeature> found, DateTimeOffset now, CancellationToken cancellationToken)
+    private static async Task<Dictionary<int, Guid>> StoreFeatures(NpgsqlTransaction transaction, Guid projectId, Guid userId, IReadOnlyList<PickedFeature> found, DateTimeOffset now, ILogger log, CancellationToken cancellationToken)
     {
         var stored = (await transaction.Connection!.QueryAsync<StoredFeature>(new CommandDefinition(
-            "SELECT number AS Number, state AS State, reason AS Reason, unlabelled AS Unlabelled FROM features WHERE project_id = @projectId",
+            "SELECT number AS Number, state AS State, reason AS Reason, unlabelled AS Unlabelled, xmin::text AS Version FROM features WHERE project_id = @projectId",
             new { projectId },
             transaction,
             cancellationToken: cancellationToken))).ToDictionary(feature => feature.Number);
@@ -361,7 +365,7 @@ public static partial class CardStore
                 ? (before!.State, before.Reason)
                 : (State(feature.Verdict), feature.Reason);
             var changed = before is null || before.State != state || before.Reason != reason || before.Unlabelled;
-            ids[feature.Number] = await transaction.Connection!.QuerySingleAsync<Guid>(new CommandDefinition(
+            var id = await transaction.Connection!.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
                 """
                 INSERT INTO features (id, project_id, user_id, number, title, web_url, state, reason, priority, issue_created_at,
                                       picked_body_sha256, picked_title, picked_edit, picked_body, unlabelled, changed_at, read_at)
@@ -377,6 +381,7 @@ public static partial class CardStore
                     unlabelled = false,
                     changed_at = CASE WHEN @changed THEN EXCLUDED.changed_at ELSE features.changed_at END,
                     read_at = EXCLUDED.read_at
+                WHERE features.xmin::text = @version
                 RETURNING id
                 """,
                 new
@@ -398,9 +403,22 @@ public static partial class CardStore
                     pickedBody = feature.Record?.Body,
                     changed,
                     now,
+                    version = before?.Version,
                 },
                 transaction,
                 cancellationToken: cancellationToken));
+            if (id is null)
+            {
+                // Left, so it returned nothing: its cards are still placed under it, by its id.
+                LogFeatureLeft(log, projectId, feature.Number);
+                id = await transaction.Connection!.QuerySingleAsync<Guid>(new CommandDefinition(
+                    "SELECT id FROM features WHERE project_id = @projectId AND number = @number",
+                    new { projectId, number = feature.Number },
+                    transaction,
+                    cancellationToken: cancellationToken));
+            }
+
+            ids[feature.Number] = id.Value;
         }
 
         return ids;
@@ -643,8 +661,9 @@ public static partial class CardStore
         public string Version { get; init; } = "";
     }
 
-    /// <summary>A feature as stored, what merging it needs.</summary>
-    private sealed record StoredFeature(int Number, string State, string? Reason, bool Unlabelled);
+    /// <summary>A feature as stored, what merging it needs, with its row's version as read, its
+    /// <c>xmin</c> as text.</summary>
+    private sealed record StoredFeature(int Number, string State, string? Reason, bool Unlabelled, string Version);
 }
 
 /// <summary>Where a card's pull request went, as a read of the project found it: merged, or closed
