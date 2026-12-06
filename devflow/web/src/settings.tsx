@@ -210,12 +210,13 @@ export const PRESET_FILLS: Record<
 ) as Record<Exclude<Preset, "custom">, Partial<Covered>>;
 
 /** What saving takes, from the settings as read: everything but the preset,
- * which is never stored, the CI grant, which is read from GitHub, and the
+ * which is never stored, the two grants, which are read from GitHub, and the
  * memory per worker, which the Workers card saves on its own route; the
  * trusted accounts as plain logins. */
 export const requestOf = ({
 	preset: _,
 	ci_grant: _grant,
+	actions_grant: _actions,
 	worker_memory_gb: _memory,
 	...settings
 }: ProjectSettings): SettingsRequest => ({

@@ -63,17 +63,20 @@ const DEFAULTS: ProjectSettings = {
 	runs_on: "subscription",
 	api_daily_usd: null,
 	agents_change_ci: false,
+	rerun_failed_ci: true,
 	worker_memory_gb: 2,
 	preset: "custom",
 	ci_grant: "not_granted",
+	actions_grant: "granted",
 };
 
 /** What saving the defaults sends: every setting, never the preset, the
- * grant, which is read from GitHub, or the memory per worker, which the
+ * grants, which are read from GitHub, or the memory per worker, which the
  * Workers card saves. */
 const {
 	preset: _,
 	ci_grant: _grant,
+	actions_grant: _actions,
 	worker_memory_gb: _memory,
 	...REQUEST
 } = DEFAULTS;
@@ -107,10 +110,12 @@ const answered = (settings: SettingsRequest): ProjectSettings => ({
 	runs_on: settings.runs_on ?? "",
 	api_daily_usd: settings.api_daily_usd ?? null,
 	agents_change_ci: settings.agents_change_ci ?? false,
+	rerun_failed_ci: settings.rerun_failed_ci ?? true,
 	// The settings route answers it but never takes it.
 	worker_memory_gb: 2,
 	// Read from GitHub as the settings are answered, never saved.
 	ci_grant: "not_granted",
+	actions_grant: "granted",
 	preset: presetOf({
 		questions: settings.questions ?? false,
 		waits_for_owner: settings.waits_for_owner ?? "",
