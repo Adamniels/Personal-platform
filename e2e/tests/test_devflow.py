@@ -1632,7 +1632,10 @@ def test_settings_turn_running_failed_ci_again_off(
         for check in (assert_headings_are_capitals, assert_nothing_scrolls_sideways):
             check(page)
         assert _axe_violations(page) == []
-        alone.scroll_into_view_if_needed()
+        # A full page capture draws the fixed save bar and tab bar where the
+        # screen is, so the switch is brought to the middle of it first: on a
+        # phone the bars then sit below its line rather than over it.
+        switch.evaluate("element => element.scrollIntoView({ block: 'center' })")
         capture(page, name)
 
     # On by default, and the fake's installation grants Actions unless told
