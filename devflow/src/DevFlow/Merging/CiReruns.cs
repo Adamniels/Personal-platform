@@ -25,9 +25,8 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
     /// it failed again now, and is recorded <c>failed</c>; <c>failed</c> stays so; <c>not_run</c>
     /// says it could not be run again; and <c>passed</c>, CI failing on the head again since, is
     /// today's reason. A head not run again is run again when <see cref="CiRerun.Decide"/> says so,
-    /// tried again while it runs, and otherwise answers today's reason. A read of the grant or the
-    /// workflow runs that failed is tried again on the next minute, as any failed read of the merge
-    /// check is.
+    /// tried again while it runs, and otherwise answers today's reason, a read of the grant or the
+    /// workflow runs that failed among it: what cannot be read decides no re-run.
     /// </summary>
     public async Task<MergeDecision.Wait> Answer(Guid userId, Guid projectId, Repository repository, string head, IReadOnlyList<string> failed, CancellationToken cancellationToken)
     {
@@ -81,7 +80,7 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
                     granted = false;
                     break;
                 default:
-                    return new MergeDecision.Wait(MergeCheck.CouldNotRead("whether GitHub lets Dev flow run its CI again"), TryAgain: true);
+                    return plain;
             }
 
             if (granted == true)
@@ -95,7 +94,7 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
                         runs = [];
                         break;
                     default:
-                        return new MergeDecision.Wait(MergeCheck.CouldNotRead("the workflow runs on its commit"), TryAgain: true);
+                        return plain;
                 }
             }
         }

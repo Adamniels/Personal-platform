@@ -213,6 +213,25 @@ public sealed class CardRerunTests
         Assert.NotNull(row.DecidedAt);
     }
 
+    /// <summary>With the grant or the workflow runs not read, nothing decides a re-run, so the card
+    /// waits with today's reason, as the slice settles for no re-run for any other reason.</summary>
+    [Theory]
+    [InlineData("ActionsGranted")]
+    [InlineData("WorkflowRuns")]
+    public async Task WhatCannotBeReadRunsNothingAgain(string unread)
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        jobs.Routes.Host.Unavailable[unread] = true;
+        await Failed(jobs);
+
+        await Merged.Check(jobs);
+
+        Assert.Equal(("waiting_for_owner", MergeCheck.CiFailed(Rerun.Check)), await State(jobs));
+        Assert.False(await Merged.Due(jobs));
+        Assert.Equal(0, Rerun.Asked(jobs));
+        Assert.Empty(await Rerun.Rows(jobs));
+    }
+
     /// <summary>A recheck that passed, as its worker sends it.</summary>
     private static JsonObject Rechecked(string branch) => new()
     {

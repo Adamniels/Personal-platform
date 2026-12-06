@@ -551,7 +551,9 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     public Task<CodeHostResult<bool>> ActionsGranted(Guid userId, CodeHost.Repository repository, CancellationToken cancellationToken)
     {
         Record("ActionsGranted", userId, repository, repository.Installation.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        return inner.ActionsGranted(userId, repository, cancellationToken);
+        return Unavailable.ContainsKey("ActionsGranted")
+            ? Task.FromResult<CodeHostResult<bool>>(new CodeHostResult<bool>.Unavailable(RetryAt: null))
+            : inner.ActionsGranted(userId, repository, cancellationToken);
     }
 
     /// <summary>When set, run each time the workflow runs are read, before they are answered, so a
@@ -568,6 +570,11 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
         if (OnWorkflowRuns is { } step)
         {
             await step();
+        }
+
+        if (Unavailable.ContainsKey("WorkflowRuns"))
+        {
+            return new CodeHostResult<IReadOnlyList<WorkflowRun>>.Unavailable(RetryAt: null);
         }
 
         return await inner.WorkflowRuns(userId, repository, commit, cancellationToken);
