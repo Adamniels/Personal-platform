@@ -6997,7 +6997,7 @@ GitHub App, as the account that owns the repositories. Every field on the form, 
 | Setup URL | Empty |
 | Redirect on update | Off |
 | Webhook, Active | Off: Dev flow polls, see "The program asks GitHub for changes; there is no webhook" |
-| Repository permissions | Contents read and write, Pull requests read and write, Issues read and write, Commit statuses read, Checks read, Metadata read, Workflows read and write, and nothing else. Workflows is asked for only by the `PushCi` key of a run whose project's owner turned on "Agents may change CI" or of a conflict's run, and by the `MergeCi` key of a bring in whose base changed its workflows, see "Workflows, for agents that may change CI" below |
+| Repository permissions | Contents read and write, Pull requests read and write, Issues read and write, Commit statuses read, Checks read, Metadata read, Workflows read and write, Actions read and write, and nothing else. Workflows is asked for only by the `PushCi` key of a run whose project's owner turned on "Agents may change CI" or of a conflict's run, and by the `MergeCi` key of a bring in whose base changed its workflows, see "Workflows, for agents that may change CI" below. Actions is asked for only by the `RerunCi` key, to read a commit's workflow runs and run the failed jobs of one again, see "Actions, for running failed CI again" below |
 | Organization permissions | None |
 | Account permissions | None |
 | Subscribe to events | None |
@@ -7052,6 +7052,23 @@ conflict of it is resolved and pushed only when the merge's workflows are exactl
 "The key a bring in is asked with" under "The end of a feature" and "A conflict job" under "The
 worker". Without the grant, such a bring in waits for you with "<base> changed CI since this card
 started. Grant the app Workflows on GitHub to bring it in."; steps 1 and 2 are all it needs.
+
+**Actions, for running failed CI again.** Running the failed jobs of a GitHub Actions workflow
+run again, and reading which runs ran on a commit, needs the app to hold Actions read and write,
+which an app registered before it did not ask for. To let Dev flow run failed CI again:
+
+1. On the app's page, under Permissions and events, set Repository permissions, Actions, to
+   "Read and write", and save. GitHub asks each installation to accept it; nothing changes on an
+   installation until it is accepted.
+2. Under Settings, Applications, Installed GitHub Apps, open the app's installation and accept
+   the new permission, on each account whose repositories Dev flow should run CI again for.
+
+Only the `RerunCi` key asks for Actions, `actions: write` and `metadata: read` alone; the read
+token never does, since a token request naming a permission the installation has not granted
+fails whole, so an installation that has not accepted it is still read as before. Dev flow reads
+the grant with the installation's other permissions, at most five minutes late. Without it
+nothing is run again, and a CI failure waits for you as before. To take it back, remove the
+permission on the app's page.
 
 **Revoking.** Unlinking forgets the tokens in Dev flow and revokes nothing. To end what GitHub
 granted, revoke the app's authorization under your GitHub Settings, Applications, Authorized
