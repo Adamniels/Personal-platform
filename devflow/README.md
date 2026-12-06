@@ -6107,7 +6107,11 @@ What the card says:
 | Its failed runs were posted, or another check of the head posted them | "CI failed on <names>; Dev flow is running its failed jobs again", every name that failed | yes, and "CI is still running on its commit" follows as row 34 |
 | CI failed again on the head after its re-run | "CI failed: <name>, again after Dev flow ran its failed jobs again" | no |
 | GitHub refused a re-run or did not answer it | "CI failed: <name>; Dev flow could not run it again" | no |
-| No re-run for any other reason, whether Actions is granted or the head's workflow runs not read among them | "CI failed: <name>", as row 33 | no |
+| No re-run for any other reason, a failed read of whether Actions is granted or of the head's workflow runs among them | "CI failed: <name>", as row 33 | no |
+
+A read that failed decides no re-run rather than being tried again, so a card and a feature answer
+it alike, the feature taking only the reason, and the head is the owner's with the reason it has
+today; GitHub failing at that minute costs the head its one re-run, and the owner decides it.
 
 Only a card due for the check is run again: one that waits for the owner and is read only because
 its base moved keeps his wait. `rerun_failed_ci` is on for every project by default, outside every
