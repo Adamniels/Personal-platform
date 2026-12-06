@@ -130,7 +130,7 @@ features" in `High-level/docs/platform-architecture.md`.
   its pages before it reports, a card's page, a feature's page with sending a landed card back
   from it, and
   fixing, with its rounds, the owner's comment as the one input read and sending a card back, the
-  merge check, with its conditions in order, a review carried over a clean bring in, merging as the app and the issues for decisions marked
+  merge check, with its conditions in order, failed CI run again once with its table, a review carried over a clean bring in, merging as the app and the issues for decisions marked
   for the owner, a feature's card checked through its parent and its issue closed by the app once it
   lands, the end of a feature, with bringing the default branch in, the feature's pull request,
   keeping it current and a conflict resolved by an agent in a job of its own, reviewing a whole
@@ -175,7 +175,7 @@ features" in `High-level/docs/platform-architecture.md`.
   lies and why a run is lost when its worker goes quiet, a run's log kept each line once and its lines reaching a live page from memory, days counted in one zone,
   read through `DevFlowTime`, the worker's pictures and why they never decide a merge, why the developer looks at its own pages too, the review and why its verdict lives in the database tied to its
   commit, fixing, why rounds are limited and why the owner's comment is the one input read from
-  GitHub, the merge check, each condition and why it fails closed, a card of a feature, why the app
+  GitHub, the merge check, each condition and why it fails closed, why failed CI is run again once and per head and why its row comes before the post, a card of a feature, why the app
   closes its issue and why its decisions open no issue, sending a card back, with why only his
   comment sends it back and why it gets a new branch, the end of a feature, with why it is a merge
   and never a rebase, why its pull request is opened at the end, not as a draft as the spec has it,

@@ -2104,7 +2104,8 @@ compiled code the check runs and fails if it names an agent, a brief, a report, 
    commit", since a check that did not pass is not known to be fine. It is not tried again, since a
    later push is a new commit, read afresh. CI that never reports does not count as passing either:
    with nothing on the commit 30 minutes after the push, the card is the owner's, "CI did not
-   report", since a project's CI that broke silently looks exactly like one with no CI.
+   report", since a project's CI that broke silently looks exactly like one with no CI. A failure
+   is first run again once, see "Failed CI, run again once" below.
 3. *The latest review approved exactly that commit*, from Dev flow's own `reviews`, never from a
    comment, so a commit after the review needs a new one, see "Review". The one exception is a
    clean bring in: a review of the commit Dev flow merged the card's base into carries over to the
@@ -2188,6 +2189,41 @@ compiled code the check runs and fails if it names an agent, a brief, a report, 
 And the project is not stopped and its watch has read within five minutes, as for handing out
 work, since nothing a project produced merges while something unexplained may sit on its default
 branch.
+
+**Failed CI, run again once.** A CI failure is often the runner's and not the change's: a
+flaky test, a network blip, a service that did not come up. Left as it was, each one makes a card
+or a feature the owner's for a click he would make without reading anything. So Dev flow runs the
+failed GitHub Actions jobs again once before it gives up, and the rules keep that from hiding a
+real failure or from running without end.
+
+- *Once, and per head.* A real failure fails again, so a second re-run would only delay the owner
+  and spend runner minutes. Counting per head, not per run or per job, bounds it to one round of
+  re-runs for every commit, whatever a workflow holds, and a new head, a fix or a bring in, is new
+  code that deserves its own chance. A workflow run past its first attempt was run again by someone
+  already, so it is not run again, and only workflow runs are, never a status or another app's
+  check run, which Dev flow cannot run again and which may be a gate the owner chose.
+- *The row before the post.* The merge check of a card and a feature's readiness each run on a
+  project's minute, and a card's check also right after its approve, so two can read the same
+  failed head at once. The unique `(project_id, head_commit)` row, inserted in a transaction of its
+  own before anything is posted, is the lock: only the caller whose insert made it posts, so the
+  "at most once" holds also concurrently, and a crash between the insert and the post leaves a
+  head that is never run again, the owner's at worst, rather than one run twice. Recording the
+  outcome in the same row keeps what happened to each head readable without asking GitHub.
+- *`MergeCheck.Decide` stays pure, and so does the decision to run again.* Whether a card may merge
+  is still one function over what was read; running CI again is an action, so it lives in its
+  caller. Its own decision, `CiRerun.Decide`, is a second pure function over the setting, the
+  grant, the row and the workflow runs, tested as a table, and `CiReruns` reads, records and posts
+  around it, the one shared caller of a card's merge check and a feature's readiness. A re-run
+  never lets anything merge: CI must still pass on the head, read as before.
+
+The re-run is posted with a key that asks only for `actions: write`, `WritePurpose.RerunCi`, never
+the read token, see "GitHub" above. An
+installation that has not granted it is not asked, and the card waits as it did before. Right after
+a re-run is posted, GitHub could in principle still list the failed check runs of the first
+attempt; the next minute's read then counts it as failing again, and the card is the owner's. This
+is accepted: GitHub lists the newest check run of each name and creates the new attempt's runs when
+it takes the re-run, so a minute is ample, and the cost of being wrong is the owner's click, as
+without a re-run.
 
 **Sometimes.** The spec's round 2 left "what 'sometimes' means" open, and #331 left it to this
 part. A card's pull request waits for the owner on `sometimes` when any condition he ticked holds,

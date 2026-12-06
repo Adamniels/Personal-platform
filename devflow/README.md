@@ -1106,7 +1106,9 @@ GitHub link's two, `github_sign_ins` and `github_accounts`, from
 `migrations/0003_github_link.sql`, see "Linking GitHub", and `projects` with `poll_targets`, from
 `migrations/0004_projects.sql`, see "Connecting a repository", and `waiting_items` with
 `project_reads`, from `migrations/0005_waiting_items.sql`, see "What waits", and `worker_keys`,
-`worker_key_lookup` and `workers`, from `migrations/0007_workers.sql`, see "Workers".
+`worker_key_lookup` and `workers`, from `migrations/0007_workers.sql`, see "Workers", and, of
+those that came later, `ci_reruns`, from `migrations/0085_ci_reruns.sql`, see "Failed CI is run
+again once" under "The merge check".
 `poll_targets` and `worker_key_lookup` are the two tables without row level security, which
 `devflow_app` may only read.
 
@@ -5991,8 +5993,8 @@ fix that succeeded left.
 A card whose pull request was approved is merged by Dev flow into the branch it was built on when
 every condition holds, and otherwise waits for the owner with the reason, the successor of this
 repository's merge gate. Why it is built so is "The merge check" in `docs/devflow-architecture.md`.
-It is `MergeCheck`, `MergeChecker`, `MergeRequests` and `AppMerges.MergeCard` in
-`src/DevFlow/Merging/`, and `DecisionStore`, `DecisionText` and `DecisionIssues` in
+It is `MergeCheck`, `MergeChecker`, `MergeRequests`, `AppMerges.MergeCard`, and `CiRerun` with
+`CiReruns` for failed CI run again, in `src/DevFlow/Merging/`, and `DecisionStore`, `DecisionText` and `DecisionIssues` in
 `src/DevFlow/Decisions/`.
 
 **The decision**, `MergeCheck.Decide(MergeFacts)`, one pure function: no database, no network, no
@@ -6040,7 +6042,7 @@ head, or `Wait(reason, try_again)`, the first that holds deciding:
 | 30 | The same, with `wait_when_decision` ticked, and any build's or fix's report of the card marked a decision for the owner | "The agent made a decision for you" | no |
 | 31 | The setting is anything but `never` or `sometimes` | "This project waits for you on every pull request" | no |
 | 32 | CI not read | "Dev flow could not read CI on its commit; it tries again each minute" | yes |
-| 33 | A check run completed with any conclusion but `success`, `skipped` or `neutral`, or a status `failure` or `error`, the first by name | "CI failed: <name>" | no |
+| 33 | A check run completed with any conclusion but `success`, `skipped` or `neutral`, or a status `failure` or `error`, the first by name | "CI failed: <name>"; or, for a due card, as "Failed CI is run again once" below says: "CI failed on <names>; Dev flow is running its failed jobs again", "CI failed: <name>, again after Dev flow ran its failed jobs again" or "CI failed: <name>; Dev flow could not run it again" | no; yes while its failed jobs run again |
 | 34 | A check run queued or in progress, or a status pending | "CI is still running on its commit" | yes |
 | 35 | Check runs or statuses, but no check run `success` and no status `success`, only skipped or neutral runs | "CI ran nothing on its commit" | no |
 | 36 | No check run and no status, less than 30 minutes after the push | "Waiting for CI to report on its commit" | yes |
@@ -6073,6 +6075,45 @@ see "Cards" above: the review label as one that holds back, so it counts while i
 it there, and while a trusted account put it on and only someone untrusted took it off since.
 Patterns are matched as "Paths" under "Settings" above has them. Screenshots, whether tests were written and the agent's report are not on the list,
 on purpose: the reviewer judges the first two, and the report decides nothing.
+
+**Failed CI is run again once.** When the check's answer for a due card is row 33, CI failed on its
+head, `MergeChecker` hands it to `CiReruns.Answer`, which a feature's readiness shares, see
+"Reviewing a feature" below; `MergeCheck.Decide` and `MergeCheck.Ci` stay as they are, and both read
+what failed through `MergeCheck.FailedChecks`. What is run again is decided by `CiRerun.Decide`, one
+pure function over what was read, the first that holds deciding: nothing failed; the project's
+`rerun_failed_ci` off; a re-run recorded for the head already; the installation not granting the
+app `actions: write`, `ICodeHost.ActionsGranted`; no GitHub Actions workflow run on the head,
+`ICodeHost.WorkflowRuns`, concluded `failure` or `timed_out`, so a status or another app's check
+run that failed is never run again; or every one that did past its first attempt, run again by
+someone already. Otherwise each such run on attempt 1 is run again, `ICodeHost.RerunFailedJobs`,
+its failed jobs and those depending on them, as the app with the `RerunCi` key, see "The GitHub
+adapter". Once per head, not per run or per job, so it is bounded, and a
+new head, a fix or a bring in, gets its own.
+
+The re-run is recorded in `ci_reruns`, from `migrations/0085_ci_reruns.sql`, before anything is
+posted, inserted in its own transaction with `ON CONFLICT (project_id, head_commit) DO NOTHING`,
+and only the caller whose insert made the row posts, so two checks at once post one. A row holds
+`project_id`, `user_id`, `head_commit`, the `run_ids` run again, the failed `checks`,
+`requested_at`, its `outcome` and `decided_at`; it is unique per project and head, guarded by
+`user_id` like every scoped table and follows its project. Its `outcome` is `running` until CI on
+the head is next decided: `passed` when the card merges or the feature's CI passed there, `failed`
+when CI failed there again; and `not_run` at once when GitHub refused any of the runs or did not
+answer.
+
+What the card says:
+
+| What holds | The card's reason | Tried again |
+|---|---|---|
+| Its failed runs were posted, or another check of the head posted them | "CI failed on <names>; Dev flow is running its failed jobs again", every name that failed | yes, and "CI is still running on its commit" follows as row 34 |
+| CI failed again on the head after its re-run | "CI failed: <name>, again after Dev flow ran its failed jobs again" | no |
+| GitHub refused a re-run or did not answer it | "CI failed: <name>; Dev flow could not run it again" | no |
+| Whether Actions is granted, or the head's workflow runs, could not be read | "Dev flow could not read whether GitHub lets Dev flow run its CI again; it tries again each minute", or "Dev flow could not read the workflow runs on its commit; it tries again each minute" | yes |
+| No re-run for any other reason | "CI failed: <name>", as row 33 | no |
+
+Only a card due for the check is run again: one that waits for the owner and is read only because
+its base moved keeps his wait. `rerun_failed_ci` is on for every project by default, outside every
+preset, as `agents_change_ci` is, and read with the run settings, `RunSettings.RerunFailedCi`;
+showing and saving it on the settings page is not built yet.
 
 **A card of a feature** is checked by the same function, `MergeFacts.Feature` carrying its feature,
 with the feature's branch as its base: its run's base, row 8, and its branch's watch, row 3, read as
@@ -6489,7 +6530,9 @@ request moves the feature to `reviewing`, with no reason, for it to decide. For 
   on its commit"; nothing at all, "Waiting for CI to report on its commit", and 30 minutes after the
   push "CI did not report"; a read that failed, "Dev flow
   could not read CI on its commit; it tries again each minute". Each is `waiting_for_owner` with
-  that reason. Every check passed: `ready`, no reason. The push is when Dev flow recorded the head
+  that reason. A failure is first run again once, as a card's, see "Failed CI is run again once"
+  under "The merge check", with the same reasons, still `waiting_for_owner`, and read again on the
+  next minute as every feature waiting on CI is. Every check passed: `ready`, no reason. The push is when Dev flow recorded the head
   in `merges_made` or `pushes_made`, or the feature's last change for a head of the owner's.
 
 Whatever the review, the head CI passed on is kept in `ci_passed_commit`, null when it has not or
