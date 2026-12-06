@@ -764,6 +764,7 @@ SETUP_REPORT = {
         "preset": "guided",
         "why": "Its migrations are worth a look before they merge.",
         "paths": ["migrations/**", ".github/"],
+        "check_minutes": 45,
     },
     "variables": [{"name": "STRIPE_TEST_KEY", "why": "The payment tests call Stripe."}],
     "unsettled": [

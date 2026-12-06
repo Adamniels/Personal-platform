@@ -294,6 +294,9 @@ export function ProjectPage({
 					...settings,
 					...PRESET_FILLS[proposal.preset],
 					wait_paths: proposal.paths,
+					// A proposed longest check is accepted with the preset; none
+					// keeps the one saved.
+					check_minutes: proposal.check_minutes ?? settings.check_minutes,
 				}),
 			);
 			setSettings(saved);

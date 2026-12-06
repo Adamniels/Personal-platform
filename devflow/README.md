@@ -2002,7 +2002,7 @@ Twenty-six, and only the twenty-six something reads or will read, with the prese
 | `model_building` | `opus` | The model of a build, a fix, a conflict and a feature's fix, see "Jobs" |
 | `model_reviewing` | `opus` | The model of a card's review and a feature's review |
 | `run_minutes` | 90 | The longest a run may take, 10 to 240; the worker ends it then. A run is lost by its heartbeat, never by its time, see "A lost run" under "Jobs" |
-| `check_minutes` | 30 | The longest the project's check may take, a whole number of minutes from 5 to 120: a card's check, a recheck, the recipe's check and a trial's. Every job carries it as `limits.check_minutes` and the worker ends the check at it, see step 7 of "A build job" under "The worker"; a check, a recheck and a trial run nothing else, so it is their run's `run_minutes` too. The settings page shows it beside the other limits as "Longest check, minutes", with "5 to 120". The route refuses a value out of range with 422 naming it, and a request that leaves it out with 400. Outside every preset |
+| `check_minutes` | 30 | The longest the project's check may take, a whole number of minutes from 5 to 120: a card's check, a recheck, the recipe's check and a trial's. Until the settings step is done, the recipe's check and a trial run under the longer of it and the `check_minutes` the newest setup run that succeeded proposed, `SetupRunStore.RecipeCheckMinutes`, see "Setting up a project". Every job carries it as `limits.check_minutes` and the worker ends the check at it, see step 7 of "A build job" under "The worker"; a check, a recheck and a trial run nothing else, so it is their run's `run_minutes` too. The settings page shows it beside the other limits as "Longest check, minutes", with "5 to 120". The route refuses a value out of range with 422 naming it, and a request that leaves it out with 400. Outside every preset |
 | `run_turns` | 200 | The most turns a run may take, 20 to 1000, which Claude Code enforces |
 | `run_budget_usd` | 25 | The most a run may cost, a whole number of US dollars from 1 to 100, which Claude Code enforces as `--max-budget-usd`, overshooting by about a turn; on the subscription it is Claude Code's estimate. Reached, the run fails in the card, "it reached its budget of <n> USD". The route takes any number and refuses one with a fraction with 422 naming it, as it does one out of range. Outside every preset |
 | `fix_rounds_card` | 3 | The fix rounds a card's reviews may start, 0 to 10; a `changes` verdict after them stops the card, see "Fixing" |
@@ -3565,13 +3565,32 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
   `contracts/devflow/setup.schema.json`, an empty `check`, the building model, the project's limits
   and a key that pushes. The worker runs the agent, commits what it left and pushes, and runs no
   check, see "The worker".
+- **The check it asks for fits.** The brief asks for a check that runs only what a change can reach,
+  read with `git diff --name-only "$DEVFLOW_BASE_COMMIT"`, and runs everything when it cannot tell
+  what a path reaches or the variable is unset, as on the check of the recipe and a trial; that
+  reuses the project's own CI scoping, a paths filter or a script mapping paths to jobs, when it
+  finds one; and that keeps its build caches under `DEVFLOW_CACHE_DIR`, a cached result reused only
+  under a key of every input that can change it, never from the cache alone, as `scripts/dev/gate.sh`
+  keeps its own. Scoping is a speed-up, never a weaker check. What the two variables are is "What a
+  check may rely on" under "Starting a worker". Since the check of the recipe and a trial run
+  everything, it asks for `proposed.check_minutes` when a full check would need more than 30
+  minutes, and for what needs more than 120 to be said in `unsettled`. Until the settings step is
+  done, a trial and the check of the recipe run under the longer of the saved `check_minutes` and
+  the one the newest setup run that succeeded proposed, `SetupRunStore.RecipeCheckMinutes`, both
+  their job's `limits` and their run's `run_minutes`: the pull request that shows the proposal opens
+  only after a trial passed, so under the saved 30 a check that needs 45 would never reach the step
+  that accepts it. Nothing is saved by it, and once the step is done, the saved one is the limit,
+  even below the proposal; the brief tells the agent so.
 - **The report**, `DevFlow.Protocol`'s `SetupReport`: `summary`; `proposed`, `preset`
-  (`fully_automatic`, `guided` or `only_i_merge`), `why` and `paths`; `variables`, each `name` and
+  (`fully_automatic`, `guided` or `only_i_merge`), `why`, `paths` and `check_minutes`, the longest
+  check it proposes, 31 to 120, or null when a full check fits the default 30, the one field of an
+  agent's form that may be null, still written every time; `variables`, each `name` and
   `why`; `unsettled`, each `kind`, `real_secret`, `containers_in_tests`, `macos_needed` or `other`, and
   `detail`; a build's `decisions`, only the decisions it made; `replies`, a build's report's form,
   each `to` and `answer`, see "A reply names a label", empty on a first setup; and `handover`.
   `SetupReport.Schema()` writes the schema, pinned by the worker's `SetupFormTests`. A setup's
-  report stored before it had `replies` is read with none.
+  report stored before it had `replies` is read with none, and one stored before its proposal had
+  `check_minutes` with null.
 - **What it pushed is validated** by the result route, before the run is judged: both files are
   read as the app at the commit it names, and the result is recorded as its check,
   `Dev flow's validation of .devflow/`, exit 0 or 1 with why; GitHub not answering is `503`, and the
@@ -3597,14 +3616,17 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
   the validation, the trial, the review, then the owner.
 - **Its pull request**, on the minute, `SetupLoop`: opened as the app from its branch into the
   default branch, titled "Set up Dev flow", its body `SetupText` with the summary, what it could not
-  settle, what it proposes, the values its tests need, its decisions, the validation and the trial,
+  settle, what it proposes with the longest check when it proposed one, the values its tests need,
+  its decisions, the validation and the trial,
   "Tried on <worker>: passed in <n> min", every text made safe as a card's is, and rewritten after
   each fix. It opens only once what it wrote is valid and its head passed a trial, and its body is
   written only from a head that did, so the owner never sees an untried recipe: one that stopped
   before then has none, and is run again from its step.
 - **Reviewed and fixed like a card's**: a `review` job, the setup's pull request as its card,
   `Briefs/setup-reviewer.md`, which also asks whether the recipe installs only what the check and
-  the start need, the reviewing model, a key that only fetches; `changes` starts a fix round, a
+  the start need, and whether the check scopes, runs everything when it cannot tell and keys its
+  caches by their inputs, a scope that skips what it cannot place or a result trusted from a cache
+  alone being blocking, the reviewing model, a key that only fetches; `changes` starts a fix round, a
   `setup` job with `to_fix`, in the project's `fix_rounds_card`, and its rounds used up stop it. A
   fix that succeeded is tried when it moved the branch, and then, or at once when its head was
   tried and passed already, goes back to review, and its head is reviewed again once no review of
@@ -3639,7 +3661,8 @@ trials'; at most one not done per project. `runs.setup_number` names a setup's r
 owner accepts the settings the newest setup run that succeeded proposed, its `proposed` preset and
 paths, or saves the settings on the settings page, under "Edit settings"; either does the step, once, `project_settings.accepted_at`, from
 `migrations/0044_settings_step.sql`. "Accept" fills in what the preset covers over the settings as
-saved, as the settings page's presets do, sets `wait_paths` to the proposed paths, and saves them
+saved, as the settings page's presets do, sets `wait_paths` to the proposed paths and
+`check_minutes` to the proposed one, keeping the one saved when it proposed none, and saves them
 through `PUT /devflow/api/projects/{id}/settings`; nothing is stored as a preset. The step waits,
 `settings_waits` on the setup route, `SetupStore.SettingsDueSql`, only once the setup is behind it:
 `.devflow/` is valid on the default branch, so the setup's pull request merged, and no setup sent back
@@ -3749,7 +3772,8 @@ route ever answers a value once given. The code is `src/DevFlow/Values/`.
   `values`, each variable the newest setup run that succeeded listed has a value, see "A project's
   values" above; `worker`, a worker built from that version said hello; `check`, a check of that
   version passed. It also answers `proposal`, the
-  `preset`, `why` and `paths` the newest setup run that succeeded proposed, or null, and
+  `preset`, `why`, `paths` and `check_minutes` the newest setup run that succeeded proposed, or
+  null, and
   `can_send_back`. It also answers `problem`, why `.devflow/` is not valid, or null;
   `placed`, whether it is placed on a machine with at least one worker; `setup_machine`, the machine
 its setup slot is wanted on, or null; and `setup`, the newest setup run with its state, reason, pull request, head,
@@ -3814,8 +3838,9 @@ more, and a read that fails leaves what is shown. The current step shows:
   box labelled "A comment runs it again." with Send.
 - **The recipe**: that it is not on the default branch yet, and why `.devflow/` is not valid.
 - **The settings**, while the step waits: the proposal, its preset as a section heading, what the
-  preset means, why and the paths on an inset, with "Accept" as the primary and "Edit settings",
-  the link to the settings page; or without one the line asking to save the settings once, with
+  preset means, why and the paths on an inset, "Longest check" with its minutes when it proposed
+  one, with "Accept" as the primary and "Edit settings", the link to the settings page; or without
+  one the line asking to save the settings once, with
   "Edit settings".
 - **The values**, `src/values.tsx`: each name with why, or "You added it.", "Missing", "Given"
   with when, or "Cannot be given" with why; a password field "The value of NAME", which the browser

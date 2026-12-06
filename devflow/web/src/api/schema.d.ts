@@ -2931,6 +2931,8 @@ export interface components {
             version: string;
         };
         SetupProposal: {
+            /** Format: int32 */
+            check_minutes: null | number;
             paths: string[];
             preset: components["schemas"]["SetupPreset"];
             why: string;

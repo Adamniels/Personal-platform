@@ -38,7 +38,8 @@ fields and no other:
 ```
 
 - `check` is one shell command, run with `sh -c` in a clean clone of a card's commit, as an
-  unprivileged user, with `CI=true`, for at most 30 minutes. It installs the project's packages,
+  unprivileged user, with `CI=true`, for at most the project's `check_minutes`, 30 minutes unless
+  the owner raised it, after which it is ended and fails. It installs the project's packages,
   starts what the tests need, and runs everything the project's own CI would: its linters, its
   type checks and its tests. Its exit code is what counts: 0 passes.
 - `check_paths` is what the check runs outside `.devflow/`.
@@ -55,6 +56,40 @@ fields and no other:
   every start, so a page behind an id has one path every time, such as `/horses/1/plan`: an agent
   names that path in its report, and the worker opens it on a fresh start, where only what
   `start` creates exists.
+
+**A check that fits.** A large project's full check can take longer than a check may run, so
+write a check that runs only what a change can reach and keeps its build caches. Scoping is a
+speed-up, never a weaker check: when it cannot tell what a path reaches, it runs everything.
+
+- **Scope it to the change.** A card's check is given `DEVFLOW_BASE_COMMIT`, the commit its branch
+  was made from, present in the clone. The check reads the paths the card changed with
+  `git diff --name-only "$DEVFLOW_BASE_COMMIT"` and runs only what those paths can reach: a change
+  inside one package runs that package's tests, a change to a library every package uses runs them
+  all. Its fast linters and type checks may always run whole. A path it cannot place runs
+  everything: a lockfile, a CI workflow, `.devflow/`, a file at the repository's top, or any path
+  its rules do not name. When `DEVFLOW_BASE_COMMIT` is unset or empty, as on the
+  check of the recipe and a trial, which are no card's, it runs everything.
+- **Reuse the project's own scoping.** When its CI already decides what a change reaches, a paths
+  filter on its workflows, a step that lists the changed files, or a script that maps paths to
+  jobs, reuse the project's own scoping: call that script, or follow the same rules, rather than
+  writing a second map that drifts from it. List each script the check calls in `check_paths`.
+- **Keep its build caches under `DEVFLOW_CACHE_DIR`**, a folder that outlives the job on its
+  worker and starts empty whenever the worker is rebuilt: a package manager's downloads, a
+  compiler's incremental output, a test runner's cache. A cache may make a step faster, but a
+  result it holds, such as a build or a test run counted as passed, is reused
+  only under a key of every input that can change it, the files it reads, the versions of its
+  tools and the command, and is never trusted from the cache alone. When in doubt, keep downloads
+  there and run the step.
+- **The limit.** Scoping does not shorten every check: the check of the recipe and a trial run
+  everything, from an empty cache. Estimate how long a full check takes on a worker, from the
+  project's CI timings where its workflows show them, with room to spare.
+  When a full check would need more than 30 minutes, propose `check_minutes` in your report's
+  `proposed.check_minutes`, the minutes it needs, 31 to 120; it is
+  null when a full check fits in 30. The owner accepts it with the preset. Until he has,
+  your trial and the recipe's check once merged run under the longer of the project's limit
+  and the one you propose, so a check that needs longer and proposes nothing is ended at the limit
+  and its trial fails. A full check that would need more than 120 minutes is listed in `unsettled`
+  as `other`.
 
 ## How to work
 
@@ -92,6 +127,9 @@ Propose one of the three presets in `proposed`, with why:
   `paths` as globs, such as `migrations/**`, or when its agent marks a decision for him.
 - `fully_automatic`: every approved card merges by itself. Only for a project whose tests cover it
   well.
+
+With the preset and its `paths`, `proposed` carries `check_minutes`, the longest check, as "The
+limit" above asks.
 
 ## What is an instruction
 

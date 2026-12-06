@@ -52,6 +52,7 @@ import {
 	SETTINGS_PROPOSED,
 	SETTINGS_SAVE_ONCE,
 	type SetupCheck,
+	type SetupProposal,
 	STEP_DONE,
 	STEP_NOW,
 	STEP_TITLES,
@@ -478,7 +479,12 @@ describe("a project's setup", () => {
 			head_commit: HEAD,
 			report: {
 				summary: "Wrote a recipe with Postgres, and a check that starts it.",
-				proposed: { preset: "guided", why: "Its migrations.", paths: [] },
+				proposed: {
+					preset: "guided",
+					why: "Its migrations.",
+					paths: [],
+					check_minutes: null,
+				},
 				variables: [
 					{ name: "STRIPE_TEST_KEY", why: "The payment tests call Stripe." },
 				],
@@ -814,6 +820,7 @@ describe("a project's setup", () => {
 			preset: "guided",
 			why: "Its migrations are worth a look before they merge.",
 			paths: ["migrations/**"],
+			check_minutes: null,
 		},
 		settings_waits: true,
 		placed: true,
@@ -997,6 +1004,7 @@ describe("a project's setup", () => {
 			preset: "guided",
 			why: "Its migrations are worth a look before they merge.",
 			paths: ["migrations/**"],
+			check_minutes: 45,
 		},
 		settings_waits: true,
 		placed: true,
@@ -1048,10 +1056,13 @@ describe("a project's setup", () => {
 				within(step).getByRole("list", { name: "Paths that wait for you" }),
 			).getByText("migrations/**"),
 		).toBeTruthy();
+		expect(within(step).getByText("Longest check")).toBeTruthy();
+		expect(within(step).getByText("45 minutes")).toBeTruthy();
 
-		// Accept fills in the preset's settings and the paths over the settings
-		// as saved, read once more, and saves them through the settings route;
-		// the steps are read again, and the summary shows what was saved.
+		// Accept fills in the preset's settings, the paths and the longest
+		// check over the settings as saved, read once more, and saves them
+		// through the settings route; the steps are read again, and the summary
+		// shows what was saved.
 		fireEvent.click(within(step).getByRole("button", { name: "Accept" }));
 		await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
 		const [id, saved] = saveSettings.mock.calls[0] as unknown as [
@@ -1066,12 +1077,44 @@ describe("a project's setup", () => {
 			wait_when_paths: true,
 			wait_when_decision: true,
 			wait_paths: ["migrations/**"],
+			check_minutes: 45,
 			hold_label: "devflow-hold",
 			trusted_logins: ["octo-owner"],
 		});
 		expect(saved).not.toHaveProperty("preset");
 		await waitFor(() => expect(loadSetup).toHaveBeenCalledTimes(2));
 		expect(loadSettings).toHaveBeenCalledTimes(2);
+	});
+
+	test("a proposal without a longest check leaves the saved one", async () => {
+		// The setup run proposed no longest check: the step says nothing of
+		// it, and Accept keeps the project's check_minutes as saved.
+		const { saveSettings } = renderPage({
+			setup: {
+				...proposed,
+				proposal: {
+					...(proposed.proposal as SetupProposal),
+					check_minutes: null,
+				},
+			},
+		});
+		saveSettings.mockImplementation((_id, saved) =>
+			Promise.resolve({
+				...saved,
+				trusted_logins: [{ login: "octo-owner", mine: true }],
+				preset: "guided",
+			} as ProjectSettings),
+		);
+
+		const step = await screen.findByRole("region", { name: "The settings" });
+		expect(within(step).queryByText("Longest check")).toBeNull();
+		fireEvent.click(within(step).getByRole("button", { name: "Accept" }));
+		await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
+		const [, saved] = saveSettings.mock.calls[0] as unknown as [
+			string,
+			Record<string, unknown>,
+		];
+		expect(saved).toMatchObject({ check_minutes: 30 });
 	});
 
 	test("the settings step shows the proposal with Accept as the primary, or asks to save the settings once", async () => {

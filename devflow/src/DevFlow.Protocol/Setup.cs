@@ -79,7 +79,8 @@ public sealed partial record SetupReport(
     public static JsonSerializerOptions Json => Form.Json;
 
     /// <summary>The setup report's JSON Schema, written from this type with <see cref="Json"/>:
-    /// every object closed, every field required, and nothing nullable.</summary>
+    /// every object closed, every field required, and nothing nullable but
+    /// <c>proposed.check_minutes</c>, an integer or null.</summary>
     public static JsonObject Schema() => Form.Schema<SetupReport>("Dev flow's setup report");
 
     /// <summary>
@@ -95,13 +96,14 @@ public sealed partial record SetupReport(
     /// <summary>
     /// Reads a setup report as it was stored, for showing it or acting on it later, never for
     /// judging a run: as <see cref="TryRead(JsonElement, out SetupReport?, out string?)"/>, except
-    /// that one stored before setup reports had <c>replies</c> reads with none, and an old reply,
+    /// that one stored before setup reports had <c>replies</c> reads with none, one stored before its
+    /// proposal had <c>check_minutes</c> reads with null, and an old reply,
     /// <c>{finding, answer}</c>, reads as <see cref="Report.TryReadStored"/> reads one. Nothing
     /// stored is rewritten.
     /// </summary>
     public static bool TryReadStored(JsonElement stored, [NotNullWhen(true)] out SetupReport? read)
     {
-        var (current, old) = Form.Stored(stored, addReplies: true);
+        var (current, old) = Form.Stored(WithCheckMinutes(stored), addReplies: true);
         if (!TryRead(current, old, out var parsed, out _))
         {
             read = null;
@@ -128,6 +130,23 @@ public sealed partial record SetupReport(
 
         read = parsed;
         return true;
+    }
+
+    /// <summary><paramref name="stored"/> with a null <c>proposed.check_minutes</c> where a report
+    /// stored before it had one has none; anything else as it is, for the read to judge.</summary>
+    private static JsonElement WithCheckMinutes(JsonElement stored)
+    {
+        if (stored.ValueKind != JsonValueKind.Object
+            || !stored.TryGetProperty("proposed", out var proposed)
+            || proposed.ValueKind != JsonValueKind.Object
+            || proposed.TryGetProperty("check_minutes", out _)
+            || JsonNode.Parse(stored.GetRawText()) is not JsonObject report)
+        {
+            return stored;
+        }
+
+        report["proposed"]!["check_minutes"] = null;
+        return JsonSerializer.SerializeToElement(report);
     }
 
     /// <summary>What breaks the form's rules beyond the schema, or null when nothing does.</summary>
@@ -168,6 +187,11 @@ public sealed partial record SetupReport(
             return "proposed.paths: lists a path that is blank";
         }
 
+        if (report.Proposed.CheckMinutes is { } minutes && minutes is < SetupProposal.LeastCheckMinutes or > SetupProposal.MostCheckMinutes)
+        {
+            return Said($"proposed.check_minutes: null when a full check fits in 30 minutes, or {SetupProposal.LeastCheckMinutes} to {SetupProposal.MostCheckMinutes}");
+        }
+
         foreach (var variable in report.Variables)
         {
             if (!VariableName().IsMatch(variable.Name))
@@ -200,7 +224,21 @@ public sealed partial record SetupReport(
 /// <param name="Why">Why it proposes it.</param>
 /// <param name="Paths">The paths a card's pull request waits for the owner on, the paths of
 /// <c>sometimes</c>, as the settings take them; empty when it proposes none.</param>
-public sealed record SetupProposal(SetupPreset Preset, string Why, IReadOnlyList<string> Paths);
+/// <param name="CheckMinutes">The longest the project's check may take, the setting
+/// <c>check_minutes</c>, proposed only when a full check would need more than the default 30
+/// minutes: <see cref="LeastCheckMinutes"/> to <see cref="MostCheckMinutes"/>, or null when it fits.
+/// The one nullable field of an agent's form: written every time, as every field is, and null for
+/// "nothing proposed".</param>
+public sealed record SetupProposal(SetupPreset Preset, string Why, IReadOnlyList<string> Paths, int? CheckMinutes)
+{
+    /// <summary>The least a proposed <see cref="CheckMinutes"/> may be: one more than the default,
+    /// since a check that fits the default proposes nothing.</summary>
+    public const int LeastCheckMinutes = 31;
+
+    /// <summary>The most a proposed <see cref="CheckMinutes"/> may be, the most the setting takes,
+    /// <c>RunSettings.CheckMinutesRange</c>.</summary>
+    public const int MostCheckMinutes = 120;
+}
 
 /// <summary>A variable the project's tests or its start need a value for.</summary>
 /// <param name="Name">Its name, as the project reads it from its environment.</param>

@@ -73,7 +73,7 @@ public sealed class SetupRunTests
     internal static JsonObject Report(string summary = "Wrote a recipe with Postgres, and a check that starts it.") => new()
     {
         ["summary"] = summary,
-        ["proposed"] = new JsonObject { ["preset"] = "guided", ["why"] = "Its migrations are worth a look.", ["paths"] = new JsonArray("migrations/**") },
+        ["proposed"] = new JsonObject { ["preset"] = "guided", ["why"] = "Its migrations are worth a look.", ["paths"] = new JsonArray("migrations/**"), ["check_minutes"] = null },
         ["variables"] = new JsonArray(new JsonObject { ["name"] = "STRIPE_TEST_KEY", ["why"] = "The payment tests call Stripe's test mode." }),
         ["unsettled"] = new JsonArray(
             new JsonObject { ["kind"] = "real_secret", ["detail"] = "The export tests upload to the real bucket." },

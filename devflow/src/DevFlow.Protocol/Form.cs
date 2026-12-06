@@ -19,7 +19,8 @@ internal static class Form
     public static JsonSerializerOptions Json { get; } = CreateJson();
 
     /// <summary>The JSON Schema of <typeparamref name="T"/>, written with <see cref="Json"/>: every
-    /// object closed, every field required, and nothing nullable, under <paramref name="title"/>.
+    /// object closed, every field required, and nothing nullable that the type does not declare
+    /// nullable, under <paramref name="title"/>; such a field is still required, written as null.
     /// It says draft-07, since Claude Code's <c>--json-schema</c> refuses any draft it does not
     /// know, 2020-12 among them ("no schema with key or ref"), and fails before the agent starts;
     /// the keywords the exporter writes here mean the same in both.</summary>

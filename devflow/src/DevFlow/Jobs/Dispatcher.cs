@@ -312,8 +312,14 @@ public sealed partial class Dispatcher(
                 || await Pauses.HeldUnderLock(transaction, projectId, cancellationToken) != PauseHold.None
                 || await Usage.DailyBudget.ReachedIn(transaction, projectId, now, cancellationToken) is not null
                 || await Schedules.ScheduleStore.OutsideUnderLock(transaction, projectId, now, cancellationToken)
-                || await RunSettings.Read(transaction, projectId, cancellationToken) is not { } run
-                || await SetupStore.Claim(transaction, projectId, userId, workerId, version, facts.DefaultBranch, head, facts.Check, run.CheckMinutes, now, cancellationToken) is not { } taken)
+                || await RunSettings.Read(transaction, projectId, cancellationToken) is not { } saved)
+            {
+                return (null, [], null);
+            }
+
+            // The recipe's own check: under what the setup proposed until the settings step is done.
+            var run = saved with { CheckMinutes = await SetupRunStore.RecipeCheckMinutes(transaction, projectId, saved.CheckMinutes, cancellationToken) };
+            if (await SetupStore.Claim(transaction, projectId, userId, workerId, version, facts.DefaultBranch, head, facts.Check, run.CheckMinutes, now, cancellationToken) is not { } taken)
             {
                 return (null, [], null);
             }
@@ -406,8 +412,15 @@ public sealed partial class Dispatcher(
                 || await Pauses.HeldUnderLock(transaction, projectId, cancellationToken) != PauseHold.None
                 || await Usage.DailyBudget.ReachedIn(transaction, projectId, now, cancellationToken) is not null
                 || await Schedules.ScheduleStore.OutsideUnderLock(transaction, projectId, now, cancellationToken)
-                || await RunSettings.Read(transaction, projectId, cancellationToken) is not { } run
-                || await Trials.TrialStore.Claim(transaction, projectId, userId, workerId, trial, defaultBranch, project.Check, run.CheckMinutes, now, cancellationToken) is not { } taken)
+                || await RunSettings.Read(transaction, projectId, cancellationToken) is not { } saved)
+            {
+                return (null, [], null);
+            }
+
+            // A setup's trial runs under what it proposed until the settings step is done, or its
+            // pull request, which shows the proposal, would never open.
+            var run = saved with { CheckMinutes = await SetupRunStore.RecipeCheckMinutes(transaction, projectId, saved.CheckMinutes, cancellationToken) };
+            if (await Trials.TrialStore.Claim(transaction, projectId, userId, workerId, trial, defaultBranch, project.Check, run.CheckMinutes, now, cancellationToken) is not { } taken)
             {
                 return (null, [], null);
             }

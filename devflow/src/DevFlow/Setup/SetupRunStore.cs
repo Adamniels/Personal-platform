@@ -963,6 +963,34 @@ public static class SetupRunStore
     internal static async Task<SetupProposal?> Proposal(NpgsqlTransaction transaction, Guid projectId, CancellationToken cancellationToken) =>
         (await NewestReport(transaction, projectId, cancellationToken))?.Proposed;
 
+    /// <summary>
+    /// The longest a check of the project's own recipe may take, a trial's or its version's, read
+    /// inside <paramref name="transaction"/> as the project's user: <paramref name="saved"/>, the
+    /// project's <c>check_minutes</c>, once the owner has done the settings step; before then, the
+    /// longer of it and the <c>check_minutes</c> the newest setup run that succeeded proposed. A
+    /// setup's pull request opens only after its trial passed, and the step that shows its proposal
+    /// comes after that pull request, so a check that needs longer than the saved limit would
+    /// otherwise be ended before the owner could accept it. Nothing is saved by it, and once he has
+    /// done the step, what he saved is the limit.
+    /// </summary>
+    internal static async Task<int> RecipeCheckMinutes(NpgsqlTransaction transaction, Guid projectId, int saved, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        var accepted = await transaction.Connection!.ExecuteScalarAsync<bool>(new CommandDefinition(
+            "SELECT EXISTS (SELECT 1 FROM project_settings WHERE project_id = @projectId AND accepted_at IS NOT NULL)",
+            new { projectId },
+            transaction,
+            cancellationToken: cancellationToken));
+        if (accepted)
+        {
+            return saved;
+        }
+
+        return await Proposal(transaction, projectId, cancellationToken) is { CheckMinutes: { } proposed }
+            ? Math.Max(saved, proposed)
+            : saved;
+    }
+
     /// <summary>The report of the project's newest setup run that succeeded, in its form; null
     /// without one. What its settings step offers and its values step lists are read from it.</summary>
     internal static async Task<SetupReport?> NewestReport(NpgsqlTransaction transaction, Guid projectId, CancellationToken cancellationToken)

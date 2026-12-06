@@ -61,6 +61,11 @@ public static class SetupText
             List(body, report.Proposed.Paths.Select(path => PullRequestText.Code(path)));
         }
 
+        if (report.Proposed.CheckMinutes is { } longest)
+        {
+            body.Append(CultureInfo.InvariantCulture, $"The longest check: {longest} minutes, since a full check needs more than the default 30.\n\n");
+        }
+
         body.Append("## The values its tests need\n\n");
         List(body, report.Variables.Select(variable => $"{PullRequestText.Code(variable.Name)}: {PullRequestText.Text(variable.Why)}"));
         body.Append("## Decisions the agent made\n\n");

@@ -570,7 +570,8 @@ function RunningCheck({
 }
 
 /** The settings step while it waits: the preset the setup run proposed as
- * a section heading, what it means, why and the paths, with "Accept" as the
+ * a section heading, what it means, why, the paths and the longest check
+ * when it proposed one, with "Accept" as the
  * step's primary and "Edit settings", a link to the settings page; or,
  * without a proposal, to save the settings once, with "Edit settings". */
 function SettingsSection({
@@ -624,6 +625,12 @@ function SettingsSection({
 								<li key={path}>{path}</li>
 							))}
 						</ul>
+					)}
+					{proposal.check_minutes === null ? null : (
+						<>
+							<p className={styles.label}>Longest check</p>
+							<p className={styles.line}>{proposal.check_minutes} minutes</p>
+						</>
 					)}
 					{error === null ? null : (
 						<p className={styles.error} role="alert">

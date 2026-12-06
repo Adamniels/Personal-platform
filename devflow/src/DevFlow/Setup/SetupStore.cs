@@ -47,8 +47,8 @@ public sealed record SetupCheck(Guid Id, string Version, string Commit, bool Pas
 /// <param name="Problem">Why the default branch's <c>.devflow/</c> is not valid, as the loop last
 /// read it, so the setup step is due; null when it is valid or not read yet.</param>
 /// <param name="Setup">The project's newest setup run, null before it has one.</param>
-/// <param name="Proposal">The preset, why and the paths the project's newest setup run that
-/// succeeded proposed, which the settings step offers to accept; null without one, as for a project
+/// <param name="Proposal">The preset, why, the paths and the longest check the project's newest
+/// setup run that succeeded proposed, which the settings step offers to accept; null without one, as for a project
 /// whose <c>.devflow/</c> was valid when it was connected.</param>
 /// <param name="CanSendBack">Whether the newest check, of the project's version, failed and may be
 /// sent back with a comment: no check of it runs and no setup is under way.</param>
