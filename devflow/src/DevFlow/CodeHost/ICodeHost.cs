@@ -154,6 +154,35 @@ public interface ICodeHost
     /// </summary>
     Task<CodeHostResult<bool>> WorkflowsGranted(Guid userId, Repository repository, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Whether the installation <paramref name="repository"/> is reached through has granted the app
+    /// <c>actions: write</c>, which <see cref="WorkflowRuns"/> and <see cref="RerunFailedJobs"/>
+    /// need: true for <c>write</c> alone, false for <c>read</c> or nothing. Read as the app, from the
+    /// same read of the installation as <see cref="WorkflowsGranted"/>, kept for five minutes per
+    /// installation on GitHub. Not found when the code host has no such installation.
+    /// </summary>
+    Task<CodeHostResult<bool>> ActionsGranted(Guid userId, Repository repository, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The GitHub Actions workflow runs on <paramref name="commit"/>, a full commit id, each with its
+    /// latest attempt, every page read: the whole list or a failure, never part of it. Read as the
+    /// app with a <see cref="WritePurpose.RerunCi"/> key the code host asks for itself, since Actions
+    /// is never on the read key; not found when that key is, the installation not having granted
+    /// Actions to write among the reasons, or the repository is not there.
+    /// </summary>
+    Task<CodeHostResult<IReadOnlyList<WorkflowRun>>> WorkflowRuns(Guid userId, Repository repository, string commit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs the failed jobs of the workflow run <paramref name="runId"/> again, with every job that
+    /// depends on them, as its next attempt, as the app with a <see cref="WritePurpose.RerunCi"/> key
+    /// the code host asks for itself. Written when the host took it; refused with the host's status
+    /// and words otherwise, <c>404</c> when the key is not found, such as before the installation
+    /// granted Actions, and <c>403</c> or <c>404</c> both meaning the run is not one the app may run
+    /// again; unavailable when the host did not answer or failed, a <c>5xx</c>, so whether it is
+    /// running is not known.
+    /// </summary>
+    Task<WriteResult<long>> RerunFailedJobs(Guid userId, Repository repository, long runId, CancellationToken cancellationToken);
+
     /// <summary>The installations of Dev flow's app that the person whose token
     /// <paramref name="userToken"/> is can reach, each with the account it is on, in no particular
     /// order. Read as the person, never as the app, so what is listed is what they may

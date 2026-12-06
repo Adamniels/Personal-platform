@@ -58,10 +58,11 @@ public sealed partial class FakeCodeHost : IDisposable
     }
 
     /// <summary>Unavailable when the account says so, not found for a repository the world does
-    /// not hold, or for a <see cref="WritePurpose.PushCi"/> or <see cref="WritePurpose.MergeCi"/> key
-    /// its installation has not granted
-    /// Workflows to write for, as GitHub refuses a permission not granted; and otherwise a new key,
-    /// recorded for the account and never given again.</summary>
+    /// not hold, for a <see cref="WritePurpose.PushCi"/> or <see cref="WritePurpose.MergeCi"/> key
+    /// its installation has not granted Workflows to write for, or a
+    /// <see cref="WritePurpose.RerunCi"/> key it has not granted Actions to write for, as GitHub
+    /// refuses a permission not granted; and otherwise a new key, recorded for the account and never
+    /// given again.</summary>
     public Task<CodeHostResult<AppWriteToken>> ForWrite(Guid userId, Repository repository, WritePurpose purpose, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -74,8 +75,7 @@ public sealed partial class FakeCodeHost : IDisposable
                 result = new CodeHostResult<AppWriteToken>.Unavailable(RetryAt: null);
             }
             else if (Find(account.World, repository) is null
-                || (purpose is WritePurpose.PushCi or WritePurpose.MergeCi
-                    && account.World.Installations.FirstOrDefault(installation => installation.Id == repository.Installation)?.Workflows != FakeInstallation.Write))
+                || !Grants(account.World.Installations.First(installation => installation.Id == repository.Installation), purpose))
             {
                 result = new CodeHostResult<AppWriteToken>.NotFound();
             }
@@ -93,6 +93,15 @@ public sealed partial class FakeCodeHost : IDisposable
             return Task.FromResult(result);
         }
     }
+
+    /// <summary>Whether <paramref name="installation"/> has granted what a key for
+    /// <paramref name="purpose"/> asks for beyond what every installation grants.</summary>
+    private static bool Grants(FakeInstallation installation, WritePurpose purpose) => purpose switch
+    {
+        WritePurpose.PushCi or WritePurpose.MergeCi => installation.Workflows == FakeInstallation.Write,
+        WritePurpose.RerunCi => installation.GrantsActions,
+        _ => true,
+    };
 
     /// <summary>The repository and purpose the fake issued <paramref name="key"/> for to the
     /// account, or null when it issued no such key; for a test to check what a key handed out

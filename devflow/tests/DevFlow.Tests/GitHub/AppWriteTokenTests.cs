@@ -28,6 +28,7 @@ public sealed class AppWriteTokenTests
         [WritePurpose.Merge] = new() { ["contents"] = "write", ["pull_requests"] = "read", ["metadata"] = "read" },
         [WritePurpose.MergeCi] = new() { ["contents"] = "write", ["workflows"] = "write", ["metadata"] = "read" },
         [WritePurpose.Fetch] = new() { ["contents"] = "read", ["metadata"] = "read" },
+        [WritePurpose.RerunCi] = new() { ["actions"] = "write", ["metadata"] = "read" },
     };
 
     [Fact]
@@ -176,5 +177,31 @@ public sealed class AppWriteTokenTests
         Assert.Equal(new CodeHostResult<AppWriteToken>.Unavailable(host.Time.GetUtcNow().AddSeconds(30)),
             await host.CodeHost.ForWrite(GitHubHost.User, GitHubHost.Platform, WritePurpose.Push, Ct));
         Assert.Empty(host.Stub.Reads);
+    }
+
+    [Fact]
+    public async Task TheRerunKeyAsksForActionsAlone()
+    {
+        using var host = new GitHubHost();
+
+        var key = Results.Value(await host.CodeHost.ForWrite(GitHubHost.User, GitHubHost.Platform, WritePurpose.RerunCi, Ct));
+        await host.CodeHost.PullRequest(GitHubHost.User, GitHubHost.Platform, 1, Ct);
+
+        Assert.Equal(WritePurpose.RerunCi, key.Purpose);
+        Assert.Equal(2, host.Stub.TokenRequests.Count);
+        var rerun = JsonNode.Parse(host.Stub.TokenRequests[0].Body!)!;
+        Assert.True(JsonNode.DeepEquals(Expected[WritePurpose.RerunCi], rerun["permissions"]), rerun.ToJsonString());
+
+        // The read key asks for no Actions, so an installation that has not granted it still reads.
+        var read = JsonNode.Parse(host.Stub.TokenRequests[1].Body!)!;
+        Assert.False(read["permissions"]!.AsObject().ContainsKey("actions"), read.ToJsonString());
+
+        // No other purpose asks for it.
+        foreach (var purpose in Enum.GetValues<WritePurpose>().Where(purpose => purpose != WritePurpose.RerunCi))
+        {
+            using var other = new GitHubHost();
+            Results.Value(await other.CodeHost.ForWrite(GitHubHost.User, GitHubHost.Platform, purpose, Ct));
+            Assert.False(JsonNode.Parse(Assert.Single(other.Stub.TokenRequests).Body!)!["permissions"]!.AsObject().ContainsKey("actions"), purpose.ToString());
+        }
     }
 }

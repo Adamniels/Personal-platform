@@ -547,6 +547,25 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
         return inner.WorkflowsGranted(userId, repository, cancellationToken);
     }
 
+    /// <summary>Recorded with the installation it is read for as its argument.</summary>
+    public Task<CodeHostResult<bool>> ActionsGranted(Guid userId, CodeHost.Repository repository, CancellationToken cancellationToken)
+    {
+        Record("ActionsGranted", userId, repository, repository.Installation.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return inner.ActionsGranted(userId, repository, cancellationToken);
+    }
+
+    public Task<CodeHostResult<IReadOnlyList<WorkflowRun>>> WorkflowRuns(Guid userId, CodeHost.Repository repository, string commit, CancellationToken cancellationToken)
+    {
+        Record("WorkflowRuns", userId, repository, commit);
+        return inner.WorkflowRuns(userId, repository, commit, cancellationToken);
+    }
+
+    public Task<WriteResult<long>> RerunFailedJobs(Guid userId, CodeHost.Repository repository, long runId, CancellationToken cancellationToken)
+    {
+        Record("RerunFailedJobs", userId, repository, runId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return inner.RerunFailedJobs(userId, repository, runId, cancellationToken);
+    }
+
     public Task<CodeHostResult<IReadOnlyList<Installation>>> Installations(Guid userId, string userToken, CancellationToken cancellationToken) =>
         inner.Installations(userId, userToken, cancellationToken);
 

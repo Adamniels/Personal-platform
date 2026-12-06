@@ -35,6 +35,7 @@ namespace DevFlow.CodeHost;
 /// into.</param>
 /// <param name="Label">For a label added or removed, its name.</param>
 /// <param name="Branch">For a branch made, its name.</param>
+/// <param name="Run">For a workflow run's failed jobs run again, the run's id.</param>
 public sealed record FakeWrite(
     string Kind,
     long Repository,
@@ -48,7 +49,8 @@ public sealed record FakeWrite(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Head = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Base = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Label = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Branch = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Branch = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? Run = null);
 
 /// <summary>
 /// The fake's writes as a person, <see cref="ICodeHost.Merge"/>, <see cref="ICodeHost.Comment"/>,

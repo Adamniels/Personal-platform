@@ -85,6 +85,16 @@ internal sealed class ScrubbingCodeHost(ICodeHost inner, ProjectValues values) :
     public Task<CodeHostResult<bool>> WorkflowsGranted(Guid userId, Repository repository, CancellationToken cancellationToken) =>
         inner.WorkflowsGranted(userId, repository, cancellationToken);
 
+    public Task<CodeHostResult<bool>> ActionsGranted(Guid userId, Repository repository, CancellationToken cancellationToken) =>
+        inner.ActionsGranted(userId, repository, cancellationToken);
+
+    public Task<CodeHostResult<IReadOnlyList<WorkflowRun>>> WorkflowRuns(Guid userId, Repository repository, string commit, CancellationToken cancellationToken) =>
+        inner.WorkflowRuns(userId, repository, commit, cancellationToken);
+
+    /// <summary>Posts no text, so nothing is scrubbed.</summary>
+    public Task<WriteResult<long>> RerunFailedJobs(Guid userId, Repository repository, long runId, CancellationToken cancellationToken) =>
+        inner.RerunFailedJobs(userId, repository, runId, cancellationToken);
+
     public Task<CodeHostResult<IReadOnlyList<Installation>>> Installations(Guid userId, string userToken, CancellationToken cancellationToken) =>
         inner.Installations(userId, userToken, cancellationToken);
 

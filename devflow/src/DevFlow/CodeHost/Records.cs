@@ -111,6 +111,16 @@ public enum CheckConclusion
 /// <param name="App">The slug of the app that made it, so a check of the same name from another
 /// app is told apart.</param>
 public sealed record CheckRun(string Name, CheckStatus Status, CheckConclusion? Conclusion, string App);
+
+/// <summary>A GitHub Actions workflow run on a commit, such as this repository's <c>CI</c>, which
+/// <see cref="ICodeHost.RerunFailedJobs"/> runs the failed jobs of again.</summary>
+/// <param name="Id">Its id on the host, which running it again is addressed by.</param>
+/// <param name="Name">Its workflow's name.</param>
+/// <param name="Status">Where its latest attempt is, mapped as a check run's.</param>
+/// <param name="Conclusion">How its latest attempt ended, null until <paramref name="Status"/> is
+/// <see cref="CheckStatus.Completed"/>.</param>
+/// <param name="Attempt">Its latest attempt, 1 for the first; each run again adds one.</param>
+public sealed record WorkflowRun(long Id, string Name, CheckStatus Status, CheckConclusion? Conclusion, int Attempt);
 /// <summary>A file's bytes as they were at a commit, and that commit.</summary>
 /// <param name="Content">The file's bytes, as they are.</param>
 /// <param name="Commit">The full id of the commit they were read at.</param>
