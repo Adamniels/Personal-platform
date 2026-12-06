@@ -1537,8 +1537,9 @@ moves the run to its next attempt, `in_progress` with no conclusion, and records
 `rerun_failed_jobs` write with the run's id. Every check run on the commit by GitHub Actions,
 `"app": "github-actions"`, that failed or timed out is in progress again with it, as GitHub makes
 the jobs' check runs again; the fake does not tie a check run to its workflow run, so it moves them
-all, and another app's check runs and those that passed are left as they were. A test reads that at `GET /devflow/api/fake/writes`,
-and completes the run by staging the world again with its conclusion.
+all, and another app's check runs and those that passed are left as they were. A test reads that
+at `GET /devflow/api/fake/writes`, and completes the run by staging the world again with its
+conclusion.
 
 It is read strictly, by `FakeJson` in `src/DevFlow/CodeHost/FakeWorld.cs`: every field present but
 `user`, an installation's `workflows` and `actions`, a commit's `workflow_runs`, a repository's `default_branch`, its `activity` and its `conflicts`, null only where the record allows it, no field the records do not have, numbers as numbers, and states
@@ -5605,8 +5606,8 @@ each as "A card's page" answers a run, a whole feature's review among them, and 
 newest first, each as "A card's page" answers a review, see "Reviewing a feature"; and
 `fix_rounds` and `rounds`, its fix rounds, see "Fixing a feature" under "Reviewing a feature";
 `ci_reruns`, each re-run of failed CI on its own head, none of its cards', as "A card's page"
-answers them; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now anyway" under "Jobs",
-read in the same transaction by `FeatureStory.ForPage`.
+answers them; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now
+anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`.
 
 **Answering.** `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`
 keeps the answer `fine`, "Fine as it is", to that decision, in one transaction with what it checks,
@@ -5712,10 +5713,9 @@ The side column:
 - **"Its own runs"**, only when the feature has a run of its own or a re-run of failed CI on its
   own head: among the runs, newest first by `requested_at`, each re-run is a row labelled "CI run
   again" with its line, plain, in the four wordings "A card's page" gives under "How it got here",
-  from the same `CiRerunLine`. Each run is label and value rows, the run's
-  kind, "Conflict" or "Review of the feature" among them, and its result, how long it took and its
-  tokens with their cache reads beside, "3,412 tokens · 51,200 cache reads", as a card's run says
-  them; a
+  from the same `CiRerunLine`. Each run is label and value rows, the run's kind, "Conflict" or
+  "Review of the feature" among them, and its result, how long it took and its tokens with their
+  cache reads beside, "3,412 tokens · 51,200 cache reads", as a card's run says them; a
   failed one also why, its cause said to lie in the job, "so the feature waits for you", or outside
   it, "so it runs again"; and under it, the full width, its "Log" or "Its log was kept for 90
   days.", as a card's page shows a run's.
