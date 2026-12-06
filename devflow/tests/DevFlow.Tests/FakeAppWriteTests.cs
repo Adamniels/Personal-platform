@@ -359,7 +359,10 @@ public sealed class FakeAppWriteTests
         using var fake = new FakeCodeHost(new FakeTimeProvider(At));
         var failed = new WorkflowRun(47097112054, "CI", CheckStatus.Completed, CheckConclusion.Failure, 1);
         var running = new WorkflowRun(47097112099, "Release", CheckStatus.InProgress, null, 1);
-        fake.Replace(Owner, WithRuns(World, new FakeCommit(Head, [], [], [failed, running])));
+        var failedCheck = new CheckRun("ci-ok", CheckStatus.Completed, CheckConclusion.Failure, "github-actions");
+        var otherApp = new CheckRun("lint", CheckStatus.Completed, CheckConclusion.Failure, "another-app");
+        var passed = new CheckRun("build", CheckStatus.Completed, CheckConclusion.Success, "github-actions");
+        fake.Replace(Owner, WithRuns(World, new FakeCommit(Head, [], [failedCheck, otherApp, passed], [failed, running])));
 
         // The world's runs on the commit, none on one it holds none on.
         Assert.Equal([failed, running], await Runs(fake, Owner, Platform, Head));
@@ -370,6 +373,11 @@ public sealed class FakeAppWriteTests
         Assert.Equal(new WriteResult<long>.Written(failed.Id), await fake.RerunFailedJobs(Owner, Platform, failed.Id, Ct));
         var again = failed with { Status = CheckStatus.InProgress, Conclusion = null, Attempt = 2 };
         Assert.Equal([again, running], await Runs(fake, Owner, Platform, Head));
+        // Its failed check by GitHub Actions is in progress again; another app's, and one that
+        // passed, are as they were.
+        Assert.Equal(
+            [failedCheck with { Status = CheckStatus.InProgress, Conclusion = null }, otherApp, passed],
+            await Checks(fake, Owner, Platform, Head));
         var write = Assert.Single(fake.Writes(Owner));
         Assert.Equal(("rerun_failed_jobs", Platform.Id, Head, FakeCodeHost.AppLogin, "rerun_ci", (long?)failed.Id),
             (write.Kind, write.Repository, write.Commit, write.By, write.Purpose, write.Run));
@@ -439,4 +447,7 @@ public sealed class FakeAppWriteTests
 
     private static async Task<IReadOnlyList<WorkflowRun>> Runs(FakeCodeHost fake, Guid owner, CodeRepository repository, string commit) =>
         Assert.IsType<CodeHostResult<IReadOnlyList<WorkflowRun>>.Found>(await fake.WorkflowRuns(owner, repository, commit, Ct)).Value;
+
+    private static async Task<IReadOnlyList<CheckRun>> Checks(FakeCodeHost fake, Guid owner, CodeRepository repository, string commit) =>
+        Assert.IsType<CodeHostResult<IReadOnlyList<CheckRun>>.Found>(await fake.CheckRuns(owner, repository, commit, Ct)).Value;
 }

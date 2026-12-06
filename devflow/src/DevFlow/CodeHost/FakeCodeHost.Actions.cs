@@ -45,6 +45,18 @@ public sealed partial class FakeCodeHost
         };
     }
 
+    /// <summary>A check run of a workflow run whose failed jobs run again: one by GitHub Actions
+    /// that failed or timed out is in progress again, as GitHub makes the jobs' check runs again;
+    /// the fake does not tie a check run to its workflow run, so every such one on the commit
+    /// is.</summary>
+    private static CheckRun Rerunning(CheckRun check) =>
+        check is { App: ActionsApp, Status: CheckStatus.Completed, Conclusion: CheckConclusion.Failure or CheckConclusion.TimedOut }
+            ? check with { Status = CheckStatus.InProgress, Conclusion = null }
+            : check;
+
+    /// <summary>The app GitHub Actions posts its check runs as.</summary>
+    private const string ActionsApp = "github-actions";
+
     /// <summary>
     /// Runs the failed jobs of the run <paramref name="runId"/> again, as the adapter does with a
     /// <see cref="WritePurpose.RerunCi"/> key it asks for itself: refused with <c>404</c> and no
@@ -81,7 +93,11 @@ public sealed partial class FakeCodeHost
                         held with
                         {
                             Commits = [.. held.Commits.Select(each => each.Id == commit.Id
-                                ? each with { WorkflowRuns = [.. each.WorkflowRuns!.Select(other => other.Id == runId ? again : other)] }
+                                ? each with
+                                {
+                                    WorkflowRuns = [.. each.WorkflowRuns!.Select(other => other.Id == runId ? again : other)],
+                                    CheckRuns = [.. each.CheckRuns.Select(Rerunning)],
+                                }
                                 : each)],
                         },
                         new FakeWrite("rerun_failed_jobs", repository.Id, 0, commit.Id, null, null, AppLogin, RerunCi, Run: runId));

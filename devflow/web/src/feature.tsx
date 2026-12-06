@@ -39,6 +39,7 @@ import {
 } from "./card";
 import styles from "./card.module.css";
 import { countsTowardItsFeature, StepsBar, stateWord } from "./cards";
+import { type CiRerun, CiRerunLine } from "./ci-rerun";
 import { CommentBox } from "./comment-box";
 import { short, type Tile, Tiles } from "./detail";
 import own from "./feature.module.css";
@@ -436,8 +437,12 @@ export function FeaturePage({
 				<div className={styles.side}>
 					<TheBranch story={story} copy={copy} />
 					<ReviewsAndRounds story={story} />
-					{story.runs.length === 0 ? null : (
-						<OwnRuns runs={story.runs} log={{ project, load: loadRunLog }} />
+					{story.runs.length === 0 && story.ci_reruns.length === 0 ? null : (
+						<OwnRuns
+							runs={story.runs}
+							reruns={story.ci_reruns}
+							log={{ project, load: loadRunLog }}
+						/>
 					)}
 				</div>
 			</div>
@@ -769,18 +774,41 @@ function MomentRow({ moment, most }: { moment: Moment; most: number }) {
 }
 
 /** Its own runs, a label and a value each: its kind, then its result and how
- * long it took, for a failure why and where it lay, and its log. */
+ * long it took, for a failure why and where it lay, and its log; and among
+ * them, by when it was asked for, each re-run of failed CI on its head as a
+ * line, newest first as the runs are. */
 function OwnRuns({
 	runs,
+	reruns,
 	log,
 }: {
 	runs: FeatureStory["runs"];
+	reruns: CiRerun[];
 	log: LogSource;
 }) {
+	type Row =
+		| { at: string; run: FeatureStory["runs"][number] }
+		| { at: string; rerun: CiRerun };
+	// Newest first; the sort is stable, so equal times keep the story's order.
+	const rows: Row[] = [
+		...runs.map((run): Row => ({ at: run.started_at, run })),
+		...reruns.map((rerun): Row => ({ at: rerun.requested_at, rerun })),
+	].sort((one, other) => Date.parse(other.at) - Date.parse(one.at));
 	return (
 		<Panel title="Its own runs">
 			<dl className={styles.facts}>
-				{runs.map((run) => {
+				{rows.map((row) => {
+					if ("rerun" in row) {
+						return (
+							<div key={`ci-rerun-${row.rerun.commit}`} className={styles.fact}>
+								<dt>CI run again</dt>
+								<dd className={own.rerunLine}>
+									<CiRerunLine rerun={row.rerun} />
+								</dd>
+							</div>
+						);
+					}
+					const { run } = row;
 					const { word } = resultOf(run.result);
 					return (
 						<div key={run.id} className={styles.fact}>

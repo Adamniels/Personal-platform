@@ -101,6 +101,7 @@ function story(overrides: Partial<CardStory> = {}): CardStory {
 		feature: null,
 		most_rounds: 3,
 		reading: null,
+		ci_reruns: [],
 		earlier_readings: [],
 		run_now: { outside_schedule: false, something_to_run: true, on: false },
 		...overrides,
@@ -236,6 +237,68 @@ describe("a card's page", () => {
 			cardAt(`/devflow/projects/${PROJECT}/cards/99999999999`),
 		).toBeUndefined();
 		expect(cardAt(`/devflow/projects/${PROJECT}`)).toBeUndefined();
+	});
+
+	test("says each re-run of failed CI by its outcome, by when it was asked for among the runs", async () => {
+		const at = (n: number) => `${String(n).repeat(7)}${"0".repeat(33)}`;
+		open(() =>
+			Promise.resolve(
+				story({
+					ci_reruns: [
+						{
+							commit: at(1),
+							checks: ["ci-ok"],
+							outcome: "failed",
+							requested_at: "2026-11-18T09:30:00+00:00",
+						},
+						{
+							commit: at(2),
+							checks: ["ci-ok", "lint"],
+							outcome: "not_run",
+							requested_at: "2026-11-18T10:10:00+00:00",
+						},
+						{
+							commit: at(3),
+							checks: ["ci-ok"],
+							outcome: "passed",
+							requested_at: "2026-11-18T10:20:00+00:00",
+						},
+						{
+							commit: at(4),
+							checks: ["ci-ok"],
+							outcome: "running",
+							requested_at: "2026-11-18T10:30:00+00:00",
+						},
+					],
+				}),
+			),
+		);
+
+		const timeline = await screen.findByRole("list", {
+			name: "How it got here",
+		});
+		const entries = within(timeline)
+			.getAllByRole("listitem")
+			.map((entry) => entry.textContent ?? "");
+		const lines = [
+			"CI failed on ci-ok at 1111111, and failed again when Dev flow ran its failed jobs again.",
+			"CI failed on ci-ok, lint at 2222222; Dev flow could not run it again.",
+			"CI failed on ci-ok at 3333333 and passed when Dev flow ran its failed jobs again: a check that fails only sometimes.",
+			"CI failed on ci-ok at 4444444; Dev flow is running its failed jobs again.",
+		];
+		const where = lines.map((line) =>
+			entries.findIndex((entry) => entry.includes(line)),
+		);
+		expect(where.every((index) => index >= 0)).toBe(true);
+		// The build at 09:00, the first re-run, the build at 10:00, then the rest.
+		expect(entries[0]).toContain("Build");
+		expect(where[0]).toBe(1);
+		expect(entries[2]).toContain("Build");
+		expect(where.slice(1)).toEqual([3, 4, 5]);
+		// Each is a plain line: nothing on it asks for the owner.
+		for (const index of where) {
+			expect(entries[index]).not.toContain("Needs you");
+		}
 	});
 
 	test("links to its feature's page when it is a card of one", async () => {

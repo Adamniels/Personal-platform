@@ -1,6 +1,7 @@
 using Dapper;
 
 using DevFlow.CodeHost;
+using DevFlow.Tests.PullRequests;
 
 namespace DevFlow.Tests.Merging;
 
@@ -77,6 +78,22 @@ internal static class Rerun
             new { project = jobs.Project },
             cancellationToken: Ct))];
     }
+
+    /// <summary>The re-runs a story at <paramref name="path"/> answers as <c>ci_reruns</c>, in its
+    /// order, each as its page reads it.</summary>
+    public static async Task<List<Shown>> Story(Jobs.Jobs jobs, string path)
+    {
+        var (status, story) = await Built.Get(jobs, path);
+        Assert.Equal(200, status);
+        return [.. story!["ci_reruns"]!.AsArray().Select(each => new Shown(
+            (string)each!["commit"]!,
+            [.. each["checks"]!.AsArray().Select(check => (string)check!)],
+            (string)each["outcome"]!,
+            DateTimeOffset.Parse((string)each["requested_at"]!, System.Globalization.CultureInfo.InvariantCulture)))];
+    }
+
+    /// <summary>A re-run as a story answers it.</summary>
+    internal sealed record Shown(string Commit, List<string> Checks, string Outcome, DateTimeOffset RequestedAt);
 
     /// <summary>A re-run as recorded, set by property, since Dapper maps an array column only to a
     /// property.</summary>

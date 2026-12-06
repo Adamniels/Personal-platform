@@ -20,6 +20,7 @@ import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import styles from "./card.module.css";
 import { StepsBar, stateWord } from "./cards";
+import { CiRerunLine } from "./ci-rerun";
 import { Inline } from "./format";
 import { FinishedLog, KEPT_90_DAYS, type LoadRunLog } from "./run-log";
 import { RunNowAnyway, type RunNowApi } from "./run-now";
@@ -549,8 +550,8 @@ function when(at: string): string {
 /** Its entry carries its key, set when it is built. */
 type Moment = { at: string; entry: React.ReactElement };
 
-/** How it got here: every run, review and fix round as one timeline, oldest
- * first, ending in now. A fix run is told as its round, and a review run that
+/** How it got here: every run, review, fix round and re-run of failed CI as
+ * one timeline, oldest first, ending in now. A fix run is told as its round, and a review run that
  * kept a verdict as its review; every other run, a read run among them, as
  * itself. */
 function HowItGotHere({ story, log }: { story: CardStory; log: LogSource }) {
@@ -593,6 +594,20 @@ function HowItGotHere({ story, log }: { story: CardStory; log: LogSource }) {
 					run={runs.get(review.run_id)}
 					log={log}
 				/>
+			),
+		});
+	}
+	// A re-run of failed CI is a line of its own, by when it was asked for.
+	for (const rerun of story.ci_reruns) {
+		moments.push({
+			at: rerun.requested_at,
+			entry: (
+				<TimelineEntry
+					key={`ci-rerun-${rerun.commit}`}
+					time={when(rerun.requested_at)}
+				>
+					<CiRerunLine rerun={rerun} />
+				</TimelineEntry>
 			),
 		});
 	}
