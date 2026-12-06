@@ -9,8 +9,8 @@ namespace DevFlow.Worker.Build;
 /// recipe check's commit is. Root clones the repository with the job's key, which only fetches, into
 /// its own bare repository and names the commit it was handed as the card's branch there, in its own
 /// repository, which never pushes; the project's check, the one the job carries from the default
-/// branch's <c>project.json</c>, runs as <c>agent</c> on a clean clone of that commit, for at most 30
-/// minutes. The result is the check's exit code and its last 200 lines. No agent runs, no push key is
+/// branch's <c>project.json</c>, runs as <c>agent</c> on a clean clone of that commit, for at most the
+/// project's check minutes. The result is the check's exit code and its last 200 lines. No agent runs, no push key is
 /// asked for, nothing is pushed, and no pictures are taken, since the card's pictures are of its own
 /// work. Whatever stops the check from running is a failure outside the card, never a verdict on it.
 /// See "Jobs" and "The worker" in devflow/README.md.

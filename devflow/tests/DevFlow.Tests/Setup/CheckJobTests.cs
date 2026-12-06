@@ -110,6 +110,7 @@ public sealed class CheckJobTests
         Assert.Equal(Start, (string)job["start"]!);
         Assert.Equal(Url, (string)job["url"]!);
         Assert.Equal(30, (int)job["limits"]!["minutes"]!);
+        Assert.Equal(30, (int)job["limits"]!["check_minutes"]!);
         // No agent: no brief, model, credential or report's schema; and a key that only fetches.
         Assert.Equal("", (string)job["brief"]!);
         Assert.Equal("", (string)job["model"]!);

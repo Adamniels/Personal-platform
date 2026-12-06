@@ -37,8 +37,14 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
     /// stopped the run.</summary>
     public const string StoppedWork = "Work in progress, stopped by the owner";
 
-    /// <summary>The longest the check may take.</summary>
+    /// <summary>The longest the check may take when the job says nothing, from a Dev flow before the
+    /// project's <c>check_minutes</c>.</summary>
     public static readonly TimeSpan CheckLimit = TimeSpan.FromMinutes(30);
+
+    /// <summary>The longest <paramref name="job"/>'s check may take: the project's check minutes the
+    /// job carried, or <see cref="CheckLimit"/> when it carried none, or none above zero.</summary>
+    internal static TimeSpan CheckLimitOf(Job job) =>
+        job.Limits.CheckMinutes is > 0 and var minutes ? TimeSpan.FromMinutes(minutes) : CheckLimit;
 
     /// <summary>The variable every check finds its cache in, <see cref="AgentUser.Cache"/>, which it
     /// may use to keep its build caches between checks on the worker, or ignore.</summary>
@@ -519,7 +525,7 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
     /// <summary>The project's check, as <c>agent</c>, on a new clone of the head commit, with an
     /// environment built from nothing, <c>CI=true</c>, <see cref="CacheDirVariable"/> and, for a
     /// card's, <see cref="BaseCommitVariable"/>,
-    /// for at most 30 minutes, each line of its
+    /// for at most the project's check minutes, <see cref="CheckLimitOf"/>, each line of its
     /// output a check line of the job's log as it is written: its exit code and the last 200 lines
     /// of its output, standard error with it in the order written. Stopped by the owner, before it
     /// starts or while it runs, it is ended and throws <see cref="WorkerJob.StoppedByOwner"/>.</summary>
@@ -539,12 +545,13 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
             variables.Add((BaseCommitVariable, baseCommit));
         }
 
+        var limit = CheckLimitOf(job);
         Log.Write($"Running the check: {job.Check}");
         var check = await WhileSeen(
             job,
             () => Tools.AsAgent.Run(
                 new ProcessSpec("sh", ["-c", $"exec 2>&1\n{job.Check}"], paths.Check, Tools.User.WithValues(job.Values, [.. variables]), Lines: CheckLines(), Stop: Stop),
-                CheckLimit,
+                limit,
                 stopping),
             stopping);
         if (check.Stopped)
@@ -556,7 +563,7 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
         var output = Last(check.Stdout, TailLines);
         if (check.TimedOut)
         {
-            output = Last($"{output}\nThe check ran past {CheckLimit.TotalMinutes:0} minutes and was ended.\n", TailLines);
+            output = Last($"{output}\nThe check ran past {limit.TotalMinutes:0} minutes and was ended.\n", TailLines);
         }
 
         Log.Write($"The check exited with {check.ExitCode}.");
