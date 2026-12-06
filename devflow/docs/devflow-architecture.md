@@ -2223,7 +2223,11 @@ a re-run is posted, GitHub could in principle still list the failed check runs o
 attempt; the next minute's read then counts it as failing again, and the card is the owner's. This
 is accepted: GitHub lists the newest check run of each name and creates the new attempt's runs when
 it takes the re-run, so a minute is ample, and the cost of being wrong is the owner's click, as
-without a re-run.
+without a re-run. The same holds for two checks of one head at once: one that reads the row its
+maker has just inserted, before that maker's post has reached GitHub, still sees the first
+attempt's failure, and records the head `failed` and the owner's while its re-run is in fact
+starting. The window is one request long and fails closed, so it is accepted rather than guarded,
+which would need a read of the workflow runs' attempts on every later check of the head.
 
 **Sometimes.** The spec's round 2 left "what 'sometimes' means" open, and #331 left it to this
 part. A card's pull request waits for the owner on `sometimes` when any condition he ticked holds,

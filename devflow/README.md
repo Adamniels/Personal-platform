@@ -6115,6 +6115,13 @@ is, so GitHub failing for a minute does not cost the head its one re-run. A card
 checked again on the next minute; a feature takes only the reason and is read again on the next
 minute anyway, as a feature waiting on CI is, so both answer it alike.
 
+Only workflow runs are run again. When a status or another app's check run failed beside a workflow
+run that failed, the workflow run is run again, but the next read still finds the status failed,
+so the head answers "again after Dev flow ran its failed jobs again" and its row `failed` while the
+re-run may still be going. That is the rule applied as it stands: the status alone would make the
+head the owner's anyway, and the row's `failed` then means CI failed on the head after the re-run
+was asked for, not that the re-run itself failed.
+
 Only a card due for the check is run again: one that waits for the owner and is read only because
 its base moved keeps his wait. `rerun_failed_ci` is on for every project by default, outside every
 preset, as `agents_change_ci` is, and read with the run settings, `RunSettings.RerunFailedCi`;
