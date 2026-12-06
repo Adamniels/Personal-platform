@@ -20,9 +20,11 @@ namespace DevFlow.Merging;
 /// answers the reads; the merge itself is made under the project's lock, which re-reads what
 /// could have changed since, and so is bringing a behind card's base into its branch, see
 /// MergeChecker.BringIn.cs. A card whose reason may clear by itself stays due and is read again on
-/// the next minute; any other is the owner's. See "The merge check" in devflow/README.md.
+/// the next minute; any other is the owner's. CI that failed on a due card's head is first run
+/// again once, through <see cref="CiReruns"/>, which answers the wait instead. See "The merge check"
+/// and "Failed CI is run again once" in devflow/README.md.
 /// </summary>
-public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMerges merges, TimeProvider time, ILogger<MergeChecker> log)
+public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMerges merges, CiReruns reruns, TimeProvider time, ILogger<MergeChecker> log)
 {
     /// <summary>
     /// Checks every card of the project that is due, as the project's user,
@@ -84,6 +86,19 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                 }
 
                 var decision = MergeCheck.Decide(facts);
+
+                // CI that failed on the head is run again once before the card is the owner's, and
+                // CI that passed settles a re-run of it; only for a card due, so a wait that is
+                // already the owner's stays his.
+                if (card.Due && FailedCi(facts, decision) is { } failed)
+                {
+                    decision = await reruns.Answer(userId, projectId, repository, facts.Head!.Commit, failed, cancellationToken);
+                }
+                else if (card.Due && decision is MergeDecision.Merge { Commit: var passed })
+                {
+                    await reruns.Passed(userId, projectId, passed, cancellationToken);
+                }
+
                 var behind = decision is MergeDecision.Wait { Reason: var why }
                     && facts.PullRequest is CodeHostResult<PullRequest>.Found { Value: var read }
                     && string.Equals(why, MergeCheck.Behind(read.BaseBranch), StringComparison.Ordinal);
@@ -249,6 +264,19 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
             : null,
         card.ReadBodySha256 is { } readSha && card.ReadTitle is { } readTitle ? new CardRecord(readSha, readTitle, null) : null,
         card.CleanMerges);
+
+    /// <summary>The names of what failed in CI on the head when the check's answer is CI's failure,
+    /// by <see cref="MergeCheck.Ci"/>, the last condition it decides; null for any other answer.
+    /// <see cref="MergeCheck.Decide"/> stays as it is.</summary>
+    private static IReadOnlyList<string>? FailedCi(MergeFacts facts, MergeDecision decision) =>
+        decision is MergeDecision.Wait { TryAgain: false } wait
+        && facts.Head is { } head
+        && facts.CheckRuns is CodeHostResult<IReadOnlyList<CheckRun>>.Found { Value: var runs }
+        && facts.Statuses is CodeHostResult<IReadOnlyList<CommitStatus>>.Found { Value: var statuses }
+        && MergeCheck.Ci(facts.CheckRuns, facts.Statuses, facts.Now, head.PushedAt) == wait
+        && MergeCheck.FailedChecks(runs, statuses) is { Count: > 0 } failed
+            ? failed
+            : null;
 
     /// <summary>A read that was not made, which the check takes as one that could not be.</summary>
     private static CodeHostResult<T> Unread<T>() => new CodeHostResult<T>.Unavailable(RetryAt: null);

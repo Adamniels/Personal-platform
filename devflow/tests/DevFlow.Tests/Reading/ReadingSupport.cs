@@ -554,16 +554,29 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
         return inner.ActionsGranted(userId, repository, cancellationToken);
     }
 
-    public Task<CodeHostResult<IReadOnlyList<WorkflowRun>>> WorkflowRuns(Guid userId, CodeHost.Repository repository, string commit, CancellationToken cancellationToken)
+    /// <summary>When set, run each time the workflow runs are read, before they are answered, so a
+    /// test can hold two readers until both have read.</summary>
+    public Func<Task>? OnWorkflowRuns { get; set; }
+
+    /// <summary>When set, what running failed jobs again answers, in place of the fake, as GitHub
+    /// refusing or not answering would.</summary>
+    public WriteResult<long>? RerunAnswer { get; set; }
+
+    public async Task<CodeHostResult<IReadOnlyList<WorkflowRun>>> WorkflowRuns(Guid userId, CodeHost.Repository repository, string commit, CancellationToken cancellationToken)
     {
         Record("WorkflowRuns", userId, repository, commit);
-        return inner.WorkflowRuns(userId, repository, commit, cancellationToken);
+        if (OnWorkflowRuns is { } step)
+        {
+            await step();
+        }
+
+        return await inner.WorkflowRuns(userId, repository, commit, cancellationToken);
     }
 
-    public Task<WriteResult<long>> RerunFailedJobs(Guid userId, CodeHost.Repository repository, long runId, CancellationToken cancellationToken)
+    public async Task<WriteResult<long>> RerunFailedJobs(Guid userId, CodeHost.Repository repository, long runId, CancellationToken cancellationToken)
     {
         Record("RerunFailedJobs", userId, repository, runId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        return inner.RerunFailedJobs(userId, repository, runId, cancellationToken);
+        return RerunAnswer ?? await inner.RerunFailedJobs(userId, repository, runId, cancellationToken);
     }
 
     public Task<CodeHostResult<IReadOnlyList<Installation>>> Installations(Guid userId, string userToken, CancellationToken cancellationToken) =>
