@@ -1,0 +1,129 @@
+using DevFlow.CodeHost;
+
+namespace DevFlow.Merging;
+
+/// <summary>Why CI that failed on a head is not run again. A closed set.</summary>
+public enum NoRerun
+{
+    /// <summary>Nothing in CI failed: there is nothing to run again.</summary>
+    NothingFailed,
+
+    /// <summary>The project's <c>rerun_failed_ci</c> is off.</summary>
+    SettingOff,
+
+    /// <summary>The head was run again already: once per head.</summary>
+    RunAgainAlready,
+
+    /// <summary>The project's installation has not granted the app <c>actions: write</c>.</summary>
+    NotGranted,
+
+    /// <summary>No GitHub Actions workflow run on the head failed: what failed is a status or
+    /// another app's check run, which Dev flow does not run again.</summary>
+    NoWorkflowFailed,
+
+    /// <summary>Every workflow run that failed is past its first attempt: someone ran it again
+    /// already.</summary>
+    PastFirstAttempt,
+}
+
+/// <summary>What <see cref="CiRerun.Decide"/> answers. A closed set.</summary>
+public abstract record RerunDecision
+{
+    private RerunDecision()
+    {
+    }
+
+    /// <summary>Run the failed jobs of each of <paramref name="RunIds"/> again, in order.</summary>
+    public sealed record Rerun(IReadOnlyList<long> RunIds) : RerunDecision;
+
+    /// <summary>Run nothing again, for <paramref name="Why"/>.</summary>
+    public sealed record None(NoRerun Why) : RerunDecision;
+}
+
+/// <summary>
+/// What <see cref="CiRerun.Decide"/> decides on, as its caller read it. Each later fact is read only
+/// when the earlier ones leave a re-run possible, and is null when it was not read.
+/// </summary>
+/// <param name="Failed">The names of the checks and statuses that failed on the head, as
+/// <see cref="MergeCheck.FailedChecks"/> reads them, in its order.</param>
+/// <param name="SettingOn">The project's <c>rerun_failed_ci</c>.</param>
+/// <param name="RunAgainAlready">Whether a <c>ci_reruns</c> row exists for the project and the
+/// head.</param>
+/// <param name="Granted">Whether the installation has granted the app <c>actions: write</c>; read
+/// once the setting is on and the head was not run again.</param>
+/// <param name="Runs">The workflow runs on the head, each with its latest attempt; read once Actions
+/// is granted.</param>
+public sealed record RerunFacts(IReadOnlyList<string> Failed, bool SettingOn, bool RunAgainAlready, bool? Granted = null, IReadOnlyList<WorkflowRun>? Runs = null);
+
+/// <summary>
+/// Whether CI that failed on the head of a card's pull request or a feature's is run again, decided
+/// by one pure function over what was read, with no database, network or clock in it, as the merge
+/// check's is; and the reasons a card or a feature waits with while it is, and after. Its one caller,
+/// <see cref="CiReruns"/>, reads, records and posts. See "Failed CI is run again once" in
+/// devflow/README.md and "The merge check" in devflow/docs/devflow-architecture.md.
+/// </summary>
+public static class CiRerun
+{
+    /// <summary>A workflow run's first attempt, the only one Dev flow runs again.</summary>
+    public const int FirstAttempt = 1;
+
+    /// <summary>
+    /// The workflow runs to run again, or why none, the first that holds deciding: nothing failed;
+    /// the setting off; the head run again already; Actions not granted; no workflow run on the head
+    /// concluded <c>failure</c> or <c>timed_out</c>; or every one that did past its first attempt.
+    /// Otherwise each that did on its first attempt, by id. A fact needed and not read is a bug in
+    /// the caller, and throws.
+    /// </summary>
+    public static RerunDecision Decide(RerunFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        if (facts.Failed.Count == 0)
+        {
+            return new RerunDecision.None(NoRerun.NothingFailed);
+        }
+
+        if (!facts.SettingOn)
+        {
+            return new RerunDecision.None(NoRerun.SettingOff);
+        }
+
+        if (facts.RunAgainAlready)
+        {
+            return new RerunDecision.None(NoRerun.RunAgainAlready);
+        }
+
+        if (facts.Granted is not { } granted)
+        {
+            throw new ArgumentException("whether Actions is granted was not read", nameof(facts));
+        }
+
+        if (!granted)
+        {
+            return new RerunDecision.None(NoRerun.NotGranted);
+        }
+
+        if (facts.Runs is not { } runs)
+        {
+            throw new ArgumentException("the workflow runs were not read", nameof(facts));
+        }
+
+        var failed = runs.Where(run => run.Status == CheckStatus.Completed && run.Conclusion is CheckConclusion.Failure or CheckConclusion.TimedOut).ToList();
+        if (failed.Count == 0)
+        {
+            return new RerunDecision.None(NoRerun.NoWorkflowFailed);
+        }
+
+        var first = failed.Where(run => run.Attempt == FirstAttempt).Select(run => run.Id).Order().ToList();
+        return first.Count == 0 ? new RerunDecision.None(NoRerun.PastFirstAttempt) : new RerunDecision.Rerun(first);
+    }
+
+    /// <summary>What a card or a feature says while its failed jobs run again: tried again, so CI
+    /// is read again on the next minute.</summary>
+    public static string Running(IReadOnlyList<string> failed) => $"CI failed on {string.Join(", ", failed)}; Dev flow is running its failed jobs again";
+
+    /// <summary>What it says when CI failed again on the head after its re-run: the owner's.</summary>
+    public static string FailedAgain(string name) => $"CI failed: {name}, again after Dev flow ran its failed jobs again";
+
+    /// <summary>What it says when GitHub refused a re-run or did not answer it: the owner's.</summary>
+    public static string NotRun(string name) => $"CI failed: {name}; Dev flow could not run it again";
+}

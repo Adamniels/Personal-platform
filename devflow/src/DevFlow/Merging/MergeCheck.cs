@@ -735,13 +735,7 @@ public static class MergeCheck
             return Again(CouldNotRead("CI on its commit"));
         }
 
-        var failed = runs
-            .Where(run => run.Status == CheckStatus.Completed && run.Conclusion is not (CheckConclusion.Success or CheckConclusion.Skipped or CheckConclusion.Neutral))
-            .Select(run => run.Name)
-            .Concat(listed.Where(status => status.State is StatusState.Failure or StatusState.Error).Select(status => status.Context))
-            .Order(StringComparer.Ordinal)
-            .FirstOrDefault();
-        if (failed is not null)
+        if (FailedChecks(runs, listed) is [var failed, ..])
         {
             return Final(CiFailed(failed));
         }
@@ -762,6 +756,20 @@ public static class MergeCheck
         }
 
         return null;
+    }
+
+    /// <summary>The names of what failed in CI on a commit, as <see cref="Ci"/> reads them, by
+    /// name: a completed check run concluded other than success, skipped or neutral, then a status
+    /// failed or errored. Empty when nothing failed.</summary>
+    public static IReadOnlyList<string> FailedChecks(IReadOnlyList<CheckRun> runs, IReadOnlyList<CommitStatus> statuses)
+    {
+        ArgumentNullException.ThrowIfNull(runs);
+        ArgumentNullException.ThrowIfNull(statuses);
+        return [.. runs
+            .Where(run => run.Status == CheckStatus.Completed && run.Conclusion is not (CheckConclusion.Success or CheckConclusion.Skipped or CheckConclusion.Neutral))
+            .Select(run => run.Name)
+            .Concat(statuses.Where(status => status.State is StatusState.Failure or StatusState.Error).Select(status => status.Context))
+            .Order(StringComparer.Ordinal)];
     }
 
     private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
