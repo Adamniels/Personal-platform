@@ -15,13 +15,14 @@ namespace DevFlow.Tests.Cards;
 public sealed class CardStoreConcurrencyTests
 {
     /// <summary>What a claim does to a card, as <see cref="DevFlow.Jobs.JobStore.Claim"/> does it:
-    /// the card is building, and its run is recorded, for a worker of its own.</summary>
+    /// the card is building, and its run is recorded, for a worker of its own, started at the
+    /// test's clock so no later read finds it lost.</summary>
     private const string Claim = """
         INSERT INTO workers (project_id, id, user_id, name, recipe_version, base_image, first_seen_at, last_seen_at)
-        VALUES (@project, @worker, @user, 'held-worker', '1', 'base', now(), now());
+        VALUES (@project, @worker, @user, 'held-worker', '1', 'base', @at, @at);
         UPDATE cards SET state = 'building', reason = NULL WHERE project_id = @project AND number = @number;
         INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, started_at, run_minutes)
-        VALUES (gen_random_uuid(), @project, @user, @number, @worker, 'build', 'devflow/' || @number, 'main', now(), 90);
+        VALUES (gen_random_uuid(), @project, @user, @number, @worker, 'build', 'devflow/' || @number, 'main', @at, 90);
         """;
 
     [Fact]
@@ -33,7 +34,7 @@ public sealed class CardStoreConcurrencyTests
         await Read(reading, project);
         Assert.Equal("queued", (await StoredCards(reading, project)).Single().State);
 
-        await using var claim = await HeldChange.Make(reading.Database, Claim, ClaimOf(project, 10));
+        await using var claim = await HeldChange.Make(reading.Database, Claim, ClaimOf(reading, project, 10));
         await claim.CommitOnceWaitedOn(() => Read(reading, project));
 
         Assert.Equal("building", (await StoredCards(reading, project)).Single().State);
@@ -66,7 +67,7 @@ public sealed class CardStoreConcurrencyTests
 
         // Its label is taken off: the read no longer finds it, and it was queued when it selected.
         Stage(reading, [Issue(10)]);
-        await using var claim = await HeldChange.Make(reading.Database, Claim, ClaimOf(project, 10));
+        await using var claim = await HeldChange.Make(reading.Database, Claim, ClaimOf(reading, project, 10));
         await claim.CommitOnceWaitedOn(() => Read(reading, project));
 
         var kept = Assert.Single(await StoredCards(reading, project));
@@ -145,8 +146,8 @@ public sealed class CardStoreConcurrencyTests
             (await StoredCards(reading, project)).Select(card => (card.Number, card.Feature!.Value, card.Position!.Value)));
     }
 
-    private static object ClaimOf(Guid project, int number) =>
-        new { project, number, user = Reading.Reading.Alice, worker = Guid.CreateVersion7() };
+    private static object ClaimOf(Reading.Reading reading, Guid project, int number) =>
+        new { project, number, user = Reading.Reading.Alice, worker = Guid.CreateVersion7(), at = reading.Time.GetUtcNow() };
 
     private static async Task<int> RunsUnderWay(Reading.Reading reading, Guid project, int number)
     {
