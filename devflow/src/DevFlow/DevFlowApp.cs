@@ -177,7 +177,7 @@ public static class DevFlowApp
         // feature, and whether it is ready for the owner. See "Reviewing a feature" in
         // devflow/README.md.
         builder.Services.AddSingleton(provider => new FeatureReadiness(
-            database, provider.GetRequiredService<ICodeHost>(), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<FeatureReadiness>>()));
+            database, provider.GetRequiredService<ICodeHost>(), provider.GetRequiredService<CiReruns>(), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<FeatureReadiness>>()));
         // Each feature whose pull request merged or closed: its cards told how it ended, as the app.
         // See "Merging a feature" in devflow/README.md.
         builder.Services.AddSingleton(provider => new FeatureOutcomes(
