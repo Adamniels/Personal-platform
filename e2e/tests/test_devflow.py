@@ -2885,6 +2885,64 @@ def test_board_shows_a_refusal_on_the_card(
     capture(page, "devflow-board-refused")
 
 
+def test_board_drag_starts_a_card(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    # The board's world, with an issue on its own not started yet.
+    world = _board_world()
+    add_issue(world, 14, "Search on the Projects tab")
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    registered(page, base_url, project)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+    page.reload()
+    backlog = _board_cell(page, "On their own", "Backlog")
+    queued = _board_cell(page, "On their own", "Queued")
+    expect(backlog).to_contain_text("#14")
+    page.evaluate("document.fonts.ready.then(() => null)")
+
+    # The pointer takes #14 by its title and carries it over Queued, held
+    # there while the picture is taken. On phone Backlog is the column shown,
+    # and nothing is dragged.
+    _board_column(page, "Backlog")
+    _board_card(page, 14).get_by_role("link", name="Search on the Projects tab").hover()
+    page.mouse.down()
+    if viewport == "phone":
+        box = _board_card(page, 14).bounding_box()
+        assert box is not None
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 200, steps=8)
+    else:
+        box = queued.bounding_box()
+        assert box is not None
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 40, steps=8)
+        # Its cell marked: the dashed outline the slice gives.
+        expect(queued).to_have_css("outline-style", "dashed")
+    capture(page, "devflow-board-dragging")
+    page.mouse.up()
+
+    if viewport == "phone":
+        # The board unchanged: #14 waits in Backlog, and nothing was posted.
+        expect(backlog).to_contain_text("#14")
+        assert [w for w in _writes(page) if w["kind"] == "label_added"] == []
+        return
+
+    # Dropped in Queued, #14 has the pick-up label, put on as the owner,
+    # never as the app, and the board read again shows it queued.
+    expect(queued).to_contain_text("#14")
+    expect(backlog).not_to_contain_text("#14")
+    expect(queued).not_to_have_css("outline-style", "dashed")
+    labels = [
+        (write["number"], write["label"], write["by"], write.get("purpose"))
+        for write in _writes(page)
+        if write["kind"] == "label_added"
+    ]
+    assert labels == [(14, "devflow", "octo-owner", None)], labels
+
+
 def test_board_on_the_phone(page: Page, invite_code: str, base_url: str, devflow_world):
     page.set_viewport_size(VIEWPORTS["phone"])
     register_and_log_in(page, invite_code, base_url)
