@@ -168,6 +168,7 @@ keeps the three apart. Each key is asked for with exactly its purpose's permissi
 | `Post` | `issues: write`, `pull_requests: write`, `metadata: read` | opening a pull request or an issue, commenting, labelling |
 | `Merge` | `contents: write`, `pull_requests: read`, `metadata: read` | merging only, a pull request or a base brought into a branch |
 | `MergeCi` | `contents: write`, `workflows: write`, `metadata: read` | bringing in a base that changed `.github/workflows/` since the branch parted from it |
+| `RerunCi` | `actions: write`, `metadata: read` | reading a commit's GitHub Actions workflow runs and running the failed jobs of one again |
 
 Only `PushCi` and `MergeCi` ask for `workflows`. Only the push key route makes a `PushCi` key, for
 a run whose `ci_changes` was recorded `allowed` when its job was handed out, the project's owner
@@ -188,9 +189,20 @@ exactly its permissions, held one by one in the tests. The route follows the run
 setting as it is now, so a run keeps what it was handed even when the owner changes the setting
 meanwhile; turning it off takes effect from the next run handed out, and a run already under way
 with `allowed` may still push a workflow change, which, as every change under `.github/`, waits for
-him at merge. A write key is
+him at merge.
+
+Only `RerunCi` asks for `actions`, and it has a key of its own rather than Actions on the read
+token: a token request naming a permission the installation has not granted fails whole, so
+Actions on the read token would stop every read on an installation that has not accepted it.
+Listing a commit's workflow runs needs Actions read, which `actions: write` holds, so
+`ICodeHost.WorkflowRuns` and `ICodeHost.RerunFailedJobs` each ask for a `RerunCi` key themselves,
+and without the grant both are not found. `ActionsGranted` answers whether it is granted, from the
+same kept read of the installation as `WorkflowsGranted`.
+
+A write key is
 never kept: each `ForWrite` asks GitHub for a new one, so a push key handed to one worker is never
-another's, and no write key is ever used to read. A write refuses a key for another purpose or
+another's, and no write key is used to read, but for `RerunCi` listing a commit's workflow runs,
+which only it can. A write refuses a key for another purpose or
 repository before GitHub is asked, so a bug that hands a push key to a merge fails loudly rather
 than at GitHub. GitHub answers `422` when the installation has not granted a permission asked for,
 which reads as not found, as a repository outside the installation does.
@@ -208,8 +220,10 @@ key; the post and merge keys are the later slices'.
 
 The reads cannot reach a write key: `ReadPathTests` reads the compiled code and fails if anything
 under `Reading/` or `Runner/`, or anything a read of the adapter runs, through its helpers, lambdas
-and async state machines, names an `AppWriteToken` or a `WritePurpose`. `AppWriteTokenTests` holds
-each purpose's request body, that only `PushCi` and `MergeCi` name `workflows` and only a bring in takes `MergeCi`, and that only the two issuers make a key.
+and async state machines, names an `AppWriteToken` or a `WritePurpose`, or calls `WorkflowRuns` or `RerunFailedJobs`, the two
+operations that ask for a key themselves and so are not reads. `AppWriteTokenTests` holds
+each purpose's request body, that only `PushCi` and `MergeCi` name `workflows`, only `RerunCi` names `actions` and the read
+token never does, and only a bring in takes `MergeCi`, and that only the two issuers make a key.
 
 **Reading cheaply.** The program will ask GitHub about every pull request it follows once a minute.
 Each answer is remembered, in memory, per installation, media type and address, with its `ETag`,

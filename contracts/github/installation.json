@@ -22,6 +22,7 @@
   "target_id": 70000001,
   "target_type": "User",
   "permissions": {
+    "actions": "write",
     "checks": "read",
     "contents": "write",
     "issues": "write",

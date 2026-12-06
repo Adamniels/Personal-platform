@@ -241,7 +241,21 @@ under "The GitHub adapter" in `devflow/README.md`:
   `write` among its `permissions`. That address answers only as the app, with a JWT signed by the
   app's private key, which the bot does not hold, so it cannot be recorded with `gh api`. The
   adapter reads `permissions` alone; the test sets `workflows` to `read` or removes it for the other
-  cases.
+  cases. `actions` `write` was added by hand on 2026 12 06, for the slice "The code host runs a
+  commit's failed CI again", as GitHub documents the permission; `ActionsGranted` reads it from the
+  same answer, and the test sets it to `read` or removes it the same way.
+
+What running failed CI again reads, for the same slice, read by
+`devflow/tests/DevFlow.Tests/GitHub/GitHubActionsTests.cs`; see `WorkflowRuns` under "The GitHub
+adapter" in `devflow/README.md`:
+
+- `workflow-runs.json`, recorded on 2026 12 06 as the bot: `gh api
+  'repos/Adamniels/Personal-platform/actions/runs?head_sha=25702b070601b488642d75b66df411891a1ba11e'`,
+  piped through `jq 'del(.workflow_runs[].repository, .workflow_runs[].head_repository)'`, the two
+  long objects the adapter does not read. The commit is a merge to `main` whose one run, `CI`,
+  failed on its first attempt. The adapter reads `id`, `name`, `status`, `conclusion` and
+  `run_attempt`; the test makes a second page from it for the other cases. Running failed jobs
+  again answers `201` with no body, so nothing is recorded for it.
 
 What handing out a conflict reads, for the slice "Resolving a conflict", read by
 `devflow/tests/DevFlow.Tests/GitHub/GitHubJobReadTests.cs`; see "A conflict" in

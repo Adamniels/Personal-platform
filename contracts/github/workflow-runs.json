@@ -1,0 +1,134 @@
+{
+  "total_count": 1,
+  "workflow_runs": [
+    {
+      "id": 47097112054,
+      "name": "CI",
+      "node_id": "WFR_kwLOUMYTdc8AAAAK9zTl9g",
+      "head_branch": "main",
+      "head_sha": "25702b070601b488642d75b66df411891a1ba11e",
+      "path": ".github/workflows/ci.yml",
+      "display_title": "Merge pull request #570 from Adamniels/543-the-board-s-route",
+      "run_number": 527,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "failure",
+      "workflow_id": 413549315,
+      "check_suite_id": 127371540539,
+      "check_suite_node_id": "CS_kwDOUMYTdc8AAAAdp-94Ow",
+      "url": "https://api.github.com/repos/Adamniels/Personal-platform/actions/runs/47097112054",
+      "html_url": "https://github.com/Adamniels/Personal-platform/actions/runs/47097112054",
+      "pull_requests": [],
+      "created_at": "2026-12-03T11:33:41Z",
+      "updated_at": "2026-12-03T11:47:03Z",
+      "actor": {
+        "login": "mac-mini-agent",
+        "id": 340709305,
+        "node_id": "U_kgDOFE7PuQ",
+        "avatar_url": "https://avatars.githubusercontent.com/u/340709305?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/mac-mini-agent",
+        "html_url": "https://github.com/mac-mini-agent",
+        "followers_url": "https://api.github.com/users/mac-mini-agent/followers",
+        "following_url": "https://api.github.com/users/mac-mini-agent/following{/other_user}",
+        "gists_url": "https://api.github.com/users/mac-mini-agent/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/mac-mini-agent/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/mac-mini-agent/subscriptions",
+        "organizations_url": "https://api.github.com/users/mac-mini-agent/orgs",
+        "repos_url": "https://api.github.com/users/mac-mini-agent/repos",
+        "events_url": "https://api.github.com/users/mac-mini-agent/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/mac-mini-agent/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "run_attempt": 1,
+      "referenced_workflows": [
+        {
+          "path": "Adamniels/Personal-platform/.github/workflows/canary.yml@25702b070601b488642d75b66df411891a1ba11e",
+          "sha": "25702b070601b488642d75b66df411891a1ba11e",
+          "ref": "refs/heads/main"
+        },
+        {
+          "path": "Adamniels/Personal-platform/.github/workflows/web.yml@25702b070601b488642d75b66df411891a1ba11e",
+          "sha": "25702b070601b488642d75b66df411891a1ba11e",
+          "ref": "refs/heads/main"
+        },
+        {
+          "path": "Adamniels/Personal-platform/.github/workflows/dotnet.yml@25702b070601b488642d75b66df411891a1ba11e",
+          "sha": "25702b070601b488642d75b66df411891a1ba11e",
+          "ref": "refs/heads/main"
+        },
+        {
+          "path": "Adamniels/Personal-platform/.github/workflows/hosted.yml@25702b070601b488642d75b66df411891a1ba11e",
+          "sha": "25702b070601b488642d75b66df411891a1ba11e",
+          "ref": "refs/heads/main"
+        },
+        {
+          "path": "Adamniels/Personal-platform/.github/workflows/brain.yml@25702b070601b488642d75b66df411891a1ba11e",
+          "sha": "25702b070601b488642d75b66df411891a1ba11e",
+          "ref": "refs/heads/main"
+        },
+        {
+          "path": "Adamniels/Personal-platform/.github/workflows/core.yml@25702b070601b488642d75b66df411891a1ba11e",
+          "sha": "25702b070601b488642d75b66df411891a1ba11e",
+          "ref": "refs/heads/main"
+        },
+        {
+          "path": "Adamniels/Personal-platform/.github/workflows/libs.yml@25702b070601b488642d75b66df411891a1ba11e",
+          "sha": "25702b070601b488642d75b66df411891a1ba11e",
+          "ref": "refs/heads/main"
+        },
+        {
+          "path": "Adamniels/Personal-platform/.github/workflows/e2e.yml@25702b070601b488642d75b66df411891a1ba11e",
+          "sha": "25702b070601b488642d75b66df411891a1ba11e",
+          "ref": "refs/heads/main"
+        }
+      ],
+      "run_started_at": "2026-12-03T11:33:41Z",
+      "triggering_actor": {
+        "login": "mac-mini-agent",
+        "id": 340709305,
+        "node_id": "U_kgDOFE7PuQ",
+        "avatar_url": "https://avatars.githubusercontent.com/u/340709305?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/mac-mini-agent",
+        "html_url": "https://github.com/mac-mini-agent",
+        "followers_url": "https://api.github.com/users/mac-mini-agent/followers",
+        "following_url": "https://api.github.com/users/mac-mini-agent/following{/other_user}",
+        "gists_url": "https://api.github.com/users/mac-mini-agent/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/mac-mini-agent/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/mac-mini-agent/subscriptions",
+        "organizations_url": "https://api.github.com/users/mac-mini-agent/orgs",
+        "repos_url": "https://api.github.com/users/mac-mini-agent/repos",
+        "events_url": "https://api.github.com/users/mac-mini-agent/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/mac-mini-agent/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "jobs_url": "https://api.github.com/repos/Adamniels/Personal-platform/actions/runs/47097112054/jobs",
+      "logs_url": "https://api.github.com/repos/Adamniels/Personal-platform/actions/runs/47097112054/logs",
+      "check_suite_url": "https://api.github.com/repos/Adamniels/Personal-platform/check-suites/127371540539",
+      "artifacts_url": "https://api.github.com/repos/Adamniels/Personal-platform/actions/runs/47097112054/artifacts",
+      "cancel_url": "https://api.github.com/repos/Adamniels/Personal-platform/actions/runs/47097112054/cancel",
+      "rerun_url": "https://api.github.com/repos/Adamniels/Personal-platform/actions/runs/47097112054/rerun",
+      "previous_attempt_url": null,
+      "workflow_url": "https://api.github.com/repos/Adamniels/Personal-platform/actions/workflows/413549315",
+      "head_commit": {
+        "id": "25702b070601b488642d75b66df411891a1ba11e",
+        "tree_id": "36ae95fc238082bddfb8e0629b5e52966b118fa6",
+        "message": "Merge pull request #570 from Adamniels/543-the-board-s-route\n\nThe board's route",
+        "timestamp": "2026-12-03T11:33:35Z",
+        "author": {
+          "name": "mac-mini-agent",
+          "email": "adamagentdev@icloud.com"
+        },
+        "committer": {
+          "name": "GitHub",
+          "email": "noreply@github.com"
+        }
+      }
+    }
+  ]
+}

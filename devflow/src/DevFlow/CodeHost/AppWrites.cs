@@ -46,6 +46,14 @@ public enum WritePurpose
     /// a key of the app's own rather than its read token, so it reaches one repository, is the
     /// worker's alone and runs out within the hour.</summary>
     Fetch,
+
+    /// <summary>Reading a commit's GitHub Actions workflow runs and running the failed jobs of one
+    /// again: <c>actions: write</c>, which holds Actions read, and <c>metadata: read</c>. The only
+    /// key that asks for <c>actions</c>, taken by <see cref="ICodeHost.WorkflowRuns"/> and
+    /// <see cref="ICodeHost.RerunFailedJobs"/> alone, which ask for it themselves; never on the read
+    /// token, since a token request asking for a permission the installation has not granted fails
+    /// whole, and every read would fail with it.</summary>
+    RerunCi,
 }
 
 /// <summary>

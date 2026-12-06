@@ -352,4 +352,91 @@ public sealed class FakeAppWriteTests
             return await output;
         }
     }
+
+    [Fact]
+    public async Task TheFakeRunsAFailedWorkflowAgain()
+    {
+        using var fake = new FakeCodeHost(new FakeTimeProvider(At));
+        var failed = new WorkflowRun(47097112054, "CI", CheckStatus.Completed, CheckConclusion.Failure, 1);
+        var running = new WorkflowRun(47097112099, "Release", CheckStatus.InProgress, null, 1);
+        fake.Replace(Owner, WithRuns(World, new FakeCommit(Head, [], [], [failed, running])));
+
+        // The world's runs on the commit, none on one it holds none on.
+        Assert.Equal([failed, running], await Runs(fake, Owner, Platform, Head));
+        Assert.Empty(await Runs(fake, Owner, Platform, new string('d', 40)));
+
+        // Run again: its next attempt, in progress with no conclusion, recorded as the app's with the
+        // rerun key and the run's id.
+        Assert.Equal(new WriteResult<long>.Written(failed.Id), await fake.RerunFailedJobs(Owner, Platform, failed.Id, Ct));
+        var again = failed with { Status = CheckStatus.InProgress, Conclusion = null, Attempt = 2 };
+        Assert.Equal([again, running], await Runs(fake, Owner, Platform, Head));
+        var write = Assert.Single(fake.Writes(Owner));
+        Assert.Equal(("rerun_failed_jobs", Platform.Id, Head, FakeCodeHost.AppLogin, "rerun_ci", (long?)failed.Id),
+            (write.Kind, write.Repository, write.Commit, write.By, write.Purpose, write.Run));
+
+        // A run not completed, its own new attempt among them, is refused as GitHub refuses one,
+        // and so is a run on no commit; neither is recorded.
+        Assert.Equal(new WriteResult<long>.Refused(403, FakeCodeHost.RunNotCompleted), await fake.RerunFailedJobs(Owner, Platform, failed.Id, Ct));
+        Assert.Equal(new WriteResult<long>.Refused(404, FakeCodeHost.NotFoundMessage), await fake.RerunFailedJobs(Owner, Platform, 1, Ct));
+        Assert.Single(fake.Writes(Owner));
+
+        // A test completes it by staging the world again, and it can be run again from there.
+        var world = fake.World(Owner);
+        fake.Replace(Owner, WithRuns(world, new FakeCommit(Head, [], [], [again with { Status = CheckStatus.Completed, Conclusion = CheckConclusion.Success }, running])));
+        Assert.Equal(CheckConclusion.Success, (await Runs(fake, Owner, Platform, Head))[0].Conclusion);
+
+        // Without Actions granted to write, the key is not found, and so are both answers.
+        foreach (var actions in new[] { FakeInstallation.Read, FakeInstallation.None })
+        {
+            fake.Replace(Owner, WithActions(WithRuns(World, new FakeCommit(Head, [], [], [failed])), actions));
+            Assert.IsType<CodeHostResult<IReadOnlyList<WorkflowRun>>.NotFound>(await fake.WorkflowRuns(Owner, Platform, Head, Ct));
+            Assert.Equal(new WriteResult<long>.Refused(404, null), await fake.RerunFailedJobs(Owner, Platform, failed.Id, Ct));
+            Assert.Equal(new CodeHostResult<bool>.Found(false), await fake.ActionsGranted(Owner, Platform, Ct));
+        }
+
+        // A run is staged as e2e/devflow_worlds.py's workflow_run writes one, and read back the same.
+        var staged = WithRuns(World, new FakeCommit(Head, [], [], [failed]));
+        var json = System.Text.Json.JsonSerializer.SerializeToNode(staged, FakeJson.Options)!;
+        var commitJson = json["installations"]![0]!["repositories"]![0]!["commits"]![0]!;
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(
+            System.Text.Json.Nodes.JsonNode.Parse("""[{"id": 47097112054, "name": "CI", "status": "completed", "conclusion": "failure", "attempt": 1}]"""),
+            commitJson["workflow_runs"]), commitJson.ToJsonString());
+        using (var body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json.ToJsonString())))
+        {
+            var (read, error) = await FakeJson.Read<FakeWorld>(body, Ct);
+            Assert.Null(error);
+            Assert.Equal([failed], read!.Installations[0].Repositories[0].Commits.Single(each => each.Id == Head).WorkflowRuns!);
+        }
+
+        // A run is addressed by its id alone, so a world holding one id twice is malformed.
+        var twice = WithRuns(WithRuns(World, new FakeCommit(Head, [], [], [failed])), new FakeCommit(new string('d', 40), [], [], [failed]));
+        Assert.Equal("installations[0].repositories[0].commits[].workflow_runs[1].id", FakeJson.Check(twice)?.Field);
+
+        // And with the account unavailable, unavailable.
+        fake.Replace(Owner, WithRuns(World, new FakeCommit(Head, [], [], [failed])));
+        fake.SetUnavailable(Owner, true);
+        Assert.IsType<CodeHostResult<IReadOnlyList<WorkflowRun>>.Unavailable>(await fake.WorkflowRuns(Owner, Platform, Head, Ct));
+        Assert.Equal(new WriteResult<long>.Unavailable(null), await fake.RerunFailedJobs(Owner, Platform, failed.Id, Ct));
+    }
+
+    /// <summary><paramref name="world"/> with <paramref name="commit"/> in its one repository, in
+    /// place of any commit with the same id.</summary>
+    private static FakeWorld WithRuns(FakeWorld world, FakeCommit commit) => world with
+    {
+        Installations = [.. world.Installations.Select(installation => installation with
+        {
+            Repositories = [.. installation.Repositories.Select(repository => repository with
+            {
+                Commits = [.. repository.Commits.Where(each => each.Id != commit.Id), commit],
+            })],
+        })],
+    };
+
+    private static FakeWorld WithActions(FakeWorld world, string actions) => world with
+    {
+        Installations = [.. world.Installations.Select(installation => installation with { Actions = actions })],
+    };
+
+    private static async Task<IReadOnlyList<WorkflowRun>> Runs(FakeCodeHost fake, Guid owner, CodeRepository repository, string commit) =>
+        Assert.IsType<CodeHostResult<IReadOnlyList<WorkflowRun>>.Found>(await fake.WorkflowRuns(owner, repository, commit, Ct)).Value;
 }
