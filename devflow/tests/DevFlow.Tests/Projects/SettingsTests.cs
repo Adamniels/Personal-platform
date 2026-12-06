@@ -51,6 +51,7 @@ public sealed class SettingsTests
         ["runs_on"] = "subscription",
         ["api_daily_usd"] = null,
         ["agents_change_ci"] = false,
+        ["rerun_failed_ci"] = true,
     };
 
     /// <summary>What the route answers for <paramref name="body"/>: the settings, and the preset
@@ -63,6 +64,7 @@ public sealed class SettingsTests
         answer["preset"] = preset;
         // Read from the code host as the settings are answered: the fake holds no installation for the project.
         answer["ci_grant"] = "not_granted";
+        answer["actions_grant"] = "not_granted";
         return answer;
     }
 

@@ -55,6 +55,7 @@ public sealed class RunSettingsTests
             ["runs_on"] = "subscription",
             ["api_daily_usd"] = null,
             ["agents_change_ci"] = false,
+            ["rerun_failed_ci"] = true,
         };
         foreach (var (field, value) in changes)
         {
@@ -74,6 +75,7 @@ public sealed class RunSettingsTests
         answer["preset"] = preset;
         // Read from the code host as the settings are answered: the fake holds no installation for the project.
         answer["ci_grant"] = "not_granted";
+        answer["actions_grant"] = "not_granted";
         return answer;
     }
 

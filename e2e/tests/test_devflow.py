@@ -1613,6 +1613,71 @@ def test_devflow_ci_switch(
     look("devflow-settings-ci-granted")
 
 
+def test_settings_turn_running_failed_ci_again_off(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository()
+    _open_project(page, base_url, devflow_world, world)
+    settings = _edit_settings(page)
+    alone = settings.get_by_role("article", name="How much happens alone")
+    switch = alone.get_by_role("switch", name="Run failed CI again once")
+
+    def line() -> Locator:
+        """The line under the switch that describes it."""
+        return page.locator(f"[id='{switch.get_attribute('aria-describedby')}']")
+
+    def look(name: str) -> None:
+        page.evaluate("document.fonts.ready.then(() => null)")
+        for check in (assert_headings_are_capitals, assert_nothing_scrolls_sideways):
+            check(page)
+        assert _axe_violations(page) == []
+        # A full page capture draws the fixed save bar and tab bar where the
+        # screen is, so the switch is brought to the middle of it first: on a
+        # phone the bars then sit below its line rather than over it.
+        switch.evaluate("element => element.scrollIntoView({ block: 'center' })")
+        capture(page, name)
+
+    # On by default, and the fake's installation grants Actions unless told
+    # otherwise.
+    expect(switch).to_be_checked()
+    expect(line()).to_have_text(
+        "On: when CI fails on a pull request's head, its failed jobs run once more"
+        " before it waits for you."
+    )
+    look("settings-run-failed-ci-again")
+
+    # The owner turns it off and saves; a fresh load reads it back off.
+    switch.uncheck()
+    expect(line()).to_have_text("Off: a CI failure waits for you.")
+    settings.get_by_role("button", name="Save").click()
+    expect(settings.get_by_text("Saved.")).to_be_visible()
+    page.reload()
+    settings = _edit_settings(page)
+    expect(switch).not_to_be_checked()
+    expect(line()).to_have_text("Off: a CI failure waits for you.")
+
+    # Turned on again while the installation has not granted Actions, the line
+    # says nothing is run again and where to accept it.
+    world["installations"][0]["actions"] = "none"
+    devflow_world(world)
+    page.reload()
+    settings = _edit_settings(page)
+    switch.check()
+    settings.get_by_role("button", name="Save").click()
+    expect(settings.get_by_text("Saved.")).to_be_visible()
+    expect(line()).to_have_text(
+        "GitHub has not granted the app Actions, so nothing is run again."
+        " Accept it on the app's installation page."
+    )
+    expect(
+        alone.get_by_role("link", name="Accept it on the app's installation page")
+    ).to_have_attribute(
+        "href", f"https://github.com/settings/installations/{INSTALLATION}"
+    )
+    look("settings-run-failed-ci-again-not-granted")
+
+
 def test_i_trust_another_account(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
