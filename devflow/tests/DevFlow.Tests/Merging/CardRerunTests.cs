@@ -134,6 +134,48 @@ public sealed class CardRerunTests
         Assert.True(await Merged.Due(jobs));
     }
 
+    /// <summary>A card's story answers each re-run of its heads, oldest first, with its commit, its
+    /// checks, its outcome and when it was asked for; none before one. See "A card's page" in
+    /// devflow/README.md.</summary>
+    [Fact]
+    public async Task TheCardStoryListsItsReruns()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var story = $"/devflow/api/projects/{jobs.Project}/cards/{Merged.Card}";
+        var first = await Failed(jobs);
+        Assert.Empty(await Rerun.Story(jobs, story));
+
+        // Its first head is run again, and fails again.
+        var askedFirst = jobs.Routes.Time.GetUtcNow();
+        await Merged.Check(jobs);
+        var shown = Assert.Single(await Rerun.Story(jobs, story));
+        Assert.Equal((first, Rerun.Check, "running"), (shown.Commit, Assert.Single(shown.Checks), shown.Outcome));
+        Assert.Equal(askedFirst, shown.RequestedAt, TimeSpan.FromMilliseconds(1));
+        Rerun.Fail(jobs, first, attempt: 2);
+        await Merged.Check(jobs);
+
+        // Main is brought in: the new head is run again, and passes, so the card merges.
+        await Ending.MoveMain(jobs, "Main moves on");
+        jobs.Routes.Time.Advance(TimeSpan.FromMinutes(5));
+        await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+        await Merged.Check(jobs);
+        var merge = Assert.Single(Ending.BringIns(jobs)).Commit!;
+        var job = await jobs.Job();
+        Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Post(WorkerApi.ResultPath((Guid)job["job_id"]!), Rechecked((string)job["branch"]!))).Response.StatusCode);
+        Rerun.Fail(jobs, merge, runId: Rerun.RunId + 1);
+        var askedSecond = jobs.Routes.Time.GetUtcNow();
+        await Merged.Check(jobs);
+        Rerun.Green(jobs, merge, runId: Rerun.RunId + 1);
+        await Merged.Check(jobs);
+        Assert.Equal("done", (await State(jobs)).State);
+
+        var both = await Rerun.Story(jobs, story);
+        Assert.Equal([(first, "failed"), (merge, "passed")], both.Select(each => (each.Commit, each.Outcome)));
+        Assert.All(both, each => Assert.Equal([Rerun.Check], each.Checks));
+        Assert.Equal(askedSecond, both[1].RequestedAt, TimeSpan.FromMilliseconds(1));
+        Assert.True(both[0].RequestedAt < both[1].RequestedAt);
+    }
+
     [Fact]
     public async Task TwoChecksAtOnceRunItAgainOnce()
     {

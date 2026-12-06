@@ -1673,6 +1673,13 @@ export interface components {
             /** Format: int32 */
             exit_code: number;
         };
+        CardCiRerun: {
+            checks: string[];
+            commit: string;
+            outcome: string;
+            /** Format: date-time */
+            requested_at: string;
+        };
         CardCounts: {
             /** Format: int32 */
             done: number;
@@ -1824,6 +1831,7 @@ export interface components {
             times: number;
         };
         CardStoryView: {
+            ci_reruns: components["schemas"]["CardCiRerun"][];
             earlier_readings: components["schemas"]["CardReadingView"][];
             feature: null | components["schemas"]["CardFeature"];
             merge: null | components["schemas"]["CardMerge"];
@@ -2066,6 +2074,7 @@ export interface components {
             /** Format: int64 */
             cache_reads: number;
             cards: components["schemas"]["FeatureCard"][];
+            ci_reruns: components["schemas"]["CardCiRerun"][];
             default_branch: null | string;
             /** Format: int32 */
             fix_rounds: number;

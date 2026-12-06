@@ -52,7 +52,7 @@ public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, Ci
                 // the owner's, as a card's; CI passing there settles a re-run of it.
                 if (repository is not null && FailedCi(ci, decision) is { } failed)
                 {
-                    decision = decision with { Reason = (await reruns.Answer(userId, projectId, repository, feature.Head, failed, cancellationToken)).Reason };
+                    decision = decision with { Reason = (await reruns.Answer(userId, projectId, repository, feature.Head, failed, CiRerunOf.Feature(feature.Number), cancellationToken)).Reason };
                 }
 
                 var passed = CiPassed(feature, ci);

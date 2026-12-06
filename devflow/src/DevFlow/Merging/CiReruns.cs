@@ -28,10 +28,12 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
     /// tried again while it runs, and otherwise answers today's reason. A read of the grant or the
     /// workflow runs that failed decides nothing: it answers <see cref="CiRerun.Unread"/>, tried
     /// again, as a read that failed is everywhere in the merge check, so the head keeps its re-run.
+    /// A re-run is recorded as <paramref name="of"/>'s, whose page lists it.
     /// </summary>
-    public async Task<MergeDecision.Wait> Answer(Guid userId, Guid projectId, Repository repository, string head, IReadOnlyList<string> failed, CancellationToken cancellationToken)
+    public async Task<MergeDecision.Wait> Answer(Guid userId, Guid projectId, Repository repository, string head, IReadOnlyList<string> failed, CiRerunOf of, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(of);
         ArgumentException.ThrowIfNullOrEmpty(head);
         ArgumentNullException.ThrowIfNull(failed);
         if (failed.Count == 0)
@@ -107,7 +109,7 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
         }
 
         var running = new MergeDecision.Wait(CiRerun.Running(failed), TryAgain: true);
-        if (!await Insert(userId, projectId, head, ids, failed, cancellationToken))
+        if (!await Insert(userId, projectId, head, ids, failed, of, cancellationToken))
         {
             // Another check of the same head made the row a moment ago, and it posts.
             return running;
@@ -145,19 +147,19 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
     private const string Failed = "failed";
     private const string NotRun = "not_run";
 
-    /// <summary>The re-run of <paramref name="head"/> recorded, in a transaction of its own, before
-    /// anything is posted; false when a row for the head was there already, which its maker
-    /// posts.</summary>
-    private async Task<bool> Insert(Guid userId, Guid projectId, string head, IReadOnlyList<long> ids, IReadOnlyList<string> failed, CancellationToken cancellationToken)
+    /// <summary>The re-run of <paramref name="head"/> recorded as <paramref name="of"/>'s, in a
+    /// transaction of its own, before anything is posted; false when a row for the head was there
+    /// already, which its maker posts.</summary>
+    private async Task<bool> Insert(Guid userId, Guid projectId, string head, IReadOnlyList<long> ids, IReadOnlyList<string> failed, CiRerunOf of, CancellationToken cancellationToken)
     {
         var now = Now();
         return await database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
-            INSERT INTO ci_reruns (id, project_id, user_id, head_commit, run_ids, checks, requested_at)
-            VALUES (@id, @projectId, @userId, @head, @ids, @failed, @now)
+            INSERT INTO ci_reruns (id, project_id, user_id, head_commit, run_ids, checks, requested_at, card_number, feature_number)
+            VALUES (@id, @projectId, @userId, @head, @ids, @failed, @now, @card, @feature)
             ON CONFLICT (project_id, head_commit) DO NOTHING
             """,
-            new { id = Guid.CreateVersion7(now), projectId, userId, head, ids = ids.ToArray(), failed = failed.ToArray(), now },
+            new { id = Guid.CreateVersion7(now), projectId, userId, head, ids = ids.ToArray(), failed = failed.ToArray(), now, card = of.CardNumber, feature = of.FeatureNumber },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken) == 1;
     }

@@ -53,6 +53,29 @@ public sealed class FeatureRerunTests
         Assert.Single(Rerun.Posted(jobs));
     }
 
+    /// <summary>A feature's story answers each re-run of its own head, as a card's does; its cards'
+    /// stories never answer it. See "A feature's page" in devflow/README.md.</summary>
+    [Fact]
+    public async Task TheFeatureStoryListsItsReruns()
+    {
+        await using var jobs = await Ending.Feature();
+        var story = FeaturePage.PathOf(jobs.Project);
+        var card = $"/devflow/api/projects/{jobs.Project}/cards/{Ending.First}";
+        var head = await Failed(jobs);
+        Assert.Empty(await Rerun.Story(jobs, story));
+
+        var asked = jobs.Routes.Time.GetUtcNow();
+        await Reviewing.Minute(jobs);
+        var shown = Assert.Single(await Rerun.Story(jobs, story));
+        Assert.Equal((head, Rerun.Check, "running"), (shown.Commit, Assert.Single(shown.Checks), shown.Outcome));
+        Assert.InRange(shown.RequestedAt, asked, jobs.Routes.Time.GetUtcNow());
+
+        Rerun.Green(jobs, head);
+        await Reviewing.Minute(jobs);
+        Assert.Equal("passed", Assert.Single(await Rerun.Story(jobs, story)).Outcome);
+        Assert.Empty(await Rerun.Story(jobs, card));
+    }
+
     [Fact]
     public async Task AFeatureFailingAgainWaitsForTheOwner()
     {

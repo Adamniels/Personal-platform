@@ -361,6 +361,33 @@
         ],
         "type": "object"
       },
+      "CardCiRerun": {
+        "properties": {
+          "checks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "checks",
+          "outcome",
+          "requested_at"
+        ],
+        "type": "object"
+      },
       "CardCounts": {
         "properties": {
           "done": {
@@ -972,6 +999,12 @@
       },
       "CardStoryView": {
         "properties": {
+          "ci_reruns": {
+            "items": {
+              "$ref": "#/components/schemas/CardCiRerun"
+            },
+            "type": "array"
+          },
           "earlier_readings": {
             "items": {
               "$ref": "#/components/schemas/CardReadingView"
@@ -1110,7 +1143,8 @@
           "feature",
           "most_rounds",
           "reading",
-          "earlier_readings"
+          "earlier_readings",
+          "ci_reruns"
         ],
         "type": "object"
       },
@@ -1947,6 +1981,12 @@
             },
             "type": "array"
           },
+          "ci_reruns": {
+            "items": {
+              "$ref": "#/components/schemas/CardCiRerun"
+            },
+            "type": "array"
+          },
           "default_branch": {
             "type": [
               "null",
@@ -2058,7 +2098,8 @@
           "merge",
           "most_rounds",
           "default_branch",
-          "stopped_by_owner"
+          "stopped_by_owner",
+          "ci_reruns"
         ],
         "type": "object"
       },

@@ -92,7 +92,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                 // already the owner's stays his.
                 if (card.Due && FailedCi(facts, decision) is { } failed)
                 {
-                    decision = await reruns.Answer(userId, projectId, repository, facts.Head!.Commit, failed, cancellationToken);
+                    decision = await reruns.Answer(userId, projectId, repository, facts.Head!.Commit, failed, CiRerunOf.Card(card.Number), cancellationToken);
                 }
                 else if (card.Due && decision is MergeDecision.Merge { Commit: var passed })
                 {

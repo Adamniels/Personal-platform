@@ -40,6 +40,32 @@ public abstract record RerunDecision
     public sealed record None(NoRerun Why) : RerunDecision;
 }
 
+/// <summary>Whose head a re-run is, recorded with it so a card's page and a feature's page list
+/// their own: the card whose merge check ran it again, or the feature whose readiness did. A head
+/// alone does not say, since a card's head may be Dev flow's bringing in of its base and a feature's
+/// a push by the owner, which no run left.</summary>
+public sealed record CiRerunOf
+{
+    private CiRerunOf(int? card, int? feature)
+    {
+        CardNumber = card;
+        FeatureNumber = feature;
+    }
+
+    /// <summary>The card's number, null for a feature's head.</summary>
+    public int? CardNumber { get; }
+
+    /// <summary>The feature's number, null for a card's head.</summary>
+    public int? FeatureNumber { get; }
+
+    /// <summary>The head of the card with <paramref name="number"/>.</summary>
+    public static CiRerunOf Card(int number) => new(number, null);
+
+    /// <summary>The head of the feature with <paramref name="number"/>, its own and none of its
+    /// cards'.</summary>
+    public static CiRerunOf Feature(int number) => new(null, number);
+}
+
 /// <summary>
 /// What <see cref="CiRerun.Decide"/> decides on, as its caller read it. Each later fact is read only
 /// when the earlier ones leave a re-run possible, and is null when it was not read.
