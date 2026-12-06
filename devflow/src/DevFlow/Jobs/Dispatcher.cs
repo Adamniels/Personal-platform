@@ -306,19 +306,20 @@ public sealed partial class Dispatcher(
         }
 
         var now = Now();
-        var (claimed, carried) = await database.InUserTransaction<(ClaimedCheck?, IReadOnlyList<JobValue>)>(userId, async transaction =>
+        var (claimed, carried, limits) = await database.InUserTransaction<(ClaimedCheck?, IReadOnlyList<JobValue>, JobLimits?)>(userId, async transaction =>
         {
             if (await watch.HoldUnderLock(transaction, projectId, cancellationToken) != ProjectHold.None
                 || await Pauses.HeldUnderLock(transaction, projectId, cancellationToken) != PauseHold.None
                 || await Usage.DailyBudget.ReachedIn(transaction, projectId, now, cancellationToken) is not null
                 || await Schedules.ScheduleStore.OutsideUnderLock(transaction, projectId, now, cancellationToken)
-                || await SetupStore.Claim(transaction, projectId, userId, workerId, version, facts.DefaultBranch, head, facts.Check, now, cancellationToken) is not { } taken)
+                || await RunSettings.Read(transaction, projectId, cancellationToken) is not { } run
+                || await SetupStore.Claim(transaction, projectId, userId, workerId, version, facts.DefaultBranch, head, facts.Check, run.CheckMinutes, now, cancellationToken) is not { } taken)
             {
-                return (null, []);
+                return (null, [], null);
             }
 
             // A check runs the project's check and its start, so it carries the project's values.
-            return (taken, await values.Open(transaction, userId, projectId, cancellationToken));
+            return (taken, await values.Open(transaction, userId, projectId, cancellationToken), run.CheckLimits);
         }, cancellationToken);
         if (claimed is null)
         {
@@ -342,7 +343,7 @@ public sealed partial class Dispatcher(
             key.Value,
             key.ExpiresAt,
             new JobCommitter(facts.Committer.Name, facts.Committer.Email),
-            new JobLimits(0, 0m, SetupStore.CheckMinutes),
+            limits!,
             "",
             Start: facts.Start,
             Url: facts.Url,
@@ -399,19 +400,20 @@ public sealed partial class Dispatcher(
         }
 
         var now = Now();
-        var (claimed, carried) = await database.InUserTransaction<(Trials.ClaimedTrial?, IReadOnlyList<JobValue>)>(userId, async transaction =>
+        var (claimed, carried, limits) = await database.InUserTransaction<(Trials.ClaimedTrial?, IReadOnlyList<JobValue>, JobLimits?)>(userId, async transaction =>
         {
             if (await watch.HoldUnderLock(transaction, projectId, cancellationToken) != ProjectHold.None
                 || await Pauses.HeldUnderLock(transaction, projectId, cancellationToken) != PauseHold.None
                 || await Usage.DailyBudget.ReachedIn(transaction, projectId, now, cancellationToken) is not null
                 || await Schedules.ScheduleStore.OutsideUnderLock(transaction, projectId, now, cancellationToken)
-                || await Trials.TrialStore.Claim(transaction, projectId, userId, workerId, trial, defaultBranch, project.Check, now, cancellationToken) is not { } taken)
+                || await RunSettings.Read(transaction, projectId, cancellationToken) is not { } run
+                || await Trials.TrialStore.Claim(transaction, projectId, userId, workerId, trial, defaultBranch, project.Check, run.CheckMinutes, now, cancellationToken) is not { } taken)
             {
-                return (null, []);
+                return (null, [], null);
             }
 
             // A trial runs the project's check, so it carries the project's values, as a check does.
-            return (taken, await values.Open(transaction, userId, projectId, cancellationToken));
+            return (taken, await values.Open(transaction, userId, projectId, cancellationToken), run.CheckLimits);
         }, cancellationToken);
         if (claimed is null)
         {
@@ -433,7 +435,7 @@ public sealed partial class Dispatcher(
             key.Value,
             key.ExpiresAt,
             new JobCommitter(committer.Name, committer.Email),
-            new JobLimits(0, 0m, SetupStore.CheckMinutes),
+            limits!,
             "",
             ToCheck: new JobCheck(claimed.Commit, claimed.Commit),
             Values: carried));
@@ -458,23 +460,24 @@ public sealed partial class Dispatcher(
         }
 
         var now = Now();
-        var (claimed, carried) = await database.InUserTransaction<(ClaimedRecheck?, IReadOnlyList<JobValue>)>(userId, async transaction =>
+        var (claimed, carried, limits) = await database.InUserTransaction<(ClaimedRecheck?, IReadOnlyList<JobValue>, JobLimits?)>(userId, async transaction =>
         {
             if (await watch.HoldUnderLock(transaction, projectId, cancellationToken) != ProjectHold.None
                 || await Pauses.HeldUnderLock(transaction, projectId, cancellationToken) != PauseHold.None
-                || await Usage.DailyBudget.ReachedIn(transaction, projectId, now, cancellationToken) is not null)
+                || await Usage.DailyBudget.ReachedIn(transaction, projectId, now, cancellationToken) is not null
+                || await RunSettings.Read(transaction, projectId, cancellationToken) is not { } run)
             {
-                return (null, []);
+                return (null, [], null);
             }
 
             var runNowOnly = outside || await Schedules.ScheduleStore.OutsideUnderLock(transaction, projectId, now, cancellationToken);
-            if (await JobStore.ClaimRecheck(transaction, projectId, userId, workerId, facts.Check, now, runNowOnly, cancellationToken) is not { } taken)
+            if (await JobStore.ClaimRecheck(transaction, projectId, userId, workerId, facts.Check, run.CheckMinutes, now, runNowOnly, cancellationToken) is not { } taken)
             {
-                return (null, []);
+                return (null, [], null);
             }
 
             // A recheck runs the project's check, so it carries the project's values.
-            return (taken, await values.Open(transaction, userId, projectId, cancellationToken));
+            return (taken, await values.Open(transaction, userId, projectId, cancellationToken), run.CheckLimits);
         }, cancellationToken);
         if (claimed is null)
         {
@@ -498,7 +501,7 @@ public sealed partial class Dispatcher(
             key.Value,
             key.ExpiresAt,
             new JobCommitter(facts.Committer.Name, facts.Committer.Email),
-            new JobLimits(0, 0m, SetupStore.CheckMinutes),
+            limits!,
             "",
             Values: carried,
             ToRecheck: new JobRecheck(claimed.Commit)));

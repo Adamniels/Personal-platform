@@ -51,6 +51,7 @@ public sealed class TrustedAccountsTests
         ["runs_on"] = "subscription",
         ["api_daily_usd"] = null,
         ["agents_change_ci"] = false,
+        ["check_minutes"] = 30,
         ["rerun_failed_ci"] = true,
     };
 

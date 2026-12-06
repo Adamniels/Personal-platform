@@ -55,6 +55,7 @@ public sealed class RunSettingsTests
             ["runs_on"] = "subscription",
             ["api_daily_usd"] = null,
             ["agents_change_ci"] = false,
+            ["check_minutes"] = 30,
             ["rerun_failed_ci"] = true,
         };
         foreach (var (field, value) in changes)
@@ -174,6 +175,7 @@ public sealed class RunSettingsTests
             ("run_turns", 19), ("run_turns", 1001), ("run_turns", null),
             ("fix_rounds_card", -1), ("fix_rounds_card", 11), ("fix_rounds_card", null),
             ("fix_rounds_feature", -1), ("fix_rounds_feature", 11), ("fix_rounds_feature", null),
+            ("check_minutes", 4), ("check_minutes", 121), ("check_minutes", 0), ("check_minutes", null),
         })
         {
             await Refused(routes, project, Settings((field, wrong)), field);
@@ -197,6 +199,7 @@ public sealed class RunSettingsTests
             "model_reading = 'gpt'", "model_building = 'Opus'", "model_reviewing = ''",
             "run_minutes = 9", "run_minutes = 241", "run_turns = 19", "run_turns = 1001",
             "fix_rounds_card = -1", "fix_rounds_card = 11", "fix_rounds_feature = -1", "fix_rounds_feature = 11",
+            "check_minutes = 4", "check_minutes = 121",
         })
         {
             await Assert.ThrowsAsync<Npgsql.PostgresException>(() => admin.ExecuteAsync(new CommandDefinition(
@@ -227,6 +230,39 @@ public sealed class RunSettingsTests
         await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
         runs = await jobs.Runs();
         Assert.Equal(("lost", "lost"), (runs.Single(run => run.CardNumber == 1).Result, runs.Single(run => run.CardNumber == 2).Result));
+    }
+
+    [Fact]
+    public async Task EveryJobCarriesTheCheckLimit()
+    {
+        // A check of the recipe, handed out first: the check's minutes are its run's minutes too.
+        await using (var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(1)], checkedRecipe: false))
+        {
+            await Change(jobs, ("check_minutes", 45));
+            var check = await jobs.Job();
+            Assert.Equal(Job.RecipeCheck, (string)check["kind"]!);
+            Assert.Equal((45, 45), ((int)check["limits"]!["minutes"]!, (int)check["limits"]!["check_minutes"]!));
+            Assert.Equal(45, await CheckRunMinutes(jobs));
+        }
+
+        // A build carries it beside the run's own minutes, which its agent keeps to.
+        await using (var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(1)]))
+        {
+            await Change(jobs, ("check_minutes", 5));
+            var build = await jobs.Job();
+            Assert.Equal((90, 5), ((int)build["limits"]!["minutes"]!, (int)build["limits"]!["check_minutes"]!));
+            Assert.Equal(90, await RunMinutes(jobs, 1));
+        }
+    }
+
+    /// <summary>The minutes the project's recipe check was handed out with.</summary>
+    private static async Task<int> CheckRunMinutes(Jobs.Jobs jobs)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        return await admin.QuerySingleAsync<int>(new CommandDefinition(
+            "SELECT run_minutes FROM runs WHERE project_id = @project AND kind = 'check'",
+            new { project = jobs.Project },
+            cancellationToken: Ct));
     }
 
     [Fact]

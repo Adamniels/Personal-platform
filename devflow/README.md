@@ -405,8 +405,8 @@ bar:
   list of inset rows, the owner's own login first with "you, always on" and no Remove, the others
   each with "Remove", and the field "Add a trusted account" with "Add", Enter in it adding too.
 - **"Runs"**: the selects "Reading model", "Building model", with "A build, a fix, a conflict." as
-  its help, and "Reviewing model"; then the five limits as number fields in the mono font, each with
-  its range as help, "Spend per run, USD" after "Turns a run may take" with "1 to 100. Claude Code
+  its help, and "Reviewing model"; then the six limits as number fields in the mono font, each with
+  its range as help, "Longest check, minutes" after "Minutes a run may take", "Spend per run, USD" after "Turns a run may take" with "1 to 100. Claude Code
   ends a run that reaches it." as its own. The project page's settings summary shows no limit, the
   spend among them.
 - **"Usage"**: its id `usage`, which "Raise the budget" on "Waiting for you", the project's page
@@ -455,11 +455,11 @@ bar:
 
 The Save bar, the region "Save the settings", is one bar at the foot of the form: a mono count of
 unsaved changes, "No unsaved changes", "1 unsaved change" or "<n> unsaved changes", counting each
-of the twenty-five settings that differs from the settings as last read or saved; then "Undo changes",
+of the twenty-six settings that differs from the settings as last read or saved; then "Undo changes",
 a ghost, disabled with nothing changed, which puts the form back to the settings as last read or
 saved; and "Save", the page's one primary. Save stays enabled with nothing changed, since saving
 the settings once does the setup's settings step. Lines of "Paths" are trimmed and blank ones
-dropped as it is saved. "Save" puts all twenty-five in one `PUT`, never the preset, and then says
+dropped as it is saved. "Save" puts all twenty-six in one `PUT`, never the preset, and then says
 "Saved."; a limit that is not a whole number is named under its field and nothing is sent; a value
 Dev flow refuses is shown under its field as the field's error, from the problem's `errors`; any
 other failure is the alert "The settings were not saved. Try again.", and what was typed is kept.
@@ -1983,7 +1983,7 @@ in `src/DevFlow/Cards/`.
 
 ### Settings
 
-Twenty-five, and only the twenty-five something reads or will read, with the preset they match, see "Presets" below:
+Twenty-six, and only the twenty-six something reads or will read, with the preset they match, see "Presets" below:
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -2002,6 +2002,7 @@ Twenty-five, and only the twenty-five something reads or will read, with the pre
 | `model_building` | `opus` | The model of a build, a fix, a conflict and a feature's fix, see "Jobs" |
 | `model_reviewing` | `opus` | The model of a card's review and a feature's review |
 | `run_minutes` | 90 | The longest a run may take, 10 to 240; the worker ends it then. A run is lost by its heartbeat, never by its time, see "A lost run" under "Jobs" |
+| `check_minutes` | 30 | The longest the project's check may take, a whole number of minutes from 5 to 120: a card's check, a recheck, the recipe's check and a trial's. Every job carries it as `limits.check_minutes` and the worker ends the check at it, see step 7 of "A build job" under "The worker"; a check, a recheck and a trial run nothing else, so it is their run's `run_minutes` too. The settings page shows it beside the other limits as "Longest check, minutes", with "5 to 120". The route refuses a value out of range with 422 naming it, and a request that leaves it out with 400. Outside every preset |
 | `run_turns` | 200 | The most turns a run may take, 20 to 1000, which Claude Code enforces |
 | `run_budget_usd` | 25 | The most a run may cost, a whole number of US dollars from 1 to 100, which Claude Code enforces as `--max-budget-usd`, overshooting by about a turn; on the subscription it is Claude Code's estimate. Reached, the run fails in the card, "it reached its budget of <n> USD". The route takes any number and refuses one with a fraction with 422 naming it, as it does one out of range. Outside every preset |
 | `fix_rounds_card` | 3 | The fix rounds a card's reviews may start, 0 to 10; a `changes` verdict after them stops the card, see "Fixing" |
@@ -2074,14 +2075,14 @@ not; without a link nobody is known to be him, and nothing is trusted. A login i
 letters, digits and single hyphens, with no hyphen at either end, GitHub's rule. Who changes a label
 is read by the list too, see "Cards" below.
 
-- `GET /devflow/api/projects/{id}/settings` answers the twenty-five, `preset`, `ci_grant` and `actions_grant`,
+- `GET /devflow/api/projects/{id}/settings` answers the twenty-six, `preset`, `ci_grant` and `actions_grant`,
   `{"pickup_label", "hold_label", "attention_label", "review_label", "owner_task_label", "waits_for_owner",
   "wait_when_marked", "wait_when_paths", "wait_when_decision", "wait_paths", "trusted_logins",
   "model_reading", "model_building", "model_reviewing", "run_minutes", "run_turns",
   "run_budget_usd", "fix_rounds_card", "fix_rounds_feature", "questions", "daily_token_budget", "runs_on",
-  "api_daily_usd", "agents_change_ci", "rerun_failed_ci"}`, the three conditions, `questions`, `agents_change_ci` and `rerun_failed_ci` booleans, `wait_paths` a list of
+  "api_daily_usd", "agents_change_ci", "check_minutes", "rerun_failed_ci"}`, the three conditions, `questions`, `agents_change_ci` and `rerun_failed_ci` booleans, `wait_paths` a list of
   patterns in their order, `trusted_logins` a list of `{"login", "mine"}`, the caller's linked login
-  first with `mine` true, then the others in the order they were given, the five limits whole
+  first with `mine` true, then the others in the order they were given, the six limits whole
   numbers, `daily_token_budget` a number of tokens or null, `api_daily_usd` whole US dollars or null, and `preset` one of `fully_automatic`, `guided`, `only_i_merge` and `custom`, computed
   and never stored. `ci_grant` is whether the project's installation has granted the app
   `workflows: write`, which `agents_change_ci` needs: `granted`, `not_granted` for `read`, nothing,
@@ -2091,12 +2092,12 @@ is read by the list too, see "Cards" below.
   app `actions: write`, which `rerun_failed_ci` needs, in the same three words, `not_granted` for
   `read`, nothing or no such installation, read the same way through `ICodeHost.ActionsGranted` by
   `CiGrant.ReadActions`, and never stored. Another user's project, or none, is `404`.
-- `PUT /devflow/api/projects/{id}/settings` takes all twenty-five, `trusted_logins` as a list of logins,
+- `PUT /devflow/api/projects/{id}/settings` takes all twenty-six, `trusted_logins` as a list of logins,
   and answers them as saved, with the preset they match and `ci_grant` and `actions_grant` read as
   above. A `preset`, `ci_grant` or `actions_grant` sent with them is not read. `agents_change_ci`
   and `rerun_failed_ci` left out are each `400`, as
   `daily_token_budget` is, so a client that does not know it cannot switch it off by saving, and
-  so is `owner_task_label`, so one cannot put its default back. One that breaks a rule, or is missing, is `422`, a validation problem
+  so is `owner_task_label`, so one cannot put its default back, and `check_minutes`, for the same reason. One that breaks a rule, or is missing, is `422`, a validation problem
   whose `errors` names each field, and nothing changes: a label that is another's whatever its case,
   named on the later of the two, `sometimes` with no condition ticked, under `waits_for_owner`, a
   pattern that breaks a rule, under `wait_paths` with the first one named, a model outside the three
@@ -2128,7 +2129,10 @@ policy is forced, so the migration lifts it for that one update and forces it ag
 project there was the 25 every job carried before, checked to be from 1 to 100. From
 `migrations/0079_owner_task_label.sql`, `owner_task_label`, `text`, `owner-task` by default, held
 to the other labels' checks and different from each whatever the case; the migration gives a
-project that already named a label `owner-task` the owner step label `owner-task-1`. A
+project that already named a label `owner-task` the owner step label `owner-task-1`. From
+`migrations/0087_check_minutes.sql`, `check_minutes`, `int`, 30 by default, the limit every check
+had before, checked to be from 5 to 120; the migration also lowers the check on `runs.run_minutes`
+from 10 to 5, since a check, a recheck and a trial record the check's minutes as their run's. A
 trigger on `projects`
 makes a project's row when the project is made, running as the caller, and the migration made one
 for every project before it.
@@ -2147,7 +2151,7 @@ The mode is `project_settings.runs_by`, `always` or `schedule`, and the windows 
 `project_schedules`, `(project_id, user_id, id, name, days, from_time, to_time, active, position)`,
 guarded like every scoped table, a name unique in its project whatever its case. The zone is
 `user_settings`, `(user_id, time_zone)`, guarded the same way, a user without a row in
-`Europe/Stockholm`. Neither is one of the twenty-five settings: each saves at once through its own
+`Europe/Stockholm`. Neither is one of the twenty-six settings: each saves at once through its own
 route, never through the settings page's "Save".
 
 **The rules**, which the route checks and the table's checks repeat:
@@ -3470,6 +3474,21 @@ bash devflow/tests/image/base-image.test.sh
   setting, rows 25 to 27 of "The merge check", and the setup run writes the list, as its brief,
   `Briefs/setup.md`, asks.
 
+**What a check may rely on**, besides a clean clone of the commit it checks run as `agent` with
+the project's values, `HOME`, `PATH`, `LANG` and `CI=true`, see step 7 of "A build job" under "The
+worker":
+
+- `DEVFLOW_BASE_COMMIT`, the commit a card's branch was made from, present in the clone, so the
+  check can scope itself to what the card changed, `git diff "$DEVFLOW_BASE_COMMIT"...HEAD`, as the
+  platform's own `scripts/dev/gate.sh` scopes with the merge base. It is not set on a check of the
+  recipe or a trial, which are no card's, and a check must then check everything.
+- `DEVFLOW_CACHE_DIR`, a folder the agent owns that outlives the job on its worker, so the check
+  can keep its build caches there between checks. It starts empty whenever the worker is rebuilt,
+  for a new recipe, or replaced. It is a hint: Dev flow never reads it, a check that does not trust
+  it ignores it, and the project's CI on GitHub stays the clean, independent check.
+- At most the project's `check_minutes`, "Longest check, minutes", 30 by default and up to 120,
+  after which the check is ended and fails.
+
 **The recipe route**, `GET /devflow/api/worker/recipe`, in `src/DevFlow/Recipes/`, under the
 worker scheme, so reached with a slot's key, which the machine program fetches it with before it
 builds the slot's worker: the key's project's `.devflow/Dockerfile`, from `FolderFile`, read as the app at the
@@ -3655,9 +3674,10 @@ agent: its `card` is null, its `brief` and `model` empty, its `credential` null 
 `report_schema` null; `branch` and `base` are the default branch, `to_check` holds `version`, the
 worker's, and `commit`, the default branch's head as read with `BranchHead` when it was handed out,
 and `check`, `start` and `url` come from the default branch's `project.json`, with a key that only
-fetches and `limits.minutes` 30. The worker clones the repository, names `to_check.commit` as the
+fetches and `limits.minutes` and `limits.check_minutes` the project's `check_minutes`, 30 by
+default. The worker clones the repository, names `to_check.commit` as the
 branch in its own repository, runs the check as `agent` on a clean clone of it with `CI=true`, as a
-build's check runs, for at most 30 minutes, and, when it passed and `start` and `url` are set,
+build's check runs, for at most those minutes, and, when it passed and `start` and `url` are set,
 starts the project from another clean clone and takes its address at both sizes as "Screenshots"
 takes a page, named `<page>-desktop` and `<page>-phone` from the address's path. Its result is
 `succeeded` when the check ran, whatever its exit code, with `report` null, `check` required and
@@ -3888,8 +3908,8 @@ has not begun it, as it has begun none of its workers.
 **Its check** is the commit's own `project.json` `check`, run exactly as a card's check: the worker
 is handed a check job, `kind` `check`, with `to_check` naming the commit as its `version` and its
 `commit`, the default branch as `branch` and `base`, the commit's `check`, no `start` and no `url`,
-so no pictures are taken, the project's values, a key that only fetches and `limits.minutes` 30, the
-check limit; the worker runs it on a clean clone of that commit, as `agent`, see "The check job"
+so no pictures are taken, the project's values, a key that only fetches and `limits.minutes` and `limits.check_minutes` the project's
+`check_minutes`, the check limit; the worker runs it on a clean clone of that commit, as `agent`, see "The check job"
 under "Setting up a project", and sends its result as a check's. Its run is of kind `trial`, names
 the trial in `runs.trial_id`, and is the trial's only one. It is handed out under the project's
 lock while the project is not stopped, paused, past its daily budget, outside its schedules or
@@ -4209,9 +4229,25 @@ and `/work/<job>/`, the agent's, where root writes nothing:
    head into the handover folder, `check.bundle`, the agent clones it into `/work/<job>/check`, and
    the job's `check` runs there as `agent`, `sh -c` with standard error joined to standard output,
    in an environment of the project's values the job carried, then
-   `HOME`, `PATH`, `LANG` and `CI=true`, which win, for at most 30 minutes. Its exit code and the last 200
-   lines of its output go in the result; past 30 minutes it is ended and its output says so. When
+   `HOME`, `PATH`, `LANG`, `CI=true`, `DEVFLOW_CACHE_DIR` and `DEVFLOW_BASE_COMMIT`, which win,
+   for at most the job's `limits.check_minutes`, the project's `check_minutes`, or 30 minutes when
+   the job carries none. Its exit code and the last 200 lines of its output go in the result; past
+   its limit it is ended and its output says "The check ran past <n> minutes and was ended". When
    the agent failed the check does not run, since Dev flow judges the failure first.
+
+   `DEVFLOW_BASE_COMMIT` is the commit the job's branch was made from, where the branch at its head
+   parts from its base, `git merge-base` of the two read by root in its own repository: for a
+   card's build or fix, the base's head when its branch was made, the feature's branch or the
+   default branch; for a recheck, the base Dev flow brought in; for a conflict, the default
+   branch's commit it merged. It is an ancestor of the head, so the check's clone, made from a
+   bundle of the head, holds it, and `git cat-file -e "$DEVFLOW_BASE_COMMIT"` succeeds there. A
+   check of the recipe, and so a trial, is no card's and is given none, and neither is a check
+   whose base git cannot find, which the job's log says; a check that scopes itself by it checks
+   everything then. `DEVFLOW_CACHE_DIR` is `/home/agent/.cache/devflow`, owned by `agent` and
+   made before every check, which no job removes: it lasts while the worker's container lives and
+   is gone when it is rebuilt or replaced, since it is in the container's own filesystem, never a
+   volume, a mount or a tmpfs. Dev flow never reads either; what a check may do with them is "The
+   format of `.devflow/`" under "Starting a worker".
 8. **The push**, whatever the check said, and for a card's build or fix only when the branch has a
    commit beyond its base, the rule a stop keeps: with none, from an agent that failed or changed
    nothing, root logs "<branch> has nothing beyond <base>, so nothing is pushed.", and the result's
@@ -4604,7 +4640,7 @@ queued; moves it to `building`; records a run for the worker; and answers `200` 
 | `push_key`, `push_key_expires_at` | A key the app made for this job, narrowed to fetching and pushing the repository's code, `Push`, never `PushCi` whatever `ci_changes` says, and when it stops working, an hour on |
 | `ci_changes` | Whether the run may push changes to the project's `.github/workflows/`, decided when the job is handed out and recorded on the run as `ci_changes`, `migrations/0074_run_ci_changes.sql`: for a build, a card's fix, a feature's fix, a setup and a setup's fix, `allowed` when `agents_change_ci` is on and the installation's grant, read through `ICodeHost.WorkflowsGranted` and kept five minutes, is `granted`; `not_granted` when it is on and the grant is not granted or could not be read; and `off` otherwise. A conflict reads the grant alone, whatever `agents_change_ci` says: `base_only` when it is `granted`, and `not_granted` otherwise, `migrations/0078_run_ci_changes_base_only.sql`; its merge may carry what its base changed in `.github/workflows/` and nothing more, which the worker's root checks, see "A conflict job" under "The worker". A reading and every review carry `off` and read no grant. The push key route follows it, see "A fresh push key", and the worker checks the work against it before its push, step 8 of "A build job"; the brief says it, see "The brief". The worker refuses a job with any other value as a protocol error, outside the card |
 | `committer` | `name` and `email`, the app's bot, `<app-slug>[bot]` and `<id>+<app-slug>[bot]@users.noreply.github.com`, read once from GitHub's `GET /users/<app-slug>[bot]` and kept; `devflow-fake[bot]` with a fixed address in the fake mode |
-| `limits` | `turns`, `budget_usd` and `minutes`, the project's `run_turns`, `run_budget_usd` and `run_minutes` when the job was handed out, 200, 25 and 90 by default |
+| `limits` | `turns`, `budget_usd` and `minutes`, the project's `run_turns`, `run_budget_usd` and `run_minutes` when the job was handed out, 200, 25 and 90 by default, and `check_minutes`, its `check_minutes`, 30 by default, the longest its check may take; a check, a recheck and a trial, which run no agent, carry 0 turns and 0 spend, and their `check_minutes` as `minutes` too. A worker reads a job without `check_minutes`, from a Dev flow before it, as 30 |
 | `model` | The model Claude Code runs on, given as `--model`: the project's `model_building` for a build, a fix, a conflict and a feature's fix, its `model_reviewing` for a review of a card or of a feature, its `model_reading` for a reading, `opus` by default; read when the job was handed out |
 | `to_resolve` | For a conflict, `feature_commit`, the commit the feature's branch is at, and `default_commit`, the default branch's commit to bring in; null on any other job |
 | `to_review_feature` | For a whole feature's review, what it reads besides the code, see "Reviewing a feature"; null on any other job |
@@ -4634,7 +4670,7 @@ project and the project's wait after failures still hold it. `Dispatcher.HandOut
 default branch's `project.json` and a key that only fetches, `Fetch`, outside the lock, then takes
 the card under it, `JobStore.ClaimRecheck`, with `FOR UPDATE SKIP LOCKED`, recording a run of kind
 `recheck`, `migrations/0077_recheck_runs.sql`, on the build's branch and the base its newest run
-used, with the merge commit as its `head_commit` from the start and the check's 30 minutes. The job
+used, with the merge commit as its `head_commit` from the start and the project's `check_minutes` as its run's minutes. The job
 carries the card, its branch and base, that `check`, an empty `brief`, `model`, `start` and `url`, a
 null `credential` and `report_schema`, the project's values and `to_recheck`. Its result is a
 check's: `succeeded` with `check` and no report, or `failed`, never with pictures, and it names no

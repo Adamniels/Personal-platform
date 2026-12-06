@@ -58,6 +58,7 @@ const DEFAULTS: ProjectSettings = {
 	run_budget_usd: 25,
 	fix_rounds_card: 3,
 	fix_rounds_feature: 3,
+	check_minutes: 30,
 	questions: true,
 	daily_token_budget: null,
 	runs_on: "subscription",
@@ -110,6 +111,7 @@ const answered = (settings: SettingsRequest): ProjectSettings => ({
 	runs_on: settings.runs_on ?? "",
 	api_daily_usd: settings.api_daily_usd ?? null,
 	agents_change_ci: settings.agents_change_ci ?? false,
+	check_minutes: settings.check_minutes ?? 0,
 	rerun_failed_ci: settings.rerun_failed_ci ?? true,
 	// The settings route answers it but never takes it.
 	worker_memory_gb: 2,

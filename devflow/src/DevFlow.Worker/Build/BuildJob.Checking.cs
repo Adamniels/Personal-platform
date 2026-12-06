@@ -9,8 +9,8 @@ namespace DevFlow.Worker.Build;
 /// A check job, as Settled in the slice "The check at registration": root clones the repository with
 /// the job's key, which only fetches, into its own bare repository and names the commit it was
 /// handed as the default branch there, in its own repository, which never pushes; the project's
-/// check runs as <c>agent</c> on a clean clone of that commit, as a build's does, for at most 30
-/// minutes; and when it passed and the job has a start and an address, the project is started from
+/// check runs as <c>agent</c> on a clean clone of that commit, as a build's does, for at most the
+/// project's check minutes; and when it passed and the job has a start and an address, the project is started from
 /// another clean clone and its address taken at both sizes. The result is the check's exit code, its
 /// last 200 lines and the pictures' bytes, which go to Dev flow, since nothing is pushed. No agent
 /// runs and no push key is asked for. Whatever stops the check from running is a failure outside,

@@ -328,8 +328,9 @@ internal sealed class Bench : IAsyncDisposable
     }
 }
 
-/// <summary>A process the worker started, and as which of its two users.</summary>
-internal sealed record Started(string As, ProcessSpec Spec);
+/// <summary>A process the worker started, as which of its two users, and the time limit it was
+/// given.</summary>
+internal sealed record Started(string As, ProcessSpec Spec, TimeSpan TimeLimit);
 
 /// <summary>Starts real processes as the test, and records each, as the user the worker meant it
 /// for. Each runs with a cancellation of its own, linked to the caller's, so <see cref="EndAll"/>
@@ -357,7 +358,7 @@ internal sealed class RecordingStarter(string user) : IProcessStarter
     {
         lock (_started)
         {
-            _started.Add(new Started(user, spec));
+            _started.Add(new Started(user, spec, timeLimit));
         }
 
         var own = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

@@ -6,7 +6,7 @@
 // what its runs run on, the daily cap on the API key and the daily budget in millions of tokens; when it runs, always or by its schedules; and its
 // values. On the API key, alone or continuing on it at the subscription's usage limit, the usage
 // card asks for the daily cap on the key in US dollars. A preset fills in the settings it covers in the form, and the side column names the
-// preset the form matches, or Custom. All twenty-four settings are saved together with one Save,
+// preset the form matches, or Custom. All twenty-six settings are saved together with one Save,
 // never the preset, and a value Dev flow refuses is named under its field; when it runs, its
 // schedules and the time zone, and its values are saved at once through their own routes. See
 // "Settings" and "Schedules" in devflow/README.md.
@@ -112,7 +112,7 @@ export const installationPage = (installation: number) =>
  * the page and a test's own in a test. */
 export type SettingsApi = {
 	loadSettings: (id: string) => Promise<ProjectSettings>;
-	/** Saves all twenty-five and answers them as saved. */
+	/** Saves all twenty-six and answers them as saved. */
 	saveSettings: (
 		id: string,
 		settings: SettingsRequest,
@@ -268,6 +268,7 @@ type ModelField = "model_reading" | "model_building" | "model_reviewing";
 
 type LimitField =
 	| "run_minutes"
+	| "check_minutes"
 	| "run_turns"
 	| "run_budget_usd"
 	| "fix_rounds_card"
@@ -300,7 +301,7 @@ const MODEL_NAMES: { value: string; name: string }[] = [
 	{ value: "haiku", name: "Haiku" },
 ];
 
-/** The five limits, each with the range Dev flow takes, which the field
+/** The six limits, each with the range Dev flow takes, which the field
  * offers too and its help says, or help of its own that says it. */
 const LIMITS: {
 	field: LimitField;
@@ -314,6 +315,12 @@ const LIMITS: {
 		label: "Minutes a run may take",
 		min: 10,
 		max: 240,
+	},
+	{
+		field: "check_minutes",
+		label: "Longest check, minutes",
+		min: 5,
+		max: 120,
 	},
 	{
 		field: "run_turns",
@@ -351,6 +358,7 @@ type LimitTexts = Record<LimitField, string>;
 
 const asTexts = (settings: ProjectSettings): LimitTexts => ({
 	run_minutes: String(settings.run_minutes),
+	check_minutes: String(settings.check_minutes),
 	run_turns: String(settings.run_turns),
 	run_budget_usd: String(settings.run_budget_usd),
 	fix_rounds_card: String(settings.fix_rounds_card),
@@ -482,7 +490,7 @@ const PLAIN: (
 	"rerun_failed_ci",
 ];
 
-/** How many of the twenty-five settings the form changes from the settings as
+/** How many of the twenty-six settings the form changes from the settings as
  * last read or saved. */
 export const unsaved = (form: Form, base: ProjectSettings): number => {
 	let count = PLAIN.filter(

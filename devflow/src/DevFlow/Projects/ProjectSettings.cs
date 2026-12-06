@@ -62,6 +62,9 @@ namespace DevFlow.Projects;
 /// <c>.github/workflows/</c>, off by default: "Agents may change CI". Outside every preset, so
 /// turning it on is a choice of its own. Nothing reads it yet; the push key and the worker that will
 /// are a later slice.</param>
+/// <param name="CheckMinutes">The longest the project's check may take, in minutes,
+/// <see cref="RunSettings.CheckMinutesRange"/>: "Longest check, minutes". Outside every
+/// preset.</param>
 /// <param name="RerunFailedCi">Whether CI that failed on the head of a card's or a feature's pull
 /// request is run again once before it waits for the owner, on by default: "Run failed CI again
 /// once". Outside every preset. Read with the run settings by <see cref="Merging.CiReruns"/>, which
@@ -95,6 +98,7 @@ public sealed record ProjectSettings(
     string RunsOn,
     int? ApiDailyUsd = null,
     bool AgentsChangeCi = false,
+    int CheckMinutes = 30,
     bool RerunFailedCi = true,
     int WorkerMemoryGb = WorkerMemory.Default)
 {
@@ -127,13 +131,13 @@ public sealed record ProjectSettings(
         RunSettings.Defaults.Minutes, RunSettings.Defaults.Turns, RunSettings.Defaults.BudgetUsd, RunSettings.Defaults.FixRoundsCard, RunSettings.Defaults.FixRoundsFeature, true, null, Projects.RunsOn.Subscription);
 }
 
-/// <summary>What <c>PUT /devflow/api/projects/{id}/settings</c> takes: all twenty-five, every
+/// <summary>What <c>PUT /devflow/api/projects/{id}/settings</c> takes: all twenty-six, every
 /// time, the trusted accounts as plain logins. The daily budget may be null, for off, but is never
 /// left out: one left out is refused as the request's shape, so a client that does not know it never
 /// switches a budget off by saving; and so are <c>agents_change_ci</c> and <c>rerun_failed_ci</c>,
-/// so one never switches either by saving, and <c>owner_task_label</c>, so one never puts its
-/// default back. The two switches are taken as any JSON value, so a value that is not a boolean is
-/// refused naming it rather than as the request's shape. Memory per worker is not among them: a body that holds it is
+/// so one never switches either by saving, and <c>owner_task_label</c> and <c>check_minutes</c>, so
+/// one never puts their default back. The two switches are taken as any JSON value, so a value that
+/// is not a boolean is refused naming it rather than as the request's shape. Memory per worker is not among them: a body that holds it is
 /// read without it, see <see cref="WorkerMemory"/>.</summary>
 public sealed record SettingsRequest(
     string? PickupLabel,
@@ -160,6 +164,7 @@ public sealed record SettingsRequest(
     string? RunsOn,
     decimal? ApiDailyUsd = null,
     [property: JsonRequired] JsonElement? AgentsChangeCi = null,
+    [property: JsonRequired] int? CheckMinutes = null,
     [property: JsonRequired] JsonElement? RerunFailedCi = null)
 {
     /// <summary>
@@ -174,8 +179,8 @@ public sealed record SettingsRequest(
     /// <c>trusted_logins</c> is a list of GitHub logins, each of GitHub's shape, that holds
     /// <paramref name="mine"/>, the owner's linked login, whatever its case, when he has one; a
     /// login given twice is kept once. Each model is one of <see cref="RunSettings.Models"/>, exactly;
-    /// <c>run_minutes</c>, <c>run_turns</c>, <c>run_budget_usd</c>, <c>fix_rounds_card</c> and
-    /// <c>fix_rounds_feature</c> are within <see cref="RunSettings"/>'s ranges. The spend is taken
+    /// <c>run_minutes</c>, <c>run_turns</c>, <c>run_budget_usd</c>, <c>fix_rounds_card</c>,
+    /// <c>fix_rounds_feature</c> and <c>check_minutes</c> are within <see cref="RunSettings"/>'s ranges. The spend is taken
     /// as any number, so that one with a fraction is refused naming it rather than as the request's
     /// shape, and must be whole. <c>questions</c> is given.
     /// <c>daily_token_budget</c> is null or as <see cref="Usage.DailyBudget.Holds"/> has it.
@@ -246,6 +251,7 @@ public sealed record SettingsRequest(
             ("run_turns", RunTurns, RunSettings.TurnsRange),
             ("fix_rounds_card", FixRoundsCard, RunSettings.RoundsRange),
             ("fix_rounds_feature", FixRoundsFeature, RunSettings.RoundsRange),
+            ("check_minutes", CheckMinutes, RunSettings.CheckMinutesRange),
         })
         {
             if (value is not { } number || !range.Holds(number))
@@ -292,7 +298,7 @@ public sealed record SettingsRequest(
             new ProjectSettings(
                 PickupLabel!, HoldLabel!, AttentionLabel!, ReviewLabel!, OwnerTaskLabel!, WaitsForOwner!, WaitWhenMarked!.Value, WaitWhenPaths!.Value, WaitWhenDecision!.Value, paths, trusted.Listed,
                 ModelReading!, ModelBuilding!, ModelReviewing!, RunMinutes!.Value, RunTurns!.Value, (int)RunBudgetUsd!.Value, FixRoundsCard!.Value, FixRoundsFeature!.Value, Questions!.Value,
-                DailyTokenBudget, RunsOn!, ApiDailyUsd is { } cap ? (int)cap : null, AgentsChangeCi: AgentsChangeCi!.Value.GetBoolean(),
+                DailyTokenBudget, RunsOn!, ApiDailyUsd is { } cap ? (int)cap : null, AgentsChangeCi: AgentsChangeCi!.Value.GetBoolean(), CheckMinutes: CheckMinutes!.Value,
                 RerunFailedCi: RerunFailedCi!.Value.GetBoolean()),
             trusted,
             errors);
@@ -408,7 +414,7 @@ public sealed class ProjectSettingsStore(UserDb database)
                    s.run_turns AS RunTurns, s.run_budget_usd AS RunBudgetUsd, s.fix_rounds_card AS FixRoundsCard, s.fix_rounds_feature AS FixRoundsFeature,
                    s.questions AS Questions, s.daily_token_budget AS DailyTokenBudget, s.runs_on AS RunsOn,
                    s.api_daily_usd AS ApiDailyUsd, s.worker_memory_gb AS WorkerMemoryGb, s.agents_change_ci AS AgentsChangeCi,
-                   s.rerun_failed_ci AS RerunFailedCi
+                   s.check_minutes AS CheckMinutes, s.rerun_failed_ci AS RerunFailedCi
             FROM project_settings s
             LEFT JOIN github_accounts a ON a.user_id = s.user_id
             WHERE s.project_id = @projectId
@@ -422,7 +428,7 @@ public sealed class ProjectSettingsStore(UserDb database)
                 row.PickupLabel, row.HoldLabel, row.AttentionLabel, row.ReviewLabel, row.OwnerTaskLabel, row.WaitsForOwner, row.WaitWhenMarked, row.WaitWhenPaths,
                 row.WaitWhenDecision, row.WaitPaths, TrustedAccounts.Of(row.Mine, row.TrustedLogins).Listed, row.ModelReading, row.ModelBuilding,
                 row.ModelReviewing, row.RunMinutes, row.RunTurns, row.RunBudgetUsd, row.FixRoundsCard, row.FixRoundsFeature, row.Questions, row.DailyTokenBudget, row.RunsOn, row.ApiDailyUsd, row.AgentsChangeCi,
-                row.RerunFailedCi, row.WorkerMemoryGb);
+                row.CheckMinutes, row.RerunFailedCi, row.WorkerMemoryGb);
     }
 
     /// <summary>The repository of the project, through the installation it is reached by, or null
@@ -500,7 +506,7 @@ public sealed class ProjectSettingsStore(UserDb database)
                 model_reading = @ModelReading, model_building = @ModelBuilding, model_reviewing = @ModelReviewing,
                 run_minutes = @RunMinutes, run_turns = @RunTurns, run_budget_usd = @RunBudgetUsd, fix_rounds_card = @FixRoundsCard, fix_rounds_feature = @FixRoundsFeature,
                 questions = @Questions, daily_token_budget = @DailyTokenBudget, runs_on = @RunsOn, api_daily_usd = @ApiDailyUsd,
-                agents_change_ci = @AgentsChangeCi, rerun_failed_ci = @RerunFailedCi,
+                agents_change_ci = @AgentsChangeCi, check_minutes = @CheckMinutes, rerun_failed_ci = @RerunFailedCi,
                 accepted_at = coalesce(accepted_at, CASE WHEN EXISTS (SELECT 1 FROM projects p WHERE p.id = @projectId AND {Setup.SetupStore.SettingsDueSql}) THEN @now END)
             WHERE project_id = @projectId
             RETURNING worker_memory_gb
@@ -532,6 +538,7 @@ public sealed class ProjectSettingsStore(UserDb database)
                 settings.RunsOn,
                 settings.ApiDailyUsd,
                 settings.AgentsChangeCi,
+                settings.CheckMinutes,
                 settings.RerunFailedCi,
                 now,
             },
@@ -578,6 +585,7 @@ public sealed class ProjectSettingsStore(UserDb database)
         public int? ApiDailyUsd { get; init; }
         public int WorkerMemoryGb { get; init; }
         public bool AgentsChangeCi { get; init; }
+        public int CheckMinutes { get; init; }
         public bool RerunFailedCi { get; init; }
     }
 }

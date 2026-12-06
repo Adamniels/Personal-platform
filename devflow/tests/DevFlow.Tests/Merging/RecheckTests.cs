@@ -74,6 +74,8 @@ public sealed class RecheckTests
         // The default branch's project.json's check, on the merge commit, and nothing to start.
         Assert.Equal(Jobs.Jobs.Check, (string)job["check"]!);
         Assert.Equal(("", ""), ((string)job["start"]!, (string)job["url"]!));
+        // The project's check minutes, a new project's 30, as its limit and its run's.
+        Assert.Equal((30, 30), ((int)job["limits"]!["minutes"]!, (int)job["limits"]!["check_minutes"]!));
         // No agent: no brief, model, credential or report's schema; and a key that only fetches.
         Assert.Equal(("", ""), ((string)job["brief"]!, (string)job["model"]!));
         Assert.Null(job["credential"]);

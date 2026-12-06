@@ -988,7 +988,11 @@ commits it first, "Work the agent left uncommitted", rather than lose it or chec
 check runs in the same container, so what the agent installed there is still there, which the
 spec accepts; a project's CI on GitHub is the independent environment. It runs only when the agent
 succeeded, since Dev flow judges a failure before a check, and a check of a run that failed would
-spend up to 30 minutes of a worker on an answer nobody reads.
+spend up to the project's check minutes of a worker on an answer nobody reads. The one thing a
+check is given from outside its clone on purpose is `DEVFLOW_CACHE_DIR`, a folder kept between
+checks on a worker so a check can keep its build caches: the same risk of a stale cache, taken
+knowingly by a project whose check uses it, for checks that finish in time, and bounded, since
+the folder is emptied whenever the worker is rebuilt and CI on GitHub never sees it.
 
 **The branch is pushed whatever the check said, and never forced.** Pushing the work of a failed
 check, or of a run past its time limit, means it is never lost: whether it goes further is Dev

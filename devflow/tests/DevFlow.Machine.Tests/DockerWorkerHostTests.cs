@@ -123,6 +123,32 @@ public sealed class DockerWorkerHostTests : IDisposable
     }
 
     [Fact]
+    public async Task TheCacheIsEmptiedOnRebuild()
+    {
+        // A check's cache, DEVFLOW_CACHE_DIR, is in the worker container's own filesystem, so it
+        // lives as long as the container and no longer: no volume, mount or tmpfs could carry it to
+        // another container, and the base image declares no volume Docker would make one of.
+        var slot = Worker(1);
+        Assert.IsType<StartOutcome.Started>(await Start(slot, "dfw_first"));
+
+        // Rebuilt or replaced, the worker's container is removed and a new one run from the image,
+        // never the old one started again.
+        await _host.Remove(new HostedWorker(slot.Id, "devflow-fodr-1", "running", Recipe, Base, slot.MemoryGb), Ct);
+        Assert.IsType<StartOutcome.Started>(await Start(slot, "dfw_second"));
+
+        Assert.Equal(["run", "rm", "run"], _docker.Calls.Select(call => call[0]).Where(command => command is "run" or "rm" or "start" or "restart" or "commit" or "create"));
+        Assert.Equal(["rm", "-f", "devflow-fodr-1"], Assert.Single(Calls("rm")));
+        Assert.All(Calls("run"), run => Assert.DoesNotContain(run, argument =>
+            argument is "-v" or "--volume" or "--mount" or "--tmpfs" or "--volumes-from"
+            || argument.StartsWith("--volume=", StringComparison.Ordinal)
+            || argument.StartsWith("--mount=", StringComparison.Ordinal)
+            || argument.StartsWith("--tmpfs=", StringComparison.Ordinal)
+            || argument.StartsWith("--volumes-from=", StringComparison.Ordinal)));
+        var image = await File.ReadAllLinesAsync(DevFlow.Tests.Repository.Path("devflow", "worker.Dockerfile"), Ct);
+        Assert.DoesNotContain(image, line => line.TrimStart().StartsWith("VOLUME", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task ANameInTheWayIsReportedNotRemoved()
     {
         _docker.Named("devflow-fodr-1", ("com.docker.compose.project", "fodr"));

@@ -28,11 +28,14 @@ namespace DevFlow.Projects;
 /// <param name="AgentsChangeCi">Whether agents may push changes to the project's
 /// <c>.github/workflows/</c>, "Agents may change CI", read here so handing out a job reads it fresh
 /// with the rest; nothing reads it yet, see <see cref="ProjectSettings.AgentsChangeCi"/>.</param>
+/// <param name="CheckMinutes">The longest the project's check may take, which every job carries and
+/// the worker ends a check at; a check, a trial and a recheck run for it alone, so it is their
+/// run's minutes too.</param>
 /// <param name="RerunFailedCi">Whether CI that failed on the head of a card's pull request or a
 /// feature's is run again once before it waits for the owner, <c>rerun_failed_ci</c>, on by default
 /// and outside every preset, read by <see cref="Merging.CiReruns"/>. See "Failed CI is run again
 /// once" in devflow/README.md.</param>
-public sealed record RunSettings(string ModelReading, string ModelBuilding, string ModelReviewing, int Minutes, int Turns, int BudgetUsd, int FixRoundsCard, int FixRoundsFeature, string RunsOn, bool AgentsChangeCi, bool RerunFailedCi = true)
+public sealed record RunSettings(string ModelReading, string ModelBuilding, string ModelReviewing, int Minutes, int Turns, int BudgetUsd, int FixRoundsCard, int FixRoundsFeature, string RunsOn, bool AgentsChangeCi, int CheckMinutes, bool RerunFailedCi = true)
 {
     /// <summary>The models a setting takes, Claude Code's aliases.</summary>
     public static readonly IReadOnlyList<string> Models = ["opus", "sonnet", "haiku"];
@@ -46,11 +49,14 @@ public sealed record RunSettings(string ModelReading, string ModelBuilding, stri
     /// <summary>What <see cref="BudgetUsd"/> takes.</summary>
     public static readonly Range BudgetUsdRange = new(1, 100);
 
+    /// <summary>What <see cref="CheckMinutes"/> takes.</summary>
+    public static readonly Range CheckMinutesRange = new(5, 120);
+
     /// <summary>What <see cref="FixRoundsCard"/> and <see cref="FixRoundsFeature"/> take.</summary>
     public static readonly Range RoundsRange = new(0, 10);
 
     /// <summary>A new project's, as the table's defaults make them.</summary>
-    public static RunSettings Defaults { get; } = new("opus", "opus", "opus", 90, 200, 25, 3, 3, Projects.RunsOn.Subscription, AgentsChangeCi: false);
+    public static RunSettings Defaults { get; } = new("opus", "opus", "opus", 90, 200, 25, 3, 3, Projects.RunsOn.Subscription, AgentsChangeCi: false, CheckMinutes: 30);
 
     /// <summary>The model a job of <paramref name="kind"/> runs on.</summary>
     public string ModelFor(string kind) => kind switch
@@ -61,8 +67,13 @@ public sealed record RunSettings(string ModelReading, string ModelBuilding, stri
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "No job of this kind runs a model"),
     };
 
-    /// <summary>The limits a job carries: the project's minutes, turns and spend.</summary>
-    public JobLimits Limits => new(Turns, BudgetUsd, Minutes);
+    /// <summary>The limits a job carries: the project's minutes, turns and spend, and its check
+    /// minutes.</summary>
+    public JobLimits Limits => new(Turns, BudgetUsd, Minutes, CheckMinutes);
+
+    /// <summary>The limits a job that runs only the check carries, a check, a trial or a recheck: no
+    /// turns or spend, since it runs no agent, and the check's minutes as the run's.</summary>
+    public JobLimits CheckLimits => new(0, 0m, CheckMinutes, CheckMinutes);
 
     /// <summary>The project's models and limits inside <paramref name="transaction"/>, which runs as
     /// the project's user; null when the user has no such project.</summary>
@@ -73,7 +84,7 @@ public sealed record RunSettings(string ModelReading, string ModelBuilding, stri
             """
             SELECT model_reading AS ModelReading, model_building AS ModelBuilding, model_reviewing AS ModelReviewing,
                    run_minutes AS Minutes, run_turns AS Turns, run_budget_usd AS BudgetUsd, fix_rounds_card AS FixRoundsCard, fix_rounds_feature AS FixRoundsFeature,
-                   runs_on AS RunsOn, agents_change_ci AS AgentsChangeCi, rerun_failed_ci AS RerunFailedCi
+                   runs_on AS RunsOn, agents_change_ci AS AgentsChangeCi, check_minutes AS CheckMinutes, rerun_failed_ci AS RerunFailedCi
             FROM project_settings WHERE project_id = @projectId
             """,
             new { projectId },
