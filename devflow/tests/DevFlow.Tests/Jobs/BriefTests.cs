@@ -333,6 +333,8 @@ public sealed class BriefTests
         Assert.Contains("When a full check would need more than 30 minutes, propose `check_minutes`", brief, StringComparison.Ordinal);
         Assert.Contains("`proposed.check_minutes`", brief, StringComparison.Ordinal);
         Assert.Contains("null when a full check fits in 30", brief, StringComparison.Ordinal);
+        // It is told its own trial runs under what it proposes, so it proposes before the trial.
+        Assert.Contains("your trial and the recipe's check once merged run under the longer of the project's limit", brief, StringComparison.Ordinal);
         Assert.DoesNotContain("as an unprivileged user, with `CI=true`, for at most 30 minutes", brief, StringComparison.Ordinal);
     }
 

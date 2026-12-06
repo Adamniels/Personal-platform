@@ -2002,7 +2002,7 @@ Twenty-six, and only the twenty-six something reads or will read, with the prese
 | `model_building` | `opus` | The model of a build, a fix, a conflict and a feature's fix, see "Jobs" |
 | `model_reviewing` | `opus` | The model of a card's review and a feature's review |
 | `run_minutes` | 90 | The longest a run may take, 10 to 240; the worker ends it then. A run is lost by its heartbeat, never by its time, see "A lost run" under "Jobs" |
-| `check_minutes` | 30 | The longest the project's check may take, a whole number of minutes from 5 to 120: a card's check, a recheck, the recipe's check and a trial's. Every job carries it as `limits.check_minutes` and the worker ends the check at it, see step 7 of "A build job" under "The worker"; a check, a recheck and a trial run nothing else, so it is their run's `run_minutes` too. The settings page shows it beside the other limits as "Longest check, minutes", with "5 to 120". The route refuses a value out of range with 422 naming it, and a request that leaves it out with 400. Outside every preset |
+| `check_minutes` | 30 | The longest the project's check may take, a whole number of minutes from 5 to 120: a card's check, a recheck, the recipe's check and a trial's. Until the settings step is done, the recipe's check and a trial run under the longer of it and the `check_minutes` the newest setup run that succeeded proposed, `SetupRunStore.RecipeCheckMinutes`, see "Setting up a project". Every job carries it as `limits.check_minutes` and the worker ends the check at it, see step 7 of "A build job" under "The worker"; a check, a recheck and a trial run nothing else, so it is their run's `run_minutes` too. The settings page shows it beside the other limits as "Longest check, minutes", with "5 to 120". The route refuses a value out of range with 422 naming it, and a request that leaves it out with 400. Outside every preset |
 | `run_turns` | 200 | The most turns a run may take, 20 to 1000, which Claude Code enforces |
 | `run_budget_usd` | 25 | The most a run may cost, a whole number of US dollars from 1 to 100, which Claude Code enforces as `--max-budget-usd`, overshooting by about a turn; on the subscription it is Claude Code's estimate. Reached, the run fails in the card, "it reached its budget of <n> USD". The route takes any number and refuses one with a fraction with 422 naming it, as it does one out of range. Outside every preset |
 | `fix_rounds_card` | 3 | The fix rounds a card's reviews may start, 0 to 10; a `changes` verdict after them stops the card, see "Fixing" |
@@ -3574,7 +3574,13 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
   keeps its own. Scoping is a speed-up, never a weaker check. What the two variables are is "What a
   check may rely on" under "Starting a worker". Since the check of the recipe and a trial run
   everything, it asks for `proposed.check_minutes` when a full check would need more than 30
-  minutes, and for what needs more than 120 to be said in `unsettled`.
+  minutes, and for what needs more than 120 to be said in `unsettled`. Until the settings step is
+  done, a trial and the check of the recipe run under the longer of the saved `check_minutes` and
+  the one the newest setup run that succeeded proposed, `SetupRunStore.RecipeCheckMinutes`, both
+  their job's `limits` and their run's `run_minutes`: the pull request that shows the proposal opens
+  only after a trial passed, so under the saved 30 a check that needs 45 would never reach the step
+  that accepts it. Nothing is saved by it, and once the step is done, the saved one is the limit,
+  even below the proposal; the brief tells the agent so.
 - **The report**, `DevFlow.Protocol`'s `SetupReport`: `summary`; `proposed`, `preset`
   (`fully_automatic`, `guided` or `only_i_merge`), `why`, `paths` and `check_minutes`, the longest
   check it proposes, 31 to 120, or null when a full check fits the default 30, the one field of an

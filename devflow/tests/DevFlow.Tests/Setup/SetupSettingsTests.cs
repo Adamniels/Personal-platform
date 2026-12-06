@@ -127,6 +127,91 @@ public sealed class SetupSettingsTests
         }
     }
 
+    /// <summary>The setup report <see cref="SetupRunTests.Report"/>, proposing
+    /// <paramref name="minutes"/> as the longest check.</summary>
+    private static JsonObject Proposing(int minutes)
+    {
+        var report = SetupRunTests.Report();
+        report["proposed"]!["check_minutes"] = minutes;
+        return report;
+    }
+
+    /// <summary>The limits of the check job <paramref name="asked"/> handed out, and the minutes its
+    /// run was recorded with, which decide when it is lost.</summary>
+    private static async Task<(int Minutes, int CheckMinutes, int RunMinutes)> Limits(Jobs jobs, HttpContext asked)
+    {
+        Assert.Equal(StatusCodes.Status200OK, asked.Response.StatusCode);
+        var job = (await Workers.Workers.Json(asked)).AsObject();
+        Assert.Equal(Job.RecipeCheck, (string)job["kind"]!);
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        var runMinutes = await admin.QuerySingleAsync<int>(new CommandDefinition(
+            "SELECT run_minutes FROM runs WHERE id = @id", new { id = (Guid)job["job_id"]! }, cancellationToken: Ct));
+        return ((int)job["limits"]!["minutes"]!, (int)job["limits"]!["check_minutes"]!, runMinutes);
+    }
+
+    /// <summary>The harness's worker, built from the version <see cref="Valid"/> put on the default
+    /// branch, says hello and asks for work; its answer.</summary>
+    private static async Task<HttpContext> VersionWorkerAsks(Jobs jobs)
+    {
+        var version = DevFlow.CodeHost.FakeCodeHost.FolderVersion([
+            (".devflow/Dockerfile", System.Text.Encoding.UTF8.GetBytes(SetupRunTests.GoodRecipe)),
+            (".devflow/project.json", System.Text.Encoding.UTF8.GetBytes(Jobs.ProjectFile()))]);
+        var hello = new JsonObject { ["worker_id"] = Jobs.FirstWorker, ["name"] = "fodr-worker", ["recipe_version"] = version, ["base_image"] = Jobs.Image };
+        var said = await Workers.Workers.AsWorker(jobs.Routes.App, Workers.Workers.HelloPath, hello.ToJsonString(), null, Workers.Workers.Bearer(jobs.Key));
+        Assert.Equal(StatusCodes.Status204NoContent, said.Response.StatusCode);
+        return await jobs.Next();
+    }
+
+    /// <summary>
+    /// A large project's proposal reaches the owner: until he has done the settings step, the checks
+    /// of the setup's own recipe, the trial of its head and the check of its version once merged, run
+    /// under the longer of the saved <c>check_minutes</c> and the one the newest setup run that
+    /// succeeded proposed, so a check that needs 45 minutes is not ended at the default 30 before its
+    /// proposal is shown. Nothing is saved by it, and once he has done the step, what he saved is the
+    /// limit, even below the proposal; a proposal under the saved limit never shortens it.
+    /// </summary>
+    [Fact]
+    public async Task TheRecipesChecksRunUnderTheProposalUntilTheStep()
+    {
+        await using (var jobs = await Proposed(Proposing(45)))
+        {
+            // The trial of the setup's head: 45, and the saved setting is still 30.
+            var head = await SetupRunTests.Trying(jobs) ?? throw new InvalidOperationException("no trial");
+            var key = await SetupRunTests.TrialKey(jobs);
+            var worker = Guid.CreateVersion7();
+            Assert.Equal((45, 45, 45), await Limits(jobs, await SetupRunTests.TrialAsks(jobs, key, worker, head)));
+            Assert.Equal(30, (int)(await Settings(jobs))["check_minutes"]!);
+        }
+
+        await using (var jobs = await Proposed(Proposing(45)))
+        {
+            // Merged, the check of its version before the step is done: 45 too.
+            await Valid(jobs);
+            Assert.False(SettingsDone(await SetupRunTests.Steps(jobs)));
+            Assert.Equal((45, 45, 45), await Limits(jobs, await VersionWorkerAsks(jobs)));
+        }
+
+        await using (var jobs = await Proposed(Proposing(45)))
+        {
+            // The owner did the step keeping 30, below the proposal: the version's check is 30.
+            await Valid(jobs);
+            var settings = await Settings(jobs);
+            Assert.Equal(30, (int)settings["check_minutes"]!);
+            await Save(jobs, settings);
+            Assert.True(SettingsDone(await SetupRunTests.Steps(jobs)));
+            Assert.Equal((30, 30, 30), await Limits(jobs, await VersionWorkerAsks(jobs)));
+        }
+
+        await using (var jobs = await Proposed(Proposing(45)))
+        {
+            // A saved limit longer than the proposal is kept.
+            await DevFlow.Tests.Merging.Merged.Sql(jobs, "UPDATE project_settings SET check_minutes = 60 WHERE project_id = @project");
+            var head = await SetupRunTests.Trying(jobs) ?? throw new InvalidOperationException("no trial");
+            var key = await SetupRunTests.TrialKey(jobs);
+            Assert.Equal((60, 60, 60), await Limits(jobs, await SetupRunTests.TrialAsks(jobs, key, Guid.CreateVersion7(), head)));
+        }
+    }
+
     /// <summary>A valid <c>.devflow/</c> is on the default branch and the loop read it, as once the
     /// setup's pull request merged.</summary>
     private static async Task Valid(Jobs jobs)

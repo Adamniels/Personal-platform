@@ -85,8 +85,11 @@ speed-up, never a weaker check: when it cannot tell what a path reaches, it runs
   project's CI timings where its workflows show them, with room to spare.
   When a full check would need more than 30 minutes, propose `check_minutes` in your report's
   `proposed.check_minutes`, the minutes it needs, 31 to 120; it is
-  null when a full check fits in 30. The owner accepts it with the preset. A full check that would
-  need more than 120 minutes is listed in `unsettled` as `other`.
+  null when a full check fits in 30. The owner accepts it with the preset. Until he has,
+  your trial and the recipe's check once merged run under the longer of the project's limit
+  and the one you propose, so a check that needs longer and proposes nothing is ended at the limit
+  and its trial fails. A full check that would need more than 120 minutes is listed in `unsettled`
+  as `other`.
 
 ## How to work
 
