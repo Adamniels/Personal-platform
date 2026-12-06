@@ -16,6 +16,9 @@ public static class DevFlowOpenApi
 {
     public const string Path = "/devflow/api/openapi.json";
 
+    /// <summary>The settings' switches a save takes as any JSON value, see <see cref="SettingsRequest"/>.</summary>
+    private static readonly string[] Switches = ["agents_change_ci", "rerun_failed_ci"];
+
     public static IServiceCollection AddDevFlowOpenApi(this IServiceCollection services) =>
         services.AddOpenApi(options =>
         {
@@ -56,14 +59,29 @@ public static class DevFlowOpenApi
                     schema.Required?.Add("ci_grant");
                 }
 
-                // "Agents may change CI" is taken as any JSON value, so the route names it when it
-                // is not a boolean rather than refusing the request's shape; what it takes is a
-                // boolean, always given.
-                if (context.JsonTypeInfo.Type == typeof(SettingsRequest) && schema.Properties?.ContainsKey("agents_change_ci") == true)
+                // Whether GitHub granted what rerun_failed_ci needs is read as ci_grant is, and
+                // answered in its three words.
+                if (context.JsonTypeInfo.Type == typeof(ProjectSettings) && schema.Properties?.ContainsKey("actions_grant") == true)
                 {
-                    schema.Properties["agents_change_ci"] = new OpenApiSchema { Type = JsonSchemaType.Boolean };
-                    schema.Required ??= new HashSet<string>(StringComparer.Ordinal);
-                    schema.Required.Add("agents_change_ci");
+                    schema.Properties["actions_grant"] = new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.String,
+                        Enum = [.. CiGrant.Values.Select(name => (JsonNode)name)],
+                    };
+                    schema.Required?.Add("actions_grant");
+                }
+
+                // "Agents may change CI" and "Run failed CI again once" are taken as any JSON value,
+                // so the route names one when it is not a boolean rather than refusing the
+                // request's shape; what each takes is a boolean, always given.
+                foreach (var name in Switches)
+                {
+                    if (context.JsonTypeInfo.Type == typeof(SettingsRequest) && schema.Properties?.ContainsKey(name) == true)
+                    {
+                        schema.Properties[name] = new OpenApiSchema { Type = JsonSchemaType.Boolean };
+                        schema.Required ??= new HashSet<string>(StringComparer.Ordinal);
+                        schema.Required.Add(name);
+                    }
                 }
 
                 return Task.CompletedTask;

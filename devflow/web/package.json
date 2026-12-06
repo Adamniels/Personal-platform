@@ -9,6 +9,7 @@
 		"generate:api": "node tools/generate-schema.mjs --write"
 	},
 	"dependencies": {
+		"@atlaskit/pragmatic-drag-and-drop": "4.0.0",
 		"@platform/ui": "file:../../design/ui",
 		"@tanstack/react-query": "5.107.1",
 		"react": "19.3.1",

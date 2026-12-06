@@ -60,6 +60,7 @@ public sealed class SometimesSettingsTests
             ["api_daily_usd"] = null,
             ["agents_change_ci"] = false,
             ["check_minutes"] = 30,
+            ["rerun_failed_ci"] = true,
         };
 
     /// <summary>What the route answers for <paramref name="body"/>: the settings, and the preset
@@ -72,6 +73,7 @@ public sealed class SometimesSettingsTests
         answer["preset"] = preset;
         // Read from the code host as the settings are answered: the fake holds no installation for the project.
         answer["ci_grant"] = "not_granted";
+        answer["actions_grant"] = "not_granted";
         return answer;
     }
 

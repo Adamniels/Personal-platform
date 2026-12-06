@@ -179,6 +179,52 @@ public sealed class IsolationTests
             "SELECT count(*) FROM project_issues", cancellationToken: Ct)));
     }
 
+    /// <summary>
+    /// <c>ci_reruns</c> is guarded like every scoped table: through the door another user neither
+    /// sees a project's re-runs nor changes or deletes them, nor plants one in it; and a re-run
+    /// cannot name a project of another user. See "Failed CI is run again once" in
+    /// devflow/README.md.
+    /// </summary>
+    [Fact]
+    public async Task CiRerunsAreTheUsersOwn()
+    {
+        await using var reading = await Reading.Reading.Start();
+        var project = await reading.Project(Alice);
+        const string insert = """
+            INSERT INTO ci_reruns (id, project_id, user_id, head_commit, run_ids, checks, requested_at)
+            VALUES (@id, @project, @user, @head, '{7}', '{ci-ok}', now())
+            """;
+        await reading.Door.InUserTransaction(Alice, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            insert, new { id = Guid.CreateVersion7(), project, user = Alice, head = new string('a', 40) }, transaction, cancellationToken: Ct)), Ct);
+
+        async Task<long> Count(Guid user) => await reading.Door.InUserTransaction(user, transaction => transaction.Connection!.QuerySingleAsync<long>(new CommandDefinition(
+            "SELECT count(*) FROM ci_reruns", transaction: transaction, cancellationToken: Ct)), Ct);
+        Assert.Equal(1, await Count(Alice));
+        Assert.Equal(0, await Count(Bob));
+
+        // Aimed at Alice's re-run by her project, as Bob: it is not there for him.
+        foreach (var change in new[] { "UPDATE ci_reruns SET outcome = 'passed', decided_at = now() WHERE project_id = @project", "DELETE FROM ci_reruns WHERE project_id = @project" })
+        {
+            Assert.Equal(0, await reading.Door.InUserTransaction(Bob, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                change, new { project }, transaction, cancellationToken: Ct)), Ct));
+        }
+
+        // Nor can he plant one as her, nor one of his own in her project.
+        var asHer = await Assert.ThrowsAsync<PostgresException>(() => reading.Door.InUserTransaction(Bob, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            insert, new { id = Guid.CreateVersion7(), project, user = Alice, head = new string('b', 40) }, transaction, cancellationToken: Ct)), Ct));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, asHer.SqlState);
+        Assert.Contains("row-level security", asHer.MessageText, StringComparison.Ordinal);
+        var planted = await Assert.ThrowsAsync<PostgresException>(() => reading.Door.InUserTransaction(Bob, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            insert, new { id = Guid.CreateVersion7(), project, user = Bob, head = new string('c', 40) }, transaction, cancellationToken: Ct)), Ct));
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, planted.SqlState);
+
+        await using var admin = await reading.Database.OpenAdmin(Ct);
+        Assert.Equal("running", await admin.QuerySingleAsync<string>(new CommandDefinition(
+            "SELECT outcome FROM ci_reruns WHERE project_id = @project", new { project }, cancellationToken: Ct)));
+        Assert.Equal(1, await admin.QuerySingleAsync<long>(new CommandDefinition(
+            "SELECT count(*) FROM ci_reruns", cancellationToken: Ct)));
+    }
+
     [Fact]
     public async Task TheDoorTakesOnlyAUser()
     {

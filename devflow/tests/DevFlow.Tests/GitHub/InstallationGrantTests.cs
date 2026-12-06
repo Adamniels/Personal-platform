@@ -14,7 +14,9 @@ namespace DevFlow.Tests.GitHub;
 /// "Agents may change CI" needs: read as the app, <c>GET /app/installations/{id}</c>, for the
 /// project's installation, granted only for <c>"write"</c>, and kept for five minutes; against the
 /// fake code host and against the GitHub adapter's request, with GitHub's documented answer in
-/// contracts/github/installation.json. See "Settings" in devflow/README.md.
+/// contracts/github/installation.json. Whether it has granted <c>actions: write</c>, which running
+/// failed CI again needs, is read from the same read of it, kept the same five minutes. See
+/// "Settings" in devflow/README.md.
 /// </summary>
 public sealed class InstallationGrantTests
 {
@@ -152,5 +154,83 @@ public sealed class InstallationGrantTests
         var installation = Fixture.Node("installation.json");
         Assert.Equal(GitHubHost.Platform.Installation, (long)installation["id"]!);
         Assert.Equal("write", (string?)installation["permissions"]!["workflows"]);
+    }
+
+    /// <summary>The recorded installation with <c>actions</c> set to <paramref name="actions"/>, or
+    /// left out when null.</summary>
+    private static string InstallationGranting(string? actions)
+    {
+        var installation = Fixture.Node("installation.json").AsObject();
+        var permissions = installation["permissions"]!.AsObject();
+        permissions.Remove("actions");
+        if (actions is not null)
+        {
+            permissions["actions"] = actions;
+        }
+
+        return installation.ToJsonString();
+    }
+
+    [Fact]
+    public async Task ActionsGrantIsReadFromTheInstallation()
+    {
+        // Granted for write alone, not for read or nothing.
+        foreach (var (actions, granted) in new (string?, bool)[] { ("write", true), ("read", false), (null, false) })
+        {
+            using var host = new GitHubHost();
+            host.Stub.Answer = request => request.Path == InstallationPath
+                ? StubGitHub.Json(InstallationGranting(actions))
+                : new HttpResponseMessage(HttpStatusCode.NotFound);
+            Assert.Equal(granted, Results.Value(await host.CodeHost.ActionsGranted(GitHubHost.User, GitHubHost.Platform, Ct)));
+        }
+
+        // The recorded installation grants Actions to write.
+        Assert.Equal("write", (string?)Fixture.Node("installation.json")["permissions"]!["actions"]);
+
+        // One read of the installation serves both grants for five minutes, whichever is asked
+        // first.
+        using (var host = new GitHubHost())
+        {
+            host.Stub.Answer = request => request.Path == InstallationPath
+                ? StubGitHub.Json(Fixture.Text("installation.json"))
+                : new HttpResponseMessage(HttpStatusCode.NotFound);
+            Assert.True(Results.Value(await host.CodeHost.ActionsGranted(GitHubHost.User, GitHubHost.Platform, Ct)));
+            Assert.True(Results.Value(await host.CodeHost.WorkflowsGranted(GitHubHost.User, GitHubHost.Platform, Ct)));
+            host.Time.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+            Assert.True(Results.Value(await host.CodeHost.ActionsGranted(GitHubHost.User, GitHubHost.Platform, Ct)));
+            var read = Assert.Single(host.Stub.Requests);
+            Assert.Equal(HttpMethod.Get, read.Method);
+            Assert.Equal(InstallationPath, read.Path);
+            Assert.Empty(host.Stub.TokenRequests);
+
+            // At five minutes, read again, once for both.
+            host.Stub.Answer = request => StubGitHub.Json(InstallationGranting("read"));
+            host.Time.Advance(TimeSpan.FromSeconds(1));
+            Assert.True(Results.Value(await host.CodeHost.WorkflowsGranted(GitHubHost.User, GitHubHost.Platform, Ct)));
+            Assert.False(Results.Value(await host.CodeHost.ActionsGranted(GitHubHost.User, GitHubHost.Platform, Ct)));
+            Assert.Equal(2, host.Stub.Requests.Count);
+        }
+
+        // Not found for an installation GitHub does not have.
+        using (var host = new GitHubHost())
+        {
+            host.Stub.Answer = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
+            Assert.IsType<CodeHostResult<bool>.NotFound>(await host.CodeHost.ActionsGranted(GitHubHost.User, GitHubHost.Platform, Ct));
+        }
+
+        // Unavailable when GitHub does not answer, or answers without permissions; never kept.
+        foreach (var failure in new Func<HttpResponseMessage>[]
+        {
+            () => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+            () => throw new HttpRequestException("the network is down"),
+            () => StubGitHub.Json("{\"id\": 41}"),
+        })
+        {
+            using var host = new GitHubHost();
+            host.Stub.Answer = _ => failure();
+            Assert.IsType<CodeHostResult<bool>.Unavailable>(await host.CodeHost.ActionsGranted(GitHubHost.User, GitHubHost.Platform, Ct));
+            host.Stub.Answer = _ => StubGitHub.Json(Fixture.Text("installation.json"));
+            Assert.True(Results.Value(await host.CodeHost.ActionsGranted(GitHubHost.User, GitHubHost.Platform, Ct)));
+        }
     }
 }

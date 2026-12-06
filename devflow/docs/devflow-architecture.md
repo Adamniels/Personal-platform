@@ -168,6 +168,7 @@ keeps the three apart. Each key is asked for with exactly its purpose's permissi
 | `Post` | `issues: write`, `pull_requests: write`, `metadata: read` | opening a pull request or an issue, commenting, labelling |
 | `Merge` | `contents: write`, `pull_requests: read`, `metadata: read` | merging only, a pull request or a base brought into a branch |
 | `MergeCi` | `contents: write`, `workflows: write`, `metadata: read` | bringing in a base that changed `.github/workflows/` since the branch parted from it |
+| `RerunCi` | `actions: write`, `metadata: read` | reading a commit's GitHub Actions workflow runs and running the failed jobs of one again |
 
 Only `PushCi` and `MergeCi` ask for `workflows`. Only the push key route makes a `PushCi` key, for
 a run whose `ci_changes` was recorded `allowed` when its job was handed out, the project's owner
@@ -188,9 +189,20 @@ exactly its permissions, held one by one in the tests. The route follows the run
 setting as it is now, so a run keeps what it was handed even when the owner changes the setting
 meanwhile; turning it off takes effect from the next run handed out, and a run already under way
 with `allowed` may still push a workflow change, which, as every change under `.github/`, waits for
-him at merge. A write key is
+him at merge.
+
+Only `RerunCi` asks for `actions`, and it has a key of its own rather than Actions on the read
+token: a token request naming a permission the installation has not granted fails whole, so
+Actions on the read token would stop every read on an installation that has not accepted it.
+Listing a commit's workflow runs needs Actions read, which `actions: write` holds, so
+`ICodeHost.WorkflowRuns` and `ICodeHost.RerunFailedJobs` each ask for a `RerunCi` key themselves,
+and without the grant both are not found. `ActionsGranted` answers whether it is granted, from the
+same kept read of the installation as `WorkflowsGranted`.
+
+A write key is
 never kept: each `ForWrite` asks GitHub for a new one, so a push key handed to one worker is never
-another's, and no write key is ever used to read. A write refuses a key for another purpose or
+another's, and no write key is used to read, but for `RerunCi` listing a commit's workflow runs,
+which only it can. A write refuses a key for another purpose or
 repository before GitHub is asked, so a bug that hands a push key to a merge fails loudly rather
 than at GitHub. GitHub answers `422` when the installation has not granted a permission asked for,
 which reads as not found, as a repository outside the installation does.
@@ -208,8 +220,10 @@ key; the post and merge keys are the later slices'.
 
 The reads cannot reach a write key: `ReadPathTests` reads the compiled code and fails if anything
 under `Reading/` or `Runner/`, or anything a read of the adapter runs, through its helpers, lambdas
-and async state machines, names an `AppWriteToken` or a `WritePurpose`. `AppWriteTokenTests` holds
-each purpose's request body, that only `PushCi` and `MergeCi` name `workflows` and only a bring in takes `MergeCi`, and that only the two issuers make a key.
+and async state machines, names an `AppWriteToken` or a `WritePurpose`, or calls `WorkflowRuns` or `RerunFailedJobs`, the two
+operations that ask for a key themselves and so are not reads. `AppWriteTokenTests` holds
+each purpose's request body, that only `PushCi` and `MergeCi` name `workflows`, only `RerunCi` names `actions` and the read
+token never does, and only a bring in takes `MergeCi`, and that only the two issuers make a key.
 
 **Reading cheaply.** The program will ask GitHub about every pull request it follows once a minute.
 Each answer is remembered, in memory, per installation, media type and address, with its `ETag`,
@@ -674,7 +688,15 @@ second card or a second feature.
 a card on its own stays one when sub-issues are added, and a closed sub-issue is a card only when
 Dev flow built it, meaning it has started. Both need the card's stored state, which `CardStore`
 reads inside the read's transaction; `CardPicker` reads only the code host. So a card taken by a
-worker while the read ran is seen as started rather than turned into a feature.
+worker before the read's store began is seen as started rather than turned into a feature, and one
+taken while it stores is not written over: the store reads each row's version, its `xmin`, with
+its state, and every write it decides from that read carries `xmin::text = @version` in its
+`WHERE`. Under read committed Postgres evaluates that condition again on the newest row once it
+holds its lock, so a row another writer committed meanwhile is left whole for the next read. It is
+not done with row locks, `SELECT … FOR UPDATE`, because a claim takes cards `FOR UPDATE SKIP
+LOCKED`: a read holding every card's lock while it stores would make a worker that asks then get
+no job. Nor with a version column, which every writer of `cards` and `features`, later ones
+included, would have to bump; `xmin` changes with every row version, whoever writes it.
 
 **A feature goes with its last card.** Taking the label off the parent does to each of its cards
 what taking a card's own label off does, and the feature is kept, marked unlabelled, while any card
@@ -2086,7 +2108,8 @@ compiled code the check runs and fails if it names an agent, a brief, a report, 
    commit", since a check that did not pass is not known to be fine. It is not tried again, since a
    later push is a new commit, read afresh. CI that never reports does not count as passing either:
    with nothing on the commit 30 minutes after the push, the card is the owner's, "CI did not
-   report", since a project's CI that broke silently looks exactly like one with no CI.
+   report", since a project's CI that broke silently looks exactly like one with no CI. A failure
+   is first run again once, see "Failed CI, run again once" below.
 3. *The latest review approved exactly that commit*, from Dev flow's own `reviews`, never from a
    comment, so a commit after the review needs a new one, see "Review". The one exception is a
    clean bring in: a review of the commit Dev flow merged the card's base into carries over to the
@@ -2170,6 +2193,45 @@ compiled code the check runs and fails if it names an agent, a brief, a report, 
 And the project is not stopped and its watch has read within five minutes, as for handing out
 work, since nothing a project produced merges while something unexplained may sit on its default
 branch.
+
+**Failed CI, run again once.** A CI failure is often the runner's and not the change's: a
+flaky test, a network blip, a service that did not come up. Left as it was, each one makes a card
+or a feature the owner's for a click he would make without reading anything. So Dev flow runs the
+failed GitHub Actions jobs again once before it gives up, and the rules keep that from hiding a
+real failure or from running without end.
+
+- *Once, and per head.* A real failure fails again, so a second re-run would only delay the owner
+  and spend runner minutes. Counting per head, not per run or per job, bounds it to one round of
+  re-runs for every commit, whatever a workflow holds, and a new head, a fix or a bring in, is new
+  code that deserves its own chance. A workflow run past its first attempt was run again by someone
+  already, so it is not run again, and only workflow runs are, never a status or another app's
+  check run, which Dev flow cannot run again and which may be a gate the owner chose.
+- *The row before the post.* The merge check of a card and a feature's readiness each run on a
+  project's minute, and a card's check also right after its approve, so two can read the same
+  failed head at once. The unique `(project_id, head_commit)` row, inserted in a transaction of its
+  own before anything is posted, is the lock: only the caller whose insert made it posts, so the
+  "at most once" holds also concurrently, and a crash between the insert and the post leaves a
+  head that is never run again, the owner's at worst, rather than one run twice. Recording the
+  outcome in the same row keeps what happened to each head readable without asking GitHub.
+- *`MergeCheck.Decide` stays pure, and so does the decision to run again.* Whether a card may merge
+  is still one function over what was read; running CI again is an action, so it lives in its
+  caller. Its own decision, `CiRerun.Decide`, is a second pure function over the setting, the
+  grant, the row and the workflow runs, tested as a table, and `CiReruns` reads, records and posts
+  around it, the one shared caller of a card's merge check and a feature's readiness. A re-run
+  never lets anything merge: CI must still pass on the head, read as before.
+
+The re-run is posted with a key that asks only for `actions: write`, `WritePurpose.RerunCi`, never
+the read token, see "GitHub" above. An
+installation that has not granted it is not asked, and the card waits as it did before. Right after
+a re-run is posted, GitHub could in principle still list the failed check runs of the first
+attempt; the next minute's read then counts it as failing again, and the card is the owner's. This
+is accepted: GitHub lists the newest check run of each name and creates the new attempt's runs when
+it takes the re-run, so a minute is ample, and the cost of being wrong is the owner's click, as
+without a re-run. The same holds for two checks of one head at once: one that reads the row its
+maker has just inserted, before that maker's post has reached GitHub, still sees the first
+attempt's failure, and records the head `failed` and the owner's while its re-run is in fact
+starting. The window is one request long and fails closed, so it is accepted rather than guarded,
+which would need a read of the workflow runs' attempts on every later check of the head.
 
 **Sometimes.** The spec's round 2 left "what 'sometimes' means" open, and #331 left it to this
 part. A card's pull request waits for the owner on `sometimes` when any condition he ticked holds,

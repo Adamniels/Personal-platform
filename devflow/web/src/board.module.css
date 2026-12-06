@@ -214,6 +214,26 @@ a.cardTitle:hover {
 	overflow-wrap: anywhere;
 }
 
+/* The cell a dragged card may drop into, while the drag is over it: the
+   info fill, and a dashed outline inside its edge. */
+.dropTarget {
+	background: var(--info-soft);
+	outline: 2px dashed var(--info);
+	outline-offset: -2px;
+}
+
+/* A card as the browser takes its picture to drag: lifted, with the focus
+   outline, by "Kanban column and card" in DESIGN.md. */
+.lifted {
+	box-shadow: var(--shadow-1);
+	outline: 2px solid var(--focus);
+}
+
+/* A dragged card's place while the drag goes on: a faded copy of it. */
+.dragging {
+	opacity: 0.5;
+}
+
 /* A card that needs the owner: the accent outline, in place of its border. */
 .needsYou {
 	border-color: var(--accent-border);

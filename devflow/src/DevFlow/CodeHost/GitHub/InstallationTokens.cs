@@ -45,8 +45,9 @@ internal sealed class InstallationTokens(IHttpClientFactory factory, GitHubSetti
 
     private readonly ConcurrentDictionary<(long Installation, long Repository), Kept> _kept = new();
 
-    /// <summary>What each installation answered, found or not found, and when it was read.</summary>
-    private readonly ConcurrentDictionary<long, (CodeHostResult<bool> Answer, DateTimeOffset ReadAt)> _grants = new();
+    /// <summary>What each installation answered of its grants, found or not found, and when it was
+    /// read.</summary>
+    private readonly ConcurrentDictionary<long, (CodeHostResult<IReadOnlyDictionary<string, string>> Answer, DateTimeOffset ReadAt)> _grants = new();
 
     /// <summary>
     /// A token for reading <paramref name="repository"/>, kept or new. Not found when GitHub has no
@@ -79,7 +80,9 @@ internal sealed class InstallationTokens(IHttpClientFactory factory, GitHubSetti
     /// A new key for the app to write to <paramref name="repository"/> for
     /// <paramref name="purpose"/>, asked for with that purpose's permissions alone, see
     /// <see cref="WritePermissions.For"/>, and never kept: each call asks GitHub for its own, so a
-    /// push key handed to one worker is never another's, and no write key is ever used to read.
+    /// push key handed to one worker is never another's. No write key is used to read, but for the
+    /// <see cref="WritePurpose.RerunCi"/> key reading a commit's workflow runs, which needs Actions
+    /// the read token never asks for.
     /// Not found when the installation is gone, the repository is not in it, or it has not granted
     /// what the purpose needs; unavailable for any other failure.
     /// </summary>
@@ -97,14 +100,40 @@ internal sealed class InstallationTokens(IHttpClientFactory factory, GitHubSetti
     }
 
     /// <summary>
-    /// <c>GET /app/installations/{id}</c>, as the app: whether the installation of
-    /// <paramref name="repository"/> has granted <c>workflows</c> <c>write</c>, read from its
-    /// <c>permissions</c>, which hold only what it granted, so <c>read</c> or nothing is false. Not
-    /// found on <c>404</c>. An answer, found or not found, is kept for <see cref="GrantKept"/> per
-    /// installation; a failure, or an answer without <c>permissions</c>, is unavailable and never
-    /// kept, so the next read asks again.
+    /// Whether the installation of <paramref name="repository"/> has granted <c>workflows</c>
+    /// <c>write</c>, read from <see cref="Grants"/>: <c>read</c> or nothing is false.
     /// </summary>
-    public async Task<CodeHostResult<bool>> WorkflowsGranted(Repository repository, CancellationToken cancellationToken)
+    public async Task<CodeHostResult<bool>> WorkflowsGranted(Repository repository, CancellationToken cancellationToken) =>
+        Granting(await Grants(repository, cancellationToken), "workflows");
+
+    /// <summary>
+    /// Whether the installation of <paramref name="repository"/> has granted <c>actions</c>
+    /// <c>write</c>, which the <see cref="WritePurpose.RerunCi"/> key asks for, read from the same
+    /// <see cref="Grants"/> as <see cref="WorkflowsGranted"/>: <c>read</c> or nothing is false.
+    /// </summary>
+    public async Task<CodeHostResult<bool>> ActionsGranted(Repository repository, CancellationToken cancellationToken) =>
+        Granting(await Grants(repository, cancellationToken), "actions");
+
+    /// <summary>Whether <paramref name="grants"/> hold <paramref name="permission"/> at
+    /// <c>write</c>, or the failure they are.</summary>
+    private static CodeHostResult<bool> Granting(CodeHostResult<IReadOnlyDictionary<string, string>> grants, string permission) => grants switch
+    {
+        CodeHostResult<IReadOnlyDictionary<string, string>>.Found found =>
+            new CodeHostResult<bool>.Found(found.Value.TryGetValue(permission, out var level) && level == "write"),
+        CodeHostResult<IReadOnlyDictionary<string, string>>.NotFound => new CodeHostResult<bool>.NotFound(),
+        CodeHostResult<IReadOnlyDictionary<string, string>>.Unavailable unavailable => new CodeHostResult<bool>.Unavailable(unavailable.RetryAt),
+        _ => throw new InvalidOperationException("not a result"),
+    };
+
+    /// <summary>
+    /// <c>GET /app/installations/{id}</c>, as the app: the <c>permissions</c> the installation of
+    /// <paramref name="repository"/> granted, which hold only what it granted. Not found on
+    /// <c>404</c>. An answer, found or not found, is kept for <see cref="GrantKept"/> per
+    /// installation, so one read serves every grant asked of it in that time; a failure, or an
+    /// answer without <c>permissions</c>, is unavailable and never kept, so the next read asks
+    /// again.
+    /// </summary>
+    private async Task<CodeHostResult<IReadOnlyDictionary<string, string>>> Grants(Repository repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
         var now = time.GetUtcNow();
@@ -119,26 +148,26 @@ internal sealed class InstallationTokens(IHttpClientFactory factory, GitHubSetti
         var answer = await GitHubHttp.Send(factory, request, cancellationToken);
         if (answer is null)
         {
-            return new CodeHostResult<bool>.Unavailable(RetryAt: null);
+            return new CodeHostResult<IReadOnlyDictionary<string, string>>.Unavailable(RetryAt: null);
         }
 
         if (answer.Status is not HttpStatusCode.NotFound && (int)answer.Status is < 200 or > 299)
         {
-            return GitHubHttp.Failure<bool>(answer, time);
+            return GitHubHttp.Failure<IReadOnlyDictionary<string, string>>(answer, time);
         }
 
-        CodeHostResult<bool> read;
+        CodeHostResult<IReadOnlyDictionary<string, string>> read;
         if (answer.Status is HttpStatusCode.NotFound)
         {
-            read = new CodeHostResult<bool>.NotFound();
+            read = new CodeHostResult<IReadOnlyDictionary<string, string>>.NotFound();
         }
         else if (Granted(answer.Body) is { } permissions)
         {
-            read = new CodeHostResult<bool>.Found(permissions.TryGetValue("workflows", out var workflows) && workflows == "write");
+            read = new CodeHostResult<IReadOnlyDictionary<string, string>>.Found(permissions);
         }
         else
         {
-            return new CodeHostResult<bool>.Unavailable(RetryAt: null);
+            return new CodeHostResult<IReadOnlyDictionary<string, string>>.Unavailable(RetryAt: null);
         }
 
         _grants[repository.Installation] = (read, now);
@@ -217,15 +246,16 @@ internal sealed class InstallationTokens(IHttpClientFactory factory, GitHubSetti
     /// <summary>
     /// What a write key asks for: a permission the purpose does not need is null and left out of
     /// the request, so GitHub grants nothing for it. <c>workflows</c> is set by two purposes alone,
-    /// <see cref="WritePurpose.PushCi"/> and <see cref="WritePurpose.MergeCi"/>, and null for every
-    /// other.
+    /// <see cref="WritePurpose.PushCi"/> and <see cref="WritePurpose.MergeCi"/>, and <c>actions</c>
+    /// by <see cref="WritePurpose.RerunCi"/> alone, each null for every other.
     /// </summary>
     private sealed record WritePermissions(
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Contents,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PullRequests,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Issues,
         string Metadata,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Workflows = null)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Workflows = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Actions = null)
     {
         /// <summary>Exactly what each purpose needs, see <see cref="WritePurpose"/>.</summary>
         public static WritePermissions For(WritePurpose purpose) => purpose switch
@@ -236,6 +266,7 @@ internal sealed class InstallationTokens(IHttpClientFactory factory, GitHubSetti
             WritePurpose.Merge => new(Contents: "write", PullRequests: "read", Issues: null, Metadata: "read"),
             WritePurpose.MergeCi => new(Contents: "write", PullRequests: null, Issues: null, Metadata: "read", Workflows: "write"),
             WritePurpose.Fetch => new(Contents: "read", PullRequests: null, Issues: null, Metadata: "read"),
+            WritePurpose.RerunCi => new(Contents: null, PullRequests: null, Issues: null, Metadata: "read", Actions: "write"),
             _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "not a write purpose"),
         };
     }

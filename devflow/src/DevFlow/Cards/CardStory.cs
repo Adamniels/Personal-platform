@@ -71,6 +71,16 @@ public sealed record CardRun(
     bool HasLog,
     bool LogPruned);
 
+/// <summary>A re-run of failed CI on one of a card's heads, or of a feature's own, as its page
+/// shows it beside the runs of that head. See "Failed CI is run again once" in
+/// devflow/README.md.</summary>
+/// <param name="Commit">The head CI failed on, a full commit id.</param>
+/// <param name="Checks">The names of the checks and statuses that had failed, in the order the merge
+/// check read them.</param>
+/// <param name="Outcome"><c>running</c>, <c>passed</c>, <c>failed</c> or <c>not_run</c>.</param>
+/// <param name="RequestedAt">When Dev flow asked for it.</param>
+public sealed record CardCiRerun(string Commit, IReadOnlyList<string> Checks, string Outcome, DateTimeOffset RequestedAt);
+
 /// <summary>A review of the card, as its page shows it: the verdict Dev flow kept, for the commit the
 /// worker reviewed. Every text of the reviewer's is shown as text.</summary>
 /// <param name="RunId">The review run that read it, among the runs.</param>
@@ -184,6 +194,8 @@ public sealed record CardReply(string? To, string? About, string Answer);
 /// <param name="EarlierReadings">The readings before its newest, newest first, each with the
 /// questions it asked and the answers given; kept as history once a card is read again, and never
 /// carried into its brief.</param>
+/// <param name="CiReruns">Each re-run of failed CI on one of its heads, oldest first; empty when
+/// there was none.</param>
 /// <param name="RunNow">What its page says of "Run now anyway", see "Schedules" under "Jobs" in
 /// devflow/README.md; null only for a card that is gone.</param>
 public sealed record CardStoryView(
@@ -204,6 +216,7 @@ public sealed record CardStoryView(
     int MostRounds,
     Readings.CardReadingView? Reading,
     IReadOnlyList<Readings.CardReadingView> EarlierReadings,
+    IReadOnlyList<CardCiRerun> CiReruns,
     Jobs.RunNowState? RunNow = null);
 
 /// <summary>The feature a card is a card of, by its parent's number and title as last read.</summary>
@@ -313,6 +326,7 @@ public static class CardStory
                 (await Projects.RunSettings.Read(transaction, projectId, cancellationToken))?.FixRoundsCard ?? Projects.RunSettings.Defaults.FixRoundsCard,
                 readings.Count == 0 ? null : readings[0],
                 [.. readings.Skip(1)],
+                await CiReruns(transaction, projectId, Merging.CiRerunOf.Card(number), cancellationToken),
                 await Jobs.RunNowStore.StateIn(transaction, projectId, Jobs.RunNowOf.Card, number, now, cancellationToken));
         }, cancellationToken);
     }
@@ -338,6 +352,25 @@ public static class CardStory
                r.recipe_trial_id IS NOT NULL AS OwnRecipe
         FROM runs r JOIN workers w ON w.project_id = r.project_id AND w.id = r.worker_id
         """;
+
+    /// <summary>The re-runs of failed CI recorded as <paramref name="of"/>'s, oldest first, read
+    /// inside <paramref name="transaction"/>, which runs as the project's user.</summary>
+    internal static async Task<IReadOnlyList<CardCiRerun>> CiReruns(Npgsql.NpgsqlTransaction transaction, Guid projectId, Merging.CiRerunOf of, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        ArgumentNullException.ThrowIfNull(of);
+        var rows = await transaction.Connection!.QueryAsync<RerunRow>(new CommandDefinition(
+            """
+            SELECT head_commit AS HeadCommit, checks AS Checks, outcome AS Outcome, requested_at AS RequestedAt
+            FROM ci_reruns
+            WHERE project_id = @projectId AND (card_number = @card OR feature_number = @feature)
+            ORDER BY requested_at, id
+            """,
+            new { projectId, card = of.CardNumber, feature = of.FeatureNumber },
+            transaction,
+            cancellationToken: cancellationToken));
+        return [.. rows.Select(row => new CardCiRerun(row.HeadCommit, row.Checks, row.Outcome, Utc(row.RequestedAt)))];
+    }
 
     /// <summary>The runs of the project's feature with the number, its own and none of its cards',
     /// newest first, each as a card's page shows one; read inside <paramref name="transaction"/>,
@@ -508,6 +541,19 @@ public static class CardStory
         bool HasLog,
         bool LogPruned,
         bool OwnRecipe);
+
+    /// <summary>A re-run as stored, set by property, since Dapper maps an array column only to a
+    /// property.</summary>
+    private sealed class RerunRow
+    {
+        public string HeadCommit { get; init; } = "";
+
+        public string[] Checks { get; init; } = [];
+
+        public string Outcome { get; init; } = "";
+
+        public DateTime RequestedAt { get; init; }
+    }
 
     private sealed record SourceRow(long Installation, long RepositoryId, string Owner, string Name, string HeadCommit, string? Screenshots);
 }

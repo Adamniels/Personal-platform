@@ -72,10 +72,11 @@ def add_pull_request(
     comments: list[dict] | None = None,
     statuses: list[dict] | None = None,
     check_runs: list[dict] | None = None,
+    workflow_runs: list[dict] | None = None,
 ) -> dict:
     """Adds a pull request to the world's repository and returns it. Its
-    comments become its conversation, and its statuses and check runs are
-    posted on its head commit, a made up one unless given."""
+    comments become its conversation, and its statuses, check runs and
+    workflow runs are on its head commit, a made up one unless given."""
     head_commit = head_commit or f"{number:040x}"
     pull_request = {
         "number": number,
@@ -96,14 +97,15 @@ def add_pull_request(
     repo["pull_requests"].append(pull_request)
     if comments:
         repo["conversations"].append({"number": number, "comments": comments})
-    if statuses or check_runs:
-        repo["commits"].append(
-            {
-                "id": head_commit,
-                "statuses": statuses or [],
-                "check_runs": check_runs or [],
-            }
-        )
+    if statuses or check_runs or workflow_runs:
+        commit = {
+            "id": head_commit,
+            "statuses": statuses or [],
+            "check_runs": check_runs or [],
+        }
+        if workflow_runs:
+            commit["workflow_runs"] = workflow_runs
+        repo["commits"].append(commit)
     return pull_request
 
 
@@ -220,6 +222,25 @@ def check_run(
         "status": "completed" if conclusion else "in_progress",
         "conclusion": conclusion,
         "app": app,
+    }
+
+
+def workflow_run(
+    run_id: int,
+    name: str,
+    conclusion: str | None,
+    attempt: int = 1,
+) -> dict:
+    """A GitHub Actions workflow run on a commit, by its id, at its latest
+    attempt: completed with the conclusion, or in progress without one. The
+    fake runs a completed one's failed jobs again as its next attempt, and
+    records the run's id among its writes."""
+    return {
+        "id": run_id,
+        "name": name,
+        "status": "completed" if conclusion else "in_progress",
+        "conclusion": conclusion,
+        "attempt": attempt,
     }
 
 

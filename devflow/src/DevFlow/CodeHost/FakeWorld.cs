@@ -39,17 +39,31 @@ public sealed record FakeUser(string Login, long Id)
 /// <param name="Workflows">What it has granted the app of the <c>workflows</c> permission,
 /// <see cref="Read"/> or <see cref="Write"/>, as <see cref="ICodeHost.WorkflowsGranted"/> reads it;
 /// nothing when it is left out, as it may be, and left out when it is written back.</param>
+/// <param name="Actions">What it has granted the app of the <c>actions</c> permission,
+/// <see cref="None"/>, <see cref="Read"/> or <see cref="Write"/>, as
+/// <see cref="ICodeHost.ActionsGranted"/> reads it; <see cref="Write"/> when it is left out, as it
+/// may be, so a world runs CI again unless it says otherwise, and left out when it is written
+/// back.</param>
 public sealed record FakeInstallation(
     long Id,
     string Account,
     IReadOnlyList<FakeRepository> Repositories,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Workflows = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Workflows = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Actions = null)
 {
-    /// <summary>The <c>workflows</c> permission granted to read.</summary>
+    /// <summary>The <c>actions</c> permission not granted at all.</summary>
+    public const string None = "none";
+
+    /// <summary>The <c>workflows</c> or <c>actions</c> permission granted to read.</summary>
     public const string Read = "read";
 
-    /// <summary>The <c>workflows</c> permission granted to write, the one that counts.</summary>
+    /// <summary>The <c>workflows</c> or <c>actions</c> permission granted to write, the one that
+    /// counts.</summary>
     public const string Write = "write";
+
+    /// <summary>Whether it has granted <c>actions</c> to write, as the world says, or by default.</summary>
+    [JsonIgnore]
+    public bool GrantsActions => (Actions ?? Write) == Write;
 }
 
 /// <summary>A repository, by its id within its installation, and what it holds.</summary>
@@ -148,7 +162,15 @@ public sealed record FakePullRequestFiles(int Number, IReadOnlyList<ChangedFile>
 public sealed record FakeConversation(int Number, IReadOnlyList<Comment> Comments);
 
 /// <summary>A commit, by its full id, with what is posted on it.</summary>
-public sealed record FakeCommit(string Id, IReadOnlyList<CommitStatus> Statuses, IReadOnlyList<CheckRun> CheckRuns);
+/// <param name="WorkflowRuns">Its GitHub Actions workflow runs, each by its id, as
+/// <see cref="ICodeHost.WorkflowRuns"/> answers them; none when it is left out, as it may be, and
+/// left out when it is written back unset. Running one again moves it to its next attempt
+/// here.</param>
+public sealed record FakeCommit(
+    string Id,
+    IReadOnlyList<CommitStatus> Statuses,
+    IReadOnlyList<CheckRun> CheckRuns,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<WorkflowRun>? WorkflowRuns = null);
 
 /// <summary>A file on a branch; its content is base64 in the JSON.</summary>
 public sealed record FakeFile(string Path, string Branch, byte[] Content);
@@ -223,6 +245,8 @@ public static partial class FakeJson
     private static Malformed? Check(FakeInstallation installation, string at) =>
         installation.Workflows is not (null or FakeInstallation.Read or FakeInstallation.Write)
             ? new Malformed($"{at}.workflows", "must be read or write, or left out")
+            : installation.Actions is not (null or FakeInstallation.None or FakeInstallation.Read or FakeInstallation.Write)
+            ? new Malformed($"{at}.actions", "must be none, read or write, or left out for write")
             : Duplicate(installation.Repositories, repository => repository.Id, i => $"{at}.repositories[{i}].id")
                 ?? installation.Repositories.Select((repository, i) => Check(repository, $"{at}.repositories[{i}]")).FirstOrDefault(error => error is not null)
                 ?? installation.Repositories.Select((repository, i) => CheckSubIssues(installation, repository, $"{at}.repositories[{i}]")).FirstOrDefault(error => error is not null);
@@ -245,6 +269,7 @@ public static partial class FakeJson
         Duplicate(repository.PullRequests, pullRequest => pullRequest.Number, i => $"{at}.pull_requests[{i}].number")
         ?? Duplicate(repository.Conversations, conversation => conversation.Number, i => $"{at}.conversations[{i}].number")
         ?? Duplicate(repository.Commits, commit => commit.Id, i => $"{at}.commits[{i}].id")
+        ?? Duplicate([.. repository.Commits.SelectMany(commit => commit.WorkflowRuns ?? [])], run => run.Id, i => $"{at}.commits[].workflow_runs[{i}].id")
         ?? Duplicate(repository.Files, file => (file.Path, file.Branch), i => $"{at}.files[{i}]")
         ?? Duplicate(repository.Issues, issue => issue.Number, i => $"{at}.issues[{i}].number")
         ?? Duplicate(repository.Activity ?? [], activity => activity.Id, i => $"{at}.activity[{i}].id")

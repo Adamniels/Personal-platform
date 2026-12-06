@@ -12,14 +12,15 @@ namespace DevFlow.CodeHost;
 /// always has.</summary>
 /// <param name="Kind"><c>merge</c>, <c>comment</c>, <c>label_added</c>, <c>label_removed</c> or
 /// <c>issue_closed</c>, by a person or the app; or, by the app alone, <c>pull_request</c>,
-/// <c>issue</c>, <c>issue_opened</c>, <c>pull_request_edited</c>, <c>branch</c> or
-/// <c>branch_merge</c>, a branch brought into another.</param>
+/// <c>issue</c>, <c>issue_opened</c>, <c>pull_request_edited</c>, <c>branch</c>,
+/// <c>branch_merge</c>, a branch brought into another, or <c>rerun_failed_jobs</c>, a workflow
+/// run's failed jobs run again.</param>
 /// <param name="Repository">The repository's id.</param>
 /// <param name="Number">The issue's or pull request's number, the new one for what was
-/// opened; 0 for a branch made.</param>
+/// opened; 0 for a branch made or a run run again.</param>
 /// <param name="Commit">For a merge, the commit its head had to be; for a pull request opened, its
 /// head commit; for a branch made, the commit it was made at; for a branch brought in, the merge
-/// commit made; otherwise null.</param>
+/// commit made; for a run run again, the commit it is on; otherwise null.</param>
 /// <param name="Method">For a merge or a branch brought in, how it merged, always <c>merge</c>, a
 /// merge commit; otherwise null.</param>
 /// <param name="Body">For a comment, a pull request, its body edited, or an issue, its text exactly; for a branch
@@ -27,7 +28,8 @@ namespace DevFlow.CodeHost;
 /// <param name="By">The login GitHub would show: the person's whose access token made it, or the
 /// app's, <see cref="FakeCodeHost.AppLogin"/>.</param>
 /// <param name="Purpose">For the app's write, the purpose of the key that made it, <c>post</c>,
-/// <c>merge</c> or <c>push</c>; null for a person's, which is how a test tells the two apart.</param>
+/// <c>merge</c>, <c>merge_ci</c>, <c>push</c> or <c>rerun_ci</c>; null for a person's, which is
+/// how a test tells the two apart.</param>
 /// <param name="Title">For a pull request or an issue opened, its title.</param>
 /// <param name="Head">For a pull request opened or a branch brought in, the branch it merges
 /// from.</param>
@@ -35,6 +37,7 @@ namespace DevFlow.CodeHost;
 /// into.</param>
 /// <param name="Label">For a label added or removed, its name.</param>
 /// <param name="Branch">For a branch made, its name.</param>
+/// <param name="Run">For a workflow run's failed jobs run again, the run's id.</param>
 public sealed record FakeWrite(
     string Kind,
     long Repository,
@@ -48,7 +51,8 @@ public sealed record FakeWrite(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Head = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Base = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Label = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Branch = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Branch = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? Run = null);
 
 /// <summary>
 /// The fake's writes as a person, <see cref="ICodeHost.Merge"/>, <see cref="ICodeHost.Comment"/>,

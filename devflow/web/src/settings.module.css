@@ -152,6 +152,11 @@
 	border-top: 1px solid var(--border);
 }
 
+/* A second switch under the same rule, a group's gap below the first. */
+.next {
+	margin-top: var(--space-3);
+}
+
 .mono {
 	font-family: var(--font-mono);
 }

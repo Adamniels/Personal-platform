@@ -31,7 +31,11 @@ namespace DevFlow.Projects;
 /// <param name="CheckMinutes">The longest the project's check may take, which every job carries and
 /// the worker ends a check at; a check, a trial and a recheck run for it alone, so it is their
 /// run's minutes too.</param>
-public sealed record RunSettings(string ModelReading, string ModelBuilding, string ModelReviewing, int Minutes, int Turns, int BudgetUsd, int FixRoundsCard, int FixRoundsFeature, string RunsOn, bool AgentsChangeCi, int CheckMinutes)
+/// <param name="RerunFailedCi">Whether CI that failed on the head of a card's pull request or a
+/// feature's is run again once before it waits for the owner, <c>rerun_failed_ci</c>, on by default
+/// and outside every preset, read by <see cref="Merging.CiReruns"/>. See "Failed CI is run again
+/// once" in devflow/README.md.</param>
+public sealed record RunSettings(string ModelReading, string ModelBuilding, string ModelReviewing, int Minutes, int Turns, int BudgetUsd, int FixRoundsCard, int FixRoundsFeature, string RunsOn, bool AgentsChangeCi, int CheckMinutes, bool RerunFailedCi = true)
 {
     /// <summary>The models a setting takes, Claude Code's aliases.</summary>
     public static readonly IReadOnlyList<string> Models = ["opus", "sonnet", "haiku"];
@@ -80,7 +84,7 @@ public sealed record RunSettings(string ModelReading, string ModelBuilding, stri
             """
             SELECT model_reading AS ModelReading, model_building AS ModelBuilding, model_reviewing AS ModelReviewing,
                    run_minutes AS Minutes, run_turns AS Turns, run_budget_usd AS BudgetUsd, fix_rounds_card AS FixRoundsCard, fix_rounds_feature AS FixRoundsFeature,
-                   runs_on AS RunsOn, agents_change_ci AS AgentsChangeCi, check_minutes AS CheckMinutes
+                   runs_on AS RunsOn, agents_change_ci AS AgentsChangeCi, check_minutes AS CheckMinutes, rerun_failed_ci AS RerunFailedCi
             FROM project_settings WHERE project_id = @projectId
             """,
             new { projectId },

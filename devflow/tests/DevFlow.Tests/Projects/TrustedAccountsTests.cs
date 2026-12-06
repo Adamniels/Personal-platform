@@ -52,6 +52,7 @@ public sealed class TrustedAccountsTests
         ["api_daily_usd"] = null,
         ["agents_change_ci"] = false,
         ["check_minutes"] = 30,
+        ["rerun_failed_ci"] = true,
     };
 
     /// <summary>The list as the route answers it: each login with whether it is the caller's.</summary>

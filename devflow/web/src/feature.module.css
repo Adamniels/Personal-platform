@@ -262,6 +262,21 @@ div > dd.runReason {
 	overflow-wrap: anywhere;
 }
 
+/* A re-run of failed CI, under its label, the full width, as one sentence in
+ * the UI font: a block, so its text and its commit's code run on as prose
+ * rather than wrapping apart as `.fact dd`'s flex items. Plain text, since
+ * nothing waits on it. */
+div > dd.rerunLine {
+	display: block;
+	flex-basis: 100%;
+	min-width: 0;
+	padding-bottom: var(--space-2);
+	font-family: var(--font-ui);
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	overflow-wrap: anywhere;
+}
+
 /* A run's log, under its label and value, the full width, in the UI font:
  * "Log" and the log it opens, or that its log was kept for 90 days. */
 div > dd.runLog {

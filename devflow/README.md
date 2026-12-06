@@ -393,6 +393,13 @@ bar:
   link to `https://github.com/settings/installations/<installation id>`, in a new tab; and on and
   `unread`, that it could not be read and to reload. The line is the switch's description,
   `aria-describedby`, and sits outside its label, so the link in it is not a click on the switch.
+  Directly under it, in the same style and under the same rule, the `Switch` "Run failed CI again
+  once", which no preset changes either, with its line from the switch as set in the form and
+  `actions_grant` as last read: off, "Off: a CI failure waits for you."; on and `granted`, "On:
+  when CI fails on a pull request's head, its failed jobs run once more before it waits for you.";
+  on and `not_granted`, "GitHub has not granted the app Actions, so nothing is run again. Accept it
+  on the app's installation page.", its last sentence the same link to the installation page; and
+  on and `unread`, "Dev flow could not read what GitHub granted; it tries again shortly."
 - **"How cards are picked"**: the text fields "Pick-up label", "Hold label", "Attention label",
   "Review label" and "Your steps label", two by two where there is room, each with its help; then "Trusted accounts", the
   list of inset rows, the owner's own login first with "you, always on" and no Remove, the others
@@ -448,11 +455,11 @@ bar:
 
 The Save bar, the region "Save the settings", is one bar at the foot of the form: a mono count of
 unsaved changes, "No unsaved changes", "1 unsaved change" or "<n> unsaved changes", counting each
-of the twenty-five settings that differs from the settings as last read or saved; then "Undo changes",
+of the twenty-six settings that differs from the settings as last read or saved; then "Undo changes",
 a ghost, disabled with nothing changed, which puts the form back to the settings as last read or
 saved; and "Save", the page's one primary. Save stays enabled with nothing changed, since saving
 the settings once does the setup's settings step. Lines of "Paths" are trimmed and blank ones
-dropped as it is saved. "Save" puts all twenty-five in one `PUT`, never the preset, and then says
+dropped as it is saved. "Save" puts all twenty-six in one `PUT`, never the preset, and then says
 "Saved."; a limit that is not a whole number is named under its field and nothing is sent; a value
 Dev flow refuses is shown under its field as the field's error, from the problem's `errors`; any
 other failure is the alert "The settings were not saved. Try again.", and what was typed is kept.
@@ -520,11 +527,25 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   toast, the card moving is the answer. A refusal shows under the card's line, or the lane's
   header, in `--danger`, weight 500, as "Error: <title>. <detail>", the board left as it is, until
   the next read.
+- **Dragging**, from 640px up. A card on its own is dragged between its lane's Backlog and Queued,
+  and nothing else is: from Backlog to Queued when its `actions` hold `start`, which posts `start`,
+  and from Queued to Backlog when they hold `back_to_backlog`, which posts `back_to_backlog`. A card
+  of a feature never moves, since a feature is started from its header, and neither does a card that
+  has started, which offers neither. While the drag is over the one cell it may drop into, that
+  cell is marked with `--info-soft` and a 2px dashed `--info` outline inside its edge; over any
+  other cell, or another lane, nothing is marked and a drop there does nothing. The browser's picture
+  of the card takes `--shadow-1` and a 2px `--focus` outline, and its place shows a faded copy, by
+  "Kanban column and card" in `design/DESIGN.md`. A drop posts its action through the same code as
+  the menu: the board is read again once done, and a refusal shows on the card. A card's links are
+  not draggable, so taking it by its title moves the card. It is `moveOf` and `useDrag` in
+  `src/board.tsx`, on the element adapter of `@atlaskit/pragmatic-drag-and-drop`, whose documentation
+  asks for a way to make every move without a pointer: the menu is that way.
 
 Every title and line came from GitHub or Dev flow and is shown as text.
 
 **On a phone**, below 640px, the board shows one column at a time, as `devflow/docs/board/board-phone.png`
-draws it. The layout is CSS alone, so nothing reads the window's width:
+draws it. The layout is CSS alone, so nothing reads the window's width but a drag, which asks it
+as it starts and does not start below 640px, where the menu makes the same moves:
 
 - **The tabs.** The columns' row gives way to the package's `Tabs`, named "Columns", at the full
   width, one tab per column with its count, a label that does not fit cut with an ellipsis. The
@@ -615,7 +636,20 @@ card is on Waiting for you, but for "Run now anyway" under its title. Top to bot
     live; it is live on "Running now". The last entry is "Now",
     the card's state as a status, with its reason under it, and the filled accent dot when it
     needs the owner; while a run is under way its own entry says "Running". With no run yet, "No
-    run has taken this card yet." over "Now".
+    run has taken this card yet." over "Now". Each re-run of failed CI on one of its heads, the
+    route's `ci_reruns`, is an entry of its own among them, by `requested_at`, a plain line with no
+    status and no attention, since nothing waits on it: what waits for the owner is the card's
+    reason. Its checks are joined with commas and its commit is its first seven characters, in
+    the wording of its outcome:
+    - `passed`: "CI failed on <checks> at <commit> and passed when Dev flow ran its failed jobs
+      again: a check that fails only sometimes."
+    - `failed`: "CI failed on <checks> at <commit>, and failed again when Dev flow ran its failed
+      jobs again."
+    - `running`: "CI failed on <checks> at <commit>; Dev flow is running its failed jobs again."
+    - `not_run`: "CI failed on <checks> at <commit>; Dev flow could not run it again."
+
+    It is `CiRerunLine` of `src/ci-rerun.tsx`, which a feature's page shares. See "Failed CI is
+    run again once" under "The merge check".
 - **The side column**, at a glance and its pictures, which stacks under the main column on phone:
   - "At a glance": for a card Dev flow merged as the app, "The merge" first, "Into <base>, by Dev
     flow as the app." and, muted, "Merge commit <commit> of the approved <commit>, on <time>.";
@@ -1092,7 +1126,10 @@ GitHub link's two, `github_sign_ins` and `github_accounts`, from
 `migrations/0003_github_link.sql`, see "Linking GitHub", and `projects` with `poll_targets`, from
 `migrations/0004_projects.sql`, see "Connecting a repository", and `waiting_items` with
 `project_reads`, from `migrations/0005_waiting_items.sql`, see "What waits", and `worker_keys`,
-`worker_key_lookup` and `workers`, from `migrations/0007_workers.sql`, see "Workers".
+`worker_key_lookup` and `workers`, from `migrations/0007_workers.sql`, see "Workers", and, of
+those that came later, `ci_reruns`, from `migrations/0085_ci_reruns.sql`, with the card or feature
+each is of from `migrations/0086_ci_rerun_owner.sql`, see "Failed CI is run again once" under "The
+merge check".
 `poll_targets` and `worker_key_lookup` are the two tables without row level security, which
 `devflow_app` may only read.
 
@@ -1370,7 +1407,10 @@ can only read and what it does with GitHub's failures are "GitHub" in
 | `Label` | `POST /repos/{owner}/{repo}/issues/{number}/labels` with `{"labels": ["<label>"]}`, with the user's token: `200` added, a label carried already included, any other status refused with it |
 | `Close` | `PATCH /repos/{owner}/{repo}/issues/{number}` with `{"state": "closed", "state_reason": "completed"}`, with the user's token: `200` closed, any other status refused with it |
 | `ForWrite` | `POST /app/installations/{id}/access_tokens` with `repository_ids` and the purpose's `permissions`, as the app |
-| `WorkflowsGranted` | `GET /app/installations/{id}`, as the app: true only for `"workflows": "write"` in its `permissions`, `404` not found; an answer is kept for five minutes per installation, a failure or an answer without `permissions` is unavailable and never kept |
+| `WorkflowsGranted` | `GET /app/installations/{id}`, as the app: true only for `"workflows": "write"` in its `permissions`, `404` not found; the installation's `permissions` are kept for five minutes per installation, and serve `ActionsGranted` too, a failure or an answer without `permissions` is unavailable and never kept |
+| `ActionsGranted` | The same kept read of `GET /app/installations/{id}`: true only for `"actions": "write"` |
+| `WorkflowRuns` | `GET /repos/{owner}/{repo}/actions/runs?head_sha={sha}&per_page=100`, every page, with a `RerunCi` key it asks for itself, never the read token: each run's `id`, `name`, `status`, `conclusion`, mapped as a check run's, and `run_attempt`; no key, the installation not having granted Actions to write among the reasons, is not found, and a word the adapter does not know makes the whole answer unavailable |
+| `RerunFailedJobs` | `POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs`, with no body and a `RerunCi` key it asks for itself: `201` written, with the run's id; `5xx` or no answer unavailable; any other status refused with it, `403` and `404` among them; no key refused as `404`, with nothing posted |
 | `CloneAddress` | `https://github.com/{owner}/{repo}.git`, with no request |
 | `OpenPullRequest` | `POST /repos/{owner}/{repo}/pulls` with `title`, `head`, `base` and `body`: `201` written |
 | `CommentOnIssue` | `POST /repos/{owner}/{repo}/issues/{number}/comments` with `body`: `201` written |
@@ -1423,8 +1463,8 @@ network and a `FakeTimeProvider`: no test reaches GitHub. They build it as Dev f
 ### The fake
 
 `FakeCodeHost` keeps a world per platform account, in memory, lost at a restart: installations,
-their repositories, and each repository's pull requests, conversations, commits with their statuses
-and check runs, files, and issues, each with what it is blocked by and its edits, and what changed
+their repositories, and each repository's pull requests, conversations, commits with their statuses,
+check runs and workflow runs, files, and issues, each with what it is blocked by and its edits, and what changed
 its branches. Per account, since every acceptance test registers its own account and
 they all run against one Dev flow. A world is one JSON document whose shape is the interface's
 records, so staging something is writing what the interface would answer:
@@ -1447,7 +1487,9 @@ records, so staging something is writing what the interface would answer:
           "commits": [ { "id": "<40 hex>",
             "statuses": [ { "context": "review-ok", "state": "success", "description": null } ],
             "check_runs": [ { "name": "ci-ok", "status": "completed", "conclusion": "success",
-              "app": "github-actions" } ] } ],
+              "app": "github-actions" } ],
+            "workflow_runs": [ { "id": 47097112054, "name": "CI", "status": "completed",
+              "conclusion": "failure", "attempt": 1 } ] } ],
           "files": [ { "path": "AGENTS.md", "branch": "main", "content": "<base64>" } ],
           "issues": [ { "number": 338, "title": "Settings and picking cards", "author": "octo-owner",
             "labels": ["devflow"], "body": "...", "url": "https://github.com/...",
@@ -1480,9 +1522,27 @@ An installation may also say what it has granted the app of the `workflows` perm
 `"workflows": "write"` or `"read"`, nothing when it is left out, as GitHub's `permissions` holds only
 what was granted. `WorkflowsGranted` reads it from the world as it stands, never kept, so a test that
 grants it by staging the world again sees it at once; it is left out when it is read back unset.
+It may say the same of `actions`, `"actions": "write"`, `"read"` or `"none"`, which
+`ActionsGranted` reads the same way; left out it is `write`, so a world runs CI again unless it says
+otherwise, and without `write` a `RerunCi` key is not found, so neither `WorkflowRuns` nor
+`RerunFailedJobs` is answered.
+
+A commit may also list its GitHub Actions workflow runs, `workflow_runs`, each with its `id`,
+`name`, `status`, `conclusion` and `attempt`, its latest, as `workflow_run` in
+`e2e/devflow_worlds.py` makes one; none when it is left out, and `WorkflowRuns` answers none for a
+commit not listed, as GitHub lists none. A run's id is unique across the repository's commits,
+since running it again is addressed by it alone. `RerunFailedJobs` refuses a run on none of them
+with `404` and one not completed with `403`, `This workflow run is not completed`; otherwise it
+moves the run to its next attempt, `in_progress` with no conclusion, and records a
+`rerun_failed_jobs` write with the run's id. Every check run on the commit by GitHub Actions,
+`"app": "github-actions"`, that failed or timed out is in progress again with it, as GitHub makes
+the jobs' check runs again; the fake does not tie a check run to its workflow run, so it moves them
+all, and another app's check runs and those that passed are left as they were. A test reads that
+at `GET /devflow/api/fake/writes`, and completes the run by staging the world again with its
+conclusion.
 
 It is read strictly, by `FakeJson` in `src/DevFlow/CodeHost/FakeWorld.cs`: every field present but
-`user`, an installation's `workflows`, a repository's `default_branch`, its `activity` and its `conflicts`, null only where the record allows it, no field the records do not have, numbers as numbers, and states
+`user`, an installation's `workflows` and `actions`, a commit's `workflow_runs`, a repository's `default_branch`, its `activity` and its `conflicts`, null only where the record allows it, no field the records do not have, numbers as numbers, and states
 as their snake case words, `open`, `in_progress`, `timed_out`. What identifies a thing is listed
 once: an installation's id, a repository's id within it, a pull request's or a conversation's
 number, a commit's id, a file's path and branch, a change's id, and an issue's number, which no
@@ -1620,14 +1680,15 @@ of what Dev flow is:
   `{"kind": "merge", "repository": 1001, "number": 304, "commit": "<40 hex>", "method": "merge",
   "body": null, "by": "octo-owner"}`, or with `kind` `comment`, the `body`, and `commit` and
   `method` null, or `label_removed`, with `label`, a label the person took off an issue, which the
-  issue's timeline shows as theirs. A write by the app has `by` `devflow-fake[bot]` and a `purpose`, `post`, `merge`
-  or `push`, and may be of `kind` `pull_request`, with `title`, `head`, `base`, its head commit and
+  issue's timeline shows as theirs. A write by the app has `by` `devflow-fake[bot]` and a `purpose`, `post`, `merge`,
+  `merge_ci`, `push` or `rerun_ci`, and may be of `kind` `pull_request`, with `title`, `head`, `base`, its head commit and
   its body; `pull_request_edited`, with its new body; `issue`, with `title` and `body`;
   `label_added` or `label_removed`, with `label`; `branch`, a branch made with a push key, `number`
   0, with `branch` and the `commit` it was made at, in the fake's git repository, the default branch
   given a first commit when it has none; or `branch_merge`, a branch brought into another with a
   merge key, `number` 0, with `head`, `base`, the merge `commit`, `method` `merge` and its message as
-  `body`. A field
+  `body`; or `rerun_failed_jobs`, a workflow run's failed jobs run again with a rerun key, `number`
+  0, with the `commit` it is on and its id as `run`. A field
   that is null past `by` is left out, so the owner's writes read as before.
 
 In the GitHub mode none of them exists, `404`. An acceptance test stages a world through the
@@ -1922,7 +1983,7 @@ in `src/DevFlow/Cards/`.
 
 ### Settings
 
-Twenty-five, and only the twenty-five something reads or will read, with the preset they match, see "Presets" below:
+Twenty-six, and only the twenty-six something reads or will read, with the preset they match, see "Presets" below:
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -1951,6 +2012,7 @@ Twenty-five, and only the twenty-five something reads or will read, with the pre
 | `daily_token_budget` | null, off | The tokens the project's runs may use in a day, in the user's time zone, a whole number of millions from 1 to 10 000, which the settings page takes in millions; reached, the project starts nothing new until midnight there, see "The daily budget" under "Stops". The route refuses anything but null or such a number with 422 naming it, and a request that leaves it out, rather than reading that as off, with 400 |
 | `questions` | true | Questions before starting: on, a card its reading found questions in is `needs_answers` and waits for the owner's answers under "Questions before starting" on "Waiting for you"; off, it is built on the reader's recommendations, which the app posts on it. See "Reading a card" under "Jobs" |
 | `agents_change_ci` | false | Agents may change CI: whether agents may push changes to the project's `.github/workflows/`, which also needs its installation to have granted the app `workflows: write`; the settings routes answer whether it has as `ci_grant`, below. Read when a job is handed out, into its `ci_changes`, see "Jobs": on and granted, the run's push key asks for `workflows: write`; otherwise the worker pushes no change to a workflow. A pull request changing anything under `.github/` waits for the owner whatever it says, see "The merge check". `migrations/0073_agents_change_ci.sql` made it false for every project there was. The route refuses anything but true or false with 422 naming it, and a request that leaves it out with 400, rather than reading that as off. Outside every preset |
+| `rerun_failed_ci` | true | Run failed CI again once: whether CI that failed on the head of a card's or a feature's pull request is run again once before it waits for the owner, which also needs its installation to have granted the app `actions: write`; the settings routes answer whether it has as `actions_grant`, below. Read with the run settings, `RunSettings.RerunFailedCi`, see "Failed CI is run again once". `migrations/0085_ci_reruns.sql` made it true for every project there was. The route refuses anything but true or false with 422 naming it, and a request that leaves it out with 400, rather than reading that as either. Outside every preset |
 
 A label is written, at most 50 characters, GitHub's limit, with no space at either end, no comma,
 since GitHub's list of issues by label takes a comma separated list, and no control character; and
@@ -1972,7 +2034,7 @@ the setting as it is now.
 `Presets.Of` in `src/DevFlow/Projects/Presets.cs` answers, and the settings page works out the same
 way from the form as it is typed. Each covers three settings, `questions`, `waits_for_owner` and the
 three conditions of `sometimes`, and nothing else: labels, trusted accounts, paths, models,
-limits, the daily budget and "Agents may change CI" are outside every preset and never change
+limits, the daily budget, "Agents may change CI" and "Run failed CI again once" are outside every preset and never change
 which one matches. Turning agents loose on CI is a choice of its own, never a side effect of
 picking a preset.
 
@@ -2013,12 +2075,12 @@ not; without a link nobody is known to be him, and nothing is trusted. A login i
 letters, digits and single hyphens, with no hyphen at either end, GitHub's rule. Who changes a label
 is read by the list too, see "Cards" below.
 
-- `GET /devflow/api/projects/{id}/settings` answers the twenty-five, `preset` and `ci_grant`,
+- `GET /devflow/api/projects/{id}/settings` answers the twenty-six, `preset`, `ci_grant` and `actions_grant`,
   `{"pickup_label", "hold_label", "attention_label", "review_label", "owner_task_label", "waits_for_owner",
   "wait_when_marked", "wait_when_paths", "wait_when_decision", "wait_paths", "trusted_logins",
   "model_reading", "model_building", "model_reviewing", "run_minutes", "run_turns",
   "run_budget_usd", "fix_rounds_card", "fix_rounds_feature", "questions", "daily_token_budget", "runs_on",
-  "api_daily_usd", "agents_change_ci", "check_minutes"}`, the three conditions, `questions` and `agents_change_ci` booleans, `wait_paths` a list of
+  "api_daily_usd", "agents_change_ci", "check_minutes", "rerun_failed_ci"}`, the three conditions, `questions`, `agents_change_ci` and `rerun_failed_ci` booleans, `wait_paths` a list of
   patterns in their order, `trusted_logins` a list of `{"login", "mine"}`, the caller's linked login
   first with `mine` true, then the others in the order they were given, the six limits whole
   numbers, `daily_token_budget` a number of tokens or null, `api_daily_usd` whole US dollars or null, and `preset` one of `fully_automatic`, `guided`, `only_i_merge` and `custom`, computed
@@ -2026,10 +2088,14 @@ is read by the list too, see "Cards" below.
   `workflows: write`, which `agents_change_ci` needs: `granted`, `not_granted` for `read`, nothing,
   or an installation the code host does not have, or `unread` when it did not answer. It is read
   through `ICodeHost.WorkflowsGranted` each time the settings are answered, as the app, which keeps
-  GitHub's answer for five minutes, and never stored. Another user's project, or none, is `404`.
-- `PUT /devflow/api/projects/{id}/settings` takes all twenty-five, `trusted_logins` as a list of logins,
-  and answers them as saved, with the preset they match and `ci_grant` read as above. A `preset` or
-  `ci_grant` sent with them is not read. `agents_change_ci` left out is `400`, as
+  GitHub's answer for five minutes, and never stored. `actions_grant` is whether it has granted the
+  app `actions: write`, which `rerun_failed_ci` needs, in the same three words, `not_granted` for
+  `read`, nothing or no such installation, read the same way through `ICodeHost.ActionsGranted` by
+  `CiGrant.ReadActions`, and never stored. Another user's project, or none, is `404`.
+- `PUT /devflow/api/projects/{id}/settings` takes all twenty-six, `trusted_logins` as a list of logins,
+  and answers them as saved, with the preset they match and `ci_grant` and `actions_grant` read as
+  above. A `preset`, `ci_grant` or `actions_grant` sent with them is not read. `agents_change_ci`
+  and `rerun_failed_ci` left out are each `400`, as
   `daily_token_budget` is, so a client that does not know it cannot switch it off by saving, and
   so is `owner_task_label`, so one cannot put its default back, and `check_minutes`, for the same reason. One that breaks a rule, or is missing, is `422`, a validation problem
   whose `errors` names each field, and nothing changes: a label that is another's whatever its case,
@@ -2064,7 +2130,7 @@ project there was the 25 every job carried before, checked to be from 1 to 100. 
 `migrations/0079_owner_task_label.sql`, `owner_task_label`, `text`, `owner-task` by default, held
 to the other labels' checks and different from each whatever the case; the migration gives a
 project that already named a label `owner-task` the owner step label `owner-task-1`. From
-`migrations/0085_check_minutes.sql`, `check_minutes`, `int`, 30 by default, the limit every check
+`migrations/0087_check_minutes.sql`, `check_minutes`, `int`, 30 by default, the limit every check
 had before, checked to be from 5 to 120; the migration also lowers the check on `runs.run_minutes`
 from 10 to 5, since a check, a recheck and a trial record the check's minutes as their run's. A
 trigger on `projects`
@@ -2085,7 +2151,7 @@ The mode is `project_settings.runs_by`, `always` or `schedule`, and the windows 
 `project_schedules`, `(project_id, user_id, id, name, days, from_time, to_time, active, position)`,
 guarded like every scoped table, a name unique in its project whatever its case. The zone is
 `user_settings`, `(user_id, time_zone)`, guarded the same way, a user without a row in
-`Europe/Stockholm`. Neither is one of the twenty-five settings: each saves at once through its own
+`Europe/Stockholm`. Neither is one of the twenty-six settings: each saves at once through its own
 route, never through the settings page's "Save".
 
 **The rules**, which the route checks and the table's checks repeat:
@@ -2171,7 +2237,11 @@ a project" under "What waits", and stores both in one transaction:
   longer listed is deleted, unless its run is under way, when it is marked `unlabelled`, or it is
   `done` with a pull request, when it is kept, since its pull request's `Closes` line closed its
   issue as it merged and the card is its story, or the owner dropped it, see "Stopped by you"
-  under "Stops".
+  under "Stops". A card or feature whose row a worker, a review, a merge, a stop or the owner
+  changed while the read stored is left whole, its state, reason, title, place and record, for the
+  next read, a minute later or on the next refresh; the read still succeeds, and the cards it wrote
+  beside a card left in its feature are numbered around the place that card keeps. Why it is a
+  version check and not a lock is "Features and their cards" in `docs/devflow-architecture.md`.
 - A card that has not started, `queued`, `needs_answers` or `refused`, that a trusted account edits
   or comments on after it was read is read again before it is handed out, and one waiting for the
   owner is queued for it; once it has started nothing reads it again. See "It is read again" under
@@ -5219,6 +5289,9 @@ job and sends nothing back, as a worker still at it, answering `head_commit` nul
 takes, kept running or not, first posts the first three lines of its log through the same code the
 log route stores them with, a `system` line "Cloning <owner>/<name> at <base>", a `text` line and a
 `tool` line, so a run it ends has its log as a real worker's has. It says hello in the caller's project as `devflow-fake-worker` on the image expected,
+first does what the project's minute does before a worker would ask, checking each approved card
+due for it for a merge, `MergeChecker.CheckPending`, and deciding each finished feature's
+readiness, so a test that stages CI on a head and asks with `keep_running` has the head checked,
 takes its next job through the same `Dispatcher`, makes a commit on the job's branch in the fake's
 git repository, by the job's committer, on top of the base branch, giving the base branch a first
 commit of its own when the fake's git has none, as a real repository has, ends the job with the
@@ -5523,7 +5596,11 @@ recommendation until then, and whether it is the recommendation, `commented`, wh
 for the reading, Dev flow's of its questions or of its refusal or his answers, is on the card yet,
 and `answered`, whether he answered its questions; or null before a reading came back, see "Reading
 a card"; and `earlier_readings`, the readings before the newest, newest first, each in the same
-shape with the answers given to it, empty for a card read once; and `run_now`,
+shape with the answers given to it, empty for a card read once; `ci_reruns`, each re-run of
+failed CI on one of its heads, oldest first, each `{"commit", "checks", "outcome",
+"requested_at"}`, the head in full, the names that had failed, `running`, `passed`, `failed` or
+`not_run`, and when Dev flow asked for it, empty when there was none, see "Failed CI is run again
+once" under "The merge check"; and `run_now`,
 `{"outside_schedule", "something_to_run", "on"}`, see "Run now anyway" under "Jobs", read in the
 same transaction, `something_to_run` false for a card of a feature, whose feature is run now
 instead. A project or
@@ -5563,9 +5640,10 @@ answers `runs`, the feature's own runs, none of its cards', a conflict's among t
 each as "A card's page" answers a run, a whole feature's review among them, and `tokens` and
 `cache_reads`, summed over them by the same definition, 0 before any; `reviews`, the reviews of the whole feature,
 newest first, each as "A card's page" answers a review, see "Reviewing a feature"; and
-`fix_rounds` and `rounds`, its fix rounds, see "Fixing a feature" under "Reviewing a feature"; and
-`run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now anyway" under "Jobs",
-read in the same transaction by `FeatureStory.ForPage`.
+`fix_rounds` and `rounds`, its fix rounds, see "Fixing a feature" under "Reviewing a feature";
+`ci_reruns`, each re-run of failed CI on its own head, none of its cards', as "A card's page"
+answers them; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now
+anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`.
 
 **Answering.** `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`
 keeps the answer `fine`, "Fine as it is", to that decision, in one transaction with what it checks,
@@ -5668,10 +5746,12 @@ The side column:
   words, the developer's replies, each its label in code, what that label names and the answer, an
   old reply its own words for its finding, and the commit it left with the review of it. Before any, "The
   whole feature has not been reviewed yet."
-- **"Its own runs"**, only when the feature has a run of its own: label and value rows, the run's
-  kind, "Conflict" or "Review of the feature" among them, and its result, how long it took and its
-  tokens with their cache reads beside, "3,412 tokens · 51,200 cache reads", as a card's run says
-  them; a
+- **"Its own runs"**, only when the feature has a run of its own or a re-run of failed CI on its
+  own head: among the runs, newest first by `requested_at`, each re-run is a row labelled "CI run
+  again" with its line, plain, in the four wordings "A card's page" gives under "How it got here",
+  from the same `CiRerunLine`. Each run is label and value rows, the run's kind, "Conflict" or
+  "Review of the feature" among them, and its result, how long it took and its tokens with their
+  cache reads beside, "3,412 tokens · 51,200 cache reads", as a card's run says them; a
   failed one also why, its cause said to lie in the job, "so the feature waits for you", or outside
   it, "so it runs again"; and under it, the full width, its "Log" or "Its log was kept for 90
   days.", as a card's page shows a run's.
@@ -5989,8 +6069,8 @@ fix that succeeded left.
 A card whose pull request was approved is merged by Dev flow into the branch it was built on when
 every condition holds, and otherwise waits for the owner with the reason, the successor of this
 repository's merge gate. Why it is built so is "The merge check" in `docs/devflow-architecture.md`.
-It is `MergeCheck`, `MergeChecker`, `MergeRequests` and `AppMerges.MergeCard` in
-`src/DevFlow/Merging/`, and `DecisionStore`, `DecisionText` and `DecisionIssues` in
+It is `MergeCheck`, `MergeChecker`, `MergeRequests`, `AppMerges.MergeCard`, and `CiRerun` with
+`CiReruns` for failed CI run again, in `src/DevFlow/Merging/`, and `DecisionStore`, `DecisionText` and `DecisionIssues` in
 `src/DevFlow/Decisions/`.
 
 **The decision**, `MergeCheck.Decide(MergeFacts)`, one pure function: no database, no network, no
@@ -6038,7 +6118,7 @@ head, or `Wait(reason, try_again)`, the first that holds deciding:
 | 30 | The same, with `wait_when_decision` ticked, and any build's or fix's report of the card marked a decision for the owner | "The agent made a decision for you" | no |
 | 31 | The setting is anything but `never` or `sometimes` | "This project waits for you on every pull request" | no |
 | 32 | CI not read | "Dev flow could not read CI on its commit; it tries again each minute" | yes |
-| 33 | A check run completed with any conclusion but `success`, `skipped` or `neutral`, or a status `failure` or `error`, the first by name | "CI failed: <name>" | no |
+| 33 | A check run completed with any conclusion but `success`, `skipped` or `neutral`, or a status `failure` or `error`, the first by name | "CI failed: <name>"; or, for a due card, as "Failed CI is run again once" below says: "CI failed on <names>; Dev flow is running its failed jobs again", "CI failed: <name>, again after Dev flow ran its failed jobs again" or "CI failed: <name>; Dev flow could not run it again"; and, when whether it may be run again could not be read, "Dev flow could not read whether its failed CI can be run again; it tries again each minute" | no; yes while its failed jobs run again or that read failed |
 | 34 | A check run queued or in progress, or a status pending | "CI is still running on its commit" | yes |
 | 35 | Check runs or statuses, but no check run `success` and no status `success`, only skipped or neutral runs | "CI ran nothing on its commit" | no |
 | 36 | No check run and no status, less than 30 minutes after the push | "Waiting for CI to report on its commit" | yes |
@@ -6071,6 +6151,64 @@ see "Cards" above: the review label as one that holds back, so it counts while i
 it there, and while a trusted account put it on and only someone untrusted took it off since.
 Patterns are matched as "Paths" under "Settings" above has them. Screenshots, whether tests were written and the agent's report are not on the list,
 on purpose: the reviewer judges the first two, and the report decides nothing.
+
+**Failed CI is run again once.** When the check's answer for a due card is row 33, CI failed on its
+head, `MergeChecker` hands it to `CiReruns.Answer`, which a feature's readiness shares, see
+"Reviewing a feature" below; `MergeCheck.Decide` and `MergeCheck.Ci` stay as they are, and both read
+what failed through `MergeCheck.FailedChecks`. What is run again is decided by `CiRerun.Decide`, one
+pure function over what was read, the first that holds deciding: nothing failed; the project's
+`rerun_failed_ci` off; a re-run recorded for the head already; the installation not granting the
+app `actions: write`, `ICodeHost.ActionsGranted`; no GitHub Actions workflow run on the head,
+`ICodeHost.WorkflowRuns`, concluded `failure` or `timed_out`, so a status or another app's check
+run that failed is never run again; or every one that did past its first attempt, run again by
+someone already. Otherwise each such run on attempt 1 is run again, `ICodeHost.RerunFailedJobs`,
+its failed jobs and those depending on them, as the app with the `RerunCi` key, see "The GitHub
+adapter". Once per head, not per run or per job, so it is bounded, and a
+new head, a fix or a bring in, gets its own.
+
+The re-run is recorded in `ci_reruns`, from `migrations/0085_ci_reruns.sql`, before anything is
+posted, inserted in its own transaction with `ON CONFLICT (project_id, head_commit) DO NOTHING`,
+and only the caller whose insert made the row posts, so two checks at once post one. A row holds
+`project_id`, `user_id`, `head_commit`, the `run_ids` run again, the failed `checks`,
+`requested_at`, its `outcome` and `decided_at`; it is unique per project and head, guarded by
+`user_id` like every scoped table and follows its project. From
+`migrations/0086_ci_rerun_owner.sql` it also names whose head it was, `card_number`, the card whose
+merge check ran it again, or `feature_number`, the feature whose readiness did, never both, so a
+card's page and a feature's page list their own; a head alone does not say, since a card's head
+may be Dev flow's bringing in of its base and a feature's a push by the owner. Rows from before it
+were given theirs from the runs, merges and pushes on their head, and one none of those finds names
+neither and shows on no page. Its `outcome` is `running` until CI on
+the head is next decided: `passed` when the card merges or the feature's CI passed there, `failed`
+when CI failed there again; and `not_run` at once when GitHub refused any of the runs or did not
+answer.
+
+What the card says:
+
+| What holds | The card's reason | Tried again |
+|---|---|---|
+| Its failed runs were posted, or another check of the head posted them | "CI failed on <names>; Dev flow is running its failed jobs again", every name that failed | yes, and "CI is still running on its commit" follows as row 34 |
+| CI failed again on the head after its re-run | "CI failed: <name>, again after Dev flow ran its failed jobs again" | no |
+| GitHub refused a re-run or did not answer it | "CI failed: <name>; Dev flow could not run it again" | no |
+| Whether Actions is granted, or the head's workflow runs, could not be read | "Dev flow could not read whether its failed CI can be run again; it tries again each minute" | yes |
+| No re-run for any other reason | "CI failed: <name>", as row 33 | no |
+
+A read that failed decides nothing and is tried again, as every read that failed in the merge check
+is, so GitHub failing for a minute does not cost the head its one re-run. A card stays due and is
+checked again on the next minute; a feature takes only the reason and is read again on the next
+minute anyway, as a feature waiting on CI is, so both answer it alike.
+
+Only workflow runs are run again. When a status or another app's check run failed beside a workflow
+run that failed, the workflow run is run again, but the next read still finds the status failed,
+so the head answers "again after Dev flow ran its failed jobs again" and its row `failed` while the
+re-run may still be going. That is the rule applied as it stands: the status alone would make the
+head the owner's anyway, and the row's `failed` then means CI failed on the head after the re-run
+was asked for, not that the re-run itself failed.
+
+Only a card due for the check is run again: one that waits for the owner and is read only because
+its base moved keeps his wait. `rerun_failed_ci` is on for every project by default, outside every
+preset, as `agents_change_ci` is, and read with the run settings, `RunSettings.RerunFailedCi`;
+the settings page shows and saves it as "Run failed CI again once", see "Settings" under
+"Projects".
 
 **A card of a feature** is checked by the same function, `MergeFacts.Feature` carrying its feature,
 with the feature's branch as its base: its run's base, row 8, and its branch's watch, row 3, read as
@@ -6487,7 +6625,9 @@ request moves the feature to `reviewing`, with no reason, for it to decide. For 
   on its commit"; nothing at all, "Waiting for CI to report on its commit", and 30 minutes after the
   push "CI did not report"; a read that failed, "Dev flow
   could not read CI on its commit; it tries again each minute". Each is `waiting_for_owner` with
-  that reason. Every check passed: `ready`, no reason. The push is when Dev flow recorded the head
+  that reason. A failure is first run again once, as a card's, see "Failed CI is run again once"
+  under "The merge check", with the same reasons, still `waiting_for_owner`, and read again on the
+  next minute as every feature waiting on CI is. Every check passed: `ready`, no reason. The push is when Dev flow recorded the head
   in `merges_made` or `pushes_made`, or the feature's last change for a head of the owner's.
 
 Whatever the review, the head CI passed on is kept in `ci_passed_commit`, null when it has not or
@@ -6995,7 +7135,7 @@ GitHub App, as the account that owns the repositories. Every field on the form, 
 | Setup URL | Empty |
 | Redirect on update | Off |
 | Webhook, Active | Off: Dev flow polls, see "The program asks GitHub for changes; there is no webhook" |
-| Repository permissions | Contents read and write, Pull requests read and write, Issues read and write, Commit statuses read, Checks read, Metadata read, Workflows read and write, and nothing else. Workflows is asked for only by the `PushCi` key of a run whose project's owner turned on "Agents may change CI" or of a conflict's run, and by the `MergeCi` key of a bring in whose base changed its workflows, see "Workflows, for agents that may change CI" below |
+| Repository permissions | Contents read and write, Pull requests read and write, Issues read and write, Commit statuses read, Checks read, Metadata read, Workflows read and write, Actions read and write, and nothing else. Workflows is asked for only by the `PushCi` key of a run whose project's owner turned on "Agents may change CI" or of a conflict's run, and by the `MergeCi` key of a bring in whose base changed its workflows, see "Workflows, for agents that may change CI" below. Actions is asked for only by the `RerunCi` key, to read a commit's workflow runs and run the failed jobs of one again, see "Actions, for running failed CI again" below |
 | Organization permissions | None |
 | Account permissions | None |
 | Subscribe to events | None |
@@ -7050,6 +7190,28 @@ conflict of it is resolved and pushed only when the merge's workflows are exactl
 "The key a bring in is asked with" under "The end of a feature" and "A conflict job" under "The
 worker". Without the grant, such a bring in waits for you with "<base> changed CI since this card
 started. Grant the app Workflows on GitHub to bring it in."; steps 1 and 2 are all it needs.
+
+**Actions, for running failed CI again.** Running the failed jobs of a GitHub Actions workflow
+run again, and reading which runs ran on a commit, needs the app to hold Actions read and write,
+which an app registered before it did not ask for. To let Dev flow run failed CI again:
+
+1. On the app's page, under Permissions and events, set Repository permissions, Actions, to
+   "Read and write", and save. GitHub asks each installation to accept it; nothing changes on an
+   installation until it is accepted.
+2. Under Settings, Applications, Installed GitHub Apps, open the app's installation and accept
+   the new permission, on each account whose repositories Dev flow should run CI again for.
+3. In Dev flow, on the project's settings page, "Run failed CI again once", under "Agents may
+   change CI", is on unless you turned it off. The line under it says "On: when CI fails on a pull
+   request's head, its failed jobs run once more before it waits for you." once GitHub reports the
+   grant, which Dev flow reads at most five minutes late; until then it says the app has not been
+   granted Actions, with the link to the installation page.
+
+Only the `RerunCi` key asks for Actions, `actions: write` and `metadata: read` alone; the read
+token never does, since a token request naming a permission the installation has not granted
+fails whole, so an installation that has not accepted it is still read as before. Dev flow reads
+the grant with the installation's other permissions, at most five minutes late. Without it
+nothing is run again, and a CI failure waits for you as before. To take it back, remove the
+permission on the app's page.
 
 **Revoking.** Unlinking forgets the tokens in Dev flow and revokes nothing. To end what GitHub
 granted, revoke the app's authorization under your GitHub Settings, Applications, Authorized
@@ -7138,6 +7300,13 @@ details, with no MVC. JSON is snake case on the wire, as review's, the brain's a
 `Microsoft.Extensions.TimeProvider.Testing` for the clock, review's test packages at its versions.
 Npgsql and Dapper come through `PlatformData`, at its versions, so `Directory.Packages.props` does
 not list them; review's brain client package, Kiota, is left out until Dev flow needs it.
+
+**`@atlaskit/pragmatic-drag-and-drop` at exactly `4.0.0`**, Apache 2.0, for dragging a card on the
+board, its element adapter alone and not its auto-scroll package. Chosen in planning on 2026-12-02
+over `@dnd-kit/core`, with no release for two years, and `@dnd-kit/react`, before 1.0: it is
+Atlassian's, the one their boards run on, small, and built on the browser's own drag and drop, so
+it adds no layer of pointer handling of its own. It brings `raf-schd`, `bind-event-listener` and
+`@babel/runtime`.
 
 **The page** is review's stack, React, Vite, Vitest, Biome and TypeScript, at its versions; see
 "Libraries the brain is built on" in `Brain/README.md` for why each was chosen.

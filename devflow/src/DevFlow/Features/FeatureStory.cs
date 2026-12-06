@@ -116,6 +116,8 @@ public sealed record FeatureCard(
 /// says the feature merges into; null before the default branch is watched.</param>
 /// <param name="StoppedByOwner">Whether the owner stopped one of its own runs, which holds it until
 /// he runs it again, see "Stops" in devflow/README.md.</param>
+/// <param name="CiReruns">Each re-run of failed CI on its own head, oldest first, none of its
+/// cards'; empty when there was none.</param>
 /// <param name="RunNow">What its page says of "Run now anyway", see "Schedules" under "Jobs" in
 /// devflow/README.md; set by its page's route, <see cref="FeatureStory.ForPage"/>, and null where the
 /// story is read for something else.</param>
@@ -139,6 +141,7 @@ public sealed record FeatureStoryView(
     int MostRounds,
     string? DefaultBranch,
     bool StoppedByOwner,
+    IReadOnlyList<CardCiRerun> CiReruns,
     Jobs.RunNowState? RunNow = null);
 
 /// <summary>
@@ -290,7 +293,8 @@ public static class FeatureStory
             FeatureMergeOffers.Of(feature.MergeInto, feature.Head),
             (await Projects.RunSettings.Read(transaction, projectId, cancellationToken))?.FixRoundsFeature ?? Projects.RunSettings.Defaults.FixRoundsFeature,
             feature.DefaultBranch,
-            feature.StoppedByOwner);
+            feature.StoppedByOwner,
+            await CardStory.CiReruns(transaction, projectId, Merging.CiRerunOf.Feature(feature.Number), cancellationToken));
     }
 
     /// <summary>Each merge of the default branch Dev flow made cleanly on the feature's branch, by its

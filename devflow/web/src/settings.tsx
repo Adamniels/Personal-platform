@@ -6,7 +6,7 @@
 // what its runs run on, the daily cap on the API key and the daily budget in millions of tokens; when it runs, always or by its schedules; and its
 // values. On the API key, alone or continuing on it at the subscription's usage limit, the usage
 // card asks for the daily cap on the key in US dollars. A preset fills in the settings it covers in the form, and the side column names the
-// preset the form matches, or Custom. All twenty-four settings are saved together with one Save,
+// preset the form matches, or Custom. All twenty-six settings are saved together with one Save,
 // never the preset, and a value Dev flow refuses is named under its field; when it runs, its
 // schedules and the time zone, and its values are saved at once through their own routes. See
 // "Settings" and "Schedules" in devflow/README.md.
@@ -90,6 +90,19 @@ export const CI_ACCEPT = "accept it on the app's installation page";
 export const CI_UNREAD =
 	"On, but whether GitHub has granted this app Workflows for this repository could not be read. Reload the page to try again.";
 
+/** What "Run failed CI again once" means now, by the switch as set in the
+ * form and whether GitHub granted the app Actions when the settings were last
+ * read. The not granted line ends in a link to the installation's page,
+ * RERUN_ACCEPT. */
+export const RERUN_OFF = "Off: a CI failure waits for you.";
+export const RERUN_GRANTED =
+	"On: when CI fails on a pull request's head, its failed jobs run once more before it waits for you.";
+export const RERUN_NOT_GRANTED =
+	"GitHub has not granted the app Actions, so nothing is run again. ";
+export const RERUN_ACCEPT = "Accept it on the app's installation page";
+export const RERUN_UNREAD =
+	"Dev flow could not read what GitHub granted; it tries again shortly.";
+
 /** The installation's page on GitHub, where the owner accepts a permission
  * the app asks for. */
 export const installationPage = (installation: number) =>
@@ -99,7 +112,7 @@ export const installationPage = (installation: number) =>
  * the page and a test's own in a test. */
 export type SettingsApi = {
 	loadSettings: (id: string) => Promise<ProjectSettings>;
-	/** Saves all twenty-four and answers them as saved. */
+	/** Saves all twenty-six and answers them as saved. */
 	saveSettings: (
 		id: string,
 		settings: SettingsRequest,
@@ -210,12 +223,13 @@ export const PRESET_FILLS: Record<
 ) as Record<Exclude<Preset, "custom">, Partial<Covered>>;
 
 /** What saving takes, from the settings as read: everything but the preset,
- * which is never stored, the CI grant, which is read from GitHub, and the
+ * which is never stored, the two grants, which are read from GitHub, and the
  * memory per worker, which the Workers card saves on its own route; the
  * trusted accounts as plain logins. */
 export const requestOf = ({
 	preset: _,
 	ci_grant: _grant,
+	actions_grant: _actions,
 	worker_memory_gb: _memory,
 	...settings
 }: ProjectSettings): SettingsRequest => ({
@@ -456,6 +470,7 @@ const PLAIN: (
 	| "waits_for_owner"
 	| "runs_on"
 	| "agents_change_ci"
+	| "rerun_failed_ci"
 )[] = [
 	"pickup_label",
 	"hold_label",
@@ -472,9 +487,10 @@ const PLAIN: (
 	"wait_when_decision",
 	"runs_on",
 	"agents_change_ci",
+	"rerun_failed_ci",
 ];
 
-/** How many of the twenty-four settings the form changes from the settings as
+/** How many of the twenty-six settings the form changes from the settings as
  * last read or saved. */
 export const unsaved = (form: Form, base: ProjectSettings): number => {
 	let count = PLAIN.filter(
@@ -565,6 +581,7 @@ export function SettingsPage({
 	const formId = useId();
 	const presetLabel = useId();
 	const ciLine = useId();
+	const rerunLine = useId();
 	// The card "Usage" is drawn only once the project and its settings are
 	// read, after the browser looked for the address's #usage, so it is
 	// scrolled to then.
@@ -982,6 +999,38 @@ export function SettingsPage({
 												CI_UNREAD
 											)}
 										</p>
+										<div className={styles.next}>
+											<Switch
+												label="Run failed CI again once"
+												aria-describedby={rerunLine}
+												checked={values.rerun_failed_ci}
+												onChange={(event) =>
+													set("rerun_failed_ci", event.target.checked)
+												}
+											/>
+											<p id={rerunLine} className={styles.hint}>
+												{!values.rerun_failed_ci ? (
+													RERUN_OFF
+												) : values.actions_grant === "granted" ? (
+													RERUN_GRANTED
+												) : values.actions_grant === "not_granted" ? (
+													<>
+														{RERUN_NOT_GRANTED}
+														<a
+															className={styles.link}
+															href={installationPage(project.installation_id)}
+															target="_blank"
+															rel="noreferrer"
+														>
+															{RERUN_ACCEPT}
+														</a>
+														.
+													</>
+												) : (
+													RERUN_UNREAD
+												)}
+											</p>
+										</div>
 									</div>
 								</div>
 							</Card>

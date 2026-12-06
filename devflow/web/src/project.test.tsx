@@ -302,9 +302,11 @@ function renderPage(
 				runs_on: "subscription",
 				api_daily_usd: null,
 				agents_change_ci: false,
+				rerun_failed_ci: true,
 				worker_memory_gb: 2,
 				preset: "custom" as const,
 				ci_grant: "not_granted" as const,
+				actions_grant: "granted" as const,
 			}),
 		),
 		saveSettings: vi.fn(
@@ -1484,9 +1486,11 @@ describe("a project's page", () => {
 			runs_on: "subscription",
 			api_daily_usd: null,
 			agents_change_ci: false,
+			rerun_failed_ci: true,
 			worker_memory_gb: 2,
 			preset: "only_i_merge" as const,
 			ci_grant: "not_granted" as const,
+			actions_grant: "granted" as const,
 		};
 		// The settings as saved where the page reads them, changed by a save on
 		// the settings page while the project's page is not open.
@@ -2733,9 +2737,11 @@ describe("a project's page, cards first", () => {
 			runs_on: "subscription",
 			api_daily_usd: null,
 			agents_change_ci: false,
+			rerun_failed_ci: true,
 			worker_memory_gb: 2,
 			preset: "only_i_merge",
 			ci_grant: "not_granted",
+			actions_grant: "granted",
 		};
 		const saveSettings = vi.fn((_id: string, request: SettingsRequest) =>
 			Promise.resolve({
