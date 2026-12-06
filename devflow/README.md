@@ -393,6 +393,13 @@ bar:
   link to `https://github.com/settings/installations/<installation id>`, in a new tab; and on and
   `unread`, that it could not be read and to reload. The line is the switch's description,
   `aria-describedby`, and sits outside its label, so the link in it is not a click on the switch.
+  Directly under it, in the same style and under the same rule, the `Switch` "Run failed CI again
+  once", which no preset changes either, with its line from the switch as set in the form and
+  `actions_grant` as last read: off, "Off: a CI failure waits for you."; on and `granted`, "On:
+  when CI fails on a pull request's head, its failed jobs run once more before it waits for you.";
+  on and `not_granted`, "GitHub has not granted the app Actions, so nothing is run again. Accept it
+  on the app's installation page.", its last sentence the same link to the installation page; and
+  on and `unread`, "Dev flow could not read what GitHub granted; it tries again shortly."
 - **"How cards are picked"**: the text fields "Pick-up label", "Hold label", "Attention label",
   "Review label" and "Your steps label", two by two where there is room, each with its help; then "Trusted accounts", the
   list of inset rows, the owner's own login first with "you, always on" and no Remove, the others
@@ -448,11 +455,11 @@ bar:
 
 The Save bar, the region "Save the settings", is one bar at the foot of the form: a mono count of
 unsaved changes, "No unsaved changes", "1 unsaved change" or "<n> unsaved changes", counting each
-of the twenty-four settings that differs from the settings as last read or saved; then "Undo changes",
+of the twenty-five settings that differs from the settings as last read or saved; then "Undo changes",
 a ghost, disabled with nothing changed, which puts the form back to the settings as last read or
 saved; and "Save", the page's one primary. Save stays enabled with nothing changed, since saving
 the settings once does the setup's settings step. Lines of "Paths" are trimmed and blank ones
-dropped as it is saved. "Save" puts all twenty-four in one `PUT`, never the preset, and then says
+dropped as it is saved. "Save" puts all twenty-five in one `PUT`, never the preset, and then says
 "Saved."; a limit that is not a whole number is named under its field and nothing is sent; a value
 Dev flow refuses is shown under its field as the field's error, from the problem's `errors`; any
 other failure is the alert "The settings were not saved. Try again.", and what was typed is kept.
@@ -1958,7 +1965,7 @@ in `src/DevFlow/Cards/`.
 
 ### Settings
 
-Twenty-four, and only the twenty-four something reads or will read, with the preset they match, see "Presets" below:
+Twenty-five, and only the twenty-five something reads or will read, with the preset they match, see "Presets" below:
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -1986,6 +1993,7 @@ Twenty-four, and only the twenty-four something reads or will read, with the pre
 | `daily_token_budget` | null, off | The tokens the project's runs may use in a day, in the user's time zone, a whole number of millions from 1 to 10 000, which the settings page takes in millions; reached, the project starts nothing new until midnight there, see "The daily budget" under "Stops". The route refuses anything but null or such a number with 422 naming it, and a request that leaves it out, rather than reading that as off, with 400 |
 | `questions` | true | Questions before starting: on, a card its reading found questions in is `needs_answers` and waits for the owner's answers under "Questions before starting" on "Waiting for you"; off, it is built on the reader's recommendations, which the app posts on it. See "Reading a card" under "Jobs" |
 | `agents_change_ci` | false | Agents may change CI: whether agents may push changes to the project's `.github/workflows/`, which also needs its installation to have granted the app `workflows: write`; the settings routes answer whether it has as `ci_grant`, below. Read when a job is handed out, into its `ci_changes`, see "Jobs": on and granted, the run's push key asks for `workflows: write`; otherwise the worker pushes no change to a workflow. A pull request changing anything under `.github/` waits for the owner whatever it says, see "The merge check". `migrations/0073_agents_change_ci.sql` made it false for every project there was. The route refuses anything but true or false with 422 naming it, and a request that leaves it out with 400, rather than reading that as off. Outside every preset |
+| `rerun_failed_ci` | true | Run failed CI again once: whether CI that failed on the head of a card's or a feature's pull request is run again once before it waits for the owner, which also needs its installation to have granted the app `actions: write`; the settings routes answer whether it has as `actions_grant`, below. Read with the run settings, `RunSettings.RerunFailedCi`, see "Failed CI is run again once". `migrations/0085_ci_reruns.sql` made it true for every project there was. The route refuses anything but true or false with 422 naming it, and a request that leaves it out with 400, rather than reading that as either. Outside every preset |
 
 A label is written, at most 50 characters, GitHub's limit, with no space at either end, no comma,
 since GitHub's list of issues by label takes a comma separated list, and no control character; and
@@ -2007,7 +2015,7 @@ the setting as it is now.
 `Presets.Of` in `src/DevFlow/Projects/Presets.cs` answers, and the settings page works out the same
 way from the form as it is typed. Each covers three settings, `questions`, `waits_for_owner` and the
 three conditions of `sometimes`, and nothing else: labels, trusted accounts, paths, models,
-limits, the daily budget and "Agents may change CI" are outside every preset and never change
+limits, the daily budget, "Agents may change CI" and "Run failed CI again once" are outside every preset and never change
 which one matches. Turning agents loose on CI is a choice of its own, never a side effect of
 picking a preset.
 
@@ -2048,12 +2056,12 @@ not; without a link nobody is known to be him, and nothing is trusted. A login i
 letters, digits and single hyphens, with no hyphen at either end, GitHub's rule. Who changes a label
 is read by the list too, see "Cards" below.
 
-- `GET /devflow/api/projects/{id}/settings` answers the twenty-four, `preset` and `ci_grant`,
+- `GET /devflow/api/projects/{id}/settings` answers the twenty-five, `preset`, `ci_grant` and `actions_grant`,
   `{"pickup_label", "hold_label", "attention_label", "review_label", "owner_task_label", "waits_for_owner",
   "wait_when_marked", "wait_when_paths", "wait_when_decision", "wait_paths", "trusted_logins",
   "model_reading", "model_building", "model_reviewing", "run_minutes", "run_turns",
   "run_budget_usd", "fix_rounds_card", "fix_rounds_feature", "questions", "daily_token_budget", "runs_on",
-  "api_daily_usd", "agents_change_ci"}`, the three conditions, `questions` and `agents_change_ci` booleans, `wait_paths` a list of
+  "api_daily_usd", "agents_change_ci", "rerun_failed_ci"}`, the three conditions, `questions`, `agents_change_ci` and `rerun_failed_ci` booleans, `wait_paths` a list of
   patterns in their order, `trusted_logins` a list of `{"login", "mine"}`, the caller's linked login
   first with `mine` true, then the others in the order they were given, the five limits whole
   numbers, `daily_token_budget` a number of tokens or null, `api_daily_usd` whole US dollars or null, and `preset` one of `fully_automatic`, `guided`, `only_i_merge` and `custom`, computed
@@ -2061,10 +2069,14 @@ is read by the list too, see "Cards" below.
   `workflows: write`, which `agents_change_ci` needs: `granted`, `not_granted` for `read`, nothing,
   or an installation the code host does not have, or `unread` when it did not answer. It is read
   through `ICodeHost.WorkflowsGranted` each time the settings are answered, as the app, which keeps
-  GitHub's answer for five minutes, and never stored. Another user's project, or none, is `404`.
-- `PUT /devflow/api/projects/{id}/settings` takes all twenty-four, `trusted_logins` as a list of logins,
-  and answers them as saved, with the preset they match and `ci_grant` read as above. A `preset` or
-  `ci_grant` sent with them is not read. `agents_change_ci` left out is `400`, as
+  GitHub's answer for five minutes, and never stored. `actions_grant` is whether it has granted the
+  app `actions: write`, which `rerun_failed_ci` needs, in the same three words, `not_granted` for
+  `read`, nothing or no such installation, read the same way through `ICodeHost.ActionsGranted` by
+  `CiGrant.ReadActions`, and never stored. Another user's project, or none, is `404`.
+- `PUT /devflow/api/projects/{id}/settings` takes all twenty-five, `trusted_logins` as a list of logins,
+  and answers them as saved, with the preset they match and `ci_grant` and `actions_grant` read as
+  above. A `preset`, `ci_grant` or `actions_grant` sent with them is not read. `agents_change_ci`
+  and `rerun_failed_ci` left out are each `400`, as
   `daily_token_budget` is, so a client that does not know it cannot switch it off by saving, and
   so is `owner_task_label`, so one cannot put its default back. One that breaks a rule, or is missing, is `422`, a validation problem
   whose `errors` names each field, and nothing changes: a label that is another's whatever its case,
@@ -2117,7 +2129,7 @@ The mode is `project_settings.runs_by`, `always` or `schedule`, and the windows 
 `project_schedules`, `(project_id, user_id, id, name, days, from_time, to_time, active, position)`,
 guarded like every scoped table, a name unique in its project whatever its case. The zone is
 `user_settings`, `(user_id, time_zone)`, guarded the same way, a user without a row in
-`Europe/Stockholm`. Neither is one of the twenty-four settings: each saves at once through its own
+`Europe/Stockholm`. Neither is one of the twenty-five settings: each saves at once through its own
 route, never through the settings page's "Save".
 
 **The rules**, which the route checks and the table's checks repeat:
@@ -6125,7 +6137,8 @@ was asked for, not that the re-run itself failed.
 Only a card due for the check is run again: one that waits for the owner and is read only because
 its base moved keeps his wait. `rerun_failed_ci` is on for every project by default, outside every
 preset, as `agents_change_ci` is, and read with the run settings, `RunSettings.RerunFailedCi`;
-showing and saving it on the settings page is not built yet.
+the settings page shows and saves it as "Run failed CI again once", see "Settings" under
+"Projects".
 
 **A card of a feature** is checked by the same function, `MergeFacts.Feature` carrying its feature,
 with the feature's branch as its base: its run's base, row 8, and its branch's watch, row 3, read as
@@ -7117,6 +7130,11 @@ which an app registered before it did not ask for. To let Dev flow run failed CI
    installation until it is accepted.
 2. Under Settings, Applications, Installed GitHub Apps, open the app's installation and accept
    the new permission, on each account whose repositories Dev flow should run CI again for.
+3. In Dev flow, on the project's settings page, "Run failed CI again once", under "Agents may
+   change CI", is on unless you turned it off. The line under it says "On: when CI fails on a pull
+   request's head, its failed jobs run once more before it waits for you." once GitHub reports the
+   grant, which Dev flow reads at most five minutes late; until then it says the app has not been
+   granted Actions, with the link to the installation page.
 
 Only the `RerunCi` key asks for Actions, `actions: write` and `metadata: read` alone; the read
 token never does, since a token request naming a permission the installation has not granted
