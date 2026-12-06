@@ -347,17 +347,66 @@ describe("a feature's page", () => {
 		).toBeNull();
 	});
 
-	test("says a re-run of failed CI on its head among its own runs", async () => {
+	test("says each re-run of failed CI on its head among its own runs, by when it was asked for", async () => {
+		// A run of its own, as the story answers it, started at the time given.
+		const ownRun = (id: string, started: string) => ({
+			id,
+			kind: "conflict",
+			worker: "fodr-worker",
+			started_at: started,
+			finished_at: started,
+			duration_ms: 60000,
+			result: "succeeded",
+			reason: null,
+			in_card: null,
+			auth_method: null,
+			tokens: null,
+			cache_reads: null,
+			check: null,
+			head_commit: COMMIT,
+			stderr_tail: null,
+			has_log: false,
+			log_pruned: false,
+		});
 		open({
 			loadFeature: () =>
 				Promise.resolve(
 					story({
+						// The story answers runs newest first and re-runs oldest first.
+						runs: [
+							ownRun(
+								"01a3185c-5000-7000-8000-000000000011",
+								"2026-11-20T10:30:00+00:00",
+							),
+							ownRun(
+								"01a3185c-5000-7000-8000-000000000010",
+								"2026-11-20T09:30:00+00:00",
+							),
+						],
 						ci_reruns: [
 							{
-								commit: COMMIT,
+								commit: "1111111aaaaaaa",
+								checks: ["ci-ok"],
+								outcome: "failed",
+								requested_at: "2026-11-20T09:00:00+00:00",
+							},
+							{
+								commit: "2222222bbbbbbb",
+								checks: ["ci-ok", "lint"],
+								outcome: "not_run",
+								requested_at: "2026-11-20T10:00:00+00:00",
+							},
+							{
+								commit: "3333333ccccccc",
 								checks: ["ci-ok"],
 								outcome: "passed",
-								requested_at: "2026-11-20T09:00:00+00:00",
+								requested_at: "2026-11-20T11:00:00+00:00",
+							},
+							{
+								commit: "4444444ddddddd",
+								checks: ["ci-ok"],
+								outcome: "running",
+								requested_at: "2026-11-20T12:00:00+00:00",
 							},
 						],
 					}),
@@ -365,9 +414,30 @@ describe("a feature's page", () => {
 		});
 
 		const runs = await screen.findByRole("article", { name: "Its own runs" });
-		expect(runs.textContent).toContain(
-			"CI failed on ci-ok at abc1234 and passed when Dev flow ran its failed jobs again: a check that fails only sometimes.",
-		);
+		// Newest first, each re-run between the runs by when it was asked for.
+		expect(
+			within(runs)
+				.getAllByRole("term")
+				.map((term) => term.textContent),
+		).toEqual([
+			"CI run again",
+			"CI run again",
+			"Conflict",
+			"CI run again",
+			"Conflict",
+			"CI run again",
+		]);
+		expect(
+			within(runs)
+				.getAllByRole("definition")
+				.map((value) => value.textContent)
+				.filter((text) => text?.startsWith("CI failed")),
+		).toEqual([
+			"CI failed on ci-ok at 4444444; Dev flow is running its failed jobs again.",
+			"CI failed on ci-ok at 3333333 and passed when Dev flow ran its failed jobs again: a check that fails only sometimes.",
+			"CI failed on ci-ok, lint at 2222222; Dev flow could not run it again.",
+			"CI failed on ci-ok at 1111111, and failed again when Dev flow ran its failed jobs again.",
+		]);
 	});
 
 	test("shows its own runs, a conflict resolved among them", async () => {
