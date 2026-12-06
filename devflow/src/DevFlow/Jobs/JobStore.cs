@@ -589,10 +589,11 @@ public static class JobStore
     /// takes one to review: locks its row with <c>FOR UPDATE SKIP LOCKED</c>, and records a recheck run
     /// for the worker, on the build's branch and the base its newest run ran on, with the merge commit
     /// it checks as its head commit, the <paramref name="check"/> its job carries, from the default
-    /// branch's <c>project.json</c>, and a check's minutes. The card stays waiting for the owner, the
+    /// branch's <c>project.json</c>, and the project's check minutes, <paramref name="checkMinutes"/>, as
+    /// its run's. The card stays waiting for the owner, the
     /// run under way holding it. Null when there is none.
     /// </summary>
-    public static async Task<ClaimedRecheck?> ClaimRecheck(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, string check, DateTimeOffset now, bool runNowOnly, CancellationToken cancellationToken)
+    public static async Task<ClaimedRecheck?> ClaimRecheck(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, string check, int checkMinutes, DateTimeOffset now, bool runNowOnly, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(check);
@@ -627,7 +628,7 @@ public static class JobStore
             INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, check_command, head_commit, started_at, run_minutes)
             VALUES (@id, @projectId, @userId, @number, @workerId, 'recheck', @branch, @baseBranch, @check, @commit, @now, @minutes)
             """,
-            new { id = claimed.RunId, projectId, userId, number = claimed.Number, workerId, branch = claimed.Branch, baseBranch = claimed.Base, check, commit = claimed.Commit, now, minutes = Setup.SetupStore.CheckMinutes },
+            new { id = claimed.RunId, projectId, userId, number = claimed.Number, workerId, branch = claimed.Branch, baseBranch = claimed.Base, check, commit = claimed.Commit, now, minutes = checkMinutes },
             transaction,
             cancellationToken: cancellationToken));
         return claimed;

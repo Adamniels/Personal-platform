@@ -254,6 +254,7 @@ type ModelField = "model_reading" | "model_building" | "model_reviewing";
 
 type LimitField =
 	| "run_minutes"
+	| "check_minutes"
 	| "run_turns"
 	| "run_budget_usd"
 	| "fix_rounds_card"
@@ -286,7 +287,7 @@ const MODEL_NAMES: { value: string; name: string }[] = [
 	{ value: "haiku", name: "Haiku" },
 ];
 
-/** The five limits, each with the range Dev flow takes, which the field
+/** The six limits, each with the range Dev flow takes, which the field
  * offers too and its help says, or help of its own that says it. */
 const LIMITS: {
 	field: LimitField;
@@ -300,6 +301,12 @@ const LIMITS: {
 		label: "Minutes a run may take",
 		min: 10,
 		max: 240,
+	},
+	{
+		field: "check_minutes",
+		label: "Longest check, minutes",
+		min: 5,
+		max: 120,
 	},
 	{
 		field: "run_turns",
@@ -337,6 +344,7 @@ type LimitTexts = Record<LimitField, string>;
 
 const asTexts = (settings: ProjectSettings): LimitTexts => ({
 	run_minutes: String(settings.run_minutes),
+	check_minutes: String(settings.check_minutes),
 	run_turns: String(settings.run_turns),
 	run_budget_usd: String(settings.run_budget_usd),
 	fix_rounds_card: String(settings.fix_rounds_card),

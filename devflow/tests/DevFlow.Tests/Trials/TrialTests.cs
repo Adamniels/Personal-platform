@@ -188,6 +188,7 @@ public sealed class TrialTests
         Assert.Equal("", (string)job["start"]!);
         Assert.Equal("", (string)job["url"]!);
         Assert.Equal(30, (int)job["limits"]!["minutes"]!);
+        Assert.Equal(30, (int)job["limits"]!["check_minutes"]!);
         Assert.Equal("", (string)job["brief"]!);
         Assert.Null(job["credential"]);
         Assert.Equal(WritePurpose.Fetch, jobs.Fake.Issued(Jobs.User, (string)job["push_key"]!)!.Value.Purpose);

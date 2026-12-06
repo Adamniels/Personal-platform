@@ -1556,6 +1556,30 @@ def test_settings_page_has_the_owner_step_label(
     expect(settings.get_by_label("Your steps label")).to_have_value("mine: by hand")
 
 
+def test_settings_page_has_the_check_limit(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    _open_project(page, base_url, devflow_world)
+    settings = _edit_settings(page)
+
+    # Beside the other limits, with a new project's default and the range it takes.
+    limit = settings.get_by_label("Longest check, minutes")
+    expect(limit).to_have_value("30")
+    expect(limit).to_have_attribute("min", "5")
+    expect(limit).to_have_attribute("max", "120")
+    expect(limit).to_have_accessible_description("5 to 120")
+    capture(page, "devflow-settings-check-limit")
+
+    # A new value is saved, and kept: a fresh load reads it back.
+    limit.fill("45")
+    settings.get_by_role("button", name="Save").click()
+    expect(settings.get_by_text("Saved.")).to_be_visible()
+    page.reload()
+    settings = _edit_settings(page)
+    expect(settings.get_by_label("Longest check, minutes")).to_have_value("45")
+
+
 def test_devflow_ci_switch(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
@@ -5032,7 +5056,13 @@ def test_i_set_the_models_and_limits(
         worker.dispose()
     assert (job["kind"], job["card"]["number"]) == ("build", CARD)
     assert job["model"] == "sonnet"
-    assert job["limits"] == {"turns": 300, "budget_usd": 40, "minutes": 45}
+    # The check's limit rides along, a new project's 30 minutes, untouched here.
+    assert job["limits"] == {
+        "turns": 300,
+        "budget_usd": 40,
+        "minutes": 45,
+        "check_minutes": 30,
+    }
 
 
 def test_i_set_sometimes(

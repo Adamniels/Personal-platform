@@ -984,7 +984,7 @@ export interface paths {
         get: operations["getProjectSettings"];
         /**
          * Change a project's settings
-         * @description Takes all twenty-three, never a preset or ci_grant, and answers them as saved with the preset they match and ci_grant as getProjectSettings reads it. A label is written, at most 50 characters, with no space at either end and no comma, and the four are different names whatever their case; waits_for_owner is never, sometimes or always, and sometimes has at least one of wait_when_marked, wait_when_paths and wait_when_decision; wait_paths is at most 100 glob patterns of at most 200 characters, none starting with ! or /, and a pattern given twice is kept once; trusted_logins is a list of GitHub logins that holds the caller's linked login, and a login given twice whatever its case is kept once; each model is opus, sonnet or haiku, and each limit within its range, run_budget_usd a whole number of US dollars from 1 to 100; questions is true or false; daily_token_budget is null for off or a whole number of millions of tokens from 1 000 000 to 10 000 000 000, and is never left out, which is refused with 400 rather than read as off; runs_on is subscription, subscription_then_api_key or api_key, and either of the last two only while the caller has given an API key, else 422 naming runs_on, "Give an API key on the Projects tab first"; api_daily_usd is null on subscription and on either of the other two a whole number of US dollars from 1 to 1000, else 422 naming it; agents_change_ci is true or false, anything else 422 naming it, and is never left out, which is refused with 400 rather than read as off. worker_memory_gb is not among them: it is left as it is, whatever the body holds, and answered as stored. The first save also does the project's setup step settings, as accepting a setup run's proposal does. 422 naming each field that breaks a rule, 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Takes all twenty-five, never a preset or ci_grant, and answers them as saved with the preset they match and ci_grant as getProjectSettings reads it. A label is written, at most 50 characters, with no space at either end and no comma, and the four are different names whatever their case; waits_for_owner is never, sometimes or always, and sometimes has at least one of wait_when_marked, wait_when_paths and wait_when_decision; wait_paths is at most 100 glob patterns of at most 200 characters, none starting with ! or /, and a pattern given twice is kept once; trusted_logins is a list of GitHub logins that holds the caller's linked login, and a login given twice whatever its case is kept once; each model is opus, sonnet or haiku, and each limit within its range, run_budget_usd a whole number of US dollars from 1 to 100; questions is true or false; daily_token_budget is null for off or a whole number of millions of tokens from 1 000 000 to 10 000 000 000, and is never left out, which is refused with 400 rather than read as off; runs_on is subscription, subscription_then_api_key or api_key, and either of the last two only while the caller has given an API key, else 422 naming runs_on, "Give an API key on the Projects tab first"; api_daily_usd is null on subscription and on either of the other two a whole number of US dollars from 1 to 1000, else 422 naming it; agents_change_ci is true or false, anything else 422 naming it, and is never left out, which is refused with 400 rather than read as off; check_minutes, the longest the project's check may take, is a whole number of minutes from 5 to 120, and is never left out, which is refused with 400. worker_memory_gb is not among them: it is left as it is, whatever the body holds, and answered as stored. The first save also does the project's setup step settings, as accepting a setup run's proposal does. 422 naming each field that breaks a rule, 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         put: operations["saveProjectSettings"];
         post?: never;
@@ -2217,6 +2217,8 @@ export interface components {
             /** Format: double */
             budget_usd: number;
             /** Format: int32 */
+            check_minutes?: null | number;
+            /** Format: int32 */
             minutes: number;
             /** Format: int32 */
             turns: number;
@@ -2540,6 +2542,11 @@ export interface components {
             /** Format: int32 */
             api_daily_usd?: null | number;
             attention_label: string;
+            /**
+             * Format: int32
+             * @default 30
+             */
+            check_minutes: number;
             /** @enum {string} */
             ci_grant: "granted" | "not_granted" | "unread";
             /** Format: int64 */
@@ -2841,6 +2848,8 @@ export interface components {
             /** Format: double */
             api_daily_usd?: null | number;
             attention_label: null | string;
+            /** Format: int32 */
+            check_minutes: null | number;
             /** Format: int64 */
             daily_token_budget: null | number;
             /** Format: int32 */

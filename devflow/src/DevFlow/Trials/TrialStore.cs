@@ -215,10 +215,10 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
     /// <paramref name="transaction"/>, which runs as the project's user under the project's lock:
     /// the trial moves to <c>checking</c>, naming the worker, and a run of kind
     /// <see cref="RunKind"/> is recorded on <paramref name="branch"/>, the default branch, of its
-    /// commit, with the check's minutes, only while it is still the slot's and not handed out.
+    /// commit, with the project's check minutes, <paramref name="checkMinutes"/>, as its run's, only while it is still the slot's and not handed out.
     /// Null when it is not.
     /// </summary>
-    public static async Task<ClaimedTrial?> Claim(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, DueTrial trial, string branch, string check, DateTimeOffset now, CancellationToken cancellationToken)
+    public static async Task<ClaimedTrial?> Claim(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, DueTrial trial, string branch, string check, int checkMinutes, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(trial);
@@ -243,7 +243,7 @@ public sealed class TrialStore(UserDb database, TimeProvider time)
             INSERT INTO runs (id, project_id, user_id, worker_id, kind, branch, base, started_at, run_minutes, from_commit, check_command, trial_id)
             VALUES (@runId, @projectId, @userId, @workerId, '{RunKind}', @branch, @branch, @now, @minutes, @commit, @check, @trialId)
             """,
-            new { runId, projectId, userId, workerId, branch, now, minutes = Setup.SetupStore.CheckMinutes, trial.Commit, check, trialId = trial.Id },
+            new { runId, projectId, userId, workerId, branch, now, minutes = checkMinutes, trial.Commit, check, trialId = trial.Id },
             transaction,
             cancellationToken: cancellationToken));
         return new ClaimedTrial(runId, trial.Id, trial.Commit);

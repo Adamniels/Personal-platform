@@ -93,9 +93,6 @@ public sealed record ClaimedCheck(Guid RunId, string Version, string Commit);
 /// </summary>
 public static class SetupStore
 {
-    /// <summary>The longest a check may take, which its run keeps for being found lost.</summary>
-    public const int CheckMinutes = 30;
-
     /// <summary>A project no version of whose setup has passed its check, or whose settings are not
     /// accepted: it hands out no card.</summary>
     public const string SettingUp = "setting_up";
@@ -328,10 +325,11 @@ public static class SetupStore
     /// Takes the check of <paramref name="version"/> for the worker, inside
     /// <paramref name="transaction"/>, which runs as the project's user under the project's lock:
     /// records a check run on <paramref name="branch"/>, the default branch, of
-    /// <paramref name="commit"/>, with the check's minutes, only while it is still due. Null when
+    /// <paramref name="commit"/>, with the project's check minutes, <paramref name="checkMinutes"/>, as its
+    /// run's, only while it is still due. Null when
     /// it is not, another worker having taken it or a check of it having passed meanwhile.
     /// </summary>
-    public static async Task<ClaimedCheck?> Claim(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, string version, string branch, string commit, string check, DateTimeOffset now, CancellationToken cancellationToken)
+    public static async Task<ClaimedCheck?> Claim(NpgsqlTransaction transaction, Guid projectId, Guid userId, Guid workerId, string version, string branch, string commit, string check, int checkMinutes, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         var runId = Guid.CreateVersion7(now);
@@ -342,7 +340,7 @@ public static class SetupStore
             WHERE {DueSql("@version")}
             ON CONFLICT (project_id, recipe_version) WHERE kind = 'check' AND finished_at IS NULL DO NOTHING
             """,
-            new { runId, projectId, userId, workerId, branch, now, minutes = CheckMinutes, version, commit, check },
+            new { runId, projectId, userId, workerId, branch, now, minutes = checkMinutes, version, commit, check },
             transaction,
             cancellationToken: cancellationToken));
         return inserted == 0 ? null : new ClaimedCheck(runId, version, commit);

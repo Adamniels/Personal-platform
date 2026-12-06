@@ -55,6 +55,12 @@ internal sealed record AgentUser(string? Name, string Home, string Path, string 
 {
     public static AgentUser Default { get; } = new("agent", "/home/agent", "/usr/local/bin:/usr/bin:/bin", "C.UTF-8");
 
+    /// <summary>The check's cache, <c>DEVFLOW_CACHE_DIR</c>: a folder in the agent's home,
+    /// <c>/home/agent/.cache/devflow</c> in the image, which no job removes, so it is kept between the
+    /// checks of a worker, in the container's own filesystem, and gone with the container when the
+    /// worker is rebuilt or replaced. Dev flow never reads it.</summary>
+    public string Cache => System.IO.Path.Combine(Home, ".cache", "devflow");
+
     /// <summary>The environment of an agent's process: its home, <c>PATH</c> and <c>LANG</c>, and
     /// <paramref name="extra"/>; nothing of the worker's.</summary>
     public Dictionary<string, string> Environment(params (string Name, string Value)[] extra)

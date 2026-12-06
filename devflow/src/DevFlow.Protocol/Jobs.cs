@@ -330,12 +330,15 @@ public sealed record JobRepository(string Owner, string Name, Uri CloneAddress, 
 /// <summary>Who a worker's commits are made as: the app's bot and its no-reply address.</summary>
 public sealed record JobCommitter(string Name, string Email);
 
-/// <summary>When a run is stopped: its turns and minutes from the project's settings, its spend
-/// fixed until part 8's budget.</summary>
+/// <summary>When a run is stopped: its turns, spend and minutes from the project's settings, and
+/// when its check is.</summary>
 /// <param name="Turns">The most turns.</param>
 /// <param name="BudgetUsd">The most it may cost, in US dollars.</param>
 /// <param name="Minutes">The longest it may take.</param>
-public sealed record JobLimits(int Turns, decimal BudgetUsd, int Minutes);
+/// <param name="CheckMinutes">The longest the project's check may take, the project's
+/// <c>check_minutes</c>, 5 to 120; null from a Dev flow that sends none, which the worker reads as
+/// 30, the limit before the setting.</param>
+public sealed record JobLimits(int Turns, decimal BudgetUsd, int Minutes, int? CheckMinutes = null);
 
 /// <summary>What a worker sends to ask for a fresh push key for the job it holds.</summary>
 /// <param name="WorkerId">The id it said hello with.</param>
