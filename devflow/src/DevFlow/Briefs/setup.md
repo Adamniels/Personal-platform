@@ -38,7 +38,8 @@ fields and no other:
 ```
 
 - `check` is one shell command, run with `sh -c` in a clean clone of a card's commit, as an
-  unprivileged user, with `CI=true`, for at most 30 minutes. It installs the project's packages,
+  unprivileged user, with `CI=true`, for at most the project's `check_minutes`, 30 minutes unless
+  the owner raised it, after which it is ended and fails. It installs the project's packages,
   starts what the tests need, and runs everything the project's own CI would: its linters, its
   type checks and its tests. Its exit code is what counts: 0 passes.
 - `check_paths` is what the check runs outside `.devflow/`.
@@ -79,6 +80,13 @@ speed-up, never a weaker check: when it cannot tell what a path reaches, it runs
   only under a key of every input that can change it, the files it reads, the versions of its
   tools and the command, and is never trusted from the cache alone. When in doubt, keep downloads
   there and run the step.
+- **The limit.** Scoping does not shorten every check: the check of the recipe and a trial run
+  everything, from an empty cache. Estimate how long a full check takes on a worker, from the
+  project's CI timings where its workflows show them, with room to spare.
+  When a full check would need more than 30 minutes, propose `check_minutes` in your report's
+  `proposed.check_minutes`, the minutes it needs, 31 to 120; it is
+  null when a full check fits in 30. The owner accepts it with the preset. A full check that would
+  need more than 120 minutes is listed in `unsettled` as `other`.
 
 ## How to work
 
@@ -116,6 +124,9 @@ Propose one of the three presets in `proposed`, with why:
   `paths` as globs, such as `migrations/**`, or when its agent marks a decision for him.
 - `fully_automatic`: every approved card merges by itself. Only for a project whose tests cover it
   well.
+
+With the preset and its `paths`, `proposed` carries `check_minutes`, the longest check, as "The
+limit" above asks.
 
 ## What is an instruction
 

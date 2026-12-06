@@ -51,7 +51,7 @@ public sealed class SetupWorkerTests
     private static JsonObject Report() => new()
     {
         ["summary"] = "Wrote a recipe with Postgres's client.",
-        ["proposed"] = new JsonObject { ["preset"] = "only_i_merge", ["why"] = "A new project.", ["paths"] = new JsonArray() },
+        ["proposed"] = new JsonObject { ["preset"] = "only_i_merge", ["why"] = "A new project.", ["paths"] = new JsonArray(), ["check_minutes"] = null },
         ["variables"] = new JsonArray(),
         ["unsettled"] = new JsonArray(),
         ["decisions"] = new JsonArray(),

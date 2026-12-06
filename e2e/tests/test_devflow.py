@@ -7295,15 +7295,16 @@ def test_a_project_is_checked_before_its_first_card(
     )
 
 
-def _setup_report() -> dict:
+def _setup_report(check_minutes: int | None = None) -> dict:
     """A setup run's report in its form, with two things it could not
-    settle."""
+    settle, proposing the longest check given, or none."""
     return {
         "summary": "Wrote a recipe with Postgres, and a check that starts it.",
         "proposed": {
             "preset": "guided",
             "why": "Its migrations are worth a look before they merge.",
             "paths": ["migrations/**"],
+            "check_minutes": check_minutes,
         },
         "variables": [
             {"name": "STRIPE_TEST_KEY", "why": "The payment tests call Stripe."}
@@ -7740,7 +7741,7 @@ def test_i_accept_the_proposed_settings(
     # The setup run proposes guided and its migrations, and is reviewed; the
     # fake worker leaves the settings for me in both runs.
     for result, kind in (
-        (_setup_result(_setup_report()), "setup"),
+        (_setup_result(_setup_report(check_minutes=45)), "setup"),
         (_setup_result(_verdict("approve")), "review"),
     ):
         ran = page.request.post(
@@ -7781,11 +7782,12 @@ def test_i_accept_the_proposed_settings(
             "migrations/**"
         )
     ).to_be_visible()
+    expect(step.get_by_text("45 minutes", exact=True)).to_be_visible()
     assert _axe_violations(page) == []
     capture(page, "devflow-project-setup-settings")
 
-    # I accept: the step is done, and the settings page shows the preset and
-    # the path.
+    # I accept: the step is done, and the settings page shows the preset, the
+    # path and the longest check it proposed.
     step.get_by_role("button", name="Accept").click()
     expect(steps.nth(2)).to_have_attribute("data-state", "done")
     expect(setup.get_by_role("region", name="The settings")).to_have_count(0)
@@ -7796,9 +7798,11 @@ def test_i_accept_the_proposed_settings(
         )
     ).to_be_visible()
     expect(settings.get_by_label("Paths", exact=True)).to_have_value("migrations/**")
+    expect(settings.get_by_label("Longest check, minutes")).to_have_value("45")
     saved = page.request.get(f"/devflow/api/projects/{project}/settings").json()
     assert saved["preset"] == "guided"
     assert saved["wait_paths"] == ["migrations/**"]
+    assert saved["check_minutes"] == 45
 
 
 def test_i_give_a_projects_values(

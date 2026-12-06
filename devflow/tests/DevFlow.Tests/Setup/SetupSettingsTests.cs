@@ -56,14 +56,75 @@ public sealed class SetupSettingsTests
     /// <summary>A project with no <c>.devflow/</c>, its settings not accepted, whose setup run
     /// succeeded with the report <see cref="SetupRunTests.Report"/>, proposing guided and
     /// <c>migrations/**</c>.</summary>
-    private static async Task<Jobs> Proposed()
+    private static async Task<Jobs> Proposed(JsonObject? report = null)
     {
         var jobs = await SetupRunTests.Unset(settingsAccepted: false);
         var job = await SetupRunTests.Next(jobs);
         SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", SetupRunTests.GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.ProjectFile()));
         var head = await SetupRunTests.Push(jobs);
-        Assert.Equal(StatusCodes.Status204NoContent, (await SetupRunTests.Send(jobs, job, SetupRunTests.Result(head))).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status204NoContent, (await SetupRunTests.Send(jobs, job, SetupRunTests.Result(head, report))).Response.StatusCode);
         return jobs;
+    }
+
+    /// <summary>
+    /// The setup report's form has <c>proposed.check_minutes</c>, the longest check it proposes when
+    /// a full check would need more than 30 minutes, and null otherwise, as the slice "The setup
+    /// brief asks for a scoped, cached check" has it: written every time, as every field of the form
+    /// is, 31 to 120 or null; a report stored before it had one reads with none. The setup route's
+    /// proposal carries it, which the settings step shows and "Accept" saves as the project's
+    /// <c>check_minutes</c>, a proposal the owner accepts like the preset.
+    /// </summary>
+    [Fact]
+    public async Task TheSetupReportCarriesTheLimit()
+    {
+        // The form: an integer or null, required like every field.
+        var proposed = SetupReport.Schema()["properties"]!["proposed"]!;
+        Assert.Equal(["preset", "why", "paths", "check_minutes"], proposed["properties"]!.AsObject().Select(pair => pair.Key));
+        Assert.Contains("check_minutes", proposed["required"]!.AsArray().Select(name => (string)name!));
+        Assert.Equal(["integer", "null"], proposed["properties"]!["check_minutes"]!["type"]!.AsArray().Select(word => (string)word!));
+
+        static JsonObject With(JsonNode? minutes)
+        {
+            var report = SetupRunTests.Report();
+            report["proposed"]!["check_minutes"] = minutes;
+            return report;
+        }
+
+        Assert.True(SetupReport.TryRead(System.Text.Json.JsonSerializer.SerializeToElement(With(45)), out var read, out var error), error);
+        Assert.Equal(45, read.Proposed.CheckMinutes);
+        var body = DevFlow.Setup.SetupText.Body(read, 1, Guid.CreateVersion7(), new string('a', 40), "worker-1", 12);
+        Assert.Contains("The longest check: 45 minutes, since a full check needs more than the default 30.", body, StringComparison.Ordinal);
+        Assert.True(SetupReport.TryRead(System.Text.Json.JsonSerializer.SerializeToElement(With(null)), out read, out error), error);
+        Assert.Null(read.Proposed.CheckMinutes);
+        body = DevFlow.Setup.SetupText.Body(read, 1, Guid.CreateVersion7(), new string('a', 40), "worker-1", 12);
+        Assert.DoesNotContain("The longest check", body, StringComparison.Ordinal);
+        Assert.Equal(SetupProposal.MostCheckMinutes, DevFlow.Projects.RunSettings.CheckMinutesRange.Most);
+        foreach (var outside in new[] { 30, 121, 0 })
+        {
+            Assert.False(SetupReport.TryRead(System.Text.Json.JsonSerializer.SerializeToElement(With(outside)), out _, out error));
+            Assert.Equal("proposed.check_minutes: null when a full check fits in 30 minutes, or 31 to 120", error);
+        }
+
+        var without = SetupRunTests.Report();
+        without["proposed"]!.AsObject().Remove("check_minutes");
+        Assert.False(SetupReport.TryRead(System.Text.Json.JsonSerializer.SerializeToElement(without), out _, out _));
+        Assert.True(SetupReport.TryReadStored(System.Text.Json.JsonSerializer.SerializeToElement(without), out var stored));
+        Assert.Null(stored.Proposed.CheckMinutes);
+        Assert.Equal(SetupPreset.Guided, stored.Proposed.Preset);
+
+        // The route's proposal carries it, and null when the run proposed none.
+        await using (var jobs = await Proposed(With(45)))
+        {
+            await Valid(jobs);
+            Assert.Equal(45, (int)(await SetupRunTests.Steps(jobs))["proposal"]!["check_minutes"]!);
+        }
+
+        await using (var jobs = await Proposed())
+        {
+            var proposal = (await SetupRunTests.Steps(jobs))["proposal"]!.AsObject();
+            Assert.True(proposal.ContainsKey("check_minutes"));
+            Assert.Null(proposal["check_minutes"]);
+        }
     }
 
     /// <summary>A valid <c>.devflow/</c> is on the default branch and the loop read it, as once the

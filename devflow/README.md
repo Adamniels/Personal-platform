@@ -3572,14 +3572,19 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
   finds one; and that keeps its build caches under `DEVFLOW_CACHE_DIR`, a cached result reused only
   under a key of every input that can change it, never from the cache alone, as `scripts/dev/gate.sh`
   keeps its own. Scoping is a speed-up, never a weaker check. What the two variables are is "What a
-  check may rely on" under "Starting a worker".
+  check may rely on" under "Starting a worker". Since the check of the recipe and a trial run
+  everything, it asks for `proposed.check_minutes` when a full check would need more than 30
+  minutes, and for what needs more than 120 to be said in `unsettled`.
 - **The report**, `DevFlow.Protocol`'s `SetupReport`: `summary`; `proposed`, `preset`
-  (`fully_automatic`, `guided` or `only_i_merge`), `why` and `paths`; `variables`, each `name` and
+  (`fully_automatic`, `guided` or `only_i_merge`), `why`, `paths` and `check_minutes`, the longest
+  check it proposes, 31 to 120, or null when a full check fits the default 30, the one field of an
+  agent's form that may be null, still written every time; `variables`, each `name` and
   `why`; `unsettled`, each `kind`, `real_secret`, `containers_in_tests`, `macos_needed` or `other`, and
   `detail`; a build's `decisions`, only the decisions it made; `replies`, a build's report's form,
   each `to` and `answer`, see "A reply names a label", empty on a first setup; and `handover`.
   `SetupReport.Schema()` writes the schema, pinned by the worker's `SetupFormTests`. A setup's
-  report stored before it had `replies` is read with none.
+  report stored before it had `replies` is read with none, and one stored before its proposal had
+  `check_minutes` with null.
 - **What it pushed is validated** by the result route, before the run is judged: both files are
   read as the app at the commit it names, and the result is recorded as its check,
   `Dev flow's validation of .devflow/`, exit 0 or 1 with why; GitHub not answering is `503`, and the
@@ -3605,7 +3610,8 @@ recipe does; it is never handed a check. Its jobs need the Claude login, as a ca
   the validation, the trial, the review, then the owner.
 - **Its pull request**, on the minute, `SetupLoop`: opened as the app from its branch into the
   default branch, titled "Set up Dev flow", its body `SetupText` with the summary, what it could not
-  settle, what it proposes, the values its tests need, its decisions, the validation and the trial,
+  settle, what it proposes with the longest check when it proposed one, the values its tests need,
+  its decisions, the validation and the trial,
   "Tried on <worker>: passed in <n> min", every text made safe as a card's is, and rewritten after
   each fix. It opens only once what it wrote is valid and its head passed a trial, and its body is
   written only from a head that did, so the owner never sees an untried recipe: one that stopped
@@ -3649,7 +3655,8 @@ trials'; at most one not done per project. `runs.setup_number` names a setup's r
 owner accepts the settings the newest setup run that succeeded proposed, its `proposed` preset and
 paths, or saves the settings on the settings page, under "Edit settings"; either does the step, once, `project_settings.accepted_at`, from
 `migrations/0044_settings_step.sql`. "Accept" fills in what the preset covers over the settings as
-saved, as the settings page's presets do, sets `wait_paths` to the proposed paths, and saves them
+saved, as the settings page's presets do, sets `wait_paths` to the proposed paths and
+`check_minutes` to the proposed one, keeping the one saved when it proposed none, and saves them
 through `PUT /devflow/api/projects/{id}/settings`; nothing is stored as a preset. The step waits,
 `settings_waits` on the setup route, `SetupStore.SettingsDueSql`, only once the setup is behind it:
 `.devflow/` is valid on the default branch, so the setup's pull request merged, and no setup sent back
@@ -3759,7 +3766,8 @@ route ever answers a value once given. The code is `src/DevFlow/Values/`.
   `values`, each variable the newest setup run that succeeded listed has a value, see "A project's
   values" above; `worker`, a worker built from that version said hello; `check`, a check of that
   version passed. It also answers `proposal`, the
-  `preset`, `why` and `paths` the newest setup run that succeeded proposed, or null, and
+  `preset`, `why`, `paths` and `check_minutes` the newest setup run that succeeded proposed, or
+  null, and
   `can_send_back`. It also answers `problem`, why `.devflow/` is not valid, or null;
   `placed`, whether it is placed on a machine with at least one worker; `setup_machine`, the machine
 its setup slot is wanted on, or null; and `setup`, the newest setup run with its state, reason, pull request, head,
@@ -3824,8 +3832,9 @@ more, and a read that fails leaves what is shown. The current step shows:
   box labelled "A comment runs it again." with Send.
 - **The recipe**: that it is not on the default branch yet, and why `.devflow/` is not valid.
 - **The settings**, while the step waits: the proposal, its preset as a section heading, what the
-  preset means, why and the paths on an inset, with "Accept" as the primary and "Edit settings",
-  the link to the settings page; or without one the line asking to save the settings once, with
+  preset means, why and the paths on an inset, "Longest check" with its minutes when it proposed
+  one, with "Accept" as the primary and "Edit settings", the link to the settings page; or without
+  one the line asking to save the settings once, with
   "Edit settings".
 - **The values**, `src/values.tsx`: each name with why, or "You added it.", "Missing", "Given"
   with when, or "Cannot be given" with why; a password field "The value of NAME", which the browser

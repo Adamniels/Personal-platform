@@ -29,6 +29,7 @@ public sealed class SetupFormTests
             ["preset"] = "guided",
             ["why"] = "The project has a database migration folder worth a look before it merges.",
             ["paths"] = new JsonArray("migrations/**"),
+            ["check_minutes"] = 45,
         },
         ["variables"] = new JsonArray(new JsonObject
         {
@@ -92,7 +93,7 @@ public sealed class SetupFormTests
         Assert.Equal("http://json-schema.org/draft-07/schema#", (string)schema["$schema"]!);
         Assert.Equal(["summary", "proposed", "variables", "unsettled", "decisions", "replies", "handover"], schema["properties"]!.AsObject().Select(pair => pair.Key));
         var proposed = schema["properties"]!["proposed"]!;
-        Assert.Equal(["preset", "why", "paths"], proposed["properties"]!.AsObject().Select(pair => pair.Key));
+        Assert.Equal(["preset", "why", "paths", "check_minutes"], proposed["properties"]!.AsObject().Select(pair => pair.Key));
         Assert.Equal(["fully_automatic", "guided", "only_i_merge"], proposed["properties"]!["preset"]!["enum"]!.AsArray().Select(word => (string)word!));
         Assert.Equal(["name", "why"], schema["properties"]!["variables"]!["items"]!["properties"]!.AsObject().Select(pair => pair.Key));
         var unsettled = schema["properties"]!["unsettled"]!["items"]!;

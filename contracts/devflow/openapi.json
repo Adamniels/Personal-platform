@@ -5593,6 +5593,13 @@
       },
       "SetupProposal": {
         "properties": {
+          "check_minutes": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "paths": {
             "items": {
               "type": "string"
@@ -5609,7 +5616,8 @@
         "required": [
           "preset",
           "why",
-          "paths"
+          "paths",
+          "check_minutes"
         ],
         "type": "object"
       },

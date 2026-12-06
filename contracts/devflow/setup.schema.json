@@ -24,12 +24,19 @@
           "items": {
             "type": "string"
           }
+        },
+        "check_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
         "preset",
         "why",
-        "paths"
+        "paths",
+        "check_minutes"
       ],
       "additionalProperties": false
     },

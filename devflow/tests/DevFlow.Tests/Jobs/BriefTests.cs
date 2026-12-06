@@ -322,6 +322,20 @@ public sealed class BriefTests
         Assert.Contains("never trusted from the cache alone", brief, StringComparison.Ordinal);
     }
 
+    /// <summary>The setup brief asks the agent to propose <c>check_minutes</c> in its report when a
+    /// full check would need more than 30 minutes, and null otherwise; the check bullet no longer
+    /// says the limit is always 30 minutes.</summary>
+    [Fact]
+    public void TheSetupBriefAsksForTheLimit()
+    {
+        var brief = Brief.Setup(new SetupFacts("devflow/setup", "main"));
+
+        Assert.Contains("When a full check would need more than 30 minutes, propose `check_minutes`", brief, StringComparison.Ordinal);
+        Assert.Contains("`proposed.check_minutes`", brief, StringComparison.Ordinal);
+        Assert.Contains("null when a full check fits in 30", brief, StringComparison.Ordinal);
+        Assert.DoesNotContain("as an unprivileged user, with `CI=true`, for at most 30 minutes", brief, StringComparison.Ordinal);
+    }
+
     /// <summary>The setup's reviewer brief asks whether the check scopes, runs everything when it
     /// cannot tell, and keys its caches by their inputs, and holds a check that does not for
     /// blocking.</summary>
