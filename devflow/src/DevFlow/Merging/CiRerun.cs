@@ -126,4 +126,9 @@ public static class CiRerun
 
     /// <summary>What it says when GitHub refused a re-run or did not answer it: the owner's.</summary>
     public static string NotRun(string name) => $"CI failed: {name}; Dev flow could not run it again";
+
+    /// <summary>What it says when whether the app may run CI again, or the head's workflow runs,
+    /// could not be read: tried again, as a read that failed is everywhere in the merge check, so
+    /// the head keeps its re-run.</summary>
+    public static readonly string Unread = MergeCheck.CouldNotRead("whether its failed CI can be run again");
 }

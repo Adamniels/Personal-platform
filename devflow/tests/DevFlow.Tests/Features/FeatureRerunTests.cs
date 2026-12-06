@@ -80,6 +80,32 @@ public sealed class FeatureRerunTests
         Assert.Equal("ready", (await State(jobs)).State);
     }
 
+    /// <summary>With the grant or the workflow runs not read, the feature says so and nothing is
+    /// run again yet; read again on the next minute, as a feature waiting on CI is, its failed run
+    /// is run again once the read answers, as a card's is.</summary>
+    [Theory]
+    [InlineData("ActionsGranted")]
+    [InlineData("WorkflowRuns")]
+    public async Task AFeatureWhoseReadFailedIsRunAgainTheNextMinute(string unread)
+    {
+        await using var jobs = await Ending.Feature();
+        jobs.Routes.Host.Unavailable[unread] = true;
+        var head = await Failed(jobs);
+
+        await Reviewing.Minute(jobs);
+
+        Assert.Equal(("waiting_for_owner", CiRerun.Unread), await State(jobs));
+        Assert.Equal(0, Rerun.Asked(jobs));
+        Assert.Empty(await Rerun.Rows(jobs));
+
+        jobs.Routes.Host.Unavailable.Clear();
+        await Reviewing.Minute(jobs);
+
+        Assert.Equal(("waiting_for_owner", "CI failed on ci-ok; Dev flow is running its failed jobs again"), await State(jobs));
+        Assert.Equal(Rerun.RunId, Assert.Single(Rerun.Posted(jobs)).Run);
+        Assert.Equal((head, "running"), (Assert.Single(await Rerun.Rows(jobs)).HeadCommit, Assert.Single(await Rerun.Rows(jobs)).Outcome));
+    }
+
     [Fact]
     public async Task AFeatureWithoutTheSettingWaitsAsToday()
     {

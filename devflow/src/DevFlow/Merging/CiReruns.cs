@@ -25,8 +25,9 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
     /// it failed again now, and is recorded <c>failed</c>; <c>failed</c> stays so; <c>not_run</c>
     /// says it could not be run again; and <c>passed</c>, CI failing on the head again since, is
     /// today's reason. A head not run again is run again when <see cref="CiRerun.Decide"/> says so,
-    /// tried again while it runs, and otherwise answers today's reason, a read of the grant or the
-    /// workflow runs that failed among it: what cannot be read decides no re-run.
+    /// tried again while it runs, and otherwise answers today's reason. A read of the grant or the
+    /// workflow runs that failed decides nothing: it answers <see cref="CiRerun.Unread"/>, tried
+    /// again, as a read that failed is everywhere in the merge check, so the head keeps its re-run.
     /// </summary>
     public async Task<MergeDecision.Wait> Answer(Guid userId, Guid projectId, Repository repository, string head, IReadOnlyList<string> failed, CancellationToken cancellationToken)
     {
@@ -40,6 +41,7 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
 
         var first = failed[0];
         var plain = new MergeDecision.Wait(MergeCheck.CiFailed(first), TryAgain: false);
+        var unread = new MergeDecision.Wait(CiRerun.Unread, TryAgain: true);
         var (settingOn, outcome) = await database.InUserTransaction(userId, async transaction =>
         {
             var settings = await RunSettings.Read(transaction, projectId, cancellationToken);
@@ -80,7 +82,7 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
                     granted = false;
                     break;
                 default:
-                    return plain;
+                    return unread;
             }
 
             if (granted == true)
@@ -94,7 +96,7 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
                         runs = [];
                         break;
                     default:
-                        return plain;
+                        return unread;
                 }
             }
         }

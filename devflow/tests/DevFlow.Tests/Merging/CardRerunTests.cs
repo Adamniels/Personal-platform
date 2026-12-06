@@ -213,23 +213,32 @@ public sealed class CardRerunTests
         Assert.NotNull(row.DecidedAt);
     }
 
-    /// <summary>With the grant or the workflow runs not read, nothing decides a re-run, so the card
-    /// waits with today's reason, as the slice settles for no re-run for any other reason.</summary>
+    /// <summary>With the grant or the workflow runs not read, nothing is run again yet, and the card
+    /// stays due, as a read that failed is everywhere in the merge check; once the read answers, its
+    /// failed run is run again, so GitHub failing for a minute does not cost the head its
+    /// re-run.</summary>
     [Theory]
     [InlineData("ActionsGranted")]
     [InlineData("WorkflowRuns")]
-    public async Task WhatCannotBeReadRunsNothingAgain(string unread)
+    public async Task AReadThatFailedIsTriedAgain(string unread)
     {
         await using var jobs = await Jobs.Jobs.Start();
         jobs.Routes.Host.Unavailable[unread] = true;
-        await Failed(jobs);
+        var head = await Failed(jobs);
 
         await Merged.Check(jobs);
 
-        Assert.Equal(("waiting_for_owner", MergeCheck.CiFailed(Rerun.Check)), await State(jobs));
-        Assert.False(await Merged.Due(jobs));
+        Assert.Equal(("waiting_for_owner", CiRerun.Unread), await State(jobs));
+        Assert.True(await Merged.Due(jobs));
         Assert.Equal(0, Rerun.Asked(jobs));
         Assert.Empty(await Rerun.Rows(jobs));
+
+        jobs.Routes.Host.Unavailable.Clear();
+        await Merged.Check(jobs);
+
+        Assert.Equal(("waiting_for_owner", "CI failed on ci-ok; Dev flow is running its failed jobs again"), await State(jobs));
+        Assert.Equal(Rerun.RunId, Assert.Single(Rerun.Posted(jobs)).Run);
+        Assert.Equal((head, "running"), (Assert.Single(await Rerun.Rows(jobs)).HeadCommit, Assert.Single(await Rerun.Rows(jobs)).Outcome));
     }
 
     /// <summary>A recheck that passed, as its worker sends it.</summary>

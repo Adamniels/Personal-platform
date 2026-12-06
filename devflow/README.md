@@ -6042,7 +6042,7 @@ head, or `Wait(reason, try_again)`, the first that holds deciding:
 | 30 | The same, with `wait_when_decision` ticked, and any build's or fix's report of the card marked a decision for the owner | "The agent made a decision for you" | no |
 | 31 | The setting is anything but `never` or `sometimes` | "This project waits for you on every pull request" | no |
 | 32 | CI not read | "Dev flow could not read CI on its commit; it tries again each minute" | yes |
-| 33 | A check run completed with any conclusion but `success`, `skipped` or `neutral`, or a status `failure` or `error`, the first by name | "CI failed: <name>"; or, for a due card, as "Failed CI is run again once" below says: "CI failed on <names>; Dev flow is running its failed jobs again", "CI failed: <name>, again after Dev flow ran its failed jobs again" or "CI failed: <name>; Dev flow could not run it again" | no; yes while its failed jobs run again |
+| 33 | A check run completed with any conclusion but `success`, `skipped` or `neutral`, or a status `failure` or `error`, the first by name | "CI failed: <name>"; or, for a due card, as "Failed CI is run again once" below says: "CI failed on <names>; Dev flow is running its failed jobs again", "CI failed: <name>, again after Dev flow ran its failed jobs again" or "CI failed: <name>; Dev flow could not run it again"; and, when whether it may be run again could not be read, "Dev flow could not read whether its failed CI can be run again; it tries again each minute" | no; yes while its failed jobs run again or that read failed |
 | 34 | A check run queued or in progress, or a status pending | "CI is still running on its commit" | yes |
 | 35 | Check runs or statuses, but no check run `success` and no status `success`, only skipped or neutral runs | "CI ran nothing on its commit" | no |
 | 36 | No check run and no status, less than 30 minutes after the push | "Waiting for CI to report on its commit" | yes |
@@ -6107,11 +6107,13 @@ What the card says:
 | Its failed runs were posted, or another check of the head posted them | "CI failed on <names>; Dev flow is running its failed jobs again", every name that failed | yes, and "CI is still running on its commit" follows as row 34 |
 | CI failed again on the head after its re-run | "CI failed: <name>, again after Dev flow ran its failed jobs again" | no |
 | GitHub refused a re-run or did not answer it | "CI failed: <name>; Dev flow could not run it again" | no |
-| No re-run for any other reason, a failed read of whether Actions is granted or of the head's workflow runs among them | "CI failed: <name>", as row 33 | no |
+| Whether Actions is granted, or the head's workflow runs, could not be read | "Dev flow could not read whether its failed CI can be run again; it tries again each minute" | yes |
+| No re-run for any other reason | "CI failed: <name>", as row 33 | no |
 
-A read that failed decides no re-run rather than being tried again, so a card and a feature answer
-it alike, the feature taking only the reason, and the head is the owner's with the reason it has
-today; GitHub failing at that minute costs the head its one re-run, and the owner decides it.
+A read that failed decides nothing and is tried again, as every read that failed in the merge check
+is, so GitHub failing for a minute does not cost the head its one re-run. A card stays due and is
+checked again on the next minute; a feature takes only the reason and is read again on the next
+minute anyway, as a feature waiting on CI is, so both answer it alike.
 
 Only a card due for the check is run again: one that waits for the owner and is read only because
 its base moved keeps his wait. `rerun_failed_ci` is on for every project by default, outside every
