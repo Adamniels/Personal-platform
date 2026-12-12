@@ -284,7 +284,6 @@ public static class DevFlowApp
         app.MapGitHubLink();
         app.MapProjects(new Uri(settings.PublicOrigin));
         app.MapWaiting();
-        app.MapScreenshots();
         app.MapActions();
         app.MapAnswers();
         app.MapDisplay();

@@ -7,55 +7,19 @@ using DevFlow.Cards;
 using DevFlow.CodeHost;
 using DevFlow.Link;
 using DevFlow.Protocol;
-using DevFlow.Runner;
 using DevFlow.Stops;
 
 using PlatformData;
 
 namespace DevFlow.Reading;
 
-/// <summary>Whose turn an item is, as the API says it.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<WaitingKind>))]
-public enum WaitingKind
-{
-    /// <summary>Approved and handed to the owner, to read and merge or answer.</summary>
-    [JsonStringEnumMemberName("waiting")]
-    Waiting,
-
-    /// <summary>The runner gave up on it: it must not be merged as it is.</summary>
-    [JsonStringEnumMemberName("stopped")]
-    Stopped,
-}
-
-/// <summary>A pull request that is the owner's turn, as last read: the stored row, with its
-/// project's id and name. Every text is plain text exactly as read, which a page shows as text.</summary>
-/// <param name="ProjectName">The repository's name, without its owner, as the project's.</param>
-/// <param name="Screenshots">The screenshots its body shows of its own, paired for the page, which
-/// it reads through <c>GET /devflow/api/waiting/{id}/screenshots/{name}</c>.</param>
-/// <param name="ReadAt">When it was last read as it is.</param>
-public sealed record WaitingItem(
-    Guid Id,
-    Guid ProjectId,
-    string ProjectName,
-    int Number,
-    WaitingKind Kind,
-    bool SentBack,
-    string Title,
-    Uri WebUrl,
-    int? SliceNumber,
-    string HeadCommit,
-    bool CanMerge,
-    string Summary,
-    string Reason,
-    IReadOnlyList<OwnerDecision> Decisions,
-    int OtherDecisions,
-    IReadOnlyList<string> ReviewerView,
-    IReadOnlyList<ScreenshotGroup> Screenshots,
-    DateTimeOffset ReadAt);
-
-/// <summary>Where an item's screenshots are read from: its project's repository, its pull
-/// request's number, and the names its body showed, the only ones that may be read.</summary>
-public sealed record ScreenshotSource(Repository Repository, int Number, IReadOnlyList<string> Names);
+/// <summary>
+/// A decision the agent marked for the owner, as a card's report or its decision issue gives it.
+/// </summary>
+/// <param name="Chosen">What was decided.</param>
+/// <param name="Alternative">What else was possible, or null when the agent did not say.</param>
+/// <param name="Why">The reason, or null when the agent did not say.</param>
+public sealed record OwnerDecision(string Chosen, string? Alternative, string? Why);
 
 /// <summary>How old a project's picture is.</summary>
 /// <param name="LastSuccessAt">When a read of it last succeeded, null when none has.</param>
@@ -131,7 +95,7 @@ public sealed record CardCheck(string? Command, int ExitCode, string Commit);
 public sealed record CardItemReview(string Verdict, string Summary, int Blocking, string Commit);
 
 /// <summary>A card of Dev flow's own whose pull request waits for the owner, read from its own
-/// tables beside the runner's items: the card, its pull request, what its report says, and the
+/// tables: the card, its pull request, what its report says, and the
 /// check Dev flow ran. Every text came from the code host or the agent, and is shown as text.</summary>
 /// <param name="ProjectName">The repository's name, as connected.</param>
 /// <param name="Owner">The repository's owner, as connected.</param>
@@ -358,12 +322,11 @@ public sealed record FeatureItem(
     Features.FeatureMergeOffer? Merge);
 
 /// <summary>What <c>GET /devflow/api/waiting</c> answers.</summary>
-/// <param name="Count">The items not sent back, Dev flow's own items, cards, stopped and refused
+/// <param name="Count">Dev flow's own items, cards, stopped and refused
 /// cards, stopped features, failing projects, decisions to look at, features and cards waiting for answers, and one
 /// more when the link needs renewing: what waits for the owner to act.</param>
 /// <param name="NeedsRelink">Whether GitHub stopped taking the owner's link.</param>
-/// <param name="OwnItems">Dev flow's own items, read from its own tables beside the runner's, by
-/// project.</param>
+/// <param name="OwnItems">Dev flow's own items, read from its own tables, by project.</param>
 /// <param name="Cards">Dev flow's own cards whose pull requests wait for the owner, by project and
 /// number.</param>
 /// <param name="StoppedCards">Dev flow's own cards that stopped, by project and number.</param>
@@ -383,7 +346,7 @@ public sealed record FeatureItem(
 /// name.</param>
 /// <param name="SetupRuns">The projects whose setup run waits for the owner or stopped, by owner and
 /// name.</param>
-public sealed record WaitingList(int Count, bool NeedsRelink, IReadOnlyList<WaitingItem> Items, IReadOnlyList<ProjectFreshness> Projects, IReadOnlyList<OwnItem> OwnItems, IReadOnlyList<CardItem> Cards, IReadOnlyList<StoppedCard> StoppedCards, IReadOnlyList<StoppedFeature> StoppedFeatures, IReadOnlyList<RefusedCard> RefusedCards, IReadOnlyList<FailingProject> FailingProjects, IReadOnlyList<DecisionItem> Decisions, IReadOnlyList<FeatureItem> Features, IReadOnlyList<QuestionCard> QuestionCards, IReadOnlyList<SetupProject> SetupProjects, IReadOnlyList<SetupRunItem> SetupRuns);
+public sealed record WaitingList(int Count, bool NeedsRelink, IReadOnlyList<ProjectFreshness> Projects, IReadOnlyList<OwnItem> OwnItems, IReadOnlyList<CardItem> Cards, IReadOnlyList<StoppedCard> StoppedCards, IReadOnlyList<StoppedFeature> StoppedFeatures, IReadOnlyList<RefusedCard> RefusedCards, IReadOnlyList<FailingProject> FailingProjects, IReadOnlyList<DecisionItem> Decisions, IReadOnlyList<FeatureItem> Features, IReadOnlyList<QuestionCard> QuestionCards, IReadOnlyList<SetupProject> SetupProjects, IReadOnlyList<SetupRunItem> SetupRuns);
 
 /// <summary>
 /// What waits for a user, read from the snapshot <see cref="ProjectReader"/> stores and never from
@@ -394,27 +357,13 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
     /// <summary>How long ago a project's last success may be before its picture is stale.</summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(5);
 
-    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
-
     /// <summary>The user's items, by project and number, their projects' freshness, by owner and
     /// name, and whether their link needs renewing, read in one transaction.</summary>
     public async Task<WaitingList> For(Guid userId, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var (items, projects, relink, stops, budgets, cardRows, stoppedRows, stoppedFeatureRows, refusedRows, failingRows, decisionRows, features, cardDecisions, askedRows, setupRows, setupRunRows) = await database.InUserTransaction(userId, async transaction =>
+        var (projects, relink, stops, budgets, cardRows, stoppedRows, stoppedFeatureRows, refusedRows, failingRows, decisionRows, features, cardDecisions, askedRows, setupRows, setupRunRows) = await database.InUserTransaction(userId, async transaction =>
         {
-            var items = await transaction.Connection!.QueryAsync<ItemRow>(new CommandDefinition(
-                """
-                SELECT w.id AS Id, w.project_id AS ProjectId, p.name AS ProjectName, w.number AS Number, w.kind AS Kind,
-                       w.sent_back AS SentBack, w.title AS Title, w.web_url AS WebUrl, w.slice_number AS SliceNumber,
-                       w.head_commit AS HeadCommit, w.can_merge AS CanMerge, w.summary AS Summary, w.reason AS Reason,
-                       w.decisions::text AS Decisions, w.other_decisions AS OtherDecisions,
-                       w.reviewer_view::text AS ReviewerView, w.screenshots::text AS Screenshots, w.read_at AS ReadAt
-                FROM waiting_items w JOIN projects p ON p.id = w.project_id
-                ORDER BY lower(p.owner), lower(p.name), p.id, w.number
-                """,
-                transaction: transaction,
-                cancellationToken: cancellationToken));
             var projects = await transaction.Connection!.QueryAsync<ProjectRow>(new CommandDefinition(
                 """
                 SELECT p.id AS Id, p.owner AS Owner, p.name AS Name, r.last_success_at AS LastSuccessAt,
@@ -612,10 +561,9 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             }
 
             var budgets = await Usage.DailyBudget.AllReachedIn(transaction, now, cancellationToken);
-            return (items.ToList(), projects.ToList(), relink, stops.ToList(), budgets, cards.ToList(), stopped.ToList(), stoppedFeatures.ToList(), refused.ToList(), failing.ToList(), decisions.ToList(), features, marked.ToList(), asked.ToList(), setup.ToList(), setupRuns.ToList());
+            return (projects.ToList(), relink, stops.ToList(), budgets, cards.ToList(), stopped.ToList(), stoppedFeatures.ToList(), refused.ToList(), failing.ToList(), decisions.ToList(), features, marked.ToList(), asked.ToList(), setup.ToList(), setupRuns.ToList());
         }, cancellationToken);
 
-        var waiting = items.Select(Item).ToList();
 
         // The stopped projects first, then those that reached their budget, each by project.
         List<OwnItem> own = [.. stops.Select(stop => new ProjectStoppedItem(
@@ -726,9 +674,8 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             JsonSerializer.Deserialize<List<ReadingQuestion>>(row.Questions, DevFlow.Protocol.Reading.Json) ?? [],
             GitHubLink.Utc(row.ReadAt))).ToList();
         return new WaitingList(
-            waiting.Count(item => !item.SentBack) + own.Count + cards.Count + stoppedCards.Count + stoppedFeatures.Count + refusedCards.Count + failingProjects.Count + decided.Count + features.Count + questionCards.Count + setupProjects.Count + setupRunItems.Count + (relink ? 1 : 0),
+            own.Count + cards.Count + stoppedCards.Count + stoppedFeatures.Count + refusedCards.Count + failingProjects.Count + decided.Count + features.Count + questionCards.Count + setupProjects.Count + setupRunItems.Count + (relink ? 1 : 0),
             relink,
-            waiting,
             [.. projects.Select(project =>
             {
                 DateTimeOffset? success = project.LastSuccessAt is { } at ? GitHubLink.Utc(at) : null;
@@ -813,74 +760,9 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             transaction,
             cancellationToken: cancellationToken)), cancellationToken);
 
-    /// <summary>What serving one of the caller's item's screenshots needs: its project's repository,
-    /// by the installation and id it was connected with, its number and the names its body showed;
-    /// null when the caller has no such item.</summary>
-    public async Task<ScreenshotSource?> ScreenshotsOf(Guid userId, Guid itemId, CancellationToken cancellationToken)
-    {
-        var row = await database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<ScreenshotRow>(new CommandDefinition(
-            """
-            SELECT p.installation_id AS Installation, p.repository_id AS RepositoryId, p.owner AS Owner, p.name AS Name,
-                   w.number AS Number, w.screenshots::text AS Screenshots
-            FROM waiting_items w JOIN projects p ON p.id = w.project_id
-            WHERE w.id = @itemId
-            """,
-            new { itemId },
-            transaction,
-            cancellationToken: cancellationToken)), cancellationToken);
-        return row is null
-            ? null
-            : new ScreenshotSource(
-                new Repository(row.Installation, row.RepositoryId, row.Owner, row.Name),
-                row.Number,
-                JsonSerializer.Deserialize<List<string>>(row.Screenshots, Json) ?? []);
-    }
-
-    private static WaitingItem Item(ItemRow row) => new(
-        row.Id,
-        row.ProjectId,
-        row.ProjectName,
-        row.Number,
-        row.Kind == "waiting" ? WaitingKind.Waiting : WaitingKind.Stopped,
-        row.SentBack,
-        row.Title,
-        new Uri(row.WebUrl),
-        row.SliceNumber,
-        row.HeadCommit,
-        row.CanMerge,
-        row.Summary,
-        row.Reason,
-        JsonSerializer.Deserialize<List<OwnerDecision>>(row.Decisions, Json) ?? [],
-        row.OtherDecisions,
-        JsonSerializer.Deserialize<List<string>>(row.ReviewerView, Json) ?? [],
-        Screenshots.Group(JsonSerializer.Deserialize<List<string>>(row.Screenshots, Json) ?? []),
-        GitHubLink.Utc(row.ReadAt));
-
     /// <summary>One decision for the owner of a waiting card, as <see cref="Decisions.DecisionStore.ForOwnerSql"/>
     /// reads it.</summary>
     private sealed record CardDecisionRow(Guid ProjectId, int Number, string Chosen, string Alternative, string Why);
-
-    private sealed record ItemRow(
-        Guid Id,
-        Guid ProjectId,
-        string ProjectName,
-        int Number,
-        string Kind,
-        bool SentBack,
-        string Title,
-        string WebUrl,
-        int? SliceNumber,
-        string HeadCommit,
-        bool CanMerge,
-        string Summary,
-        string Reason,
-        string Decisions,
-        int OtherDecisions,
-        string ReviewerView,
-        string Screenshots,
-        DateTime ReadAt);
-
-    private sealed record ScreenshotRow(long Installation, long RepositoryId, string Owner, string Name, int Number, string Screenshots);
 
     private sealed record ProjectRow(Guid Id, string Owner, string Name, DateTime? LastSuccessAt, bool Failing);
 

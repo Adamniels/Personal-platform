@@ -1,11 +1,13 @@
 using System.Globalization;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
+using Dapper;
+
 using DevFlow.Reading;
-using DevFlow.Tests.Runner;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DevFlow.Tests.Reading;
 
@@ -17,26 +19,6 @@ namespace DevFlow.Tests.Reading;
 public sealed class WaitingTests
 {
     private static CancellationToken Ct => Reading.Ct;
-
-    private static readonly JsonSerializerOptions Snake = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
-
-    /// <summary>The runner's waiting pull request, 42, its body showing a pair of screenshots, the
-    /// phone one first, and a before shot.</summary>
-    private static readonly World Waiting = new World() with
-    {
-        Pull = new World().Pull with
-        {
-            Body = World.Body + "\n\n" + string.Join('\n', new[] { "item-phone", "item-desktop-before", "item-desktop" }.Select(name =>
-                $"![{name}](https://github.com/Adamniels/Personal-platform/blob/pr-screenshots/42/{name}.png?raw=true)")),
-        },
-    };
-
-    /// <summary>A stopped one, 43, which the runner gave up on.</summary>
-    private static readonly World Stopped = new World
-    {
-        Pull = Waiting.Pull with { Number = 43, HeadCommit = new string('c', 40), Url = new Uri("https://github.com/Adamniels/Personal-platform/pull/43") },
-        Comments = [],
-    }.Labelled("owner-blocked");
 
     private static async Task<JsonObject> Waited(Routes routes)
     {
@@ -52,11 +34,9 @@ public sealed class WaitingTests
     {
         await using var routes = await Routes.Start();
         var mine = await routes.Project(Routes.User);
-        var bobs = await routes.Project(Routes.Bob, name: "bobs-repository");
-        routes.Fake.Replace(Routes.User, Reading.Staging([Reading.From(Waiting)], [Reading.SliceOf(Waiting)]));
-        routes.Fake.Replace(Routes.Bob, Reading.Staging([Reading.From(Waiting), Reading.From(Stopped)], [Reading.SliceOf(Waiting)]));
+        await routes.Project(Routes.Bob, name: "bobs-repository");
+        routes.Fake.Replace(Routes.User, Reading.Staging([]));
         Assert.Equal(ReadResult.Read, await routes.Read(mine, Routes.User));
-        Assert.Equal(ReadResult.Read, await routes.Read(bobs, Routes.Bob));
         var readAt = routes.Time.GetUtcNow();
         // The code host is not asked again, and what it says now does not change the answer.
         routes.Fake.SetUnavailable(Routes.User, true);
@@ -65,35 +45,11 @@ public sealed class WaitingTests
         var waited = await Waited(routes);
 
         Assert.Equal(asked, routes.Host.Calls.Count);
-        var item = Waiting.Read()!;
-        var stored = Assert.Single(await Reading.StoredItems(routes.Database, mine));
         var expected = new JsonObject
         {
-            ["count"] = 1,
+            ["count"] = 0,
             ["needs_relink"] = false,
-            ["items"] = new JsonArray(new JsonObject
-            {
-                ["id"] = stored.Id.ToString(),
-                ["project_id"] = mine.ToString(),
-                ["project_name"] = "Personal-platform",
-                ["number"] = 42,
-                ["kind"] = "waiting",
-                ["sent_back"] = false,
-                ["title"] = item.Title,
-                ["web_url"] = item.Url.ToString(),
-                ["slice_number"] = 7,
-                ["head_commit"] = item.HeadCommit,
-                ["can_merge"] = true,
-                ["summary"] = item.Summary,
-                ["reason"] = item.Reason,
-                ["decisions"] = JsonSerializer.SerializeToNode(item.OwnerDecisions, Snake),
-                ["other_decisions"] = item.OtherDecisions,
-                ["reviewer_view"] = JsonSerializer.SerializeToNode(item.ReviewerView, Snake),
-                ["screenshots"] = new JsonArray(
-                    new JsonObject { ["name"] = "item", ["images"] = new JsonArray("item-desktop", "item-phone") },
-                    new JsonObject { ["name"] = "item-before", ["images"] = new JsonArray("item-desktop-before") }),
-                ["read_at"] = At(readAt),
-            }),
+            // Only the caller's project, never Bob's.
             ["projects"] = new JsonArray(new JsonObject
             {
                 ["id"] = mine.ToString(),
@@ -122,9 +78,59 @@ public sealed class WaitingTests
             ["setup_runs"] = new JsonArray(),
         };
         Assert.True(JsonNode.DeepEquals(expected, waited), waited.ToJsonString());
-        // Bob's two are stored, and none of them is the caller's.
-        Assert.Equal(2, (await Reading.StoredItems(routes.Database, bobs)).Count);
     }
+
+    [Fact]
+    public async Task TheWaitingListHasNoRunnerItems()
+    {
+        await using var routes = await Routes.Start();
+        var project = await routes.Project(Routes.User);
+        await Reading.Link(routes.Door, Routes.User, "Adamniels");
+        routes.Fake.Replace(Routes.User, Reading.Staging([Reading.RunnersPull()]));
+
+        Assert.Equal(ReadResult.Read, await routes.Read(project, Routes.User));
+
+        // The runner's pull request costs nothing past the list: its conversation and its head's
+        // checks are never asked for, since nothing reads them.
+        Assert.DoesNotContain(routes.Host.Calls, call => call.Operation is "Comments" or "Statuses" or "CheckRuns");
+        // Nothing stores an item of the runner's kind: its table is gone.
+        await using (var admin = await routes.Database.OpenAdmin(Ct))
+        {
+            Assert.False(await admin.QuerySingleAsync<bool>(new CommandDefinition(
+                "SELECT to_regclass('public.waiting_items') IS NOT NULL", cancellationToken: Ct)));
+        }
+
+        // And the list answers only Dev flow's own: no runner item, and nothing counted for one.
+        var waited = await Waited(routes);
+        Assert.False(waited.ContainsKey("items"), waited.ToJsonString());
+        Assert.Equal(0, (int)waited["count"]!);
+        Assert.All(waited.Where(pair => pair.Key != "projects" && pair.Value is JsonArray), pair => Assert.Empty(pair.Value!.AsArray()));
+    }
+
+    [Fact]
+    public async Task TheRunnerRoutesAreGone()
+    {
+        await using var routes = await Routes.Start();
+        var project = await routes.Project(Routes.User);
+        await Reading.Link(routes.Door, Routes.User, "Adamniels");
+        routes.Fake.Replace(Routes.User, Reading.Staging([Reading.RunnersPull()]));
+        Assert.Equal(ReadResult.Read, await routes.Read(project, Routes.User));
+        var id = Guid.CreateVersion7();
+
+        var merge = await routes.App.SendJson("POST", $"/devflow/api/waiting/{id}/merge", Contract.Token, $$"""{"head_commit":"{{new string('a', 40)}}"}""");
+        var sendBack = await routes.App.SendJson("POST", $"/devflow/api/waiting/{id}/send-back", Contract.Token, """{"comment":"Rename it."}""");
+        var screenshot = await routes.App.Get($"/devflow/api/waiting/{id}/screenshots/item-desktop", Contract.Token);
+
+        Assert.Equal(StatusCodes.Status404NotFound, merge.Response.StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, sendBack.Response.StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, screenshot.Response.StatusCode);
+        // Not an item it could not find: no route answers there at all, and nothing was sent.
+        var patterns = routes.App.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>().Select(endpoint => endpoint.RoutePattern.RawText ?? "");
+        Assert.DoesNotContain(patterns, pattern => pattern.StartsWith("/devflow/api/waiting/{", StringComparison.Ordinal));
+        Assert.DoesNotContain(routes.Host.Calls, call => call.Operation is "Merge" or "Comment");
+    }
+
 
     [Fact]
     public async Task StoppedByYouIsListed()
@@ -173,30 +179,12 @@ public sealed class WaitingTests
     }
 
     [Fact]
-    public async Task TheCountLeavesOutWhatWasSentBack()
-    {
-        await using var routes = await Routes.Start();
-        var project = await routes.Project(Routes.User);
-        await Reading.Link(routes.Door, Routes.User, World.Owner);
-        // The owner answered the waiting one, so it is the runner's until it comes back.
-        var answered = Waiting with { Comments = [.. Waiting.Comments, World.By(World.Owner, 2, "Rename it.", World.At.AddMinutes(5))] };
-        routes.Fake.Replace(Routes.User, Reading.Staging([Reading.From(answered), Reading.From(Stopped)], [Reading.SliceOf(Waiting)]));
-        Assert.Equal(ReadResult.Read, await routes.Read(project, Routes.User));
-
-        var waited = await Waited(routes);
-
-        Assert.Equal(1, (int)waited["count"]!);
-        var items = waited["items"]!.AsArray();
-        Assert.Equal([(42, true), (43, false)], items.Select(i => ((int)i!["number"]!, (bool)i["sent_back"]!)));
-    }
-
-    [Fact]
     public async Task AProjectNotReadForFiveMinutesIsStale()
     {
         await using var routes = await Routes.Start();
         var read = await routes.Project(Routes.User);
         var never = await routes.Project(Routes.User, repository: 9002, name: "zz-never-read");
-        routes.Fake.Replace(Routes.User, Reading.Staging([Reading.From(Waiting)], [Reading.SliceOf(Waiting)]));
+        routes.Fake.Replace(Routes.User, Reading.Staging([]));
         Assert.Equal(ReadResult.Read, await routes.Read(read, Routes.User));
         var readAt = routes.Time.GetUtcNow();
 
@@ -235,15 +223,15 @@ public sealed class WaitingTests
     {
         await using var routes = await Routes.Start();
         var project = await routes.Project(Routes.User);
-        routes.Fake.Replace(Routes.User, Reading.Staging([Reading.From(Waiting)], [Reading.SliceOf(Waiting)]));
+        routes.Fake.Replace(Routes.User, Reading.Staging([]));
         Assert.Equal(ReadResult.Read, await routes.Read(project, Routes.User));
 
         // Without a link, and linked, nothing more waits.
         var unlinked = await Waited(routes);
-        Assert.Equal((1, false), ((int)unlinked["count"]!, (bool)unlinked["needs_relink"]!));
-        await Reading.Link(routes.Door, Routes.User, World.Owner);
+        Assert.Equal((0, false), ((int)unlinked["count"]!, (bool)unlinked["needs_relink"]!));
+        await Reading.Link(routes.Door, Routes.User, "Adamniels");
         var linked = await Waited(routes);
-        Assert.Equal((1, false), ((int)linked["count"]!, (bool)linked["needs_relink"]!));
+        Assert.Equal((0, false), ((int)linked["count"]!, (bool)linked["needs_relink"]!));
 
         // A link GitHub stopped taking is one thing more for him to do.
         await using (var admin = await routes.Database.OpenAdmin(Ct))
@@ -252,8 +240,7 @@ public sealed class WaitingTests
         }
 
         var relink = await Waited(routes);
-        Assert.Equal((2, true), ((int)relink["count"]!, (bool)relink["needs_relink"]!));
-        Assert.Single(relink["items"]!.AsArray());
+        Assert.Equal((1, true), ((int)relink["count"]!, (bool)relink["needs_relink"]!));
     }
 
     [Fact]

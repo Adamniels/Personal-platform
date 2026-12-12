@@ -5,7 +5,6 @@ using Dapper;
 using DevFlow.CodeHost;
 using DevFlow.Reading;
 using DevFlow.Settings;
-using DevFlow.Tests.Runner;
 
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -121,30 +120,26 @@ internal sealed class Reading : IAsyncDisposable
             ]),
         ]);
 
-    /// <summary>The runner's world as a pull request staged at the fake.</summary>
-    public static Staged From(World world) => new(world.Pull, world.Comments, world.Statuses, world.CheckRuns);
-
-    /// <summary>The conversation of the slice <see cref="World"/>'s pull requests close.</summary>
-    public static FakeConversation SliceOf(World world) => new(World.SliceNumber, world.SliceComments);
-
-    /// <summary>The project's stored items, by number, read around row level security.</summary>
-    public Task<List<ItemRow>> Items(Guid project) => StoredItems(Database, project);
-
-    /// <inheritdoc cref="Items"/>
-    public static async Task<List<ItemRow>> StoredItems(TestDatabase database, Guid project)
-    {
-        await using var admin = await database.OpenAdmin(Ct);
-        return [.. await admin.QueryAsync<ItemRow>(new CommandDefinition(
-            """
-            SELECT id AS Id, user_id AS UserId, number AS Number, kind AS Kind, sent_back AS SentBack, title AS Title,
-                   web_url AS WebUrl, slice_number AS SliceNumber, head_commit AS HeadCommit, can_merge AS CanMerge,
-                   summary AS Summary, reason AS Reason, decisions::text AS Decisions, other_decisions AS OtherDecisions,
-                   reviewer_view::text AS ReviewerView, screenshots::text AS Screenshots, read_at AS ReadAt
-            FROM waiting_items WHERE project_id = @project ORDER BY number
-            """,
-            new { project },
-            cancellationToken: Ct))];
-    }
+    /// <summary>A pull request as the retired runner left one for the owner: by its bot, labelled
+    /// <c>owner-merge</c> unless given other labels, approved for its head with both checks green,
+    /// closing a slice. Dev flow reads nothing of it past the list of open pull requests.</summary>
+    public static Staged RunnersPull(int number = 42, char head = 'a', params string[] labels) => new(
+        new PullRequest(
+            number,
+            "The slice's title",
+            "mac-mini-agent",
+            labels.Length == 0 ? ["owner-merge", "in-review"] : labels,
+            new string(head, 40),
+            "7-the-slice",
+            "main",
+            false,
+            "## Summary\n\nAdds the thing the slice asks for.\n\nCloses #7\n",
+            new Uri($"https://github.com/Adamniels/Personal-platform/pull/{number}"),
+            new DateTimeOffset(2026, 11, 15, 10, 0, 0, TimeSpan.Zero),
+            PullRequestState.Open),
+        [new Comment(1, "mac-mini-agent", $"<!-- verdict: approve sha={new string(head, 40)} -->", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)],
+        [new CommitStatus("review-ok", StatusState.Success, "approved by the reviewer")],
+        [new CheckRun("ci-ok", CheckStatus.Completed, CheckConclusion.Success, "github-actions")]);
 
     /// <summary>How the project's reads went, read around row level security, or null before
     /// any.</summary>
@@ -185,25 +180,6 @@ internal sealed class Reading : IAsyncDisposable
         await Door.DisposeAsync();
         await Database.DisposeAsync();
     }
-
-    internal sealed record ItemRow(
-        Guid Id,
-        Guid UserId,
-        int Number,
-        string Kind,
-        bool SentBack,
-        string Title,
-        string WebUrl,
-        int? SliceNumber,
-        string HeadCommit,
-        bool CanMerge,
-        string Summary,
-        string Reason,
-        string Decisions,
-        int OtherDecisions,
-        string ReviewerView,
-        string Screenshots,
-        DateTime ReadAt);
 
     internal sealed record ReadRow(Guid UserId, DateTime LastAttemptAt, DateTime? LastSuccessAt, string? LastError);
 }

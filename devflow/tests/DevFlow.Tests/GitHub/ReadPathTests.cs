@@ -6,8 +6,8 @@ using DevFlow.CodeHost.GitHub;
 namespace DevFlow.Tests.GitHub;
 
 /// <summary>
-/// The program's reads cannot reach a key that writes. The reading loop and the runner's
-/// conventions, everything under <c>Reading/</c> and <c>Runner/</c>, never name an
+/// The program's reads cannot reach a key that writes. The reading loop, everything under
+/// <c>Reading/</c>, never names an
 /// <see cref="AppWriteToken"/> or a <see cref="WritePurpose"/>, nor call anything that does; and no
 /// read of the GitHub adapter reaches one, through every helper, lambda and async state machine it
 /// runs. The two Actions operations, which ask for a key of their own, are not reads, and the
@@ -39,13 +39,11 @@ public sealed class ReadPathTests
     [Fact]
     public void TheReadingCodeCannotReachAWriteToken()
     {
-        // Everything under Reading/ and Runner/, nested and generated types included.
+        // Everything under Reading/, nested and generated types included.
         var reading = DevFlowAssembly.GetTypes()
-            .Where(type => type.Namespace is { } name && (name == "DevFlow.Reading" || name.StartsWith("DevFlow.Reading.", StringComparison.Ordinal)
-                || name == "DevFlow.Runner" || name.StartsWith("DevFlow.Runner.", StringComparison.Ordinal)))
+            .Where(type => type.Namespace is { } name && (name == "DevFlow.Reading" || name.StartsWith("DevFlow.Reading.", StringComparison.Ordinal)))
             .ToList();
         Assert.Contains(reading, type => type.Namespace == "DevFlow.Reading");
-        Assert.Contains(reading, type => type.Namespace == "DevFlow.Runner");
         var named = reading
             .SelectMany(type => type.GetMethods(Everything).Cast<MethodBase>().Concat(type.GetConstructors(Everything)))
             .Where(method => IlScan.References(method, WriteTypes))

@@ -1,6 +1,5 @@
 using DevFlow.Reading;
 using DevFlow.Tests.Reading;
-using DevFlow.Tests.Runner;
 
 using static DevFlow.Tests.Cards.FeatureSupport;
 
@@ -18,11 +17,10 @@ public sealed class FeatureStoreTests
     {
         var (reading, project) = await Start();
         await using var _ = reading;
-        // A pull request of the runner's that waits for the owner, beside a feature with two cards.
-        var waiting = new World();
+        // A feature with two cards.
         void StageAll(IReadOnlyList<int> subIssues, string title)
         {
-            var world = Reading.Reading.Staging([Reading.Reading.From(waiting)], [Reading.Reading.SliceOf(waiting)]);
+            var world = Reading.Reading.Staging([]);
             var repository = world.Installations[0].Repositories[0];
             var feature = Labelled(110, subIssues: subIssues) with { Title = title };
             world = world with
@@ -35,18 +33,16 @@ public sealed class FeatureStoreTests
         StageAll([111, 112], "The feature");
         await Read(reading, project);
 
-        Assert.Single(await reading.Items(project));
         Assert.Equal([(110, "The feature")], (await StoredFeatures(reading, project)).Select(feature => (feature.Number, feature.Title)));
         Assert.Equal([(111, 1), (112, 2)], (await StoredCards(reading, project)).Select(card => (card.Number, card.Position!.Value)));
         var read = (await reading.ReadOf(project))!;
 
         // Everything changes, and then the sub-issues cannot be read: the read fails, and nothing
-        // of it is stored, the waiting items included.
+        // of it is stored.
         StageAll([113, 111], "Renamed");
         reading.Host.Unavailable["SubIssues"] = true;
         Assert.Equal(ReadResult.Failed, await reading.Reader.Read(project, Reading.Reading.Alice, Ct));
 
-        Assert.Single(await reading.Items(project));
         Assert.Equal([(110, "The feature")], (await StoredFeatures(reading, project)).Select(feature => (feature.Number, feature.Title)));
         Assert.Equal([(111, 1), (112, 2)], (await StoredCards(reading, project)).Select(card => (card.Number, card.Position!.Value)));
         var failed = (await reading.ReadOf(project))!;

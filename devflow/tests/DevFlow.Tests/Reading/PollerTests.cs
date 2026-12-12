@@ -1,5 +1,4 @@
 using DevFlow.Reading;
-using DevFlow.Tests.Runner;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -16,8 +15,6 @@ public sealed class PollerTests
 
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(60);
 
-    private static readonly World Waiting = new();
-
     private static ProjectRefresher Refresher(Reading reading) => new(reading.Reader, NullLogger<ProjectRefresher>.Instance);
 
     private static Poller Loop(Reading reading, ProjectRefresher refresher) =>
@@ -30,8 +27,8 @@ public sealed class PollerTests
         var alices = await reading.Project(Reading.Alice);
         var bobs = await reading.Project(Reading.Bob);
         // The same repository in each one's world: read as the other, it would be another world.
-        reading.Stage(Reading.Alice, [Reading.From(Waiting)], [Reading.SliceOf(Waiting)]);
-        reading.Stage(Reading.Bob, [Reading.From(Waiting with { Pull = Waiting.Pull with { Title = "Bob's" } })], [Reading.SliceOf(Waiting)]);
+        reading.Stage(Reading.Alice, []);
+        reading.Stage(Reading.Bob, []);
         await using var refresher = Refresher(reading);
         using var loop = Loop(reading, refresher);
 
@@ -42,9 +39,8 @@ public sealed class PollerTests
         // Each read at the code host as its own user, and stored through the door as them.
         Assert.Equal(1, reading.Host.Lists(Reading.Alice));
         Assert.Equal(1, reading.Host.Lists(Reading.Bob));
-        Assert.Equal((Reading.Alice, Waiting.Pull.Title), Assert.Single(await reading.Items(alices)) is var a ? (a.UserId, a.Title) : default);
-        Assert.Equal((Reading.Bob, "Bob's"), Assert.Single(await reading.Items(bobs)) is var b ? (b.UserId, b.Title) : default);
-        Assert.Null((await reading.ReadOf(alices))!.LastError);
+        Assert.Equal((Reading.Alice, null), (await reading.ReadOf(alices)) is { } a ? (a.UserId, a.LastError) : default);
+        Assert.Equal((Reading.Bob, null), (await reading.ReadOf(bobs)) is { } b ? (b.UserId, b.LastError) : default);
         Assert.Equal(Reading.Bob, (await reading.ReadOf(bobs))!.UserId);
     }
 
@@ -54,7 +50,7 @@ public sealed class PollerTests
         await using var reading = await Reading.Start();
         var broken = await reading.Project(Reading.Alice, repository: 9002, name: "broken");
         var fine = await reading.Project(Reading.Alice);
-        reading.Stage(Reading.Alice, [Reading.From(Waiting)], [Reading.SliceOf(Waiting)], 9002);
+        reading.Stage(Reading.Alice, [], null, 9002);
         reading.Host.Throws[9002] = true;
         await using var refresher = Refresher(reading);
         using var loop = Loop(reading, refresher);
@@ -65,7 +61,7 @@ public sealed class PollerTests
 
         Assert.Equal(ProjectReader.ReadFailed, (await reading.ReadOf(broken))!.LastError);
         Assert.Null((await reading.ReadOf(fine))!.LastError);
-        Assert.Single(await reading.Items(fine));
+        Assert.NotNull((await reading.ReadOf(fine))!.LastSuccessAt);
     }
 
     [Fact]
@@ -73,7 +69,7 @@ public sealed class PollerTests
     {
         await using var reading = await Reading.Start();
         var project = await reading.Project(Reading.Alice);
-        reading.Stage(Reading.Alice, [Reading.From(Waiting)], [Reading.SliceOf(Waiting)]);
+        reading.Stage(Reading.Alice, []);
         await using var refresher = Refresher(reading);
         using var loop = Loop(reading, refresher);
 
@@ -107,7 +103,7 @@ public sealed class PollerTests
             projects.Add(await reading.Project(Reading.Alice, repository: repository, name: $"repository-{repository}"));
         }
 
-        reading.Stage(Reading.Alice, [Reading.From(Waiting)], [Reading.SliceOf(Waiting)], repositories);
+        reading.Stage(Reading.Alice, [], null, repositories);
 
         await using var refresher = Refresher(reading);
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -146,7 +142,7 @@ public sealed class PollerTests
     {
         await using var reading = await Reading.Start();
         var project = await reading.Project(Reading.Alice);
-        reading.Stage(Reading.Alice, [Reading.From(Waiting)], [Reading.SliceOf(Waiting)]);
+        reading.Stage(Reading.Alice, []);
         await using var refresher = Refresher(reading);
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         reading.Host.Hold = hold;
@@ -174,7 +170,7 @@ public sealed class PollerTests
 
         Assert.Equal(2, reading.Host.Lists());
         Assert.Equal(1, reading.Host.MostListsAtOnce);
-        Assert.Single(await reading.Items(project));
+        Assert.NotNull((await reading.ReadOf(project))!.LastSuccessAt);
 
         // With nothing under way, a request reads at once.
         await refresher.Request(project, Reading.Alice).WaitAsync(TimeSpan.FromSeconds(10), Ct);
