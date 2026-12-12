@@ -40,12 +40,6 @@ program that calls it: everything else the tabs will show arrives with later sli
 - `GET /devflow/api/waiting`, what waits for the caller as last read, and
   `POST /devflow/api/projects/{id}/refresh`, which reads one of their projects now, see "What
   waits". Without a valid token, `401` with an empty body.
-- `GET /devflow/api/waiting/{id}/screenshots/{name}`, one of the screenshots a waiting item's pull
-  request shows, as a PNG read from GitHub as the app, see "What waits". Without a valid token,
-  `401` with an empty body.
-- `POST /devflow/api/waiting/{id}/merge` and `POST /devflow/api/waiting/{id}/send-back`, which
-  merge a waiting pull request and send one back with a comment, as the caller on GitHub, see
-  "Acting from the page". Without a valid token, `401` with an empty body.
 - `POST /devflow/api/projects/{id}/resume`, which resumes a project stopped because something
   landed on a branch it watches that Dev flow did not put there, see "Watching branches".
   Without a valid token, `401` with an empty body.
@@ -76,8 +70,9 @@ program that calls it: everything else the tabs will show arrives with later sli
   `…/result`, see "Jobs". Without a key the project has now, `401` with an empty body.
 - `GET /devflow/api/display`, what the platform's front page shows of Dev flow,
   `{"waiting": 2, "stopped": 1, "projects": 1, "stale": false, "needs_relink": false, "claude_login": "ok"}`:
-  the items of kind `waiting` and of kind `stopped` that are not sent back, `stopped` with the
-  caller's stopped projects added, see "Watching branches", how many projects the
+  `waiting`, Dev flow's own cards whose pull requests wait, its cards refused as too thin or
+  waiting for answers, its features ready for review or waiting and the decisions to look at, and
+  `stopped`, the caller's stopped projects, see "Watching branches", how many projects the
   caller has connected, whether any of them is stale or failing, whether their GitHub link has
   expired, and where their Claude login stands, `none`, `ok`, `due_soon` or `expired`, as
   `GET /devflow/api/claude-login` says it, which the core says apart as it does the link.
@@ -88,7 +83,7 @@ program that calls it: everything else the tabs will show arrives with later sli
   token, `401` with an empty body.
 - `GET /devflow/api/attention`, `{"attention": true}` or `{"attention": false}`, Dev flow's answer
   to the nav bar, which draws the dot on Dev flow's link while it is true: true when the caller has
-  an item, waiting or stopped, that is not sent back, a stopped project, or a GitHub link that has
+  something of Dev flow's own that waits, a stopped project among it, or a GitHub link that has
   expired, which is
   what the waiting list's `count` counts, or a Claude login `due_soon` or `expired`, which it does
   not, since the login is not on that tab. It reads the same stored picture and the login, never
@@ -684,23 +679,20 @@ answer's `count` as a badge once it is more than none. Its parts, top to bottom:
 - With something waiting, the inbox: a wrapping row, as the main and side column of section 2 of
   `design/DESIGN.md`, the queue first, `flex: 1 1 340px`, and the chosen item's detail beside it,
   `flex: 999 1 560px`, both `min-width: 0`, so the detail goes under the queue where they do not
-  fit side by side. The queue is a card, a `nav` named "The queue", holding the eight
+  fit side by side. The queue is a card, a `nav` named "The queue", holding the seven
   groups, in this order, each a heading at caption size, weight 600, `--text-2`, with its count in
   the mono font on the right, and shown only with items: "Questions before starting", in
   `--accent-text`, Dev flow's cards that wait for the owner's answers to their reading's questions,
-  see "Reading a card" under "Jobs"; "Pull requests waiting", Dev flow's own waiting cards, then
-  items of kind `waiting` not sent back; "Features ready for your review", Dev flow's features
+  see "Reading a card" under "Jobs"; "Pull requests waiting", Dev flow's own waiting cards; "Features ready for your review", Dev flow's features
   ready for review or waiting for the owner, see "Reviewing a feature", each with a secondary
   "Merge into <default>" while it is offered, see "Merging a feature"; "Stopped", Dev flow's stopped
-  projects, its projects that cannot run their cards, its stopped cards, the features the owner
-  stopped, then kind `stopped` not sent back; "Setup", Dev flow's projects whose setup run waits or stopped, then those whose newest
+  projects, its projects that cannot run their cards, its stopped cards and the features the owner
+  stopped; "Setup", Dev flow's projects whose setup run waits or stopped, then those whose newest
   check of their setup failed, see "Setting up a project"; "Refused", Dev flow's cards refused as
-  too thin to build, see "Reading a card" under "Jobs"; "Decisions to look at", the issues Dev flow
-  opened for decisions on cards it merged; and "Sent back, the runner has it", every item sent
-  back, its heading and titles in `--text-3`, and not in the tab's count. Within a group, the
-  runner's items by `<owner>/<name>` and then number. Each item is a row, a link to its address:
+  too thin to build, see "Reading a card" under "Jobs"; and "Decisions to look at", the issues Dev flow
+  opened for decisions on cards it merged. Each item is a row, a link to its address:
   an 8px dot in its status colour, `--accent` for one that waits, `--danger` for one that stopped,
-  failed or was refused and `--info` for one sent back, its title at weight 500 cut with an
+  failed or was refused, its title at weight 500 cut with an
   ellipsis, and under it a mono meta line of the repository, the number and the one fact that
   matters, such as "2 decisions", "stopped", "3 questions", "too thin", "exit 1" or "merged in
   #197". The chosen row, `aria-current`, sits on `--surface-2` with a 1px `--border-strong`, the
@@ -710,8 +702,8 @@ answer's `count` as a badge once it is more than none. Its parts, top to bottom:
 - The address names the chosen item, `/devflow?item=<key>`. Choosing a row pushes its address with
   `pushState`, and the inbox reads the key as the page loads and on `popstate`, so a link opens its
   item and Back returns to the item before it; a key that names no item shows the first. The key
-  names exactly one item, one pattern per kind, `<project>` the item's `project_id`: a runner
-  item's `id`; `card/<project>/<number>` for a waiting or a stopped card, since a card is in one
+  names exactly one item, one pattern per kind, `<project>` the item's `project_id`:
+  `card/<project>/<number>` for a waiting or a stopped card, since a card is in one
   state at a time; `feature/<project>/<number>`; `stopped-feature/<project>/<number>` for a
   feature the owner stopped; `questions/<project>/<number>` for a question
   card; `refused/<project>/<number>`; `decision/<id>`; `stopped/<project>` for a project stopped
@@ -729,26 +721,12 @@ answer's `count` as a badge once it is more than none. Its parts, top to bottom:
   shows in it is "An item's detail, by kind" under "What waits". Screenshots, where an item has
   them, are `src/screenshots.tsx`, "Screenshots": each pair under its name in the mono font, the
   desktop one and the phone one as thumbnails at most 160px high, loaded lazily and read from the
-  screenshot route, never from the body's addresses, each image with its name as its alternative
+  card's screenshot route, never from the body's addresses, each image with its name as its alternative
   text; a name with only one of the two shows that one, and an image that fails to load shows
   "<name> could not be loaded". A thumbnail is a button that opens the image in the package's
   `Dialog`, titled by its name, at its natural size in a frame that scrolls, with one "Close".
   Every link to the code host, "Open on GitHub" and its kin, opens in a new tab with
   `rel="noreferrer"` and is offered only when its address is `https`.
-- A runner item's actions, `src/actions.tsx`, before "Open on GitHub": a waiting item has "Merge",
-  the view's one primary, and a secondary "Send back"; a stopped item "Comment to run again" as
-  the primary and no Merge; an item sent back nothing but the link. Merge is disabled, with a line
-  under it saying why, when `can_merge` is false, "The checks are not green on this commit yet",
-  or when GitHub is not linked or the link has expired, which `GET /devflow/api/status` says; the
-  comment buttons are disabled for the link, with the same line. Merge opens the package's
-  `Dialog`, "Merge #<number> into main?", with the title, the head commit's first seven characters
-  in the mono font, and, with decisions for the owner, "This confirms <n> decisions the agent
-  made.", and sends nothing until its "Merge" is pressed. Send back opens a `TextArea` in the item,
-  labelled "Comment", or "A comment runs it again." for a stopped item, with "Send", disabled
-  while the text is empty, and "Cancel". A merge ends in a toast, "Merged #<number>", and the item
-  leaves the list; sending back in "Sent back #<number>", and the item moves to "Sent back, the
-  runner has it". Either way the list is read again, and a refusal is shown inside the item, in
-  words, as an alert. The page is wrapped in the package's `ToastProvider`.
 - A card of Dev flow's own, `src/waiting-card.tsx`, has "Merge", the primary, a secondary "Send
   back" and "Open on GitHub" to its pull request. Send back opens a `TextArea`, "What should the
   developer change?", with "Send" and "Cancel", posts to
@@ -1124,7 +1102,7 @@ what it holds; what is Dev flow's own is below.
 Its tables are the vault's, `secrets`, from `migrations/0002_secrets.sql`, see "The vault", the
 GitHub link's two, `github_sign_ins` and `github_accounts`, from
 `migrations/0003_github_link.sql`, see "Linking GitHub", and `projects` with `poll_targets`, from
-`migrations/0004_projects.sql`, see "Connecting a repository", and `waiting_items` with
+`migrations/0004_projects.sql`, see "Connecting a repository", and
 `project_reads`, from `migrations/0005_waiting_items.sql`, see "What waits", and `worker_keys`,
 `worker_key_lookup` and `workers`, from `migrations/0007_workers.sql`, see "Workers", and, of
 those that came later, `ci_reruns`, from `migrations/0085_ci_reruns.sql`, with the card or feature
@@ -1745,9 +1723,8 @@ a renewal for each of them.
 
 ## Connecting a repository
 
-A project is one connected repository with its settings, and in this part it has almost none:
-every project is read the way this repository's runner writes, and one without the runner's
-labels shows nothing waiting. What it is for is "Projects" in `docs/devflow-architecture.md`.
+A project is one connected repository with its settings, which "Settings" under "Cards" lists.
+What it is for is "Projects" in `docs/devflow-architecture.md`.
 
 **As the owner does it.** On the Projects tab, with GitHub linked, press "Connect a repository",
 find the repository under the account it is on, and press "Connect": it is listed under the
@@ -1799,9 +1776,7 @@ to try again. Listing projects and disconnecting need no link.
 The two tables, from `migrations/0004_projects.sql`:
 
 - `projects`, guarded like every scoped table: `id` its primary key, `user_id`, `code_host`, always
-  `github`, `installation_id`, `repository_id`, `owner`, `name`, `bot_login`, the login whose pull
-  requests the runner's reader looks at, `mac-mini-agent` by default and changed from no page yet,
-  and `created_at`, unique on `(user_id, repository_id)`. Two users may connect the same
+  `github`, `installation_id`, `repository_id`, `owner`, `name` and `created_at`, unique on `(user_id, repository_id)`. Two users may connect the same
   repository, each as their own project. Everything later slices store for a project references
   its id with `ON DELETE CASCADE`, so disconnecting removes it.
 - `poll_targets`: `project_id`, its primary key, and `user_id`, nothing else, and **no** row level
@@ -1818,27 +1793,24 @@ The two tables, from `migrations/0004_projects.sql`:
 Dev flow keeps a stored picture of what waits for the owner in every project, and the pages read
 it and never the code host, so they are fast and still answer while GitHub is down. Why it is
 built so is "Reading and the snapshot" in `docs/devflow-architecture.md`. It is `ProjectReader`,
-`ProjectRefresher`, `Poller`, `WaitingStore`, `WaitingEndpoints` and `ScreenshotEndpoints`, in
-`src/DevFlow/Reading/`.
+`ProjectRefresher`, `Poller`, `WaitingStore` and `WaitingEndpoints`, in `src/DevFlow/Reading/`, and `ScreenshotEndpoints`
+there holds what every screenshot route shares.
 
 **Reading a project.** `ProjectReader.Read(projectId, userId)` reads one project as the app,
-through `ICodeHost`: its open pull requests in one list; then, only for those by the project's
-`bot_login` that carry `owner-merge`, `owner-decision` or `owner-blocked`, their comments, their
-head's statuses and check runs, and the comments of the slice issue their body closes; and passes
-each to `RunnerReader.Read`, with the project's repository and the owner's login from his link in `github_accounts`, whatever
-its state, or none without a link. A conversation, a commit or a slice that is not found is read as
-empty. It then replaces the project's items in one transaction through the door as the user: an
-item still there is updated and keeps its id, one gone is deleted, and the read is recorded as a
+through `ICodeHost`: its open pull requests in one list, which its cards' and features' pull
+requests are followed by, and nothing more of any other; then its cards and its issues. It then
+stores what it read in one transaction through the door as the user, and records the read as a
 success. A read that fails, because GitHub did not answer, does not show the repository, or
-anything throws, leaves the items as they were and records the time and a fixed phrase, "GitHub
-did not answer", "GitHub does not show this repository" or "Reading failed", never the host's own
-text.
+anything throws, leaves what was stored as it was and records the time and a fixed phrase,
+"GitHub did not answer", "GitHub does not show this repository" or "Reading failed", never the
+host's own text. Until the old runner retired, a read also read its pull requests into items of
+their own; that went with it, see "What exists" in `docs/devflow-architecture.md`.
 
 **Asking for a read.** `ProjectRefresher.Request(projectId, userId)` is the one way to ask, and
 answers a task that completes once a read that began after the request is done, whether it
 succeeded or not. A project is read by one reader at a time; requests made while it is read share
-one more read after it. The loop, the refresh route, merging and sending back, see "Acting from the
-page", and a webhook, when the platform is reachable, all call it.
+one more read after it. The loop, the refresh route, merging and sending back a card or a feature, see
+"Acting from the page", and a webhook, when the platform is reachable, all call it.
 
 **The loop.** `Poller`, a hosted service, lists `poll_targets` as it starts and then every
 `DEVFLOW_POLL_SECONDS`, through the door's `WithoutUser`, the one read outside a user, and requests
@@ -1852,7 +1824,7 @@ one, with its status label on the right; its title as the hero label, the headin
 `--text-hero-size`; one paragraph of what it is, in body large, `--text-2`, at most
 `--reading-max` wide; its tiles; its blocks; and its actions last, over a 1px `--border` line.
 The panel is a card with `--accent-border` when the item needs the owner, its status in the needs
-you tone, and `--border` when it stopped, failed or was sent back. A tile is the package's
+you tone, and `--border` when it stopped or failed. A tile is the package's
 `VerdictTile`, in a grid named "At a glance". At most one button is primary, the kind's main
 action, first in its row. Each kind:
 
@@ -1866,14 +1838,6 @@ action, first in its row. Each kind:
   screenshots. Its actions are Merge, Send back and Open on GitHub, with "Merging confirms the
   <n> decisions" in the mono font on the right of the row, while the merge dialog keeps its own
   "This confirms" line.
-- A runner item, `src/waiting.tsx`: `pull request #<n>` and its head; its summary; the tiles "Why
-  it waits", Your decision or Your merge with whether `ci-ok` and `review-ok` are green, Stopped
-  when the runner gave up, or Sent back, "The reviewer", Approved with how many points it wrote
-  for the owner, or Not known for a stopped one, since the runner stops an approved head too,
-  such as one whose `ci-ok` failed, and the item carries no verdict; and "Decisions" as a card's;
-  then the runner's reason under "In the runner's words", or "Why it stopped", the decisions, the
-  reviewer's points as insets and its screenshots. Sent back, it is read only, with its reason as
-  stored; the list carries no text of what the owner wrote, so none is shown.
 - A feature, `src/waiting-feature.tsx`: `feature #<n>`, its pull request and its head when it may
   be merged; why it waits, when it does; the tiles "CI", Passed on its head, which is when merging
   is offered, or Not passed, "The review" as a card's, or Not reviewed, and "Decisions", how many
@@ -1918,19 +1882,12 @@ action, first in its row. Each kind:
 **The routes**, under the `Api` policy and the origin check:
 
 - `GET /devflow/api/waiting` answers
-  `{"count", "needs_relink", "items": [...], "projects": [{"id", "owner", "name", "last_success_at", "stale", "failing"}], "own_items": [...], "cards": [...], "stopped_cards": [...], "stopped_features": [...], "refused_cards": [...], "failing_projects": [...], "decisions": [...], "features": [...], "question_cards": [...]}`.
-  Each item is a stored row with its project's id and repository name: `id`, `project_id`,
-  `project_name`, `number`, `kind`, `waiting` or `stopped`, `sent_back`, `title`, `web_url`,
-  `slice_number`, null when the body closes none, `head_commit`, `can_merge`, `summary`, `reason`,
-  `decisions`, each `{"chosen", "alternative", "why"}`, `other_decisions`, `reviewer_view`,
-  `screenshots` and `read_at`, by project and number. `own_items` are Dev flow's own, read from its
-  own tables beside the runner's, each named by its `kind`: `project_stopped`, a stopped project,
+  `{"count", "needs_relink", "projects": [{"id", "owner", "name", "last_success_at", "stale", "failing"}], "own_items": [...], "cards": [...], "stopped_cards": [...], "stopped_features": [...], "refused_cards": [...], "failing_projects": [...], "decisions": [...], "features": [...], "question_cards": [...]}`.
+  Everything in it is Dev flow's own, read from its own tables. `own_items` are each named by its
+  `kind`: `project_stopped`, a stopped project,
   see "Watching branches", and `budget_reached`, a project whose runs reached its daily budget
   today, see "The daily budget" under "Stops"; the stopped projects first, then the budgets, each
-  by project. `screenshots` are the stored names paired for
-  the page by `Screenshots.Group`, each `{"name", "images"}`: the part of the names before
-  `-desktop` and `-phone`, and the names, the desktop one first; what each means is `RunnerItem` in
-  `src/DevFlow/Runner/RunnerItem.cs`, and every text is plain text to show as text. `cards` are Dev
+  by project. Every text is plain text to show as text. `cards` are Dev
   flow's own cards whose pull requests wait for the owner, by project and number, see "The pull
   request Dev flow opens". `stopped_cards` are its own cards that stopped, each with
   `stopped_by_owner`, true for one the owner stopped, and `feature_number`, its feature's or null,
@@ -1942,8 +1899,7 @@ action, first in its row. Each kind:
   project and number, see the same. `decisions` are the issues Dev
   flow opened for decisions marked for the owner on cards it merged, see "The merge check", and
   `features` its features ready for the owner's review or waiting for him, see "Reviewing a
-  feature". `count` is the items not sent
-  back, the own items, the cards, the stopped and refused cards, the stopped features, the failing
+  feature". `count` is the own items, the cards, the stopped and refused cards, the stopped features, the failing
   projects, the decisions, the features and the
   cards waiting for answers, plus one when
   `needs_relink`, the caller's link needing renewal. A project is
@@ -1952,25 +1908,11 @@ action, first in its row. Each kind:
 - `POST /devflow/api/projects/{id}/refresh` requests the caller's project and answers `204` once it
   is read, or `202` after ten seconds if it is not, while the read goes on. Whether it failed is in
   the list. Another user's project, or none, is `404`.
-- `GET /devflow/api/waiting/{id}/screenshots/{name}` answers one of the item's screenshots, read
-  when it is asked for and never stored. In order: another user's item, or none, is `404`; a
-  `name` that is not one of the item's stored `screenshots` is `404`, without asking GitHub; then
-  `ICodeHost.File` reads `<number>/<name>.png` on the branch `pr-screenshots` of the item's own
-  repository, as the app, the path built here and never taken from the body. What it finds is
-  served only when it begins with the PNG signature and is at most 5 MB, always as `image/png`,
-  with `Cache-Control: private, max-age=3600`; anything else it finds is `502`, a file not there
-  `404`, and GitHub not answering `503`, with `Retry-After` when GitHub said when. Every answer
-  carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'`, and
-  a refusal `Cache-Control: no-store`. Why it is built so is "A code host's bytes handed to the
-  browser" in `docs/devflow-architecture.md`.
+The table, from `migrations/0005_waiting_items.sql`, guarded like every scoped table; the
+runner's items beside it, `waiting_items`, and `projects.bot_login` were dropped by
+`migrations/0088_runner_items_gone.sql`:
 
-The two tables, from `migrations/0005_waiting_items.sql`, both guarded like every scoped table:
-
-- `waiting_items`: `id`, `user_id`, `project_id` referencing `projects` with `ON DELETE CASCADE`,
-  and the item's fields above, `decisions` and `reviewer_view` as `jsonb` arrays, unique on
-  `(project_id, number)`; and `screenshots`, from `migrations/0006_waiting_screenshots.sql`, the
-  names `RunnerReader` accepted from the body, a `jsonb` array of strings, empty by default;
-- `project_reads`: `project_id`, its primary key with the same reference, `user_id`,
+- `project_reads`: `project_id`, its primary key referencing `projects` with `ON DELETE CASCADE`, `user_id`,
   `last_attempt_at`, `last_success_at`, null before a read succeeds, and `last_error`, the phrase,
   null after a success.
 
@@ -2457,55 +2399,33 @@ closed offers nothing, and "On their own" nothing.
 
 ## Acting from the page
 
-From the waiting list the owner merges a pull request or sends it back with a comment, and GitHub
-records both as done by him, since both are made with his own linked account's token, from
-`UserTokens.For`, and never as the app. The runner then picks his comment up as it picks up one
-written on GitHub. Why it is built so, and what it never does, is "Acting from the page" in
+From the waiting list the owner merges a card's or a feature's pull request or sends it back with a
+comment, and GitHub records both as done by him, since both are made with his own linked account's
+token, from `UserTokens.For`, and never as the app. Dev flow's next read takes his comment in. The
+runner's items had a merge and a send back of their own, `/devflow/api/waiting/{id}/merge` and
+`…/send-back`, which went with them. Why it is built so, and what it never does, is "Acting from the page" in
 `docs/devflow-architecture.md`. It is `ActionStore` and `ActionEndpoints`, in `src/DevFlow/Acting/`,
 under the `Api` policy and the origin check. Every refusal is a problem document, its `title` the
 line the page shows and its `detail` what follows it.
 
-**`POST /devflow/api/waiting/{id}/merge`**, with `{"head_commit": "<the commit the page showed>"}`,
-checks, in this order, and answers the first that fails:
-
-| Answer | Title | When |
-|---|---|---|
-| `404` | No such item | The caller has no item with that id, another user's included. |
-| `422` | The request breaks a rule | `head_commit` is missing or empty. |
-| `409` | This pull request is stopped | Its kind is `stopped`: the runner says do not merge it as it is. A comment runs it again. |
-| `409` | This pull request was sent back | The owner has commented since the latest verdict, so the runner has it. |
-| `409` | The checks are not green on this commit yet | `can_merge` is false. |
-| `409` | The pull request has changed since this was shown | `head_commit` is not the stored head. The project is read again first. |
-| `409` | GitHub is not linked | The caller has no link. |
-| `409` | Your GitHub link has expired | The link is `needs_relink`, or renewing it was refused. |
-| `503` | GitHub did not answer | The token needed renewing and GitHub did not answer; nothing was sent. |
-
-Only then is GitHub asked to merge that commit, with a merge commit. Merged, the project is read
-again and the answer is `204`. GitHub saying the head moved is the same `409` "The pull request has
-changed since this was shown", after the project is read again. Not mergeable is `409` "GitHub
-would not merge it", with GitHub's words in the detail; any other refusal `409` "GitHub refused the
-merge", with its status and words; no answer `503` "GitHub did not answer", after the project is
-read again, since it may have merged. Merging an item with decisions confirms them, as merging on
-GitHub does, and nothing else is recorded.
-
-**`POST /devflow/api/waiting/{id}/send-back`**, with `{"comment": "<text>"}`, for a waiting or a
-stopped item: `404` "No such item" as above; `422` when `comment` is missing, empty once trimmed,
-or longer than 10,000 characters once trimmed; the same two `409`s and the `503` for the link; then
-the comment is posted, trimmed and with nothing added. Posted, the item's `sent_back` is set at
-once, the project is read again and the answer is `204`. GitHub refusing is `409` "GitHub refused
-the comment", with its status and words; no answer `503`, after the project is read again.
-
 **`POST /devflow/api/projects/{id}/cards/{number}/merge`**, with
 `{"head_commit": "<the commit the page showed>"}`, merges a card of Dev flow's own whose pull request
-waits, from "Waiting for you", as the caller with his linked token and never as the app, through
-the same refusals as an item's where they apply, in this order: `404` "No such card" for a project
+waits, from "Waiting for you", as the caller with his linked token and never as the app, in this order: `404` "No such card" for a project
 or card the caller does not have; `422` without `head_commit`; `409` "This card is not waiting for
 you" unless it is `waiting_for_owner` with a pull request; `409` "This project is stopped", since
 nothing a stopped project produced is merged until the owner resumes it, see "Watching the default
 branch"; `409` "The pull request has changed since this was shown" when `head_commit` is not the
-commit its latest built run checked, after the project is read again; the two `409`s and the `503`
-for the link; then GitHub is asked to merge that commit, with a merge commit, and answers as an
-item's merge does. Merged, the project is read again, which makes the card `done`.
+commit its latest built run checked, after the project is read again; `409` "GitHub is not
+linked" when the caller has no link, `409` "Your GitHub link has expired" when it is
+`needs_relink` or renewing it was refused, and `503` "GitHub did not answer" when the token
+needed renewing and GitHub did not answer, nothing sent. Only then is GitHub asked to merge that
+commit, with a merge commit. Merged, the project is read again, which makes the card `done`, and
+the answer is `204`. GitHub saying the head moved is the same `409` "The pull request has changed
+since this was shown", after the project is read again. Not mergeable is `409` "GitHub would not
+merge it", with GitHub's words in the detail; any other refusal `409` "GitHub refused the merge",
+with its status and words; no answer `503` "GitHub did not answer", after the project is read
+again, since it may have merged. Merging a card with decisions confirms them, as merging on GitHub
+does, and nothing else is recorded.
 
 **`POST /devflow/api/projects/{id}/features/{number}/merge`**, with
 `{"head_commit": "<the commit the page showed>"}`, merges a feature into the default branch, from its
@@ -2516,8 +2436,8 @@ not have; `422` without `head_commit`; `409` "This feature is not waiting for yo
 `409` "CI has not passed on this commit" unless `ci_passed_commit` is the head its branch's watch
 names; `409` "The pull request has changed since this was shown" when `head_commit` is not that
 head, after the project is read again; the two `409`s and the `503` for the link; then GitHub is
-asked to merge the feature's pull request at that commit, with a merge commit, and answers as an
-item's merge does. Merged, the project is read again, which makes the feature `merged`. The review's
+asked to merge the feature's pull request at that commit, with a merge commit, and answers as a
+card's merge does. Merged, the project is read again, which makes the feature `merged`. The review's
 verdict refuses nothing; the confirmation says it, see "Merging a feature".
 
 **`GET /devflow/api/projects/{id}/features/{number}/merge`** answers what the dialog shows before
@@ -2590,9 +2510,7 @@ Reading again goes through `ProjectRefresher` and waits for the read as the refr
 most ten seconds, so the list the page reads next is current. After either, whatever it answered,
 the page reads the list again and dispatches `platform-nav-attention` on `window`, so the nav bar
 asks `GET /devflow/api/attention` again and its dot follows; a refusal can change the answer too,
-an expired link among them. It is `askNavAgain` in `web/src/nav-attention.ts`. Neither of the waiting list's two routes
-writes a label, a status or anything else the runner owns: after a comment, the runner sees the
-owner's input on its next turn and moves the label itself.
+an expired link among them. It is `askNavAgain` in `web/src/nav-attention.ts`.
 
 ## Watching branches
 
@@ -2680,7 +2598,7 @@ since `AppMerges` refuses.
 `owner`, the `branch`, `activity_type`, `actor`, `commit`, `commit_url`, the commit's page on
 GitHub built from the project's owner and name, `landed_at` and `stopped_at`. It is counted in the
 list's `count`, lights the nav's dot, and is counted in the display data's `stopped`. The page shows
-it under "Stopped", before the runner's, as "Something landed on <branch> that Dev flow did not put
+it under "Stopped", first, as "Something landed on <branch> that Dev flow did not put
 there", with the commit's first seven characters, who did it, when, and "Open the commit on GitHub"
 when the address is `https`; a deleted branch shows the branch instead, and no commit or link.
 "I have looked, resume" asks first, in a dialog that says resuming accepts what landed.
@@ -7094,8 +7012,7 @@ how many runs failed since when and when Dev flow tries again; then each project
 daily budget, see "The daily budget" below; then each stopped card, its `Card`
 titled with its title, the `failed` status "Stopped", its repository and number, "Why it stopped"
 with its reason, when it stopped, and in its footer "Comment to run again", which opens a box
-labelled "A comment runs it again." with Send, and "Open on GitHub", its issue, and no Merge, as
-the runner's stopped items. Without a usable link the button is disabled and says why. A card the
+labelled "A comment runs it again." with Send, and "Open on GitHub", its issue, and no Merge. Without a usable link the button is disabled and says why. A card the
 owner stopped, `stopped_by_owner`, says "Stopped by you" in place of "Stopped", "stopped by you" on
 its row, whose dot takes `--accent` rather than `--danger`, since it waits for his choice and
 nothing failed in it, and when he stopped it, with no reason and no comment box: "Run again", the
