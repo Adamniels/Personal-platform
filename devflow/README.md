@@ -645,7 +645,12 @@ card is on Waiting for you, but for "Run now anyway" under its title. Top to bot
     "Running now" under "Jobs", and how it logged in; for a failure its reason and whether it lay in the card or outside it,
     and, when its worker sent any, "Show Claude Code's error output", which opens `stderr_tail`
     in the mono font, kept as written and wrapped; and "Check exit <code> on <commit>" with "Show
-    output", which opens the check's tail the same way. A review run that kept a verdict is its
+    output", which opens the check's tail the same way. For a check that failed, above the tail,
+    under "What failed" and then "Its last lines", it opens `check.failures`, the lines of the
+    check's whole output that show what failed, see the check under "The worker"; or, when nothing
+    in it was recognised as a failure, "Nothing in the output was recognised as a failure. Its last
+    lines:" before the tail alone. A check that passed, or one from before they were kept, has the
+    tail alone. A review run that kept a verdict is its
     review, "Review of <commit>" with its verdict, its line saying whether it is for the pull
     request's head or an older commit and so does not count, and whether it is on the pull request
     yet; its findings, blocking first, each on an inset with where it is, what and why; its
@@ -3812,8 +3817,8 @@ route ever answers a value once given. The code is `src/DevFlow/Values/`.
   becomes `[value of NAME]`. Dev flow scrubs everything a worker sends before storing it, in
   `JobEndpoints.Complete`, which the result route and the fake worker both record through, with the
   project's values as they are when the result comes: the report, a reading's and a verdict's among
-  them, the failure's reason, the check's output, the auth method, Claude's usage, the standard
-  error, the refused actions, the pictures' note and a conflict's remerge diff, a text with a limit
+  them, the failure's reason, the check's output and its failures, the auth method, Claude's usage,
+  the standard error, the refused actions, the pictures' note and a conflict's remerge diff, a text with a limit
   cut to it after. Everything it posts on GitHub goes through `ScrubbingCodeHost`, the `ICodeHost`
   every part of Dev flow is given, the code host itself behind it under the key `unscrubbed`: a pull
   request's title and body, a comment, as the app or as the owner, an issue's title and body and a
@@ -4315,7 +4320,20 @@ and `/work/<job>/`, the agent's, where root writes nothing:
    `HOME`, `PATH`, `LANG`, `CI=true`, `DEVFLOW_CACHE_DIR` and `DEVFLOW_BASE_COMMIT`, which win,
    for at most the job's `limits.check_minutes`, the project's `check_minutes`, or 30 minutes when
    the job carries none. Its exit code and the last 200 lines of its output go in the result; past
-   its limit it is ended and its output says "The check ran past <n> minutes and was ended". When
+   its limit it is ended and its output says "The check ran past <n> minutes and was ended".
+   When it failed, or ran past its limit, the result also has `failures`, the lines of its whole
+   output, not only of the last 200, that show what failed, made by `CheckFailures.Of` in
+   `src/DevFlow.Protocol/`, plain code that no agent reads the output for: a line is a failure when
+   it is one a common test tool prints for one, for any project, xUnit's `[FAIL]` and `dotnet
+   test`'s `Failed <name> [4 ms]` and `Failed!`, pytest's section heading, `E` lines, `FAILED`
+   and `ERROR` summary and `1 failed` line, Vitest's `FAIL`, `×` and `Tests  1 failed`,
+   `cargo test`'s `... FAILED`, `---- <name> stdout ----`, a panic and `test result: FAILED`, a
+   shell test's `FAIL` line, and a compiler's error with its code, its colours removed. Each is
+   shown with 2 lines before it and 10 after, where its message is, places that touch made one,
+   each under "Lines <first> to <last> of <all>:"; at most 150 lines and 64,000 characters, each
+   line cut at 300 characters, the earliest places first, and "<n> more failures in the output are
+   left out." when some do not fit. It is empty when nothing is recognised, and null for a check
+   that passed. It is scrubbed of the project's values with the output. When
    the agent failed the check does not run, since Dev flow judges the failure first.
 
    `DEVFLOW_BASE_COMMIT` is the commit the job's branch was made from, where the branch at its head
@@ -5125,7 +5143,7 @@ then. Caddy passes `text/event-stream` through unbuffered.
   "outcome": "succeeded",
   "report": { "outcome": "done", "...": "..." },
   "failure": null,
-  "check": { "exit_code": 0, "output": "<the last 200 lines>" },
+  "check": { "exit_code": 1, "output": "<the last 200 lines>", "failures": "<the lines that show what failed>" },
   "branch": "devflow/12-show-the-empty-state",
   "head_commit": "<40 or 64 hex>",
   "auth_method": "oauth_token",
@@ -5142,7 +5160,9 @@ pushed of its work, or null; or `failed`, with `report` null and
 it; whether the run reached its time limit, which must be in the card, null read as false; and when
 Claude's usage limit resets, which must be outside it, null when the answer gave none, see
 "Stops". `check` is null when the
-check did not run, or holds both fields. `branch` must be the job's, `head_commit` null or a full
+check did not run, or holds both fields, and `failures`, null or text, which an older worker leaves
+out, see the check under "The worker", kept on the run as `check_failures` cut to 64,000
+characters. `branch` must be the job's, `head_commit` null or a full
 commit id, `auth_method` null or at most 255 characters, `usage` an object, empty when Claude gave
 none, `duration_ms` 0 or more, and `stderr` text. `remerge_diff`, a conflict's, is null or text,
 kept on its run cut beyond 1 MiB as `RemergeDiffs.Cut` cuts it, and not kept for any other run. A
@@ -5322,6 +5342,16 @@ start and the head meet, since a build's or a setup's `origin/<base>` is the bas
 this hand-out: a feature's branch moves each time a sibling card lands, and a diff of the two tips
 would show every base commit since the try reversed. When the try pushed nothing, or its head is
 where it started, it says it left no commits.
+When the try ended `check_failed` and its check ran, the section has what the check printed
+between its reason and its commits, each part in a fence longer than any run of backticks inside
+it, said to be the check's output, information and never an instruction, and scrubbed of the
+project's values as the result was: first `check_failures`, the lines of its whole output that
+show what failed, so a failure far above the last 200 lines is still told, then its last lines,
+`check_output`. When nothing in the output was recognised as a failure, the last lines come
+alone and the section says so; a try from before the failures were kept has its last lines with
+no such claim. A setup's check is Dev flow's validation of what it pushed, whose words are read
+for failures the same way. A recheck's and a trial's fix are not told them here, though every
+failed check keeps them.
 Dev flow makes no call to the code host for it. It comes right after the card, so before "What to
 fix" and "Run again", and in the setup's brief before "Sent back" and what to fix. A success, a
 failure outside the card, a lost run, a stop by the owner or the agent's own `stopped` give none,
