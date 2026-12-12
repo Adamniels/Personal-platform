@@ -132,6 +132,22 @@ unset FAKE_FAIL; gate
 check "a failed area is not cached: the next run runs it again" \
   $([ "$rc" = 0 ] && said "ok canary" && said "cached dotnet-devflow"; echo $?)
 
+# Bash ignores set -e inside `( ... ) || ...`, so in an area that loops over folders each step has to fail it.
+setup; echo y >> "$R/design/ui/page"; commit web
+for step in "npm ci" "npx biome ci ." "npx tsc --noEmit" "npx vitest run" "npm run build"; do
+  export FAKE_FAIL="$step @ design/ui"; gate --no-cache
+  check "web fails when '$step' does in one frontend, and the next is still checked" \
+    $([ "$rc" = 1 ] && grep -q "^FAIL web (log: " <<<"$out" && called "npx vitest run @ devflow/web"; echo $?)
+done
+setup; mkdir -p "$R/libs/python/a" "$R/libs/dotnet/b"; touch "$R/libs/python/a/pyproject.toml" "$R/libs/dotnet/b/b.slnx"; commit libs
+for step in "uv run ruff check @ libs/python/a" "uv run ruff format --check @ libs/python/a" "uv run mypy @ libs/python/a" \
+  "uv run pytest @ libs/python/a" "dotnet restore --locked-mode @ libs/dotnet/b" \
+  "dotnet format --verify-no-changes --no-restore @ libs/dotnet/b" "dotnet build --no-restore -c Release @ libs/dotnet/b" \
+  "dotnet test --no-build --no-restore -c Release @ libs/dotnet/b"; do
+  export FAKE_FAIL="$step"; gate --no-cache
+  check "libs fails when '$step' does" $([ "$rc" = 1 ] && grep -q "^FAIL libs (log: " <<<"$out"; echo $?)
+done
+
 setup; echo y >> "$R/canary/src/main"; commit canary; export FAKE_DOWN=1; gate
 check "a platform that never answers fails e2e at once, without running the suite" \
   $([ "$rc" = 1 ] && grep -q "^FAIL e2e" <<<"$out" && grep -q "never answered 200" <<<"$out" && ! called "uv run pytest --base-url"; echo $?)
