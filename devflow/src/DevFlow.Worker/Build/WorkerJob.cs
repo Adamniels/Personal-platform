@@ -99,7 +99,7 @@ internal abstract partial class WorkerJob(DevFlowClient client, Guid workerId, J
             stopped ? ResultRequest.Stopped : failure is null ? ResultRequest.Succeeded : ResultRequest.Failed,
             failure is null && agent?.Report is { } report ? JsonSerializer.SerializeToElement(scrub.Scrub(report), WorkerApi.Json) : null,
             failure is { Stopped: false } failed ? new RunFailure(scrub.Scrub(failed.Reason), failed.Side == FailureSide.Card, failed.TimedOut, failed.ResetsAt) : null,
-            check is null ? null : check with { Output = scrub.ScrubOrNull(check.Output) },
+            check is null ? null : check with { Output = scrub.ScrubOrNull(check.Output), Failures = scrub.ScrubOrNull(check.Failures) },
             job.Branch,
             head,
             Cut(scrub.ScrubOrNull(agent?.AuthMethod), MostAuthMethod),

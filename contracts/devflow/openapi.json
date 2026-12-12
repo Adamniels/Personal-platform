@@ -1204,6 +1204,12 @@
               "integer"
             ]
           },
+          "failures": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "output": {
             "type": [
               "null",

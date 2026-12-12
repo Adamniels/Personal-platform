@@ -286,7 +286,7 @@ internal sealed class Jobs : IAsyncDisposable
             """
             SELECT id AS Id, user_id AS UserId, card_number AS CardNumber, worker_id AS WorkerId, kind AS Kind, branch AS Branch,
                    base AS Base, started_at AS StartedAt, checking_at AS CheckingAt, finished_at AS FinishedAt, result AS Result,
-                   reason AS Reason, report::text AS Report, check_exit_code AS CheckExitCode, check_output AS CheckOutput,
+                   reason AS Reason, report::text AS Report, check_exit_code AS CheckExitCode, check_output AS CheckOutput, check_failures AS CheckFailures,
                    head_commit AS HeadCommit, auth_method AS AuthMethod, usage::text AS Usage, input_tokens AS InputTokens,
                    output_tokens AS OutputTokens, cache_creation_input_tokens AS CacheCreationInputTokens,
                    cache_read_input_tokens AS CacheReadInputTokens, cost_usd AS CostUsd, turns AS Turns, duration_ms AS DurationMs,
@@ -368,6 +368,8 @@ internal sealed class Jobs : IAsyncDisposable
         public int? CheckExitCode { get; init; }
 
         public string? CheckOutput { get; init; }
+
+        public string? CheckFailures { get; init; }
 
         public string? HeadCommit { get; init; }
 

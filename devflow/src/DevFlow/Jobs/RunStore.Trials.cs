@@ -127,6 +127,7 @@ public static partial class RunStore
                    coalesce((SELECT c.fix_rounds FROM cards c WHERE c.project_id = r.project_id AND c.number = r.card_number), 0) AS RoundsUsed,
                    t.commit AS Commit, t.state AS State, t.exit_code AS ExitCode, t.output AS Output,
                    (SELECT x.check_command FROM runs x WHERE x.project_id = t.project_id AND x.trial_id = t.id) AS Command,
+                   (SELECT x.check_failures FROM runs x WHERE x.project_id = t.project_id AND x.trial_id = t.id) AS Failures,
                    -- The trials of the run's head lost since its work ended, this one included: every
                    -- trial asked for the run since then, since a passed or failed one ends its wait.
                    (SELECT count(*) FROM recipe_trials p
@@ -162,11 +163,11 @@ public static partial class RunStore
             var ending = JudgeTried(run.Kind, run.ExitCode, run.RoundsUsed, mostRounds);
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                 """
-                UPDATE runs SET result = @result, reason = @reason, check_exit_code = @exitCode, check_output = @output,
+                UPDATE runs SET result = @result, reason = @reason, check_exit_code = @exitCode, check_output = @output, check_failures = @failures,
                                 check_command = coalesce(@command, check_command)
                 WHERE id = @runId AND project_id = @projectId AND result = 'trying'
                 """,
-                new { projectId, run.RunId, result = ending.Result, reason = ending.Reason, exitCode = run.ExitCode, output = Tail(run.Output ?? ""), command = run.Command },
+                new { projectId, run.RunId, result = ending.Result, reason = ending.Reason, exitCode = run.ExitCode, output = Tail(run.Output ?? ""), failures = run.Failures, command = run.Command },
                 transaction,
                 cancellationToken: cancellationToken));
             if (!run.Waits)
@@ -225,5 +226,5 @@ public static partial class RunStore
     /// <paramref name="kind"/>, see <see cref="WaitForTrial"/>.</summary>
     private static string WaitingIn(string kind) => kind == Job.Recheck ? "waiting_for_owner" : "checking";
 
-    private sealed record TriedRun(Guid RunId, int Card, string Kind, int? FixRound, bool AnswersRecheck, int RoundsUsed, string Commit, string State, int? ExitCode, string? Output, string? Command, int LostInARow, bool Waits);
+    private sealed record TriedRun(Guid RunId, int Card, string Kind, int? FixRound, bool AnswersRecheck, int RoundsUsed, string Commit, string State, int? ExitCode, string? Output, string? Command, string? Failures, int LostInARow, bool Waits);
 }

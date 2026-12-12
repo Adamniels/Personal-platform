@@ -30,6 +30,7 @@ public static class Storable
             Report = result.Report is { } report ? Json(report) : null,
             FailureReason = result.FailureReason is { } reason ? Text(reason) : null,
             CheckOutput = result.CheckOutput is { } output ? Text(output) : null,
+            CheckFailures = result.CheckFailures is { } failures ? Text(failures) : null,
             AuthMethod = result.AuthMethod is { } method ? Text(method) : null,
             Usage = Json(result.Usage),
             PermissionDenials = result.PermissionDenials is { } denials ? Json(denials) : null,

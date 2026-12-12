@@ -527,7 +527,8 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
     /// card's, <see cref="BaseCommitVariable"/>,
     /// for at most the project's check minutes, <see cref="CheckLimitOf"/>, each line of its
     /// output a check line of the job's log as it is written: its exit code and the last 200 lines
-    /// of its output, standard error with it in the order written. Stopped by the owner, before it
+    /// of its output, standard error with it in the order written, and when it failed, the lines of
+    /// its whole output that show what did, <see cref="CheckFailures.Of"/>. Stopped by the owner, before it
     /// starts or while it runs, it is ended and throws <see cref="WorkerJob.StoppedByOwner"/>.</summary>
     private async Task<CheckResult> Check(Job job, JobPaths paths, CancellationToken stopping)
     {
@@ -567,7 +568,8 @@ internal sealed partial class BuildJob(DevFlowClient devFlow, Guid workerId, Job
         }
 
         Log.Write($"The check exited with {check.ExitCode}.");
-        return new CheckResult(check.ExitCode, output);
+        // From the whole output, so a failure far above the last lines is still seen.
+        return new CheckResult(check.ExitCode, output, check.ExitCode == 0 && !check.TimedOut ? null : CheckFailures.Of(check.Stdout));
     }
 
     /// <summary>

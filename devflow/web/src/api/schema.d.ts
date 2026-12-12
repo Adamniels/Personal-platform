@@ -1868,6 +1868,7 @@ export interface components {
         CheckResult: {
             /** Format: int32 */
             exit_code: null | number;
+            failures?: null | string;
             output: null | string;
         };
         ClaudeLoginRequest: {
