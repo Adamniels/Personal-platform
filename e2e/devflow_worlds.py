@@ -128,7 +128,7 @@ def reviewer_comment(
     for_the_owner: list[str] | None = None,
 ) -> dict:
     """The reviewer's comment on a pull request, by the bot, with kind approve
-    or changes for the commit sha, as scripts/agent/verdict.sh reads it, and
+    or changes for the commit sha, as the runner's verdict script read it, and
     its points for the owner, none unless given. Its marker is put together
     from its parts and never written out whole, since the agents' tooling
     refuses its text, see contracts/README.md."""
@@ -285,8 +285,8 @@ def png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
 
 def add_screenshot(world: dict, number: int, name: str, content: bytes) -> str:
     """Adds a screenshot of pull request `number` to the world's repository, as
-    scripts/agent/screenshots.sh commits one, and returns the line that script
-    prints for its body."""
+    the runner's screenshot script committed one, and returns the line that
+    script printed for its body."""
     repo = repository(world)
     add_file(world, f"{number}/{name}.png", content, branch=SCREENSHOTS_BRANCH)
     return (

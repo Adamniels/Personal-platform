@@ -22,7 +22,7 @@ public sealed class ScreenshotTests
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52];
 
     /// <summary>The waiting pull request, 42, its body showing a desktop and a phone screenshot,
-    /// as <c>scripts/agent/screenshots.sh</c> prints them.</summary>
+    /// as the runner's screenshot script printed them.</summary>
     private static readonly World WithScreenshots = Acting.Acting.Waiting with
     {
         Pull = Acting.Acting.Waiting.Pull with
@@ -39,7 +39,7 @@ public sealed class ScreenshotTests
     };
 
     /// <summary>Dev flow with <see cref="WithScreenshots"/> read into the user's list, and
-    /// <paramref name="files"/> staged in the repository, as screenshots.sh commits them.</summary>
+    /// <paramref name="files"/> staged in the repository, as the runner's screenshot script committed them.</summary>
     private static async Task<Acting.Acting> Start(bool link, params FakeFile[] files)
     {
         var acting = await Acting.Acting.Start(link, WithScreenshots);
