@@ -730,6 +730,37 @@ describe("a project's setup", () => {
 		return list.firstElementChild as HTMLElement;
 	};
 
+	test("a setup the project no longer needs holds nothing, and its step says why it stopped", async () => {
+		// .devflow/ valid on the default branch, the second setup stopped as not
+		// needed: the setup step is done, not mine, offers nothing to run it
+		// again, and names its branch and why.
+		const stopped = stoppedSetup(null);
+		renderPage({
+			setup: {
+				...stopped,
+				problem: null,
+				steps: stopped.steps.map((each) =>
+					each.step === "setup" || each.step === "recipe"
+						? { ...each, done: true }
+						: each,
+				),
+				setup: {
+					...(stopped.setup as NonNullable<ProjectSetup["setup"]>),
+					number: 2,
+					branch: "devflow/setup-2",
+					reason: "Not needed: .devflow/ on the default branch is valid",
+				},
+			},
+		});
+		const step = await setupStep();
+		expect(step.getAttribute("aria-current")).toBeNull();
+		expect(within(step).queryByText("Needs you")).toBeNull();
+		expect(step.textContent).toContain(
+			`${STEP_DONE.setup} The setup on devflow/setup-2 stopped: Not needed: .devflow/ on the default branch is valid.`,
+		);
+		expect(screen.queryByRole("button", { name: RUN_SETUP_AGAIN })).toBeNull();
+	});
+
 	test("the setup step shows the run's state, and Merge as the primary when it waits for me", async () => {
 		renderPage({ setup: waiting });
 
