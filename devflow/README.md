@@ -3554,7 +3554,22 @@ worker's side `src/DevFlow.Worker/Build/BuildJob.Checking.cs`.
 route's rules and `.devflow/project.json` by its schema, `SetupFiles.Problem`. Each read of the
 project records whether it is, `projects.devflow_valid`, and why not, `devflow_problem`, from
 `migrations/0043_setup_runs.sql`; null before the first read, which hands out no setup on a guess.
-Missing or invalid, the project's first step is the setup run.
+Missing or invalid, the project's first step is the setup run. The read also records when it asked
+the code host, before its first question, `devflow_read_at`, from
+`migrations/0088_devflow_read_at.sql`, and is recorded only when it is not older than the one
+recorded, `SetupRunStore.DevflowRead`. A setup merged at or after that moment,
+`SetupRunStore.MergedSinceRead`, makes what is recorded older than the merge: from the minute that
+follows the merge until the default branch is read again, no new setup is handed out on
+`devflow_valid`, and no setup's pull request is opened, so a worker that asks in between gets
+nothing. A read after the merge that finds `.devflow/` still not valid starts a new setup, as
+before, and a failed check sent back starts one whatever was merged.
+
+**A setup no longer needed stops.** The read that records `.devflow/` valid stops, in its
+transaction, every setup neither done nor stopped that was not sent back from a check of the
+current version, "Not needed: .devflow/ on the default branch is valid", `SetupRunStore.NotNeeded`,
+as when `.devflow/` was written by hand while a setup ran. No pull request is opened for it, a run of
+it that ends later leaves it stopped and asks for no trial, and nothing of it waits for the owner.
+Its branch, and any pull request it has, are left as they are.
 
 **The setup run** is done by a worker started from the base image itself, with no recipe and no
 build, in the project's setup slot: its machine's program starts it with the slot's key, as it
