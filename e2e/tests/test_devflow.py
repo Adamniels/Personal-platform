@@ -3093,6 +3093,70 @@ def test_board_on_the_phone(page: Page, invite_code: str, base_url: str, devflow
     assert closed == [(91, "octo-owner", None)], closed
 
 
+def test_board_folds_a_cell_to_ten_cards(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    # The board's world, with twelve issues on their own not started.
+    world = _board_world()
+    for number in range(101, 113):
+        add_issue(world, number, f"Issue to sort {number}")
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    registered(page, base_url, project)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+    page.reload()
+
+    # Backlog on their own holds the twelve: its first ten show, then a button
+    # for the other two. The count is every Backlog card, #41 and #42 with them.
+    _board_column(page, "Backlog")
+    backlog = _board_cell(page, "On their own", "Backlog")
+    cards = backlog.get_by_role("listitem")
+    expect(cards).to_have_count(10)
+    expect(cards.first).to_contain_text("#101")
+    expect(cards.last).to_contain_text("#110")
+    more = backlog.get_by_role(
+        "button", name="Show 2 more in Backlog, On their own", exact=True
+    )
+    expect(more).to_have_attribute("aria-expanded", "false")
+    count = re.compile(r"^Backlog ?14$")
+    board = page.get_by_role("region", name="Board", exact=True)
+    counted = (
+        board.get_by_role("tab", name=count)
+        if viewport == "phone"
+        else board.get_by_role("list", name="Columns")
+        .get_by_role("listitem")
+        .filter(has_text=count)
+    )
+    expect(counted).to_have_count(1)
+
+    # Opened, every card shows, and the button folds them again, keeping the
+    # focus and staying in view.
+    more.click()
+    expect(cards).to_have_count(12)
+    less = backlog.get_by_role(
+        "button", name="Show less in Backlog, On their own", exact=True
+    )
+    expect(less).to_have_attribute("aria-expanded", "true")
+    expect(counted).to_have_count(1)
+    page.evaluate("document.fonts.ready.then(() => null)")
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+    ):
+        check(page)
+    assert _axe_violations(page) == []
+    capture(page, "devflow-board-unfolded")
+    less.click()
+    expect(cards).to_have_count(10)
+    expect(cards.last).to_contain_text("#110")
+    expect(more).to_be_focused()
+    expect(more).to_be_in_viewport()
+
+
 def test_board_merges_a_card_from_its_menu(
     page: Page, invite_code: str, base_url: str, devflow_world
 ):
