@@ -185,10 +185,21 @@ public static class SetupRunStore
                 WHERE sb.project_id = p.id AND sb.state <> 'done' AND sc.version = p.recipe_version)
         """;
 
+    /// <summary>Whether a setup of project <c>p</c> was merged since the <c>.devflow/</c> its
+    /// <c>devflow_valid</c> holds was read, as SQL: one done at or after the moment that read was
+    /// asked, or any done while no read has recorded when it was asked. Until the default branch
+    /// is read again, what is recorded of it is older than the merge, and no new setup is handed
+    /// out on it.</summary>
+    internal const string MergedSinceRead = """
+        EXISTS (SELECT 1 FROM setups m WHERE m.project_id = p.id AND m.state = 'done'
+                AND (p.devflow_read_at IS NULL OR m.changed_at >= p.devflow_read_at))
+        """;
+
     /// <summary>Whether project <c>@projectId</c> needs a setup, as SQL: its <c>.devflow/</c> was read
-    /// and is not valid, or the owner sent a failed check back, <see cref="SentBackPending"/>. Before
-    /// the loop has read it, nothing is handed out on a guess.</summary>
-    private const string NeedsSetup = $"EXISTS (SELECT 1 FROM projects p WHERE p.id = @projectId AND (p.devflow_valid IS FALSE OR {SentBackPending}))";
+    /// and is not valid, in a read asked after its last setup merged, <see cref="MergedSinceRead"/>,
+    /// or the owner sent a failed check back, <see cref="SentBackPending"/>. Before the loop has read
+    /// it, and between a merge and the read after it, nothing is handed out on a guess.</summary>
+    private const string NeedsSetup = $"EXISTS (SELECT 1 FROM projects p WHERE p.id = @projectId AND ((p.devflow_valid IS FALSE AND NOT {MergedSinceRead}) OR {SentBackPending}))";
 
     /// <summary>
     /// Whether project <c>p</c>'s failed check may be sent back, as SQL: its version is known, the
@@ -233,16 +244,22 @@ public static class SetupRunStore
         number == 1 ? "devflow/setup" : string.Create(CultureInfo.InvariantCulture, $"devflow/setup-{number}");
 
     /// <summary>Records what the loop read of the project's <c>.devflow/</c>: valid when
-    /// <paramref name="problem"/> is null, and otherwise why not.</summary>
-    public static async Task DevflowRead(UserDb database, Guid userId, Guid projectId, string? problem, CancellationToken cancellationToken)
+    /// <paramref name="problem"/> is null, and otherwise why not, with <paramref name="askedAt"/>,
+    /// when the read asked the code host, before its first question, so a setup merged after then is
+    /// known to be newer than the read, <see cref="MergedSinceRead"/>. A read asked before the one
+    /// recorded is older than it and changes nothing. The time is written only when something
+    /// changed or a setup merged since the read recorded, so an unchanged read each minute writes
+    /// nothing.</summary>
+    public static async Task DevflowRead(UserDb database, Guid userId, Guid projectId, string? problem, DateTimeOffset askedAt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(database);
         await database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
-            """
-            UPDATE projects SET devflow_valid = @valid, devflow_problem = @problem
-            WHERE id = @projectId AND (devflow_valid IS DISTINCT FROM @valid OR devflow_problem IS DISTINCT FROM @problem)
+            $"""
+            UPDATE projects p SET devflow_valid = @valid, devflow_problem = @problem, devflow_read_at = @askedAt
+            WHERE p.id = @projectId AND (p.devflow_read_at IS NULL OR p.devflow_read_at <= @askedAt)
+              AND (p.devflow_valid IS DISTINCT FROM @valid OR p.devflow_problem IS DISTINCT FROM @problem OR {MergedSinceRead})
             """,
-            new { projectId, valid = problem is null, problem },
+            new { projectId, valid = problem is null, problem, askedAt },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken);
     }
