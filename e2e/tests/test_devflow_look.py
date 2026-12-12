@@ -104,6 +104,106 @@ def stop(page: Page, base_url: str, devflow_world, project: str) -> None:
     read(page, base_url, project)
 
 
+CARD = 21
+CARD_TITLE = "Add the empty state"
+
+
+def fake_job(page: Page, base_url: str, project: str, kind: str, report: dict, **extra):
+    """The fake worker takes the project's next job, which must be of `kind`,
+    and ends it with `report`, as test_devflow.py's fakes do."""
+    ran = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={
+            "project_id": project,
+            "result": {
+                "outcome": "succeeded",
+                "report": report,
+                "failure": None,
+                "check": None,
+                "auth_method": "oauth_token",
+                "usage": {"num_turns": 4},
+                "duration_ms": 41000,
+                "stderr": "",
+                **extra,
+            },
+        },
+        headers={"Origin": base_url},
+    )
+    assert ran.status == 200, ran.text()
+    assert ran.json()["kind"] == kind, ran.text()
+
+
+def build_a_card(page: Page, base_url: str, devflow_world, project: str) -> None:
+    """A card the owner labelled lands in the connected project, Dev flow reads
+    and builds it, its developer marking two decisions for the owner, and the
+    reviewer approves it, so it waits for the owner under Pull requests
+    waiting, as test_devflow.py's _built_card stages one."""
+    staged = page.request.get("/devflow/api/fake/world").json()
+    add_issue(staged, CARD, CARD_TITLE, labels=["devflow"])
+    add_file(
+        staged,
+        ".devflow/project.json",
+        json.dumps({"version": 1, "check": CHECK, "start": "", "url": ""}).encode(),
+    )
+    devflow_world(staged)
+    given = page.request.put(
+        "/devflow/api/claude-login",
+        data={"token": CLAUDE_TOKEN},
+        headers={"Origin": base_url},
+    )
+    assert given.status == 200, given.text()
+    read(page, base_url, project)
+    fake_job(
+        page,
+        base_url,
+        project,
+        "read",
+        {
+            "cards": [
+                {"number": CARD, "outcome": "ready", "questions": [], "missing": []}
+            ],
+            "touches": "web/src/list.tsx: the habits list the card changes.",
+        },
+    )
+    decision = {"alternative": "Only on habits", "why": "The lists look the same"}
+    fake_job(
+        page,
+        base_url,
+        project,
+        "build",
+        {
+            "outcome": "done",
+            "stopped_reason": "",
+            "summary": "Added the empty state to the habits list.",
+            "tasks": [{"text": "Add the empty state", "done": True}],
+            "decisions": [
+                {"chosen": "Show it on every list", "for_owner": True, **decision},
+                {"chosen": "A plain sentence", "for_owner": True, **decision},
+                {"chosen": "No picture", "for_owner": False, **decision},
+            ],
+            "tests": [{"what": "list.test.tsx", "result": "passed"}],
+            "pages": [],
+            "installed": [],
+            "follow_ups": [],
+            "replies": [],
+            "handover": "The empty state is in list.tsx.",
+        },
+        check={"exit_code": 0, "output": "Tests: 12 passed"},
+    )
+    fake_job(
+        page,
+        base_url,
+        project,
+        "review",
+        {
+            "verdict": "approve",
+            "summary": "The empty state is there and tested.",
+            "findings": [],
+            "for_owner": [],
+        },
+    )
+
+
 def connect_and_read(page: Page, base_url: str) -> str:
     """Links GitHub, connects the staged repository and reads it now. Answers
     the project's id."""
@@ -215,6 +315,7 @@ def test_an_item_follows_the_card_rule(
     register_and_log_in(page, invite_code, base_url)
     devflow_world(one_repository())
     project = connect_and_read(page, base_url)
+    build_a_card(page, base_url, devflow_world, project)
     stop(page, base_url, devflow_world, project)
 
     page.goto("/devflow")
@@ -222,6 +323,7 @@ def test_an_item_follows_the_card_rule(
     surface = resolve(page, "--surface", "background-color")
     radius = resolve(page, "--radius-lg", "border-top-left-radius")
     pad = resolve(page, "--card-pad", "padding-top")
+    accent = resolve(page, "--accent-border", "border-top-color")
     border = resolve(page, "--border", "border-top-color")
 
     # The queue is a card of its own, first, with the detail beside it.
@@ -235,9 +337,9 @@ def test_an_item_follows_the_card_rule(
 
     fill = resolve(page, "--surface-2", "background-color")
     strong = resolve(page, "--border-strong", "border-top-color")
-    # A stopped project does not need the owner's eye the way a waiting card
-    # does, so it keeps the plain --border.
-    for name, outline in ((STOPPED, border),):
+    # A card waiting for the owner is outlined in the accent; a stopped
+    # project keeps the plain --border.
+    for name, outline in ((CARD_TITLE, accent), (STOPPED, border)):
         item = choose(page, name)
         look = style(item)
         assert look["background"] == surface, name
@@ -260,6 +362,21 @@ def test_an_item_follows_the_card_rule(
             else:
                 assert look["background"] == "rgba(0, 0, 0, 0)", name
             assert look["borderWidths"] == ["1px"] * 4, name
+
+
+def test_rows_inside_an_item_are_inset_rows(
+    page: Page, invite_code: str, base_url: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    devflow_world(one_repository())
+    project = connect_and_read(page, base_url)
+    build_a_card(page, base_url, devflow_world, project)
+
+    page.goto("/devflow")
+
+    card = choose(page, CARD_TITLE)
+    decided = card.get_by_role("list", name="The agent decided")
+    assert_inset_rows(page, decided.locator(":scope > li"), 2, "the decisions")
 
 
 # The Projects tab's world: fodr, set up and running, and Personal-platform,
@@ -924,10 +1041,11 @@ def test_devflow_follows_the_look(
     assert_the_look(page, "/devflow/projects linked with a project")
     capture(page, f"devflow-projects-{theme}")
 
-    # A stopped project waits.
+    # A card waits with its decisions, and a stopped project.
+    build_a_card(page, base_url, devflow_world, project)
     stop(page, base_url, devflow_world, project)
     page.goto("/devflow")
     queue = page.get_by_role("navigation", name="The queue")
-    expect(queue.get_by_role("link")).to_have_count(1)
-    assert_the_look(page, "/devflow with a stopped project")
+    expect(queue.get_by_role("link")).to_have_count(2)
+    assert_the_look(page, "/devflow with a waiting card and a stopped project")
     capture(page, f"devflow-waiting-{theme}")
