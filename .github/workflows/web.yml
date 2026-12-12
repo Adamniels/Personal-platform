@@ -24,7 +24,9 @@ jobs:
           node-version: "26"
 
       # npm ci installs exactly the lock and fails when it does not match
-      # package.json. Every frontend runs, and the job fails if any did.
+      # package.json. Every frontend runs, and the job fails if any did. The
+      # steps are joined with &&, since bash ignores set -e inside `( ... ) || ...`
+      # and only the last step could fail the job without it.
       - name: Gate every frontend
         run: |
           frontends="$(bash scripts/ci/frontends.sh)"
@@ -32,13 +34,12 @@ jobs:
           for dir in $frontends; do
             echo "== $dir"
             (
-              set -e
-              cd "$dir"
-              npm ci
-              npx biome ci .
-              npx tsc --noEmit
-              npx vitest run
-              npm run build
+              cd "$dir" &&
+                npm ci &&
+                npx biome ci . &&
+                npx tsc --noEmit &&
+                npx vitest run &&
+                npm run build
             ) || { echo "FAILED $dir"; status=1; }
           done
           exit "$status"

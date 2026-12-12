@@ -131,31 +131,31 @@ brain_area() {
   (export BRAIN_TEST_ADMIN_DATABASE_URL="$(admin_url)"; run uv run pytest)
 }
 
+# The steps in a folder are joined with &&: bash ignores set -e inside `( ... ) || ...`, so without
+# it only the last one could fail the area.
 libs_area() {
   local dir status=0 found=0
   for dir in libs/python/*/; do
     [ -f "$dir/pyproject.toml" ] || continue
     found=1
     (
-      set -e
-      cd "$dir"
-      run uv run ruff check
-      run uv run ruff format --check
-      run uv run mypy
-      run uv run pytest
+      cd "$dir" &&
+        run uv run ruff check &&
+        run uv run ruff format --check &&
+        run uv run mypy &&
+        run uv run pytest
     ) || status=1
   done
   for dir in libs/dotnet/*/; do
     ls "$dir"*.slnx > /dev/null 2>&1 || continue
     found=1
     (
-      set -e
-      cd "$dir"
-      if [ -f .config/dotnet-tools.json ]; then run dotnet tool restore; fi
-      run dotnet restore --locked-mode
-      run dotnet format --verify-no-changes --no-restore
-      run dotnet build --no-restore -c Release
-      run dotnet test --no-build --no-restore -c Release
+      cd "$dir" &&
+        { [ ! -f .config/dotnet-tools.json ] || run dotnet tool restore; } &&
+        run dotnet restore --locked-mode &&
+        run dotnet format --verify-no-changes --no-restore &&
+        run dotnet build --no-restore -c Release &&
+        run dotnet test --no-build --no-restore -c Release
     ) || status=1
   done
   [ "$found" = 1 ] || echo "no library under libs/, nothing to check"
@@ -194,17 +194,17 @@ scripts_area() {
   return "$status"
 }
 
+# Joined with && for the same reason as libs_area.
 web_area() {
   local dir status=0
   for dir in $(bash scripts/ci/frontends.sh); do
     (
-      set -e
-      cd "$dir"
-      run npm ci
-      run npx biome ci .
-      run npx tsc --noEmit
-      run npx vitest run
-      run npm run build
+      cd "$dir" &&
+        run npm ci &&
+        run npx biome ci . &&
+        run npx tsc --noEmit &&
+        run npx vitest run &&
+        run npm run build
     ) || { echo "FAILED $dir"; status=1; }
   done
   return "$status"

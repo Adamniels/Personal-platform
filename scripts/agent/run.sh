@@ -282,7 +282,8 @@ with_timeout() {
   set -m
   if [ -z "$err" ]; then "$@" < /dev/null > "$out" 2>&1 & else "$@" < /dev/null > "$out" 2> "$err" & fi
   pid=$!
-  ( sleep "$t"; : > "$fired"; kill -TERM -- "-$pid" 2> /dev/null; sleep 10; kill -KILL -- "-$pid" 2> /dev/null ) \
+  # Only a sleep that ran its whole time is a timeout: the TERM below can end the sleep before it ends this subshell.
+  ( sleep "$t" || exit 0; : > "$fired"; kill -TERM -- "-$pid" 2> /dev/null; sleep 10; kill -KILL -- "-$pid" 2> /dev/null ) \
     < /dev/null > /dev/null 2>&1 &
   watcher_pid=$!
   set +m

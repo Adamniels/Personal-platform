@@ -128,7 +128,7 @@ caddyfile() {
 build_frontends() {
   local dir
   for dir in $(bash scripts/ci/frontends.sh); do
-    (set -e; cd "$dir"; run npm ci; run npm run build) || return 1
+    (cd "$dir" && run npm ci && run npm run build) || return 1
   done
 }
 
