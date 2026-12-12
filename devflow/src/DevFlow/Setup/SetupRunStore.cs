@@ -145,6 +145,10 @@ public static class SetupRunStore
     /// <summary>The most characters the owner's comment sending a failed check back may have.</summary>
     public const int MostSentBackComment = 4000;
 
+    /// <summary>Why a setup under way stopped once the project no longer needed one: its
+    /// <c>.devflow/</c> was read valid on the default branch, and nothing was sent back.</summary>
+    public const string NotNeeded = "Not needed: .devflow/ on the default branch is valid";
+
     /// <summary>What a merged setup says.</summary>
     public const string Merged = "Merged; .devflow/ is on the default branch";
 
@@ -243,25 +247,50 @@ public static class SetupRunStore
     public static string Branch(int number) =>
         number == 1 ? "devflow/setup" : string.Create(CultureInfo.InvariantCulture, $"devflow/setup-{number}");
 
-    /// <summary>Records what the loop read of the project's <c>.devflow/</c>: valid when
+    /// <summary>
+    /// Records what the loop read of the project's <c>.devflow/</c>: valid when
     /// <paramref name="problem"/> is null, and otherwise why not, with <paramref name="askedAt"/>,
     /// when the read asked the code host, before its first question, so a setup merged after then is
     /// known to be newer than the read, <see cref="MergedSinceRead"/>. A read asked before the one
     /// recorded is older than it and changes nothing. The time is written only when something
     /// changed or a setup merged since the read recorded, so an unchanged read each minute writes
-    /// nothing.</summary>
-    public static async Task DevflowRead(UserDb database, Guid userId, Guid projectId, string? problem, DateTimeOffset askedAt, CancellationToken cancellationToken)
+    /// nothing. In the same transaction, once it is recorded valid, every setup under way, neither
+    /// done nor stopped, that the owner did not send back from a check of the current version, is
+    /// no longer needed: it stops, <see cref="NotNeeded"/>, so no pull request is opened for it and
+    /// a run of it that ends later leaves it so. Its branch, and any pull request it has, are left
+    /// as they are.
+    /// </summary>
+    public static async Task DevflowRead(UserDb database, Guid userId, Guid projectId, string? problem, DateTimeOffset askedAt, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(database);
-        await database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
-            $"""
-            UPDATE projects p SET devflow_valid = @valid, devflow_problem = @problem, devflow_read_at = @askedAt
-            WHERE p.id = @projectId AND (p.devflow_read_at IS NULL OR p.devflow_read_at <= @askedAt)
-              AND (p.devflow_valid IS DISTINCT FROM @valid OR p.devflow_problem IS DISTINCT FROM @problem OR {MergedSinceRead})
-            """,
-            new { projectId, valid = problem is null, problem, askedAt },
-            transaction,
-            cancellationToken: cancellationToken)), cancellationToken);
+        await database.InUserTransaction(userId, async transaction =>
+        {
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                $"""
+                UPDATE projects p SET devflow_valid = @valid, devflow_problem = @problem, devflow_read_at = @askedAt
+                WHERE p.id = @projectId AND (p.devflow_read_at IS NULL OR p.devflow_read_at <= @askedAt)
+                  AND (p.devflow_valid IS DISTINCT FROM @valid OR p.devflow_problem IS DISTINCT FROM @problem OR {MergedSinceRead})
+                """,
+                new { projectId, valid = problem is null, problem, askedAt },
+                transaction,
+                cancellationToken: cancellationToken));
+            if (problem is not null)
+            {
+                return 0;
+            }
+
+            return await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE setups s SET state = 'stopped', reason = @notNeeded, changed_at = @now
+                FROM projects p
+                WHERE p.id = s.project_id AND s.project_id = @projectId AND p.devflow_valid IS TRUE
+                  AND s.state NOT IN ('done', 'stopped')
+                  AND NOT EXISTS (SELECT 1 FROM recipe_checks sc WHERE sc.run_id = s.sent_back_check AND sc.version = p.recipe_version)
+                """,
+                new { projectId, notNeeded = NotNeeded, now },
+                transaction,
+                cancellationToken: cancellationToken));
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -559,8 +588,9 @@ public static class SetupRunStore
                 SELECT {HeadOf} FROM setups s
                 WHERE s.project_id = @projectId AND s.number = @number AND s.state <> 'done'
                   AND NOT (s.state = 'stopped' AND s.reason = @closed AND s.pull_request_number IS NOT NULL)
+                  AND NOT (s.state = 'stopped' AND s.reason = @notNeeded)
                 """,
-                new { projectId, number, closed = Closed },
+                new { projectId, number, closed = Closed, notNeeded = NotNeeded },
                 transaction,
                 cancellationToken: cancellationToken)) is { } head
             && !await Passed(transaction, projectId, head, cancellationToken))
@@ -616,6 +646,7 @@ public static class SetupRunStore
                 changed_at = @now
             WHERE project_id = @projectId AND number = @number AND state <> 'done'
               AND NOT (state = 'stopped' AND reason = @closed AND pull_request_number IS NOT NULL)
+              AND NOT (state = 'stopped' AND reason = @notNeeded)
             """,
             new
             {
@@ -624,6 +655,7 @@ public static class SetupRunStore
                 number,
                 closed = Closed,
                 state,
+                notNeeded = NotNeeded,
                 reason,
                 failures,
                 changes = kind == ReviewKind && ending.Result == "succeeded" && ending.CardState == "fixing",
@@ -722,12 +754,14 @@ public static class SetupRunStore
     /// tried, and those whose body was written from an older run than their newest that succeeded,
     /// once a trial of that run's head passed, so a body never names an untried head. Each
     /// with that run's report, as stored. A setup that stopped before it had a pull request gets
-    /// none: it is run again from its step, see <see cref="RunAgain"/>.</summary>
+    /// none: it is run again from its step, see <see cref="RunAgain"/>. None while the project
+    /// needs no setup, <see cref="NeedsSetup"/>, so a setup it no longer needs, or one tried
+    /// between its merge and the read after it, opens none.</summary>
     public static async Task<IReadOnlyList<PendingSetup>> Pending(UserDb database, Guid userId, Guid projectId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(database);
         return [.. await database.InUserTransaction(userId, transaction => transaction.Connection!.QueryAsync<PendingSetup>(new CommandDefinition(
-            """
+            $"""
             SELECT s.number AS Number, s.branch AS Branch, s.state AS State, s.pull_request_number AS PullRequestNumber,
                    b.id AS RunId, b.report::text AS Report, b.head_commit AS HeadCommit,
                    t.worker AS TrialWorker, t.started_at AS TrialStartedAt, t.ended_at AS TrialEndedAt
@@ -737,7 +771,7 @@ public static class SetupRunStore
                           ORDER BY runs.started_at DESC, runs.id DESC LIMIT 1) b ON true
             JOIN LATERAL (SELECT * FROM recipe_trials WHERE recipe_trials.project_id = s.project_id AND recipe_trials.commit = b.head_commit
                           AND recipe_trials.state = 'passed' ORDER BY recipe_trials.asked DESC LIMIT 1) t ON true
-            WHERE s.project_id = @projectId
+            WHERE s.project_id = @projectId AND {NeedsSetup}
               AND ((s.pull_request_number IS NULL AND s.state = 'checking')
                    OR (s.pull_request_number IS NOT NULL AND s.state IN ('reviewing', 'fixing', 'waiting_for_owner') AND s.body_run_id IS DISTINCT FROM b.id))
             ORDER BY s.number

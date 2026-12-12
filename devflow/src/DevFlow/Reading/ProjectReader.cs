@@ -722,7 +722,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
             }
 
             await WorkerStore.RecipeRead(database, userId, projectId, version, cancellationToken);
-            await Setup.SetupRunStore.DevflowRead(database, userId, projectId, Setup.SetupFiles.Problem(recipe, projectFile), askedAt, cancellationToken);
+            await Setup.SetupRunStore.DevflowRead(database, userId, projectId, Setup.SetupFiles.Problem(recipe, projectFile), askedAt, Now(), cancellationToken);
         }
         catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

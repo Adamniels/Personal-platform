@@ -58,7 +58,7 @@ public sealed class SetupMergedTests
         Assert.Equal(1, await Setups(jobs));
 
         // A read asked before the merge was followed, landing after it, still counts for nothing.
-        await DevFlow.Setup.SetupRunStore.DevflowRead(jobs.Routes.Door, Jobs.User, jobs.Project, ".devflow/Dockerfile is missing.", jobs.Routes.Time.GetUtcNow().AddMinutes(-2), Ct);
+        await DevFlow.Setup.SetupRunStore.DevflowRead(jobs.Routes.Door, Jobs.User, jobs.Project, ".devflow/Dockerfile is missing.", jobs.Routes.Time.GetUtcNow().AddMinutes(-2), jobs.Routes.Time.GetUtcNow(), Ct);
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next(SetupRunTests.SetupWorker)).Response.StatusCode);
         Assert.Equal(1, await Setups(jobs));
 
@@ -85,5 +85,53 @@ public sealed class SetupMergedTests
         Assert.Equal(Job.Setup, (string)job["kind"]!);
         Assert.Equal("devflow/setup-2", (string)job["branch"]!);
         Assert.Equal("queued", (await SetupRunTests.Setup(jobs, 2)).State);
+    }
+
+    [Fact]
+    public async Task ASetupUnderWayIsStoppedOnceItIsNotNeeded()
+    {
+        await using var jobs = await SetupRunTests.Unset();
+        var job = await SetupRunTests.Next(jobs);
+        SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", SetupRunTests.GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.ProjectFile()));
+        var head = await SetupRunTests.Push(jobs);
+        Assert.Equal(StatusCodes.Status204NoContent, (await SetupRunTests.Send(jobs, job, SetupRunTests.Result(head))).Response.StatusCode);
+        Assert.Equal("trying", (await SetupRunTests.Setup(jobs)).State);
+
+        // .devflow/ valid on the default branch while the setup's head is tried: the read stops it,
+        // saying why, and once the trial passed no pull request is opened for it, then or later.
+        SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "main", SetupRunTests.GoodRecipe), (".devflow/project.json", "main", Jobs.ProjectFile()));
+        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.User));
+        Assert.Equal(("stopped", DevFlow.Setup.SetupRunStore.NotNeeded), ((await SetupRunTests.Setup(jobs)).State, (await SetupRunTests.Setup(jobs)).Reason));
+        await SetupRunTests.Wanted(jobs);
+        await SetupRunTests.Tried(jobs);
+        await SetupRunTests.Tend(jobs);
+        jobs.Routes.Time.Advance(TimeSpan.FromMinutes(1));
+        await SetupRunTests.Tend(jobs);
+        Assert.DoesNotContain(jobs.Fake.Writes(Jobs.User), write => write.Kind == "pull_request");
+        Assert.Equal(("stopped", DevFlow.Setup.SetupRunStore.NotNeeded), ((await SetupRunTests.Setup(jobs)).State, (await SetupRunTests.Setup(jobs)).Reason));
+
+        // Its step says why, and nothing of it is asked of the owner.
+        var setup = (await SetupRunTests.Steps(jobs))["setup"]!;
+        Assert.Equal(("stopped", DevFlow.Setup.SetupRunStore.NotNeeded), ((string)setup["state"]!, (string)setup["reason"]!));
+        var waiting = JsonNode.Parse(await Harness.Body(await jobs.Routes.App.Get("/devflow/api/waiting", Contract.Token)))!;
+        Assert.Empty(waiting["setup_runs"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task ARunThatEndsAfterItWasStoppedLeavesItStopped()
+    {
+        await using var jobs = await SetupRunTests.Unset();
+        var job = await SetupRunTests.Next(jobs);
+        SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", SetupRunTests.GoodRecipe), (".devflow/project.json", "devflow/setup", Jobs.ProjectFile()));
+        var head = await SetupRunTests.Push(jobs);
+
+        // Not needed while its run is under way: the run's success that lands after neither asks
+        // for a trial nor moves it.
+        SetupRunTests.Stage(jobs, (".devflow/Dockerfile", "main", SetupRunTests.GoodRecipe), (".devflow/project.json", "main", Jobs.ProjectFile()));
+        Assert.Equal(DevFlow.Reading.ReadResult.Read, await jobs.Routes.Read(jobs.Project, Jobs.User));
+        Assert.Equal("stopped", (await SetupRunTests.Setup(jobs)).State);
+        Assert.Equal(StatusCodes.Status204NoContent, (await SetupRunTests.Send(jobs, job, SetupRunTests.Result(head))).Response.StatusCode);
+        Assert.Equal(("stopped", DevFlow.Setup.SetupRunStore.NotNeeded), ((await SetupRunTests.Setup(jobs)).State, (await SetupRunTests.Setup(jobs)).Reason));
+        Assert.Null(await SetupRunTests.Trying(jobs));
     }
 }
