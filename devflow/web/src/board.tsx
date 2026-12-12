@@ -543,11 +543,22 @@ export function BoardPanel({
 		}
 	});
 
+	const drawn = useMemo(
+		() => (board ? withPending(board, pending) : board),
+		[board, pending],
+	);
+
 	// The focus follows a card moved from its menu, which a move between
-	// cells draws anew, to its menu button, once more when it moves back.
+	// cells draws anew, to its menu button, once more when it moves back. On
+	// phone the tab of the column it moved to is chosen, so it stays in view.
 	useLayoutEffect(() => {
 		const number = focusFor.current;
-		if (number === null) return;
+		if (number === null || !drawn) return;
+		const card = findOn(drawn, number)?.card;
+		if (card && card.column !== (picked ?? firstColumn(drawn))) {
+			setPicked(card.column);
+			return;
+		}
 		const active = document.activeElement;
 		if (active === null || active === document.body) {
 			element.current
@@ -558,11 +569,6 @@ export function BoardPanel({
 		}
 		if (!pending.has(number)) focusFor.current = null;
 	});
-
-	const drawn = useMemo(
-		() => (board ? withPending(board, pending) : board),
-		[board, pending],
-	);
 
 	/** Runs an action on #number: its button is disabled meanwhile; once done
 	 * the board is read again, and a refusal shows on it, the board left as

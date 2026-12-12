@@ -1705,7 +1705,8 @@ describe("a move shown at once", () => {
 		expect(within(cardItem(561)).getByText("Moving back…")).toBeTruthy();
 		expect(document.activeElement).toBe(menuButton(561));
 		expect(announced()).toBe("Moving #561 back to Backlog");
-		// On phone the tabs' counts follow it too.
+		// On phone its column's tab is chosen, and the tabs' counts follow it.
+		expect(tab("Backlog").getAttribute("aria-selected")).toBe("true");
 		expect(tab("Backlog").textContent).toBe("Backlog 3");
 		expect(tab("Queued").textContent).toBe("Queued 2");
 
@@ -1715,6 +1716,7 @@ describe("a move shown at once", () => {
 		);
 		await act(settled);
 		expect(shownIn(cell(laneOf("On their own"), "Queued"))).toContain(561);
+		expect(tab("Queued").getAttribute("aria-selected")).toBe("true");
 		expect(document.activeElement).toBe(menuButton(561));
 		expect(within(cardItem(561)).getByRole("alert").textContent).toBe(
 			"Error: No such issue",
