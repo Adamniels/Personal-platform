@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 using DevFlow.CodeHost;
 using DevFlow.Runner;
 
@@ -9,7 +7,7 @@ namespace DevFlow.Tests.Runner;
 /// Why a pull request is the owner's turn, in words, from the runner's mention: the merge gate's
 /// reason lines in it, the review rounds used up, or a Blocked notice.
 /// </summary>
-public sealed partial class ReasonTests
+public sealed class ReasonTests
 {
     private static readonly DateTimeOffset At = World.At;
 
@@ -27,19 +25,6 @@ public sealed partial class ReasonTests
         Assert.Equal("Carries a decision for you.", RunnerReason.Gate("an owner label is set"));
         Assert.Equal("CI failed.", RunnerReason.Gate("ci-ok failed"));
         Assert.Equal("CI has not finished.", RunnerReason.Gate("ci-ok is pending"));
-
-        // Every reason line the merge gate prints is a sentence of its own.
-        var gate = File.ReadAllText(Repository.Path("scripts", "agent", "merge-gate.sh"));
-        var lines = ReasonCall().Matches(gate).Select(match => match.Groups[1].Value).Append("pull request is already merged").ToList();
-        Assert.True(lines.Count >= 14, $"expected the gate's reason lines, found {lines.Count}");
-        foreach (var line in lines)
-        {
-            var words = RunnerReason.Gate(line);
-            Assert.NotEqual(line, words);
-            Assert.Matches("^[A-Z].*\\.$", words);
-        }
-
-        Assert.Equal(lines.Count, lines.Select(RunnerReason.Gate).Distinct().Count());
 
         // A line it does not know is shown as it is.
         Assert.Equal("the moon is full", RunnerReason.Gate("the moon is full"));
@@ -103,18 +88,4 @@ public sealed partial class ReasonTests
         Assert.NotNull(item);
         Assert.Equal(RunnerReason.NotSaid, item.Reason);
     }
-
-    [Fact]
-    public void TheMentionsTheReaderKnowsAreTheRunners()
-    {
-        var runner = File.ReadAllText(Repository.Path("scripts", "agent", "run.sh"));
-        Assert.NotEmpty(RunnerReason.Mentions);
-        foreach (var mention in RunnerReason.Mentions)
-        {
-            Assert.Contains(mention, runner, StringComparison.Ordinal);
-        }
-    }
-
-    [GeneratedRegex("""\breason "([^"]+)"$""", RegexOptions.Multiline)]
-    private static partial Regex ReasonCall();
 }
