@@ -317,7 +317,7 @@ $tmp/dotnet.yml:12: dotnet restore without --locked-mode:       - run: dotnet re
 checked 9" dotnet_unlocked "$tmp/dotnet.yml"
 
 # old_paths <root>: prints one line per tracked file and line under <root> that still names one of
-# the platform's dev tools at its old place in scripts/agent/, services.sh, gate.sh, e2e-scope.sh or
+# the platform's dev tools at its old place in the runner's folder, services.sh, gate.sh, e2e-scope.sh or
 # reset-db.sh and their tests, by its path from the root or from a sibling folder (../agent/). They
 # moved to scripts/dev/, where they outlive the runner. docs/superpowers/ and the recorded answers
 # in contracts/github/ are history and keep the old paths.
@@ -339,6 +339,42 @@ git -C "$tmp/refs" add -A
 check "sample references to the old paths" "infra/README.md:2:bash $old/reset-db.sh
 infra/README.md:3:bash $old/e2e-scope.test.sh
 scripts/ci/x.sh:1:bash \"\$here/$rel/services.sh\" areas" old_paths "$tmp/refs"
+
+# runner_names <root>: prints one line per tracked file and line under <root> that still names the
+# old runner, which Dev flow replaced: its scripts' folder, its two skills, the one that picks up a
+# slice and the one that reviews a feature, or its reviewer agent. The patterns are built with a
+# bracket, so this file does not name them itself. docs/superpowers/ and contracts/github/ are
+# history and keep the names.
+#
+# The exclusions after those two are for now: what the next cards of "Dev flow: the runner
+# retires" delete or rewrite, Dev flow's reader of the runner with its tests and docs (#564), the
+# plan-feature skill and the memory (#565), and the docs that say how the platform is built
+# (#566). #566 removes them, so only the history stays excluded.
+runner_names() {
+  git -C "$1" grep -nE 'scripts/agen[t]/|pick-up-slic[e]|review-featur[e]|\.claude/agents/reviewe[r]\.md' \
+    -- . ':(exclude)docs/superpowers' ':(exclude)contracts/github' \
+    ':(exclude)devflow/src/DevFlow/Runner' ':(exclude)devflow/tests/DevFlow.Tests/Runner' \
+    ':(exclude)e2e/devflow_worlds.py' ':(exclude)e2e/tests/test_devflow.py' \
+    ':(exclude)devflow/README.md' ':(exclude)devflow/docs/devflow-architecture.md' \
+    ':(exclude).claude/skills/plan-feature' ':(exclude).claude/memory' \
+    ':(exclude)AGENTS.md' ':(exclude)CLAUDE.md' \
+    ':(exclude)High-level/docs/agent-workflow.md' ':(exclude)High-level/docs/how-we-build.md'
+}
+
+check "nothing_names_the_runner" "" runner_names "$here/../.."
+
+skill="pick-up-$(printf slice)" review="review-$(printf feature)" agent=".claude/agents/$(printf reviewer).md"
+mkdir -p "$tmp/runner/docs/superpowers" "$tmp/runner/contracts/github" "$tmp/runner/scripts/dev" "$tmp/runner/e2e" "$tmp/runner/.claude/skills/plan-feature"
+git -C "$tmp/runner" init -q
+printf 'bash %s/run.sh\n' "$old" > "$tmp/runner/docs/superpowers/x.md"
+printf '{"body": "/%s"}\n' "$skill" > "$tmp/runner/contracts/github/x.json"
+printf 'as /%s step 6\n' "$skill" > "$tmp/runner/.claude/skills/plan-feature/SKILL.md"
+printf '# as %s/screenshots.sh prints them\n# run by the agents\n' "$old" > "$tmp/runner/scripts/dev/x.sh"
+printf 'after %s\nthen /%s\nscripts/dev/gate.sh\n' "$agent" "$review" > "$tmp/runner/e2e/README.md"
+git -C "$tmp/runner" add -A
+check "sample names of the runner" "e2e/README.md:1:after $agent
+e2e/README.md:2:then /$review
+scripts/dev/x.sh:1:# as $old/screenshots.sh prints them" runner_names "$tmp/runner"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

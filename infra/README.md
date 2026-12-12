@@ -197,7 +197,6 @@ It is read through `scripts/dev/services.sh` alone, which lists the services and
 - `.github/workflows/e2e.yml`, which migrates, starts and waits for every service;
 - `scripts/dev/gate.sh`, the agents' local gate, which starts every service for e2e as
   `e2e.yml` does, and `scripts/dev/e2e-scope.sh`, which reads each entry's `e2e` globs;
-- the agents' `pick-up-slice` skill, for its ports and password checks.
 
 So a new service in a language the platform already has is an entry here, and its Dockerfile and
 entries in `infra/hosted/`, which `agree.test.sh` holds it to, and nothing under `.github/`,

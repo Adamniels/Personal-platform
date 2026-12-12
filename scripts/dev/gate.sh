@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # The implementer's local gate: what CI runs for this branch, run on the Mac mini before each task's commit
-# and before the pull request, so ci-ok passes on the first push. /pick-up-slice calls it in step 9; the
-# skill no longer spells the steps out, so every run gates the same way.
+# and before the pull request, so ci-ok passes on the first push. The steps
+# are spelled out here alone, so every run gates the same way.
 #
 #   bash scripts/dev/gate.sh [--no-cache] [--keep-running]
 #   bash scripts/dev/gate.sh --start-platform     starts the platform as e2e does, and leaves it running
 #   bash scripts/dev/gate.sh --stop-platform      stops what this clone's services listen on
 #
 # The two platform modes run no area and use no cache. They are for what needs the platform outside the gate,
-# such as the before screenshots of /pick-up-slice step 6: start it, run the tests that cover the page, stop it.
+# such as the before screenshots of a changed page: start it, run the tests that cover the page, stop it.
 # --start-platform prints the log directory and `platform: up at <origin>`, or each service's log tail and
 # exits 1 when it never answers.
 #
-# Run from anywhere in the clone, on the slice's branch, after the preflight of /pick-up-slice (step 4): the
+# Run from anywhere in the clone, on the slice's branch, once the clone is ready: the
 # dev stack's Postgres up, infra/.env and Core/.env in place, the database reset and migrated.
 #
 # What runs. The areas come from scripts/ci/changed-areas.sh over the branch's changes: every path that

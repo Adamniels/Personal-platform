@@ -4,9 +4,8 @@ namespace DevFlow.Tests.Reviews;
 
 /// <summary>
 /// The reviewer's brief, <c>src/DevFlow/Briefs/reviewer.md</c> filled with one card and the commit
-/// it reviews: it says what the slice "The review" Settled for it, after this repository's
-/// <c>.claude/agents/reviewer.md</c>, and it is the same for every project but for the card and the
-/// commit. See "Review" in devflow/docs/devflow-architecture.md.
+/// it reviews: it says what the slice "The review" Settled for it, after the reviewer agent this
+/// repository's runner had, and it is the same for every project but for the card and the commit. See "Review" in devflow/docs/devflow-architecture.md.
 /// </summary>
 public sealed class ReviewerBriefTests
 {

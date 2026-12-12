@@ -7,9 +7,9 @@ hosted copy's containers, from `infra/hosted/check.sh`, see "Against the hosted 
 
 ## Running it
 
-The stack must be up, as `.claude/skills/pick-up-slice/SKILL.md` describes: from `infra/`,
-`docker compose up -d --wait` (step 4, Preflight); every service's migrations, through
-`scripts/dev/services.sh` (step 6, Branch); every frontend built, since Caddy serves the
+The stack must be up: from `infra/`,
+`docker compose up -d --wait`, the preflight; every service's migrations, through
+`scripts/dev/services.sh`; every frontend built, since Caddy serves the
 gallery, the brain serves the memory centre from `Brain/web/dist` and will not start without it, and the accessibility checks of the
 gallery, the nav bar and the memory centre inject `design/ui/node_modules/axe-core/axe.min.js`,
 from the repository root:
@@ -88,8 +88,8 @@ id in a field pytest 9 no longer reads, so the grouping silently does nothing.
   `add_pull_request(world, number, ...)` adds a pull request with any fields the test cares about,
   its conversation, and the statuses, check runs and workflow runs on its head commit, made with
   `comment`, `status`, `check_run` and `workflow_run`, and `add_file` adds a file on a branch. `add_screenshot(world, number,
-  name, content)` adds a pull request's screenshot as `scripts/agent/screenshots.sh` commits one,
-  on `pr-screenshots`, and returns the line that script prints for the body; `png(width, height,
+  name, content)` adds a pull request's screenshot as the runner's screenshot script committed one,
+  on `pr-screenshots`, and returns the line that script printed for the body; `png(width, height,
   rgb)` makes a one colour PNG for it, with no image library. It works on the dev stack and in
   the hosted check, both of which fake GitHub. `link_github(page, base_url)` links the account's
   GitHub through the fake's sign in page, from Dev flow's Projects tab, which the page must be on,
