@@ -537,6 +537,27 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   toast, the card moving is the answer. A refusal shows under the card's line, or the lane's
   header, in `--danger`, weight 500, as "Error: <title>. <detail>", the board left as it is, until
   the next read.
+- **Shown at once.** A card's Start and Back to Backlog, from its menu or by a drop, and a
+  feature's Start, from "Start feature" or its menu, do not wait for the board to be read again:
+  the card stands in Queued at once with the line "Starting…", or in Backlog with "Moving back…",
+  the columns' counts and the phone's tabs following it, and the lane's state says "Starting…".
+  A folded cell shows the card even past its first ten. Until it ends the card cannot be dragged,
+  and its menu button and "Start feature" are disabled as for any action under way. It ends when
+  a read shows the result, a started card out of Backlog, a card taken back in it, a feature past
+  "Not started", not when the request answers: reads that still show the old place, every
+  `BOARD_EVERY_MS` and on focus, leave it where it was put, for up to `SHOWN_WITHIN_MS`, a
+  minute, after the request answered `204`. Then the board is shown as read, with the note "Not
+  shown as started yet. Read the board again." ("Not shown as back in Backlog yet." for a move
+  back) in `--text-2`, no alert, since Dev flow's own read after the write can give up after ten
+  seconds. A refusal that is certain, `404`, `422` or a `409` other than "This is not offered for
+  #<n>", moves it back at once, with the refusal as above. "This is not offered for #<n>" reads the
+  board again: a read that shows the result, as when another tab started it, shows no error, and
+  any other shows the refusal. `503` "GitHub did not answer" reads the board again and leaves the
+  card where that read puts it, with the refusal. A region of `role="status"`, seen by a screen
+  reader alone, says "Starting #<n>" or "Moving #<n> back to Backlog", and the refusal's alert says
+  a failure. A card moved from its menu keeps the focus on its menu button, and on a phone the tab
+  of the column it moved to is chosen, so it stays in view. The header's summary line and pills
+  count the board as read. It is `shownAtOnce`, `Pending` and `withPending` in `src/board.tsx`.
 - **Dragging**, from 640px up. A card on its own is dragged between its lane's Backlog and Queued,
   and nothing else is: from Backlog to Queued when its `actions` hold `start`, which posts `start`,
   and from Queued to Backlog when they hold `back_to_backlog`, which posts `back_to_backlog`. A card
@@ -546,7 +567,7 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   other cell, or another lane, nothing is marked and a drop there does nothing. The browser's picture
   of the card takes `--shadow-1` and a 2px `--focus` outline, and its place shows a faded copy, by
   "Kanban column and card" in `design/DESIGN.md`. A drop posts its action through the same code as
-  the menu: the board is read again once done, and a refusal shows on the card. A card's links are
+  the menu: the card stands in its new column at once, see "Shown at once". A card's links are
   not draggable, so taking it by its title moves the card. It is `moveOf` and `useDrag` in
   `src/board.tsx`, on the element adapter of `@atlaskit/pragmatic-drag-and-drop`, whose documentation
   asks for a way to make every move without a pointer: the menu is that way.
@@ -2599,6 +2620,14 @@ success. Written, the project is read again and the answer is `204`. GitHub refu
 "GitHub refused the change", with its status and words, after the project is read again when an
 earlier write of the same action landed; no answer `503` "GitHub did not answer", after the project
 is read again, since it may have been written.
+
+The board's page shows a card's `start` and `back_to_backlog`, and a feature's `start`, at once,
+before this route answers, and does not take a `409` "This is not offered for #<n>" as a failure
+until it has read the board again: when that read shows the card or feature already where it was
+asked to go, as when another tab started it, it shows no error. A `204` can come back before the
+stored board shows the change, when the read again gives up at its ten seconds, so the page keeps
+the card in its new place through the reads that follow, for up to a minute. See "Shown at once"
+under "A project's board".
 
 Reading again goes through `ProjectRefresher` and waits for the read as the refresh route does, at
 most ten seconds, so the list the page reads next is current. After either, whatever it answered,
