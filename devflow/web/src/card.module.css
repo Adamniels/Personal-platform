@@ -459,3 +459,12 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+/* What a failed check printed: what failed, then its last lines, each under
+ * its label. */
+.checkOutput {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	min-width: 0;
+}

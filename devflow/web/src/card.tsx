@@ -731,6 +731,45 @@ function Failure({ run }: { run: Run }) {
 	);
 }
 
+/** What a run's check printed, behind Show: when it failed, first the lines
+ * of its whole output that show what failed, which its worker found however
+ * far above the last lines they were, then its last lines; or, when nothing
+ * in it was recognised as a failure, its last lines, saying so. A check that
+ * passed, or one from before the lines were kept, shows its last lines alone.
+ * Every line is the check's own, shown as text. */
+function CheckOutput({
+	id,
+	check,
+}: {
+	id: string;
+	check: NonNullable<Run["check"]>;
+}) {
+	const failures = check.failures;
+	if (failures === null) {
+		return (
+			<pre id={id} className={styles.output}>
+				{check.output}
+			</pre>
+		);
+	}
+	return (
+		<span id={id} className={styles.checkOutput}>
+			{failures === "" ? (
+				<span className={styles.label}>
+					Nothing in the output was recognised as a failure. Its last lines:
+				</span>
+			) : (
+				<>
+					<span className={styles.label}>What failed</span>
+					<pre className={styles.output}>{failures}</pre>
+					<span className={styles.label}>Its last lines</span>
+				</>
+			)}
+			<pre className={styles.output}>{check.output}</pre>
+		</span>
+	);
+}
+
 /** A run's check, its exit code and the commit it ran on, with its output
  * behind Show output; nothing when no check ran. */
 function CheckLine({ run }: { run: Run }) {
@@ -762,11 +801,7 @@ function CheckLine({ run }: { run: Run }) {
 					{showing ? "Hide output" : "Show output"}
 				</button>
 			</p>
-			{showing ? (
-				<pre id={id} className={styles.output}>
-					{run.check.output}
-				</pre>
-			) : null}
+			{showing ? <CheckOutput id={id} check={run.check} /> : null}
 		</>
 	);
 }
@@ -1208,11 +1243,7 @@ export function RunRow({
 							{showing ? "Hide" : "Show"}
 						</button>
 					</span>
-					{showing ? (
-						<pre id={outputId} className={styles.output}>
-							{run.check.output}
-						</pre>
-					) : null}
+					{showing ? <CheckOutput id={outputId} check={run.check} /> : null}
 				</span>
 			)}
 		</li>
