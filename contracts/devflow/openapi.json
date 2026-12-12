@@ -6530,110 +6530,6 @@
         ],
         "type": "object"
       },
-      "WaitingItem": {
-        "properties": {
-          "can_merge": {
-            "type": "boolean"
-          },
-          "decisions": {
-            "items": {
-              "$ref": "#/components/schemas/OwnerDecision"
-            },
-            "type": "array"
-          },
-          "head_commit": {
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/WaitingKind"
-          },
-          "number": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "other_decisions": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "project_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "project_name": {
-            "type": "string"
-          },
-          "read_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "reviewer_view": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "screenshots": {
-            "items": {
-              "$ref": "#/components/schemas/ScreenshotGroup"
-            },
-            "type": "array"
-          },
-          "sent_back": {
-            "type": "boolean"
-          },
-          "slice_number": {
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "summary": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "web_url": {
-            "format": "uri",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "project_id",
-          "project_name",
-          "number",
-          "kind",
-          "sent_back",
-          "title",
-          "web_url",
-          "slice_number",
-          "head_commit",
-          "can_merge",
-          "summary",
-          "reason",
-          "decisions",
-          "other_decisions",
-          "reviewer_view",
-          "screenshots",
-          "read_at"
-        ],
-        "type": "object"
-      },
-      "WaitingKind": {
-        "enum": [
-          "waiting",
-          "stopped"
-        ]
-      },
       "WaitingList": {
         "properties": {
           "cards": {
@@ -6661,12 +6557,6 @@
           "features": {
             "items": {
               "$ref": "#/components/schemas/FeatureItem"
-            },
-            "type": "array"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/WaitingItem"
             },
             "type": "array"
           },
@@ -6725,7 +6615,6 @@
         "required": [
           "count",
           "needs_relink",
-          "items",
           "projects",
           "own_items",
           "cards",
@@ -7033,7 +6922,7 @@
     },
     "/devflow/api/attention": {
       "get": {
-        "description": "Read from what Dev flow stored and never from GitHub. attention is true when the caller has a pull request, waiting or stopped, that is not sent back, a stopped project, a card of Dev flow's whose pull request waits, a card of Dev flow's refused as too thin, a card of Dev flow's waiting for the caller's answers to its questions, a feature of Dev flow's ready for review or waiting for the caller, a GitHub link that has expired, or a Claude login due for renewal within a month or past it, and false otherwise. The nav bar asks it with the session's cookie. Without a valid token, 401 with an empty body.",
+        "description": "Read from what Dev flow stored and never from GitHub. attention is true when the caller has a stopped project, a card of Dev flow's whose pull request waits, a card of Dev flow's refused as too thin, a card of Dev flow's waiting for the caller's answers to its questions, a feature of Dev flow's ready for review or waiting for the caller, a GitHub link that has expired, or a Claude login due for renewal within a month or past it, and false otherwise. The nav bar asks it with the session's cookie. Without a valid token, 401 with an empty body.",
         "operationId": "getAttention",
         "responses": {
           "200": {
@@ -7221,7 +7110,7 @@
     },
     "/devflow/api/display": {
       "get": {
-        "description": "Read from what Dev flow stored and never from GitHub. waiting, the pull requests that wait for the caller and were not sent back, the runner's and Dev flow's own cards', with Dev flow's own cards refused as too thin, its cards waiting for the caller's answers to their questions and its features ready for review or waiting for the caller; stopped, those the runner stopped on, not sent back, and the caller's projects stopped because something landed on their default branch that Dev flow did not put there; projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.",
+        "description": "Read from what Dev flow stored and never from GitHub. waiting, Dev flow's own cards whose pull requests wait for the caller, with Dev flow's own cards refused as too thin, its cards waiting for the caller's answers to their questions and its features ready for review or waiting for the caller, and the decisions to look at; stopped, the caller's projects stopped because something landed on their default branch that Dev flow did not put there; projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.",
         "operationId": "getDisplay",
         "responses": {
           "200": {
@@ -11040,238 +10929,6 @@
         ]
       }
     },
-    "/devflow/api/waiting/{id}/merge": {
-      "post": {
-        "description": "Merges with a merge commit, as the caller's linked GitHub account, only while the pull request's head is head_commit, the commit the page showed. In order: 404 for an item the caller does not have; 422 without head_commit; 409 when it is stopped, sent back, or its checks are not green; 409 when head_commit is not the stored head; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once merged and the project read again. 409 when GitHub says the head moved, after the project is read again, and when GitHub will not merge it or refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.",
-        "operationId": "mergeWaiting",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MergeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Merge a waiting pull request, as the caller",
-        "tags": [
-          "ActionEndpoints"
-        ]
-      }
-    },
-    "/devflow/api/waiting/{id}/screenshots/{name}": {
-      "get": {
-        "description": "The PNG the item's pull request body showed as name, read from the branch pr-screenshots of the item's own repository, at <number>/<name>.png, as the app. Always image/png, with X-Content-Type-Options: nosniff, Content-Security-Policy: default-src 'none' and Cache-Control: private, max-age=3600. 404 for an item the caller does not have, or a name its body did not show, without asking GitHub; 404 when GitHub has no such file; 502 when what GitHub has is not a PNG or is over 5 MB; 503 when GitHub did not answer. Without a valid token, 401 with an empty body.",
-        "operationId": "getWaitingScreenshot",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "image/png": {
-                "schema": {
-                  "$ref": "#/components/schemas/Stream"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "502": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Bad Gateway"
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "One of a waiting item's screenshots, read from GitHub as the app",
-        "tags": [
-          "ScreenshotEndpoints"
-        ]
-      }
-    },
-    "/devflow/api/waiting/{id}/send-back": {
-      "post": {
-        "description": "Posts comment, trimmed and with nothing added, on the pull request as the caller's linked GitHub account, which the runner reads as the owner's input on its next turn. In order: 404 for an item the caller does not have; 422 when comment is missing, empty once trimmed, or longer than 10,000 characters; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once posted, with the item marked sent back at once and the project read again. 409 when GitHub refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.",
-        "operationId": "sendBackWaiting",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SendBackRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Send a waiting or stopped pull request back, with a comment as the caller",
-        "tags": [
-          "ActionEndpoints"
-        ]
-      }
-    },
     "/devflow/api/whoami": {
       "get": {
         "description": "From the token alone. Without a valid token, 401 with an empty body.",
@@ -11734,9 +11391,6 @@
     },
     {
       "name": "WaitingEndpoints"
-    },
-    {
-      "name": "ScreenshotEndpoints"
     },
     {
       "name": "ActionEndpoints"

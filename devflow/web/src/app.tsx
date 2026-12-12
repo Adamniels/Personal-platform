@@ -491,20 +491,10 @@ const runningApi: RunningApi = {
 	openEvents,
 };
 
-/** Merging and sending back, through Dev flow's API, as the caller. */
+/** Acting on what waits, through Dev flow's API, as the caller. */
 const actionsApi: ActionsApi = {
 	...featureMergeApi,
 	...runAgainApi,
-	merge: async (id, headCommit) => {
-		await client.send("POST", `/waiting/${encodeURIComponent(id)}/merge`, {
-			head_commit: headCommit,
-		});
-	},
-	sendBack: async (id, comment) => {
-		await client.send("POST", `/waiting/${encodeURIComponent(id)}/send-back`, {
-			comment,
-		});
-	},
 	resume: async (projectId, commit) => {
 		await client.send(
 			"POST",
