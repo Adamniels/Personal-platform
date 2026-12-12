@@ -4331,7 +4331,7 @@ and `/work/<job>/`, the agent's, where root writes nothing:
    shell test's `FAIL` line, and a compiler's error with its code, its colours removed. Each is
    shown with 2 lines before it and 10 after, where its message is, places that touch made one,
    each under "Lines <first> to <last> of <all>:"; at most 150 lines and 64,000 characters, each
-   line cut at 300 characters, the earliest places first, and "<n> more failures in the output are
+   line cut at 300 characters, the earliest places first, and "<n> more failure lines in the output are
    left out." when some do not fit. It is empty when nothing is recognised, and null for a check
    that passed. It is scrubbed of the project's values with the output. When
    the agent failed the check does not run, since Dev flow judges the failure first.

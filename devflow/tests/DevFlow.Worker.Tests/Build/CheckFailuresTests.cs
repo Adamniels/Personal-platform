@@ -163,8 +163,38 @@ public sealed class CheckFailuresTests
         Assert.True(excerpt.Length <= CheckFailures.MostCharacters);
         Assert.Contains("FAIL test 1\n", excerpt, StringComparison.Ordinal);
         var shown = Enumerable.Range(1, 100).Count(i => excerpt.Contains($"FAIL test {i}\n", StringComparison.Ordinal));
-        Assert.Contains($"{100 - shown} more failures in the output are left out.", excerpt, StringComparison.Ordinal);
+        Assert.Contains($"{100 - shown} more failure lines in the output are left out.", excerpt, StringComparison.Ordinal);
         Assert.EndsWith("are left out.\n", excerpt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FailuresThatTouchPastTheSizeAreCountedAsLeftOut()
+    {
+        // As a test class failing whole: 40 failures one after another, each within the lines
+        // after the one before, so they are one place, longer than the excerpt.
+        var output = Noise(30)
+            + string.Concat(Enumerable.Range(1, 40).Select(i => $"FAIL test {i}\n{Noise(8, i * 10)}"))
+            + Noise(30, 1000);
+
+        var excerpt = CheckFailures.Of(output);
+
+        Assert.True(excerpt.Split('\n').Length <= CheckFailures.MostLines + 2, $"{excerpt.Split('\n').Length} lines");
+        Assert.Single(excerpt.Split("Lines ", StringSplitOptions.None).Skip(1));
+        Assert.Contains("FAIL test 1\n", excerpt, StringComparison.Ordinal);
+        Assert.DoesNotContain("FAIL test 40\n", excerpt, StringComparison.Ordinal);
+        var shown = Enumerable.Range(1, 40).Count(i => excerpt.Contains($"FAIL test {i}\n", StringComparison.Ordinal));
+        Assert.Contains($"{40 - shown} more failure lines in the output are left out.", excerpt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALoggersErrorLineIsNotAFailure()
+    {
+        Assert.False(CheckFailures.IsFailure("ERROR Could not reach the cache, going on without it"));
+        Assert.False(CheckFailures.IsFailure("error: pathspec 'x' did not match any file(s) known to git"));
+        Assert.True(CheckFailures.IsFailure("ERROR tests/test_cards.py::test_reads_a_card - KeyError: 'a'"));
+        Assert.True(CheckFailures.IsFailure("ERROR tests/test_cards.py - ImportError: no module named x"));
+        Assert.True(CheckFailures.IsFailure("FAILED tests/test_cards.py::test_reads_a_card - assert 1 == 2"));
+        Assert.True(CheckFailures.IsFailure("error[E0308]: mismatched types"));
     }
 
     [Fact]

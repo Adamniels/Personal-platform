@@ -13,7 +13,7 @@ namespace DevFlow.Protocol;
 /// and a compiler's error with its code. Each such line is shown with <see cref="Before"/> lines
 /// before it and <see cref="After"/> after, where its message is; places that touch are one. At most
 /// <see cref="MostLines"/> lines and <see cref="MostCharacters"/> characters, the earliest places
-/// first, and a line saying how many places are left out when some are. Empty when nothing is
+/// first, and a line saying how many failure lines are left out when some are. Empty when nothing is
 /// recognised. See "The worker" in devflow/README.md.
 /// </summary>
 public static partial class CheckFailures
@@ -56,6 +56,7 @@ public static partial class CheckFailures
         }
 
         var places = new List<(int First, int Last)>();
+        var failures = new List<int>();
         for (var i = 0; i < lines.Length; i++)
         {
             if (!IsFailure(lines[i]))
@@ -63,6 +64,7 @@ public static partial class CheckFailures
                 continue;
             }
 
+            failures.Add(i);
             var first = Math.Max(0, i - Before);
             var last = Math.Min(lines.Length - 1, i + After);
             if (places.Count > 0 && first <= places[^1].Last + 1)
@@ -83,6 +85,8 @@ public static partial class CheckFailures
         var excerpt = new StringBuilder();
         var used = 0;
         var shown = 0;
+        // The output's lines shown, to count the failure lines that are not.
+        var shownLines = new List<(int First, int Last)>();
         // Room for the line saying what is left out, and the blank line before it.
         const int Room = MostLines - 2;
         foreach (var (first, last) in places)
@@ -108,6 +112,7 @@ public static partial class CheckFailures
             }
 
             excerpt.Append(block);
+            shownLines.Add((first, first + take - 1));
             used += take + (shown > 0 ? 2 : 1);
             shown++;
             if (take < last - first + 1)
@@ -116,10 +121,11 @@ public static partial class CheckFailures
             }
         }
 
-        var leftOut = places.Count - shown;
+        // Each failure line not shown, those cut from a long place among them.
+        var leftOut = failures.Count(i => !shownLines.Exists(s => s.First <= i && i <= s.Last));
         if (leftOut > 0)
         {
-            excerpt.Append(CultureInfo.InvariantCulture, $"\n{leftOut} more {(leftOut == 1 ? "failure in the output is" : "failures in the output are")} left out.\n");
+            excerpt.Append(CultureInfo.InvariantCulture, $"\n{leftOut} more {(leftOut == 1 ? "failure line in the output is" : "failure lines in the output are")} left out.\n");
         }
 
         return excerpt.ToString();
@@ -159,7 +165,7 @@ public static partial class CheckFailures
         |^\s*Failed!\s
         |^_{3,}\s.+\s_{3,}$
         |^E\s{2,}\S
-        |^(FAILED|ERROR)\s+\S
+        |^(FAILED|ERROR)\s+\S+(::|\.py\b)
         |^=+\s.*\b\d+\s(failed|errors?)\b.*=+$
         |^\s*FAIL\b
         |^\s*[×✗✕]\s+\S
@@ -168,7 +174,7 @@ public static partial class CheckFailures
         |^----\s\S+\sstdout\s----$
         |^thread\s'.*'\spanicked\sat\b
         |^test\sresult:\sFAILED\b
-        |^error(\[E\d+\])?:\s
+        |^error\[E\d+\]:\s
         |\berror\s[A-Z]{2,}\d+:
         """,
         RegexOptions.IgnorePatternWhitespace | RegexOptions.CultureInvariant)]
