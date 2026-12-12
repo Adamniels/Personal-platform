@@ -201,6 +201,11 @@ a.cardTitle:hover {
 	list-style: none;
 }
 
+/* "Show <n> more" or "Show less" under a folded cell's cards. */
+.more {
+	align-self: flex-start;
+}
+
 .card {
 	display: flex;
 	flex-direction: column;

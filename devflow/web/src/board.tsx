@@ -3,7 +3,9 @@
 // their own last, each lane a row of the five columns' cells. A lane's header has a chevron that
 // hides its cards, its number, its title linking to the feature's page, its state and its steps;
 // a finished feature starts folded to one line. A card shows its number and title, linking to its
-// page, its line and its tags. Read from the board's route, which reads what Dev flow stored,
+// page, its line and its tags. A cell of more than FOLDED_CARDS cards shows
+// its first ones and a button for the rest, but never in In progress or Needs
+// you; what is opened is the page's own state. Read from the board's route, which reads what Dev flow stored,
 // never GitHub; every text from GitHub is shown as text. See "The board" and "A project's page"
 // in devflow/README.md, and the design in devflow/docs/board/.
 //
@@ -86,6 +88,14 @@ export const COLUMN_NAMES: Record<string, string> = {
 	done: "Done",
 };
 const COLUMN_KEYS = Object.keys(COLUMN_NAMES);
+
+/** How many cards a cell shows folded; a cell with more shows these first,
+ * then a button that shows the rest. */
+export const FOLDED_CARDS = 10;
+
+/** The columns whose cells never fold, so nothing that waits for the owner,
+ * or is under way, is missed. */
+const NEVER_FOLDED = new Set(["in_progress", "needs_you"]);
 
 /** How the board acts on a card or a lane: the board's route for every
  * action but merging and sending back, which keep the card's own routes, as
@@ -590,6 +600,7 @@ function Lane({
 							key={key}
 							project={project}
 							column={key}
+							laneName={name}
 							chosen={key === chosen}
 							onItsOwn={lane.kind === "own"}
 							cards={lane.cards.filter((card) => card.column === key)}
@@ -695,6 +706,7 @@ function LaneTitle({
 function Cell({
 	project,
 	column,
+	laneName,
 	chosen,
 	onItsOwn,
 	cards,
@@ -702,12 +714,19 @@ function Cell({
 	project: string;
 	/** Its column's key. */
 	column: string;
+	/** Its lane's name, which its button says. */
+	laneName: string;
 	chosen: boolean;
 	onItsOwn: boolean;
 	cards: BoardCard[];
 }) {
 	const element = useRef<HTMLDivElement>(null);
 	const [over, setOver] = useState(false);
+	// Whether it shows every card past the first FOLDED_CARDS: the page's own
+	// state, kept across reads since the cell keeps its key.
+	const [unfolded, setUnfolded] = useState(false);
+	const toggle = useRef<HTMLButtonElement>(null);
+	const list = useId();
 	// Read at the drop, so the effect is not made again each render.
 	const acting = useActing();
 	const act = useRef(acting.act);
@@ -738,6 +757,17 @@ function Cell({
 	]
 		.filter(Boolean)
 		.join(" ");
+	const folds = !NEVER_FOLDED.has(column) && cards.length > FOLDED_CARDS;
+	const shown = folds && !unfolded ? cards.slice(0, FOLDED_CARDS) : cards;
+	const words = unfolded
+		? "Show less"
+		: `Show ${cards.length - FOLDED_CARDS} more`;
+	const fold = () => {
+		// Drawn at once, so the button, which keeps the focus, is brought into
+		// view where the folded cell leaves it.
+		flushSync(() => setUnfolded(!unfolded));
+		if (unfolded) toggle.current?.scrollIntoView?.({ block: "nearest" });
+	};
 	return (
 		// A group of cards, not of form controls, which a fieldset is for.
 		// biome-ignore lint/a11y/useSemanticElements: see above.
@@ -748,8 +778,8 @@ function Cell({
 			aria-label={COLUMN_NAMES[column] ?? column}
 		>
 			{cards.length === 0 ? null : (
-				<ul className={styles.cards}>
-					{cards.map((card) => (
+				<ul id={list} className={styles.cards}>
+					{shown.map((card) => (
 						<CardItem
 							key={card.number}
 							project={project}
@@ -759,6 +789,19 @@ function Cell({
 					))}
 				</ul>
 			)}
+			{folds ? (
+				<Button
+					ref={toggle}
+					kind="ghost"
+					className={styles.more}
+					aria-expanded={unfolded}
+					aria-controls={list}
+					aria-label={`${words} in ${COLUMN_NAMES[column] ?? column}, ${laneName}`}
+					onClick={fold}
+				>
+					{words}
+				</Button>
+			) : null}
 		</div>
 	);
 }

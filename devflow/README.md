@@ -503,7 +503,17 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   `actions` hold `start`, a secondary "Start feature" before it, which posts `start` on its parent.
   The board has no primary button on desktop; on phone, the first card's Merge, below.
 - **A lane's cells**, one per column, each the group named by its column, `--surface-2`,
-  `--radius-md`, padding and gap `--space-2`, its cards in the answer's order.
+  `--radius-md`, padding and gap `--space-2`, its cards in the answer's order. A cell of more
+  than ten cards, `FOLDED_CARDS` in `src/board.tsx`, shows its first ten, then a ghost button
+  "Show <n> more", `n` the cards hidden; opened, it shows every card and the button says "Show
+  less", which folds it to ten again, keeps the focus and scrolls the button back into view when
+  folding moved it out. The button has `aria-expanded` and is named with its cell, as "Show 2
+  more in Done, On their own". In progress and Needs you never fold, whatever their number, so
+  nothing under way or waiting for the owner is missed. The column's count stays the total,
+  hidden cards included. What is opened is the page's own state, as collapsing a lane is, so it
+  stays open across each read and after an action, and a reload folds it. A card may be dropped in
+  a folded Backlog or Queued, also when it then lands among the hidden ones. On phone the chosen
+  column's cell folds the same.
 - **A card**, by "Kanban column and card": its number in mono and its title at weight 500, both a
   link to the card's page when `card` is true, and otherwise to the issue on GitHub in a new tab
   when its address is https and plain text when not; its `line` in small text `--text-2`; its
@@ -2431,8 +2441,12 @@ A labelled feature's lane holds its cards in sub-issue order, then its sub-issue
 by number, such as one closed by hand before it was built. A lane `not_started` holds its
 sub-issues that are no card, by number; a card among them is on its own, tagged "Sub-issue of
 #<n>". "On their own" holds every other card and issue, in the order cards are handed out:
-`priority: high`, then none, then `priority: low`, each oldest first by number. Done holds the cards
+`priority: high`, then none, then `priority: low`, each oldest first by number, except its cards
+and issues in Done, which come after the rest by when they ended, the one that ended last first, so the
+ten the page shows of a folded Done are the latest. Done holds the cards
 and issues that ended in the last 14 days, outside a finished feature, which keeps all its cards.
+Every other cell keeps the order above. The page shows ten cards of a cell, and the rest behind a
+button, see "A project's board".
 
 **Actions**, `BoardActions.For`, the one rule the routes that act enforce, the board's route in
 "Acting from the page" among them. A card offers, in this

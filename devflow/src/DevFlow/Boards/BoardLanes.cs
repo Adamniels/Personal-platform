@@ -88,7 +88,8 @@ public static class BoardLanes
     /// <item>Finished features, merged, newest merge first, collapsed, with all their cards; not at
     /// all once <see cref="Kept"/> has passed since they merged.</item>
     /// <item>"On their own", last, always: every other card and issue, in the order cards are
-    /// handed out, high, none, low, each oldest first by number.</item>
+    /// handed out, high, none, low, each oldest first by number, except those in Done, which come
+    /// after the rest by when they ended, newest first.</item>
     /// </list>
     /// A card or issue in Done is kept for <see cref="Kept"/> after it ended, except in a finished
     /// feature. Each column's count counts its cards across every lane, collapsed ones included.
@@ -167,14 +168,22 @@ public static class BoardLanes
             .Concat(loose.Where(issue => issue.Parent is not { } parent || !(labelled.Contains(parent) || lanesOfIssues.Contains(parent))))
             .Where(Recent)
             .OrderBy(entry => Rank(entry.Priority))
-            .ThenBy(entry => entry.Number);
+            .ThenBy(entry => entry.Number)
+            .Select(entry => (Entry: entry, Card: Shown(entry, onItsOwn: true)))
+            .ToList();
+        // Done comes after the rest, newest end first, so a folded Done shows the latest.
+        var ownCards = onTheirOwn.Where(pair => pair.Card.Column != BoardColumns.Done)
+            .Concat(onTheirOwn.Where(pair => pair.Card.Column == BoardColumns.Done)
+                .OrderByDescending(pair => pair.Entry.EndedAt)
+                .ThenByDescending(pair => pair.Entry.Number))
+            .Select(pair => pair.Card);
 
         List<BoardLane> lanes =
         [
             .. started.OrderBy(pair => pair.Feature.StartedAt ?? pair.Feature.ChangedAt).ThenBy(pair => pair.Feature.Number).Select(pair => pair.Lane),
             .. waiting.OrderByDescending(pair => pair.Number).Select(pair => pair.Lane),
             .. finished.OrderByDescending(pair => pair.Feature.ChangedAt).ThenByDescending(pair => pair.Feature.Number).Select(pair => pair.Lane),
-            new BoardLane("own", null, OnTheirOwn, null, null, null, false, null, [], [.. onTheirOwn.Select(entry => Shown(entry, onItsOwn: true))]),
+            new BoardLane("own", null, OnTheirOwn, null, null, null, false, null, [], [.. ownCards]),
         ];
         var shown = lanes.SelectMany(lane => lane.Cards).ToList();
         return new Board([.. BoardColumns.All.Select(key => new BoardColumn(key, shown.Count(card => card.Column == key)))], lanes);

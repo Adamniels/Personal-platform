@@ -1212,3 +1212,195 @@ describe("dragging on the board", () => {
 		expect(api.reload).not.toHaveBeenCalled();
 	});
 });
+
+/** `count` cards of one column, numbered from `from`. */
+const many = (
+	from: number,
+	count: number,
+	column: string,
+	more: Partial<BoardCard> = {},
+): BoardCard[] =>
+	Array.from({ length: count }, (_, at) =>
+		card(from + at, column, "A line", more),
+	);
+
+/** The cards a cell shows, by number. */
+const shownIn = (each: HTMLElement): number[] =>
+	within(each)
+		.queryAllByRole("link")
+		.map((link) => link.textContent ?? "")
+		.filter((text) => text.startsWith("#"))
+		.map((text) => Number(text.slice(1)));
+
+/** A feature with ten cards in Backlog and eleven in Queued, and the cards on
+ * their own with eleven in each of Needs you, In progress and Done. */
+const FULL: Board = {
+	columns: COLUMNS([10, 11, 11, 11, 11]),
+	lanes: [
+		lane(700, "building", [
+			...many(701, 10, "backlog"),
+			...many(711, 11, "queued"),
+		]),
+		lane(null, null, [
+			...many(800, 11, "in_progress"),
+			...many(820, 11, "needs_you"),
+			...many(840, 11, "done"),
+		]),
+	],
+};
+
+describe("a cell folded to ten cards", () => {
+	test("a cell with ten cards shows them all, one with eleven ten and a button", () => {
+		renderBoard(FULL);
+		const feature = laneOf("Feature #700");
+
+		expect(shownIn(cell(feature, "Backlog"))).toHaveLength(10);
+		expect(
+			within(cell(feature, "Backlog")).queryByRole("button", {
+				name: /^Show /,
+			}),
+		).toBeNull();
+
+		const queued = cell(feature, "Queued");
+		expect(shownIn(queued)).toEqual(
+			Array.from({ length: 10 }, (_, at) => 711 + at),
+		);
+		const more = within(queued).getByRole("button", {
+			name: "Show 1 more in Queued, Feature #700",
+		});
+		expect(more.textContent).toBe("Show 1 more");
+		expect(more.getAttribute("aria-expanded")).toBe("false");
+		expect(rule(".more")).toMatch(/align-self:/);
+	});
+
+	test("Show more shows every card, and Show less folds back to the first ten", () => {
+		const scrolled = vi.fn();
+		Element.prototype.scrollIntoView = scrolled;
+		renderBoard(FULL);
+		const own = laneOf("On their own");
+		const done = cell(own, "Done");
+
+		fireEvent.click(
+			within(done).getByRole("button", {
+				name: "Show 1 more in Done, On their own",
+			}),
+		);
+		expect(shownIn(done)).toHaveLength(11);
+		const less = within(done).getByRole("button", {
+			name: "Show less in Done, On their own",
+		});
+		expect(less.textContent).toBe("Show less");
+		expect(less.getAttribute("aria-expanded")).toBe("true");
+
+		less.focus();
+		fireEvent.click(less);
+		expect(shownIn(done)).toEqual(
+			Array.from({ length: 10 }, (_, at) => 840 + at),
+		);
+		// The same button keeps the focus, and is brought into view.
+		const folded = within(done).getByRole("button", {
+			name: "Show 1 more in Done, On their own",
+		});
+		expect(folded).toBe(less);
+		expect(document.activeElement).toBe(folded);
+		expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+		// jsdom has no scrollIntoView; this test gave it one.
+		Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+	});
+
+	test("Needs you and In progress never hide a card", () => {
+		renderBoard(FULL);
+		const own = laneOf("On their own");
+		for (const column of ["Needs you", "In progress"]) {
+			expect(shownIn(cell(own, column))).toHaveLength(11);
+			expect(
+				within(cell(own, column)).queryByRole("button", { name: /^Show / }),
+			).toBeNull();
+		}
+	});
+
+	test("the column's count is the total, folded and open", () => {
+		renderBoard(FULL);
+		const counts = () =>
+			within(within(board()).getByRole("list", { name: "Columns" }))
+				.getAllByRole("listitem")
+				.map((column) => column.textContent);
+		const tabCounts = () =>
+			within(tabs())
+				.getAllByRole("tab")
+				.map((each) => each.textContent);
+		const folded = [counts(), tabCounts()];
+		expect(folded[0]).toEqual([
+			"Backlog10",
+			"Queued11",
+			"In progress11",
+			"Needs you11",
+			"Done11",
+		]);
+
+		fireEvent.click(
+			within(cell(laneOf("Feature #700"), "Queued")).getByRole("button", {
+				name: /^Show /,
+			}),
+		);
+		expect([counts(), tabCounts()]).toEqual(folded);
+	});
+
+	test("a cell opened stays open when the board is read again", () => {
+		const { rerender } = renderBoard(FULL);
+		fireEvent.click(
+			within(cell(laneOf("Feature #700"), "Queued")).getByRole("button", {
+				name: /^Show /,
+			}),
+		);
+
+		// The next read, with one more card in the cell.
+		const [feature, own] = FULL.lanes as [BoardLane, BoardLane];
+		rerender({
+			...FULL,
+			lanes: [
+				{ ...feature, cards: [...feature.cards, card(799, "queued", "New")] },
+				own,
+			],
+		});
+		const queued = cell(laneOf("Feature #700"), "Queued");
+		expect(shownIn(queued)).toHaveLength(12);
+		expect(
+			within(queued).getByRole("button", {
+				name: "Show less in Queued, Feature #700",
+			}),
+		).toBeTruthy();
+	});
+
+	test("on phone the chosen column's cell folds the same", () => {
+		renderBoard(FULL);
+		fireEvent.click(tab("Done"));
+		const done = cell(laneOf("On their own"), "Done");
+		expect(shownOnPhone(laneOf("On their own"))).toEqual(["Done"]);
+		expect(shownIn(done)).toHaveLength(10);
+		fireEvent.click(within(done).getByRole("button", { name: /^Show / }));
+		expect(shownIn(done)).toHaveLength(11);
+	});
+
+	test("a card dropped in a folded Queued is started", async () => {
+		windowWide(true);
+		const { api } = renderBoard({
+			columns: COLUMNS([1, 11, 0, 0, 0]),
+			lanes: [
+				lane(null, null, [
+					card(900, "backlog", "Not started", { actions: ["start"] }),
+					...many(901, 11, "queued", { actions: ["back_to_backlog"] }),
+				]),
+			],
+		});
+		const queued = cell(laneOf("On their own"), "Queued");
+		expect(shownIn(queued)).toHaveLength(10);
+
+		await dragStart(900);
+		dragOver(queued);
+		fireEvent.drop(queued, { dataTransfer: transfer() });
+		expect(api.actOnBoard).toHaveBeenCalledWith(ID, 900, "start", undefined);
+		fireEvent.dragEnd(document.body, { dataTransfer: transfer() });
+		await settled();
+	});
+});
