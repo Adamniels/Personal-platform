@@ -92,6 +92,30 @@ public sealed class BoardLaneTests
     }
 
     [Fact]
+    public void DoneOnTheirOwnIsNewestFirst()
+    {
+        var board = Build(
+            [Feature(10, "building", startedAt: Now.AddDays(-5))],
+            [
+                Card(1, "done") with { Open = false, Started = true, EndedAt = Now.AddDays(-3), Priority = "high" },
+                Card(2, "done") with { Open = false, Started = true, EndedAt = Now.AddDays(-1) },
+                Issue(3) with { Open = false, EndedAt = Now.AddDays(-2) },
+                Card(4) with { Priority = "low" },
+                Card(5),
+                Card(6, "done") with { Open = false, Started = true, EndedAt = Now.AddHours(-1), Priority = "low" },
+                // A feature's Done keeps its sub-issue order.
+                Card(11, "done") with { Feature = 10, Position = 1, Open = false, Started = true, EndedAt = Now.AddDays(-4) },
+                Card(12, "done") with { Feature = 10, Position = 2, Open = false, Started = true, EndedAt = Now.AddDays(-1) },
+            ]);
+
+        var own = board.Lanes[^1];
+        // Done under "On their own" by when it ended, newest first; every other cell as before.
+        Assert.Equal([6, 2, 3, 1], own.Cards.Where(card => card.Column == "done").Select(card => card.Number));
+        Assert.Equal([5, 4], own.Cards.Where(card => card.Column != "done").Select(card => card.Number));
+        Assert.Equal([11, 12], board.Lanes[0].Cards.Select(card => card.Number));
+    }
+
+    [Fact]
     public void ALabelledSubIssueOfAnUnlabelledParentIsOnItsOwn()
     {
         var board = Build([], [Issue(20) with { SubIssues = 2 }, Card(21) with { Parent = 20 }, Issue(22) with { Parent = 20 }]);
