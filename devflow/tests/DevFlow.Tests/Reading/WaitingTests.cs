@@ -105,6 +105,18 @@ public sealed class WaitingTests
         Assert.False(waited.ContainsKey("items"), waited.ToJsonString());
         Assert.Equal(0, (int)waited["count"]!);
         Assert.All(waited.Where(pair => pair.Key != "projects" && pair.Value is JsonArray), pair => Assert.Empty(pair.Value!.AsArray()));
+
+        // Something of Dev flow's own beside it, the project stopped, is listed and counted, and it
+        // is the one item there.
+        await routes.Stop(project, Routes.User);
+        Assert.Equal(ReadResult.Read, await routes.Read(project, Routes.User));
+        var beside = await Waited(routes);
+        Assert.False(beside.ContainsKey("items"), beside.ToJsonString());
+        Assert.Equal(1, (int)beside["count"]!);
+        var own = Assert.Single(beside["own_items"]!.AsArray())!.AsObject();
+        Assert.Equal("project_stopped", (string)own["kind"]!);
+        Assert.Equal(project, (Guid)own["project_id"]!);
+        Assert.All(beside.Where(pair => pair.Key is not ("projects" or "own_items") && pair.Value is JsonArray), pair => Assert.Empty(pair.Value!.AsArray()));
     }
 
     [Fact]
@@ -130,7 +142,6 @@ public sealed class WaitingTests
         Assert.DoesNotContain(patterns, pattern => pattern.StartsWith("/devflow/api/waiting/{", StringComparison.Ordinal));
         Assert.DoesNotContain(routes.Host.Calls, call => call.Operation is "Merge" or "Comment");
     }
-
 
     [Fact]
     public async Task StoppedByYouIsListed()

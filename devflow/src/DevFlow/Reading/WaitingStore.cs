@@ -564,7 +564,6 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             return (projects.ToList(), relink, stops.ToList(), budgets, cards.ToList(), stopped.ToList(), stoppedFeatures.ToList(), refused.ToList(), failing.ToList(), decisions.ToList(), features, marked.ToList(), asked.ToList(), setup.ToList(), setupRuns.ToList());
         }, cancellationToken);
 
-
         // The stopped projects first, then those that reached their budget, each by project.
         List<OwnItem> own = [.. stops.Select(stop => new ProjectStoppedItem(
             stop.ProjectId,
