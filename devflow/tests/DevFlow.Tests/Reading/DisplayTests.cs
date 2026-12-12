@@ -18,7 +18,7 @@ public sealed class DisplayTests
 {
     private const string Display = "/devflow/api/display";
 
-/// <summary>The retired runner's pull requests, one waiting for the owner and one it stopped on,
+    /// <summary>The retired runner's pull requests, one waiting for the owner and one it stopped on,
     /// which are nothing of Dev flow's own.</summary>
     private static readonly Staged[] RunnersPulls = [Reading.RunnersPull(), Reading.RunnersPull(43, 'c', "owner-blocked")];
 
