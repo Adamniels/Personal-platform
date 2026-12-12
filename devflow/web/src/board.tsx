@@ -12,7 +12,12 @@
 // Every card and every feature's header has a "…" menu of what it offers, from its `actions`, in
 // the slice's order; a feature not started has "Start feature". Each action is posted as the
 // owner, and once done the board is read again; a refusal shows on the card until the next read.
-// See "Acting from the page" in devflow/README.md.
+// A card's start and Back to Backlog, and a feature's start, show at once: the card stands in
+// its new column, its line "Starting…" or "Moving back…", the counts following it, and a lane
+// says "Starting…", from the post until a read shows the result, for up to SHOWN_WITHIN_MS after
+// it answered. A certain refusal moves it back with the reason; "not offered", or GitHub not
+// answering, reads the board again and leaves it where that read puts it, with no error when it
+// was already done. See "Acting from the page" in devflow/README.md.
 //
 // Below 640px the board shows one column at a time: the header row gives way to the package's
 // Tabs, one per column with its count, and each lane shows the chosen column's cell, or one line
@@ -53,12 +58,15 @@ import {
 	useContext,
 	useEffect,
 	useId,
+	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
 import { describe } from "./actions";
 import { navigate, plainClick } from "./address";
+import { ApiError } from "./api/client";
 import type { components } from "./api/schema";
 import styles from "./board.module.css";
 import { type StepMark, StepsBar, stateWord } from "./cards";
@@ -173,6 +181,124 @@ type Dragged = { boardCard: true; number: number } & Move;
 
 const isDragged = (data: Record<string | symbol, unknown>): boolean =>
 	data.boardCard === true;
+
+/** How long a card or feature whose action answered success keeps its new
+ * place while the reads after it still show the old one: then the board is
+ * shown as read, with a note. */
+export const SHOWN_WITHIN_MS = 60_000;
+
+/** An action shown at once on the board, from the moment it is posted until
+ * a read shows its result: a card's start or Back to Backlog, or a
+ * feature's start. */
+type Pending = {
+	/** Whether it is a feature's lane, by its parent's number. */
+	lane: boolean;
+	action: "start" | "back_to_backlog";
+	/** `sent` while the request is under way; `answered` once it answered
+	 * success and the board was read again; `checking` once it was refused in
+	 * a way the next read decides, with the refusal and whether it is
+	 * dropped silently when that read shows the result. */
+	phase: "sent" | "answered" | "checking";
+	error?: unknown;
+	silent?: boolean;
+};
+
+/** The line a card shows, or the state a lane says, while its action is
+ * shown at once. */
+const PENDING_WORDS: Record<Pending["action"], string> = {
+	start: "Starting…",
+	back_to_backlog: "Moving back…",
+};
+
+/** What the board says once a minute has passed without a read showing the
+ * result. */
+const NOT_SHOWN: Record<Pending["action"], string> = {
+	start: "Not shown as started yet. Read the board again.",
+	back_to_backlog: "Not shown as back in Backlog yet. Read the board again.",
+};
+
+/** The column a card is shown in while its action is pending. */
+const PENDING_COLUMN: Record<Pending["action"], string> = {
+	start: "queued",
+	back_to_backlog: "backlog",
+};
+
+/** The lane whose parent is #number, then the card with it, on the board,
+ * as the route finds them. */
+function findOn(
+	board: Board,
+	number: number,
+): { lane: BoardLane; card: BoardCard | null } | null {
+	const lane = board.lanes.find((each) => each.number === number);
+	if (lane !== undefined) return { lane, card: null };
+	for (const each of board.lanes) {
+		const card = each.cards.find((one) => one.number === number);
+		if (card !== undefined) return { lane: each, card };
+	}
+	return null;
+}
+
+/** Whether the board, as read, shows what a pending action asked for: a
+ * started card out of Backlog, one taken back in it, a feature started past
+ * "Not started"; or no longer holds it at all. */
+function shows(board: Board, number: number, pending: Pending): boolean {
+	const found = findOn(board, number);
+	if (found === null) return true;
+	if (pending.lane) {
+		return found.card === null ? found.lane.state !== "not_started" : true;
+	}
+	if (found.card === null) return true;
+	return pending.action === "start"
+		? found.card.column !== "backlog"
+		: found.card.column === "backlog";
+}
+
+/** The board as it is drawn: as read, with each pending card in the column
+ * its action moves it to, and the columns' counts following it. */
+function withPending(
+	board: Board,
+	pending: ReadonlyMap<number, Pending>,
+): Board {
+	const moved = new Map<number, string>();
+	for (const [number, each] of pending) {
+		if (!each.lane) moved.set(number, PENDING_COLUMN[each.action]);
+	}
+	if (moved.size === 0) return board;
+	const change = new Map<string, number>();
+	const lanes = board.lanes.map((lane) => {
+		if (!lane.cards.some((card) => moved.has(card.number))) return lane;
+		return {
+			...lane,
+			cards: lane.cards.map((card) => {
+				const to = moved.get(card.number);
+				if (to === undefined || to === card.column) return card;
+				change.set(card.column, (change.get(card.column) ?? 0) - 1);
+				change.set(to, (change.get(to) ?? 0) + 1);
+				return { ...card, column: to };
+			}),
+		};
+	});
+	return {
+		...board,
+		lanes,
+		columns: board.columns.map((column) => ({
+			...column,
+			count: Math.max(0, column.count + (change.get(column.key) ?? 0)),
+		})),
+	};
+}
+
+/** Whether a refusal says the board, as Dev flow stored it, no longer
+ * offers the action: the board read again decides whether it was already
+ * done. */
+const notOffered = (error: unknown, number: number): boolean =>
+	error instanceof ApiError &&
+	error.problem.status === 409 &&
+	error.problem.title === `This is not offered for #${number}`;
+
+/** Whether a refusal leaves it unknown whether the change was made. */
+const unknownIfMade = (error: unknown): boolean =>
+	error instanceof ApiError && error.problem.status === 503;
 
 /** How the page reads a project's board and acts on it, Dev flow's API in
  * the page and a test's own in a test. */
@@ -290,20 +416,159 @@ export function BoardPanel({
 		});
 
 	// What each refused action said, by its card's or lane's number, kept
-	// with the board it was shown on, so the next read clears them all.
+	// with the board it was shown on, so the next read clears them all. A
+	// note, which is no alert, is kept the same way.
 	const shown = useRef(board);
 	shown.current = board;
 	const [refusals, setRefusals] = useState<{
 		board: Board | null | undefined;
-		said: ReadonlyMap<number, string>;
+		said: ReadonlyMap<number, Said>;
 	}>({ board: undefined, said: new Map() });
-	const say = (number: number, words: string | null) =>
+	const say = (number: number, words: string | null, alert = true) =>
 		setRefusals((was) => {
 			const said = new Map(was.board === shown.current ? was.said : []);
 			if (words === null) said.delete(number);
-			else said.set(number, words);
+			else said.set(number, { words, alert });
 			return { board: shown.current, said };
 		});
+
+	// The starts and moves back shown at once, by their card's or lane's
+	// number, each until a read shows its result; see `Pending`.
+	const [pending, setPending] = useState<ReadonlyMap<number, Pending>>(
+		new Map(),
+	);
+	const pendingNow = useRef(pending);
+	pendingNow.current = pending;
+	const busyNow = useRef(busy);
+	busyNow.current = busy;
+	const put = (number: number, next: Pending | null) =>
+		setPending((was) => {
+			const now = new Map(was);
+			if (next === null) now.delete(number);
+			else now.set(number, next);
+			return now;
+		});
+	// The minute each answered action waits for a read showing it, by number.
+	const waits = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+	// Whether the board is still on the page, so a request that answers
+	// after it has gone starts no wait.
+	const alive = useRef(true);
+	useEffect(() => {
+		alive.current = true;
+		const each = waits.current;
+		return () => {
+			alive.current = false;
+			for (const wait of each.values()) clearTimeout(wait);
+			each.clear();
+		};
+	}, []);
+	const end = (number: number) => {
+		put(number, null);
+		clearTimeout(waits.current.get(number));
+		waits.current.delete(number);
+	};
+	// What the board last said to a screen reader as it acted.
+	const [announced, announce] = useState("");
+	// The card whose menu started its move, which keeps the focus on its
+	// menu button as the card moves between cells.
+	const focusFor = useRef<number | null>(null);
+	const element = useRef<HTMLElement>(null);
+
+	/** Starts a card or a feature, or takes a card back to Backlog, shown at
+	 * once: the card in its new column, or the lane's state, says so from the
+	 * moment it is posted until a read shows the result. A refusal that is
+	 * certain moves it back with the reason; one that the board no longer
+	 * offers it, or GitHub not answering, reads the board again and leaves
+	 * it where that read puts it, with no error when it was already done. */
+	async function shownAtOnce(
+		number: number,
+		lane: boolean,
+		action: Pending["action"],
+	) {
+		if (pendingNow.current.has(number) || busyNow.current.has(number)) return;
+		put(number, { lane, action, phase: "sent" });
+		say(number, null);
+		announce(
+			action === "start"
+				? `Starting #${number}`
+				: `Moving #${number} back to Backlog`,
+		);
+		mark(number, true);
+		try {
+			await api.actOnBoard(project, number, action, undefined);
+			await reload();
+			put(number, { lane, action, phase: "answered" });
+			clearTimeout(waits.current.get(number));
+			const wait = () => {
+				waits.current.delete(number);
+				if (pendingNow.current.get(number)?.phase !== "answered") return;
+				put(number, null);
+				say(number, NOT_SHOWN[action], false);
+				announce(NOT_SHOWN[action]);
+			};
+			if (alive.current) {
+				waits.current.set(number, setTimeout(wait, SHOWN_WITHIN_MS));
+			}
+		} catch (error) {
+			const silent = notOffered(error, number);
+			if (silent || unknownIfMade(error)) {
+				await reload();
+				put(number, { lane, action, phase: "checking", error, silent });
+			} else {
+				put(number, null);
+				say(number, `Error: ${describe(error)}`);
+				announce("");
+			}
+		} finally {
+			mark(number, false);
+		}
+		askNavAgain();
+	}
+
+	// Each read ends what it shows: an answered action once the board shows
+	// its result, and a refused one at the read after it, with its refusal
+	// unless it was already done. Before the board is drawn, so a card never
+	// shows in its old column in between.
+	useLayoutEffect(() => {
+		if (!board) return;
+		for (const [number, each] of pendingNow.current) {
+			if (each.phase === "sent") continue;
+			const done = shows(board, number, each);
+			if (each.phase === "answered" && !done) continue;
+			end(number);
+			if (each.phase === "checking" && !(done && each.silent)) {
+				say(number, `Error: ${describe(each.error)}`);
+				announce("");
+			}
+		}
+	});
+
+	const drawn = useMemo(
+		() => (board ? withPending(board, pending) : board),
+		[board, pending],
+	);
+
+	// The focus follows a card moved from its menu, which a move between
+	// cells draws anew, to its menu button, once more when it moves back. On
+	// phone the tab of the column it moved to is chosen, so it stays in view.
+	useLayoutEffect(() => {
+		const number = focusFor.current;
+		if (number === null || !drawn) return;
+		const card = findOn(drawn, number)?.card;
+		if (card && card.column !== (picked ?? firstColumn(drawn))) {
+			setPicked(card.column);
+			return;
+		}
+		const active = document.activeElement;
+		if (active === null || active === document.body) {
+			element.current
+				?.querySelector<HTMLElement>(
+					`button[aria-label="Actions for #${number}"]`,
+				)
+				?.focus();
+		}
+		if (!pending.has(number)) focusFor.current = null;
+	});
 
 	/** Runs an action on #number: its button is disabled meanwhile; once done
 	 * the board is read again, and a refusal shows on it, the board left as
@@ -333,11 +598,26 @@ export function BoardPanel({
 
 	const acting: Acting = {
 		primaryMerge: board ? firstMerge(board) : null,
-		busy: (number) => busy.has(number),
+		busy: (number) => busy.has(number) || pending.has(number),
+		pending: (number) => {
+			const each = pending.get(number);
+			return each === undefined ? null : PENDING_WORDS[each.action];
+		},
 		refusal: (number) =>
 			refusals.board === board ? (refusals.said.get(number) ?? null) : null,
-		act: (number, action, priority) =>
-			run(number, () => api.actOnBoard(project, number, action, priority)),
+		act: (number, action, priority, fromMenu = false) => {
+			const found = board ? findOn(board, number) : null;
+			const lane = found !== null && found.card === null;
+			if (
+				found !== null &&
+				(action === "start" || (action === "back_to_backlog" && !lane))
+			) {
+				if (fromMenu && !lane) focusFor.current = number;
+				void shownAtOnce(number, lane, action);
+				return;
+			}
+			void run(number, () => api.actOnBoard(project, number, action, priority));
+		},
 		confirm: (card, merge) => setConfirming({ card, merge }),
 		writing,
 		write: setWriting,
@@ -359,8 +639,8 @@ export function BoardPanel({
 		setConfirming(null);
 	}
 
-	if (board === undefined) return null;
-	if (board === null) {
+	if (board === undefined || drawn === undefined) return null;
+	if (board === null || drawn === null) {
 		return (
 			<p className={styles.error} role="alert">
 				{NOT_READ}
@@ -372,14 +652,19 @@ export function BoardPanel({
 	) {
 		return <EmptyState title="No cards yet" detail={NO_CARDS} />;
 	}
-	const chosen = picked ?? firstColumn(board);
+	const chosen = picked ?? firstColumn(drawn);
 	return (
-		<section className={styles.board} aria-label="Board">
+		<section ref={element} className={styles.board} aria-label="Board">
+			{/* What the board says as it starts or moves a card back; a refusal
+			    is said by its own alert. */}
+			<p className={styles.hidden} role="status">
+				{announced}
+			</p>
 			<ul className={`${styles.grid} ${styles.columns}`} aria-label="Columns">
 				{COLUMN_KEYS.map((key) => (
 					<li key={key} className={styles.column}>
 						<span className={styles.columnName}>{COLUMN_NAMES[key]}</span>
-						<span className={styles.count}>{countOf(board, key)}</span>
+						<span className={styles.count}>{countOf(drawn, key)}</span>
 					</li>
 				))}
 			</ul>
@@ -393,13 +678,13 @@ export function BoardPanel({
 				className={styles.tabs}
 			>
 				{COLUMN_KEYS.map((key) => (
-					<Tab key={key} value={key} count={countOf(board, key)}>
+					<Tab key={key} value={key} count={countOf(drawn, key)}>
 						{COLUMN_NAMES[key]}
 					</Tab>
 				))}
 				<TabPanel value={chosen} className={styles.lanes}>
 					<ActingContext.Provider value={acting}>
-						{board.lanes.map((lane) => (
+						{drawn.lanes.map((lane) => (
 							<Lane
 								key={laneName(lane)}
 								project={project}
@@ -434,11 +719,19 @@ type Acting = {
 	primaryMerge: number | null;
 	/** Whether an action on #number is under way. */
 	busy: (number: number) => boolean;
-	/** What the last action on #number was refused with, until the next
-	 * read; null when nothing was. */
-	refusal: (number: number) => string | null;
-	/** Posts an action on #number. */
-	act: (number: number, action: string, priority?: Priority) => void;
+	/** The line a card shows, or the state a lane says, while its start or
+	 * move back is shown at once; null when none is. */
+	pending: (number: number) => string | null;
+	/** What the last action on #number was refused with, or a note, until
+	 * the next read; null when nothing was. */
+	refusal: (number: number) => Said | null;
+	/** Posts an action on #number, chosen from its menu when `fromMenu`. */
+	act: (
+		number: number,
+		action: string,
+		priority?: Priority,
+		fromMenu?: boolean,
+	) => void;
 	/** Opens the confirmation of a card's merge, with what it names. */
 	confirm: (card: BoardCard, merge: BoardMerge) => void;
 	/** The card whose comment box is open, null when none is. */
@@ -449,6 +742,10 @@ type Acting = {
 	 * sent. */
 	sendBack: (number: number, comment: string) => Promise<boolean>;
 };
+
+/** What the board says on a card or under a lane's header until the next
+ * read: a refusal, an alert, or a note, which is not. */
+type Said = { words: string; alert: boolean };
 
 const ActingContext = createContext<Acting | null>(null);
 
@@ -483,7 +780,7 @@ function BoardMenu({
 	const choose = (action: string) => {
 		if (action === "merge") merge?.();
 		else if (action === "send_back") acting.write(number);
-		else acting.act(number, action);
+		else acting.act(number, action, undefined, true);
 	};
 	const priority = actions.includes("priority");
 	const link = webUrl !== null && linkable(webUrl);
@@ -624,6 +921,7 @@ function LaneHeader({
 	lane: BoardLane;
 	chevron: ReactNode;
 }) {
+	const acting = useActing();
 	if (lane.kind === "own" || lane.number === null || lane.state === null) {
 		return (
 			<header className={styles.laneHeader}>
@@ -632,7 +930,11 @@ function LaneHeader({
 			</header>
 		);
 	}
-	const { word, tone } = laneStatus(lane.state);
+	const starting = acting.pending(lane.number);
+	const { word, tone } =
+		starting === null
+			? laneStatus(lane.state)
+			: { word: starting, tone: "running" as const };
 	const progress = lane.progress;
 	const counted =
 		progress === null || progress.total === 0
@@ -758,10 +1060,18 @@ function Cell({
 		.filter(Boolean)
 		.join(" ");
 	const folds = !NEVER_FOLDED.has(column) && cards.length > FOLDED_CARDS;
-	const shown = folds && !unfolded ? cards.slice(0, FOLDED_CARDS) : cards;
+	// Folded, a card past the first ones still shows while its start or move
+	// back is shown at once, so it never seems to vanish.
+	const shown =
+		folds && !unfolded
+			? cards.filter(
+					(card, at) =>
+						at < FOLDED_CARDS || acting.pending(card.number) !== null,
+				)
+			: cards;
 	const words = unfolded
 		? "Show less"
-		: `Show ${cards.length - FOLDED_CARDS} more`;
+		: `Show ${cards.length - shown.length} more`;
 	const fold = () => {
 		// Drawn at once, so the button, which keeps the focus, is brought into
 		// view where the folded cell leaves it.
@@ -860,7 +1170,7 @@ function CardItem({
 			>
 				{card.title}
 			</CardLink>
-			<p className={styles.line}>{card.line}</p>
+			<p className={styles.line}>{acting.pending(card.number) ?? card.line}</p>
 			<Refusal number={card.number} />
 			{card.tags.length === 0 ? null : (
 				<span className={styles.tags}>
@@ -985,10 +1295,13 @@ function CardButtons({ project, card }: { project: string; card: BoardCard }) {
  * its lane's header, until the next read. */
 function Refusal({ number }: { number: number }) {
 	const said = useActing().refusal(number);
-	return said === null ? null : (
+	if (said === null) return null;
+	return said.alert ? (
 		<p className={styles.refusal} role="alert">
-			{said}
+			{said.words}
 		</p>
+	) : (
+		<p className={styles.note}>{said.words}</p>
 	);
 }
 

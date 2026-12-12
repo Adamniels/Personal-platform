@@ -12,7 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-from playwright.sync_api import Browser, Locator, Page, expect
+from playwright.sync_api import Browser, Locator, Page, Route, expect
 
 from conftest import (
     SCREENSHOTS,
@@ -3020,17 +3020,139 @@ def test_board_drag_starts_a_card(
         assert [w for w in _writes(page) if w["kind"] == "label_added"] == []
         return
 
-    # Dropped in Queued, #14 has the pick-up label, put on as the owner,
-    # never as the app, and the board read again shows it queued.
+    # Dropped in Queued, #14 stands there at once, then has the pick-up
+    # label, put on as the owner, never as the app, and the board read again
+    # shows it queued, "Starting…" gone.
     expect(queued).to_contain_text("#14")
     expect(backlog).not_to_contain_text("#14")
     expect(queued).not_to_have_css("outline-style", "dashed")
+    expect(_board_card(page, 14)).not_to_contain_text("Starting…")
     labels = [
         (write["number"], write["label"], write["by"], write.get("purpose"))
         for write in _writes(page)
         if write["kind"] == "label_added"
     ]
     assert labels == [(14, "devflow", "octo-owner", None)], labels
+
+
+def test_board_starts_a_card_at_once_while_github_is_slow(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    world = _board_world()
+    add_issue(world, 14, "Search on the Projects tab")
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    registered(page, base_url, project)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+
+    # The board's start of #14 is held until the test lets it through, as an
+    # answer that takes as long as GitHub likes; every post on the board is
+    # counted.
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route(f"**/devflow/api/projects/{project}/board/14/start", hold)
+    posted = []
+    page.on(
+        "request",
+        lambda request: (
+            posted.append(request.url)
+            if request.method == "POST" and "/board/" in request.url
+            else None
+        ),
+    )
+    page.reload()
+    board = page.get_by_role("region", name="Board", exact=True)
+    backlog = _board_cell(page, "On their own", "Backlog")
+    queued = _board_cell(page, "On their own", "Queued")
+    expect(backlog).to_contain_text("#14")
+    page.evaluate("document.fonts.ready.then(() => null)")
+
+    # Desktop drags #14 to Queued; the phone starts it from its menu.
+    _board_column(page, "Backlog")
+    if viewport == "phone":
+        _board_menu(page, 14).get_by_role("menuitem", name="Start", exact=True).click()
+        tab = board.get_by_role("tablist", name="Columns").get_by_role(
+            "tab", name=re.compile(r"^Queued \d+$")
+        )
+        expect(tab).to_have_text("Queued 3")
+    else:
+        _board_card(page, 14).get_by_role(
+            "link", name="Search on the Projects tab"
+        ).hover()
+        page.mouse.down()
+        box = queued.bounding_box()
+        assert box is not None
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 40, steps=8)
+        page.mouse.up()
+        expect(
+            board.get_by_role("list", name="Columns").get_by_role("listitem")
+        ).to_have_text(["Backlog2", "Queued3", "In progress0", "Needs you0", "Done0"])
+
+    # At once, while the answer is held: in Queued, saying "Starting…", and
+    # said to a screen reader.
+    expect(queued).to_contain_text("#14")
+    expect(backlog).not_to_contain_text("#14")
+    expect(_board_card(page, 14)).to_contain_text("Starting…")
+    expect(board.get_by_role("status")).to_have_text("Starting #14")
+    expect(
+        board.get_by_role("button", name="Actions for #14", exact=True)
+    ).to_have_attribute("aria-disabled", "true")
+    if viewport == "phone":
+        # Started from the menu, the focus stays on its menu button.
+        expect(
+            board.get_by_role("button", name="Actions for #14", exact=True)
+        ).to_be_focused()
+    _board_column(page, "Queued")
+    capture(page, "devflow-board-starting")
+
+    # A read of the board in the meantime, which still shows it in Backlog,
+    # leaves it where it was put.
+    with page.expect_response(
+        lambda answer: answer.url.endswith(f"/devflow/api/projects/{project}/board")
+    ):
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(queued).to_contain_text("#14")
+    expect(_board_card(page, 14)).to_contain_text("Starting…")
+
+    # A second try does nothing and shows no error: its menu does not open,
+    # its button disabled, and on desktop it is not dragged back.
+    board.get_by_role("button", name="Actions for #14", exact=True).focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("menu", name="Actions for #14")).to_have_count(0)
+    if viewport != "phone":
+        _board_card(page, 14).get_by_role(
+            "link", name="Search on the Projects tab"
+        ).hover()
+        page.mouse.down()
+        box = backlog.bounding_box()
+        assert box is not None
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 40, steps=8)
+        page.mouse.up()
+        expect(queued).to_contain_text("#14")
+    assert len(held) == 1
+    assert len(posted) == 1, posted
+    expect(board.get_by_role("alert")).to_have_count(0)
+
+    # Let through, the label is put on once, the board read again shows it
+    # queued, and "Starting…" is gone without the card ever going back.
+    held[0].continue_()
+    expect(_board_card(page, 14)).not_to_contain_text("Starting…")
+    expect(queued).to_contain_text("#14")
+    expect(backlog).not_to_contain_text("#14")
+    expect(board.get_by_role("alert")).to_have_count(0)
+    labels = [
+        (write["number"], write["label"], write["by"])
+        for write in _writes(page)
+        if write["kind"] == "label_added"
+    ]
+    assert labels == [(14, "devflow", "octo-owner")], labels
 
 
 def test_board_on_the_phone(page: Page, invite_code: str, base_url: str, devflow_world):
