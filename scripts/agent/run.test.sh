@@ -154,6 +154,13 @@ case "${1:-}" in
   *) exec /bin/date "$@" ;;
 esac
 FAKE
+# sleep, as with_timeout's watcher runs it: the real one, unless $D/sleep-killed exists. Then it ends as one does that
+# a signal reached, which a busy machine lets happen before the same signal reaches the watcher.
+cat > "$tmp/bin/sleep" <<'FAKE'
+#!/usr/bin/env bash
+[ ! -e "$D/sleep-killed" ] || exit 143
+exec /bin/sleep "$@"
+FAKE
 # sleep (AGENT_SLEEP): logs its argument, advances the clock, and creates the stop file once the clock reaches
 # FAKE_STOP_AT.
 cat > "$tmp/bin/fakesleep" <<'FAKE'
@@ -422,6 +429,11 @@ check "a fast silent review is transient, not counted" $(no_file "$D/board.log" 
 
 setup; pending "review 50 41"; runner
 check "a review that leaves a verdict for the head is ok" $([ "$(fails 41)" = 0 ] && no_file "$D/board.log"; echo $?)
+
+setup; export FAKE_STOP_AT=$((S + 3600)); : > "$D/sleep-killed"; pending "new 41"; runner
+check "a watcher whose sleep was ended early is not a timeout: the calls and the claude run succeed" \
+  $(! grep -q "timed out" "$AGENT_HOME/agent-logs/runner.log" && [ "$(waits transient)$(waits environment)" = "" ] \
+    && [ "$(lines "$D/claude.log")" = 1 ]; echo $?)
 
 # --- Pauses (R14, R15) ------------------------------------------------------------------------------------------
 setup; pending "new 41" "new 41" "new 41"

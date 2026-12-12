@@ -69,8 +69,12 @@ setup() {
   unset FAKE_FAIL FAKE_DOWN
 }
 commit() { git -C "$R" -c user.email=t@t -c user.name=t add -A && git -C "$R" -c user.email=t@t -c user.name=t commit -q -m "$1"; }
-gate() { : > "$FAKE_LOG"; out="$(cd "$R" && bash scripts/dev/gate.sh "$@" 2>&1)"; rc=$?; }
+# Each gate logs to a file of its own: the services one starts in the background may still be logging when the next runs.
+calls=0
+gate() { calls=$((calls + 1)); export FAKE_LOG="$tmp/calls$calls.log"; : > "$FAKE_LOG"; out="$(cd "$R" && bash scripts/dev/gate.sh "$@" 2>&1)"; rc=$?; }
 called() { grep -qF -- "$1" "$FAKE_LOG"; }
+# started <call>: called, for what the gate starts in the background, which may log only after the gate has ended.
+started() { local _; for _ in $(seq 1 100); do called "$1" && return 0; sleep 0.1; done; return 1; }
 said() { grep -qxF -- "$1" <<<"$out"; }
 
 # --- Which areas run --------------------------------------------------------------------------------------------
@@ -159,7 +163,7 @@ check "no password reaches the output or a log" \
 # --- The platform alone, for the before screenshots -----------------------------------------------------------
 setup; gate --start-platform
 check "--start-platform starts the platform from the branch and leaves it running, running no area" \
-  $([ "$rc" = 0 ] && called "docker compose up -d --wait --force-recreate caddy @ infra" && called "cargo run --locked -q @ Core" \
+  $([ "$rc" = 0 ] && called "docker compose up -d --wait --force-recreate caddy @ infra" && started "cargo run --locked -q @ Core" \
     && [ "$(grep -c "^lsof -ti tcp:8080" "$FAKE_LOG")" = 2 ] && ! called "uv run pytest" && ! grep -q "^ok " <<<"$out"; echo $?)
 export FAKE_DOWN=1; gate --start-platform
 check "--start-platform exits 1 when the platform never answers" $([ "$rc" = 1 ] && grep -q "never answered 200" <<<"$out"; echo $?)
