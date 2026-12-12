@@ -7,7 +7,6 @@
       "Bash(gh api *pulls/*/merge*)",
       "Bash(gh api graphql*mergePullRequest*)",
       "Bash(gh api graphql*enablePullRequestAutoMerge*)",
-      "Bash(*merge-gate.sh*)",
       "Bash(git push * main)",
       "Bash(git push *:main)",
       "Bash(git push *:refs/heads/main)",
