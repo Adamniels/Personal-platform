@@ -5,7 +5,8 @@ against, so drift between them fails a test instead of a request. They belong to
 which is why they live here rather than in either one's directory. This is the one shared place
 "One repository" in `High-level/docs/platform-architecture.md` names, and the rule that no service
 imports from another service's directory still holds: a fixture is data that tests read, never
-code.
+code. `scripts/ci/changed-areas.sh` maps a change anywhere here to every area that tests against
+it.
 
 **Everything here is public material only.** A fixture holds what any verifier may see, tokens and
 public keys, never a private key. The token fixture is signed with the RFC 8037 Appendix A test
