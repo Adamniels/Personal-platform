@@ -1946,7 +1946,7 @@ action, first in its row. Each kind:
   the list. Another user's project, or none, is `404`.
 The table, from `migrations/0005_waiting_items.sql`, guarded like every scoped table; the
 runner's items beside it, `waiting_items`, and `projects.bot_login` were dropped by
-`migrations/0088_runner_items_gone.sql`:
+`migrations/0090_runner_items_gone.sql`:
 
 - `project_reads`: `project_id`, its primary key referencing `projects` with `ON DELETE CASCADE`, `user_id`,
   `last_attempt_at`, `last_success_at`, null before a read succeeds, and `last_error`, the phrase,
