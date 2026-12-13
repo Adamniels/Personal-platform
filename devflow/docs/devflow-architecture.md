@@ -2012,6 +2012,25 @@ makes a page that looks broken, empty or wrong a blocking finding, and the owner
 a failure to take them is said in a note and never fails the job: a project that will not start
 for pictures is worth knowing about, and the reviewer decides whether the card needed them.
 
+**A test's pictures are evidence too**, decided in the card "A card's pictures come from the
+project's own tests", after every picture the worker had taken of this repository's cards turned
+out to be a login page or blank, seen 2026-12-13. A fresh start of a project has no user and no
+data, so a page opened on it shows nothing the card is about, and signing in would not be enough:
+a board with a feature ready to merge exists only where something built it. A project's tests
+already build that state, and a project whose check saves pictures says where, in `pictures`. The
+worker then takes the pictures the report names from its own check of the pushed commit, a clean
+clone run as the agent, after the check passed and the push went through, and opens no page. They
+are evidence for the same reason the worker's own are: they are made by the worker's run of the
+commit that merges, never read from the developer's copy, so they are not the developer's claim.
+What the developer controls is which test takes which picture, as it controls the tests
+themselves, and the reviewer judges that as it judges the tests: whether the test shows the state
+the card is about. A file the commit itself holds was not made by the check, so it is refused,
+whether at the picture's path or copied from anywhere in the commit's tree. Dev flow never falls
+back to opening a page for a picture a test did not take: a login page shown as evidence is worse
+than a line saying there is no picture, which the reviewer weighs as a picture that could not be
+taken. The pictures are read, checked, pushed and served as the worker's own are, and still decide
+nothing.
+
 **The developer looks too.** This goes beyond the spec, which had only the worker take pictures,
 afterwards, and was decided with the owner on 2026-11-17: verification is what makes an agent good,
 and a developer that never sees its pages hands back layouts that fall apart for the reviewer to
