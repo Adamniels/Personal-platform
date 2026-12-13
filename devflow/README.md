@@ -1457,13 +1457,13 @@ records, so staging something is writing what the interface would answer:
         {
           "id": 1001, "owner": "Adamniels", "name": "Personal-platform",
           "pull_requests": [ { "number": 304, "title": "The vault", "author": "mac-mini-agent",
-            "labels": ["owner-merge"], "head_commit": "<40 hex>", "head_branch": "272-the-vault",
+            "labels": ["devflow-review"], "head_commit": "<40 hex>", "head_branch": "272-the-vault",
             "base_branch": "main", "draft": false, "body": "", "url": "https://github.com/...",
             "updated_at": "2026-11-15T09:30:00+00:00", "state": "open" } ],
           "conversations": [ { "number": 304, "comments": [ { "id": 1, "author": "Adamniels",
             "body": "...", "created_at": "...", "updated_at": "..." } ] } ],
           "commits": [ { "id": "<40 hex>",
-            "statuses": [ { "context": "review-ok", "state": "success", "description": null } ],
+            "statuses": [ { "context": "lint", "state": "success", "description": null } ],
             "check_runs": [ { "name": "ci-ok", "status": "completed", "conclusion": "success",
               "app": "github-actions" } ],
             "workflow_runs": [ { "id": 47097112054, "name": "CI", "status": "completed",
@@ -5821,8 +5821,7 @@ push key is asked for. The result names the commit the worker checked out as `he
 on a failure, and no `check`.
 
 **The brief**, `Briefs/reviewer.md`, is the same for every project: it judges and does not teach,
-after this repository's `.claude/agents/reviewer.md` where that is not this repository's own; it
-reads the card, the report, the diff, the check's output and the pictures; it judges whether the
+whatever the project's own rules say of a reviewer; it reads the card, the report, the diff, the check's output and the pictures; it judges whether the
 card's acceptance is met and covered by tests, whether the code is correct, safe and in keeping
 with the project's own `CLAUDE.md` or `AGENTS.md`, and the pictures against the card, a page that
 looks broken, empty or wrong being a blocking finding, and pictures that could not be taken of a
@@ -6010,8 +6009,9 @@ fix that succeeded left.
 ## The merge check
 
 A card whose pull request was approved is merged by Dev flow into the branch it was built on when
-every condition holds, and otherwise waits for the owner with the reason, the successor of this
-repository's merge gate. Why it is built so is "The merge check" in `docs/devflow-architecture.md`.
+every condition holds, and otherwise waits for the owner with the reason, the successor of the
+deterministic merge this repository's old runner made. Why it is built so is "The merge check"
+in `docs/devflow-architecture.md`.
 It is `MergeCheck`, `MergeChecker`, `MergeRequests`, `AppMerges.MergeCard`, and `CiRerun` with
 `CiReruns` for failed CI run again, in `src/DevFlow/Merging/`, and `DecisionStore`, `DecisionText` and `DecisionIssues` in
 `src/DevFlow/Decisions/`.

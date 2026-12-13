@@ -345,18 +345,9 @@ scripts/ci/x.sh:1:bash \"\$here/$rel/services.sh\" areas" old_paths "$tmp/refs"
 # slice and the one that reviews a feature, or its reviewer agent. The patterns are built with a
 # bracket, so this file does not name them itself. docs/superpowers/ and contracts/github/ are
 # history and keep the names.
-#
-# The exclusions after those two are for now: what the next cards of "Dev flow: the runner
-# retires" delete or rewrite, Dev flow's reader of the runner with its tests and docs (#564), and
-# the docs that say how the platform is built (#566). #566 removes them, so only the history
-# stays excluded.
 runner_names() {
   git -C "$1" grep -nE 'scripts/agen[t]/|pick-up-slic[e]|review-featur[e]|\.claude/agents/reviewe[r]\.md' \
-    -- . ':(exclude)docs/superpowers' ':(exclude)contracts/github' \
-    ':(exclude)devflow/src/DevFlow/Runner' ':(exclude)devflow/tests/DevFlow.Tests/Runner' \
-    ':(exclude)devflow/README.md' ':(exclude)devflow/docs/devflow-architecture.md' \
-    ':(exclude)AGENTS.md' ':(exclude)CLAUDE.md' \
-    ':(exclude)High-level/docs/agent-workflow.md' ':(exclude)High-level/docs/how-we-build.md'
+    -- . ':(exclude)docs/superpowers' ':(exclude)contracts/github'
 }
 
 check "nothing_names_the_runner" "" runner_names "$here/../.."
@@ -430,6 +421,87 @@ check "sample card body template" "## Goal
 names: 9:## Risk
 names: 15:## Risk is gone. Already read." body_headings "$tmp/skill/SKILL.md"
 check "sample board names" "6:Set it Ready with board.sh, on Project 5." board_names "$tmp/skill/SKILL.md"
+
+# docs_naming_the_runner <root>: prints one line per tracked Markdown file and line under <root>
+# that still says the platform is built the old way: the runner's loop script, its merge gate, the
+# status it set for an approve, its skill that picked up a slice, its label for a pull request
+# waiting for the owner to merge, or the GitHub Project it moved slices on, by its number.
+# Dev flow builds, reviews and merges now, see High-level/docs/agent-workflow.md. A run.sh in a
+# folder of its own, such as e2e/run.sh, is not the runner's. docs/superpowers/ is history, and so
+# is contracts/README.md, which describes the recordings in contracts/github/.
+# The patterns are built with a bracket, so this file does not name them itself.
+docs_naming_the_runner() {
+  git -C "$1" grep -nE '(^|[^[:alnum:]_./-]|scripts/agen[t]/)run\.s[h]|[Mm]erge[ -]gat[e]|review-o[k]|pick-up-slic[e]|owner-merg[e]|Project [5]' \
+    -- '*.md' ':(exclude)docs/superpowers' ':(exclude)contracts/README.md'
+}
+
+check "docs_name_no_runner" "" docs_naming_the_runner "$here/../.."
+
+gate="merge $(printf gate)" status="review-$(printf ok)" label="owner-$(printf merge)" board="Project $(printf 5)"
+mkdir -p "$tmp/docs/docs/superpowers" "$tmp/docs/contracts" "$tmp/docs/e2e" "$tmp/docs/High-level/docs" "$tmp/docs/web"
+git -C "$tmp/docs" init -q
+printf 'bash %s/run.sh\nthe %s\n' "$old" "$gate" > "$tmp/docs/docs/superpowers/x.md"
+printf 'the marker the %s reads\n' "$gate" > "$tmp/docs/contracts/README.md"
+printf 'bash e2e/run.sh\nbash run.sh\n' > "$tmp/docs/e2e/README.md"
+printf 'the %s\nMerge-%s\n%s is set\n/%s\nlabelled %s\non %s\n%s/run.sh\nthe gate\n' \
+  "$gate" "$(printf gate)" "$status" "$skill" "$label" "$board" "$old" > "$tmp/docs/High-level/docs/x.md"
+printf '// the %s and %s\n' "$gate" "$status" > "$tmp/docs/web/x.ts"
+git -C "$tmp/docs" add -A
+check "sample docs naming the runner" "High-level/docs/x.md:1:the $gate
+High-level/docs/x.md:2:Merge-gate
+High-level/docs/x.md:3:$status is set
+High-level/docs/x.md:4:/$skill
+High-level/docs/x.md:5:labelled $label
+High-level/docs/x.md:6:on $board
+High-level/docs/x.md:7:$old/run.sh
+e2e/README.md:2:bash run.sh" docs_naming_the_runner "$tmp/docs"
+
+# broken_links <root> <doc>...: prints one line per link in each doc, a path from <root>, that
+# points at no file: a Markdown link, [text](target), whose target is not a web address or an
+# anchor alone, and a Markdown file in backticks written as a path from a folder that exists at the
+# top or beside the doc, such as `High-level/docs/how-we-build.md`, or `docs/devflow-architecture.md`
+# in devflow/. A target is looked for beside the doc, then from the top, with any #anchor left off.
+# A bare name, `how-we-build.md`, is left alone, since the docs write one for a document they have
+# already placed, and so is a path in a folder of neither, such as a brief's `review/card.md`.
+broken_links() {
+  local root="$1" doc dir n kind target path first
+  shift
+  for doc in "$@"; do
+    dir="$(dirname "$doc")"
+    {
+      grep -noE '\]\([^)[:space:]]+\)' "$root/$doc" | sed -E 's/^([0-9]+):\]\((.*)\)$/\1 link \2/'
+      grep -noE '`[^`[:space:]]+/[^`[:space:]]*\.md(#[^`[:space:]]*)?`' "$root/$doc" | sed -E 's/^([0-9]+):`(.*)`$/\1 code \2/'
+    } | sort -n -s -k1,1 | while read -r n kind target; do
+      case "$target" in http://*|https://*|mailto:*|'#'*) continue ;; esac
+      path="${target%%#*}"
+      if [ "$kind" = code ]; then
+        case "$path" in /*|'~'*|*[\*\<\>\{\}\$]*) continue ;; esac
+        first="${path%%/*}"
+        [ -e "$root/$first" ] || [ -e "$root/$dir/$first" ] || continue
+      fi
+      [ -e "$root/$dir/$path" ] || [ -e "$root/$path" ] || echo "$doc:$n: $target"
+    done
+  done
+}
+
+# The docs that say how the platform is built, which "The docs say how the platform is built now"
+# (#566) changed. CLAUDE.md is a link to AGENTS.md.
+check "the_changed_docs_link_to_files_that_exist" "" broken_links "$here/../.." \
+  AGENTS.md High-level/docs/agent-workflow.md High-level/docs/how-we-build.md \
+  High-level/docs/platform-architecture.md docs/README.md e2e/README.md infra/README.md \
+  devflow/README.md devflow/docs/devflow-architecture.md
+
+mkdir -p "$tmp/links/High-level/docs" "$tmp/links/devflow/docs"
+touch "$tmp/links/High-level/docs/how-we-build.md" "$tmp/links/devflow/docs/devflow-architecture.md"
+cat > "$tmp/links/devflow/README.md" <<'EOF'
+[ok](docs/devflow-architecture.md) and [gone](docs/gone.md#part)
+[web](https://example.com/x.md) [anchor](#settings)
+`docs/devflow-architecture.md`, `High-level/docs/how-we-build.md#cards`, `High-level/docs/old.md`
+`how-we-build.md`, `Briefs/reviewer.md`, `<n>/x.md`, `devflow/docs/missing.md`
+EOF
+check "sample links" "devflow/README.md:1: docs/gone.md#part
+devflow/README.md:3: High-level/docs/old.md
+devflow/README.md:4: devflow/docs/missing.md" broken_links "$tmp/links" devflow/README.md
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

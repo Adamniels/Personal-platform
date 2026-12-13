@@ -2,7 +2,7 @@
 
 The platform's acceptance suite. Every planned acceptance criterion that has a UI is a test here,
 written with Playwright (Python) and run against `https://platform.test`, the way a person would use
-the platform. A slice is not done until its criteria pass here. The same suite also runs against the
+the platform. A card is not done until its criteria pass here. The same suite also runs against the
 hosted copy's containers, from `infra/hosted/check.sh`, see "Against the hosted copy" below.
 
 ## Running it
@@ -53,9 +53,10 @@ id in a field pytest 9 no longer reads, so the grouping silently does nothing.
 ## Fixtures
 
 - `base_url` is the one address the suite uses: `https://platform.test` by default, set in
-  `pyproject.toml`, and another with pytest's `--base-url`. The agents' run passes the dev stack's
-  origin, `bash scripts/dev/services.sh origin`, which carries a port on the Mac mini, see "The
-  HTTPS port" in `infra/README.md`. A test that needs the address takes the
+  `pyproject.toml`, and another with pytest's `--base-url`. The local gate passes the dev stack's
+  origin, `bash scripts/dev/services.sh origin`, which carries a port where 443 is taken, see "The
+  HTTPS port" in `infra/README.md`, and Dev flow's check passes its own Caddy's,
+  `https://localhost:9443`. A test that needs the address takes the
   `base_url` fixture and compares against it, as in `expect(page).to_have_url(f"{base_url}/review")`;
   none spells it out, which `tests/test_base_url.py` checks, and none reads it from an environment
   variable. The browser context ignores HTTPS errors, so the suite does not depend on the laptop's
@@ -139,8 +140,8 @@ it, and fails naming the elements that break its rule.
 
 `tests/test_look.py` runs them on every page of the platform, at desktop and phone width and in
 both themes. Its list of pages, `PAGES`, is written out one entry per page with how it is opened,
-so a slice that adds a page adds its entry there. It opens each page in one state, as a fresh
-account with one Review card due; a slice that restyles a page also calls the checks on each of
+so a card that adds a page adds its entry there. It opens each page in one state, as a fresh
+account with one Review card due; a change that restyles a page also calls the checks on each of
 the page's states, as `test_the_core_pages_follow_the_look` in `tests/test_style.py` does for the
 core's pages. They are not a replacement for the page's own tests of its look, only the rules
 every page shares.

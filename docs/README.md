@@ -2,7 +2,7 @@
 
 Status: exploratory. The walking skeleton is being built.
 
-Last updated: 2026 11 28
+Last updated: 2026 12 13
 
 These are planning notes, not specifications. Everything here is the current best idea with the
 reasoning attached, and it is expected to change as building teaches things planning could not.
@@ -28,9 +28,9 @@ goes stale and then quietly lies. Documents point at each other instead, in both
 Each document describes the current state of its area, including the parts deliberately left
 open and what would settle them. There is no separate list of loose ends.
 
-**Feature scope is not in these docs.** What a feature must deliver and the slices that get it
-there live on the GitHub Project, in issues, and nowhere else: each item has a state, matters for
-one feature, and then is history. These docs keep only what outlasts a feature, which includes
+**Feature scope is not in these docs.** What a feature must deliver and the cards that get it
+there live in its GitHub issues, a parent and its cards, and nowhere else: each has a state,
+matters for one feature, and then is history. These docs keep only what outlasts a feature, which includes
 decisions about how the work gets done as well as the architecture.
 
 **Nor is the list of what might get built.** Ideas and candidate features live in the owner's
@@ -84,12 +84,12 @@ features" in `High-level/docs/platform-architecture.md`.
   authenticates a request, the attention endpoint behind the nav's dot, the two contracts, and
   where reminders sit
 - `how-we-build.md` — how work is cut and ordered: a walking skeleton, then features cut into
-  vertical slices ordered by risk, with acceptance criteria as automated tests written first,
+  cards, vertical slices ordered by risk, with acceptance criteria as automated tests written first,
   and the three tests for what is built now
-- `agent-workflow.md` — who does what: the owner plans features, agents implement, review and
-  merge them on the Mac mini; planning, building a slice, the review loop, the merge gate, what
-  waits for the owner, looking at a whole feature when he chooses to, the runner, safety, and the
-  runbook
+- `agent-workflow.md` — who does what: the owner plans features with `/plan-feature`, Dev flow
+  builds, reviews and merges their cards, and the owner merges each feature into `main`; the life
+  of a feature, what waits for the owner by this project's settings, the check, safety and the
+  machines, pointing at Dev flow's own docs for the rest
 
 **Core**
 
