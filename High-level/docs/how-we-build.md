@@ -2,11 +2,11 @@
 
 Status: exploratory. The walking skeleton is being built.
 
-Last updated: 2026 11 14
+Last updated: 2026 12 13
 
 How work gets cut up and ordered, as opposed to what gets built. What a particular feature must
-deliver, and the slices that get it there, live on the GitHub Project rather than here, see
-`docs/README.md`. Who does each part, the owner planning and agents implementing, reviewing and
+deliver, and the cards that get it there, live in its GitHub issues rather than here, see
+`docs/README.md`. Who does each part, the owner planning and Dev flow building, reviewing and
 merging, is in `agent-workflow.md`.
 
 Everything below was decided while planning the core sprint and argued against that sprint's
@@ -19,38 +19,39 @@ second copy in `Brain/docs/`.
 
 ## A walking skeleton, then vertical slices
 
-**Work is cut vertically.** A slice goes through every tier it touches, storage, logic, HTTP and
-the page, and ends in something that can be used and tested end to end. It is not cut by layer,
-building the schema, then the logic, then the endpoints, then the pages.
+**Work is cut vertically**, into cards. A card goes through every tier it touches, storage, logic,
+HTTP and the page, and ends in something that can be used and tested end to end. It is not cut by
+layer, building the schema, then the logic, then the endpoints, then the pages.
 
 **When the pieces have never been connected, the first piece of work is a walking skeleton**: the
 thinnest path through every moving part, end to end, with no behaviour in it. The proxy on the real
 hostname with real HTTPS, each service reachable through it, the database with its roles and the
 migrations command working. It holds no authentication and no domain code.
 
-**Slices are ordered by risk, not by the order a feature's behaviours happen to be listed in.**
+**Cards are ordered by risk, not by the order a feature's behaviours happen to be listed in.**
 The claim most likely to be wrong gets tested first, while little is built on top of it. Within
-that, the slices the owner can try soonest come first.
+that, the cards the owner can try soonest come first.
 
-**What a feature must do is written as acceptance criteria on its slices, not as tickets.** Most
-criteria are a behaviour one slice delivers. Some are properties that fall out of the design, such
-as staying logged in across a restart, and those get attached to the slice that makes them true
+**What a feature must do is written as acceptance criteria on its cards, not as tickets.** Most
+criteria are a behaviour one card delivers. Some are properties that fall out of the design, such
+as staying logged in across a restart, and those get attached to the card that makes them true
 rather than becoming work of their own.
 
 **Acceptance criteria are automated tests, written first.** Each criterion is a named test, a cargo
 test, a pytest test, an xUnit test or a Playwright test in `e2e/`, that the agent writes before the code and
-watches fail. A slice is done when they pass. Because they are tests, they keep running: the
+watches fail. A card is done when they pass. Because they are tests, they keep running: the
 Playwright suite runs in continuous integration on every pull request that touches service code, so
-a later slice breaking an earlier one fails its own pull request instead of waiting to be noticed.
+a later card breaking an earlier one fails its own pull request instead of waiting to be noticed.
 CI's e2e job starts the whole stack fresh each time, on every pull request that touches service code
-and on `main` after each merge. A feature is done when its last slice merges, and the owner then
-closes its parent issue. A criterion that cannot be written as a test is a sign the slice is not
-understood yet, and it is not Ready until it can be.
+and on `main` after each merge. A feature is done when the owner merges it into `main`, once its
+last card has merged into its branch. A criterion that cannot be written as a test is a sign the
+card is not understood yet, and it is not started until it can be.
 
-**On the board, work is a feature, then slices, then a task checklist.** A feature is a parent
-issue. Each slice is a sub-issue of it, one branch and one pull request, sized so an agent finishes
-it in one run and a reviewer judges it in one read. Its tasks are a checklist in the slice, one
-commit each, not issues of their own. Only the slice has to end in something testable.
+**Work is a feature, then cards, then a task checklist**, in GitHub issues and on no board. A
+feature is a parent issue, which the owner starts by putting the pick-up label, `devflow`, on it.
+Each card is a sub-issue of it, one branch and one pull request, sized so an agent finishes it in
+one run and a reviewer judges it in one read. Its tasks are a checklist in the card, one commit
+each, not issues of their own. Only the card has to end in something testable.
 
 ### Why not layers
 
@@ -66,24 +67,24 @@ is the reason `canary` exists at all, see the first milestone in
 `High-level/docs/platform-architecture.md`. Layers would find out whether that works at the very
 end.
 
-### Why a skeleton rather than slices alone
+### Why a skeleton rather than cards alone
 
-Without one, the first slice silently absorbs all the plumbing, so a ticket named after a small
+Without one, the first card silently absorbs all the plumbing, so a ticket named after a small
 behaviour turns out to be the whole infrastructure, and nothing is visible when it is done. The
 skeleton makes that work its own piece with its own finish line, and it retires the integration
 risks, TLS, routing, several languages, database roles, before any logic depends on them.
 
 ### The rules that keep it honest
 
-**The skeleton holds nothing a later slice would be the first to need.** Its known failure is
+**The skeleton holds nothing a later card would be the first to need.** Its known failure is
 growing into a layer phase in disguise, the whole schema, an error handling framework, a config
-system, because it is there and it is early. Anything with a slice to own it waits for that slice.
+system, because it is there and it is early. Anything with a card to own it waits for that card.
 
-**A table arrives with the first slice that needs it, in its documented final shape.** The shape is
+**A table arrives with the first card that needs it, in its documented final shape.** The shape is
 already designed, so building it incrementally would only add migrations, and forward only
 migrations make that churn permanent.
 
-**Each slice carries its own tests.** Tests are not a later pass over finished slices. Which
+**Each card carries its own tests.** Tests are not a later pass over finished cards. Which
 tests, see what gets tests below.
 
 ### What it costs
@@ -91,18 +92,18 @@ tests, see what gets tests below.
 The skeleton is the one piece of work that no behaviour stands behind, so its done condition has to
 be written as concretely as an acceptance test would be, or it has no finish line.
 
-Security logic lands across several slices rather than in one piece reviewed as a whole. That is
-acceptable while each slice implements behaviour already written down in a design document, and
+Security logic lands across several cards rather than in one piece reviewed as a whole. That is
+acceptable while each card implements behaviour already written down in a design document, and
 the logic most at risk is covered by tests.
 
-A slice can span more than one service. In the core sprint, a feature verifying the token touches
+A card can span more than one service. In the core sprint, a feature verifying the token touches
 the core, which serves the keys, and `canary`, which checks them, in one piece of work.
 
 ### When this would be the wrong call
 
 Layers would win if the data model were genuinely uncertain and had to settle before anything
 could stand on it, or if several people were dividing the work by tier. The skeleton can be dropped
-when the stack is already proven end to end, such as a later feature on the same pieces, and slices
+when the stack is already proven end to end, such as a later feature on the same pieces, and cards
 alone are enough.
 
 ---
@@ -129,17 +130,17 @@ the right thing until features have sent it real events.
 
 **What it costs:** more is decided in planning, since a larger first version raises more questions
 up front, and the open points a doc left "until the schema is written" have to be settled before
-the first slice. And the temptation runs the other way now: a part that fails the third test must
+the first card. And the temptation runs the other way now: a part that fails the third test must
 not ride along because it is cheap to build.
 
 ---
 
 ## What gets tests
 
-**Acceptance tests prove a slice does what was planned. The rest exist to make the thing good.**
-The acceptance tests answer whether a slice is finished, and keep answering it on every later pull
+**Acceptance tests prove a card does what was planned. The rest exist to make the thing good.**
+The acceptance tests answer whether a card is finished, and keep answering it on every later pull
 request. The tests below answer whether something holds in cases nobody can produce by clicking,
-and whether it is still true after a change months later. They are chosen per slice, for the sake
+and whether it is still true after a change months later. They are chosen per card, for the sake
 of the code, and are more than the acceptance tests whenever the code meets a criterion below.
 
 **Anything meeting one of three criteria gets tests:**
@@ -151,9 +152,9 @@ of the code, and are more than the acceptance tests whenever the code meets a cr
 - **It is a contract between two languages.** Drift there is otherwise only caught at runtime, and
   a test is the cheapest runtime there is.
 
-Anything meeting none of them is covered by its slice's acceptance tests, and that is enough.
+Anything meeting none of them is covered by its card's acceptance tests, and that is enough.
 
-**A slice whose work meets a criterion names those tests in its Acceptance.** Without
+**A card whose work meets a criterion names those tests in its Acceptance.** Without
 that floor, the tests that matter most are the ones skipped, because they are also the awkward
 ones, a clock to inject, a database to run, a stub to stand up, and the feature already works when
 it is clicked.
@@ -179,7 +180,7 @@ produced, and so does `PlatformAuth`, its C# twin in `libs/dotnet/PlatformAuth/`
 
 **Browser tests drive the real stack.** The suite in `e2e/` is Playwright, run through Caddy on
 `https://platform.test` the way a person would use the platform, in full in continuous integration,
-on four workers, and on the Mac mini as the tests a change can reach, which `scripts/dev/gate.sh`
-picks. The browser ignores TLS errors rather than trusting Caddy's local certificate
-authority, since TLS is covered by `curl --cacert`; how to run it and its fixtures are in
-`e2e/README.md`.
+on four workers, and in Dev flow's check and `scripts/dev/gate.sh` as the tests a change can
+reach, which `scripts/dev/e2e-scope.sh` picks. The browser ignores TLS errors rather than trusting
+Caddy's local certificate authority, since TLS is covered by `curl --cacert`; how to run it and its
+fixtures are in `e2e/README.md`.

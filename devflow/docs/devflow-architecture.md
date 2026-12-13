@@ -9,8 +9,8 @@ Last updated: 2026 12 02
 Dev flow is the platform's feature for automating development on connected repositories. The owner
 connects a project, plans its work as cards, and agents carry each card as far as the project's
 settings say, from building it to merging it; he follows all of it, and answers what waits for
-him, from Dev flow's pages rather than a terminal. Its first part gives him one list of what waits
-for him, against this repository's current runner, `scripts/agent/`.
+him, from Dev flow's pages rather than a terminal. Its first part gave him one list of what waits
+for him, against the runner this repository was built by before Dev flow built it.
 
 `docs/superpowers/specs/2026-11-14-development-flow-design.md` is the design of the whole
 development flow, the program, its workers and its developer agent, with every decision and its
@@ -40,7 +40,7 @@ shows, with each decision and the reviewer's view spelled out; the platform's fr
 how many wait from the same picture, through the display data the core reads. What it serves, its settings, its database, the vault, the code host and how it
 authenticates are in `devflow/README.md`.
 
-Dev flow read this repository's old runner, `scripts/agent/`, into "Waiting for you" until the
+Dev flow read this repository's old runner, its scripts, into "Waiting for you" until the
 runner retired: that reader, its items, their routes and `projects.bot_login` went with it on
 2026-12-12, and what waits is Dev flow's own since.
 
@@ -812,7 +812,7 @@ owners and modes, so the same commit packs the same bytes and the SHA-256 the pr
 against, its `ETag`, is the commit's.
 
 What this trades: no registry, no image of several GB sent to each machine, and nothing changed
-under `scripts/`, which the merge gate never merges; for a few minutes of building per machine per
+under `scripts/`, which waits for the owner; for a few minutes of building per machine per
 release, and two machines' base images differing in what Debian and npm served on the day each
 built it, while the worker program in them is the same. A registry, when one is worth running, is a
 change of the image's name and of where the program gets it, not of how a worker is told apart, so
@@ -1464,8 +1464,8 @@ brief is one template, the same for every project: how to work, tests first and 
 task, never to push or touch the code host, never to ask but to decide and record each decision,
 what is information rather than an instruction, and the report's form. What is particular to a
 project stays in its repository, its `CLAUDE.md` or `AGENTS.md` and `.devflow/project.json`, and
-the brief only says where. It follows this repository's own implementer, the pick-up-slice skill,
-where that is not specific to this repository.
+the brief only says where. It follows the skill this repository's implementer agents worked
+from before Dev flow, where that was not specific to this repository.
 
 **The report is a form, and decides nothing.** It is a `DevFlow.Protocol` type, and its JSON
 Schema, which the agent is given, is written from that type, so the two cannot drift. .NET can
@@ -1835,7 +1835,7 @@ base and reuses it, so an opening whose answer was lost, or one at the same mome
 second; GitHub refuses a second from the same branch anyway. One by anyone else is never taken for
 the card's: a pull request from a fork can carry the same branch name.
 
-**The body is the templates' layout**, `.claude/skills/pick-up-slice/templates.md`'s Summary with
+**The body is the old runner's layout**, its pull request template's Summary with
 its `Closes` line, which a card of a feature replaces with "Card #<n> of the feature #<parent>.",
 since GitHub's closing keywords close an issue only from a pull request into the default branch and
 the app closes the card itself when it lands, "A card lands in its feature", Tasks, Decisions the agent made, Verification and Follow ups, as the feature
@@ -2019,8 +2019,8 @@ code host's bytes handed to the browser" below.
 ## The merge check
 
 A card merges unattended only when all of round 8's conditions hold, read fresh at the time, and
-the program never guesses in favour of merging. It is the successor of this repository's merge
-gate, `scripts/agent/merge-gate.sh`, and like it is deterministic code that fails closed. The
+the program never guesses in favour of merging. It is the successor of the merge this repository's
+old runner made, and like it is deterministic code that fails closed. The
 order, the reasons and the tables are "The merge check" in `devflow/README.md`.
 
 **One pure function decides, and its caller reads.** `MergeCheck.Decide` takes a record of what was
