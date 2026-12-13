@@ -30,7 +30,7 @@ public sealed class BaseImageTests : IDisposable
     private readonly HttpClient _http;
     private readonly FakeSlotKeys _keys = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero));
-    private readonly StringBuilder _log;
+    private readonly WrittenText _log;
     private readonly Reconciler _reconciler;
 
     public BaseImageTests()
