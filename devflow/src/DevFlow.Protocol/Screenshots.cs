@@ -13,7 +13,8 @@ namespace DevFlow.Protocol;
 /// <param name="Names">Each picture's name, <c>&lt;page&gt;-desktop</c> or <c>&lt;page&gt;-phone</c>,
 /// at <see cref="PageShots.Folder"/> on <see cref="PageShots.Branch"/>; empty when none was
 /// pushed.</param>
-/// <param name="Note">"This project has no pages to show", "The report names no pages", or
+/// <param name="Note">"This project has no pages to show", "The report names no pages", "The
+/// report names no pictures", "No test took a picture of the pages the report names: &lt;pages&gt;", or
 /// "Screenshots could not be taken: &lt;why&gt;"; null when every page was taken.</param>
 public sealed record ResultScreenshots(IReadOnlyList<string>? Names, string? Note);
 
@@ -41,6 +42,14 @@ public static partial class PageShots
 
     /// <summary>What the note says when the report names no page.</summary>
     public const string NoPagesNamed = "The report names no pages";
+
+    /// <summary>What the note says, for a project whose check saves its pictures, when the report
+    /// names neither a picture nor a page.</summary>
+    public const string NoPicturesNamed = "The report names no pictures";
+
+    /// <summary>What the note begins with, for a project whose check saves its pictures, when the
+    /// report names pages and no picture, then the pages: the worker never opens them itself.</summary>
+    public const string NoTestPictures = "No test took a picture of the pages the report names: ";
 
     /// <summary>What the note begins with when a picture was not taken.</summary>
     public const string CouldNot = "Screenshots could not be taken: ";

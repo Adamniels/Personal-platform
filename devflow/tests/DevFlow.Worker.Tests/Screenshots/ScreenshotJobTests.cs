@@ -328,6 +328,189 @@ public sealed class ScreenshotJobTests
         }
     }
 
+    /// <summary>The folder the bench's check leaves its pictures in, for a project that names one.</summary>
+    private const string Shots = "e2e/screenshots/";
+
+    /// <summary>A check that saves each of <paramref name="pictures"/>, such as
+    /// <c>board-desktop</c>, as a PNG in <see cref="Shots"/>, the one Playwright's stand in writes,
+    /// which no commit of the bench holds.</summary>
+    private static string Saves(params string[] pictures) =>
+        "mkdir -p e2e/screenshots"
+        + string.Concat(pictures.Select(picture => $" && printf '%s' '{Convert.ToBase64String(Camera.Png)}' | base64 -d > e2e/screenshots/{picture}.png"));
+
+    /// <summary>A report that passes, naming <paramref name="pictures"/> as its pictures and
+    /// <paramref name="paths"/> as its pages.</summary>
+    private static JsonObject Tested(string[] pictures, params string[] paths)
+    {
+        var report = Report(paths);
+        report["pictures"] = new JsonArray([.. pictures.Select(picture => (JsonNode)picture)]);
+        return report;
+    }
+
+    /// <summary>Where the check saved the picture <paramref name="name"/> in its copy.</summary>
+    private static string Shot(JobPaths paths, string name) => Path.Combine(paths.Check, "e2e", "screenshots", $"{name}.png");
+
+    /// <summary>The paths of the files under the commit's folder on pr-screenshots, sorted.</summary>
+    private static async Task<string[]> Pushed(Bench bench)
+    {
+        var tip = (await bench.RemoteHead(PageShots.Branch))!;
+        return [.. (await Bench.Git(bench.Remote, "ls-tree", "-r", "--name-only", tip)).Split('\n').Order(StringComparer.Ordinal)];
+    }
+
+    [Fact]
+    public async Task TheChecksPicturesAreTheCards()
+    {
+        // The project's check saves its pictures, more than the report names; the report names two
+        // of them, and a page besides.
+        await using var bench = await Bench.Start(
+            check: Saves("board-desktop", "board-phone", "list-desktop", "list-phone", "other-desktop", "other-phone"),
+            start: Start,
+            url: Url,
+            pictures: Shots);
+        var job = await bench.NextJob();
+        Assert.Equal(Shots, job.GetProperty("pictures").GetString());
+        var paths = bench.Folders.For(job.GetProperty("job_id").GetGuid());
+
+        await bench.Build(Agent(Tested(["board", "list"], "/board"))).Run(job, Ct);
+
+        // Those the report names, at both sizes, as the check saved them, under the commit's folder.
+        var head = (await bench.RemoteHead())!;
+        var folder = $"devflow/1/{head[..7]}";
+        Assert.Equal(
+            [$"{folder}/board-desktop.png", $"{folder}/board-phone.png", $"{folder}/list-desktop.png", $"{folder}/list-phone.png"],
+            await Pushed(bench));
+        var tip = (await bench.RemoteHead(PageShots.Branch))!;
+        Assert.Equal(Camera.Png, Blob(bench, $"{tip}:{folder}/board-desktop.png"));
+        Assert.Equal(Camera.Png, Blob(bench, $"{tip}:{folder}/list-phone.png"));
+        var sent = Sent(bench);
+        Assert.Equal(["board-desktop", "board-phone", "list-desktop", "list-phone"], Names(sent));
+        Assert.Null(sent!["note"]);
+
+        // Read from the check's own copy, by a process of the agent's, after the check ran.
+        var agentRuns = bench.AsAgent.Started.Select(started => started.Spec).ToList();
+        var reads = agentRuns.Where(spec => spec.FileName == "head").ToList();
+        Assert.Equal(
+            [Shot(paths, "board-desktop"), Shot(paths, "board-phone"), Shot(paths, "list-desktop"), Shot(paths, "list-phone")],
+            reads.Select(spec => spec.Arguments[^1]));
+        var check = agentRuns.FindIndex(spec => spec is { FileName: "sh" } && spec.Arguments[1].Contains("e2e/screenshots", StringComparison.Ordinal));
+        Assert.InRange(check, 0, agentRuns.IndexOf(reads[0]) - 1);
+
+        // The project is not started, and no page is opened.
+        Assert.Empty(bench.Starter.Started);
+        Assert.Empty(bench.Probe.Asked);
+        Assert.Empty(bench.Pictures);
+        Assert.Equal("succeeded", (await bench.Run()).Result);
+    }
+
+    [Fact]
+    public async Task APictureTheCheckDidNotTakeIsSaid()
+    {
+        // list has no phone picture, gone none at all, and broken's desktop one is not a PNG.
+        await using var bench = await Bench.Start(
+            check: Saves("board-desktop", "board-phone", "list-desktop", "broken-phone") + " && echo oops > e2e/screenshots/broken-desktop.png",
+            start: Start,
+            url: Url,
+            pictures: Shots);
+
+        await bench.RunJob(Agent(Tested(["board", "list", "gone", "broken"], "/board")));
+
+        var head = (await bench.RemoteHead())!;
+        var folder = $"devflow/1/{head[..7]}";
+        Assert.Equal(
+            [$"{folder}/board-desktop.png", $"{folder}/board-phone.png", $"{folder}/broken-phone.png", $"{folder}/list-desktop.png"],
+            await Pushed(bench));
+        var sent = Sent(bench);
+        Assert.Equal(["board-desktop", "board-phone", "list-desktop", "broken-phone"], Names(sent));
+        Assert.Equal(
+            "Screenshots could not be taken: list at phone size: the check saved no e2e/screenshots/list-phone.png; "
+            + "gone at desktop size: the check saved no e2e/screenshots/gone-desktop.png; "
+            + "gone at phone size: the check saved no e2e/screenshots/gone-phone.png; "
+            + "broken at desktop size: the picture is not a PNG of at most 5 MB",
+            sent!["note"]!.GetValue<string>());
+        Assert.Empty(bench.Starter.Started);
+        Assert.Equal("succeeded", (await bench.Run()).Result);
+    }
+
+    [Fact]
+    public async Task APictureInTheCommitIsNotTheChecks()
+    {
+        // The agent commits a picture where the check saves them, and another elsewhere, which the
+        // check copies there: neither was taken by the check of the commit.
+        var committed = Camera.Png.Concat("committed"u8.ToArray()).ToArray();
+        var agent = new ScriptedAgent(
+            async (run, _) =>
+            {
+                Directory.CreateDirectory(Path.Combine(run.WorkingDirectory, "e2e", "screenshots"));
+                Directory.CreateDirectory(Path.Combine(run.WorkingDirectory, "docs"));
+                await File.WriteAllBytesAsync(Path.Combine(run.WorkingDirectory, "e2e", "screenshots", "board-desktop.png"), committed, Ct);
+                await File.WriteAllBytesAsync(Path.Combine(run.WorkingDirectory, "docs", "list.png"), committed.Concat("too"u8.ToArray()).ToArray(), Ct);
+                await Bench.Git(run.WorkingDirectory, "add", "-A");
+                await Bench.Git(run.WorkingDirectory, "commit", "--quiet", "-m", "Add the pictures");
+            },
+            () => AgentResult.Success(Tested(["board", "list"], "/board"), new JsonObject(), "", "oauth_token"));
+        await using var bench = await Bench.Start(
+            check: Saves("board-phone", "list-phone") + " && cp docs/list.png e2e/screenshots/list-desktop.png",
+            start: Start,
+            url: Url,
+            pictures: Shots);
+
+        await bench.RunJob(agent);
+
+        var head = (await bench.RemoteHead())!;
+        var folder = $"devflow/1/{head[..7]}";
+        Assert.Equal([$"{folder}/board-phone.png", $"{folder}/list-phone.png"], await Pushed(bench));
+        var sent = Sent(bench);
+        Assert.Equal(["board-phone", "list-phone"], Names(sent));
+        Assert.Equal(
+            "Screenshots could not be taken: board at desktop size: the commit holds e2e/screenshots/board-desktop.png itself, so the check did not take it; "
+            + "list at desktop size: the picture is a file the commit holds, so the check did not take it",
+            sent!["note"]!.GetValue<string>());
+        Assert.Equal("succeeded", (await bench.Run()).Result);
+    }
+
+    [Fact]
+    public async Task PagesWithoutAPictureAreSaid()
+    {
+        await using var bench = await Bench.Start(check: Saves("board-desktop", "board-phone"), start: Start, url: Url, pictures: Shots);
+
+        await bench.RunJob(Agent(Tested([], "/board", "/habits")));
+
+        // Said, and never made up for by opening the pages.
+        var sent = Sent(bench);
+        Assert.Empty(Names(sent));
+        Assert.Equal("No test took a picture of the pages the report names: /board, /habits", sent!["note"]!.GetValue<string>());
+        Assert.Empty(bench.Starter.Started);
+        Assert.Empty(bench.Probe.Asked);
+        Assert.Empty(bench.Pictures);
+        Assert.Null(await bench.RemoteHead(PageShots.Branch));
+        Assert.Equal("succeeded", (await bench.Run()).Result);
+
+        // A report that names neither pages nor pictures says so.
+        await using var none = await Bench.Start(check: Saves("board-desktop"), start: Start, url: Url, pictures: Shots);
+        await none.RunJob(Agent(Tested([])));
+        Assert.Equal(PageShots.NoPicturesNamed, Sent(none)!["note"]!.GetValue<string>());
+        Assert.Empty(none.Starter.Started);
+    }
+
+    [Fact]
+    public async Task AProjectWithoutAPictureFolderIsAsBefore()
+    {
+        // The check saves pictures and the report names one, but the project names no folder: its
+        // pages are opened as before, and the check's pictures are not read.
+        await using var bench = await Bench.Start(check: Saves("board-desktop", "board-phone"), start: Start, url: Url);
+        var job = await bench.NextJob();
+        Assert.Equal("", job.GetProperty("pictures").GetString());
+
+        await bench.Build(Agent(Tested(["board"], "/habits"))).Run(job, Ct);
+
+        Assert.Single(bench.Starter.Started);
+        Assert.Equal(2, bench.Pictures.Count);
+        var sent = Sent(bench);
+        Assert.Equal(["habits-desktop", "habits-phone"], Names(sent));
+        Assert.Null(sent!["note"]);
+        Assert.Equal("succeeded", (await bench.Run()).Result);
+    }
+
     [Fact]
     public void ANameIsAlwaysSafe()
     {
@@ -370,6 +553,20 @@ public sealed class ScreenshotJobTests
         Assert.Null(BuildJob.Address(Url, "/a\nb"));
         Assert.Null(BuildJob.Address("http://example.com", "/"));
         Assert.Null(BuildJob.Address("file:///etc/passwd", "/"));
+
+        // A report's pictures are names, never paths: at most 10, in its order, a repeat left out,
+        // and each that is not a page's part of a picture's name said.
+        var (names, refused) = BuildJob.Named(Tested(["board", "../etc/passwd", "board", "Board", "a/b", .. Enumerable.Range(1, 9).Select(i => $"p{i}")]));
+        Assert.Equal(["board", "p1", "p2", "p3", "p4", "p5"], names);
+        Assert.Equal(["../etc/passwd: not a picture's name", "Board: not a picture's name", "a/b: not a picture's name"], refused);
+
+        // The job's picture folder is held to a folder inside the copy before it is joined.
+        Assert.Equal("e2e/screenshots", BuildJob.PictureFolder("e2e/screenshots/"));
+        Assert.Equal("shots", BuildJob.PictureFolder("shots"));
+        foreach (var folder in new[] { "", "/", "/tmp/shots", "../shots", "e2e/../../x", "./e2e", "e2e//shots", "e2e\\shots", " e2e", "e2e\n" })
+        {
+            Assert.Null(BuildJob.PictureFolder(folder));
+        }
     }
 
     /// <summary>Pushes a commit to pr-screenshots on the remote adding a file at
