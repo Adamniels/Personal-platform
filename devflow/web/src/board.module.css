@@ -240,6 +240,13 @@ a.cardTitle:hover {
 }
 
 /* A card that needs the owner: the accent outline, in place of its border. */
+/* The whole feature's card, last in its lane: its review and landing, told
+ * apart from the cards by a stronger border. Before .needsYou, which outlines
+ * it in the accent once it waits for the owner. */
+.wholeFeature {
+	border-color: var(--border-strong);
+}
+
 .needsYou {
 	border-color: var(--accent-border);
 }

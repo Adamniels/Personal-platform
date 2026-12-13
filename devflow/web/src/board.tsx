@@ -3,7 +3,8 @@
 // their own last, each lane a row of the five columns' cells. A lane's header has a chevron that
 // hides its cards, its number, its title linking to the feature's page, its state and its steps;
 // a finished feature starts folded to one line. A card shows its number and title, linking to its
-// page, its line and its tags. A cell of more than FOLDED_CARDS cards shows
+// page, its line and its tags. Each feature's lane ends with the card of its last job, "The
+// whole feature", which leads to the feature's page and offers nothing. A cell of more than FOLDED_CARDS cards shows
 // its first ones and a button for the rest, but never in In progress or Needs
 // you; what is opened is the page's own state. Read from the board's route, which reads what Dev flow stored,
 // never GitHub; every text from GitHub is shown as text. See "The board" and "A project's page"
@@ -900,6 +901,9 @@ function Lane({
 							laneName={name}
 							chosen={key === chosen}
 							onItsOwn={lane.kind === "own"}
+							featurePage={
+								lane.kind === "feature" && lane.state !== "not_started"
+							}
 							cards={lane.cards.filter((card) => card.column === key)}
 						/>
 					))}
@@ -1011,6 +1015,7 @@ function Cell({
 	laneName,
 	chosen,
 	onItsOwn,
+	featurePage,
 	cards,
 }: {
 	project: string;
@@ -1020,6 +1025,9 @@ function Cell({
 	laneName: string;
 	chosen: boolean;
 	onItsOwn: boolean;
+	/** Whether its lane is a feature with a page, which the whole
+	 * feature's card leads to. */
+	featurePage: boolean;
 	cards: BoardCard[];
 }) {
 	const element = useRef<HTMLDivElement>(null);
@@ -1089,14 +1097,23 @@ function Cell({
 		>
 			{cards.length === 0 ? null : (
 				<ul id={list} className={styles.cards}>
-					{shown.map((card) => (
-						<CardItem
-							key={card.number}
-							project={project}
-							card={card}
-							move={moveOf(card, onItsOwn)}
-						/>
-					))}
+					{shown.map((card) =>
+						card.whole_feature ? (
+							<WholeFeatureItem
+								key={card.number}
+								project={project}
+								card={card}
+								page={featurePage}
+							/>
+						) : (
+							<CardItem
+								key={card.number}
+								project={project}
+								card={card}
+								move={moveOf(card, onItsOwn)}
+							/>
+						),
+					)}
 				</ul>
 			)}
 			{folds ? (
@@ -1113,6 +1130,58 @@ function Cell({
 				</Button>
 			) : null}
 		</div>
+	);
+}
+
+/** The card of a feature's last job, the review and landing of the whole
+ * feature, last in its lane: "Feature #<n>" in mono and its title, both
+ * leading to the feature's page, or to the parent on GitHub while the
+ * feature is not started and has no page, and its line. Told apart from the
+ * cards by its stronger border; one in Needs you still takes the accent
+ * outline. It offers nothing, so it has no menu and is never dragged: the
+ * owner merges a feature from "Waiting for you" or its page. */
+function WholeFeatureItem({
+	project,
+	card,
+	page,
+}: {
+	project: string;
+	card: BoardCard;
+	/** Whether the feature has a page, which it is not before it started. */
+	page: boolean;
+}) {
+	const classes = [
+		styles.card,
+		styles.wholeFeature,
+		card.column === "needs_you" && styles.needsYou,
+	]
+		.filter(Boolean)
+		.join(" ");
+	const link = (className: string | undefined, children: string) =>
+		page ? (
+			<PageLink className={className} href={featurePath(project, card.number)}>
+				{children}
+			</PageLink>
+		) : linkable(card.web_url) ? (
+			<a
+				className={className}
+				href={card.web_url}
+				target="_blank"
+				rel="noreferrer"
+			>
+				{children}
+			</a>
+		) : (
+			<span className={className}>{children}</span>
+		);
+	return (
+		<li className={classes}>
+			<div className={styles.cardTop}>
+				{link(styles.number, `Feature #${card.number}`)}
+			</div>
+			{link(styles.cardTitle, card.title)}
+			<p className={styles.line}>{card.line}</p>
+		</li>
 	);
 }
 
