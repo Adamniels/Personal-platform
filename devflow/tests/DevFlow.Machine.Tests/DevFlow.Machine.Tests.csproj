@@ -23,12 +23,12 @@
     <ProjectReference Include="../DevFlow.Tests/DevFlow.Tests.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The fake docker, a shell script each test copies to a folder of its own; see FakeDocker in
+    <!-- The fake docker, a shell script each test links into a folder of its own; see FakeDocker in
          Support.cs. -->
     <None Include="FakeDocker/docker" CopyToOutputDirectory="PreserveNewest" />
     <!-- The fake codesign the self-update tests run; see FakeCodesign in Support.cs. -->
     <None Include="FakeCodesign/codesign" CopyToOutputDirectory="PreserveNewest" />
-    <!-- The fake of each command install.sh runs, copied under each name; see InstallMachine in
+    <!-- The fake of each command install.sh runs, linked under each name; see InstallMachine in
          InstallScriptTests.cs. -->
     <None Include="FakeInstall/fake" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

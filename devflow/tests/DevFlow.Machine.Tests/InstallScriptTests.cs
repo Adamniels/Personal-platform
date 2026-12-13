@@ -321,8 +321,7 @@ internal sealed class InstallMachine : IDisposable
         foreach (var name in FakeCommands.Concat(docker ? ["docker"] : []))
         {
             var fake = System.IO.Path.Combine(Fakes, name);
-            File.Copy(System.IO.Path.Combine(AppContext.BaseDirectory, "FakeInstall", "fake"), fake);
-            File.SetUnixFileMode(fake, (UnixFileMode)Convert.ToInt32("755", 8));
+            Support.LinkFake(fake, "FakeInstall", "fake");
         }
 
         foreach (var tool in Tools)

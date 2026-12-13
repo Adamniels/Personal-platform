@@ -22,8 +22,9 @@
 #
 # A command it has no answer for exits 125, as docker does for a command it does not know.
 here=$(dirname "$0")
-for argument in "$@"; do printf '%s\t' "$argument"; done >> "$here/calls"
-printf '\n' >> "$here/calls"
+# The line is written at once, so calls made at the same time never mix theirs.
+call=$(for argument in "$@"; do printf '%s\t' "$argument"; done)
+printf '%s\n' "$call" >> "$here/calls"
 for last in "$@"; do :; done
 file() { printf '%s' "$1" | tr '/:' '__'; }
 answer() {
