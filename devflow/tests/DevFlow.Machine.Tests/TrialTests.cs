@@ -62,7 +62,8 @@ public sealed class TrialTests
         // default branch's, as a worker's is built, and starts its worker with a key of its own.
         Assert.Equal(Every, await clock.NextWait());
         await Eventually(() => docker.RunKeys.Any(started => started.Name == Name));
-        var built = Assert.Single(docker.Calls, call => call[0] == "build");
+        // The project's own worker is built right after it, so only the trial's tag is asked for.
+        var built = Assert.Single(docker.Calls, call => call[0] == "build" && call.Contains(Tag));
         Assert.Equal(["build", "--build-arg", $"DEVFLOW_BASE={Image}", "--build-arg", $"DEVFLOW_RECIPE_VERSION={Commit}", "-t", Tag, "-"], built);
         Assert.Equal(TrialRecipe, Encoding.UTF8.GetString(docker.BuildBytes(Tag)));
         var started = Assert.Single(docker.Calls, call => call[0] == "run" && call.Contains(Name));
