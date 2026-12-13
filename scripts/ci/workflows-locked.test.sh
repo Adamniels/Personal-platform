@@ -503,5 +503,55 @@ check "sample links" "devflow/README.md:1: docs/gone.md#part
 devflow/README.md:3: High-level/docs/old.md
 devflow/README.md:4: devflow/docs/missing.md" broken_links "$tmp/links" devflow/README.md
 
+# pg_disk <file>...: prints, per file and step in order, each Postgres setting the step turns off
+# with ALTER SYSTEM, its reload, the host it reaches through PGHOST and its condition, and the
+# name of a step that runs `dotnet test`. dotnet.yml's own throwaway Postgres, the service
+# container on 127.0.0.1, is to stop waiting for the disk as a worker's does, before the tests, and
+# only when the service has one. Comment lines are skipped.
+pg_disk() {
+  awk '
+    function base(f) { sub(/.*\//, "", f); return f }
+    FNR == 1 { step = ""; cond = ""; host = "" }
+    /^[ \t]*#/ { next }
+    /^ *- name: / { step = $0; sub(/^ *- name: */, "", step); cond = ""; host = "" }
+    /^ *if: / && step != "" { cond = $0; sub(/^ *if: */, "", cond) }
+    /^ *PGHOST: / && step != "" { host = $0; sub(/^ *PGHOST: */, "", host) }
+    match($0, /ALTER SYSTEM SET [a-z_]+ *= *off/) {
+      s = substr($0, RSTART + 17, RLENGTH - 17); sub(/ *=.*/, "", s)
+      printf "%s: %s: %s off, on %s if %s\n", base(FILENAME), step, s, host, cond
+    }
+    /pg_reload_conf\(\)/ { printf "%s: %s: reload\n", base(FILENAME), step }
+    /dotnet test/ { printf "%s: %s: dotnet test\n", base(FILENAME), step }
+  ' "$@"
+}
+
+check "CI's test Postgres does not wait for the disk" "dotnet.yml: Create the database and roles: fsync off, on 127.0.0.1 if inputs.postgres
+dotnet.yml: Create the database and roles: synchronous_commit off, on 127.0.0.1 if inputs.postgres
+dotnet.yml: Create the database and roles: full_page_writes off, on 127.0.0.1 if inputs.postgres
+dotnet.yml: Create the database and roles: reload
+dotnet.yml: Test: dotnet test" pg_disk "$workflows/dotnet.yml"
+# And no other workflow's Postgres is given them, such as e2e.yml's or the hosted check's.
+check "no other workflow turns Postgres's disk off" "" bash -c 'grep -l "ALTER SYSTEM" "$@" | grep -v "/dotnet\.yml$"' _ "${real[@]}"
+
+cat > "$tmp/pg.yml" <<'EOF'
+jobs:
+  check:
+    steps:
+      - name: Test
+        run: dotnet test --no-build --no-restore
+      - name: Too late
+        if: inputs.postgres
+        env:
+          PGHOST: db.example
+        run: |
+          # ALTER SYSTEM SET fsync = off; in a comment is not a command
+          psql <<'SQL'
+          ALTER SYSTEM SET fsync = off;
+          ALTER SYSTEM SET synchronous_commit = on;
+          SQL
+EOF
+check "sample Postgres settings" "pg.yml: Test: dotnet test
+pg.yml: Too late: fsync off, on db.example if inputs.postgres" pg_disk "$tmp/pg.yml"
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
