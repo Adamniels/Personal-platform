@@ -6461,6 +6461,64 @@ def test_a_features_flaky_ci_is_run_again(
     _look(page, "feature-ci-run-again-passed")
 
 
+def test_the_board_shows_the_whole_feature(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """A feature whose cards have landed, reviewed and green, is mine to
+    merge: its cards are in Done, and its lane ends with the whole feature in
+    Needs you, which leads to the feature's page and offers nothing. See "The
+    whole feature" in devflow/README.md."""
+    register_and_log_in(page, invite_code, base_url)
+    project, _, _ = _reviewed_feature(
+        page,
+        base_url,
+        devflow_world,
+        _verdict("approve"),
+        titles=("Merge the feature", "Show the merge"),
+    )
+
+    page.goto(f"/devflow/projects/{project}")
+    lane = page.get_by_role("region", name="Board", exact=True).get_by_role(
+        "region", name="Feature #60", exact=True
+    )
+    # The state beside its title stays.
+    expect(lane.locator("header")).to_contain_text("Ready for you")
+    _board_column(page, "Done")
+    done = _board_cell(page, "Feature #60", "Done").get_by_role(
+        "listitem", include_hidden=True
+    )
+    expect(done).to_have_count(2)
+    expect(done).to_contain_text(["#61", "#62"])
+
+    _board_column(page, "Needs you")
+    whole = _board_cell(page, "Feature #60", "Needs you").get_by_role(
+        "listitem", include_hidden=True
+    )
+    expect(whole).to_have_count(1)
+    expect(whole).to_contain_text("The whole feature")
+    expect(whole).to_contain_text("Approved. Merge it from Waiting for you")
+    for name in ("Feature #60", "The whole feature"):
+        expect(whole.get_by_role("link", name=name, exact=True)).to_have_attribute(
+            "href", f"/devflow/projects/{project}/features/60"
+        )
+    expect(whole.get_by_role("button")).to_have_count(0)
+    # It counts in its column, and nothing is in progress.
+    if viewport == "desktop":
+        columns = (
+            page.get_by_role("region", name="Board", exact=True)
+            .get_by_role("list", name="Columns")
+            .get_by_role("listitem")
+        )
+        expect(columns).to_have_text(
+            ["Backlog0", "Queued0", "In progress0", "Needs you1", "Done2"]
+        )
+    _look(page, "board-whole-feature")
+
+    # It leads to the feature's page.
+    whole.get_by_role("link", name="The whole feature", exact=True).click()
+    expect(page).to_have_url(re.compile(rf"/devflow/projects/{project}/features/60$"))
+
+
 def test_i_merge_a_feature_into_main(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
