@@ -90,6 +90,55 @@ public static class BoardPlace
         };
     }
 
+    /// <summary>
+    /// Where the card of <paramref name="feature"/>'s last job, the review and landing of the whole
+    /// feature, is, by the table in "The board" in devflow/README.md. It waits in Queued for the
+    /// cards Dev flow builds that are not done, by <paramref name="cards"/>, the feature's, named in
+    /// their order; the owner's step is neither named nor waited for, since a feature is reviewed
+    /// and landed without it. It carries no tag: its lane's header says the rest.
+    /// </summary>
+    /// <param name="cards">The feature's cards, in any order.</param>
+    /// <param name="mostRounds">The fix rounds the project gives a whole feature.</param>
+    /// <param name="zone">The user's zone, which a date is said in.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A state with no row in the table.</exception>
+    public static BoardPlacement OfFeature(BoardFeature feature, IEnumerable<BoardEntry> cards, int mostRounds, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(feature);
+        ArgumentNullException.ThrowIfNull(cards);
+        ArgumentNullException.ThrowIfNull(zone);
+        List<string> left = [.. cards
+            .Where(card => card.State != "done" && !card.IsOwnerStep)
+            .OrderBy(card => card.Position)
+            .ThenBy(card => card.Number)
+            .Select(card => string.Create(CultureInfo.InvariantCulture, $"#{card.Number}"))];
+        var waits = left.Count > 0 ? $"Waits for {CardPicker.Listed(left)}" : null;
+        var (column, line) = feature.State switch
+        {
+            BoardLanes.NotStarted or "ignored" => (BoardColumns.Backlog, "Waits for its cards"),
+            "queued" => (BoardColumns.Queued, waits ?? feature.Reason ?? "Queued"),
+            "held" => (BoardColumns.Queued, waits ?? Held),
+            "building" => (BoardColumns.Queued, waits ?? "Its cards are done. Next: the whole feature"),
+            "bringing_in" => (BoardColumns.InProgress, "Bringing in the default branch"),
+            "resolving" => (BoardColumns.InProgress, "Resolving a conflict"),
+            // As a card's review, it carries the round the last fix left, and none before any.
+            "reviewing" => (BoardColumns.InProgress, feature.FixRounds > 0 ? Rounds("Reviewing", feature.FixRounds, mostRounds) : "Reviewing"),
+            "fixing" => (BoardColumns.InProgress, feature.FixRound is { } round ? Rounds("Fixing", round, mostRounds) : "Fixing"),
+            "waiting_for_owner" when WaitsForCi(feature.Reason) => (BoardColumns.InProgress, "Waits for CI"),
+            "waiting_for_owner" => (BoardColumns.NeedsYou, feature.Reason ?? "Waits for you"),
+            "ready" => (BoardColumns.NeedsYou, "Approved. Merge it from Waiting for you"),
+            "merged" => (BoardColumns.Done, $"Merged · {Day(feature.ChangedAt, zone)}"),
+            "closed" => (BoardColumns.Done, "Closed"),
+            _ => throw new ArgumentOutOfRangeException(nameof(feature), feature.State, "not a feature's state"),
+        };
+        return new BoardPlacement(column, line, []);
+    }
+
+    /// <summary>Whether a feature waiting for the owner waits only for CI on its head: CI running,
+    /// not reported yet, or its failed jobs running again. Everything else is the owner's.</summary>
+    private static bool WaitsForCi(string? reason) =>
+        reason is Merging.MergeCheck.CiRunning or Merging.MergeCheck.CiNotYet
+        || (reason?.EndsWith(Merging.CiRerun.RunningAgain, StringComparison.Ordinal) ?? false);
+
     private static string Rounds(string what, int round, int most) =>
         string.Create(CultureInfo.InvariantCulture, $"{what}, round {round} of {most}");
 
