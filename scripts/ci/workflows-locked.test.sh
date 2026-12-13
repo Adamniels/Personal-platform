@@ -347,15 +347,14 @@ scripts/ci/x.sh:1:bash \"\$here/$rel/services.sh\" areas" old_paths "$tmp/refs"
 # history and keep the names.
 #
 # The exclusions after those two are for now: what the next cards of "Dev flow: the runner
-# retires" delete or rewrite, Dev flow's reader of the runner with its tests and docs (#564), the
-# memory (#565), and the docs that say how the platform is built (#566). #566 removes them, so
-# only the history stays excluded.
+# retires" delete or rewrite, Dev flow's reader of the runner with its tests and docs (#564), and
+# the docs that say how the platform is built (#566). #566 removes them, so only the history
+# stays excluded.
 runner_names() {
   git -C "$1" grep -nE 'scripts/agen[t]/|pick-up-slic[e]|review-featur[e]|\.claude/agents/reviewe[r]\.md' \
     -- . ':(exclude)docs/superpowers' ':(exclude)contracts/github' \
     ':(exclude)devflow/src/DevFlow/Runner' ':(exclude)devflow/tests/DevFlow.Tests/Runner' \
     ':(exclude)devflow/README.md' ':(exclude)devflow/docs/devflow-architecture.md' \
-    ':(exclude).claude/memory' \
     ':(exclude)AGENTS.md' ':(exclude)CLAUDE.md' \
     ':(exclude)High-level/docs/agent-workflow.md' ':(exclude)High-level/docs/how-we-build.md'
 }
