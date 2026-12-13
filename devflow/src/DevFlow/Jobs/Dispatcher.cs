@@ -714,7 +714,7 @@ public sealed partial class Dispatcher(
 
         var brief = Brief.Developer(
             new BriefCard(claimed.Number, claimed.Title, claimed.Body),
-            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges),
+            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges, facts.Pictures),
             claimed.Comments,
             claimed.Feature,
             claimed.SentBack,
@@ -850,7 +850,7 @@ public sealed partial class Dispatcher(
 
         var brief = Brief.FeatureFixer(
             claimed.Feature,
-            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges),
+            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges, facts.Pictures),
             new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsFeature));
         return new Job(
             claimed.RunId,
@@ -886,7 +886,7 @@ public sealed partial class Dispatcher(
 
         var brief = Brief.Fixer(
             new BriefCard(claimed.Number, claimed.Title, claimed.Body),
-            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges),
+            new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges, facts.Pictures),
             new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsCard, claimed.Recheck, claimed.Trial),
             claimed.Feature,
             claimed.Reading,
@@ -924,7 +924,7 @@ public sealed partial class Dispatcher(
         }
 
         var card = new BriefCard(claimed.Number, claimed.Title, claimed.Body);
-        var brief = Brief.Reviewer(card, new ReviewFacts(claimed.Commit, claimed.Branch, claimed.Base, claimed.Earlier.Count), claimed.Feature, claimed.Reading);
+        var brief = Brief.Reviewer(card, new ReviewFacts(claimed.Commit, claimed.Branch, claimed.Base, claimed.Earlier.Count, facts.Pictures.Length > 0), claimed.Feature, claimed.Reading);
         using var report = JsonDocument.Parse(claimed.Report);
         return new Job(
             claimed.RunId,

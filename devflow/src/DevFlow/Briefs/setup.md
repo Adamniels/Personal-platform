@@ -30,8 +30,8 @@ FROM ${DEVFLOW_BASE}
   need, and runs them. Containers cannot be started inside a worker.
 - Pin what you install to the version the project names where it names one.
 
-**`.devflow/project.json`, how a card is checked and the project started.** Exactly these five
-fields and no other:
+**`.devflow/project.json`, how a card is checked and the project started.** These five
+fields, and `pictures` where the check saves pictures, and no other:
 
 ```json
 {"version": 1, "check": "<command>", "start": "<command or empty>", "url": "<http://localhost… or empty>", "check_paths": ["<path prefix>"]}
@@ -56,6 +56,13 @@ fields and no other:
   every start, so a page behind an id has one path every time, such as `/horses/1/plan`: an agent
   names that path in its report, and the worker opens it on a fresh start, where only what
   `start` creates exists.
+- `pictures` is the folder, from the repository's top, that the check leaves its pictures in, such
+  as `e2e/screenshots/`. Write `pictures` only when the project's check already saves pictures
+  at the two sizes, each page full length as `<name>-desktop.png`, 1280 pixels wide, and
+  `<name>-phone.png`, 390 pixels wide: a card's pictures are then the ones its tests took in the
+  worker's check, and the project is not started for them. Otherwise leave it out. Keep `start`
+  and `url` all the same: the check of the setup still starts the project with them and takes its
+  picture of the address.
 
 **A check that fits.** A large project's full check can take longer than a check may run, so
 write a check that runs only what a change can reach and keeps its build caches. Scoping is a
