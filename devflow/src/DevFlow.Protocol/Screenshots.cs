@@ -83,6 +83,18 @@ public static partial class PageShots
         return cut.Length == 0 ? "home" : cut;
     }
 
+    /// <summary>What a page's part of a picture's name matches, and so each name of a report's
+    /// <c>pictures</c>, as the schema the agent answers in says: lowercase ASCII letters and digits
+    /// in runs joined by single hyphens, at most <see cref="MostNameLength"/> long.</summary>
+    public const string PagePattern = "^[a-z0-9]+(-[a-z0-9]+)*$";
+
+    /// <summary>Whether <paramref name="name"/> is a page's part of a picture's name, as a name in a
+    /// report's <c>pictures</c> must be: <see cref="PagePattern"/>, at most
+    /// <see cref="MostNameLength"/> long. Never a path, so a file is always found by joining it to a
+    /// folder.</summary>
+    public static bool IsPage(string? name) =>
+        name is not null && name.Length <= MostNameLength && PageName().IsMatch(name);
+
     /// <summary>Whether <paramref name="name"/> is a picture's name these rules make: a page's
     /// part, then <c>-desktop</c> or <c>-phone</c>.</summary>
     public static bool IsName(string? name) =>
@@ -90,6 +102,10 @@ public static partial class PageShots
 
     [GeneratedRegex(@"^(?<page>[a-z0-9]+(-[a-z0-9]+)*)-(desktop|phone)\z", RegexOptions.CultureInvariant)]
     private static partial Regex PictureName();
+
+    // \z rather than $, which also matches before a last newline.
+    [GeneratedRegex(@"^[a-z0-9]+(-[a-z0-9]+)*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PageName();
 }
 
 /// <summary>A size a page is taken at, named for the end of its pictures' names.</summary>

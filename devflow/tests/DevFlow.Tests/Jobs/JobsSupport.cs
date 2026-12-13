@@ -215,6 +215,7 @@ internal sealed class Jobs : IAsyncDisposable
         ["decisions"] = new JsonArray(new JsonObject { ["chosen"] = "A plain sentence", ["alternative"] = "An illustration", ["why"] = "Nothing else on the page is drawn", ["for_owner"] = false }),
         ["tests"] = new JsonArray(new JsonObject { ["what"] = "list.test.tsx", ["result"] = "passed" }),
         ["pages"] = new JsonArray(new JsonObject { ["path"] = "/habits", ["why"] = "The empty state shows there", ["looked"] = true }),
+        ["pictures"] = new JsonArray(),
         ["installed"] = new JsonArray(),
         ["follow_ups"] = new JsonArray("Count the habits in the title"),
         ["replies"] = new JsonArray(),

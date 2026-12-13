@@ -32,6 +32,11 @@ public enum ReportOutcome
 /// <param name="Decisions">Each decision the agent made.</param>
 /// <param name="Tests">Each test written or run, and its result.</param>
 /// <param name="Pages">The pages the change affects, and whether the agent looked at each.</param>
+/// <param name="Pictures">For a project whose check saves pictures, the names of those that show
+/// what the card changed, the most telling first, each a page's part of a picture's name without
+/// its size, such as <c>board-whole-feature</c>; empty for any other, and on a report stored before
+/// it. Data, never a path: the worker takes the first <see cref="PageShots.MostPages"/> of them from
+/// its own check, see "Screenshots" in devflow/README.md.</param>
 /// <param name="Installed">Each tool the agent installed.</param>
 /// <param name="FollowUps">Work it suggests that is not this card's.</param>
 /// <param name="Replies">Its answer to each finding of a review and each of the owner's comments,
@@ -45,6 +50,7 @@ public sealed record Report(
     IReadOnlyList<ReportDecision> Decisions,
     IReadOnlyList<ReportTest> Tests,
     IReadOnlyList<ReportPage> Pages,
+    IReadOnlyList<string> Pictures,
     IReadOnlyList<string> Installed,
     IReadOnlyList<string> FollowUps,
     IReadOnlyList<ReportReply> Replies,
@@ -61,6 +67,8 @@ public sealed record Report(
     {
         var schema = Form.Schema<Report>("Dev flow's developer report");
         schema["properties"]!["pages"]!["items"]!["properties"]!["path"]!["pattern"] = ReportPage.PathPattern;
+        schema["properties"]!["pictures"]!["items"]!["pattern"] = PageShots.PagePattern;
+        schema["properties"]!["pictures"]!["items"]!["maxLength"] = PageShots.MostNameLength;
         return schema;
     }
 
@@ -78,12 +86,13 @@ public sealed record Report(
     /// Reads a report as it was stored, for showing it or acting on it later, never for judging a
     /// run: as <see cref="TryRead(JsonElement, out Report?, out string?)"/>, except that a reply
     /// stored before replies named labels, <c>{finding, answer}</c>, still reads, with its words in
-    /// <see cref="ReportReply.StoredFinding"/> and an empty <c>to</c>. Nothing stored is rewritten. False
-    /// when it does not read even so.
+    /// <see cref="ReportReply.StoredFinding"/> and an empty <c>to</c>, and a report stored before
+    /// <c>pictures</c> reads with none. Nothing stored is rewritten. False when it does not read even
+    /// so.
     /// </summary>
     public static bool TryReadStored(JsonElement stored, [NotNullWhen(true)] out Report? read)
     {
-        var (current, old) = Form.Stored(stored, addReplies: false);
+        var (current, old) = Form.Stored(WithPictures(stored), addReplies: false);
         if (!TryRead(current, old, out var parsed, out _))
         {
             read = null;
@@ -92,6 +101,20 @@ public sealed record Report(
 
         read = parsed with { Replies = Form.WithFindings(parsed.Replies, old) };
         return true;
+    }
+
+    /// <summary><paramref name="stored"/> with an empty <c>pictures</c> where a report stored before
+    /// it has none; anything else as it is.</summary>
+    private static JsonElement WithPictures(JsonElement stored)
+    {
+        if (stored.ValueKind != JsonValueKind.Object || stored.TryGetProperty("pictures", out _)
+            || JsonNode.Parse(stored.GetRawText()) is not JsonObject report)
+        {
+            return stored;
+        }
+
+        report["pictures"] = new JsonArray();
+        return JsonSerializer.SerializeToElement(report);
     }
 
     private static bool TryRead(JsonElement report, IReadOnlyDictionary<int, string> old, [NotNullWhen(true)] out Report? read, [NotNullWhen(false)] out string? error)
@@ -136,6 +159,7 @@ public sealed record Report(
         : report.Decisions.Contains(null) ? "decisions"
         : report.Tests.Contains(null) ? "tests"
         : report.Pages.Contains(null) ? "pages"
+        : report.Pictures.Contains(null) ? "pictures"
         : report.Installed.Contains(null) ? "installed"
         : report.FollowUps.Contains(null) ? "follow_ups"
         : report.Replies.Contains(null) ? "replies"

@@ -2145,6 +2145,7 @@ def _report() -> dict:
         "pages": [
             {"path": "/habits", "why": "The empty state shows there", "looked": True}
         ],
+        "pictures": [],
         "installed": [],
         "follow_ups": ["Count the habits in the title"],
         "replies": [],

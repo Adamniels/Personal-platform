@@ -183,6 +183,7 @@ def build_a_card(page: Page, base_url: str, devflow_world, project: str) -> None
             ],
             "tests": [{"what": "list.test.tsx", "result": "passed"}],
             "pages": [],
+            "pictures": [],
             "installed": [],
             "follow_ups": [],
             "replies": [],
