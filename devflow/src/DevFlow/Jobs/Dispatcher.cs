@@ -737,7 +737,8 @@ public sealed partial class Dispatcher(
             run.Limits,
             run.ModelFor(Job.Build),
             Start: facts.Start,
-            Url: facts.Url);
+            Url: facts.Url,
+            Pictures: facts.Pictures);
     }
 
     /// <summary>The reading job for the cards taken to read, or null when none were: the feature's
@@ -869,7 +870,8 @@ public sealed partial class Dispatcher(
             run.ModelFor(Job.FeatureFix),
             ToFix: new JobFix(claimed.FromCommit, claimed.Round),
             Start: facts.Start,
-            Url: facts.Url);
+            Url: facts.Url,
+            Pictures: facts.Pictures);
     }
 
     /// <summary>The fix job for a card taken to fix, or null when none was: a build's job on the
@@ -907,7 +909,8 @@ public sealed partial class Dispatcher(
             run.ModelFor(Job.Fix),
             ToFix: new JobFix(claimed.FromCommit, claimed.Round),
             Start: facts.Start,
-            Url: facts.Url);
+            Url: facts.Url,
+            Pictures: facts.Pictures);
     }
 
     /// <summary>The review job for a card taken to review, or null when none was: the build's
@@ -1019,7 +1022,7 @@ public sealed partial class Dispatcher(
             return null;
         }
 
-        return new RepositoryFacts(branch, project.Check, project.Start, project.Url, clone, committer);
+        return new RepositoryFacts(branch, project.Check, project.Start, project.Url, clone, committer, project.Pictures);
     }
 
     /// <summary>
@@ -1128,7 +1131,7 @@ public sealed partial class Dispatcher(
         return now.AddTicks(-(now.Ticks % 10));
     }
 
-    private sealed record RepositoryFacts(string DefaultBranch, string Check, string Start, string Url, Uri CloneAddress, Committer Committer);
+    private sealed record RepositoryFacts(string DefaultBranch, string Check, string Start, string Url, Uri CloneAddress, Committer Committer, string Pictures);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Handed out the {Kind} of #{Card} of project {ProjectId} as run {RunId}")]
     private static partial void LogHandedOut(ILogger logger, string kind, Guid projectId, int card, Guid runId);

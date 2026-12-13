@@ -2352,6 +2352,10 @@
           "model": {
             "type": "string"
           },
+          "pictures": {
+            "default": "",
+            "type": "string"
+          },
           "push_key": {
             "type": "string"
           },

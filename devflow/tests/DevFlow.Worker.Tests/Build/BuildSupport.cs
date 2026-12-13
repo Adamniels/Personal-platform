@@ -103,11 +103,11 @@ internal sealed class Bench : IAsyncDisposable
     /// handed out. <paramref name="cards"/> are the repository's issues, card 1 unless given. With
     /// <paramref name="read"/> false, the cards are not taken as read, so a reading is the first job.
     /// </summary>
-    public static async Task<Bench> Start(string check = "true", Func<Bench, Task>? before = null, string start = "", string url = "", IReadOnlyList<FakeIssue>? cards = null, bool read = true)
+    public static async Task<Bench> Start(string check = "true", Func<Bench, Task>? before = null, string start = "", string url = "", IReadOnlyList<FakeIssue>? cards = null, bool read = true, string? pictures = null)
     {
         var root = Directory.CreateTempSubdirectory("devflow-build-").FullName;
         var outFile = Path.Combine(root, "out");
-        var jobs = await Jobs.Start(cards ?? [Jobs.Card(1, Title)], projectFile: Jobs.ProjectFile(check.Replace(Out, outFile, StringComparison.Ordinal), start, url), read: read);
+        var jobs = await Jobs.Start(cards ?? [Jobs.Card(1, Title)], projectFile: Jobs.ProjectFile(check.Replace(Out, outFile, StringComparison.Ordinal), start, url, pictures: pictures), read: read);
         try
         {
             var repository = new Repository(Reading.Installation, Reading.RepositoryId, "Adamniels", "Personal-platform");
