@@ -1565,6 +1565,7 @@ export interface components {
             tags: string[];
             title: string;
             web_url: string;
+            whole_feature: boolean;
         };
         BoardColumn: {
             /** Format: int32 */

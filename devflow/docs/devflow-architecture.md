@@ -674,6 +674,19 @@ labelled ones, for a Backlog of what is not started and a Done of what was close
 read stores them, see "Reading and the snapshot" above, and the route still reads only the
 database.
 
+**Why the last job has a card.** A feature ends with a job no card of it is: once its cards are
+done, Dev flow brings the default branch in, reviews the whole feature, fixes it and waits for CI,
+see "The end of a feature". With only the feature's cards on the board, every one of them sat in
+Done while that ran, so the board said nothing was in progress while Dev flow was working, and the
+one hint was the state beside the lane's title; the owner could not tell what ran or when the
+feature was his to merge. So each feature's lane holds, last, a card for the whole feature, there
+from the start and waiting for its cards, which moves through the columns as the feature's state
+does and counts in them. It is derived from the feature's stored state, like every column, rather
+than being an issue or a row, so it adds no second record and nothing to hand out; the jobs and
+their order are as they were. It waits for the cards Dev flow builds and not for the owner's
+steps, since a feature is reviewed and landed without them, and it offers nothing: merging a
+feature stays on "Waiting for you" and its page, which show the review and CI the merge depends on.
+
 **Why the actions come from one rule.** Which actions a card or lane offers is answered by the
 board, `BoardActions.For`, and the routes that act, the board's own in "Acting from the page"
 among them, call the same function before acting. The page then never offers what a route would refuse, and a rule changed in

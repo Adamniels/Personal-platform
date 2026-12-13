@@ -652,7 +652,8 @@ def test_a_project_page_follows_the_look(
     when = page.get_by_role("article", name="When it runs", exact=True)
     # The preset, questions, waiting, the daily budget, runs on and four labels.
     expect(settings.get_by_role("term")).to_have_count(9)
-    expect(page.get_by_text("8 cards: 8 queued.")).to_be_visible()
+    # The feature's three cards, the whole feature and the five on their own.
+    expect(page.get_by_text("9 cards: 9 queued.")).to_be_visible()
 
     # The board first, then under it Workers, with "When it runs" over the
     # settings beside it on desktop and under it on phone, where the stat

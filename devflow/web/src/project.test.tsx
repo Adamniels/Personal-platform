@@ -146,6 +146,7 @@ const boardCard = (
 	title: `Card ${number}`,
 	web_url: `https://github.com/Adamniels/Personal-platform/issues/${number}`,
 	card: true,
+	whole_feature: false,
 	column,
 	line,
 	tags: [],

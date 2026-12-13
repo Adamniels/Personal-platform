@@ -1580,14 +1580,16 @@ def test_a_labelled_feature_shows_its_cards_in_order(
     # Its state, in its lane's header.
     expect(feature.locator("header")).to_contain_text("Queued")
 
-    # Its three cards in sub-issue order, queued, the last waiting.
+    # Its three cards in sub-issue order, queued, the last waiting, then the
+    # whole feature, which waits for the three.
     rows = _board_cell(page, "Feature #40", "Queued").get_by_role(
         "listitem", include_hidden=True
     )
-    expect(rows).to_have_count(3)
-    expect(rows).to_contain_text(["#43", "#41", "#42"])
+    expect(rows).to_have_count(4)
+    expect(rows).to_contain_text(["#43", "#41", "#42", "The whole feature"])
     expect(rows.nth(0)).to_contain_text("Store the feature")
     expect(rows.nth(2)).to_contain_text("Waits for #44")
+    expect(rows.nth(3)).to_contain_text("Waits for #43, #41 and #42")
 
     # Under the feature, the card on its own, the issue it waits for in
     # Backlog, and the parent is no card.
@@ -1678,10 +1680,12 @@ def test_a_features_cards_are_built_in_order(
     rows = _board_cell(page, "Feature #60", "Queued").get_by_role(
         "listitem", include_hidden=True
     )
-    expect(rows).to_have_count(2)
-    expect(rows).to_contain_text(["#61", "#63"])
+    # Then the whole feature, which waits for all three.
+    expect(rows).to_have_count(3)
+    expect(rows).to_contain_text(["#61", "#63", "The whole feature"])
     expect(rows.nth(0)).to_contain_text("Waits for #62, earlier in the feature")
     expect(rows.nth(1)).to_contain_text("Waits for #61, earlier in the feature")
+    expect(rows.nth(2)).to_contain_text("Waits for #62, #61 and #63")
 
     # Nothing more for a worker while the first card runs.
     again = page.request.post(
@@ -1829,8 +1833,9 @@ def test_a_feature_is_read_before_it_is_built(
     rows = _board_cell(page, "Feature #60", "Queued").get_by_role(
         "listitem", include_hidden=True
     )
-    expect(rows).to_have_count(2)
-    expect(rows).to_contain_text(["#61", "#62"])
+    # And last the whole feature, which waits for both.
+    expect(rows).to_have_count(3)
+    expect(rows).to_contain_text(["#61", "#62", "The whole feature"])
 
     # The card's page shows its reading: built on the recommendation, the
     # question with the answer chosen and why, and the reading among its runs.
@@ -2478,8 +2483,8 @@ def test_board_holds_and_starts(
     queued = _board_cell(page, "Feature #40", "Queued").get_by_role(
         "listitem", include_hidden=True
     )
-    expect(queued).to_have_count(2)
-    expect(queued).to_contain_text(["#41", "#42"])
+    expect(queued).to_have_count(3)
+    expect(queued).to_contain_text(["#41", "#42", "The whole feature"])
     expect(lane.get_by_role("button", name="Start feature")).to_have_count(0)
 
     # The fake GitHub records both labels as the owner's, never the app's.
@@ -2644,7 +2649,7 @@ def test_board_starts_a_card_at_once_while_github_is_slow(
         page.mouse.up()
         expect(
             board.get_by_role("list", name="Columns").get_by_role("listitem")
-        ).to_have_text(["Backlog2", "Queued3", "In progress0", "Needs you0", "Done0"])
+        ).to_have_text(["Backlog3", "Queued3", "In progress0", "Needs you0", "Done0"])
 
     # At once, while the answer is held: in Queued, saying "Starting…", and
     # said to a screen reader.
@@ -2726,7 +2731,7 @@ def test_board_on_the_phone(page: Page, invite_code: str, base_url: str, devflow
     board = page.get_by_role("region", name="Board", exact=True)
     tabs = board.get_by_role("tablist", name="Columns")
     expect(tabs.get_by_role("tab")).to_have_text(
-        ["Backlog 2", "Queued 2", "In progress 0", "Needs you 1", "Done 0"]
+        ["Backlog 3", "Queued 2", "In progress 0", "Needs you 1", "Done 0"]
     )
     expect(board.get_by_role("list", name="Columns")).to_be_hidden()
     needs_you = tabs.get_by_role("tab", name=re.compile(r"^Needs you \d+$"))
@@ -2784,7 +2789,8 @@ def test_board_folds_a_cell_to_ten_cards(
     page.reload()
 
     # Backlog on their own holds the twelve: its first ten show, then a button
-    # for the other two. The count is every Backlog card, #41 and #42 with them.
+    # for the other two. The count is every Backlog card, #41, #42 and the whole
+    # of feature #40 with them.
     _board_column(page, "Backlog")
     backlog = _board_cell(page, "On their own", "Backlog")
     cards = backlog.get_by_role("listitem")
@@ -2795,7 +2801,7 @@ def test_board_folds_a_cell_to_ten_cards(
         "button", name="Show 2 more in Backlog, On their own", exact=True
     )
     expect(more).to_have_attribute("aria-expanded", "false")
-    count = re.compile(r"^Backlog ?14$")
+    count = re.compile(r"^Backlog ?15$")
     board = page.get_by_role("region", name="Board", exact=True)
     counted = (
         board.get_by_role("tab", name=count)
@@ -6456,6 +6462,64 @@ def test_a_features_flaky_ci_is_run_again(
     _look(page, "feature-ci-run-again-passed")
 
 
+def test_the_board_shows_the_whole_feature(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """A feature whose cards have landed, reviewed and green, is mine to
+    merge: its cards are in Done, and its lane ends with the whole feature in
+    Needs you, which leads to the feature's page and offers nothing. See "The
+    whole feature" in devflow/README.md."""
+    register_and_log_in(page, invite_code, base_url)
+    project, _, _ = _reviewed_feature(
+        page,
+        base_url,
+        devflow_world,
+        _verdict("approve"),
+        titles=("Merge the feature", "Show the merge"),
+    )
+
+    page.goto(f"/devflow/projects/{project}")
+    lane = page.get_by_role("region", name="Board", exact=True).get_by_role(
+        "region", name="Feature #60", exact=True
+    )
+    # The state beside its title stays.
+    expect(lane.locator("header")).to_contain_text("Ready for you")
+    _board_column(page, "Done")
+    done = _board_cell(page, "Feature #60", "Done").get_by_role(
+        "listitem", include_hidden=True
+    )
+    expect(done).to_have_count(2)
+    expect(done).to_contain_text(["#61", "#62"])
+
+    _board_column(page, "Needs you")
+    whole = _board_cell(page, "Feature #60", "Needs you").get_by_role(
+        "listitem", include_hidden=True
+    )
+    expect(whole).to_have_count(1)
+    expect(whole).to_contain_text("The whole feature")
+    expect(whole).to_contain_text("Approved. Merge it from Waiting for you")
+    for name in ("Feature #60", "The whole feature"):
+        expect(whole.get_by_role("link", name=name, exact=True)).to_have_attribute(
+            "href", f"/devflow/projects/{project}/features/60"
+        )
+    expect(whole.get_by_role("button")).to_have_count(0)
+    # It counts in its column, and nothing is in progress.
+    if viewport == "desktop":
+        columns = (
+            page.get_by_role("region", name="Board", exact=True)
+            .get_by_role("list", name="Columns")
+            .get_by_role("listitem")
+        )
+        expect(columns).to_have_text(
+            ["Backlog0", "Queued0", "In progress0", "Needs you1", "Done2"]
+        )
+    _look(page, "board-whole-feature")
+
+    # It leads to the feature's page.
+    whole.get_by_role("link", name="The whole feature", exact=True).click()
+    expect(page).to_have_url(re.compile(rf"/devflow/projects/{project}/features/60$"))
+
+
 def test_i_merge_a_feature_into_main(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
@@ -6570,17 +6634,17 @@ def test_project_board_shows_its_lanes(
     if viewport == "desktop":
         columns = board.get_by_role("list", name="Columns").get_by_role("listitem")
         expect(columns).to_have_text(
-            ["Backlog3", "Queued2", "In progress1", "Needs you1", "Done1"]
+            ["Backlog4", "Queued3", "In progress1", "Needs you1", "Done2"]
         )
     else:
         tabs = board.get_by_role("tablist", name="Columns").get_by_role("tab")
         expect(tabs).to_have_text(
-            ["Backlog 3", "Queued 2", "In progress 1", "Needs you 1", "Done 1"]
+            ["Backlog 4", "Queued 3", "In progress 1", "Needs you 1", "Done 2"]
         )
         expect(board.get_by_role("list", name="Columns")).to_be_hidden()
     expect(
         page.get_by_text(
-            "8 cards: 1 being built, 1 needs you, 2 queued, 3 in backlog, 1 done."
+            "11 cards: 1 being built, 1 needs you, 3 queued, 4 in backlog, 2 done."
         )
     ).to_be_visible()
 
@@ -6616,8 +6680,10 @@ def test_project_board_shows_its_lanes(
     # The feature not started: its issues in Backlog, my step waiting.
     _board_column(page, "Backlog")
     expect(lanes.nth(1).locator("header")).to_contain_text("Not started")
+    # And last the whole feature, waiting for its cards.
     backlog = _board_cell(page, "Feature #80", "Backlog")
-    expect(backlog.get_by_role("listitem")).to_have_count(2)
+    expect(backlog.get_by_role("listitem")).to_have_count(3)
+    expect(backlog.get_by_role("listitem").last).to_contain_text("Waits for its cards")
     expect(_board_card(page, 81)).to_contain_text("Not started")
     # An issue that is no card links to GitHub, having no card's page.
     expect(_board_card(page, 81).get_by_role("link", name="#81")).to_have_attribute(

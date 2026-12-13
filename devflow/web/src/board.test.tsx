@@ -49,6 +49,7 @@ const card = (
 	title: `Card ${number}`,
 	web_url: `${ISSUES}/${number}`,
 	card: true,
+	whole_feature: false,
 	column,
 	line,
 	tags: [],
@@ -330,6 +331,82 @@ describe("the board", () => {
 		expect(backlog.getByText("#570")).toBeTruthy();
 		// A title from GitHub is shown as text.
 		expect(backlog.getByText("<b>Not bold</b>")).toBeTruthy();
+	});
+
+	test("the whole feature's card links to the feature's page", () => {
+		const whole = (number: number, column: string, line: string) =>
+			card(number, column, line, {
+				title: "The whole feature",
+				card: false,
+				whole_feature: true,
+			});
+		renderBoard({
+			columns: COLUMNS([1, 0, 0, 1, 2]),
+			lanes: [
+				lane(
+					600,
+					"waiting_for_owner",
+					[
+						card(601, "done", "Merged · 12 Dec"),
+						card(602, "done", "Merged · 13 Dec"),
+						whole(600, "needs_you", "Review rounds used up"),
+					],
+					{ progress: { merged: 2, total: 2 }, actions: ["review"] },
+				),
+				lane(610, "not_started", [
+					whole(610, "backlog", "Waits for its cards"),
+				]),
+				lane(null, null, []),
+			],
+		});
+
+		// Last in its lane, its line, and both its number and its title lead
+		// to the feature's page.
+		const feature = laneOf("Feature #600");
+		const item = within(cell(feature, "Needs you")).getByRole("listitem");
+		for (const name of ["Feature #600", "The whole feature"]) {
+			expect(
+				within(item).getByRole("link", { name }).getAttribute("href"),
+			).toBe(`/devflow/projects/${ID}/features/600`);
+		}
+		expect(within(item).getByText("Review rounds used up")).toBeTruthy();
+
+		// Told apart from a card, and still outlined when it needs the owner.
+		expect(item.classList.contains(styles.wholeFeature as string)).toBe(true);
+		expect(item.classList.contains(styles.needsYou as string)).toBe(true);
+		expect(rule(".wholeFeature")).toMatch(
+			/border-color:\s*var\(--border-strong\)/,
+		);
+		const built = within(cell(feature, "Done")).getAllByRole("listitem");
+		for (const each of built) {
+			expect(each.classList.contains(styles.wholeFeature as string)).toBe(
+				false,
+			);
+		}
+
+		// It offers nothing: no menu, no button, and it is not dragged. The
+		// lane's own menu stays on its header.
+		expect(within(item).queryByRole("button")).toBeNull();
+		expect(item.getAttribute("draggable")).toBeNull();
+		expect(
+			within(feature).getAllByRole("button", { name: "Actions for #600" }),
+		).toHaveLength(1);
+		// The state beside the feature's title stays.
+		expect(
+			within(feature).getByText("Waiting for you", { selector: "span" }),
+		).toBeTruthy();
+
+		// A feature not started has no page yet: it leads to the parent on
+		// GitHub.
+		const notStarted = within(
+			cell(laneOf("Feature #610"), "Backlog"),
+		).getByRole("listitem");
+		expect(
+			within(notStarted)
+				.getByRole("link", { name: "The whole feature" })
+				.getAttribute("href"),
+		).toBe(`${ISSUES}/610`);
+		expect(within(notStarted).getByText("Waits for its cards")).toBeTruthy();
 	});
 
 	test("a lane collapses and expands", () => {

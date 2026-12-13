@@ -514,6 +514,14 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   when its address is https and plain text when not; its `line` in small text `--text-2`; its
   `tags` as badges, "Your step" in the needs you colours. A card in Needs you takes the
   `--accent-border` outline. Its "…" menu sits beside its number.
+- **The whole feature**, the card last in each feature's lane with `whole_feature` true: its mono
+  "Feature #<n>" and its title "The whole feature", both a link to the feature's page, or, while
+  the lane is `not_started` and the feature has no page, to the parent on GitHub in a new tab; and
+  its `line`. Its 1px border is `--border-strong` rather than `--border`, which tells it apart from
+  the cards, and in Needs you it takes the `--accent-border` outline as a card does. It has no "…"
+  menu, no button on phone and is never dragged, and its line never says "Starting…": the owner
+  merges a feature from "Waiting for you" or its page, and starts it from its lane's header. The
+  state beside the feature's title stays.
 - **The "…" menu** of a card or a lane, `Menu` from `@platform/ui`, its button named "Actions for
   #<n>", lists only what its `actions` hold, in this order: Start, Release or Hold, Back to
   Backlog, Mark for my review or Unmark, Merge, Send back, Done; then, when it offers `priority`,
@@ -2348,7 +2356,8 @@ and what each card and lane offers. Why it is built so is "The board" under "Car
   `{"columns": [{"key", "count"}], "lanes": [...]}`. It reads what is stored, the cards and
   features of "Cards" above and `project_issues`, never GitHub. Another user's project, or none,
   is `404`. The column keys are `backlog`, `queued`, `in_progress`, `needs_you` and `done`, in that
-  order, and a column's `count` counts its cards across every lane, collapsed ones included.
+  order, and a column's `count` counts its cards across every lane, collapsed ones and each
+  feature's whole feature included.
 - A lane is `{"kind", "number", "title", "web_url", "state", "progress", "collapsed", "merged_on", "actions", "cards"}`:
   `kind` is `feature` or `own`; for `own`, `number`, `web_url`, `state` and `progress` are null
   and `title` is "On their own". `state` is a feature's stored state, which the page says in the
@@ -2356,9 +2365,11 @@ and what each card and lane offers. Why it is built so is "The board" under "Car
   is `{"merged", "total"}`, a labelled feature's cards done of all of them, null otherwise.
   `merged_on` is the day a finished feature merged, its `changed_at`, said in the user's zone as
   "2 Dec", for the line it is folded to, and null for every other lane.
-- A card is `{"number", "title", "web_url", "card", "column", "line", "tags", "actions", "merge"}`.
+- A card is `{"number", "title", "web_url", "card", "whole_feature", "column", "line", "tags", "actions", "merge"}`.
   `card` is true when Dev flow holds a card for it, which has a card's page, and false for an issue
-  that is no card, which the page links to on GitHub instead. `merge`
+  that is no card, which the page links to on GitHub instead, and for the whole feature.
+  `whole_feature` is true only for the card of a feature's last job, see "The whole feature"
+  below. `merge`
   is `{"head_commit", "pull_request_number", "base", "decisions"}`, only while the card waits for
   the owner with its pull request, and null otherwise: the commit of the card's newest build or
   fix that succeeded and the branch that run's pull request merges into, as "Waiting for you"
@@ -2394,6 +2405,38 @@ when it or its feature's parent carries `review_label`, and "Priority high" or "
 its priority, an issue's read from its labels as a card's is. Labels are matched whatever their
 case.
 
+**The whole feature**, `BoardPlace.OfFeature`. Each feature's lane, labelled or `not_started`,
+holds last a card for its last job, the review and landing of the whole feature: `whole_feature`
+true, `card` false, its `number` the feature's, its `title` "The whole feature", its `web_url` the
+parent's, no tags, no `actions` and no `merge`. "On their own" holds none. Why it is there is "The
+board" in `docs/devflow-architecture.md`. It is derived from the feature's stored state, its
+`reason`, `fix_round` and `next_fix_round` on each read, as every column is, and is no issue, no row
+and no job: what Dev flow hands out, and in what order, is as before. It waits for the feature's
+cards Dev flow builds that are not `done`, by `position`, which every card but the owner's step is,
+since a feature is reviewed and landed without his steps, see "The end of a feature":
+
+| Feature | Column | Line |
+|---|---|---|
+| `not_started` or `ignored` | Backlog | "Waits for its cards" |
+| `queued`, `held` or `building`, with a card left | Queued | "Waits for #12 and #13", the cards left in their order |
+| `building` with none left | Queued | "Its cards are done. Next: the whole feature" |
+| `queued` with none left | Queued | its reason, or "Queued" |
+| `held` with none left | Queued | "Held" |
+| `bringing_in`, `resolving` | In progress | "Bringing in the default branch", "Resolving a conflict" |
+| `reviewing` | In progress | "Reviewing, round n of m" after fix round n, "Reviewing" before any |
+| `fixing` | In progress | "Fixing, round n of m" for a review's round, "Fixing" for the owner's comment |
+| `waiting_for_owner` waiting only for CI | In progress | "Waits for CI" |
+| `ready` | Needs you | "Approved. Merge it from Waiting for you" |
+| `waiting_for_owner`, otherwise | Needs you | its reason, or "Waits for you" with none |
+| `merged` | Done | "Merged · 13 Dec", the day of its `changed_at` |
+| `closed` | Done | "Closed" |
+
+`m` is the project's `fix_rounds_feature`. A feature waits only for CI while its reason is "CI is
+still running on its commit", "Waiting for CI to report on its commit", or that its failed jobs are
+being run again, see "Reviewing a feature"; every other reason, one he stopped it with among them,
+is his. A state with no row is refused, never placed by default. It counts in its column's
+`count`; a lane's `progress` counts only its cards.
+
 **Lanes**, `BoardLanes.Build`, in this order:
 
 1. Started features, a labelled feature past `queued`, `held` and `ignored` and not merged, by when
@@ -2406,9 +2449,9 @@ case.
 4. "On their own", always last.
 
 A labelled feature's lane holds its cards in sub-issue order, then its sub-issues that are no card,
-by number, such as one closed by hand before it was built. A lane `not_started` holds its
-sub-issues that are no card, by number; a card among them is on its own, tagged "Sub-issue of
-#<n>". "On their own" holds every other card and issue, in the order cards are handed out:
+by number, such as one closed by hand before it was built, then the whole feature. A lane
+`not_started` holds its sub-issues that are no card, by number, then the whole feature; a card
+among them is on its own, tagged "Sub-issue of #<n>". "On their own" holds every other card and issue, in the order cards are handed out:
 `priority: high`, then none, then `priority: low`, each oldest first by number, except its cards
 and issues in Done, which come after the rest by when they ended, the one that ended last first, so the
 ten the page shows of a folded Done are the latest. Done holds the cards
@@ -2435,7 +2478,7 @@ Nothing in Done, and a card that has started, by `CardStore.Started`, offers onl
 `back_to_backlog` or `priority` on its own. A lane offers `start` when it is `not_started`;
 `back_to_backlog` when it is a labelled feature none of whose cards started; `hold` when `queued`
 and `release` when `held`; and `review` or `unreview` by its parent's label. A feature merged or
-closed offers nothing, and "On their own" nothing.
+closed offers nothing, and "On their own" nothing. The whole feature offers nothing, wherever it is.
 
 ## Acting from the page
 

@@ -166,6 +166,9 @@
           },
           "web_url": {
             "type": "string"
+          },
+          "whole_feature": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -173,6 +176,7 @@
           "title",
           "web_url",
           "card",
+          "whole_feature",
           "column",
           "line",
           "tags",

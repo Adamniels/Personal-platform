@@ -145,7 +145,10 @@ public static class CiRerun
 
     /// <summary>What a card or a feature says while its failed jobs run again: tried again, so CI
     /// is read again on the next minute.</summary>
-    public static string Running(IReadOnlyList<string> failed) => $"CI failed on {string.Join(", ", failed)}; Dev flow is running its failed jobs again";
+    public static string Running(IReadOnlyList<string> failed) => $"CI failed on {string.Join(", ", failed)}{RunningAgain}";
+
+    /// <summary>How <see cref="Running"/> ends, which the board reads as waiting for CI.</summary>
+    public const string RunningAgain = "; Dev flow is running its failed jobs again";
 
     /// <summary>What it says when CI failed again on the head after its re-run: the owner's.</summary>
     public static string FailedAgain(string name) => $"CI failed: {name}, again after Dev flow ran its failed jobs again";

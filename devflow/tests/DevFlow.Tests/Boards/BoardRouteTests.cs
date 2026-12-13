@@ -100,8 +100,9 @@ public sealed class BoardRouteTests
         Assert.Equal(
             ["backlog", "queued", "in_progress", "needs_you", "done"],
             board["columns"]!.AsArray().Select(column => (string)column!["key"]!));
-        // Backlog: 21, 30 and 31; queued: 22 and 50; in progress: 11; needs you: 12; done: 40.
-        Assert.Equal([3, 2, 1, 1, 1], board["columns"]!.AsArray().Select(column => (int)column!["count"]!));
+        // Backlog: 21, 30, 31 and the whole of 20; queued: 22, 50 and the whole of 10; in progress:
+        // 11; needs you: 12; done: 40.
+        Assert.Equal([4, 3, 1, 1, 1], board["columns"]!.AsArray().Select(column => (int)column!["count"]!));
         var lanes = board["lanes"]!.AsArray();
         Assert.Equal([10, 20, null], lanes.Select(lane => (int?)lane!["number"]));
 
@@ -110,11 +111,16 @@ public sealed class BoardRouteTests
             ["actions", "cards", "collapsed", "kind", "merged_on", "number", "progress", "state", "title", "web_url"],
             feature.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(("feature", "building", 0, 2), ((string)feature["kind"]!, (string)feature["state"]!, (int)feature["progress"]!["merged"]!, (int)feature["progress"]!["total"]!));
-        Assert.Equal([12, 11], feature["cards"]!.AsArray().Select(card => (int)card!["number"]!));
+        Assert.Equal([12, 11, 10], feature["cards"]!.AsArray().Select(card => (int)card!["number"]!));
+        // Last, the whole feature, which waits for its two cards in their order.
+        var whole = CardOf(board, 10);
+        Assert.Equal(
+            ("The whole feature", false, true, "queued", "Waits for #12 and #11", 0),
+            ((string)whole["title"]!, (bool)whole["card"]!, (bool)whole["whole_feature"]!, (string)whole["column"]!, (string)whole["line"]!, whole["actions"]!.AsArray().Count));
 
         var waiting = CardOf(board, 12);
         Assert.Equal(
-            ["actions", "card", "column", "line", "merge", "number", "tags", "title", "web_url"],
+            ["actions", "card", "column", "line", "merge", "number", "tags", "title", "web_url", "whole_feature"],
             waiting.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(("needs_you", "Approved. Waits for your merge"), ((string)waiting["column"]!, (string)waiting["line"]!));
         // What merging it names and confirms, as "Waiting for you" says it: the commit, the pull
@@ -128,7 +134,7 @@ public sealed class BoardRouteTests
         Assert.Null(CardOf(board, 11)["merge"]);
 
         Assert.Equal(("not_started", "Issue 20"), ((string)lanes[1]!["state"]!, (string)lanes[1]!["title"]!));
-        Assert.Equal([21], lanes[1]!["cards"]!.AsArray().Select(card => (int)card!["number"]!));
+        Assert.Equal([21, 20], lanes[1]!["cards"]!.AsArray().Select(card => (int)card!["number"]!));
 
         var own = lanes[2]!.AsObject();
         Assert.Equal(("own", "On their own"), ((string)own["kind"]!, (string)own["title"]!));

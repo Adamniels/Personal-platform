@@ -39,7 +39,9 @@ public static class BoardStore
                 return null;
             }
 
-            var mostRounds = (await Projects.RunSettings.Read(transaction, projectId, cancellationToken))?.FixRoundsCard ?? Projects.RunSettings.Defaults.FixRoundsCard;
+            var settings = await Projects.RunSettings.Read(transaction, projectId, cancellationToken);
+            var mostRounds = settings?.FixRoundsCard ?? Projects.RunSettings.Defaults.FixRoundsCard;
+            var mostFeatureRounds = settings?.FixRoundsFeature ?? Projects.RunSettings.Defaults.FixRoundsFeature;
             var zone = await DevFlowTime.ZoneOf(transaction, cancellationToken);
             var issues = (await transaction.Connection!.QueryAsync<IssueRow>(new CommandDefinition(
                 """
@@ -53,6 +55,7 @@ public static class BoardStore
             var features = (await transaction.Connection!.QueryAsync<FeatureRow>(new CommandDefinition(
                 """
                 SELECT f.number AS Number, f.title AS Title, f.web_url AS WebUrl, f.state AS State, f.changed_at AS ChangedAt,
+                       f.reason AS Reason, f.fix_round AS FixRounds, f.next_fix_round AS FixRound,
                        (SELECT min(r.started_at) FROM runs r
                         WHERE r.project_id = f.project_id
                           AND (r.feature_number = f.number
@@ -143,9 +146,11 @@ public static class BoardStore
             return BoardLanes.Build(
                 [.. features.Select(feature => new BoardFeature(
                     feature.Number, feature.Title, feature.WebUrl, feature.State, Has(issues.GetValueOrDefault(feature.Number), labels.Review),
-                    feature.StartedAt is { } at ? Utc(at) : null, Utc(feature.ChangedAt)))],
+                    feature.StartedAt is { } at ? Utc(at) : null, Utc(feature.ChangedAt), feature.Reason, feature.FixRounds,
+                    feature.State == "fixing" ? feature.FixRound : null))],
                 entries,
                 mostRounds,
+                mostFeatureRounds,
                 now,
                 zone);
         }, cancellationToken);
@@ -179,7 +184,7 @@ public static class BoardStore
         public int[] WaitsFor { get; init; } = [];
     }
 
-    private sealed record FeatureRow(int Number, string Title, string WebUrl, string State, DateTime ChangedAt, DateTime? StartedAt);
+    private sealed record FeatureRow(int Number, string Title, string WebUrl, string State, DateTime ChangedAt, string? Reason, int FixRounds, int? FixRound, DateTime? StartedAt);
 
     /// <summary>A stored card, set by property, as <see cref="IssueRow"/> is.</summary>
     private sealed class CardRow

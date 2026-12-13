@@ -1,4 +1,7 @@
+using System.Text.RegularExpressions;
+
 using DevFlow.Boards;
+using DevFlow.Merging;
 
 using static DevFlow.Tests.Boards.BoardSupport;
 
@@ -62,5 +65,93 @@ public sealed class BoardPlaceTests
         Assert.Equal("For my review, Priority high", Placed(Card(30) with { ForReview = true, Priority = "high" }).Tags);
         Assert.Equal("Held, For my review, Priority low", Placed(Card(31, "held") with { FeatureForReview = true, Priority = "low" }).Tags);
         Assert.Equal("Your step, Sub-issue of #40, Priority high", Placed(Issue(32) with { OwnerStepLabelled = true, Priority = "high" }, subIssueOf: 40).Tags);
+    }
+
+    /// <summary>Where the whole feature's card is, for <paramref name="feature"/> with
+    /// <paramref name="cards"/>; it carries no tag.</summary>
+    private static (string Column, string Line) Whole(BoardFeature feature, params BoardEntry[] cards)
+    {
+        var placed = BoardPlace.OfFeature(feature, cards, MostFeatureRounds, Stockholm);
+        Assert.Empty(placed.Tags);
+        return (placed.Column, placed.Line);
+    }
+
+    /// <summary>A card of feature 10 at <paramref name="position"/>.</summary>
+    private static BoardEntry Of10(int number, int position, string state = "queued") =>
+        Card(number, state) with { Feature = 10, Position = position, Open = state != "done", EndedAt = state == "done" ? Now.AddDays(-1) : null };
+
+    [Fact]
+    public void TheWholeFeatureWaitsForItsCards()
+    {
+        // The cards Dev flow builds that are not done, in their order, whatever order they come in;
+        // the owner's step, open, is neither named nor holds it.
+        BoardEntry[] cards =
+        [
+            Of10(15, 4),
+            Of10(11, 1, "done"),
+            Of10(14, 3, "owner_step") with { OwnerStepLabelled = true },
+            Of10(12, 2, "building"),
+        ];
+        Assert.Equal(("queued", "Waits for #12 and #15"), Whole(WholeFeature(10, "building"), cards));
+        Assert.Equal(("queued", "Waits for #12 and #15"), Whole(WholeFeature(10, "queued"), cards));
+        Assert.Equal(("queued", "Waits for #12 and #15"), Whole(WholeFeature(10, "held"), cards));
+        Assert.Equal(("queued", "Waits for #15"), Whole(WholeFeature(10, "building"), [.. cards.Where(card => card.Number != 12)]));
+
+        // With every other card done, only the owner's step left open, it is next.
+        BoardEntry[] built = [Of10(11, 1, "done"), Of10(12, 2, "done"), Of10(14, 3, "owner_step") with { OwnerStepLabelled = true }];
+        Assert.Equal(("queued", "Its cards are done. Next: the whole feature"), Whole(WholeFeature(10, "building"), built));
+    }
+
+    [Fact]
+    public void TheWholeFeatureMovesWithItsState()
+    {
+        var merged = new DateTimeOffset(2026, 12, 13, 9, 0, 0, TimeSpan.Zero);
+        BoardEntry[] left = [Of10(11, 1, "done"), Of10(12, 2, "building"), Of10(13, 3)];
+        BoardEntry[] none = [Of10(11, 1, "done"), Of10(12, 2, "done")];
+        var table = new (string What, BoardFeature Feature, BoardEntry[] Cards, string Column, string Line)[]
+        {
+            ("not started", WholeFeature(10, BoardLanes.NotStarted), [], "backlog", "Waits for its cards"),
+            ("ignored", WholeFeature(10, "ignored") with { Reason = "octo-stranger is not a trusted account of this project" }, left, "backlog", "Waits for its cards"),
+            ("queued", WholeFeature(10, "queued"), left, "queued", "Waits for #12 and #13"),
+            ("held", WholeFeature(10, "held"), left, "queued", "Waits for #12 and #13"),
+            ("building, a card left", WholeFeature(10, "building"), left, "queued", "Waits for #12 and #13"),
+            ("building, none left", WholeFeature(10, "building"), none, "queued", "Its cards are done. Next: the whole feature"),
+            // A state with no row of its own goes where a card's same state goes.
+            ("queued, none left", WholeFeature(10, "queued"), [], "queued", "Queued"),
+            ("held, none left", WholeFeature(10, "held"), [], "queued", "Held"),
+            ("bringing in", WholeFeature(10, "bringing_in"), none, "in_progress", "Bringing in the default branch"),
+            ("resolving", WholeFeature(10, "resolving"), none, "in_progress", "Resolving a conflict"),
+            ("reviewing, before any round", WholeFeature(10, "reviewing") with { Reason = "To be reviewed as a whole" }, none, "in_progress", "Reviewing"),
+            ("reviewing, after a round", WholeFeature(10, "reviewing") with { FixRounds = 1 }, none, "in_progress", "Reviewing, round 1 of 2"),
+            ("fixing a round", WholeFeature(10, "fixing") with { FixRounds = 2, FixRound = 2 }, none, "in_progress", "Fixing, round 2 of 2"),
+            ("fixing the owner's comment", WholeFeature(10, "fixing") with { FixRounds = 1, Reason = "The developer is answering your comment" }, none, "in_progress", "Fixing"),
+            ("waiting for CI to run", WholeFeature(10, "waiting_for_owner") with { Reason = MergeCheck.CiRunning }, none, "in_progress", "Waits for CI"),
+            ("waiting for CI to report", WholeFeature(10, "waiting_for_owner") with { Reason = MergeCheck.CiNotYet }, none, "in_progress", "Waits for CI"),
+            ("waiting for CI run again", WholeFeature(10, "waiting_for_owner") with { Reason = CiRerun.Running(["build"]) }, none, "in_progress", "Waits for CI"),
+            ("ready", WholeFeature(10, "ready"), none, "needs_you", "Approved. Merge it from Waiting for you"),
+            ("waiting for the owner", WholeFeature(10, "waiting_for_owner") with { Reason = "Review rounds used up" }, none, "needs_you", "Review rounds used up"),
+            ("CI failed", WholeFeature(10, "waiting_for_owner") with { Reason = "CI failed: build" }, none, "needs_you", "CI failed: build"),
+            ("stopped by him", WholeFeature(10, "waiting_for_owner") with { Reason = "You stopped it" }, none, "needs_you", "You stopped it"),
+            ("waiting, with no reason", WholeFeature(10, "waiting_for_owner"), none, "needs_you", "Waits for you"),
+            ("merged", WholeFeature(10, "merged") with { ChangedAt = merged }, none, "done", "Merged · 13 Dec"),
+            ("closed", WholeFeature(10, "closed"), none, "done", "Closed"),
+        };
+
+        foreach (var row in table)
+        {
+            Assert.Equal((row.What, row.Column, row.Line), (row.What, Whole(row.Feature, row.Cards).Column, Whole(row.Feature, row.Cards).Line));
+        }
+
+        // Every state a feature can have, as its table allows them, and the board's own, has a row.
+        var check = Regex.Match(
+            File.ReadAllText(Repository.Path("devflow", "migrations", "0024_features.sql")),
+            @"state text NOT NULL CHECK \(state IN \(([^)]*)\)\)");
+        Assert.True(check.Success, "the features table's states are read from its CHECK");
+        var states = Regex.Matches(check.Groups[1].Value, "'([a-z_]+)'").Select(match => match.Groups[1].Value).Append(BoardLanes.NotStarted).ToList();
+        Assert.Equal(13, states.Count);
+        Assert.Empty(states.Except(table.Select(row => row.Feature.State)));
+
+        // And a state with no row is refused, never placed somewhere by default.
+        Assert.Throws<ArgumentOutOfRangeException>(() => Whole(WholeFeature(10, "dreaming"), none));
     }
 }
