@@ -109,6 +109,7 @@ public sealed class ScrubTests
             report["handover"] = $"The address is https://ci-user:{UrlEncoded}@service.test.";
             var built = Built.Prepared(report);
             built["check"]!["output"] = $"connecting as {Value}\nTests: 12 passed";
+            built["check"]!["failures"] = $"FAIL logs in as {Value}\n";
             built["usage"]!["note"] = Base64Url;
             built["stderr"] = $"curl: sent Authorization: Basic {Basic}";
             await Built.Run(jobs, built);
@@ -118,9 +119,10 @@ public sealed class ScrubTests
             Assert.Equal("fix", (string)failed["kind"]!);
 
             await NothingHolds(jobs);
-            var runs = string.Join('\n', (await jobs.Runs()).Select(run => $"{run.Report} {run.Reason} {run.CheckOutput} {run.Usage} {run.Stderr}"));
+            var runs = string.Join('\n', (await jobs.Runs()).Select(run => $"{run.Report} {run.Reason} {run.CheckOutput} {run.CheckFailures} {run.Usage} {run.Stderr}"));
             Assert.Contains($"Connected with {Placeholder}", runs, StringComparison.Ordinal);
             Assert.Contains($"connecting as {Placeholder}", runs, StringComparison.Ordinal);
+            Assert.Contains($"FAIL logs in as {Placeholder}", runs, StringComparison.Ordinal);
             Assert.Contains($"could not reach {Placeholder}", runs, StringComparison.Ordinal);
         }
 

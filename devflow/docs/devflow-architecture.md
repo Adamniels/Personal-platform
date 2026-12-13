@@ -1247,6 +1247,21 @@ containers on his machine, so whatever the project's settings, Dev flow never me
 check reads only cards, so no setting can reach it. It is reviewed and fixed like a card's first,
 so what he reads is a reviewed recipe with what it could not settle said plainly.
 
+**A merge waits for the read after it.** A setup is marked done on the minute that follows its
+pull request, while what is recorded of `.devflow/` is the read from before the merge, so for that
+while the project looked as if it needed a setup and had none under way, and a worker that asked
+was handed a second one nobody wanted. Rather than clearing `devflow_valid` at the merge, which
+would undo the setup step on the page for a minute and still let a read asked before the merge
+write its old answer after it, each read records when it asked, and a setup merged since then makes
+the recorded read too old to start a setup on. A stale read cannot pass for a new one, and the
+page shows what was last read.
+
+**A setup no longer needed is stopped, not left.** Left as it was, a setup started on an old read
+would pass its trial and open a second "Set up Dev flow" pull request for the owner to deal with.
+Stopped with why, in the transaction that records `.devflow/` valid, it opens none and asks for
+nothing. It is stopped rather than marked done, since done means merged, and nothing is deleted: its
+branch and any pull request it has stay, since a deletion is the owner's to settle.
+
 **A setup that stopped before its pull request is run again from its step.** The owner's comment
 on its pull request is what runs a stopped setup again, as it is for a stopped card on its issue.
 A setup has no issue, and one that stopped before its pull request opened has nothing on GitHub to

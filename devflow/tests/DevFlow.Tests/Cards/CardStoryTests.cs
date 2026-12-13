@@ -42,6 +42,28 @@ public sealed class CardStoryTests
     }
 
     [Fact]
+    public async Task AFailedCheckCarriesWhatFailed()
+    {
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]);
+        var failed = Built.Prepared(Jobs.Jobs.GoodReport(), checkExit: 1);
+        failed["check"]!["failures"] = "Lines 1 to 3 of 9:\nFAIL one\n";
+        await Built.Run(jobs, failed);
+        jobs.Routes.Time.Advance(TimeSpan.FromMinutes(1));
+        // A check that passed carries none, whatever its worker sent.
+        var passed = Built.Prepared(Built.Report());
+        passed["check"]!["failures"] = "FAIL looks like one\n";
+        await Built.Run(jobs, passed);
+
+        var (_, card) = await Built.Get(jobs, $"/devflow/api/projects/{jobs.Project}/cards/4");
+
+        var runs = card!["runs"]!.AsArray();
+        Assert.Equal(["succeeded", "check_failed"], runs.Select(run => (string)run!["result"]!));
+        Assert.Equal("Lines 1 to 3 of 9:\nFAIL one\n", (string)runs[1]!["check"]!["failures"]!);
+        Assert.True(runs[0]!["check"]!.AsObject().ContainsKey("failures"));
+        Assert.Null(runs[0]!["check"]!["failures"]);
+    }
+
+    [Fact]
     public async Task AFailedRunWithNoStderrCarriesItEmpty()
     {
         await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]);

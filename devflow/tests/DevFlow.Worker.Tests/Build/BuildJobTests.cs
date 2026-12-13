@@ -115,6 +115,43 @@ public sealed class BuildJobTests
     }
 
     [Fact]
+    public async Task AFailedTestFarAboveTheLastLinesIsSentAndKept()
+    {
+        // The failed test at line 3, then 300 lines, so it is not among the last 200.
+        await using var bench = await Bench.Start(check:
+            "echo first; echo '  Failed Cards.ReadsACard [4 ms]'; echo '  Error Message: expected 1'; i=1; while [ $i -le 300 ]; do echo line $i; i=$((i+1)); done; exit 1");
+        var agent = new ScriptedAgent(async (run, _) => await ScriptedAgent.Commit(run, "greeting.txt", "Hello\n", "Add the greeting"));
+
+        await bench.RunJob(agent);
+
+        var check = bench.SentResult()["check"]!;
+        Assert.DoesNotContain("Cards.ReadsACard", (string)check["output"]!, StringComparison.Ordinal);
+        var failures = (string)check["failures"]!;
+        Assert.Contains("Failed Cards.ReadsACard [4 ms]", failures, StringComparison.Ordinal);
+        Assert.Contains("Error Message: expected 1", failures, StringComparison.Ordinal);
+        Assert.Contains("Lines 1 to 12 of 303:", failures, StringComparison.Ordinal);
+        var recorded = await bench.Run();
+        Assert.Equal("check_failed", recorded.Result);
+        Assert.Equal(failures, recorded.CheckFailures);
+    }
+
+    [Fact]
+    public async Task APassedCheckSendsNoFailuresAndAFailedOneWithNoneKnownSendsThemEmpty()
+    {
+        await using (var passing = await Bench.Start(check: "echo 'FAIL looks like one'; exit 0"))
+        {
+            await passing.RunJob(new ScriptedAgent(async (run, _) => await ScriptedAgent.Commit(run, "greeting.txt", "Hello\n", "Add the greeting")));
+            Assert.Null(passing.SentResult()["check"]!["failures"]);
+            Assert.Null((await passing.Run()).CheckFailures);
+        }
+
+        await using var failing = await Bench.Start(check: "echo something went wrong; exit 2");
+        await failing.RunJob(new ScriptedAgent(async (run, _) => await ScriptedAgent.Commit(run, "greeting.txt", "Hello\n", "Add the greeting")));
+        Assert.Equal("", (string)failing.SentResult()["check"]!["failures"]!);
+        Assert.Equal("", (await failing.Run()).CheckFailures);
+    }
+
+    [Fact]
     public async Task WorkChangingAWorkflowIsNotPushedUnlessAllowed()
     {
         const string Workflow = ".github/workflows/ci.yml";

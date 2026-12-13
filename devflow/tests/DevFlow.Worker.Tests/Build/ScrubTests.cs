@@ -19,9 +19,9 @@ public sealed class ScrubTests
     [Fact]
     public async Task TheWorkerScrubsWhatItSends()
     {
-        // The check prints the value it was given; the agent wrote it in its report, Claude's usage
-        // and its standard error, in three forms.
-        await using var bench = await Bench.Start(check: $"echo \"connecting as ${Scrub.Name}\"");
+        // The check prints the value it was given, in its failure too; the agent wrote it in its
+        // report, Claude's usage and its standard error, in three forms.
+        await using var bench = await Bench.Start(check: $"echo \"connecting as ${Scrub.Name}\"; echo \"FAIL logs in as ${Scrub.Name}\"; exit 1");
         await ProjectValuesTests.Give(bench.Jobs.Routes.App, bench.Jobs.Project, Scrub.Name, Scrub.Value);
         var report = Jobs.GoodReport();
         report["summary"] = $"Logged in with {Scrub.Value}.";
@@ -36,12 +36,14 @@ public sealed class ScrubTests
         Assert.All(sent, text => Assert.False(Scrub.Holds(text), text));
         Assert.Contains($"Logged in with {Scrub.Placeholder}.", sent);
         Assert.Contains(sent, text => text.Contains($"connecting as {Scrub.Placeholder}", StringComparison.Ordinal));
+        Assert.Contains($"FAIL logs in as {Scrub.Placeholder}", (string)bench.SentResult()["check"]!["failures"]!, StringComparison.Ordinal);
         Assert.Contains(sent, text => text.StartsWith("curl: Authorization: Basic ", StringComparison.Ordinal) && text.Contains(Scrub.Placeholder, StringComparison.Ordinal));
         Assert.Contains(Scrub.Placeholder, sent);
 
         // Dev flow stored what came, scrubbed, and the log held none of it either.
         var run = await bench.Run();
-        Assert.False(Scrub.Holds($"{run.Report} {run.CheckOutput} {run.Usage} {run.Stderr}"));
+        Assert.False(Scrub.Holds($"{run.Report} {run.CheckOutput} {run.CheckFailures} {run.Usage} {run.Stderr}"));
+        Assert.Contains(Scrub.Placeholder, run.CheckFailures, StringComparison.Ordinal);
         Assert.False(Scrub.Holds(bench.Log.ToString()), bench.Log.ToString());
     }
 

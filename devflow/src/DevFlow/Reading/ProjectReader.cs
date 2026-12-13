@@ -589,6 +589,9 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         try
         {
             var repository = new Repository(target.Installation, target.RepositoryId, target.Owner, target.Name);
+            // Before the first question, so a setup merged while it is asked is known to be newer
+            // than what it reads.
+            var askedAt = Now();
             string? version;
             byte[]? recipe;
             // The setup version: the newest commit that changed anything under .devflow/, so a
@@ -621,7 +624,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
             }
 
             await WorkerStore.RecipeRead(database, userId, projectId, version, cancellationToken);
-            await Setup.SetupRunStore.DevflowRead(database, userId, projectId, Setup.SetupFiles.Problem(recipe, projectFile), cancellationToken);
+            await Setup.SetupRunStore.DevflowRead(database, userId, projectId, Setup.SetupFiles.Problem(recipe, projectFile), askedAt, Now(), cancellationToken);
         }
         catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

@@ -1,5 +1,6 @@
 import { ToastProvider } from "@platform/ui";
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -1210,5 +1211,577 @@ describe("dragging on the board", () => {
 
 		expect(api.actOnBoard).not.toHaveBeenCalled();
 		expect(api.reload).not.toHaveBeenCalled();
+	});
+});
+
+/** `count` cards of one column, numbered from `from`. */
+const many = (
+	from: number,
+	count: number,
+	column: string,
+	more: Partial<BoardCard> = {},
+): BoardCard[] =>
+	Array.from({ length: count }, (_, at) =>
+		card(from + at, column, "A line", more),
+	);
+
+/** The cards a cell shows, by number. */
+const shownIn = (each: HTMLElement): number[] =>
+	within(each)
+		.queryAllByRole("link")
+		.map((link) => link.textContent ?? "")
+		.filter((text) => text.startsWith("#"))
+		.map((text) => Number(text.slice(1)));
+
+/** A feature with ten cards in Backlog and eleven in Queued, and the cards on
+ * their own with eleven in each of Needs you, In progress and Done. */
+const FULL: Board = {
+	columns: COLUMNS([10, 11, 11, 11, 11]),
+	lanes: [
+		lane(700, "building", [
+			...many(701, 10, "backlog"),
+			...many(711, 11, "queued"),
+		]),
+		lane(null, null, [
+			...many(800, 11, "in_progress"),
+			...many(820, 11, "needs_you"),
+			...many(840, 11, "done"),
+		]),
+	],
+};
+
+describe("a cell folded to ten cards", () => {
+	test("a cell with ten cards shows them all, one with eleven ten and a button", () => {
+		renderBoard(FULL);
+		const feature = laneOf("Feature #700");
+
+		expect(shownIn(cell(feature, "Backlog"))).toHaveLength(10);
+		expect(
+			within(cell(feature, "Backlog")).queryByRole("button", {
+				name: /^Show /,
+			}),
+		).toBeNull();
+
+		const queued = cell(feature, "Queued");
+		expect(shownIn(queued)).toEqual(
+			Array.from({ length: 10 }, (_, at) => 711 + at),
+		);
+		const more = within(queued).getByRole("button", {
+			name: "Show 1 more in Queued, Feature #700",
+		});
+		expect(more.textContent).toBe("Show 1 more");
+		expect(more.getAttribute("aria-expanded")).toBe("false");
+		expect(rule(".more")).toMatch(/align-self:/);
+	});
+
+	test("Show more shows every card, and Show less folds back to the first ten", () => {
+		const scrolled = vi.fn();
+		Element.prototype.scrollIntoView = scrolled;
+		renderBoard(FULL);
+		const own = laneOf("On their own");
+		const done = cell(own, "Done");
+
+		fireEvent.click(
+			within(done).getByRole("button", {
+				name: "Show 1 more in Done, On their own",
+			}),
+		);
+		expect(shownIn(done)).toHaveLength(11);
+		const less = within(done).getByRole("button", {
+			name: "Show less in Done, On their own",
+		});
+		expect(less.textContent).toBe("Show less");
+		expect(less.getAttribute("aria-expanded")).toBe("true");
+
+		less.focus();
+		fireEvent.click(less);
+		expect(shownIn(done)).toEqual(
+			Array.from({ length: 10 }, (_, at) => 840 + at),
+		);
+		// The same button keeps the focus, and is brought into view.
+		const folded = within(done).getByRole("button", {
+			name: "Show 1 more in Done, On their own",
+		});
+		expect(folded).toBe(less);
+		expect(document.activeElement).toBe(folded);
+		expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+		// jsdom has no scrollIntoView; this test gave it one.
+		Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+	});
+
+	test("Needs you and In progress never hide a card", () => {
+		renderBoard(FULL);
+		const own = laneOf("On their own");
+		for (const column of ["Needs you", "In progress"]) {
+			expect(shownIn(cell(own, column))).toHaveLength(11);
+			expect(
+				within(cell(own, column)).queryByRole("button", { name: /^Show / }),
+			).toBeNull();
+		}
+	});
+
+	test("the column's count is the total, folded and open", () => {
+		renderBoard(FULL);
+		const counts = () =>
+			within(within(board()).getByRole("list", { name: "Columns" }))
+				.getAllByRole("listitem")
+				.map((column) => column.textContent);
+		const tabCounts = () =>
+			within(tabs())
+				.getAllByRole("tab")
+				.map((each) => each.textContent);
+		const folded = [counts(), tabCounts()];
+		expect(folded[0]).toEqual([
+			"Backlog10",
+			"Queued11",
+			"In progress11",
+			"Needs you11",
+			"Done11",
+		]);
+
+		fireEvent.click(
+			within(cell(laneOf("Feature #700"), "Queued")).getByRole("button", {
+				name: /^Show /,
+			}),
+		);
+		expect([counts(), tabCounts()]).toEqual(folded);
+	});
+
+	test("a cell opened stays open when the board is read again", () => {
+		const { rerender } = renderBoard(FULL);
+		fireEvent.click(
+			within(cell(laneOf("Feature #700"), "Queued")).getByRole("button", {
+				name: /^Show /,
+			}),
+		);
+
+		// The next read, with one more card in the cell.
+		const [feature, own] = FULL.lanes as [BoardLane, BoardLane];
+		rerender({
+			...FULL,
+			lanes: [
+				{ ...feature, cards: [...feature.cards, card(799, "queued", "New")] },
+				own,
+			],
+		});
+		const queued = cell(laneOf("Feature #700"), "Queued");
+		expect(shownIn(queued)).toHaveLength(12);
+		expect(
+			within(queued).getByRole("button", {
+				name: "Show less in Queued, Feature #700",
+			}),
+		).toBeTruthy();
+	});
+
+	test("on phone the chosen column's cell folds the same", () => {
+		renderBoard(FULL);
+		fireEvent.click(tab("Done"));
+		const done = cell(laneOf("On their own"), "Done");
+		expect(shownOnPhone(laneOf("On their own"))).toEqual(["Done"]);
+		expect(shownIn(done)).toHaveLength(10);
+		fireEvent.click(within(done).getByRole("button", { name: /^Show / }));
+		expect(shownIn(done)).toHaveLength(11);
+	});
+
+	test("a card dropped in a folded Queued is started", async () => {
+		windowWide(true);
+		const { api } = renderBoard({
+			columns: COLUMNS([1, 11, 0, 0, 0]),
+			lanes: [
+				lane(null, null, [
+					card(900, "backlog", "Not started", { actions: ["start"] }),
+					...many(901, 11, "queued", { actions: ["back_to_backlog"] }),
+				]),
+			],
+		});
+		const queued = cell(laneOf("On their own"), "Queued");
+		expect(shownIn(queued)).toHaveLength(10);
+
+		await dragStart(900);
+		dragOver(queued);
+		fireEvent.drop(queued, { dataTransfer: transfer() });
+		expect(api.actOnBoard).toHaveBeenCalledWith(ID, 900, "start", undefined);
+		fireEvent.dragEnd(document.body, { dataTransfer: transfer() });
+		await settled();
+	});
+});
+
+/** An action that answers when the test says: `answer` resolves it,
+ * `refuse` rejects it with the error given. */
+function slow(api: ReturnType<typeof actions>) {
+	let answer = () => {};
+	let refuse: (error: unknown) => void = () => {};
+	vi.mocked(api.actOnBoard).mockImplementationOnce(
+		() =>
+			new Promise<void>((resolve, reject) => {
+				answer = resolve;
+				refuse = reject;
+			}),
+	);
+	return { answer: () => answer(), refuse: (error: unknown) => refuse(error) };
+}
+
+/** DRAGGING read again once #570 has been started: it stands in Queued,
+ * offering what a queued card offers. */
+const STARTED: Board = {
+	...DRAGGING,
+	columns: COLUMNS([1, 4, 2, 0, 0]),
+	lanes: DRAGGING.lanes.map((each) =>
+		each.kind !== "own"
+			? each
+			: {
+					...each,
+					cards: each.cards.map((one) =>
+						one.number === 570
+							? {
+									...one,
+									column: "queued",
+									line: "Queued",
+									actions: ["back_to_backlog", "hold", "review", "priority"],
+								}
+							: one,
+					),
+				},
+	),
+};
+
+/** The column counts of the header row, by name. */
+const counts = () =>
+	within(within(board()).getByRole("list", { name: "Columns" }))
+		.getAllByRole("listitem")
+		.map((column) => column.textContent);
+
+/** What the board says to a screen reader as it acts. */
+const announced = () =>
+	within(board()).getByRole("status", { name: "" }).textContent ?? "";
+
+/** Drops #number in the cell of the cards on their own, by its column. */
+async function drop(number: number, column: string) {
+	await dragStart(number);
+	const target = cell(laneOf("On their own"), column);
+	dragOver(target);
+	fireEvent.drop(target, { dataTransfer: transfer() });
+	fireEvent.dragEnd(document.body, { dataTransfer: transfer() });
+}
+
+describe("a move shown at once", () => {
+	afterEach(() => {
+		fireEvent.dragEnd(document.body, { dataTransfer: transfer() });
+		vi.useRealTimers();
+	});
+
+	test("a card dropped in Queued stands there at once, and after every read that follows", async () => {
+		windowWide(true);
+		const api = actions();
+		const request = slow(api);
+		const { rerender } = renderBoard(DRAGGING, api);
+		const own = laneOf("On their own");
+
+		await drop(570, "Queued");
+		expect(api.actOnBoard).toHaveBeenCalledWith(ID, 570, "start", undefined);
+		// At once, before anything answers: in Queued with the line
+		// "Starting…", gone from Backlog, the counts following it.
+		expect(shownIn(cell(own, "Queued"))).toContain(570);
+		expect(shownIn(cell(own, "Backlog"))).not.toContain(570);
+		expect(within(cardItem(570)).getByText("Starting…")).toBeTruthy();
+		expect(within(cardItem(570)).queryByText("Not started")).toBeNull();
+		expect(counts()).toEqual([
+			"Backlog1",
+			"Queued4",
+			"In progress2",
+			"Needs you0",
+			"Done0",
+		]);
+		expect(announced()).toBe("Starting #570");
+
+		// A read in the background that still shows it in Backlog does not
+		// move it back.
+		rerender({ ...DRAGGING });
+		expect(shownIn(cell(laneOf("On their own"), "Queued"))).toContain(570);
+		expect(within(cardItem(570)).getByText("Starting…")).toBeTruthy();
+
+		// The request answers and the board is read again, still showing the
+		// old column: it stays where it was put.
+		request.answer();
+		await act(settled);
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		rerender({ ...DRAGGING });
+		expect(shownIn(cell(laneOf("On their own"), "Queued"))).toContain(570);
+		expect(within(cardItem(570)).getByText("Starting…")).toBeTruthy();
+		expect(menuButton(570).getAttribute("aria-disabled")).toBe("true");
+
+		// It ends once a read shows it there.
+		rerender(STARTED);
+		expect(shownIn(cell(laneOf("On their own"), "Queued"))).toContain(570);
+		expect(within(cardItem(570)).queryByText("Starting…")).toBeNull();
+		expect(within(cardItem(570)).getByText("Queued")).toBeTruthy();
+		expect(menuButton(570).getAttribute("aria-disabled")).toBeNull();
+		expect(within(board()).queryByRole("alert")).toBeNull();
+		rerender({ ...STARTED });
+		expect(shownIn(cell(laneOf("On their own"), "Queued"))).toContain(570);
+	});
+
+	test("a second drag or menu choice while one is under way does nothing", async () => {
+		windowWide(true);
+		const api = actions();
+		const request = slow(api);
+		renderBoard(DRAGGING, api);
+
+		openMenu(570);
+		choose("Start");
+		expect(within(cardItem(570)).getByText("Starting…")).toBeTruthy();
+		// Its menu does not open, and it cannot be dragged back or again.
+		expect(menuButton(570).getAttribute("aria-disabled")).toBe("true");
+		fireEvent.click(menuButton(570));
+		expect(screen.queryByRole("menu")).toBeNull();
+		expect(cardItem(570).getAttribute("draggable")).not.toBe("true");
+		await drop(570, "Backlog");
+		await drop(570, "Queued");
+		expect(api.actOnBoard).toHaveBeenCalledTimes(1);
+		expect(within(board()).queryByRole("alert")).toBeNull();
+
+		request.answer();
+		await act(settled);
+		expect(within(board()).queryByRole("alert")).toBeNull();
+	});
+
+	test("a failed request moves the card back with the reason", async () => {
+		windowWide(true);
+		const api = actions();
+		const request = slow(api);
+		renderBoard(DRAGGING, api);
+
+		await drop(570, "Queued");
+		expect(shownIn(cell(laneOf("On their own"), "Queued"))).toContain(570);
+		request.refuse(
+			new ApiError({
+				status: 409,
+				title: "GitHub refused the change",
+				detail: "GitHub answered 403: Resource not accessible.",
+			}),
+		);
+		await act(settled);
+		const own = laneOf("On their own");
+		expect(shownIn(cell(own, "Backlog"))).toContain(570);
+		expect(shownIn(cell(own, "Queued"))).not.toContain(570);
+		expect(within(cardItem(570)).getByRole("alert").textContent).toBe(
+			"Error: GitHub refused the change. GitHub answered 403: Resource not accessible.",
+		);
+		expect(within(cardItem(570)).queryByText("Starting…")).toBeNull();
+		expect(counts()[0]).toBe("Backlog2");
+		expect(counts()[1]).toBe("Queued3");
+		// A refusal that is certain is not read again.
+		expect(api.reload).not.toHaveBeenCalled();
+		expect(menuButton(570).getAttribute("aria-disabled")).toBeNull();
+	});
+
+	test("a card already started elsewhere shows in Queued without an error", async () => {
+		windowWide(true);
+		const api = actions();
+		const request = slow(api);
+		const { rerender } = renderBoard(DRAGGING, api);
+		// The read after the refusal shows it started, as another tab did.
+		vi.mocked(api.reload).mockImplementationOnce(async () => {
+			rerender(STARTED);
+		});
+
+		await drop(570, "Queued");
+		request.refuse(
+			new ApiError({
+				status: 409,
+				title: "This is not offered for #570",
+				detail:
+					"The board, as Dev flow last read it, does not offer it. Read the board again.",
+			}),
+		);
+		await act(settled);
+		await act(settled);
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		expect(shownIn(cell(laneOf("On their own"), "Queued"))).toContain(570);
+		expect(within(cardItem(570)).queryByText("Starting…")).toBeNull();
+		expect(within(board()).queryByRole("alert")).toBeNull();
+	});
+
+	test("a refusal for anything else than already done shows as before", async () => {
+		windowWide(true);
+		const api = actions();
+		const request = slow(api);
+		renderBoard(DRAGGING, api);
+
+		// Not offered, and the read after it still shows it in Backlog: the
+		// refusal shows on the card, back in its column.
+		await drop(570, "Queued");
+		request.refuse(
+			new ApiError({
+				status: 409,
+				title: "This is not offered for #570",
+				detail:
+					"The board, as Dev flow last read it, does not offer it. Read the board again.",
+			}),
+		);
+		await act(settled);
+		await act(settled);
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		expect(shownIn(cell(laneOf("On their own"), "Backlog"))).toContain(570);
+		expect(within(cardItem(570)).getByRole("alert").textContent).toBe(
+			"Error: This is not offered for #570. The board, as Dev flow last read it, does not offer it. Read the board again.",
+		);
+	});
+
+	test("GitHub not answering leaves the card where the next read puts it", async () => {
+		windowWide(true);
+		const api = actions();
+		const request = slow(api);
+		const { rerender } = renderBoard(DRAGGING, api);
+		vi.mocked(api.reload).mockImplementationOnce(async () => {
+			rerender(STARTED);
+		});
+
+		await drop(570, "Queued");
+		request.refuse(
+			new ApiError({
+				status: 503,
+				title: "GitHub did not answer",
+				detail:
+					"It is not known whether the change was made; the project was read again.",
+			}),
+		);
+		await act(settled);
+		await act(settled);
+		// The read put it in Queued, where it stays, with GitHub's reason.
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		expect(shownIn(cell(laneOf("On their own"), "Queued"))).toContain(570);
+		expect(within(cardItem(570)).queryByText("Starting…")).toBeNull();
+		expect(within(cardItem(570)).getByRole("alert").textContent).toBe(
+			"Error: GitHub did not answer. It is not known whether the change was made; the project was read again.",
+		);
+	});
+
+	test("a card never shown as started goes back after a minute, without an error", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		windowWide(true);
+		const api = actions();
+		const { rerender } = renderBoard(DRAGGING, api);
+
+		openMenu(570);
+		choose("Start");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		rerender({ ...DRAGGING });
+		await vi.advanceTimersByTimeAsync(59_000);
+		expect(within(cardItem(570)).getByText("Starting…")).toBeTruthy();
+		expect(shownIn(cell(laneOf("On their own"), "Queued"))).toContain(570);
+
+		await act(() => vi.advanceTimersByTimeAsync(1_000));
+		expect(shownIn(cell(laneOf("On their own"), "Backlog"))).toContain(570);
+		expect(within(cardItem(570)).queryByText("Starting…")).toBeNull();
+		expect(
+			within(cardItem(570)).getByText(
+				"Not shown as started yet. Read the board again.",
+			),
+		).toBeTruthy();
+		expect(within(board()).queryByRole("alert")).toBeNull();
+		expect(menuButton(570).getAttribute("aria-disabled")).toBeNull();
+	});
+
+	test("Back to Backlog from the menu moves at once, the focus on its menu button", async () => {
+		windowWide(false);
+		const api = actions();
+		const request = slow(api);
+		renderBoard(DRAGGING, api);
+		fireEvent.click(tab("Queued"));
+
+		menuButton(561).focus();
+		openMenu(561);
+		choose("Back to Backlog");
+		expect(api.actOnBoard).toHaveBeenCalledWith(
+			ID,
+			561,
+			"back_to_backlog",
+			undefined,
+		);
+		const own = laneOf("On their own");
+		expect(shownIn(cell(own, "Backlog"))).toContain(561);
+		expect(within(cardItem(561)).getByText("Moving back…")).toBeTruthy();
+		expect(document.activeElement).toBe(menuButton(561));
+		expect(announced()).toBe("Moving #561 back to Backlog");
+		// On phone its column's tab is chosen, and the tabs' counts follow it.
+		expect(tab("Backlog").getAttribute("aria-selected")).toBe("true");
+		expect(tab("Backlog").textContent).toBe("Backlog 3");
+		expect(tab("Queued").textContent).toBe("Queued 2");
+
+		// Refused, it goes back, and the focus with it.
+		request.refuse(
+			new ApiError({ status: 404, title: "No such issue", detail: null }),
+		);
+		await act(settled);
+		expect(shownIn(cell(laneOf("On their own"), "Queued"))).toContain(561);
+		expect(tab("Queued").getAttribute("aria-selected")).toBe("true");
+		expect(document.activeElement).toBe(menuButton(561));
+		expect(within(cardItem(561)).getByRole("alert").textContent).toBe(
+			"Error: No such issue",
+		);
+	});
+
+	test("Start feature says Starting… until the lane shows its new state", async () => {
+		const api = actions();
+		const request = slow(api);
+		const { rerender } = renderBoard(DRAGGING, api);
+		const header = () =>
+			laneOf("Feature #550").querySelector("header") as HTMLElement;
+		const button = () =>
+			within(header()).getByRole("button", { name: "Start feature" });
+
+		fireEvent.click(button());
+		expect(api.actOnBoard).toHaveBeenCalledWith(ID, 550, "start", undefined);
+		expect(within(header()).getByText("Starting…")).toBeTruthy();
+		expect(within(header()).queryByText("Not started")).toBeNull();
+		expect((button() as HTMLButtonElement).disabled).toBe(true);
+		expect(announced()).toBe("Starting #550");
+
+		request.answer();
+		await act(settled);
+		rerender({ ...DRAGGING });
+		expect(within(header()).getByText("Starting…")).toBeTruthy();
+		expect((button() as HTMLButtonElement).disabled).toBe(true);
+
+		rerender({
+			...DRAGGING,
+			lanes: DRAGGING.lanes.map((each) =>
+				each.number === 550
+					? { ...each, state: "building", actions: ["review"] }
+					: each,
+			),
+		});
+		expect(within(header()).queryByText("Starting…")).toBeNull();
+		expect(
+			within(header()).getByText(laneStatus("building").word),
+		).toBeTruthy();
+	});
+
+	test("a card moved to a folded Queued shows there while it starts", async () => {
+		windowWide(true);
+		const api = actions();
+		slow(api);
+		renderBoard(
+			{
+				columns: COLUMNS([1, 11, 0, 0, 0]),
+				lanes: [
+					lane(null, null, [
+						...many(901, 11, "queued", { actions: ["back_to_backlog"] }),
+						card(900, "backlog", "Not started", { actions: ["start"] }),
+					]),
+				],
+			},
+			api,
+		);
+		const queued = () => cell(laneOf("On their own"), "Queued");
+		await drop(900, "Queued");
+		expect(shownIn(queued())).toContain(900);
+		expect(within(cardItem(900)).getByText("Starting…")).toBeTruthy();
+		expect(counts()[1]).toBe("Queued12");
+		expect(
+			within(queued()).getByRole("button", { name: /^Show 1 more/ }),
+		).toBeTruthy();
 	});
 });

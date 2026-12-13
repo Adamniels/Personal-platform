@@ -17,10 +17,13 @@ namespace DevFlow.Cards;
 public sealed record CardPullRequest(int Number, string Url);
 
 /// <summary>The check a run's worker ran, and the last lines of what it printed.</summary>
+/// <param name="Failures">The lines of its whole output that show what failed, which the page shows
+/// above the last lines: empty when nothing in it was recognised as a failure, null for a check that
+/// passed and one from before they were kept. See <see cref="Protocol.CheckFailures"/>.</param>
 /// <param name="OwnRecipe">Whether a trial ran it, on a worker built from the recipe of the run's
 /// head, because the card's change touches <c>.devflow/</c>, rather than the worker that ran the
 /// run: "Checked on its own recipe", see <see cref="Trials.CardTrials"/>.</param>
-public sealed record RunCheck(int ExitCode, string Output, bool OwnRecipe);
+public sealed record RunCheck(int ExitCode, string Output, bool OwnRecipe, string? Failures);
 
 /// <summary>One run of a card, or of a feature, as its page shows it. Every text from a worker or an
 /// agent is shown as text.</summary>
@@ -344,7 +347,7 @@ public static class CardStory
                r.duration_ms AS DurationMs, r.result AS Result, r.reason AS Reason, r.auth_method AS AuthMethod,
                r.input_tokens AS InputTokens, r.cache_creation_input_tokens AS CacheCreationInputTokens,
                r.output_tokens AS OutputTokens, r.cache_read_input_tokens AS CacheReadInputTokens, r.check_exit_code AS CheckExitCode,
-               r.check_output AS CheckOutput, r.head_commit AS HeadCommit, r.report::text AS Report,
+               r.check_output AS CheckOutput, r.check_failures AS CheckFailures, r.head_commit AS HeadCommit, r.report::text AS Report,
                r.fix_round AS FixRound, r.fix_review_id AS FixReviewId, r.owner_comments::text AS OwnerComments,
                r.screenshots::text AS Screenshots, r.screenshots_note AS ScreenshotsNote, r.stderr AS Stderr,
                EXISTS (SELECT 1 FROM run_log_lines l WHERE l.run_id = r.id) AS HasLog, r.log_pruned_at IS NOT NULL AS LogPruned,
@@ -479,7 +482,7 @@ public static class CardStory
         row.AuthMethod,
         Usage.Tokens.OrNone(row.InputTokens, row.CacheCreationInputTokens, row.OutputTokens),
         row.CacheReadInputTokens,
-        row.CheckExitCode is { } exit ? new RunCheck(exit, row.CheckOutput ?? "", row.OwnRecipe) : null,
+        row.CheckExitCode is { } exit ? new RunCheck(exit, row.CheckOutput ?? "", row.OwnRecipe, exit == 0 ? null : row.CheckFailures) : null,
         row.HeadCommit,
         row.Result is null or "succeeded" ? null : LastLines(row.Stderr ?? "", StderrLines),
         row.HasLog,
@@ -529,6 +532,7 @@ public static class CardStory
         long? CacheReadInputTokens,
         int? CheckExitCode,
         string? CheckOutput,
+        string? CheckFailures,
         string? HeadCommit,
         string? Report,
         int? FixRound,

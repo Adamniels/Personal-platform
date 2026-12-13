@@ -89,7 +89,7 @@ public static class SetupFiles
         ArgumentNullException.ThrowIfNull(result);
         if (!result.Succeeded || result.HeadCommit is not { } head)
         {
-            return result with { CheckExitCode = null, CheckOutput = null };
+            return result with { CheckExitCode = null, CheckOutput = null, CheckFailures = null };
         }
 
         if (await At(host, userId, repository, head, cancellationToken) is not { } validation)
@@ -98,7 +98,9 @@ public static class SetupFiles
         }
 
         var (exit, output) = AsCheck(validation);
-        return result with { CheckExitCode = exit, CheckOutput = output };
+        // Its failures are read from its words as a worker's check's are, so a setup's earlier try
+        // is told them the same way.
+        return result with { CheckExitCode = exit, CheckOutput = output, CheckFailures = exit == 0 ? null : Protocol.CheckFailures.Of(output) };
     }
 
     /// <summary>The check result a setup's validation is judged as: exit 0 and a line saying both

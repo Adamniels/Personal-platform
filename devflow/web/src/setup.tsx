@@ -223,10 +223,20 @@ export type SetupProgress = {
 
 /** Whether the setup step is still under way: its flag is not done, or a
  * setup run is, such as one sent back from a failed check, which leaves the
- * valid .devflow/ on the default branch, and so the flag, as it was. */
-const setupDue = (setup: ProjectSetup) =>
-	setup.steps.some((step) => step.step === "setup" && !step.done) ||
-	(setup.setup !== null && setup.setup.state !== "done");
+ * valid .devflow/ on the default branch, and so the flag, as it was. A setup
+ * that stopped while the flag is done, and was not sent back, is one the
+ * project no longer needs, which nothing runs again, so it holds nothing. */
+const setupDue = (setup: ProjectSetup) => {
+	if (setup.steps.some((step) => step.step === "setup" && !step.done)) {
+		return true;
+	}
+	const run = setup.setup;
+	return (
+		run !== null &&
+		run.state !== "done" &&
+		(run.state !== "stopped" || run.sent_back)
+	);
+};
 
 /** Whether the current step waits for the owner: the settings, the values,
  * a setup run that waits for him or stopped, or a failed check; never the
@@ -447,7 +457,8 @@ export function SetupPanel({
 }
 
 /** A done step's one line of what happened: the setup run's names its pull
- * request, linked, when it had one. */
+ * request, linked, when it had one, and a setup that stopped once the project
+ * no longer needed it names its branch and says why. */
 function DoneLine({ step, setup }: { step: string; setup: ProjectSetup }) {
 	const run = setup.setup;
 	if (
@@ -463,6 +474,15 @@ function DoneLine({ step, setup }: { step: string; setup: ProjectSetup }) {
 					pull request #{run.pull_request_number}
 				</a>{" "}
 				merged.
+			</>
+		);
+	}
+	if (step === "setup" && run !== null && run.state === "stopped") {
+		return (
+			<>
+				{STEP_DONE.setup} The setup on{" "}
+				<span className={styles.mono}>{run.branch}</span> stopped
+				{run.reason === null ? "." : `: ${sentence(run.reason)}`}
 			</>
 		);
 	}

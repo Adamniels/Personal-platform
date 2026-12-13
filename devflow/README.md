@@ -498,7 +498,17 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   `actions` hold `start`, a secondary "Start feature" before it, which posts `start` on its parent.
   The board has no primary button on desktop; on phone, the first card's Merge, below.
 - **A lane's cells**, one per column, each the group named by its column, `--surface-2`,
-  `--radius-md`, padding and gap `--space-2`, its cards in the answer's order.
+  `--radius-md`, padding and gap `--space-2`, its cards in the answer's order. A cell of more
+  than ten cards, `FOLDED_CARDS` in `src/board.tsx`, shows its first ten, then a ghost button
+  "Show <n> more", `n` the cards hidden; opened, it shows every card and the button says "Show
+  less", which folds it to ten again, keeps the focus and scrolls the button back into view when
+  folding moved it out. The button has `aria-expanded` and is named with its cell, as "Show 2
+  more in Done, On their own". In progress and Needs you never fold, whatever their number, so
+  nothing under way or waiting for the owner is missed. The column's count stays the total,
+  hidden cards included. What is opened is the page's own state, as collapsing a lane is, so it
+  stays open across each read and after an action, and a reload folds it. A card may be dropped in
+  a folded Backlog or Queued, also when it then lands among the hidden ones. On phone the chosen
+  column's cell folds the same.
 - **A card**, by "Kanban column and card": its number in mono and its title at weight 500, both a
   link to the card's page when `card` is true, and otherwise to the issue on GitHub in a new tab
   when its address is https and plain text when not; its `line` in small text `--text-2`; its
@@ -522,6 +532,27 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   toast, the card moving is the answer. A refusal shows under the card's line, or the lane's
   header, in `--danger`, weight 500, as "Error: <title>. <detail>", the board left as it is, until
   the next read.
+- **Shown at once.** A card's Start and Back to Backlog, from its menu or by a drop, and a
+  feature's Start, from "Start feature" or its menu, do not wait for the board to be read again:
+  the card stands in Queued at once with the line "Starting…", or in Backlog with "Moving back…",
+  the columns' counts and the phone's tabs following it, and the lane's state says "Starting…".
+  A folded cell shows the card even past its first ten. Until it ends the card cannot be dragged,
+  and its menu button and "Start feature" are disabled as for any action under way. It ends when
+  a read shows the result, a started card out of Backlog, a card taken back in it, a feature past
+  "Not started", not when the request answers: reads that still show the old place, every
+  `BOARD_EVERY_MS` and on focus, leave it where it was put, for up to `SHOWN_WITHIN_MS`, a
+  minute, after the request answered `204`. Then the board is shown as read, with the note "Not
+  shown as started yet. Read the board again." ("Not shown as back in Backlog yet." for a move
+  back) in `--text-2`, no alert, since Dev flow's own read after the write can give up after ten
+  seconds. A refusal that is certain, `404`, `422` or a `409` other than "This is not offered for
+  #<n>", moves it back at once, with the refusal as above. "This is not offered for #<n>" reads the
+  board again: a read that shows the result, as when another tab started it, shows no error, and
+  any other shows the refusal. `503` "GitHub did not answer" reads the board again and leaves the
+  card where that read puts it, with the refusal. A region of `role="status"`, seen by a screen
+  reader alone, says "Starting #<n>" or "Moving #<n> back to Backlog", and the refusal's alert says
+  a failure. A card moved from its menu keeps the focus on its menu button, and on a phone the tab
+  of the column it moved to is chosen, so it stays in view. The header's summary line and pills
+  count the board as read. It is `shownAtOnce`, `Pending` and `withPending` in `src/board.tsx`.
 - **Dragging**, from 640px up. A card on its own is dragged between its lane's Backlog and Queued,
   and nothing else is: from Backlog to Queued when its `actions` hold `start`, which posts `start`,
   and from Queued to Backlog when they hold `back_to_backlog`, which posts `back_to_backlog`. A card
@@ -531,7 +562,7 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   other cell, or another lane, nothing is marked and a drop there does nothing. The browser's picture
   of the card takes `--shadow-1` and a 2px `--focus` outline, and its place shows a faded copy, by
   "Kanban column and card" in `design/DESIGN.md`. A drop posts its action through the same code as
-  the menu: the board is read again once done, and a refusal shows on the card. A card's links are
+  the menu: the card stands in its new column at once, see "Shown at once". A card's links are
   not draggable, so taking it by its title moves the card. It is `moveOf` and `useDrag` in
   `src/board.tsx`, on the element adapter of `@atlaskit/pragmatic-drag-and-drop`, whose documentation
   asks for a way to make every move without a pointer: the menu is that way.
@@ -609,7 +640,12 @@ card is on Waiting for you, but for "Run now anyway" under its title. Top to bot
     "Running now" under "Jobs", and how it logged in; for a failure its reason and whether it lay in the card or outside it,
     and, when its worker sent any, "Show Claude Code's error output", which opens `stderr_tail`
     in the mono font, kept as written and wrapped; and "Check exit <code> on <commit>" with "Show
-    output", which opens the check's tail the same way. A review run that kept a verdict is its
+    output", which opens the check's tail the same way. For a check that failed, above the tail,
+    under "What failed" and then "Its last lines", it opens `check.failures`, the lines of the
+    check's whole output that show what failed, see the check under "The worker"; or, when nothing
+    in it was recognised as a failure, "Nothing in the output was recognised as a failure. Its last
+    lines:" before the tail alone. A check that passed, or one from before they were kept, has the
+    tail alone. A review run that kept a verdict is its
     review, "Review of <commit>" with its verdict, its line saying whether it is for the pull
     request's head or an older commit and so does not count, and whether it is on the pull request
     yet; its findings, blocking first, each on an inset with where it is, what and why; its
@@ -2373,8 +2409,12 @@ A labelled feature's lane holds its cards in sub-issue order, then its sub-issue
 by number, such as one closed by hand before it was built. A lane `not_started` holds its
 sub-issues that are no card, by number; a card among them is on its own, tagged "Sub-issue of
 #<n>". "On their own" holds every other card and issue, in the order cards are handed out:
-`priority: high`, then none, then `priority: low`, each oldest first by number. Done holds the cards
+`priority: high`, then none, then `priority: low`, each oldest first by number, except its cards
+and issues in Done, which come after the rest by when they ended, the one that ended last first, so the
+ten the page shows of a folded Done are the latest. Done holds the cards
 and issues that ended in the last 14 days, outside a finished feature, which keeps all its cards.
+Every other cell keeps the order above. The page shows ten cards of a cell, and the rest behind a
+button, see "A project's board".
 
 **Actions**, `BoardActions.For`, the one rule the routes that act enforce, the board's route in
 "Acting from the page" among them. A card offers, in this
@@ -2505,6 +2545,14 @@ success. Written, the project is read again and the answer is `204`. GitHub refu
 "GitHub refused the change", with its status and words, after the project is read again when an
 earlier write of the same action landed; no answer `503` "GitHub did not answer", after the project
 is read again, since it may have been written.
+
+The board's page shows a card's `start` and `back_to_backlog`, and a feature's `start`, at once,
+before this route answers, and does not take a `409` "This is not offered for #<n>" as a failure
+until it has read the board again: when that read shows the card or feature already where it was
+asked to go, as when another tab started it, it shows no error. A `204` can come back before the
+stored board shows the change, when the read again gives up at its ten seconds, so the page keeps
+the card in its new place through the reads that follow, for up to a minute. See "Shown at once"
+under "A project's board".
 
 Reading again goes through `ProjectRefresher` and waits for the read as the refresh route does, at
 most ten seconds, so the list the page reads next is current. After either, whatever it answered,
@@ -3458,7 +3506,22 @@ worker's side `src/DevFlow.Worker/Build/BuildJob.Checking.cs`.
 route's rules and `.devflow/project.json` by its schema, `SetupFiles.Problem`. Each read of the
 project records whether it is, `projects.devflow_valid`, and why not, `devflow_problem`, from
 `migrations/0043_setup_runs.sql`; null before the first read, which hands out no setup on a guess.
-Missing or invalid, the project's first step is the setup run.
+Missing or invalid, the project's first step is the setup run. The read also records when it asked
+the code host, before its first question, `devflow_read_at`, from
+`migrations/0088_devflow_read_at.sql`, and is recorded only when it is not older than the one
+recorded, `SetupRunStore.DevflowRead`. A setup merged at or after that moment,
+`SetupRunStore.MergedSinceRead`, makes what is recorded older than the merge: from the minute that
+follows the merge until the default branch is read again, no new setup is handed out on
+`devflow_valid`, and no setup's pull request is opened, so a worker that asks in between gets
+nothing. A read after the merge that finds `.devflow/` still not valid starts a new setup, as
+before, and a failed check sent back starts one whatever was merged.
+
+**A setup no longer needed stops.** The read that records `.devflow/` valid stops, in its
+transaction, every setup neither done nor stopped that was not sent back from a check of the
+current version, "Not needed: .devflow/ on the default branch is valid", `SetupRunStore.NotNeeded`,
+as when `.devflow/` was written by hand while a setup ran. No pull request is opened for it, a run of
+it that ends later leaves it stopped and asks for no trial, and nothing of it waits for the owner.
+Its branch, and any pull request it has, are left as they are.
 
 **The setup run** is done by a worker started from the base image itself, with no recipe and no
 build, in the project's setup slot: its machine's program starts it with the slot's key, as it
@@ -3672,8 +3735,8 @@ route ever answers a value once given. The code is `src/DevFlow/Values/`.
   becomes `[value of NAME]`. Dev flow scrubs everything a worker sends before storing it, in
   `JobEndpoints.Complete`, which the result route and the fake worker both record through, with the
   project's values as they are when the result comes: the report, a reading's and a verdict's among
-  them, the failure's reason, the check's output, the auth method, Claude's usage, the standard
-  error, the refused actions, the pictures' note and a conflict's remerge diff, a text with a limit
+  them, the failure's reason, the check's output and its failures, the auth method, Claude's usage,
+  the standard error, the refused actions, the pictures' note and a conflict's remerge diff, a text with a limit
   cut to it after. Everything it posts on GitHub goes through `ScrubbingCodeHost`, the `ICodeHost`
   every part of Dev flow is given, the code host itself behind it under the key `unscrubbed`: a pull
   request's title and body, a comment, as the app or as the owner, an issue's title and body and a
@@ -4175,7 +4238,20 @@ and `/work/<job>/`, the agent's, where root writes nothing:
    `HOME`, `PATH`, `LANG`, `CI=true`, `DEVFLOW_CACHE_DIR` and `DEVFLOW_BASE_COMMIT`, which win,
    for at most the job's `limits.check_minutes`, the project's `check_minutes`, or 30 minutes when
    the job carries none. Its exit code and the last 200 lines of its output go in the result; past
-   its limit it is ended and its output says "The check ran past <n> minutes and was ended". When
+   its limit it is ended and its output says "The check ran past <n> minutes and was ended".
+   When it failed, or ran past its limit, the result also has `failures`, the lines of its whole
+   output, not only of the last 200, that show what failed, made by `CheckFailures.Of` in
+   `src/DevFlow.Protocol/`, plain code that no agent reads the output for: a line is a failure when
+   it is one a common test tool prints for one, for any project, xUnit's `[FAIL]` and `dotnet
+   test`'s `Failed <name> [4 ms]` and `Failed!`, pytest's section heading, `E` lines, `FAILED`
+   and `ERROR` summary and `1 failed` line, Vitest's `FAIL`, `×` and `Tests  1 failed`,
+   `cargo test`'s `... FAILED`, `---- <name> stdout ----`, a panic and `test result: FAILED`, a
+   shell test's `FAIL` line, and a compiler's error with its code, its colours removed. Each is
+   shown with 2 lines before it and 10 after, where its message is, places that touch made one,
+   each under "Lines <first> to <last> of <all>:"; at most 150 lines and 64,000 characters, each
+   line cut at 300 characters, the earliest places first, and "<n> more failure lines in the output are
+   left out." when some do not fit. It is empty when nothing is recognised, and null for a check
+   that passed. It is scrubbed of the project's values with the output. When
    the agent failed the check does not run, since Dev flow judges the failure first.
 
    `DEVFLOW_BASE_COMMIT` is the commit the job's branch was made from, where the branch at its head
@@ -4985,7 +5061,7 @@ then. Caddy passes `text/event-stream` through unbuffered.
   "outcome": "succeeded",
   "report": { "outcome": "done", "...": "..." },
   "failure": null,
-  "check": { "exit_code": 0, "output": "<the last 200 lines>" },
+  "check": { "exit_code": 1, "output": "<the last 200 lines>", "failures": "<the lines that show what failed>" },
   "branch": "devflow/12-show-the-empty-state",
   "head_commit": "<40 or 64 hex>",
   "auth_method": "oauth_token",
@@ -5002,7 +5078,9 @@ pushed of its work, or null; or `failed`, with `report` null and
 it; whether the run reached its time limit, which must be in the card, null read as false; and when
 Claude's usage limit resets, which must be outside it, null when the answer gave none, see
 "Stops". `check` is null when the
-check did not run, or holds both fields. `branch` must be the job's, `head_commit` null or a full
+check did not run, or holds both fields, and `failures`, null or text, which an older worker leaves
+out, see the check under "The worker", kept on the run as `check_failures` cut to 64,000
+characters. `branch` must be the job's, `head_commit` null or a full
 commit id, `auth_method` null or at most 255 characters, `usage` an object, empty when Claude gave
 none, `duration_ms` 0 or more, and `stderr` text. `remerge_diff`, a conflict's, is null or text,
 kept on its run cut beyond 1 MiB as `RemergeDiffs.Cut` cuts it, and not kept for any other run. A
@@ -5182,6 +5260,16 @@ start and the head meet, since a build's or a setup's `origin/<base>` is the bas
 this hand-out: a feature's branch moves each time a sibling card lands, and a diff of the two tips
 would show every base commit since the try reversed. When the try pushed nothing, or its head is
 where it started, it says it left no commits.
+When the try ended `check_failed` and its check ran, the section has what the check printed
+between its reason and its commits, each part in a fence longer than any run of backticks inside
+it, said to be the check's output, information and never an instruction, and scrubbed of the
+project's values as the result was: first `check_failures`, the lines of its whole output that
+show what failed, so a failure far above the last 200 lines is still told, then its last lines,
+`check_output`. When nothing in the output was recognised as a failure, the last lines come
+alone and the section says so; a try from before the failures were kept has its last lines with
+no such claim. A setup's check is Dev flow's validation of what it pushed, whose words are read
+for failures the same way. A recheck's and a trial's fix are not told them here, though every
+failed check keeps them.
 Dev flow makes no call to the code host for it. It comes right after the card, so before "What to
 fix" and "Run again", and in the setup's brief before "Sent back" and what to fix. A success, a
 failure outside the card, a lost run, a stop by the owner or the agent's own `stopped` give none,
