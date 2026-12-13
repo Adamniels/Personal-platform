@@ -23,10 +23,10 @@ internal static class Support
     public const long EightGb = 8L * 1024 * 1024 * 1024;
 
     /// <summary>A synchronized writer, so a test reads what the program writes while it runs.</summary>
-    public static TextWriter Writer(out StringBuilder text)
+    public static TextWriter Writer(out WrittenText text)
     {
-        text = new StringBuilder();
-        return TextWriter.Synchronized(new StringWriter(text));
+        text = new WrittenText();
+        return TextWriter.Synchronized(text);
     }
 
     /// <summary>The program with its arguments, its state in <paramref name="folder"/>, against
@@ -70,6 +70,13 @@ internal static class Support
         }
     }
 
+    /// <summary>Puts the fake command <paramref name="script"/>, a path beside the tests, at
+    /// <paramref name="program"/>, as a link and never a copy: Linux refuses to run a file some
+    /// process holds open for writing, "Text file busy", and a process another test starts during a
+    /// copy holds the copy open for a moment.</summary>
+    public static void LinkFake(string program, params string[] script) =>
+        File.CreateSymbolicLink(program, Path.Combine([AppContext.BaseDirectory, .. script]));
+
     /// <summary>Dev flow's address as the test server has it.</summary>
     public static string Address(Routes routes) => routes.App.Server.BaseAddress.ToString().TrimEnd('/');
 
@@ -100,10 +107,7 @@ internal sealed class FakeDocker : IDisposable
 
     public FakeDocker()
     {
-        File.Copy(Path.Combine(AppContext.BaseDirectory, "FakeDocker", "docker"), Program);
-        File.SetUnixFileMode(Program,
-            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        Support.LinkFake(Program, "FakeDocker", "docker");
         Running();
     }
 
@@ -274,7 +278,7 @@ internal sealed class FakeDocker : IDisposable
 }
 
 /// <summary>
-/// The fake <c>codesign</c>, <c>FakeCodesign/codesign</c>, copied to a folder of its own: it
+/// The fake <c>codesign</c>, <c>FakeCodesign/codesign</c>, linked into a folder of its own: it
 /// records each call, and signs by appending "signed ad hoc" to the file, or fails with what
 /// <see cref="Fails"/> set. See the script.
 /// </summary>
@@ -287,8 +291,7 @@ internal sealed class FakeCodesign : IDisposable
 
     public FakeCodesign()
     {
-        File.Copy(Path.Combine(AppContext.BaseDirectory, "FakeCodesign", "codesign"), Program);
-        File.SetUnixFileMode(Program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        Support.LinkFake(Program, "FakeCodesign", "codesign");
     }
 
     public string Program => Path.Combine(_folder.FullName, "codesign");
@@ -313,6 +316,53 @@ internal sealed class FakeCodesign : IDisposable
     }
 
     public void Dispose() => _folder.Delete(recursive: true);
+}
+
+/// <summary>
+/// What the program wrote, read by <see cref="ToString"/> while it writes: a
+/// <see cref="StringBuilder"/> read during a write can throw, so both take one lock. A
+/// <see cref="TextWriter"/> writes everything through the overrides here, and a line in one of them.
+/// </summary>
+internal sealed class WrittenText : TextWriter
+{
+    private readonly Lock _lock = new();
+    private readonly StringBuilder _text = new();
+
+    public override Encoding Encoding => Encoding.Unicode;
+
+    public override void Write(char value)
+    {
+        lock (_lock)
+        {
+            _text.Append(value);
+        }
+    }
+
+    public override void Write(char[] buffer, int index, int count)
+    {
+        lock (_lock)
+        {
+            _text.Append(buffer, index, count);
+        }
+    }
+
+    public override void Write(string? value)
+    {
+        lock (_lock)
+        {
+            _text.Append(value);
+        }
+    }
+
+    public override void WriteLine(string? value) => Write(value + NewLine);
+
+    public override string ToString()
+    {
+        lock (_lock)
+        {
+            return _text.ToString();
+        }
+    }
 }
 
 /// <summary>A call the program made, and what it was answered: the status, or the failure.</summary>

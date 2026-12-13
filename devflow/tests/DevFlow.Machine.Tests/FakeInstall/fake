@@ -1,7 +1,7 @@
 #!/bin/sh
 # The fake of each command devflow/machine/install.sh runs that the tests stand in for: uname,
-# curl, shasum, sha256sum, codesign, launchctl, systemctl and docker. InstallScriptTests copies it
-# to a folder of its own under each of those names, and it acts by the name it was run as,
+# curl, shasum, sha256sum, codesign, launchctl, systemctl and docker. InstallScriptTests links it
+# into a folder of its own under each of those names, and it acts by the name it was run as,
 # answering from files the test writes beside it. Each call appends its name and arguments to
 # `calls`, one line, each followed by a tab. <name>.exit, when there, is the exit code.
 #
