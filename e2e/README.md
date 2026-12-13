@@ -32,6 +32,14 @@ uv run ruff format --check
 With the stack down the tests fail with a connection error, which is the expected red.
 Screenshots land in `screenshots/`, which is git ignored.
 
+Dev flow shows these pictures on a card: `.devflow/project.json` names the folder in `pictures`,
+and the worker takes a card's pictures from the check's own run of this suite rather than opening
+a page on a fresh start, which would show the login page. So a card that changes a page has a test
+that captures it, with `capture(page, name)` below, in the state the card is about. The `<name>`
+part of a picture's name, without its size, is what the developer's report lists in `pictures`;
+only `-desktop` and `-phone` are taken, and `-wide` is left out. See "From the project's own tests"
+under "Screenshots" in `devflow/README.md`.
+
 The agents do not run the suite by hand: `scripts/dev/gate.sh` runs the tests a change can reach,
 the files `scripts/dev/e2e-scope.sh` picks from each service's `e2e` globs in
 `infra/services.json`. CI runs all of it on every push.
