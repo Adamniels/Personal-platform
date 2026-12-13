@@ -131,6 +131,32 @@ public sealed class CardScreenshotTests
     }
 
     [Fact]
+    public async Task ThePngIsCheckedToTheByteAndReadAsTheApp()
+    {
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(Card)]);
+        var head = await Build(jobs, new() { ["habits-desktop"] = Png }, null, "habits-desktop");
+        var file = $"{PageShots.Folder(Card, head)}/habits-desktop.png";
+        var atTheLimit = new byte[5 * 1024 * 1024];
+        Png.CopyTo(atTheLimit, 0);
+
+        // Too short to hold the signature is refused.
+        jobs.Fake.PutFile(Jobs.Jobs.User, Repository, file, PageShots.Branch, Png[..7]);
+        var refused = await Acting.Acting.Problem(await jobs.Routes.App.Get(Path(jobs.Project, "habits-desktop"), Contract.Token), StatusCodes.Status502BadGateway);
+        Assert.Equal("The screenshot is not one Dev flow can show", (string)refused["title"]!);
+
+        // At 5 MB exactly it is served, read as the app with no token of the user's and nothing
+        // written.
+        jobs.Fake.PutFile(Jobs.Jobs.User, Repository, file, PageShots.Branch, atTheLimit);
+        var tokens = jobs.Routes.Host.WriteTokens.Count;
+        var writes = jobs.Routes.Host.Writes;
+        var served = await jobs.Routes.App.Get(Path(jobs.Project, "habits-desktop"), Contract.Token);
+        Assert.Equal(StatusCodes.Status200OK, served.Response.StatusCode);
+        Assert.Equal(atTheLimit.Length, (await Bytes(served)).Length);
+        Assert.Equal(new Reading.CountingCodeHost.Call("File", Jobs.Jobs.User, Reading.Reading.RepositoryId, $"{file} {PageShots.Branch}"), jobs.Routes.Host.Calls[^1]);
+        Assert.Equal((tokens, writes), (jobs.Routes.Host.WriteTokens.Count, jobs.Routes.Host.Writes));
+    }
+
+    [Fact]
     public async Task ACardWhoseBuildTookNoneHasNone()
     {
         await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(Card)]);

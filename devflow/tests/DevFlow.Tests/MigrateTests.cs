@@ -90,6 +90,54 @@ public sealed class MigrateTests
     }
 
     [Fact]
+    public async Task BotLoginIsGone()
+    {
+        await using var database = await Databases.DevFlow.Empty(Ct);
+        var all = Migrator.Embedded(typeof(Commands).Assembly);
+        var gone = Assert.Single(all, migration => migration.Name == "runner_items_gone");
+        await using (var owner = await database.OpenOwner(Ct))
+        {
+            await Migrator.Run(owner, DevFlowSettings.Service, [.. all.Where(migration => migration.Version < gone.Version)], Ct);
+        }
+
+        // A database as reading the runner left it: a project with the runner's bot, and an item
+        // read from one of its pull requests.
+        var project = Guid.CreateVersion7();
+        var user = Guid.CreateVersion7();
+        await using (var admin = await database.OpenAdmin(Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO projects (id, user_id, code_host, installation_id, repository_id, owner, name, created_at, bot_login)
+                VALUES (@project, @user, 'github', 41, 9001, 'Adamniels', 'Personal-platform', now(), 'mac-mini-agent');
+                INSERT INTO waiting_items (id, user_id, project_id, number, kind, sent_back, title, web_url, slice_number, head_commit,
+                                           can_merge, summary, reason, decisions, other_decisions, reviewer_view, screenshots, read_at)
+                VALUES (@item, @user, @project, 42, 'waiting', false, 'The slice''s title', 'https://github.com/Adamniels/Personal-platform/pull/42', 7,
+                        repeat('a', 40), true, 'Adds it.', 'Ready to merge.', '[]', 0, '[]', '[]', now());
+                """,
+                new { project, user, item = Guid.CreateVersion7() },
+                cancellationToken: Ct));
+        }
+
+        await using (var owner = await database.OpenOwner(Ct))
+        {
+            Assert.Equal([gone.Version], (await Migrator.Run(owner, DevFlowSettings.Service, all, Ct)).Select(migration => migration.Version));
+        }
+
+        await using (var admin = await database.OpenAdmin(Ct))
+        {
+            Assert.False(await Exists(admin, "waiting_items"));
+            Assert.Equal(0, await admin.QuerySingleAsync<int>(new CommandDefinition(
+                "SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'projects' AND column_name = 'bot_login'",
+                cancellationToken: Ct)));
+            // The project itself, and how its reads went, stay.
+            Assert.Equal(1, await admin.QuerySingleAsync<int>(new CommandDefinition(
+                "SELECT count(*)::int FROM projects WHERE id = @project", new { project }, cancellationToken: Ct)));
+            Assert.True(await Exists(admin, "project_reads"));
+        }
+    }
+
+    [Fact]
     public async Task AFailingFileLeavesNothingAndStopsTheRun()
     {
         await using var database = await Databases.DevFlow.Empty(Ct);

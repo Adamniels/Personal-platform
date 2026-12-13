@@ -16,23 +16,22 @@ using PlatformData;
 
 namespace DevFlow.Acting;
 
-/// <summary>What <c>POST /devflow/api/waiting/{id}/merge</c> takes.</summary>
+/// <summary>What merging a card's or a feature's pull request takes.</summary>
 /// <param name="HeadCommit">The commit the page showed, which the pull request's head must still
 /// be.</param>
 public sealed record MergeRequest(string? HeadCommit);
 
-/// <summary>What <c>POST /devflow/api/waiting/{id}/send-back</c> takes.</summary>
+/// <summary>What sending a card, a feature or a decision back takes.</summary>
 /// <param name="Comment">What the owner wrote, posted trimmed and with nothing added.</param>
 public sealed record SendBackRequest(string? Comment);
 
 /// <summary>
 /// Acting on what waits, from the page, as the caller on the code host and never as the app:
-/// merging a waiting pull request, and sending a waiting or stopped one back with a comment, which
-/// the runner reads as the owner's input on its next turn, or Dev flow's next read of a card's. Under the <c>Api</c> policy and the origin check. Everything
-/// that can be refused without the code host is refused before it is asked; the commit the page
-/// showed travels to the code host, which refuses to merge a pull request that moved on, so a
-/// stale page can cost a click and never a wrong merge. Nothing the runner owns, a label or a
-/// status, is ever written. See "Acting from the page" in devflow/README.md.
+/// merging a card's or a feature's pull request, and sending a card, a feature or a decision back
+/// with a comment, which Dev flow's next read takes in. Under the <c>Api</c> policy and the origin
+/// check. Everything that can be refused without the code host is refused before it is asked; the
+/// commit the page showed travels to the code host, which refuses to merge a pull request that
+/// moved on, so a stale page can cost a click and never a wrong merge. See "Acting from the page" in devflow/README.md.
 /// </summary>
 public static class ActionEndpoints
 {
@@ -48,28 +47,6 @@ public static class ActionEndpoints
     public static IEndpointRouteBuilder MapActions(this IEndpointRouteBuilder routes)
     {
         ArgumentNullException.ThrowIfNull(routes);
-
-        routes.MapPost("/devflow/api/waiting/{id:guid}/merge", Merge)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
-            .WithName("mergeWaiting")
-            .WithSummary("Merge a waiting pull request, as the caller")
-            .WithDescription("Merges with a merge commit, as the caller's linked GitHub account, only while the pull request's head is head_commit, the commit the page showed. In order: 404 for an item the caller does not have; 422 without head_commit; 409 when it is stopped, sent back, or its checks are not green; 409 when head_commit is not the stored head; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once merged and the project read again. 409 when GitHub says the head moved, after the project is read again, and when GitHub will not merge it or refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.")
-            .Produces(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-
-        routes.MapPost("/devflow/api/waiting/{id:guid}/send-back", SendBack)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
-            .WithName("sendBackWaiting")
-            .WithSummary("Send a waiting or stopped pull request back, with a comment as the caller")
-            .WithDescription("Posts comment, trimmed and with nothing added, on the pull request as the caller's linked GitHub account, which the runner reads as the owner's input on its next turn. In order: 404 for an item the caller does not have; 422 when comment is missing, empty once trimmed, or longer than 10,000 characters; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once posted, with the item marked sent back at once and the project read again. 409 when GitHub refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.")
-            .Produces(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/cards/{number:int}/merge", MergeCard)
             .RequireAuthorization(PlatformAuthPolicies.Api)
@@ -452,8 +429,7 @@ public static class ActionEndpoints
     }
 
     /// <summary>
-    /// The owner's merge of a card's pull request, the same refusals and the same merge as an
-    /// item's, with what a card adds: it must wait for him, and its project must not be stopped,
+    /// The owner's merge of a card's pull request: it must wait for him, and its project must not be stopped,
     /// since nothing a stopped project produced is merged until he resumes it. The commit named is
     /// the one its run built and Dev flow's check passed on, so a pull request someone pushed to
     /// since is refused, here or by GitHub, never merged unseen.
@@ -504,105 +480,6 @@ public static class ActionEndpoints
         }
 
         return await Merged(await host.Merge(userId, access, card.Repository, pull, head, cancellationToken), refresher, card.ProjectId, userId, context, time, cancellationToken);
-    }
-
-    private static async Task<Results<NoContent, ProblemHttpResult>> SendBack(
-        Guid id,
-        SendBackRequest request,
-        HttpContext context,
-        [FromServices] ActionStore store,
-        [FromServices] UserTokens tokens,
-        [FromServices] ICodeHost host,
-        [FromServices] ProjectRefresher refresher,
-        [FromServices] TimeProvider time)
-    {
-        var userId = context.UserId();
-        var cancellationToken = context.RequestAborted;
-        if (await store.Find(userId, id, cancellationToken) is not { } item)
-        {
-            return NoSuchItem();
-        }
-
-        if (Comment(request.Comment, "write what the runner should do") is { } invalid)
-        {
-            return invalid;
-        }
-
-        var comment = request.Comment!.Trim();
-
-        var userToken = await tokens.For(userId, cancellationToken);
-        if (userToken is not UserToken.Usable { Token: var access })
-        {
-            return TokenProblem(userToken, context, time);
-        }
-
-        switch (await host.Comment(userId, access, item.Repository, item.Number, comment, cancellationToken))
-        {
-            case CommentResult.Posted:
-                await store.MarkSentBack(userId, id, cancellationToken);
-                await ReadAgain(refresher, item.ProjectId, userId, time, cancellationToken);
-                return TypedResults.NoContent();
-            case CommentResult.Refused { Status: var status, Message: var message }:
-                return Conflict("GitHub refused the comment", HostSaid(status, message));
-            case CommentResult.Unavailable { RetryAt: var retryAt }:
-                // It may have been posted before the answer was lost, so the list is read again.
-                await ReadAgain(refresher, item.ProjectId, userId, time, cancellationToken);
-                return Unavailable(context, time, retryAt, "It is not known whether the comment was posted; the list was read again.");
-            default:
-                throw new InvalidOperationException("a comment result that is not one of the three");
-        }
-    }
-
-    private static async Task<Results<NoContent, ProblemHttpResult>> Merge(
-        Guid id,
-        MergeRequest request,
-        HttpContext context,
-        [FromServices] ActionStore store,
-        [FromServices] UserTokens tokens,
-        [FromServices] ICodeHost host,
-        [FromServices] ProjectRefresher refresher,
-        [FromServices] TimeProvider time)
-    {
-        var userId = context.UserId();
-        var cancellationToken = context.RequestAborted;
-        if (await store.Find(userId, id, cancellationToken) is not { } item)
-        {
-            return NoSuchItem();
-        }
-
-        if (string.IsNullOrEmpty(request.HeadCommit))
-        {
-            return Invalid("head_commit", "is missing; it is the commit the page showed");
-        }
-
-        if (item.Kind == "stopped")
-        {
-            return Conflict("This pull request is stopped", "The runner stopped it: do not merge it as it is. Comment to run it again.");
-        }
-
-        if (item.SentBack)
-        {
-            return Conflict("This pull request was sent back", "The runner has your comment, and it comes back here when it is ready again.");
-        }
-
-        if (!item.CanMerge)
-        {
-            return Conflict("The checks are not green on this commit yet", "Merge it once ci-ok and review-ok pass on it.");
-        }
-
-        if (!string.Equals(request.HeadCommit, item.HeadCommit, StringComparison.Ordinal))
-        {
-            await ReadAgain(refresher, item.ProjectId, userId, time, cancellationToken);
-            return ChangedSinceShown();
-        }
-
-        var userToken = await tokens.For(userId, cancellationToken);
-        if (userToken is not UserToken.Usable { Token: var access })
-        {
-            return TokenProblem(userToken, context, time);
-        }
-
-        return await Merged(await host.Merge(userId, access, item.Repository, item.Number, item.HeadCommit, cancellationToken), refresher, item.ProjectId, userId, context, time, cancellationToken);
     }
 
     /// <summary>What the page is answered for the code host's answer to a merge, the project read
@@ -660,9 +537,6 @@ public static class ActionEndpoints
 
     private static ProblemHttpResult NoSuchFeature() =>
         TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such feature", detail: "You have no feature with that number in that project.");
-
-    private static ProblemHttpResult NoSuchItem() =>
-        TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such item", detail: "Nothing waits for you with that id.");
 
     private static ProblemHttpResult ChangedSinceShown() =>
         Conflict(Changed, "It was read again. Look at it before you merge.");

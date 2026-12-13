@@ -38,12 +38,14 @@ loop reads every project about once a minute into a stored list of what waits fo
 API answers without asking GitHub, see "Reading and the snapshot" below, and "Waiting for you"
 shows, with each decision and the reviewer's view spelled out; the platform's front page shows
 how many wait from the same picture, through the display data the core reads. What it serves, its settings, its database, the vault, the code host and how it
-authenticates are in `devflow/README.md`. Whether a pull request waits for the owner, and why, is
-read by one pure function that knows this repository's runner, see "Reading this repository's
-runner" below.
+authenticates are in `devflow/README.md`.
 
-From the list the owner merges a waiting pull request, after a confirmation, or sends one back with
-a comment, both as himself on GitHub, see "Acting from the page" below. Everything else the tabs
+Dev flow read this repository's old runner, `scripts/agent/`, into "Waiting for you" until the
+runner retired: that reader, its items, their routes and `projects.bot_login` went with it on
+2026-12-12, and what waits is Dev flow's own since.
+
+From the list the owner merges a waiting card's pull request, after a confirmation, or sends one
+back with a comment, both as himself on GitHub, see "Acting from the page" below. Everything else the tabs
 will show arrives with the later slices of the first part.
 
 Each project has a page of its own, under the Projects tab, where the owner places the project's
@@ -219,7 +221,7 @@ worker holding that job, and is kept in memory only, never stored. Handing out w
 key; the post and merge keys are the later slices'.
 
 The reads cannot reach a write key: `ReadPathTests` reads the compiled code and fails if anything
-under `Reading/` or `Runner/`, or anything a read of the adapter runs, through its helpers, lambdas
+under `Reading/`, or anything a read of the adapter runs, through its helpers, lambdas
 and async state machines, names an `AppWriteToken` or a `WritePurpose`, or calls `WorkflowRuns` or `RerunFailedJobs`, the two
 operations that ask for a key themselves and so are not reads. `AppWriteTokenTests` holds
 each purpose's request body, that only `PushCi` and `MergeCi` name `workflows`, only `RerunCi` names `actions` and the read
@@ -289,9 +291,7 @@ began after the drop may pick it up again. How it is done is "Stopped by you" un
 
 A project is one connected repository with its settings, as the spec defines it. Part 5 built the
 whole settings model, which "Settings" under "Cards" in `devflow/README.md` lists, with the three
-presets; schedules and the daily budget are part 8's. Every project is also read the way this
-repository's runner writes, through the reader below, and `bot_login` names the login whose pull
-requests that reader looks at, this repository's bot by default and a column without a page. How
+presets; schedules and the daily budget are part 8's. How
 the owner connects one, the routes and the tables are "Connecting a repository" in
 `devflow/README.md`.
 
@@ -426,61 +426,6 @@ it starts, since "Friday night" is a Friday window. Inside or outside is worked 
 rule is asked, from the windows and the clock, and never stored, so there is no job that flips a
 flag at 22:00 to fail or run late.
 
-## Reading this repository's runner
-
-The first part's list of what waits for the owner is read from this repository's runner,
-`scripts/agent/`, which records everything on GitHub. The one piece that knows its conventions is
-`RunnerReader.Read`, in `src/DevFlow/Runner/`: given one pull request, the repository it is in,
-its comments, its head commit's statuses and check runs, the comments on its slice issue, the bot's login and the owner's,
-it answers an item when the pull request is the owner's turn, and nothing otherwise. It is pure:
-no database, no network, no clock, and it never throws for what it reads, so a field it cannot
-understand becomes text or is left out. Fetching what it reads, and keeping the list, belong to
-its caller. What an item holds is in `src/DevFlow/Runner/RunnerItem.cs`; every text in it is
-plain text as read, which a page shows as text.
-
-It knows these conventions, each defined where the runner keeps it:
-
-- **The verdict**, by `scripts/agent/verdict.sh`'s rule exactly: the latest comment by the bot,
-  by creation time and then id, that was never edited and whose first line is the marker and
-  nothing else. Its `## For the owner` section, as `.claude/agents/reviewer.md` lays a verdict
-  out, is the reviewer's view.
-- **Whose turn it is**, from the labels `scripts/agent/run.sh` sets, described in "What waits for
-  the owner" in `High-level/docs/agent-workflow.md`: `owner-merge` or `owner-decision` is waiting,
-  `owner-blocked` is stopped, and only an open pull request by the bot that is not a draft counts.
-- **Whether merging may be offered**, from the merge gate's checks, `ci-ok` made by GitHub Actions
-  and the runner's `review-ok` status, both green on the head, and only for a waiting item.
-- **The pull request body**, as `.claude/skills/pick-up-slice/templates.md` lays it out: the
-  summary, the slice from its `Closes` line, and the decisions, each split into what was chosen,
-  the alternative and why. One is the owner's when it carries a bold mark starting
-  `**owner-decision`, in each form the agents have written it, `**owner-decision**`,
-  `**owner-decision.**` and `**owner-decision: what was decided**`.
-- **The screenshots**, as `scripts/agent/screenshots.sh` publishes them: committed to the orphan
-  branch `pr-screenshots` under `<number>/<name>.png`, and embedded in the body as
-  `![<name>](https://github.com/<owner>/<repository>/blob/pr-screenshots/<number>/<name>.png?raw=true)`,
-  with names from `capture()` in `e2e/conftest.py`, ending in `-desktop` or `-phone`, and the
-  pick-up skill's before shots, ending in `-desktop-before` or `-phone-before`. A screenshot is
-  every Markdown image outside a fenced block whose address is exactly that, for the reader's own
-  repository and the pull request's own number, with a name of lowercase letters, digits and
-  hyphens only; anything else is left out, silently. The item keeps the names, each once, in the
-  body's order. The address itself is never used: those addresses need a GitHub session, so a page
-  cannot show them, and Dev flow reads the file as the app instead, see "A code host's bytes handed
-  to the browser" under the security decisions. `Screenshots.Group` pairs the names for the page by
-  the part before their last `-desktop` or `-phone`, so a before pair is a pair of its own.
-- **The reason**, from the runner's mentions in `run.sh`: a handover on the slice issue, with the
-  merge gate's reason lines in parentheses, each made a sentence, the review rounds used up, or a
-  Blocked notice on the pull request. Its tests hold the reader to the reason lines
-  `scripts/agent/merge-gate.sh` prints and to the mentions `run.sh` writes, so a change there fails
-  them.
-
-**An owner label alone is never trusted.** The runner corrects its labels once a turn, so for a
-moment after a new commit an `owner-merge` can sit on a head nobody approved. A waiting item needs
-the latest verdict to approve the head commit as well, and the page must never offer anything
-else for merging.
-
-It goes when the runner does, part 10 of the development flow, since the program then records the
-same things in its own tables. Its tests run against real pull requests of this repository,
-recorded in `contracts/github/runner/`.
-
 ## Reading and the snapshot
 
 Dev flow keeps an up to date picture of what waits for the owner in every project, as decided with
@@ -489,12 +434,10 @@ and never GitHub**. So a page is fast, still answers while GitHub is down, and c
 page its number inside the core's 500 ms. The cost is that the picture is up to a minute old, and
 it says how old. The routes, the tables and the setting are "What waits" in `devflow/README.md`.
 
-**Reading one project** is `ProjectReader`: the open pull requests in one list, then only for the
-few that are the owner's turn by the runner's labels, by the project's bot and carrying an owner
-label, their comments, their head's checks and their slice's comments, each through the reader
-above; and the result replaces the project's stored items in one transaction, as its user. A pull
-request without an owner label costs nothing beyond the list, and the list is a conditional
-request, free when nothing changed, see "Reading cheaply" under "GitHub" above, so a minute's
+**Reading one project** is `ProjectReader`: the open pull requests in one list, which its cards'
+and features' pull requests are followed by, then its cards, and the result stored in one
+transaction, as its user. A pull request costs nothing beyond the list unless it is a card's or a
+feature's, and the list is a conditional request, free when nothing changed, see "Reading cheaply" under "GitHub" above, so a minute's
 reads stay small.
 
 The board needs every issue, not only those carrying the pick-up label, so each read also lists
@@ -522,7 +465,7 @@ projects seconds, well inside its minute.
 
 **Stale and failing.** A project's picture is stale when its last successful read was more than
 five minutes ago, or there has been none, and failing when its last read failed. A read that fails
-leaves the stored items as they were, so the owner sees the last known list with how old it is
+leaves what was stored as it was, so the owner sees the last known list with how old it is
 rather than an empty one, and records why as a short fixed phrase, never the host's own text,
 which is data.
 
@@ -1908,12 +1851,10 @@ review or being fixed too, so a pull request merged or closed meanwhile is not r
 nothing. After a review that approves its head a card waits for the owner until the merge check
 has read it, see "The merge check".
 
-**The waiting list reads Dev flow's own cards beside the runner's.** The runner's items are read
-from its pull requests on GitHub, by its labels and verdicts, see "Reading this repository's
-runner"; Dev flow's cards are its own rows, so the list reads them from its tables, as it reads a
-stopped project, and never asks GitHub. Both show under "Pull requests waiting" and count the same,
-in the tab, the nav's dot and the front page. The owner merges a card as himself, with his linked
-token, as he merges an item, naming the commit its run built and Dev flow's check passed on, so a
+**The waiting list reads Dev flow's own cards.** Dev flow's cards are its own rows, so the list
+reads them from its tables, as it reads a stopped project, and never asks GitHub. They show under
+"Pull requests waiting" and count in the tab, the nav's dot and the front page. The owner merges a
+card as himself, with his linked token, naming the commit its run built and Dev flow's check passed on, so a
 pull request someone pushed to since is refused; GitHub records it as his, and the watch on the
 default branch finds a change by his login fine. A card of a stopped project is not merged, since
 nothing a stopped project produced is merged until he resumes it. Sending one back is part 1's send

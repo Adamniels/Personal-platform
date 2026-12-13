@@ -2,7 +2,7 @@
 // GET /devflow/api/waiting, the stored picture Dev flow keeps, never from the code host. Grouped by
 // kind, each item a card with what he needs to judge it. Every text in an item came from the code
 // host and is shown as text. See "The pages" and "What waits" in devflow/README.md.
-import { Button, EmptyState, Status } from "@platform/ui";
+import { Button, EmptyState } from "@platform/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
 	Fragment,
@@ -11,24 +11,15 @@ import {
 	useId,
 	useState,
 } from "react";
-import { type ActionsApi, ItemActions, type LinkState } from "./actions";
+import type { ActionsApi, LinkState } from "./actions";
 import { navigate, plainClick, useSearch } from "./address";
 import type { GetAnswer } from "./api/client";
 import type { components } from "./api/schema";
 import { BudgetReached, budgetTitle, usedOf } from "./budget";
 import { DecisionIssue } from "./decision-issue";
-import {
-	count,
-	Detail,
-	decisionsTile,
-	short,
-	type Tile,
-	Tiles,
-} from "./detail";
 import { Inline } from "./format";
 import { QuestionCard } from "./question-card";
 import { RefusedCard } from "./refused-card";
-import { Screenshots, waitingScreenshot } from "./screenshots";
 import {
 	setupFailedTitle,
 	setupRunTitle,
@@ -42,7 +33,6 @@ import { WaitingCard } from "./waiting-card";
 import { WaitingFeature } from "./waiting-feature";
 
 export type WaitingList = GetAnswer<"/waiting">;
-export type WaitingItem = WaitingList["items"][number];
 export type OwnItem = WaitingList["own_items"][number];
 /** A project stopped because something landed that Dev flow did not put
  * there, one kind of own item. */
@@ -57,7 +47,7 @@ export type StoppedFeatureItem = WaitingList["stopped_features"][number];
 export type RefusedCardItem = WaitingList["refused_cards"][number];
 export type QuestionCardItem = WaitingList["question_cards"][number];
 export type FailingProjectItem = WaitingList["failing_projects"][number];
-type Decision = WaitingItem["decisions"][number];
+type Decision = CardItem["decisions"][number];
 type Freshness = WaitingList["projects"][number];
 
 /** How the tab reads the list and asks for a project to be read again,
@@ -105,9 +95,8 @@ type Entry = {
 
 type Group = {
 	label: string;
-	/** Questions before starting asks for the owner; Sent back is the
-	 * runner's, so it steps back. */
-	look?: "asks" | "muted";
+	/** Questions before starting asks for the owner. */
+	look?: "asks";
 	entries: Entry[];
 };
 
@@ -121,44 +110,16 @@ type Act = {
 const plural = (count: number, word: string) =>
 	`${count} ${word}${count === 1 ? "" : "s"}`;
 
-/** The eight groups, in their order: Dev flow's cards that wait for the
- * owner's answers before they start; Dev flow's waiting cards and the
- * waiting items not sent back; Dev flow's features ready for the owner's
- * review, or waiting for him; what stopped, Dev flow's stopped projects
- * first, then the projects that cannot run their cards, those that reached
- * their daily budget, its stopped cards,
- * the features the owner stopped and the runner's stopped items not sent
- * back; Dev flow's projects whose setup
- * run waits or stopped, and those whose newest check of their setup failed;
- * Dev flow's cards refused as too thin; the decisions to look at on cards Dev
- * flow merged; and every item sent back. Only groups with an item. */
-function groups(list: WaitingList, name: (item: WaitingItem) => string) {
-	const sorted = [...list.items].sort(
-		(a, b) => compare(name(a), name(b)) || a.number - b.number,
-	);
-	const runner = (each: WaitingItem): Entry => ({
-		key: each.id,
-		title: each.title,
-		meta: [
-			each.project_name,
-			`#${each.number}`,
-			...(each.sent_back
-				? ["sent back"]
-				: each.kind === "stopped"
-					? ["stopped"]
-					: each.decisions.length > 0
-						? [plural(each.decisions.length, "decision")]
-						: []),
-		],
-		tone: each.sent_back
-			? "running"
-			: each.kind === "stopped"
-				? "failed"
-				: "needs-you",
-		detail: (act) => (
-			<Item item={each} project={name(each)} primary act={act} />
-		),
-	});
+/** The seven groups, in their order: Dev flow's cards that wait for the
+ * owner's answers before they start; Dev flow's waiting cards; Dev flow's
+ * features ready for the owner's review, or waiting for him; what stopped,
+ * Dev flow's stopped projects first, then the projects that cannot run their
+ * cards, those that reached their daily budget, its stopped cards and the
+ * features the owner stopped; Dev flow's projects whose setup run waits or
+ * stopped, and those whose newest check of their setup failed; Dev flow's
+ * cards refused as too thin; and the decisions to look at on cards Dev flow
+ * merged. Only groups with an item. */
+function groups(list: WaitingList) {
 	const all: Group[] = [
 		{
 			label: "Questions before starting",
@@ -185,34 +146,29 @@ function groups(list: WaitingList, name: (item: WaitingItem) => string) {
 		},
 		{
 			label: "Pull requests waiting",
-			entries: [
-				...list.cards.map(
-					(card): Entry => ({
-						key: `card/${card.project_id}/${card.number}`,
-						title: card.title,
-						meta: [
-							card.project_name,
-							`#${card.pull_request_number}`,
-							...(card.decisions.length > 0
-								? [plural(card.decisions.length, "decision")]
-								: []),
-						],
-						tone: "needs-you",
-						detail: (act) => (
-							<WaitingCard
-								card={card}
-								primary
-								link={act.link}
-								api={act.api}
-								reload={act.reload}
-							/>
-						),
-					}),
-				),
-				...sorted
-					.filter((each) => each.kind === "waiting" && !each.sent_back)
-					.map(runner),
-			],
+			entries: list.cards.map(
+				(card): Entry => ({
+					key: `card/${card.project_id}/${card.number}`,
+					title: card.title,
+					meta: [
+						card.project_name,
+						`#${card.pull_request_number}`,
+						...(card.decisions.length > 0
+							? [plural(card.decisions.length, "decision")]
+							: []),
+					],
+					tone: "needs-you",
+					detail: (act) => (
+						<WaitingCard
+							card={card}
+							primary
+							link={act.link}
+							api={act.api}
+							reload={act.reload}
+						/>
+					),
+				}),
+			),
 		},
 		{
 			label: "Features ready for your review",
@@ -326,9 +282,6 @@ function groups(list: WaitingList, name: (item: WaitingItem) => string) {
 						),
 					}),
 				),
-				...sorted
-					.filter((each) => each.kind === "stopped" && !each.sent_back)
-					.map(runner),
 			],
 		},
 		{
@@ -384,16 +337,9 @@ function groups(list: WaitingList, name: (item: WaitingItem) => string) {
 				detail: () => <DecisionIssue decision={decision} />,
 			})),
 		},
-		{
-			label: "Sent back, the runner has it",
-			look: "muted",
-			entries: sorted.filter((each) => each.sent_back).map(runner),
-		},
 	];
 	return all.filter((group) => group.entries.length > 0);
 }
-
-const compare = new Intl.Collator("en", { sensitivity: "base" }).compare;
 
 const fullName = (project: { owner: string; name: string }) =>
 	`${project.owner}/${project.name}`;
@@ -440,14 +386,7 @@ export function Waiting({
 		) : null;
 	}
 
-	const projects = new Map(list.projects.map((each) => [each.id, each]));
-	// The answer names each item's project; the repository alone if it ever
-	// does not.
-	const name = (item: WaitingItem) => {
-		const project: Freshness | undefined = projects.get(item.project_id);
-		return project ? fullName(project) : item.project_name;
-	};
-	const waiting = groups(list, name);
+	const waiting = groups(list);
 
 	return (
 		<div className={styles.list}>
@@ -587,9 +526,6 @@ function Inbox({ groups, act }: { groups: Group[]; act: Act }) {
 	const asked = new URLSearchParams(useSearch()).get("item");
 	const chosen = entries.find((entry) => entry.key === asked) ?? entries[0];
 	if (chosen === undefined) return null;
-	const muted = groups.some(
-		(group) => group.look === "muted" && group.entries.includes(chosen),
-	);
 	return (
 		// On a phone the inbox is two screens: the queue, and the item the
 		// address names on a screen of its own.
@@ -602,9 +538,7 @@ function Inbox({ groups, act }: { groups: Group[]; act: Act }) {
 				chosen={chosen.key}
 				choose={(key) => navigate(itemPath(key))}
 			/>
-			<div
-				className={muted ? `${styles.detail} ${styles.muted}` : styles.detail}
-			>
+			<div className={styles.detail}>
 				<Back position={entries.indexOf(chosen) + 1} of={entries.length} />
 				<Fragment key={chosen.key}>{chosen.detail(act)}</Fragment>
 			</div>
@@ -691,12 +625,7 @@ function QueueGroup({
 	choose: (key: string) => void;
 }) {
 	const id = useId();
-	const look =
-		group.look === "asks"
-			? styles.asks
-			: group.look === "muted"
-				? styles.muted
-				: undefined;
+	const look = group.look === "asks" ? styles.asks : undefined;
 	return (
 		<section
 			aria-labelledby={id}
@@ -733,117 +662,6 @@ function QueueGroup({
 	);
 }
 
-/** A runner item's tiles: why it waits, what the reviewer said of its head
- * and the decisions. Waiting, it was approved for its head commit and handed
- * to the owner; stopped, the runner gave up on it. */
-export function runnerTiles(item: WaitingItem): Tile[] {
-	const waiting = item.kind === "waiting";
-	return [
-		item.sent_back
-			? {
-					label: "Why it waits",
-					tone: "running",
-					status: "Sent back",
-					line: "the runner has it",
-				}
-			: waiting
-				? // Your decision against Your merge is read from the decisions
-					// parsed from the body, a proxy for owner-decision against
-					// owner-merge, which the list does not carry. They agree
-					// whenever the body marks its decisions as the template asks.
-					{
-						label: "Why it waits",
-						tone: "needs-you",
-						status: item.decisions.length > 0 ? "Your decision" : "Your merge",
-						line: item.can_merge
-							? "ci-ok and review-ok green"
-							: "checks not green yet",
-					}
-				: {
-						label: "Why it waits",
-						tone: "failed",
-						status: "Stopped",
-						line: "the runner gave up",
-					},
-		waiting
-			? {
-					label: "The reviewer",
-					tone: "done",
-					status: "Approved",
-					line: `on ${short(item.head_commit)} · ${count(item.reviewer_view.length, "point")} for you`,
-				}
-			: // Stopped says nothing of the verdict: the runner stops an approved
-				// head too, such as one whose ci-ok failed, and the item carries
-				// no verdict, so the tile claims none.
-				{
-					label: "The reviewer",
-					tone: "idle",
-					status: "Not known",
-					line: `on ${short(item.head_commit)} · not read once stopped`,
-				},
-		decisionsTile(item.decisions.length, item.other_decisions),
-	];
-}
-
-/** One runner item in the detail's frame: where it is, its title, its
- * summary, its tiles, why it waits in the runner's words, the decisions,
- * the reviewer's points and its screenshots, then its actions. */
-function Item({
-	item,
-	project,
-	primary,
-	act,
-}: {
-	item: WaitingItem;
-	project: string;
-	primary: boolean;
-	act: Act;
-}) {
-	return (
-		<Detail
-			title={item.title}
-			where={[project, `pull request #${item.number}`, short(item.head_commit)]}
-			status={<ItemStatus item={item} />}
-			needsYou={item.kind === "waiting" && !item.sent_back}
-			lede={item.summary === "" ? null : <Inline text={item.summary} />}
-			actions={
-				<ItemActions
-					item={item}
-					primary={primary}
-					link={act.link}
-					api={act.api}
-					reload={act.reload}
-					open={
-						linkable(item.web_url) ? (
-							<a
-								className={styles.open}
-								href={item.web_url}
-								target="_blank"
-								rel="noreferrer"
-							>
-								Open on GitHub
-							</a>
-						) : null
-					}
-				/>
-			}
-		>
-			<Tiles tiles={runnerTiles(item)} />
-			<Reason item={item} />
-			{item.kind === "waiting" && item.decisions.length > 0 ? (
-				<Decisions decisions={item.decisions} others={item.other_decisions} />
-			) : null}
-			{item.kind === "waiting" && item.reviewer_view.length > 0 ? (
-				<Reviewer points={item.reviewer_view} />
-			) : null}
-			<Screenshots
-				address={(name) => waitingScreenshot(item.id, name)}
-				groups={item.screenshots}
-			/>
-		</Detail>
-	);
-}
-
 /** Whether the code host's address for an item may be a link: https only,
  * since the address is data, and a link to any other scheme could run
  * script in the page or open something that is not the code host. */
@@ -853,26 +671,6 @@ export function linkable(address: string): boolean {
 	} catch {
 		return false;
 	}
-}
-
-function ItemStatus({ item }: { item: WaitingItem }) {
-	if (item.sent_back) return <Status tone="running">Sent back</Status>;
-	if (item.kind === "stopped") return <Status tone="failed">Stopped</Status>;
-	return <Status tone="needs-you">Waiting for you</Status>;
-}
-
-/** Why it is the owner's turn, in the runner's words. */
-function Reason({ item }: { item: WaitingItem }) {
-	return (
-		<div className={styles.block}>
-			<h3 className={styles.label}>
-				{item.kind === "stopped" ? "Why it stopped" : "In the runner's words"}
-			</h3>
-			<p className={styles.text}>
-				<Inline text={item.reason} />
-			</p>
-		</div>
-	);
 }
 
 /** The decisions the agent marked for the owner, each what was chosen, what
@@ -918,26 +716,6 @@ export function Decisions({
 			{others > 0 ? (
 				<p className={styles.more}>and {others} more it did not need you for</p>
 			) : null}
-		</div>
-	);
-}
-
-/** What the reviewer wrote for the owner, a point each, on an inset row. */
-function Reviewer({ points }: { points: string[] }) {
-	const id = useId();
-	return (
-		<div className={styles.block}>
-			<h3 id={id} className={styles.label}>
-				The reviewer
-			</h3>
-			<ul aria-labelledby={id} className={styles.points}>
-				{points.map((point, index) => (
-					// biome-ignore lint/suspicious/noArrayIndexKey: points have no id, and are replaced whole
-					<li key={index} className={`${styles.text} ${styles.point}`}>
-						<Inline text={point} />
-					</li>
-				))}
-			</ul>
 		</div>
 	);
 }

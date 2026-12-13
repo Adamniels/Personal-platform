@@ -93,6 +93,21 @@ internal sealed class Routes : IAsyncDisposable
     /// </summary>
     public bool SettingsAccepted { get; set; } = true;
 
+    /// <summary>The project stopped, as the watch leaves one when something landed on its default
+    /// branch that Dev flow did not put there: something of Dev flow's own that waits for its
+    /// user. Put straight into the table, around row level security.</summary>
+    public async Task Stop(Guid project, Guid user)
+    {
+        await using var admin = await Database.OpenAdmin(Reading.Ct);
+        await Dapper.SqlMapper.ExecuteAsync(admin, new Dapper.CommandDefinition(
+            """
+            INSERT INTO project_stops (project_id, user_id, stopped_at, branch, activity_id, activity_type, actor, commit, landed_at)
+            VALUES (@project, @user, @now, 'main', 900, 'push', 'octo-stranger', @commit, @now)
+            """,
+            new { project, user, now = Time.GetUtcNow(), commit = new string('a', 40) },
+            cancellationToken: Reading.Ct));
+    }
+
     /// <summary>Reads the project as its user, as the loop would, then, with
     /// <see cref="CardsRead"/>, takes each card it picked that has no reading as read and
     /// ready, with <see cref="RecipesChecked"/>, each version its workers report as checked, and

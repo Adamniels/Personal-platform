@@ -5,7 +5,7 @@ takes, shaped as the code host interface's records, every field written; see
 conftest.py stages one in the test's own account.
 
     world = one_repository()
-    add_pull_request(world, 304, labels=["owner-merge"])
+    add_pull_request(world, 304, title="The vault")
     devflow_world(world)
 """
 
@@ -120,31 +120,6 @@ def comment(comment_id: int, author: str, body: str, created_at: str = WHEN) -> 
     }
 
 
-def reviewer_comment(
-    comment_id: int,
-    kind: str,
-    sha: str,
-    created_at: str = WHEN,
-    for_the_owner: list[str] | None = None,
-) -> dict:
-    """The reviewer's comment on a pull request, by the bot, with kind approve
-    or changes for the commit sha, as the runner's verdict script read it, and
-    its points for the owner, none unless given. Its marker is put together
-    from its parts and never written out whole, since the agents' tooling
-    refuses its text, see contracts/README.md."""
-    marker = "<!-- " + "verdict" + ": " + kind + " sha=" + sha + " -->"
-    points = (
-        "\n".join(f"- {point}" for point in for_the_owner) if for_the_owner else "None."
-    )
-    return comment(
-        comment_id,
-        "mac-mini-agent",
-        f"{marker}\nSlice #272, round 1.\n\n## Blocking\n\nNone.\n\n"
-        f"## For the owner\n\n{points}\n\n## Replies\n\nNone.\n",
-        created_at,
-    )
-
-
 def add_issue(
     world: dict,
     number: int,
@@ -199,12 +174,6 @@ def label_event(label: str, actor: str, change: str = "added", at: str = WHEN) -
     return {"label": label, "change": change, "actor": actor, "at": at}
 
 
-def add_conversation(world: dict, number: int, comments: list[dict]) -> None:
-    """Adds the conversation of an issue, such as a slice the runner comments
-    on, to the world's repository."""
-    repository(world)["conversations"].append({"number": number, "comments": comments})
-
-
 def status(context: str, state: str, description: str | None = None) -> dict:
     """A commit status: state is pending, success, failure or error."""
     return {"context": context, "state": state, "description": description}
@@ -255,9 +224,6 @@ def add_file(world: dict, path: str, content: bytes, branch: str = "main") -> No
     )
 
 
-SCREENSHOTS_BRANCH = "pr-screenshots"
-
-
 def png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
     """A PNG of one colour, with a darker frame one pixel wide, made here so a
     test needs no image library."""
@@ -280,18 +246,6 @@ def png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
         + chunk(b"IHDR", header)
         + chunk(b"IDAT", zlib.compress(rows))
         + chunk(b"IEND", b"")
-    )
-
-
-def add_screenshot(world: dict, number: int, name: str, content: bytes) -> str:
-    """Adds a screenshot of pull request `number` to the world's repository, as
-    the runner's screenshot script committed one, and returns the line that
-    script printed for its body."""
-    repo = repository(world)
-    add_file(world, f"{number}/{name}.png", content, branch=SCREENSHOTS_BRANCH)
-    return (
-        f"![{name}](https://github.com/{repo['owner']}/{repo['name']}/blob/"
-        f"{SCREENSHOTS_BRANCH}/{number}/{name}.png?raw=true)"
     )
 
 

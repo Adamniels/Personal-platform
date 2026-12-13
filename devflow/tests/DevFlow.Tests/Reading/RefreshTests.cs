@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 
-using DevFlow.Tests.Runner;
 
 using Microsoft.AspNetCore.Http;
 
@@ -13,23 +12,21 @@ namespace DevFlow.Tests.Reading;
 /// </summary>
 public sealed class RefreshTests
 {
-    private static readonly World Waiting = new();
-
     [Fact]
     public async Task RefreshingReadsNowAndAnswersWhenItIsDone()
     {
         await using var routes = await Routes.Start();
         var project = await routes.Project(Routes.User);
-        routes.Fake.Replace(Routes.User, Reading.Staging([Reading.From(Waiting)], [Reading.SliceOf(Waiting)]));
+        routes.Fake.Replace(Routes.User, Reading.Staging([]));
 
         var response = await routes.Refresh(project);
 
         // Done by the time it answers: read as the caller, and stored.
         Assert.Equal(StatusCodes.Status204NoContent, response.Response.StatusCode);
         Assert.Equal(1, routes.Host.Lists(Routes.User));
-        Assert.Equal(42, Assert.Single(await Reading.StoredItems(routes.Database, project)).Number);
+        Assert.Null((await Reading.StoredRead(routes.Database, project))!.LastError);
         var waited = JsonNode.Parse(await Harness.Body(await routes.App.Get(Routes.WaitingPath, Contract.Token)))!;
-        Assert.Equal(42, (int)waited["items"]![0]!["number"]!);
+        Assert.False((bool)waited["projects"]![0]!["stale"]!);
 
         // A read that fails is still done: what failed is in the list, not in this answer.
         routes.Fake.SetUnavailable(Routes.User, true);
@@ -42,7 +39,7 @@ public sealed class RefreshTests
     {
         await using var routes = await Routes.Start();
         var bobs = await routes.Project(Routes.Bob);
-        routes.Fake.Replace(Routes.Bob, Reading.Staging([Reading.From(Waiting)], [Reading.SliceOf(Waiting)]));
+        routes.Fake.Replace(Routes.Bob, Reading.Staging([]));
 
         foreach (var project in new[] { bobs, Guid.NewGuid() })
         {
@@ -63,7 +60,7 @@ public sealed class RefreshTests
     {
         await using var routes = await Routes.Start();
         var project = await routes.Project(Routes.User);
-        routes.Fake.Replace(Routes.User, Reading.Staging([Reading.From(Waiting)], [Reading.SliceOf(Waiting)]));
+        routes.Fake.Replace(Routes.User, Reading.Staging([]));
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         routes.Host.Hold = hold;
 
@@ -85,7 +82,7 @@ public sealed class RefreshTests
         // The read goes on, and is stored when the host answers.
         routes.Host.Hold = null;
         hold.SetResult();
-        await Reading.Until(async () => (await Reading.StoredItems(routes.Database, project)).Count == 1, "the read being stored");
+        await Reading.Until(async () => await Reading.StoredRead(routes.Database, project) is { LastSuccessAt: not null }, "the read being stored");
     }
 
     [Fact]

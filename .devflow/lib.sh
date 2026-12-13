@@ -150,13 +150,26 @@ stop_started() {
   started=()
 }
 
+# all_answer <url...>: whether every url answers 200.
+all_answer() {
+  local url
+  for url in "$@"; do
+    [ "$(curl -ks -o /dev/null -w '%{http_code}' "$url")" = 200 ] || return 1
+  done
+}
+
 # platform_up <origin> <site address> <log folder> [--built]: the platform as e2e.yml starts it,
 # with Postgres already up: every frontend built (unless --built), Core/.env written with a fresh
-# key, Caddy started, every service migrated and started in the background, and every health path
-# answering 200 through Caddy within six minutes, the first start compiling the core and the C#
-# services. Fails with each service's log tail when one never answers.
+# key, every service migrated and started in the background, every health path answering 200 on
+# its service's own port within six minutes, the first start compiling the core and the C#
+# services, and only then Caddy started and every health path answering 200 through it. Caddy
+# starts last so the origin answers nothing until every service does: Dev flow's worker takes its
+# pictures once the origin's root answers, and with Caddy first the core answered while Dev flow
+# still started, so a picture of /devflow was Caddy's empty 502. Fails with each service's log
+# tail when one never answers.
 platform_up() {
-  local origin="$1" site="$2" logs="$3" built="${4:-}" var name health_path up
+  local origin="$1" site="$2" logs="$3" built="${4:-}" var name health_path up port
+  local -a direct proxied
   export SQLX_OFFLINE=true
   # Each service checks every change against the origin the browser sends, this one here.
   for var in $(jq -r '.services[] | .public_origin // empty' infra/services.json); do
@@ -170,25 +183,31 @@ platform_up() {
   } > Core/.env
   (cd Core && run cargo run --locked -q -- keygen >> .env) || return 1
   caddyfile "$site" "$logs/Caddyfile" || return 1
-  start_bg caddy "$logs/caddy.log" caddy run --adapter caddyfile --config "$logs/Caddyfile"
   for name in $(bash scripts/dev/services.sh names); do
     run bash scripts/dev/services.sh run "$name" migrate || return 1
   done
   for name in $(bash scripts/dev/services.sh names); do
     start_bg "$name" "$logs/service-$name.log" bash scripts/dev/services.sh run "$name" start
   done
+  # Each health path on its service's own port, then the same paths through Caddy.
+  direct=() proxied=()
+  while read -r port health_path; do
+    direct+=("http://127.0.0.1:$port$health_path")
+    proxied+=("$origin$health_path")
+  done < <(jq -r '.services[] | select(.health != null) | "\(.port) \(.health)"' infra/services.json)
   up=false
   for _ in $(seq 1 180); do
-    up=true
-    for health_path in $(bash scripts/dev/services.sh health); do
-      if [ "$(curl -ks -o /dev/null -w '%{http_code}' "$origin$health_path")" != 200 ]; then
-        up=false
-        break
-      fi
-    done
-    [ "$up" = true ] && break
+    all_answer "${direct[@]}" && up=true && break
     sleep 2
   done
+  if [ "$up" = true ]; then
+    start_bg caddy "$logs/caddy.log" caddy run --adapter caddyfile --config "$logs/Caddyfile"
+    up=false
+    for _ in $(seq 1 30); do
+      all_answer "${proxied[@]}" && up=true && break
+      sleep 1
+    done
+  fi
   if [ "$up" != true ]; then
     echo "the platform never answered 200 on every health path at $origin; the logs end:"
     for name in caddy $(bash scripts/dev/services.sh names); do

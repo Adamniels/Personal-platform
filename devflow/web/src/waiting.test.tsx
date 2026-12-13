@@ -13,7 +13,12 @@ import type { ActionsApi } from "./actions";
 import { ApiError } from "./api/client";
 import { App } from "./app";
 import { choose, tiles } from "./inbox.testing";
-import type { WaitingApi, WaitingItem, WaitingList } from "./waiting";
+import type {
+	CardItem,
+	StoppedProjectItem,
+	WaitingApi,
+	WaitingList,
+} from "./waiting";
 
 const NOW = Date.parse("2026-11-16T12:00:00Z");
 const PROJECT = "11111111-1111-1111-1111-111111111111";
@@ -37,35 +42,57 @@ function project(
 	};
 }
 
-function item(overrides: Partial<WaitingItem> = {}): WaitingItem {
-	const number = overrides.number ?? 304;
+/** A card of Dev flow's whose pull request waits for the owner. */
+function pullCard(overrides: Partial<CardItem> = {}): CardItem {
+	const number = overrides.number ?? 21;
+	const pull = 300 + number;
 	return {
-		id: `00000000-0000-0000-0000-${String(number).padStart(12, "0")}`,
 		project_id: PROJECT,
 		project_name: "Personal-platform",
+		owner: "Adamniels",
 		number,
-		kind: "waiting",
-		sent_back: false,
-		title: `Pull request ${number}`,
-		web_url: `https://github.com/Adamniels/Personal-platform/pull/${number}`,
-		slice_number: null,
+		title: `Card ${number}`,
+		web_url: `https://github.com/Adamniels/Personal-platform/issues/${number}`,
+		pull_request_number: pull,
+		pull_request_url: `https://github.com/Adamniels/Personal-platform/pull/${pull}`,
 		head_commit: "4".repeat(40),
-		can_merge: true,
+		base: "main",
 		summary: "Adds the vault.",
-		reason: "High risk slice.",
 		decisions: [],
 		other_decisions: 0,
-		reviewer_view: [],
-		screenshots: [],
-		read_at: minutesAgo(1),
+		review: null,
+		check: { command: "npm test", exit_code: 0, commit: "4".repeat(40) },
+		can_merge: true,
+		changed_at: minutesAgo(1),
+		screenshots: null,
+		reason: null,
+		...overrides,
+	};
+}
+
+/** A project stopped because something landed that Dev flow did not put
+ * there. */
+function stop(overrides: Partial<StoppedProjectItem> = {}): StoppedProjectItem {
+	const landed = `ab12cd34${"0".repeat(32)}`;
+	return {
+		kind: "project_stopped",
+		project_id: OTHER,
+		project_name: "habits",
+		owner: "Adamniels",
+		branch: "main",
+		activity_type: "push",
+		actor: "someone",
+		commit: landed,
+		commit_url: `https://github.com/Adamniels/habits/commit/${landed}`,
+		landed_at: minutesAgo(30),
+		stopped_at: minutesAgo(29),
 		...overrides,
 	};
 }
 
 function list(overrides: Partial<WaitingList> = {}): WaitingList {
-	const items = overrides.items ?? [];
 	return {
-		count: items.filter((each) => !each.sent_back).length,
+		count: (overrides.cards?.length ?? 0) + (overrides.own_items?.length ?? 0),
 		needs_relink: false,
 		stopped_cards: [],
 		stopped_features: [],
@@ -75,7 +102,6 @@ function list(overrides: Partial<WaitingList> = {}): WaitingList {
 		setup_projects: [],
 		setup_runs: [],
 		features: [],
-		items,
 		projects: [project()],
 		own_items: [],
 		cards: [],
@@ -130,11 +156,8 @@ describe("the list and its groups", () => {
 		openWith(
 			answering(
 				list({
-					items: [
-						item({ number: 304, kind: "waiting" }),
-						item({ number: 305, kind: "waiting" }),
-						item({ number: 306, kind: "stopped", can_merge: false }),
-					],
+					cards: [pullCard({ number: 21 }), pullCard({ number: 22 })],
+					own_items: [stop()],
 				}),
 			),
 		);
@@ -303,7 +326,7 @@ describe("the list and its groups", () => {
 	});
 
 	test("an empty group is not shown", async () => {
-		openWith(answering(list({ items: [item({ kind: "stopped" })] })));
+		openWith(answering(list({ own_items: [stop()] })));
 
 		expect(
 			await panel().findByRole("region", { name: "Stopped" }),
@@ -311,84 +334,42 @@ describe("the list and its groups", () => {
 		expect(
 			panel().queryByRole("region", { name: "Pull requests waiting" }),
 		).toBeNull();
-		expect(
-			panel().queryByRole("region", { name: "Sent back, the runner has it" }),
-		).toBeNull();
 	});
 
-	test("within a group, items are by project name and then number", async () => {
-		openWith(
-			answering(
-				list({
-					projects: [
-						project(),
-						project({ id: OTHER, owner: "Adamniels", name: "Fodr" }),
-					],
-					items: [
-						item({ number: 12, title: "Platform twelve" }),
-						item({ number: 3, title: "Platform three" }),
-						item({
-							number: 40,
-							title: "Fodr forty",
-							project_id: OTHER,
-							project_name: "Fodr",
-						}),
-					],
-				}),
-			),
-		);
+	test("waiting shows Dev flow's items only", async () => {
+		// An answer from before the runner retired still carried its items: the
+		// page reads none of them, and has nothing of the runner's to show.
+		const before = {
+			...list({ cards: [pullCard({ title: "Dev flow's card" })] }),
+			items: [
+				{
+					id: "00000000-0000-0000-0000-000000000304",
+					project_id: PROJECT,
+					project_name: "Personal-platform",
+					number: 304,
+					kind: "waiting",
+					sent_back: true,
+					title: "The runner's pull request",
+					reason: "High risk slice.",
+				},
+			],
+		} as WaitingList;
+		openWith(answering(before));
 
 		const waiting = await panel().findByRole("region", {
 			name: "Pull requests waiting",
 		});
-		expect(rows(waiting)).toEqual([
-			"Fodr forty Fodr · #40",
-			"Platform three Personal-platform · #3",
-			"Platform twelve Personal-platform · #12",
-		]);
-	});
-
-	test("an item's first line holds the project, its number, its title and its status", async () => {
-		openWith(
-			answering(list({ items: [item({ number: 304, title: "The vault" })] })),
-		);
-
-		const vault = await card("The vault");
-		expect(vault.getByText("Adamniels/Personal-platform")).toBeTruthy();
-		expect(vault.getByText("pull request #304")).toBeTruthy();
-		expect(vault.getByText("Waiting for you")).toBeTruthy();
-		expect(vault.getByText("Adds the vault.")).toBeTruthy();
-	});
-
-	test("a waiting item has the attention outline, a stopped one does not", async () => {
-		openWith(
-			answering(
-				list({
-					items: [
-						item({ number: 1, title: "Waits" }),
-						item({ number: 2, title: "Stops", kind: "stopped" }),
-					],
-				}),
-			),
-		);
-
-		expect((await card("Waits")).getByText("Needs you")).toBeTruthy();
-		expect((await card("Stops")).queryByText("Needs you")).toBeNull();
-		// Its status label, and its tile of why it waits.
-		expect((await card("Stops")).getAllByText("Stopped")).toHaveLength(2);
-	});
-
-	test("Open on GitHub links to the item in a new tab, without a referrer", async () => {
-		openWith(answering(list({ items: [item({ title: "The vault" })] })));
-
-		const open = (await card("The vault")).getByRole("link", {
-			name: "Open on GitHub",
-		});
-		expect(open.getAttribute("href")).toBe(
-			"https://github.com/Adamniels/Personal-platform/pull/304",
-		);
-		expect(open.getAttribute("target")).toBe("_blank");
-		expect(open.getAttribute("rel")).toBe("noreferrer");
+		expect(rows(waiting)).toEqual(["Dev flow's card Personal-platform · #321"]);
+		expect(
+			panel()
+				.getAllByRole("region")
+				.map((region) => region.getAttribute("aria-labelledby"))
+				.map((id) => document.getElementById(id ?? "")?.textContent),
+		).toEqual(["Pull requests waiting"]);
+		expect(panel().queryByText("The runner's pull request")).toBeNull();
+		expect(panel().queryByText("In the runner's words")).toBeNull();
+		expect(panel().queryByText(/the runner has it/)).toBeNull();
+		expect(panel().queryByText("High risk slice.")).toBeNull();
 	});
 
 	test("with nothing waiting, the tab has no count", async () => {
@@ -400,24 +381,10 @@ describe("the list and its groups", () => {
 		).toBe("Waiting for you");
 	});
 
-	test("an address that is not https is not linked", async () => {
-		openWith(
-			answering(
-				list({
-					items: [item({ title: "Odd", web_url: "javascript:alert(1)" })],
-				}),
-			),
-		);
-
-		expect(
-			(await card("Odd")).queryByRole("link", { name: "Open on GitHub" }),
-		).toBeNull();
-	});
-
 	test("the tab's count is the number from the answer", async () => {
 		// The answer counts the relink as well, so it is not the items' count.
 		openWith(
-			answering(list({ count: 3, needs_relink: true, items: [item()] })),
+			answering(list({ count: 3, needs_relink: true, cards: [pullCard()] })),
 		);
 
 		const tab = screen.getByRole("tab", { name: /Waiting for you/ });
@@ -425,253 +392,7 @@ describe("the list and its groups", () => {
 	});
 });
 
-describe("decisions, the reviewer's view and the reasons", () => {
-	test("an item with decisions shows each one's choice, alternative and reason, and the reviewer's view under them", async () => {
-		openWith(
-			answering(
-				list({
-					items: [
-						item({
-							title: "The vault",
-							decisions: [
-								{
-									chosen: "A deck id the user does not have answers 422.",
-									alternative: "404 everywhere.",
-									why: "The card's acceptance said both.",
-								},
-								{
-									chosen: "References carry the user id.",
-									alternative: null,
-									why: null,
-								},
-							],
-							reviewer_view: ["Agrees, it matches the brain.", "Fine."],
-						}),
-					],
-				}),
-			),
-		);
-
-		const vault = await card("The vault");
-		const decided = within(
-			vault.getByRole("list", { name: "The agent decided" }),
-		);
-		expect(
-			decided.getAllByRole("listitem").map((each) => each.textContent),
-		).toEqual([
-			"A deck id the user does not have answers 422.Instead of 404 everywhere.Because The card's acceptance said both.",
-			"References carry the user id.",
-		]);
-		const reviewer = within(vault.getByRole("list", { name: "The reviewer" }));
-		expect(
-			reviewer.getAllByRole("listitem").map((point) => point.textContent),
-		).toEqual(["Agrees, it matches the brain.", "Fine."]);
-		// The runner's reason follows the tiles, in its own words.
-		expect(vault.getByText("In the runner's words")).toBeTruthy();
-	});
-
-	test("decisions not marked for the owner are a muted line, with nothing to expand", async () => {
-		openWith(
-			answering(
-				list({
-					items: [
-						item({
-							title: "The vault",
-							decisions: [{ chosen: "One.", alternative: null, why: null }],
-							other_decisions: 2,
-						}),
-					],
-				}),
-			),
-		);
-
-		const vault = await card("The vault");
-		expect(vault.getByText("and 2 more it did not need you for")).toBeTruthy();
-		// Nothing to expand: the item's only buttons are its actions.
-		expect(
-			vault.queryAllByRole("button").map((button) => button.textContent),
-		).toEqual(["Merge", "Send back"]);
-	});
-
-	test("without a reviewer's view, there is no reviewer block", async () => {
-		openWith(
-			answering(
-				list({
-					items: [
-						item({
-							title: "The vault",
-							decisions: [{ chosen: "One.", alternative: null, why: null }],
-						}),
-					],
-				}),
-			),
-		);
-
-		expect(
-			(await card("The vault")).queryByRole("list", { name: "The reviewer" }),
-		).toBeNull();
-	});
-
-	test("an item without decisions shows the reason it waits", async () => {
-		openWith(
-			answering(
-				list({
-					items: [
-						item({
-							title: "The vault",
-							reason: "High risk slice. Touches paths that steer the agents.",
-							other_decisions: 1,
-						}),
-					],
-				}),
-			),
-		);
-
-		const vault = await card("The vault");
-		expect(vault.getByText("In the runner's words")).toBeTruthy();
-		expect(
-			vault.getByText("High risk slice. Touches paths that steer the agents."),
-		).toBeTruthy();
-		expect(vault.queryByRole("list", { name: "The agent decided" })).toBeNull();
-	});
-
-	test("a stopped item shows the runner's reason", async () => {
-		openWith(
-			answering(
-				list({
-					items: [
-						item({
-							title: "Import a photo",
-							kind: "stopped",
-							can_merge: false,
-							reason: "The slice is Blocked. The tests still fail.",
-						}),
-					],
-				}),
-			),
-		);
-
-		const stopped = await card("Import a photo");
-		expect(stopped.getByText("Why it stopped")).toBeTruthy();
-		expect(
-			stopped.getByText("The slice is Blocked. The tests still fail."),
-		).toBeTruthy();
-		expect(stopped.queryByText("In the runner's words")).toBeNull();
-	});
-
-	test("sent back items are in their own muted group and are not counted", async () => {
-		openWith(
-			answering(
-				list({
-					count: 1,
-					items: [
-						item({ number: 1, title: "Waits" }),
-						item({ number: 2, title: "Went back", sent_back: true }),
-						item({
-							number: 3,
-							title: "Stopped and went back",
-							kind: "stopped",
-							sent_back: true,
-						}),
-					],
-				}),
-			),
-		);
-
-		const sentBack = await panel().findByRole("region", {
-			name: "Sent back, the runner has it",
-		});
-		expect(rows(sentBack)).toEqual([
-			"Went back Personal-platform · #2 · sent back",
-			"Stopped and went back Personal-platform · #3 · sent back",
-		]);
-		const waiting = panel().getByRole("region", {
-			name: "Pull requests waiting",
-		});
-		expect(within(waiting).getAllByRole("link")).toHaveLength(1);
-		expect(within(waiting).getByText("1")).toBeTruthy();
-		expect(panel().queryByRole("region", { name: "Stopped" })).toBeNull();
-		const wentBack = await card("Went back");
-		// Its status label, and its tile of why it waits.
-		expect(wentBack.getAllByText("Sent back")).toHaveLength(2);
-		expect(wentBack.queryByText("Needs you")).toBeNull();
-		await waitFor(() =>
-			expect(
-				screen.getByRole("tab", { name: /Waiting for you/ }).textContent,
-			).toBe("Waiting for you 1"),
-		);
-	});
-});
-
 describe("an item's detail, by kind", () => {
-	test("a runner item shows why it waits, the reviewer and the decisions as tiles", async () => {
-		openWith(
-			answering(
-				list({
-					items: [
-						item({
-							number: 304,
-							title: "The vault",
-							decisions: [
-								{
-									chosen: "AES-GCM",
-									alternative: "libsodium",
-									why: "No new dependency",
-								},
-								{ chosen: "Read the key once", alternative: null, why: null },
-							],
-							other_decisions: 1,
-							reviewer_view: [
-								"Agrees.",
-								"The key's file mode is worth a look.",
-							],
-						}),
-						item({
-							number: 306,
-							title: "Import a photo",
-							kind: "stopped",
-							can_merge: false,
-						}),
-					],
-				}),
-			),
-		);
-
-		const vault = await choose("The vault");
-		// The where line: the repository, the pull request and its commit.
-		const where = within(vault).getByText("Adamniels/Personal-platform")
-			.parentElement as HTMLElement;
-		expect(where.textContent).toBe(
-			"Adamniels/Personal-platform · pull request #304 · 4444444",
-		);
-		expect(
-			within(vault).getByRole("heading", { level: 2, name: "The vault" }),
-		).toBeTruthy();
-		expect(tiles(vault)).toEqual([
-			["Why it waits", "Your decision", "ci-ok and review-ok green"],
-			["The reviewer", "Approved", "on 4444444 · 2 points for you"],
-			["Decisions", "2 for you", "+1 it did not need you for"],
-		]);
-		// The decisions and the reviewer's points follow the tiles as insets.
-		expect(
-			within(vault).getByRole("list", { name: "The agent decided" }),
-		).toBeTruthy();
-		expect(
-			within(vault).getByRole("list", { name: "The reviewer" }),
-		).toBeTruthy();
-
-		const stopped = await choose("Import a photo");
-		// A stopped item carries no verdict, and the runner stops approved heads
-		// too, such as one whose ci-ok failed, so the tile claims none.
-		expect(tiles(stopped)).toEqual([
-			["Why it waits", "Stopped", "the runner gave up"],
-			["The reviewer", "Not known", "on 4444444 · not read once stopped"],
-			["Decisions", "None for you", "none it decided alone"],
-		]);
-		expect(within(stopped).getByText("Not known").className).toMatch(/_idle_/);
-		expect(within(stopped).getByText("High risk slice.")).toBeTruthy();
-	});
-
 	test("a setup item shows its facts and links the project's page", async () => {
 		const checkedAt = minutesAgo(5);
 		openWith(
@@ -828,7 +549,7 @@ describe("the age of the picture, Refresh and the empty states", () => {
 							last_success_at: minutesAgo(3),
 						}),
 					],
-					items: [item()],
+					cards: [pullCard()],
 				}),
 			),
 		);
@@ -843,7 +564,7 @@ describe("the age of the picture, Refresh and the empty states", () => {
 					projects: [
 						project({ last_success_at: minutesAgo(125), stale: true }),
 					],
-					items: [item()],
+					cards: [pullCard()],
 				}),
 			),
 		);
@@ -877,7 +598,7 @@ describe("the age of the picture, Refresh and the empty states", () => {
 			answering(
 				list({
 					projects: [project({ failing: true })],
-					items: [item()],
+					cards: [pullCard()],
 				}),
 			),
 		);
@@ -893,7 +614,7 @@ describe("the age of the picture, Refresh and the empty states", () => {
 		const refreshed: string[] = [];
 		let answer = list({
 			projects: [project(), project({ id: OTHER, name: "Fodr" })],
-			items: [item({ title: "Before" })],
+			cards: [pullCard({ title: "Before" })],
 		});
 		const load = vi.fn(() => Promise.resolve(answer));
 		openWith({
@@ -902,7 +623,7 @@ describe("the age of the picture, Refresh and the empty states", () => {
 				refreshed.push(id);
 				answer = list({
 					projects: answer.projects,
-					items: [item({ title: "After" })],
+					cards: [pullCard({ title: "After" })],
 				});
 				return Promise.resolve();
 			},
@@ -928,7 +649,7 @@ describe("the age of the picture, Refresh and the empty states", () => {
 	});
 
 	test("with nothing waiting and a project, nothing waits for you", async () => {
-		openWith(answering(list({ items: [] })));
+		openWith(answering(list()));
 
 		expect(await panel().findByText("Nothing waits for you")).toBeTruthy();
 		expect(
@@ -937,7 +658,7 @@ describe("the age of the picture, Refresh and the empty states", () => {
 	});
 
 	test("with no project, the line points at Projects", async () => {
-		openWith(answering(list({ projects: [], items: [] })));
+		openWith(answering(list({ projects: [] })));
 
 		expect(await panel().findByText("Nothing waits for you")).toBeTruthy();
 		expect(
@@ -967,8 +688,8 @@ describe("text from the code host is text", () => {
 		openWith(
 			answering(
 				list({
-					items: [
-						item({
+					cards: [
+						pullCard({
 							title: `Title ${hostile}`,
 							summary: `Summary ${hostile}`,
 							decisions: [
@@ -978,12 +699,10 @@ describe("text from the code host is text", () => {
 									why: `Why ${hostile}`,
 								},
 							],
-							reviewer_view: [`Reviewer ${hostile}`],
 						}),
-						item({
+						pullCard({
 							number: 2,
-							title: "Stopped",
-							kind: "stopped",
+							title: "Second",
 							reason: `Reason ${hostile}`,
 						}),
 					],
@@ -997,7 +716,6 @@ describe("text from the code host is text", () => {
 			`Chosen ${hostile}`,
 			`Instead of Alternative ${hostile}`,
 			`Because Why ${hostile}`,
-			`Reviewer ${hostile}`,
 		]) {
 			expect(
 				listed.getByText(
@@ -1009,7 +727,7 @@ describe("text from the code host is text", () => {
 				),
 			).toBeTruthy();
 		}
-		expect((await card("Stopped")).getByText(`Reason ${hostile}`)).toBeTruthy();
+		expect((await card("Second")).getByText(`Reason ${hostile}`)).toBeTruthy();
 		expect(document.querySelector("main script, main img")).toBeNull();
 	});
 
@@ -1017,8 +735,8 @@ describe("text from the code host is text", () => {
 		openWith(
 			answering(
 				list({
-					items: [
-						item({
+					cards: [
+						pullCard({
 							title: "The vault",
 							summary: "Adds `vault.rs` and **seals** it, _not_ [this](x).",
 						}),
@@ -1118,13 +836,11 @@ describe("questions before starting", () => {
 				waiting={answering(
 					list({
 						count: 2,
-						items: [item({ number: 304, kind: "waiting" })],
+						cards: [pullCard()],
 						question_cards: [asked()],
 					}),
 				)}
 				actions={{
-					merge: () => Promise.resolve(),
-					sendBack: () => Promise.resolve(),
 					resume: () => Promise.resolve(),
 					runCardAgain: () => Promise.resolve(),
 					dropCard: () => Promise.resolve(),
@@ -1346,14 +1062,13 @@ describe("the inbox", () => {
 
 	function everything(): WaitingList {
 		return list({
-			count: 5,
-			cards: [waitingCard()],
-			refused_cards: [refused()],
-			items: [
-				item({ number: 304, title: "The vault" }),
-				item({ number: 306, title: "Import a photo", kind: "stopped" }),
-				item({ number: 307, title: "The board", sent_back: true }),
+			count: 4,
+			cards: [
+				waitingCard(),
+				pullCard({ number: 22, title: "The vault", pull_request_number: 41 }),
 			],
+			own_items: [stop()],
+			refused_cards: [refused()],
 		});
 	}
 
@@ -1371,12 +1086,7 @@ describe("the inbox", () => {
 				.getAllByRole("region")
 				.map((region) => region.getAttribute("aria-labelledby"))
 				.map((id) => document.getElementById(id ?? "")?.textContent),
-		).toEqual([
-			"Pull requests waiting",
-			"Stopped",
-			"Refused",
-			"Sent back, the runner has it",
-		]);
+		).toEqual(["Pull requests waiting", "Stopped", "Refused"]);
 		const waiting = within(
 			queue().getByRole("region", { name: "Pull requests waiting" }),
 		);
@@ -1386,13 +1096,12 @@ describe("the inbox", () => {
 		expect(rows(screen.getByRole("navigation", { name: "The queue" }))).toEqual(
 			[
 				"Add the empty state Personal-platform · #40 · 2 decisions",
-				"The vault Personal-platform · #304",
-				"Import a photo Personal-platform · #306 · stopped",
+				"The vault Personal-platform · #41",
+				"Something landed on main that Dev flow did not put there habits · ab12cd3 · stopped",
 				"Count the habits Personal-platform · card #4 · too thin",
-				"The board Personal-platform · #307 · sent back",
 			],
 		);
-		const meta = queue().getByText("Personal-platform · #304");
+		const meta = queue().getByText("Personal-platform · #41");
 		expect(meta.className).toMatch(/meta/);
 		// The queue has no button; the first item's detail is beside it.
 		expect(queue().queryAllByRole("button")).toHaveLength(0);
@@ -1422,7 +1131,7 @@ describe("the inbox", () => {
 				.getByRole("link", { name: /Add the empty state/ })
 				.getAttribute("aria-current"),
 		).toBeNull();
-		const key = item({ number: 304 }).id;
+		const key = `card/${PROJECT}/22`;
 		expect(push).toHaveBeenCalledWith(null, "", `/devflow?item=${key}`);
 		expect(window.location.search).toBe(`?item=${key}`);
 		expect(vault.getAttribute("href")).toBe(`/devflow?item=${key}`);
@@ -1444,18 +1153,18 @@ describe("the inbox", () => {
 		openWith(answering(everything()), `/devflow?item=refused/${PROJECT}/4`);
 		expect(await card("Count the habits")).toBeTruthy();
 
-		// The inbox is open on the item the address names, the fourth of five.
+		// The inbox is open on the item the address names, the fourth of four.
 		const inbox = screen.getByRole("navigation", { name: "The queue" })
 			.parentElement as HTMLElement;
 		expect(inbox.hasAttribute("data-open")).toBe(true);
-		expect(panel().getByText("4 of 5")).toBeTruthy();
+		expect(panel().getByText("4 of 4")).toBeTruthy();
 		const back = panel().getByRole("link", { name: "Waiting for you" });
 		expect(back.getAttribute("href")).toBe("/devflow");
 
 		fireEvent.click(back);
 		expect(window.location.search).toBe("");
 		expect(inbox.hasAttribute("data-open")).toBe(false);
-		expect(panel().getByText("1 of 5")).toBeTruthy();
+		expect(panel().getByText("1 of 4")).toBeTruthy();
 	});
 
 	test("an address opens its item, an unknown one the first", async () => {

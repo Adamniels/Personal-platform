@@ -1,21 +1,13 @@
-// Screenshots, paired by view, as thumbnails a tap opens large: a runner item's, the ones its pull
-// request's body showed of its own, and a card's, the pictures the worker took of its head commit.
-// The images are read from Dev flow, which reads them from the code host as the app and serves
-// them only as PNGs, never from the addresses in a body, which need a GitHub session. See "What
-// waits" and "Screenshots" in devflow/README.md.
+// Screenshots, paired by view, as thumbnails a tap opens large: a card's, the pictures the worker
+// took of its head commit. The images are read from Dev flow, which reads them from the code host
+// as the app and serves them only as PNGs. See "Screenshots" in devflow/README.md.
 import { Dialog } from "@platform/ui";
 import { useId, useState } from "react";
+import type { components } from "./api/schema";
 import styles from "./screenshots.module.css";
-import type { WaitingItem } from "./waiting";
 import waiting from "./waiting.module.css";
 
-type Group = WaitingItem["screenshots"][number];
-
-/** Where the page reads one of a runner item's screenshots, its name one
- * segment whatever it holds. */
-export function waitingScreenshot(item: string, name: string): string {
-	return `/devflow/api/waiting/${encodeURIComponent(item)}/screenshots/${encodeURIComponent(name)}`;
-}
+type Group = components["schemas"]["ScreenshotGroup"];
 
 /** Where the page reads one of the pictures of a card's head commit, each
  * part one segment whatever it holds. */

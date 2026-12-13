@@ -14,9 +14,10 @@ from conftest import capture, link_github, register_and_log_in
 from devflow_worlds import (
     INSTALLATION,
     REPOSITORY,
+    add_activity,
     add_pull_request,
+    comment,
     one_repository,
-    reviewer_comment,
 )
 
 
@@ -149,10 +150,10 @@ def devflow_card(page: Page) -> Locator:
     )
 
 
-def connect_and_read(page: Page, base_url: str, world: dict, devflow_world) -> None:
+def connect_and_read(page: Page, base_url: str, world: dict, devflow_world) -> str:
     """Stages `world` in Dev flow's fake, links GitHub, connects the world's
     repository and reads it now, as the Projects tab and its refresh do,
-    through the page's own session."""
+    through the page's own session. Answers the project's id."""
     devflow_world(world)
     page.goto("/devflow/projects")
     link_github(page, base_url)
@@ -163,6 +164,12 @@ def connect_and_read(page: Page, base_url: str, world: dict, devflow_world) -> N
     )
     assert connected.status == 201, connected.text()
     project = connected.json()["id"]
+    read(page, base_url, project)
+    return project
+
+
+def read(page: Page, base_url: str, project: str) -> None:
+    """Reads the project now, as its refresh does."""
     refreshed = page.request.post(
         f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
     )
@@ -172,29 +179,33 @@ def connect_and_read(page: Page, base_url: str, world: dict, devflow_world) -> N
 def test_the_home_page_shows_what_waits_in_dev_flow(
     page: Page, invite_code: str, viewport: str, base_url: str, devflow_world
 ):
-    """Dev flow comes to the owner: the home page says how many pull requests
-    wait for him, the moment he opens the platform."""
+    """Dev flow comes to the owner: the home page says how many things wait
+    for him, the moment he opens the platform."""
     register_and_log_in(page, invite_code, base_url)
     world = one_repository()
     head = "4" * 40
-    # Approved for its head and handed to the owner: it waits.
+    # The retired runner's pull requests, which wait for nobody now.
     add_pull_request(
         world,
         304,
         title="The vault",
         labels=["owner-merge"],
         head_commit=head,
-        comments=[reviewer_comment(9001, "approve", head)],
+        comments=[comment(9001, "mac-mini-agent", "Approved.")],
     )
-    # The runner gave up on this one: it stopped.
     add_pull_request(world, 305, title="The sealed key", labels=["owner-blocked"])
-    connect_and_read(page, base_url, world, devflow_world)
+    project = connect_and_read(page, base_url, world, devflow_world)
+    # Something Dev flow did not put there landed on main: the project stopped.
+    staged = page.request.get("/devflow/api/fake/world").json()
+    add_activity(staged, 1, after="ab12cd34" + "0" * 32, at="2026-11-15T10:00:00+00:00")
+    devflow_world(staged)
+    read(page, base_url, project)
 
     page.goto("/")
 
     card = devflow_card(page)
     expect(card).to_have_count(1)
-    expect(card.locator(".key-fact")).to_have_text("2 waiting for you")
+    expect(card.locator(".key-fact")).to_have_text("1 waiting for you")
     expect(card.get_by_text("1 stopped", exact=True)).to_be_visible()
     expect(card).to_have_class(re.compile(r"\bneeds-you\b"))
     expect(
@@ -221,10 +232,10 @@ def test_the_home_page_says_when_nothing_waits_in_dev_flow(
         "href", "/devflow/projects"
     )
 
-    # Connected and read, with a pull request still in review: nothing is his
-    # turn.
+    # Connected and read, with a pull request the retired runner left for him:
+    # nothing is his turn.
     world = one_repository()
-    add_pull_request(world, 306, labels=["in-review"])
+    add_pull_request(world, 306, labels=["owner-merge"])
     connect_and_read(page, base_url, world, devflow_world)
     page.goto("/")
 
