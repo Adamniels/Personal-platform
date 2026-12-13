@@ -57,7 +57,6 @@ function list(
 		setup_projects: [],
 		setup_runs: [],
 		features,
-		items: [],
 		projects: [
 			{
 				id: PROJECT,
@@ -120,8 +119,6 @@ function openLinked(
 			}}
 			waiting={waiting}
 			actions={{
-				merge: () => Promise.resolve(),
-				sendBack: () => Promise.resolve(),
 				resume: () => Promise.resolve(),
 				runCardAgain: () => Promise.resolve(),
 				dropCard: () => Promise.resolve(),
@@ -161,8 +158,6 @@ function openActing(
 			}
 			waiting={{ loadWaiting, refresh: () => Promise.resolve() }}
 			actions={{
-				merge: () => Promise.resolve(),
-				sendBack: () => Promise.resolve(),
 				resume: () => Promise.resolve(),
 				runCardAgain: () => Promise.resolve(),
 				dropCard: () => Promise.resolve(),

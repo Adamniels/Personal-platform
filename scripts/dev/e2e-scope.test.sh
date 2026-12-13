@@ -42,7 +42,7 @@ check "the core, e2e's own helpers and what every page shares run the whole suit
 out="$(scope devflow/src/DevFlow/Program.cs Core/src/main.rs)"
 check "all wins over any list" $([ "$out" = all ]; echo $?)
 
-out="$(scope High-level/docs/agent-workflow.md Brain/docs/x.md design/reference/a.html scripts/agent/run.sh)"
+out="$(scope High-level/docs/agent-workflow.md Brain/docs/x.md design/reference/a.html scripts/deploy/release.sh)"
 check "paths that do not reach e2e print nothing" $([ -z "$out" ]; echo $?)
 
 out="$(scope e2e/tests/test_gone.py)"

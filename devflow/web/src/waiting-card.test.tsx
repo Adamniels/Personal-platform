@@ -12,7 +12,7 @@ import { ApiError } from "./api/client";
 import { App } from "./app";
 import { choose, tiles } from "./inbox.testing";
 import type { Status } from "./status";
-import type { CardItem, WaitingApi, WaitingItem, WaitingList } from "./waiting";
+import type { CardItem, WaitingApi, WaitingList } from "./waiting";
 
 const NOW = Date.parse("2026-11-18T12:00:00Z");
 const PROJECT = "11111111-1111-1111-1111-111111111111";
@@ -50,9 +50,9 @@ function card(overrides: Partial<CardItem> = {}): CardItem {
 	};
 }
 
-function list(cards: CardItem[], items: WaitingItem[] = []): WaitingList {
+function list(cards: CardItem[]): WaitingList {
 	return {
-		count: cards.length + items.length,
+		count: cards.length,
 		needs_relink: false,
 		stopped_cards: [],
 		stopped_features: [],
@@ -62,7 +62,6 @@ function list(cards: CardItem[], items: WaitingItem[] = []): WaitingList {
 		setup_projects: [],
 		setup_runs: [],
 		features: [],
-		items,
 		projects: [
 			{
 				id: PROJECT,
@@ -95,17 +94,15 @@ function open(
 		sendBackCard = () => Promise.resolve(),
 		after = cards,
 		link = "linked",
-		items = [],
 	}: {
 		mergeCard?: ActionsApi["mergeCard"];
 		sendBackCard?: ActionsApi["sendBackCard"];
 		after?: CardItem[];
 		link?: Status["github"]["state"];
-		items?: WaitingItem[];
 	} = {},
 ) {
 	window.history.pushState(null, "", "/devflow");
-	let answer = list(cards, items);
+	let answer = list(cards);
 	const loads = vi.fn(() => Promise.resolve(answer));
 	const waiting: WaitingApi = {
 		loadWaiting: loads,
@@ -114,13 +111,13 @@ function open(
 	const merges = vi.fn(
 		async (project: string, number: number, commit: string) => {
 			await mergeCard(project, number, commit);
-			answer = list(after, items);
+			answer = list(after);
 		},
 	);
 	const sends = vi.fn(
 		async (project: string, number: number, comment: string) => {
 			await sendBackCard(project, number, comment);
-			answer = list(after, items);
+			answer = list(after);
 		},
 	);
 	render(
@@ -133,8 +130,6 @@ function open(
 			}}
 			waiting={waiting}
 			actions={{
-				merge: () => Promise.resolve(),
-				sendBack: () => Promise.resolve(),
 				resume: () => Promise.resolve(),
 				runCardAgain: () => Promise.resolve(),
 				dropCard: () => Promise.resolve(),
@@ -160,8 +155,7 @@ async function item() {
 	);
 }
 
-// jsdom has HTMLDialogElement but neither showModal nor close, as in
-// actions.test.tsx.
+// jsdom has HTMLDialogElement but neither showModal nor close.
 beforeEach(() => {
 	HTMLDialogElement.prototype.showModal = function showModal() {
 		this.open = true;

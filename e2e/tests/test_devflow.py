@@ -32,11 +32,9 @@ from devflow_worlds import (
     OWNER,
     REPOSITORY,
     add_activity,
-    add_conversation,
     add_file,
     add_issue,
     add_pull_request,
-    add_screenshot,
     check_run,
     comment,
     edit,
@@ -44,7 +42,6 @@ from devflow_worlds import (
     one_repository,
     png,
     repository,
-    reviewer_comment,
     status,
     with_setup,
     workflow_run,
@@ -304,64 +301,38 @@ def test_without_an_installation_i_am_told_to_install_the_app(
     expect(page.get_by_role("heading", name="Fake GitHub", level=1)).to_be_visible()
 
 
-def test_what_waits_is_read_from_the_code_host(
+def test_the_runners_pull_requests_are_not_read(
     page: Page, invite_code: str, base_url: str, devflow_world
 ):
+    """Dev flow no longer reads the retired runner: a pull request it left for
+    the owner, approved for its head with both checks green, is nothing that
+    waits. See "What waits" in devflow/README.md."""
     register_and_log_in(page, invite_code, base_url)
     world = one_repository()
-    head = "4" * 40
-    # Approved for its head by the reviewer, handed to the owner, both checks green.
-    add_pull_request(
-        world,
-        304,
-        title="The vault",
-        labels=["owner-merge"],
-        head_commit=head,
-        body="## Summary\n\nAdds the vault.\n\nCloses #272\n",
-        comments=[reviewer_comment(9001, "approve", head)],
-        statuses=[status("review-ok", "success")],
-        check_runs=[check_run("ci-ok")],
-    )
-    # And one still in review, which does not wait for anyone.
-    add_pull_request(world, 305, labels=["in-review"])
+    _runners(world)
     devflow_world(world)
-    page.goto("/devflow/projects")
-    link_github(page, base_url)
-    connected = page.request.post(
-        "/devflow/api/projects",
-        data={"installation_id": INSTALLATION, "repository_id": REPOSITORY},
-        headers={"Origin": base_url},
-    )
-    assert connected.status == 201, connected.text()
-    project = connected.json()["id"]
+    project = _connect_and_read(page, base_url)
 
-    refreshed = page.request.post(
-        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
-    )
-
-    assert refreshed.status == 204, refreshed.text()
     waiting = page.request.get("/devflow/api/waiting")
     assert waiting.status == 200
     listed = waiting.json()
-    assert listed["count"] == 1
+    assert "items" not in listed
+    assert listed["count"] == 0
     assert listed["needs_relink"] is False
-    (item,) = listed["items"]
-    assert item["project_id"] == project
-    assert item["project_name"] == "Personal-platform"
-    assert (item["number"], item["kind"], item["title"]) == (
-        304,
-        "waiting",
-        "The vault",
-    )
-    assert (item["slice_number"], item["head_commit"], item["can_merge"]) == (
-        272,
-        head,
-        True,
-    )
-    assert item["summary"] == "Adds the vault."
-    assert item["sent_back"] is False
     (state,) = listed["projects"]
     assert (state["id"], state["stale"], state["failing"]) == (project, False, False)
+
+    # Nor are the routes that acted on its items there.
+    for action, data in (
+        ("merge", {"head_commit": "4" * 40}),
+        ("send-back", {"comment": "Rename it."}),
+    ):
+        answer = page.request.post(
+            f"/devflow/api/waiting/{'0' * 8}-0000-7000-8000-{'0' * 12}/{action}",
+            data=data,
+            headers={"Origin": base_url},
+        )
+        assert answer.status == 404, answer.text()
 
 
 AXE = Path(__file__).parents[2] / "design/ui/node_modules/axe-core/axe.min.js"
@@ -393,92 +364,35 @@ def _read(page: Page, base_url: str, project: str) -> None:
     assert refreshed.status == 204, refreshed.text()
 
 
-def _approved(world: dict, number: int, title: str, labels: list[str], **extra):
-    """A pull request the reviewer approved for its head, with both checks
-    green, closing the slice."""
-    head = f"{number:040x}"
-    points = extra.pop("for_the_owner", None)
+def _runners(world: dict) -> None:
+    """Pull requests the retired runner left: one approved for its head with
+    both checks green and handed to the owner, closing a slice, and one it
+    stopped on. Dev flow reads neither as anything of its own."""
+    head = "4" * 40
     add_pull_request(
         world,
-        number,
-        title=title,
-        labels=labels,
+        304,
+        title="The vault",
+        labels=["owner-merge"],
         head_commit=head,
-        body=extra.pop(
-            "body", f"## Summary\n\nAdds {title.lower()}.\n\nCloses #{SLICE}\n"
-        ),
-        comments=[
-            reviewer_comment(9000 + number, "approve", head, for_the_owner=points)
-        ]
-        + extra.pop("comments", []),
+        body=f"## Summary\n\nAdds the vault.\n\nCloses #{SLICE}\n",
+        comments=[comment(9001, "mac-mini-agent", "Approved.")],
         statuses=[status("review-ok", "success")],
         check_runs=[check_run("ci-ok")],
     )
+    add_pull_request(world, 306, title="Import a photo", labels=["owner-blocked"])
 
 
-DECISION_BODY = (
-    "## Summary\n\nSeals every token in the `vault`.\n\nCloses #272\n\n"
-    "## Decisions the agent made\n\n"
-    "- **owner-decision** The vault seals with AES-GCM. Alternative: libsodium. "
-    "Why: no new dependency.\n"
-    "- Kept the key in memory. Alternative: a file. Why: simpler.\n"
-)
+def _stopped_project(page: Page, base_url: str, devflow_world, project: str) -> None:
+    """Something the app pushed lands on main, so the project stops and waits
+    for the owner, as "Watching branches" in devflow/README.md has it."""
+    staged = page.request.get("/devflow/api/fake/world").json()
+    add_activity(staged, 1, after=LANDED, at=LATER)
+    devflow_world(staged)
+    _read(page, base_url, project)
 
 
-def _decision(world: dict) -> None:
-    _approved(
-        world,
-        304,
-        "The vault",
-        ["owner-decision"],
-        body=DECISION_BODY,
-        for_the_owner=["Agrees, the brain does the same."],
-    )
-
-
-def _ready_to_merge(world: dict) -> None:
-    _approved(world, 305, "The poll", ["owner-merge"])
-    add_conversation(
-        world,
-        SLICE,
-        [
-            comment(
-                7001,
-                "mac-mini-agent",
-                "@Adamniels PR #305 is ready for you to read and merge: "
-                "https://github.com/Adamniels/Personal-platform/pull/305 "
-                "(risk is not low).",
-            )
-        ],
-    )
-
-
-def _stopped(world: dict) -> None:
-    add_pull_request(
-        world,
-        306,
-        title="Import a photo",
-        labels=["owner-blocked"],
-        comments=[
-            comment(
-                7002,
-                "mac-mini-agent",
-                "@Adamniels slice #272 is Blocked: The tests still fail after "
-                "three rounds. Nothing more.",
-            )
-        ],
-    )
-
-
-def _sent_back(world: dict) -> None:
-    # The owner commented after the reviewer approved, so the runner has it.
-    _approved(
-        world,
-        307,
-        "The board",
-        ["owner-merge"],
-        comments=[comment(7003, OWNER_LOGIN, "Please rename it.", LATER)],
-    )
+STOPPED = "Something landed on main that Dev flow did not put there"
 
 
 def _axe_violations(page: Page) -> list[dict]:
@@ -490,80 +404,6 @@ def _axe_violations(page: Page) -> list[dict]:
             targets: v.nodes.map(node => node.target.join(" ")),
         })))"""
     )
-
-
-def test_the_waiting_list_shows_a_decision(
-    page: Page, invite_code: str, base_url: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _decision(world)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
-
-    page.goto("/devflow")
-
-    vault = _item(page, "The vault", "Pull requests waiting")
-    expect(vault).to_be_visible()
-    expect(vault.get_by_text("Adamniels/Personal-platform")).to_be_visible()
-    expect(vault.get_by_text("pull request #304", exact=True)).to_be_visible()
-    expect(vault.get_by_text("Waiting for you")).to_be_visible()
-    # The summary's backticks are code, and the rest is text.
-    expect(vault.locator("code", has_text="vault")).to_be_visible()
-    decided = vault.get_by_role("list", name="The agent decided")
-    expect(decided.get_by_role("listitem")).to_have_text(
-        ["The vault seals with AES-GCM.Instead of libsodium.Because no new dependency."]
-    )
-    expect(vault.get_by_text("and 1 more it did not need you for")).to_be_visible()
-    expect(
-        vault.get_by_role("list", name="The reviewer").get_by_role("listitem")
-    ).to_have_text(["Agrees, the brain does the same."])
-    opened = vault.get_by_role("link", name="Open on GitHub")
-    expect(opened).to_have_attribute(
-        "href", "https://github.com/Adamniels/Personal-platform/pull/304"
-    )
-    expect(opened).to_have_attribute("rel", "noreferrer")
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
-
-
-def test_the_waiting_list_shows_why_a_pull_request_waits(
-    page: Page, invite_code: str, base_url: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _ready_to_merge(world)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
-
-    page.goto("/devflow")
-
-    poll = _item(page, "The poll", "Pull requests waiting")
-    expect(poll.get_by_text("In the runner's words")).to_be_visible()
-    expect(poll.get_by_text("High risk slice.")).to_be_visible()
-    expect(poll.get_by_role("list", name="The agent decided")).to_have_count(0)
-
-
-def test_the_waiting_list_shows_a_stopped_pull_request(
-    page: Page, invite_code: str, base_url: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _stopped(world)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
-
-    page.goto("/devflow")
-
-    stopped = _item(page, "Import a photo", "Stopped")
-    header = stopped.locator(":scope > header")
-    expect(header.get_by_text("Stopped", exact=True)).to_be_visible()
-    expect(stopped.get_by_text("Why it stopped")).to_be_visible()
-    expect(
-        stopped.get_by_text(
-            "The slice is Blocked. The tests still fail after three rounds."
-        )
-    ).to_be_visible()
-    expect(page.get_by_role("region", name="Pull requests waiting")).to_have_count(0)
 
 
 LANDED = "ab12cd34" + "0" * 32
@@ -727,47 +567,29 @@ def test_a_change_on_a_features_branch_stops_the_project(
     expect(page.get_by_text("No work is handed out")).to_have_count(0)
 
 
-def test_a_pull_request_that_is_not_my_turn_is_not_listed(
-    page: Page, invite_code: str, base_url: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _ready_to_merge(world)
-    add_pull_request(world, 308, title="Still in review", labels=["in-review"])
-    devflow_world(world)
-    _connect_and_read(page, base_url)
-
-    page.goto("/devflow")
-
-    expect(page.get_by_role("article", name="The poll")).to_be_visible()
-    expect(page.get_by_text("Still in review")).to_have_count(0)
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
-
-
 def test_the_waiting_list_passes_the_accessibility_check(
     page: Page, invite_code: str, base_url: str, devflow_world, viewport: str
 ):
     register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _decision(world)
-    _ready_to_merge(world)
-    _stopped(world)
-    _sent_back(world)
+    project, _ = _built_card(page, base_url, devflow_world)
+    # The runner's pull requests beside the card, which are not listed.
+    world = page.request.get("/devflow/api/fake/world").json()
+    _runners(world)
     devflow_world(world)
-    _connect_and_read(page, base_url)
+    _stopped_project(page, base_url, devflow_world, project)
 
     page.goto("/devflow")
 
-    expect(_queue(page).get_by_role("link")).to_have_count(4)
-    sent_back = page.get_by_role("region", name="Sent back, the runner has it")
-    expect(
-        sent_back.get_by_role("link", name=re.compile("^The board "))
-    ).to_be_visible()
+    expect(_queue(page).get_by_role("link")).to_have_count(2)
+    expect(_row(page, CARD_TITLE)).to_be_visible()
+    expect(_row(page, STOPPED)).to_be_visible()
+    expect(page.get_by_text("The vault")).to_have_count(0)
+    expect(page.get_by_text("Import a photo")).to_have_count(0)
+    expect(page.get_by_text("In the runner's words")).to_have_count(0)
     expect(page.get_by_text("Updated less than a minute ago")).to_be_visible()
-    # Three wait for the owner; the one sent back is the runner's.
-    expect(page.get_by_role("tab", name="Waiting for you 3")).to_be_visible()
+    expect(page.get_by_role("tab", name="Waiting for you 2")).to_be_visible()
     assert _axe_violations(page) == []
-    capture(page, "devflow-waiting-list")
+    capture(page, "devflow-waiting")
 
 
 def _queue(page: Page):
@@ -797,11 +619,8 @@ def test_the_inbox_opens_the_item_in_its_address(
     page.set_viewport_size(VIEWPORTS["desktop"])
     register_and_log_in(page, invite_code, base_url)
     project, _ = _built_card(page, base_url, devflow_world)
-    # A runner's pull request beside the card, after it in its group.
-    world = page.request.get("/devflow/api/fake/world").json()
-    _approved(world, 305, "The poll", ["owner-merge"])
-    devflow_world(world)
-    _read(page, base_url, project)
+    # The project stopped beside the card, after it in the queue.
+    _stopped_project(page, base_url, devflow_world, project)
 
     address = f"{base_url}/devflow?item=card/{project}/{CARD}"
     page.goto(address)
@@ -811,17 +630,17 @@ def test_the_inbox_opens_the_item_in_its_address(
     capture(page, "devflow-inbox")
 
     # Choosing another shows it, at an address of its own.
-    _row(page, "The poll").click()
-    expect(page.get_by_role("article", name="The poll")).to_be_visible()
+    _row(page, STOPPED).click()
+    expect(page.get_by_role("article", name=STOPPED)).to_be_visible()
     expect(page.get_by_role("article", name=CARD_TITLE)).to_have_count(0)
-    expect(page).to_have_url(re.compile(r"/devflow\?item=[0-9a-f-]{36}$"))
-    expect(_row(page, "The poll")).to_have_attribute("aria-current", "true")
+    expect(page).to_have_url(f"{base_url}/devflow?item=stopped/{project}")
+    expect(_row(page, STOPPED)).to_have_attribute("aria-current", "true")
 
     # Back shows the first again.
     page.go_back()
     expect(page).to_have_url(address)
     expect(page.get_by_role("article", name=CARD_TITLE)).to_be_visible()
-    expect(page.get_by_role("article", name="The poll")).to_have_count(0)
+    expect(page.get_by_role("article", name=STOPPED)).to_have_count(0)
     expect(_row(page, CARD_TITLE)).to_have_attribute("aria-current", "true")
 
 
@@ -830,32 +649,25 @@ def test_the_inbox_on_phone_is_two_screens(
 ):
     page.set_viewport_size(VIEWPORTS["phone"])
     register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _decision(world)
-    _ready_to_merge(world)
-    _approved(world, 308, "The list", ["owner-merge"])
-    _approved(world, 309, "The theme", ["owner-merge"])
-    _stopped(world)
-    _sent_back(world)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
+    project, _ = _built_card(page, base_url, devflow_world)
+    _stopped_project(page, base_url, devflow_world, project)
 
     # The queue alone.
     page.goto("/devflow")
-    expect(_queue(page).get_by_role("link")).to_have_count(6)
+    expect(_queue(page).get_by_role("link")).to_have_count(2)
     expect(page.get_by_role("article")).to_have_count(0)
     assert_nothing_scrolls_sideways(page)
     capture(page, "devflow-inbox")
 
     # Choosing an item shows it alone, with the way back and its position.
-    _row(page, "The vault").click()
-    expect(page).to_have_url(re.compile(r"/devflow\?item=[0-9a-f-]{36}$"))
-    vault = page.get_by_role("article", name="The vault")
+    _row(page, CARD_TITLE).click()
+    expect(page).to_have_url(f"{base_url}/devflow?item=card/{project}/{CARD}")
+    vault = page.get_by_role("article", name=CARD_TITLE)
     expect(vault).to_be_visible()
     expect(_queue(page)).to_be_hidden()
     back = page.get_by_role("link", name="Waiting for you", exact=True)
     expect(back).to_be_visible()
-    expect(page.get_by_text("1 of 6", exact=True)).to_be_visible()
+    expect(page.get_by_text("1 of 2", exact=True)).to_be_visible()
 
     # Its actions sit in a bar above the tab bar, in view without scrolling.
     merge = vault.get_by_role("button", name="Merge")
@@ -876,8 +688,8 @@ def test_the_inbox_on_phone_is_two_screens(
     expect(page.get_by_role("article")).to_have_count(0)
 
     # So does the back link, from the second item.
-    _row(page, "The poll").click()
-    expect(page.get_by_text("2 of 6", exact=True)).to_be_visible()
+    _row(page, STOPPED).click()
+    expect(page.get_by_text("2 of 2", exact=True)).to_be_visible()
     back.click()
     expect(page).to_have_url(f"{base_url}/devflow")
     expect(_queue(page)).to_be_visible()
@@ -905,9 +717,7 @@ def test_the_waiting_list_says_when_github_could_not_be_read(
     page: Page, invite_code: str, base_url: str, devflow_world, viewport: str
 ):
     register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _ready_to_merge(world)
-    devflow_world(world)
+    devflow_world(one_repository())
     page.goto("/devflow/projects")
     link_github(page, base_url)
     connected = page.request.post(
@@ -947,211 +757,6 @@ def _staged_pull(page: Page, number: int) -> dict:
     )
 
 
-def test_i_merge_a_waiting_pull_request(
-    page: Page, invite_code: str, base_url: str, devflow_world, viewport: str
-):
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _decision(world)
-    _ready_to_merge(world)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
-    page.goto("/devflow")
-    expect(page.get_by_role("tab", name="Waiting for you 2")).to_be_visible()
-    vault = _item(page, "The vault")
-
-    vault.get_by_role("button", name="Merge").click()
-
-    dialog = page.get_by_role("dialog", name="Merge #304 into main?")
-    expect(dialog).to_be_visible()
-    expect(dialog.get_by_text("The vault")).to_be_visible()
-    expect(dialog.locator("code")).to_have_text(f"{304:040x}"[:7])
-    expect(
-        dialog.get_by_text("This confirms 1 decision the agent made.")
-    ).to_be_visible()
-    capture(page, "devflow-merge-confirm")
-    dialog.get_by_role("button", name="Merge").click()
-
-    expect(page.get_by_text("Merged #304")).to_be_visible()
-    expect(page.get_by_role("article", name="The vault")).to_have_count(0)
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
-    assert _writes(page) == [
-        {
-            "kind": "merge",
-            "repository": REPOSITORY,
-            "number": 304,
-            "commit": f"{304:040x}",
-            "method": "merge",
-            "body": None,
-            "by": OWNER_LOGIN,
-        }
-    ]
-    assert _staged_pull(page, 304)["state"] == "merged"
-
-
-def test_merging_asks_me_first(
-    page: Page, invite_code: str, base_url: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _ready_to_merge(world)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
-    page.goto("/devflow")
-
-    page.get_by_role("article", name="The poll").get_by_role(
-        "button", name="Merge"
-    ).click()
-    dialog = page.get_by_role("dialog", name="Merge #305 into main?")
-    expect(dialog).to_be_visible()
-    dialog.get_by_role("button", name="Cancel").click()
-
-    expect(dialog).to_have_count(0)
-    expect(page.get_by_role("article", name="The poll")).to_be_visible()
-    assert _writes(page) == []
-    assert _staged_pull(page, 305)["state"] == "open"
-
-
-def test_i_send_a_pull_request_back(
-    page: Page, invite_code: str, base_url: str, devflow_world, viewport: str
-):
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _ready_to_merge(world)
-    _stopped(world)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
-    page.goto("/devflow")
-    poll = _item(page, "The poll", "Pull requests waiting")
-    text = "Rename the loop to `Poller`.\n\nThen it is fine."
-
-    poll.get_by_role("button", name="Send back").click()
-    poll.get_by_role("textbox", name="Comment").fill(text)
-    if viewport == "phone":
-        # The fixed tab bar would sit over the box's buttons, so they are
-        # brought to the middle of the screen first, where the shot shows them.
-        poll.get_by_role("button", name="Send", exact=True).evaluate(
-            "button => button.scrollIntoView({ block: 'center' })"
-        )
-    capture(page, "devflow-send-back")
-    poll.get_by_role("button", name="Send").click()
-
-    expect(page.get_by_text("Sent back #305")).to_be_visible()
-    # Its row moves to the group, behind the item's own screen on a phone.
-    sent_back = page.get_by_role(
-        "region", name="Sent back, the runner has it", include_hidden=True
-    )
-    expect(
-        sent_back.get_by_role(
-            "link", name=re.compile("^The poll "), include_hidden=True
-        )
-    ).to_have_count(1)
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
-    capture(page, "devflow-sent-back")
-    assert _writes(page) == [
-        {
-            "kind": "comment",
-            "repository": REPOSITORY,
-            "number": 305,
-            "commit": None,
-            "method": None,
-            "body": text,
-            "by": OWNER_LOGIN,
-        }
-    ]
-    world = page.request.get("/devflow/api/fake/world").json()
-    (conversation,) = [
-        each for each in repository(world)["conversations"] if each["number"] == 305
-    ]
-    posted = conversation["comments"][-1]
-    assert (posted["author"], posted["body"]) == (OWNER_LOGIN, text)
-
-
-def test_a_pull_request_that_moved_on_is_not_merged(
-    page: Page, invite_code: str, base_url: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _ready_to_merge(world)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
-    page.goto("/devflow")
-    poll = page.get_by_role("article", name="The poll")
-    expect(poll).to_be_visible()
-
-    # The agent pushes a new commit after the page loaded, and the reviewer
-    # approves it, so it still waits, at a head the page has not seen.
-    moved = one_repository()
-    newer = "9" * 40
-    add_pull_request(
-        moved,
-        305,
-        title="The poll",
-        labels=["owner-merge"],
-        head_commit=newer,
-        body=f"## Summary\n\nAdds the poll.\n\nCloses #{SLICE}\n",
-        comments=[reviewer_comment(9305, "approve", newer)],
-        statuses=[status("review-ok", "success")],
-        check_runs=[check_run("ci-ok")],
-    )
-    add_conversation(moved, SLICE, repository(world)["conversations"][-1]["comments"])
-    devflow_world(moved)
-    poll.get_by_role("button", name="Merge").click()
-    page.get_by_role("dialog").get_by_role("button", name="Merge").click()
-
-    expect(
-        poll.get_by_role("alert").filter(
-            has_text="The pull request has changed since this was shown"
-        )
-    ).to_be_visible()
-    assert _writes(page) == []
-    assert _staged_pull(page, 305)["state"] == "open"
-    # The list was read again: asking once more shows the new commit.
-    poll.get_by_role("button", name="Merge").click()
-    expect(page.get_by_role("dialog").locator("code")).to_have_text("9999999")
-
-
-def test_i_cannot_act_when_my_link_has_expired(
-    page: Page, invite_code: str, base_url: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _ready_to_merge(world)
-    devflow_world(world)
-    project = _connect_and_read(page, base_url)
-    # GitHub stops taking the link, and Dev flow finds out the next time it
-    # needs it.
-    revoked = page.request.post(
-        "/devflow/api/fake/revoke-token", headers={"Origin": base_url}
-    )
-    assert revoked.status == 204, revoked.text()
-    listed = page.request.get("/devflow/api/github/repositories")
-    assert listed.status == 409, listed.text()
-
-    page.goto("/devflow")
-
-    poll = page.get_by_role("article", name="The poll")
-    expect(
-        poll.get_by_text(
-            "Your GitHub link has expired. Link it again on the Projects tab "
-            "to merge or comment."
-        )
-    ).to_be_visible()
-    expect(poll.get_by_role("button", name="Merge")).to_be_disabled()
-    expect(poll.get_by_role("button", name="Send back")).to_be_disabled()
-    # Nor does the API act without it.
-    (item,) = page.request.get("/devflow/api/waiting").json()["items"]
-    merged = page.request.post(
-        f"/devflow/api/waiting/{item['id']}/merge",
-        data={"head_commit": item["head_commit"]},
-        headers={"Origin": base_url},
-    )
-    assert merged.status == 409
-    assert merged.json()["title"] == "Your GitHub link has expired"
-    assert _writes(page) == []
-    assert item["project_id"] == project
-
-
 def _devflow_link(page: Page):
     """Dev flow's link in the nav bar, whether or not it has the dot."""
     return page.locator("platform-nav .links").get_by_role(
@@ -1171,10 +776,9 @@ def test_the_nav_shows_a_dot_when_something_waits(
     page: Page, invite_code: str, base_url: str, devflow_world, viewport: str
 ):
     register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _ready_to_merge(world)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
+    devflow_world(one_repository())
+    project = _connect_and_read(page, base_url)
+    _stopped_project(page, base_url, devflow_world, project)
     _forget_attention(page)
 
     page.goto("/")
@@ -1197,8 +801,8 @@ def test_the_nav_shows_no_dot_when_nothing_waits(
 ):
     register_and_log_in(page, invite_code, base_url)
     world = one_repository()
-    # The reviewer is still on it, so it is not my turn.
-    _approved(world, 305, "The poll", ["in-review"])
+    # The retired runner's pull requests are nothing of Dev flow's own.
+    _runners(world)
     devflow_world(world)
     _connect_and_read(page, base_url)
     _forget_attention(page)
@@ -1214,84 +818,31 @@ def test_the_nav_shows_no_dot_when_nothing_waits(
     expect(page.locator("platform-nav .dot")).to_have_count(0)
 
 
-def test_the_dot_goes_when_i_merge(
+def test_the_dot_goes_when_i_resume(
     page: Page, invite_code: str, base_url: str, devflow_world
 ):
     register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    _ready_to_merge(world)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
+    devflow_world(one_repository())
+    project = _connect_and_read(page, base_url)
+    _stopped_project(page, base_url, devflow_world, project)
     _forget_attention(page)
     page.goto("/devflow")
     expect(_devflow_link(page).locator(".dot")).to_have_count(1)
     navs: list = []
     page.on("request", lambda r: navs.append(r) if r.url.endswith("/api/nav") else None)
 
-    page.get_by_role("article", name="The poll").get_by_role(
-        "button", name="Merge"
+    page.get_by_role("article", name=STOPPED).get_by_role(
+        "button", name="I have looked, resume"
     ).click()
-    page.get_by_role("dialog", name="Merge #305 into main?").get_by_role(
-        "button", name="Merge"
+    page.get_by_role("dialog", name=f"Resume {OWNER}/{NAME}?").get_by_role(
+        "button", name="Resume"
     ).click()
 
-    expect(page.get_by_text("Merged #305")).to_be_visible()
+    expect(page.get_by_text(f"Resumed {OWNER}/{NAME}")).to_be_visible()
     expect(_devflow_link(page).locator(".dot")).to_have_count(0)
     expect(_devflow_link(page)).to_have_accessible_name("Dev flow")
     # The bar asked Dev flow again, and not the core for its links.
     assert navs == []
-
-
-def test_an_item_shows_its_screenshots(
-    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    lines = [
-        add_screenshot(
-            world, 305, "devflow-poll-desktop", png(640, 400, (96, 140, 200))
-        ),
-        add_screenshot(world, 305, "devflow-poll-phone", png(195, 422, (200, 150, 90))),
-    ]
-    body = (
-        f"## Summary\n\nAdds the poll.\n\nCloses #{SLICE}\n\n## Verification\n\n"
-        "Screenshots, desktop and 390px phone width:\n\n" + "\n".join(lines) + "\n"
-    )
-    _approved(world, 305, "The poll", ["owner-merge"], body=body)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
-
-    page.goto("/devflow")
-
-    poll = _item(page, "The poll")
-    shots = poll.get_by_role("list", name="Screenshots")
-    expect(shots.get_by_role("listitem")).to_have_count(1)
-    expect(shots.get_by_text("devflow-poll", exact=True)).to_be_visible()
-    for name, width in (("devflow-poll-desktop", 640), ("devflow-poll-phone", 195)):
-        thumbnail = shots.get_by_role("img", name=name)
-        expect(thumbnail).to_be_visible()
-        # Read from the fake as the PNG staged, and shown at most 160px high.
-        page.wait_for_function(
-            "img => img.complete && img.naturalWidth > 0",
-            arg=thumbnail.element_handle(),
-        )
-        assert thumbnail.evaluate("img => img.naturalWidth") == width
-        assert thumbnail.bounding_box()["height"] <= 160
-    capture(page, "devflow-item-screenshots")
-
-    shots.get_by_role("button", name="devflow-poll-desktop").click()
-
-    dialog = page.get_by_role("dialog", name="devflow-poll-desktop")
-    expect(dialog).to_be_visible()
-    large = dialog.get_by_role("img", name="devflow-poll-desktop")
-    expect(large).to_be_visible()
-    # At its natural size, larger than its thumbnail.
-    box = large.bounding_box()
-    assert (box["width"], box["height"]) == (640, 400)
-    capture(page, "devflow-screenshot-open")
-
-    dialog.get_by_role("button", name="Close").click()
-    expect(page.get_by_role("dialog")).to_have_count(0)
 
 
 KEY = re.compile(r"^dfw_[A-Za-z0-9_-]{43}$")
@@ -3680,6 +3231,41 @@ def test_a_cards_pictures_are_on_its_page_and_the_list(
     shown(card.get_by_role("list", name="Screenshots"))
     assert _axe_violations(page) == []
     capture(page, "devflow-card-waiting-screenshots")
+
+
+def test_a_cards_many_pictures_do_not_scroll_sideways(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    pictures = {}
+    for index in range(5):
+        pictures[f"part{index}-desktop"] = png(640, 400, (96, 140, 200))
+        pictures[f"part{index}-phone"] = png(195, 422, (200, 150, 90))
+    _built_card(page, base_url, devflow_world, pictures=pictures)
+
+    page.goto("/devflow")
+
+    card = _waiting_card(page)
+    shots = card.get_by_role("list", name="Screenshots")
+    expect(shots.get_by_role("listitem")).to_have_count(5)
+    thumbnails = shots.get_by_role("img")
+    expect(thumbnails).to_have_count(10)
+    for thumbnail in thumbnails.all():
+        page.wait_for_function(
+            "img => img.complete && img.naturalWidth > 0",
+            arg=thumbnail.element_handle(),
+        )
+
+    # They wrap onto further lines, each inside the item.
+    item = card.bounding_box()
+    boxes = [thumbnail.bounding_box() for thumbnail in thumbnails.all()]
+    assert len({round(box["y"]) for box in boxes}) > 1, boxes
+    for box in boxes:
+        assert box["x"] >= item["x"] - 0.5, box
+        assert box["x"] + box["width"] <= item["x"] + item["width"] + 0.5, box
+    assert card.evaluate("e => e.scrollWidth <= e.clientWidth")
+    assert_nothing_scrolls_sideways(page)
+    capture(page, "devflow-item-screenshots-wrapped")
 
 
 def _fix_report(to: str = "B1") -> dict:
@@ -8222,14 +7808,6 @@ def _a_waiting_card(page: Page, base_url: str, devflow_world) -> str:
     return CARD_TITLE
 
 
-def _a_runner_item(page: Page, base_url: str, devflow_world) -> str:
-    world = one_repository()
-    _decision(world)
-    devflow_world(world)
-    _connect_and_read(page, base_url)
-    return "The vault"
-
-
 def _a_feature(page: Page, base_url: str, devflow_world) -> str:
     """A feature whose review approved its head, with CI passed there, so
     it is ready and its merge is offered."""
@@ -8342,7 +7920,6 @@ def _a_setup_item(page: Page, base_url: str, devflow_world) -> str:
 # the screenshot it is captured as at desktop and phone width, if any.
 DETAIL_KINDS = {
     "waiting-card": (_a_waiting_card, 1, "devflow-item-card"),
-    "runner-item": (_a_runner_item, 1, None),
     "feature": (_a_feature, 1, "devflow-item-feature"),
     "question-card": (_a_question_card, 1, "devflow-item-questions"),
     "stopped-card": (_a_stopped_card, 1, "devflow-item-stopped"),

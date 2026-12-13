@@ -28,17 +28,11 @@ from devflow_worlds import (
     CHECK,
     INSTALLATION,
     REPOSITORY,
+    add_activity,
     add_file,
     add_issue,
-    add_pull_request,
-    add_screenshot,
-    check_run,
-    comment,
     one_repository,
-    png,
     repository,
-    reviewer_comment,
-    status,
     with_setup,
 )
 from look import (
@@ -98,101 +92,116 @@ def style(locator: Locator) -> dict:
     return locator.evaluate(STYLE)
 
 
-def approved(world: dict, number: int, title: str, labels: list[str], **extra):
-    """A pull request the reviewer approved for its head, with both checks
-    green, closing the slice, as test_devflow.py stages one."""
-    head = f"{number:040x}"
-    points = extra.pop("for_the_owner", None)
-    add_pull_request(
-        world,
-        number,
-        title=title,
-        labels=labels,
-        head_commit=head,
-        body=extra.pop(
-            "body", f"## Summary\n\nAdds {title.lower()}.\n\nCloses #{SLICE}\n"
-        ),
-        comments=[
-            reviewer_comment(9000 + number, "approve", head, for_the_owner=points)
-        ]
-        + extra.pop("comments", []),
-        statuses=[status("review-ok", "success")],
-        check_runs=[check_run("ci-ok")],
+STOPPED = "Something landed on main that Dev flow did not put there"
+
+
+def stop(page: Page, base_url: str, devflow_world, project: str) -> None:
+    """Something Dev flow did not put there lands on main, so the project stops
+    and waits for the owner, as test_devflow.py stages it."""
+    staged = page.request.get("/devflow/api/fake/world").json()
+    add_activity(staged, 1, after="ab12cd34" + "0" * 32, at=LATER)
+    devflow_world(staged)
+    read(page, base_url, project)
+
+
+CARD = 21
+CARD_TITLE = "Add the empty state"
+
+
+def fake_job(page: Page, base_url: str, project: str, kind: str, report: dict, **extra):
+    """The fake worker takes the project's next job, which must be of `kind`,
+    and ends it with `report`, as test_devflow.py's fakes do."""
+    ran = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={
+            "project_id": project,
+            "result": {
+                "outcome": "succeeded",
+                "report": report,
+                "failure": None,
+                "check": None,
+                "auth_method": "oauth_token",
+                "usage": {"num_turns": 4},
+                "duration_ms": 41000,
+                "stderr": "",
+                **extra,
+            },
+        },
+        headers={"Origin": base_url},
     )
+    assert ran.status == 200, ran.text()
+    assert ran.json()["kind"] == kind, ran.text()
 
 
-DECISIONS = (
-    "## Summary\n\nSeals every token in the `vault`.\n\nCloses #272\n\n"
-    "## Decisions the agent made\n\n"
-    "- **owner-decision** The vault seals with AES-GCM. Alternative: libsodium. "
-    "Why: no new dependency.\n"
-    "- **owner-decision** The key is read once at start. Alternative: on every "
-    "use. Why: a key that changes mid run is a mistake.\n"
-    "- Kept the key in memory. Alternative: a file. Why: simpler.\n"
-)
-
-
-def stage_items(world: dict) -> None:
-    """One item of each kind: waiting with two decisions and two of the
-    reviewer's points, stopped, and sent back."""
-    approved(
-        world,
-        304,
-        "The vault",
-        ["owner-decision"],
-        body=DECISIONS,
-        for_the_owner=[
-            "Agrees, the brain does the same.",
-            "The key's file mode is worth a look.",
-        ],
+def build_a_card(page: Page, base_url: str, devflow_world, project: str) -> None:
+    """A card the owner labelled lands in the connected project, Dev flow reads
+    and builds it, its developer marking two decisions for the owner, and the
+    reviewer approves it, so it waits for the owner under Pull requests
+    waiting, as test_devflow.py's _built_card stages one."""
+    staged = page.request.get("/devflow/api/fake/world").json()
+    add_issue(staged, CARD, CARD_TITLE, labels=["devflow"])
+    add_file(
+        staged,
+        ".devflow/project.json",
+        json.dumps({"version": 1, "check": CHECK, "start": "", "url": ""}).encode(),
     )
-    add_pull_request(
-        world,
-        306,
-        title="Import a photo",
-        labels=["owner-blocked"],
-        comments=[
-            comment(
-                7002,
-                "mac-mini-agent",
-                "@Adamniels slice #272 is Blocked: The tests still fail after "
-                "three rounds. Nothing more.",
-            )
-        ],
+    devflow_world(staged)
+    given = page.request.put(
+        "/devflow/api/claude-login",
+        data={"token": CLAUDE_TOKEN},
+        headers={"Origin": base_url},
     )
-    # The owner commented after the reviewer approved, so the runner has it.
-    approved(
-        world,
-        307,
-        "The board",
-        ["owner-merge"],
-        comments=[comment(7003, OWNER_LOGIN, "Please rename it.", LATER)],
+    assert given.status == 200, given.text()
+    read(page, base_url, project)
+    fake_job(
+        page,
+        base_url,
+        project,
+        "read",
+        {
+            "cards": [
+                {"number": CARD, "outcome": "ready", "questions": [], "missing": []}
+            ],
+            "touches": "web/src/list.tsx: the habits list the card changes.",
+        },
     )
-
-
-def stage_screenshots(world: dict, pairs: int) -> None:
-    """A waiting item with `pairs` pairs of screenshots, each a desktop and a
-    phone shot, so they cannot fit on one line."""
-    lines = []
-    for index in range(pairs):
-        lines.append(
-            add_screenshot(
-                world,
-                305,
-                f"devflow-part{index}-desktop",
-                png(640, 400, (96, 140, 200)),
-            )
-        )
-        lines.append(
-            add_screenshot(
-                world, 305, f"devflow-part{index}-phone", png(195, 422, (200, 150, 90))
-            )
-        )
-    body = (
-        f"## Summary\n\nAdds the poll.\n\nCloses #{SLICE}\n\n## Verification\n\n"
-        "Screenshots, desktop and 390px phone width:\n\n" + "\n".join(lines) + "\n"
+    decision = {"alternative": "Only on habits", "why": "The lists look the same"}
+    fake_job(
+        page,
+        base_url,
+        project,
+        "build",
+        {
+            "outcome": "done",
+            "stopped_reason": "",
+            "summary": "Added the empty state to the habits list.",
+            "tasks": [{"text": "Add the empty state", "done": True}],
+            "decisions": [
+                {"chosen": "Show it on every list", "for_owner": True, **decision},
+                {"chosen": "A plain sentence", "for_owner": True, **decision},
+                {"chosen": "No picture", "for_owner": False, **decision},
+            ],
+            "tests": [{"what": "list.test.tsx", "result": "passed"}],
+            "pages": [],
+            "installed": [],
+            "follow_ups": [],
+            "replies": [],
+            "handover": "The empty state is in list.tsx.",
+        },
+        check={"exit_code": 0, "output": "Tests: 12 passed"},
     )
-    approved(world, 305, "The poll", ["owner-merge"], body=body)
+    fake_job(
+        page,
+        base_url,
+        project,
+        "review",
+        {
+            "verdict": "approve",
+            "summary": "The empty state is there and tested.",
+            "findings": [],
+            "for_owner": [],
+        },
+    )
 
 
 def connect_and_read(page: Page, base_url: str) -> str:
@@ -304,10 +313,10 @@ def test_an_item_follows_the_card_rule(
     page: Page, invite_code: str, base_url: str, devflow_world
 ):
     register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    stage_items(world)
-    devflow_world(world)
-    connect_and_read(page, base_url)
+    devflow_world(one_repository())
+    project = connect_and_read(page, base_url)
+    build_a_card(page, base_url, devflow_world, project)
+    stop(page, base_url, devflow_world, project)
 
     page.goto("/devflow")
 
@@ -328,11 +337,9 @@ def test_an_item_follows_the_card_rule(
 
     fill = resolve(page, "--surface-2", "background-color")
     strong = resolve(page, "--border-strong", "border-top-color")
-    for name, outline in (
-        ("The vault", accent),
-        ("Import a photo", border),
-        ("The board", border),
-    ):
+    # A card waiting for the owner is outlined in the accent; a stopped
+    # project keeps the plain --border.
+    for name, outline in ((CARD_TITLE, accent), (STOPPED, border)):
         item = choose(page, name)
         look = style(item)
         assert look["background"] == surface, name
@@ -361,53 +368,15 @@ def test_rows_inside_an_item_are_inset_rows(
     page: Page, invite_code: str, base_url: str, devflow_world
 ):
     register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    stage_items(world)
-    devflow_world(world)
-    connect_and_read(page, base_url)
+    devflow_world(one_repository())
+    project = connect_and_read(page, base_url)
+    build_a_card(page, base_url, devflow_world, project)
 
     page.goto("/devflow")
 
-    choose(page, "Import a photo")
-    vault = choose(page, "The vault")
-    decided = vault.get_by_role("list", name="The agent decided")
+    card = choose(page, CARD_TITLE)
+    decided = card.get_by_role("list", name="The agent decided")
     assert_inset_rows(page, decided.locator(":scope > li"), 2, "the decisions")
-    reviewer = vault.get_by_role("list", name="The reviewer")
-    assert_inset_rows(page, reviewer.locator(":scope > li"), 2, "the reviewer's points")
-
-
-def test_screenshots_in_an_item_do_not_scroll_sideways(
-    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    stage_screenshots(world, 5)
-    devflow_world(world)
-    connect_and_read(page, base_url)
-
-    page.goto("/devflow")
-
-    poll = choose(page, "The poll")
-    shots = poll.get_by_role("list", name="Screenshots")
-    expect(shots.get_by_role("listitem")).to_have_count(5)
-    thumbnails = shots.get_by_role("img")
-    expect(thumbnails).to_have_count(10)
-    for thumbnail in thumbnails.all():
-        page.wait_for_function(
-            "img => img.complete && img.naturalWidth > 0",
-            arg=thumbnail.element_handle(),
-        )
-
-    # They wrap onto further lines, each inside the item.
-    item = poll.bounding_box()
-    boxes = [thumbnail.bounding_box() for thumbnail in thumbnails.all()]
-    assert len({round(box["y"]) for box in boxes}) > 1, boxes
-    for box in boxes:
-        assert box["x"] >= item["x"] - 0.5, box
-        assert box["x"] + box["width"] <= item["x"] + item["width"] + 0.5, box
-    assert poll.evaluate("e => e.scrollWidth <= e.clientWidth")
-    assert_nothing_scrolls_sideways(page)
-    capture(page, "devflow-item-screenshots-wrapped")
 
 
 # The Projects tab's world: fodr, set up and running, and Personal-platform,
@@ -1072,21 +1041,11 @@ def test_devflow_follows_the_look(
     assert_the_look(page, "/devflow/projects linked with a project")
     capture(page, f"devflow-projects-{theme}")
 
-    # Waiting, stopped and sent back, and one with screenshots.
-    world = one_repository()
-    stage_items(world)
-    stage_screenshots(world, 2)
-    devflow_world(world)
-    read(page, base_url, project)
+    # A card waits with its decisions, and a stopped project.
+    build_a_card(page, base_url, devflow_world, project)
+    stop(page, base_url, devflow_world, project)
     page.goto("/devflow")
     queue = page.get_by_role("navigation", name="The queue")
-    expect(queue.get_by_role("link")).to_have_count(4)
-    for thumbnail in (
-        page.get_by_role("list", name="Screenshots").get_by_role("img").all()
-    ):
-        page.wait_for_function(
-            "img => img.complete && img.naturalWidth > 0",
-            arg=thumbnail.element_handle(),
-        )
-    assert_the_look(page, "/devflow with waiting, stopped and sent back items")
+    expect(queue.get_by_role("link")).to_have_count(2)
+    assert_the_look(page, "/devflow with a waiting card and a stopped project")
     capture(page, f"devflow-waiting-{theme}")

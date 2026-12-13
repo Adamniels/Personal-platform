@@ -122,8 +122,8 @@ public sealed class ConnectTests
                 """),
             created));
 
-        // Listed, and stored with the code host's owner and name, GitHub as its code host and the
-        // runner's bot as whose pull requests are read. It was never read nor paused, and its summary is a new
+        // Listed, and stored with the code host's owner and name and GitHub as its code host. It
+        // was never read nor paused, and its summary is a new
         // project's: no card, no worker, its default branch never read, and only the values step
         // done of its setup, since no setup run has listed any.
         var listed = await Json(await linking.App.Get(ProjectsPath, Contract.Token));
@@ -140,7 +140,7 @@ public sealed class ConnectTests
             """);
         Assert.True(JsonNode.DeepEquals(new JsonObject { ["projects"] = new JsonArray(expected) }, listed), listed.ToJsonString());
         var row = Assert.Single(await Rows(linking));
-        Assert.Equal(new ProjectRow(id, Linking.User, "github", 41, 9001, "Adamniels", "Personal-platform", "mac-mini-agent"), row);
+        Assert.Equal(new ProjectRow(id, Linking.User, "github", 41, 9001, "Adamniels", "Personal-platform"), row);
     }
 
     [Fact]
@@ -317,7 +317,7 @@ public sealed class ConnectTests
         return [.. await admin.QueryAsync<ProjectRow>(new CommandDefinition(
             """
             SELECT id AS Id, user_id AS UserId, code_host AS CodeHost, installation_id AS InstallationId, repository_id AS RepositoryId,
-                   owner AS Owner, name AS Name, bot_login AS BotLogin
+                   owner AS Owner, name AS Name
             FROM projects WHERE user_id = @user ORDER BY name
             """,
             new { user = user ?? Linking.User },
@@ -331,5 +331,5 @@ public sealed class ConnectTests
         return [.. await admin.QueryAsync<Guid>(new CommandDefinition("SELECT project_id FROM poll_targets", cancellationToken: Ct))];
     }
 
-    internal sealed record ProjectRow(Guid Id, Guid UserId, string CodeHost, long InstallationId, long RepositoryId, string Owner, string Name, string BotLogin);
+    internal sealed record ProjectRow(Guid Id, Guid UserId, string CodeHost, long InstallationId, long RepositoryId, string Owner, string Name);
 }

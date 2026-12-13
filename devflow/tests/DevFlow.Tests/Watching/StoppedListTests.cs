@@ -10,8 +10,8 @@ using Microsoft.AspNetCore.Http;
 namespace DevFlow.Tests.Watching;
 
 /// <summary>
-/// A stopped project on "Waiting for you": Dev flow's own items, read from its own tables beside the
-/// runner's, counted in the same number, lighting the nav's dot and counted as stopped on the front
+/// A stopped project on "Waiting for you": Dev flow's own items, read from its own tables,
+/// counted in the waiting list's number, lighting the nav's dot and counted as stopped on the front
 /// page; and gone once resumed. See "Watching branches" in devflow/README.md.
 /// </summary>
 public sealed class StoppedListTests
@@ -50,7 +50,7 @@ public sealed class StoppedListTests
         var waiting = await Get(routes, Routes.WaitingPath);
 
         Assert.Equal(1, (int)waiting["count"]!);
-        Assert.Empty(waiting["items"]!.AsArray());
+        Assert.False(waiting.AsObject().ContainsKey("items"));
         var item = Assert.Single(waiting["own_items"]!.AsArray())!;
         Assert.True(JsonNode.DeepEquals(
             new JsonObject

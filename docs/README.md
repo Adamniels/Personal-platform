@@ -2,7 +2,7 @@
 
 Status: exploratory. The walking skeleton is being built.
 
-Last updated: 2026 11 28
+Last updated: 2026 12 13
 
 These are planning notes, not specifications. Everything here is the current best idea with the
 reasoning attached, and it is expected to change as building teaches things planning could not.
@@ -28,9 +28,9 @@ goes stale and then quietly lies. Documents point at each other instead, in both
 Each document describes the current state of its area, including the parts deliberately left
 open and what would settle them. There is no separate list of loose ends.
 
-**Feature scope is not in these docs.** What a feature must deliver and the slices that get it
-there live on the GitHub Project, in issues, and nowhere else: each item has a state, matters for
-one feature, and then is history. These docs keep only what outlasts a feature, which includes
+**Feature scope is not in these docs.** What a feature must deliver and the cards that get it
+there live in its GitHub issues, a parent and its cards, and nowhere else: each has a state,
+matters for one feature, and then is history. These docs keep only what outlasts a feature, which includes
 decisions about how the work gets done as well as the architecture.
 
 **Nor is the list of what might get built.** Ideas and candidate features live in the owner's
@@ -66,7 +66,6 @@ features" in `High-level/docs/platform-architecture.md`.
 | `infra/`            | The Caddyfile, the compose file and the feature registry, and `hosted/`, the platform in containers |
 | `contracts/`        | Contract fixtures, the bytes services in two languages test against          |
 | `e2e/`              | The acceptance suite, Playwright against the running stack                   |
-| `scripts/agent/`    | The runner, the merge gate and the other scripts the agents' workflow runs   |
 | `scripts/dev/`      | The tools anyone starts and checks the platform with: the service manifest's reader, the gate, its e2e scope and the database reset |
 | `scripts/ci/`       | The change detection and the `ci-ok` judgement that `ci.yml` runs            |
 | `scripts/deploy/`   | The release script, the owner's one command that puts a commit into the hosted copy |
@@ -85,12 +84,12 @@ features" in `High-level/docs/platform-architecture.md`.
   authenticates a request, the attention endpoint behind the nav's dot, the two contracts, and
   where reminders sit
 - `how-we-build.md` — how work is cut and ordered: a walking skeleton, then features cut into
-  vertical slices ordered by risk, with acceptance criteria as automated tests written first,
+  cards, vertical slices ordered by risk, with acceptance criteria as automated tests written first,
   and the three tests for what is built now
-- `agent-workflow.md` — who does what: the owner plans features, agents implement, review and
-  merge them on the Mac mini; planning, building a slice, the review loop, the merge gate, what
-  waits for the owner, looking at a whole feature when he chooses to, the runner, safety, and the
-  runbook
+- `agent-workflow.md` — who does what: the owner plans features with `/plan-feature`, Dev flow
+  builds, reviews and merges their cards, and the owner merges each feature into `main`; the life
+  of a feature, what waits for the owner by this project's settings, the check, safety and the
+  machines, pointing at Dev flow's own docs for the rest
 
 **Core**
 
@@ -171,7 +170,7 @@ features" in `High-level/docs/platform-architecture.md`.
   running a check stays heard, the Claude login Dev flow holds for
   a user's runs, handing out work, with the lock that takes a card, the pauses as the rule's first reasons and a schedule as the next, "Run now anyway" narrowing the schedule to what it covers and why it ends by itself, a feature's cards one at a time and why a card waits for every earlier one not done, stopped or held, a feature's branch and why one Dev flow did not make is never taken, why nothing is read from GitHub
   under it, the brief quoting the card as picked, how a card reaches its pull request and
-  how the waiting list reads Dev flow's own cards beside the runner's, why the report decides nothing, where a failure
+  how the waiting list reads Dev flow's own cards, why the report decides nothing, where a failure
   lies and why a run is lost when its worker goes quiet, a run's log kept each line once and its lines reaching a live page from memory, days counted in one zone,
   read through `DevFlowTime`, the worker's pictures and why they never decide a merge, why the developer looks at its own pages too, the review and why its verdict lives in the database tied to its
   commit, fixing, why rounds are limited and why the owner's comment is the one input read from

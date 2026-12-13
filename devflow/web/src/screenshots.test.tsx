@@ -6,7 +6,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
-import { cardScreenshot, Screenshots, waitingScreenshot } from "./screenshots";
+import { cardScreenshot, Screenshots } from "./screenshots";
 
 // jsdom has HTMLDialogElement and its `open` attribute, but neither showModal
 // nor close. These stand in for the browser's, as design/ui's dialog tests
@@ -22,9 +22,8 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 	this.dispatchEvent(new Event("close"));
 };
 
-const ITEM = "00000000-0000-0000-0000-000000000304";
-const BASE = `/devflow/api/waiting/${ITEM}/screenshots`;
 const PROJECT = "11111111-1111-1111-1111-111111111111";
+const BASE = `/devflow/api/projects/${PROJECT}/cards/4/screenshots`;
 
 afterEach(cleanup);
 
@@ -42,7 +41,7 @@ function row() {
 test("each pair shows as thumbnails under its name", () => {
 	render(
 		<Screenshots
-			address={(name) => waitingScreenshot(ITEM, name)}
+			address={(name) => cardScreenshot(PROJECT, 4, name)}
 			groups={[
 				{
 					name: "devflow-item",
@@ -79,10 +78,10 @@ test("each pair shows as thumbnails under its name", () => {
 	expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("an item without screenshots shows nothing", () => {
+test("a card without screenshots shows nothing", () => {
 	const { container } = render(
 		<Screenshots
-			address={(name) => waitingScreenshot(ITEM, name)}
+			address={(name) => cardScreenshot(PROJECT, 4, name)}
 			groups={[]}
 		/>,
 	);
@@ -94,7 +93,7 @@ test("an item without screenshots shows nothing", () => {
 test("a thumbnail opens the full image, titled by its name", () => {
 	render(
 		<Screenshots
-			address={(name) => waitingScreenshot(ITEM, name)}
+			address={(name) => cardScreenshot(PROJECT, 4, name)}
 			groups={[
 				{
 					name: "devflow-item",
@@ -124,7 +123,7 @@ test("a thumbnail opens the full image, titled by its name", () => {
 test("an image that fails to load shows its name and that it could not be loaded", () => {
 	render(
 		<Screenshots
-			address={(name) => waitingScreenshot(ITEM, name)}
+			address={(name) => cardScreenshot(PROJECT, 4, name)}
 			groups={[
 				{
 					name: "devflow-item",
@@ -147,7 +146,7 @@ test("an image that fails to load shows its name and that it could not be loaded
 test("a name is put in the address as one segment", () => {
 	render(
 		<Screenshots
-			address={(name) => waitingScreenshot(ITEM, name)}
+			address={(name) => cardScreenshot(PROJECT, 4, name)}
 			groups={[{ name: "odd", images: ["a/../b"] }]}
 		/>,
 	);

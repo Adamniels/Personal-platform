@@ -1,5 +1,5 @@
 // A card of Dev flow's own whose pull request waits for the owner, as "Waiting for you" shows it
-// under "Pull requests waiting" beside the runner's, in the detail's frame: where it is, its title,
+// under "Pull requests waiting", in the detail's frame: where it is, its title,
 // the report's summary, the tiles of the check Dev flow ran, the reviewer's verdict on the commit
 // and the decisions, then why it waits, each decision the agent marked for him, what the reviewer
 // said and its pictures; and Merge, the owner's own merge, behind a confirmation, Send back, his

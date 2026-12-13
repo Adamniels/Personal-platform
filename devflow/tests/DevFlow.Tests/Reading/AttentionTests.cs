@@ -1,8 +1,6 @@
-using System.Globalization;
 using System.Text.Json.Nodes;
 
 using DevFlow.Reading;
-using DevFlow.Tests.Runner;
 
 using Microsoft.AspNetCore.Http;
 
@@ -10,41 +8,13 @@ namespace DevFlow.Tests.Reading;
 
 /// <summary>
 /// <c>GET /devflow/api/attention</c>, Dev flow's answer to the nav bar: whether anything here needs
-/// the caller, an item that is not sent back or a GitHub link that has expired. Read from the stored
-/// snapshot alone, never from the code host. See "The attention endpoint" in
+/// the caller, something of Dev flow's own that waits or a GitHub link that has expired. Read from
+/// the stored snapshot alone, never from the code host. See "The attention endpoint" in
 /// High-level/docs/feature-contract.md.
 /// </summary>
 public sealed class AttentionTests
 {
     private const string Attention = "/devflow/api/attention";
-
-    private static readonly World Waiting = new();
-
-    private static readonly World Stopped = Numbered(Waiting, 43).Labelled("owner-blocked");
-
-    /// <summary>The pull request as number <paramref name="number"/>, with its own head and address,
-    /// approved for that head, as <see cref="DisplayTests"/> numbers its own.</summary>
-    private static World Numbered(World world, int number)
-    {
-        var head = number.ToString("x40", CultureInfo.InvariantCulture);
-        return world with
-        {
-            Pull = world.Pull with
-            {
-                Number = number,
-                HeadCommit = head,
-                Url = new Uri($"https://github.com/Adamniels/Personal-platform/pull/{number}"),
-            },
-            Comments = [World.Verdict(1, "approve", head, World.At)],
-        };
-    }
-
-    /// <summary>The world with a comment by the owner after everything else on it, so it is his
-    /// answer and the runner's turn.</summary>
-    private static World SentBack(World world) => world with
-    {
-        Comments = [.. world.Comments, World.By(World.Owner, 2, "Rename it.", World.At.AddMinutes(5))],
-    };
 
     private static async Task<JsonObject> Asked(Routes routes)
     {
@@ -57,14 +27,13 @@ public sealed class AttentionTests
     private static void AssertAttention(bool expected, JsonObject actual) =>
         Assert.True(JsonNode.DeepEquals(new JsonObject { ["attention"] = expected }, actual), actual.ToJsonString());
 
-    /// <summary>The caller's one project, linked as the owner and read with <paramref name="worlds"/>
-    /// staged.</summary>
-    private static async Task<Guid> Staged(Routes routes, params World[] worlds)
+    /// <summary>The caller's one project, linked as the owner and read with the retired runner's
+    /// pull requests open, one waiting for the owner and one it stopped on.</summary>
+    private static async Task<Guid> Staged(Routes routes)
     {
         var project = await routes.Project(Routes.User);
-        // The owner's login, so an answer by him is told apart and sends a pull request back.
-        await Reading.Link(routes.Door, Routes.User, World.Owner);
-        routes.Fake.Replace(Routes.User, Reading.Staging([.. worlds.Select(Reading.From)], [Reading.SliceOf(Waiting)]));
+        await Reading.Link(routes.Door, Routes.User, "Adamniels");
+        routes.Fake.Replace(Routes.User, Reading.Staging([Reading.RunnersPull(), Reading.RunnersPull(43, 'c', "owner-blocked")]));
         Assert.Equal(ReadResult.Read, await routes.Read(project, Routes.User));
         return project;
     }
@@ -78,33 +47,20 @@ public sealed class AttentionTests
             AssertAttention(false, await Asked(routes));
         }
 
-        // A pull request that waits for the owner.
+        // The runner's pull requests, waiting or stopped, are nothing of Dev flow's own; a project
+        // stopped is.
         await using (var routes = await Routes.Start())
         {
-            await Staged(routes, Waiting);
-            AssertAttention(true, await Asked(routes));
-        }
-
-        // One the runner stopped on.
-        await using (var routes = await Routes.Start())
-        {
-            await Staged(routes, Stopped);
-            AssertAttention(true, await Asked(routes));
-        }
-
-        // Only items the owner sent back, which are the runner's turn.
-        await using (var routes = await Routes.Start())
-        {
-            var project = await Staged(routes, SentBack(Waiting), SentBack(Stopped));
-            // Both are stored, so it is their being sent back that leaves the answer false.
-            Assert.Equal(2, (await Reading.StoredItems(routes.Database, project)).Count);
+            var project = await Staged(routes);
             AssertAttention(false, await Asked(routes));
+            await routes.Stop(project, Routes.User);
+            AssertAttention(true, await Asked(routes));
         }
 
         // Nothing waits, but the GitHub link has expired.
         await using (var routes = await Routes.Start())
         {
-            await Staged(routes, Waiting.Labelled("in-review"));
+            await Staged(routes);
             AssertAttention(false, await Asked(routes));
             await using (var admin = await routes.Database.OpenAdmin(Reading.Ct))
             {
@@ -120,10 +76,9 @@ public sealed class AttentionTests
     {
         await using var routes = await Routes.Start();
         var bobs = await routes.Project(Routes.Bob, name: "bobs-repository");
-        routes.Fake.Replace(Routes.Bob, Reading.Staging([Reading.From(Waiting)], [Reading.SliceOf(Waiting)]));
-        Assert.Equal(ReadResult.Read, await routes.Read(bobs, Routes.Bob));
+        await routes.Stop(bobs, Routes.Bob);
 
-        // Bob's pull request waits for Bob, not for the caller.
+        // Bob's project waits for Bob, not for the caller.
         AssertAttention(false, await Asked(routes));
     }
 
@@ -145,7 +100,8 @@ public sealed class AttentionTests
     public async Task ItAnswersFromWhatIsStoredAndCallsNoCodeHost()
     {
         await using var routes = await Routes.Start();
-        await Staged(routes, Waiting);
+        var project = await Staged(routes);
+        await routes.Stop(project, Routes.User);
         // What the code host says now would change the answer, were it asked.
         routes.Fake.Replace(Routes.User, Reading.Staging([], []));
         routes.Fake.SetUnavailable(Routes.User, true);

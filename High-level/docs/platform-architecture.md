@@ -462,12 +462,12 @@ attempt.
 
 **The hosted copy is released by hand.** A release is the owner's command,
 `scripts/deploy/release.sh`, run over SSH from the hosted copy's own clone. It builds a commit on
-`main`, never a branch, backs up before it migrates, and never happens on a merge. The runner
-merges unattended, so a merge is not a decision anyone made to put that code in front of real
+`main`, never a branch, backs up before it migrates, and never happens on a merge. Dev flow
+merges cards unattended, so a merge is not a decision anyone made to put that code in front of real
 data; keeping the release a separate step makes the running copy always one the owner chose, and
 lets a bad merge be fixed on `main` before it reaches the data. The script sits under `scripts/`,
-which the merge gate never merges, so what releases changes only by the owner's hand too. How it
-fails safe and when it rolls back is "Releasing" in `infra/hosted/README.md`.
+which waits for the owner by the project's `wait_paths` in Dev flow, so what releases changes only
+by the owner's hand too, see "What waits for the owner" in `agent-workflow.md`. How it fails safe and when it rolls back is "Releasing" in `infra/hosted/README.md`.
 
 ---
 

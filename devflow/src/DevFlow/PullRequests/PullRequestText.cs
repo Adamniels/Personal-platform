@@ -28,9 +28,8 @@ public sealed record PullRequestSource(int Card, Guid RunId, Report Report, stri
 public sealed record PullRequestPictures(string Owner, string Name, IReadOnlyList<string> Names, string? Note);
 
 /// <summary>
-/// A built card's pull request body, in the layout this repository's agents write theirs, as
-/// <c>.claude/skills/pick-up-slice/templates.md</c> lays it out, so the owner reads Dev flow's pull
-/// requests as he reads the runner's: Summary with the one <c>Closes</c> line, or for a card of a
+/// A built card's pull request body, in the layout this repository's runner wrote its own, so
+/// the owner reads Dev flow's pull requests as he read the runner's: Summary with the one <c>Closes</c> line, or for a card of a
 /// feature the feature it is a card of, Tasks, Decisions the
 /// agent made, Verification, Follow ups, and a last line that leads back to the card and the run.
 /// See "The pull request Dev flow opens" in devflow/README.md.

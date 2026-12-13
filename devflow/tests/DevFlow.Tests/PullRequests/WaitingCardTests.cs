@@ -10,8 +10,8 @@ using Microsoft.AspNetCore.Http;
 namespace DevFlow.Tests.PullRequests;
 
 /// <summary>
-/// A card whose pull request waits for the owner is on "Waiting for you" beside the runner's, and
-/// he merges it from there as himself, as part 1's merge does. See "What waits" and "Acting from
+/// A card whose pull request waits for the owner is on "Waiting for you", and
+/// he merges it from there as himself. See "What waits" and "Acting from
 /// the page" in devflow/README.md.
 /// </summary>
 public sealed class WaitingCardTests

@@ -1,8 +1,7 @@
 - [Docs are tripwires](docs-are-tripwires.md) — frame collisions with the docs as a question of which should change; weigh by cost to undo
-- [Feature and slices](feature-and-slices.md) — a feature parent, slices as sub-issues with one branch and PR each, a task checklist per slice; slices planned and edited only by the owner
+- [Feature and slices](feature-and-slices.md) — a feature parent, cards as sub-issues with one branch and PR each, a task checklist per card; owner's steps labelled `owner-task`; work starts with the `devflow` label on the parent; planned and edited only by the owner
 - [zsh commands](zsh-commands.md) — the owner's shell is zsh; write flags out, never rely on variable word splitting
 - [GitHub changes](github-changes.md) — script bulk changes, dry-run, run on the owner's word, verify; bash 3.2 pitfalls
-- [GitHub board](github-board.md) — Project 5; auto-add starts every issue in Backlog; Blocked status; slices grouped by feature parent; Area and Size conventions
 - [Read the plan first](read-the-plan-first.md) — before any recommendation or doc edit, grep every issue body and the docs, not just the current ticket
 - [Cross-feature calls](cross-feature-calls.md) — features may call each other's backends under four conditions; allowed to call is not a reason to split
 - [Long run over slice simplest](long-run-over-slice-simplest.md) — recommend the long run, professional option; test it against the next slices before proposing

@@ -9,4 +9,4 @@ Bulk changes on GitHub are scripted. Show the script first, dry-run it (a fake `
 
 **Why:** this was how every issue in the core sprint got created, and each of those bash pitfalls actually happened.
 
-**How to apply:** for any change touching more than a couple of issues, follow this sequence. Related: [[zsh-commands]], [[github-board]].
+**How to apply:** for any change touching more than a couple of issues, follow this sequence. Related: [[zsh-commands]], [[feature-and-slices]].

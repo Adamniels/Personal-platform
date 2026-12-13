@@ -52,7 +52,6 @@ function list(own: OwnItem[]): WaitingList {
 		setup_projects: [],
 		setup_runs: [],
 		features: [],
-		items: [],
 		projects: [
 			{
 				id: PROJECT,
@@ -106,8 +105,6 @@ function open(
 			}}
 			waiting={waiting}
 			actions={{
-				merge: () => Promise.resolve(),
-				sendBack: () => Promise.resolve(),
 				resume: resumes,
 				runCardAgain: () => Promise.resolve(),
 				dropCard: () => Promise.resolve(),
@@ -133,8 +130,7 @@ async function card() {
 	);
 }
 
-// jsdom has HTMLDialogElement but neither showModal nor close, as in
-// actions.test.tsx.
+// jsdom has HTMLDialogElement but neither showModal nor close.
 beforeEach(() => {
 	HTMLDialogElement.prototype.showModal = function showModal() {
 		this.open = true;

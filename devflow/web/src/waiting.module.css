@@ -201,12 +201,6 @@
 	white-space: nowrap;
 }
 
-/* Sent back is the runner's, so it steps back. */
-.muted .heading,
-.muted .title {
-	color: var(--text-3);
-}
-
 /* The project, the number and the one fact, hard rule 8: the mono font. */
 .meta {
 	color: var(--text-2);
@@ -215,14 +209,6 @@
 	line-height: var(--text-mono-line);
 	font-variant-numeric: tabular-nums;
 	overflow-wrap: anywhere;
-}
-
-/* Sent back: the runner has it, so its item's text steps back. The card
- * keeps its surface and its 1px --border, "Card" in section 4 of
- * design/DESIGN.md, and its status keeps its word, so nothing rests on
- * colour. */
-.muted article {
-	color: var(--text-2);
 }
 
 /* The card's own column, its parts --space-4 apart, as the parts of a card
@@ -435,7 +421,7 @@
 	outline-offset: var(--focus-offset);
 }
 
-/* The decisions and the reviewer's points, each an inset row, "Inset list
+/* The decisions and a refused card's points, each an inset row, "Inset list
  * row" in section 4 of design/DESIGN.md and hard rule 3: a row that holds
  * more than a label and a value sits on --surface-2, the rows --inset-gap
  * apart with no line between them. */

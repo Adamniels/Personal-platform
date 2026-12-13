@@ -45,7 +45,6 @@ function list(decisions: DecisionItem[]): WaitingList {
 	return {
 		count: decisions.length,
 		needs_relink: false,
-		items: [],
 		projects: [
 			{
 				id: PROJECT,
@@ -85,8 +84,6 @@ function open(decisions: DecisionItem[]) {
 				refresh: () => Promise.resolve(),
 			}}
 			actions={{
-				merge: () => Promise.resolve(),
-				sendBack: () => Promise.resolve(),
 				resume: () => Promise.resolve(),
 				runCardAgain: () => Promise.resolve(),
 				dropCard: () => Promise.resolve(),

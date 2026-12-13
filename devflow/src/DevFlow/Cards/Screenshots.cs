@@ -1,16 +1,16 @@
-namespace DevFlow.Runner;
+namespace DevFlow.Cards;
 
 /// <summary>Screenshots of one view, under the name they share, the desktop one first.</summary>
 /// <param name="Name">The part of their names before <c>-desktop</c> and <c>-phone</c>, with
 /// anything after it, such as <c>-before</c>, kept; a name with neither is its own.</param>
 /// <param name="Images">The screenshots' names: the desktop one, then the phone one, either left
-/// out when the body does not show it.</param>
+/// out when there is none.</param>
 public sealed record ScreenshotGroup(string Name, IReadOnlyList<string> Images);
 
 /// <summary>
-/// The screenshots of a pull request grouped into pairs as the page shows them, by the names
-/// <c>capture()</c> in <c>e2e/conftest.py</c> gives them, <c>&lt;view&gt;-&lt;viewport&gt;</c>, and the
-/// pick-up skill's before shots, <c>&lt;view&gt;-&lt;viewport&gt;-before</c>. Pure, like the reader.
+/// A card's pictures grouped into pairs as the page shows them, by the names they are taken
+/// under, <c>&lt;view&gt;-&lt;viewport&gt;</c>, and before shots,
+/// <c>&lt;view&gt;-&lt;viewport&gt;-before</c>. Pure.
 /// </summary>
 public static class Screenshots
 {

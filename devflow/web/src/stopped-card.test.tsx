@@ -94,7 +94,6 @@ function list(
 			stoppedCards.length + failingProjects.length + stoppedFeatures.length,
 		needs_relink: false,
 		features: [],
-		items: [],
 		projects: [
 			{
 				id: PROJECT,
@@ -144,7 +143,6 @@ function open(
 	const sendBackCard = vi.fn<ActionsApi["sendBackCard"]>(async () => {
 		current = after;
 	});
-	const merge = vi.fn<ActionsApi["merge"]>(() => Promise.resolve());
 	const runCardAgain = vi.fn<ActionsApi["runCardAgain"]>(async () => {
 		current = after;
 	});
@@ -164,8 +162,6 @@ function open(
 			}}
 			waiting={waiting}
 			actions={{
-				merge,
-				sendBack: () => Promise.resolve(),
 				resume: () => Promise.resolve(),
 				runCardAgain,
 				dropCard,
@@ -182,7 +178,6 @@ function open(
 	);
 	return {
 		sendBackCard,
-		merge,
 		runCardAgain,
 		dropCard,
 		runFeatureAgain,

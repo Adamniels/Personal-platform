@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 using Dapper;
 
 using DevFlow.Cards;
@@ -10,7 +8,6 @@ using DevFlow.Fixing;
 using DevFlow.Jobs;
 using DevFlow.Projects;
 using DevFlow.Readings;
-using DevFlow.Runner;
 using DevFlow.Watching;
 using DevFlow.Workers;
 
@@ -37,14 +34,12 @@ public enum ReadResult
 
 /// <summary>
 /// Reads one project from the code host into the snapshot the pages read: its open pull requests in
-/// one list, then, only for those by the project's <c>bot_login</c> that carry an owner label, the
-/// comments, the head's statuses and check runs, and the comments of the slice the body closes;
-/// each through <see cref="RunnerReader.Read"/>; then its cards, through
+/// one list, which its cards' and features' pull requests are followed by; then its cards, through
 /// <see cref="CardPicker.Pick"/>; then every open issue and every one closed lately, through
-/// <see cref="ProjectIssues.Read"/>; and the result in place of the project's stored items and
-/// issues, and merged into its cards, in one transaction through the door as the user, so the two always
-/// describe the same read. A read that fails leaves the items as
-/// they were and records why, as a fixed phrase. The reads are as the app, through
+/// <see cref="ProjectIssues.Read"/>; and the result in place of the project's stored issues, and
+/// merged into its cards, in one transaction through the door as the user, so the two always
+/// describe the same read. A read that fails leaves what was stored as
+/// it was and records why, as a fixed phrase. The reads are as the app, through
 /// <see cref="ICodeHost"/>, so they work whether or not the user's own link does. Before all of it,
 /// the project's default branch is watched, see <see cref="BranchWatch"/>. See "Reading and
 /// the snapshot" in devflow/docs/devflow-architecture.md.
@@ -68,13 +63,6 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
 
     /// <summary>What a read that did not get as far as picking has picked.</summary>
     private static readonly PickedProject NothingPicked = new([], []);
-
-    /// <summary>The runner's labels that make a pull request the owner's turn, the only ones read
-    /// past the list. See "Reading this repository's runner" in
-    /// devflow/docs/devflow-architecture.md.</summary>
-    private static readonly string[] OwnerLabels = ["owner-merge", "owner-decision", "owner-blocked"];
-
-    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     /// <summary>
     /// Reads the project as <paramref name="userId"/> and stores what waits. Never throws for what
@@ -112,7 +100,6 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         }
 
         string? failure;
-        IReadOnlyList<RunnerItem> items = [];
         var cards = NothingPicked;
         IReadOnlyList<FollowedPull> followed = [];
         IReadOnlyList<FollowedFeature> features = [];
@@ -126,7 +113,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         var readFrom = Now();
         try
         {
-            (items, cards, followed, features, commented, featureCommented, readAgain, failure) = await Fetch(projectId, target, userId, cancellationToken);
+            (cards, followed, features, commented, featureCommented, readAgain, failure) = await Fetch(projectId, target, userId, cancellationToken);
             if (failure is null)
             {
                 (issues, failure) = await FetchIssues(target, userId, readFrom, cancellationToken);
@@ -148,7 +135,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         {
             try
             {
-                if (!await Store(projectId, userId, items, cards, issues, followed, features, commented, featureCommented, readAgain, decisions, readFrom, now, cancellationToken))
+                if (!await Store(projectId, userId, cards, issues, followed, features, commented, featureCommented, readAgain, decisions, readFrom, now, cancellationToken))
                 {
                     return ReadResult.NoSuchProject;
                 }
@@ -175,14 +162,14 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
     }
 
     /// <summary>What reading the project needs, through the door as the user: its repository, the
-    /// bot whose pull requests are read, the owner's login from his link, whatever its state, or
+    /// owner's login from his link, whatever its state, or
     /// null when he has none, the labels its cards are picked by and its other trusted accounts.
     /// Null when the user has no such project.</summary>
     private async Task<ProjectTarget?> Find(Guid projectId, Guid userId, CancellationToken cancellationToken) =>
         await database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<ProjectTarget>(new CommandDefinition(
             $"""
             SELECT {DevFlowTime.ZoneSql} AS TimeZone, p.installation_id AS Installation, p.repository_id AS RepositoryId, p.owner AS Owner, p.name AS Name,
-                   p.bot_login AS Bot, a.login AS OwnerLogin,
+                   a.login AS OwnerLogin,
                    s.pickup_label AS PickupLabel, s.hold_label AS HoldLabel, s.attention_label AS AttentionLabel,
                    s.review_label AS ReviewLabel, s.owner_task_label AS OwnerTaskLabel, s.waits_for_owner AS WaitsForOwner, s.wait_when_marked AS WaitWhenMarked,
                    s.wait_when_paths AS WaitWhenPaths, s.wait_when_decision AS WaitWhenDecision, s.wait_paths AS WaitPaths,
@@ -198,16 +185,16 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
             transaction,
             cancellationToken: cancellationToken)), cancellationToken);
 
-    /// <summary>The project's items, its cards, where its waiting cards' pull requests are and its
+    /// <summary>The project's cards, where its waiting cards' pull requests are and its
     /// features' that left the open ones, and the owner's new comments on its cards' and its
     /// features' open pull requests, as the code host answers now, or why it could not be
     /// read.</summary>
-    private async Task<(IReadOnlyList<RunnerItem> Items, PickedProject Cards, IReadOnlyList<FollowedPull> Followed, IReadOnlyList<FollowedFeature> Features, IReadOnlyList<TakenComments> Commented, IReadOnlyList<TakenComments> FeatureCommented, IReadOnlyList<ReadAgainComments> ReadAgain, string? Failure)> Fetch(Guid projectId, ProjectTarget target, Guid userId, CancellationToken cancellationToken)
+    private async Task<(PickedProject Cards, IReadOnlyList<FollowedPull> Followed, IReadOnlyList<FollowedFeature> Features, IReadOnlyList<TakenComments> Commented, IReadOnlyList<TakenComments> FeatureCommented, IReadOnlyList<ReadAgainComments> ReadAgain, string? Failure)> Fetch(Guid projectId, ProjectTarget target, Guid userId, CancellationToken cancellationToken)
     {
-        var (items, open, failure) = await FetchItems(target, userId, cancellationToken);
+        var (open, failure) = await FetchOpen(target, userId, cancellationToken);
         if (failure is not null)
         {
-            return ([], NothingPicked, [], [], [], [], [], failure);
+            return (NothingPicked, [], [], [], [], [], failure);
         }
 
         var trusted = target.Trusted;
@@ -226,9 +213,9 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
                 cards = found;
                 break;
             case CodeHostResult<PickedProject>.NotFound:
-                return ([], NothingPicked, [], [], [], [], [], RepositoryNotFound);
+                return (NothingPicked, [], [], [], [], [], RepositoryNotFound);
             case CodeHostResult<PickedProject>.Unavailable:
-                return ([], NothingPicked, [], [], [], [], [], HostUnavailable);
+                return (NothingPicked, [], [], [], [], [], HostUnavailable);
             default:
                 throw new InvalidOperationException("a code host result that is not one of the three");
         }
@@ -236,29 +223,29 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         var (followed, followFailure) = await Follow(projectId, userId, repository, open, cancellationToken);
         if (followFailure is not null)
         {
-            return ([], NothingPicked, [], [], [], [], [], followFailure);
+            return (NothingPicked, [], [], [], [], [], followFailure);
         }
 
         var (features, followFeatureFailure) = await FollowFeatures(projectId, userId, repository, open, cancellationToken);
         if (followFeatureFailure is not null)
         {
-            return ([], NothingPicked, [], [], [], [], [], followFeatureFailure);
+            return (NothingPicked, [], [], [], [], [], followFeatureFailure);
         }
 
         var (commented, commentFailure) = await ReadComments(projectId, userId, repository, open, trusted, cancellationToken);
         if (commentFailure is not null)
         {
-            return ([], NothingPicked, [], [], [], [], [], commentFailure);
+            return (NothingPicked, [], [], [], [], [], commentFailure);
         }
 
         var (featureCommented, featureFailure) = await ReadFeatureComments(projectId, userId, repository, open, trusted, cancellationToken);
         if (featureFailure is not null)
         {
-            return ([], NothingPicked, [], [], [], [], [], featureFailure);
+            return (NothingPicked, [], [], [], [], [], featureFailure);
         }
 
         var (readAgain, readAgainFailure) = await CommentsToReadAgain(projectId, userId, repository, trusted, cancellationToken);
-        return readAgainFailure is null ? (items, cards, followed, features, commented, featureCommented, readAgain, null) : ([], NothingPicked, [], [], [], [], [], readAgainFailure);
+        return readAgainFailure is null ? (cards, followed, features, commented, featureCommented, readAgain, null) : (NothingPicked, [], [], [], [], [], readAgainFailure);
     }
 
     /// <summary>
@@ -455,55 +442,19 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         };
     }
 
-    /// <summary>The project's waiting items, and every open pull request they were read from, as
-    /// the code host answers now, or why they could not be read.</summary>
-    private async Task<(IReadOnlyList<RunnerItem> Items, IReadOnlyList<PullRequest> Open, string? Failure)> FetchItems(ProjectTarget target, Guid userId, CancellationToken cancellationToken)
+    /// <summary>Every open pull request of the project, as the code host answers now, or why they
+    /// could not be read.</summary>
+    private async Task<(IReadOnlyList<PullRequest> Open, string? Failure)> FetchOpen(ProjectTarget target, Guid userId, CancellationToken cancellationToken)
     {
         var repository = new Repository(target.Installation, target.RepositoryId, target.Owner, target.Name);
-        IReadOnlyList<PullRequest> open;
-        switch (await host.OpenPullRequests(userId, repository, cancellationToken))
+        return await host.OpenPullRequests(userId, repository, cancellationToken) switch
         {
-            case CodeHostResult<IReadOnlyList<PullRequest>>.Found { Value: var found }:
-                open = found;
-                break;
-            case CodeHostResult<IReadOnlyList<PullRequest>>.NotFound:
-                return ([], [], RepositoryNotFound);
-            case CodeHostResult<IReadOnlyList<PullRequest>>.Unavailable:
-                return ([], [], HostUnavailable);
-            default:
-                throw new InvalidOperationException("a code host result that is not one of the three");
-        }
-
-        var items = new List<RunnerItem>();
-        foreach (var pull in open.Where(pull => IsTheOwnersTurn(pull, target.Bot)).OrderBy(pull => pull.Number))
-        {
-            // What is not found is read as nothing: a conversation, a commit's checks, or a slice
-            // that is not there. Only a host that does not answer fails the read.
-            var comments = Listed(await host.Comments(userId, repository, pull.Number, cancellationToken));
-            var statuses = Listed(await host.Statuses(userId, repository, pull.HeadCommit, cancellationToken));
-            var checkRuns = Listed(await host.CheckRuns(userId, repository, pull.HeadCommit, cancellationToken));
-            var sliceComments = RunnerReader.Slice(pull.Body ?? "") is { } slice
-                ? Listed(await host.Comments(userId, repository, slice, cancellationToken))
-                : [];
-            if (comments is null || statuses is null || checkRuns is null || sliceComments is null)
-            {
-                return ([], [], HostUnavailable);
-            }
-
-            if (RunnerReader.Read(new RunnerInput(repository, pull, comments, statuses, checkRuns, sliceComments, target.Bot, target.OwnerLogin)) is { } item)
-            {
-                items.Add(item);
-            }
-        }
-
-        return (items, open, null);
+            CodeHostResult<IReadOnlyList<PullRequest>>.Found { Value: var found } => (found, null),
+            CodeHostResult<IReadOnlyList<PullRequest>>.NotFound => ([], RepositoryNotFound),
+            CodeHostResult<IReadOnlyList<PullRequest>>.Unavailable => ([], HostUnavailable),
+            _ => throw new InvalidOperationException("a code host result that is not one of the three"),
+        };
     }
-
-    /// <summary>By the bot and carrying an owner label: the only pull requests that cost more than
-    /// the list.</summary>
-    private static bool IsTheOwnersTurn(PullRequest pull, string bot) =>
-        string.Equals(pull.Author, bot, StringComparison.Ordinal)
-        && (pull.Labels ?? []).Any(label => OwnerLabels.Contains(label, StringComparer.Ordinal));
 
     /// <summary>The list found, empty when not found, and null when the host did not answer.</summary>
     private static IReadOnlyList<T>? Listed<T>(CodeHostResult<IReadOnlyList<T>> result) => result switch
@@ -515,7 +466,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
     };
 
     /// <summary>
-    /// The project's items replaced by <paramref name="items"/>, its cards merged with
+    /// The project's cards merged with
     /// <paramref name="cards"/>, features among them, by <see cref="CardStore.Store"/>, its issues replaced by
     /// <paramref name="issues"/> by <see cref="ProjectIssues.Store"/>, each waiting card whose pull
     /// request merged or closed moved on by <see cref="CardStore.Follow"/>, the owner's new comments
@@ -525,28 +476,17 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
     /// answered held for answers by <see cref="ReadingStore.HoldForAnswers"/>, each feature whose pull request left the open ones moved
     /// on by <see cref="FeaturePulls.Follow"/>, each feature moved to its end, or
     /// back from it, by <see cref="FeatureEnd.Advance"/>, and the read recorded as a success, in one
-    /// transaction through the door: an item still there is updated in place and
-    /// keeps its id, one gone is deleted. The project's row is locked for share first, so a disconnect waits
+    /// transaction through the door. The project's row is locked for share first, so a disconnect waits
     /// for the transaction, and a project disconnected before it stores nothing.
     /// </summary>
     /// <returns>Whether the project was still there.</returns>
-    private async Task<bool> Store(Guid projectId, Guid userId, IReadOnlyList<RunnerItem> items, PickedProject cards, IReadOnlyList<ReadIssue> issues, IReadOnlyList<FollowedPull> followed, IReadOnlyList<FollowedFeature> features, IReadOnlyList<TakenComments> commented, IReadOnlyList<TakenComments> featureCommented, IReadOnlyList<ReadAgainComments> readAgain, IReadOnlyList<OpenDecisions> decisions, DateTimeOffset readFrom, DateTimeOffset now, CancellationToken cancellationToken) =>
+    private async Task<bool> Store(Guid projectId, Guid userId, PickedProject cards, IReadOnlyList<ReadIssue> issues, IReadOnlyList<FollowedPull> followed, IReadOnlyList<FollowedFeature> features, IReadOnlyList<TakenComments> commented, IReadOnlyList<TakenComments> featureCommented, IReadOnlyList<ReadAgainComments> readAgain, IReadOnlyList<OpenDecisions> decisions, DateTimeOffset readFrom, DateTimeOffset now, CancellationToken cancellationToken) =>
         await database.InUserTransaction(userId, async transaction =>
         {
             if (await transaction.Connection!.ExecuteScalarAsync<int?>(new CommandDefinition(
                     "SELECT 1 FROM projects WHERE id = @projectId FOR SHARE", new { projectId }, transaction, cancellationToken: cancellationToken)) is null)
             {
                 return false;
-            }
-
-            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
-                "DELETE FROM waiting_items WHERE project_id = @projectId AND NOT (number = ANY (@numbers))",
-                new { projectId, numbers = items.Select(item => item.Number).ToArray() },
-                transaction,
-                cancellationToken: cancellationToken));
-            foreach (var item in items)
-            {
-                await Upsert(transaction, projectId, userId, item, now, cancellationToken);
             }
 
             await CardStore.Store(transaction, projectId, userId, cards, readFrom, now, log, cancellationToken);
@@ -610,46 +550,8 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
             return true;
         }, cancellationToken);
 
-    private static Task<int> Upsert(NpgsqlTransaction transaction, Guid projectId, Guid userId, RunnerItem item, DateTimeOffset now, CancellationToken cancellationToken) =>
-        transaction.Connection!.ExecuteAsync(new CommandDefinition(
-            """
-            INSERT INTO waiting_items (id, user_id, project_id, number, kind, sent_back, title, web_url, slice_number, head_commit,
-                                       can_merge, summary, reason, decisions, other_decisions, reviewer_view, screenshots, read_at)
-            VALUES (@id, @userId, @projectId, @number, @kind, @sentBack, @title, @webUrl, @slice, @headCommit,
-                    @canMerge, @summary, @reason, @decisions::jsonb, @otherDecisions, @reviewerView::jsonb, @screenshots::jsonb, @now)
-            ON CONFLICT (project_id, number) DO UPDATE
-            SET kind = EXCLUDED.kind, sent_back = EXCLUDED.sent_back, title = EXCLUDED.title, web_url = EXCLUDED.web_url,
-                slice_number = EXCLUDED.slice_number, head_commit = EXCLUDED.head_commit, can_merge = EXCLUDED.can_merge,
-                summary = EXCLUDED.summary, reason = EXCLUDED.reason, decisions = EXCLUDED.decisions,
-                other_decisions = EXCLUDED.other_decisions, reviewer_view = EXCLUDED.reviewer_view,
-                screenshots = EXCLUDED.screenshots, read_at = EXCLUDED.read_at
-            """,
-            new
-            {
-                id = Guid.CreateVersion7(now),
-                userId,
-                projectId,
-                number = item.Number,
-                kind = item.Kind == RunnerItemKind.Waiting ? "waiting" : "stopped",
-                sentBack = item.SentBack,
-                title = item.Title,
-                webUrl = item.Url.ToString(),
-                slice = item.Slice,
-                headCommit = item.HeadCommit,
-                canMerge = item.CanMerge,
-                summary = item.Summary,
-                reason = item.Reason,
-                decisions = JsonSerializer.Serialize(item.OwnerDecisions, Json),
-                otherDecisions = item.OtherDecisions,
-                reviewerView = JsonSerializer.Serialize(item.ReviewerView, Json),
-                screenshots = JsonSerializer.Serialize(item.Screenshots, Json),
-                now,
-            },
-            transaction,
-            cancellationToken: cancellationToken));
-
-    /// <summary>The read recorded as failed with <paramref name="failure"/>, its items and its last
-    /// success left as they were; nothing when the project is gone.</summary>
+    /// <summary>The read recorded as failed with <paramref name="failure"/>, what was stored and its
+    /// last success left as they were; nothing when the project is gone.</summary>
     private Task<int> RecordFailure(Guid projectId, Guid userId, string failure, DateTimeOffset now, CancellationToken cancellationToken) =>
         database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
@@ -766,8 +668,6 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
         public string Owner { get; init; } = "";
 
         public string Name { get; init; } = "";
-
-        public string Bot { get; init; } = "";
 
         public string? OwnerLogin { get; init; }
 
