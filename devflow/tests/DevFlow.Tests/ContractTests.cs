@@ -360,7 +360,7 @@ public sealed class ContractTests
         // fields are the slice's, in its order.
         var schema = DevFlow.Protocol.Report.Schema();
         Assert.Equal(
-            ["outcome", "stopped_reason", "summary", "tasks", "decisions", "tests", "pages", "installed", "follow_ups", "replies", "handover"],
+            ["outcome", "stopped_reason", "summary", "tasks", "decisions", "tests", "pages", "pictures", "installed", "follow_ups", "replies", "handover"],
             schema["properties"]!.AsObject().Select(pair => pair.Key));
         foreach (var obj in Objects(schema))
         {

@@ -2097,6 +2097,8 @@ export interface components {
             kind: string;
             limits: components["schemas"]["JobLimits"];
             model: string;
+            /** @default  */
+            pictures: string;
             push_key: string;
             /** Format: date-time */
             push_key_expires_at: string;
@@ -2630,6 +2632,7 @@ export interface components {
             installed: string[];
             outcome: components["schemas"]["ReportOutcome"];
             pages: components["schemas"]["ReportPage"][];
+            pictures: string[];
             replies: components["schemas"]["ReportReply"][];
             stopped_reason: string;
             summary: string;

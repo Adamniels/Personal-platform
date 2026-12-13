@@ -94,6 +94,7 @@ function story(overrides: Partial<CardStory> = {}): CardStory {
 			pages: [
 				{ path: "/habits", why: "The empty state shows there", looked: true },
 			],
+			pictures: [],
 			installed: [],
 			follow_ups: ["Count the habits in the title"],
 			replies: [],

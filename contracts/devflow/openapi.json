@@ -2352,6 +2352,10 @@
           "model": {
             "type": "string"
           },
+          "pictures": {
+            "default": "",
+            "type": "string"
+          },
           "push_key": {
             "type": "string"
           },
@@ -4523,6 +4527,12 @@
             },
             "type": "array"
           },
+          "pictures": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "replies": {
             "items": {
               "$ref": "#/components/schemas/ReportReply"
@@ -4556,6 +4566,7 @@
           "decisions",
           "tests",
           "pages",
+          "pictures",
           "installed",
           "follow_ups",
           "replies",

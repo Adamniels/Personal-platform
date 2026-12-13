@@ -37,8 +37,7 @@ You are in a folder that holds two others:
     comment under its `label`, `B1`, `N1` or `C1` and so on, the developer's replies, each naming
     the label it answers in `to`, and the commit its fix left. An empty list on a first review.
   - `review/screenshots.txt`, which pictures the worker took of the commit, or why it took none:
-    after the check passed it started the project from the commit itself and opened each page the
-    report names, so the pictures are the worker's, not the developer's word;
+    {{shots}}
   - `review/pictures/`, those pictures, each page full length at a desktop's width,
     `<page>-desktop.png`, 1280 pixels wide, and a phone's, `<page>-phone.png`, 390 pixels wide.
     Open each one.
@@ -64,7 +63,7 @@ the network. Nothing you do changes the code, and you never need to.
    overlapping, a phone width that cannot be read, or a page that does not show what the card asks
    for. Name the picture as the `file`. When `review/screenshots.txt` says pictures could not be
    taken, judge whether the card needed them: a page the card changes that could not be opened is
-   a finding, blocking when the card's acceptance is about how that page looks or works.
+   a finding, blocking when the card's acceptance is about how that page looks or works.{{weigh}}
 
    The developer looks at its own pages before it reports, and says so in the report. A page
    with `looked` false is one it did not look at itself: weigh it, open its pictures with more

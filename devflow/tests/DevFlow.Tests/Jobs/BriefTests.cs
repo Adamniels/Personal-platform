@@ -244,6 +244,59 @@ public sealed class BriefTests
         }
     }
 
+    /// <summary>For a project whose check saves its pictures, as Settled in the card "A card's
+    /// pictures come from the project's own tests": the developer, the fixes and the reviewer are
+    /// told the pictures are the project's tests', taken by the worker's own check, and named in the
+    /// report; the developer runs those tests, looks, and adds a picture to a test where a page it
+    /// changes has none, and is not told to start the project. A project without a folder gets
+    /// today's text; the setup's brief says when to write the folder. See "Screenshots" in
+    /// devflow/README.md.</summary>
+    [Fact]
+    public void TheBriefSaysWhereThePicturesComeFrom()
+    {
+        var tested = Facts with { Pictures = "e2e/screenshots/" };
+        var fix = new FixInput(1, null, null, ["Make the sentence shorter."], 3);
+        var feature = new BriefFeature(361, "Dev flow: features", "Cards of a feature.", []);
+        foreach (var brief in new[] { Brief.Developer(Card, tested), Brief.Fixer(Card, tested, fix), Brief.FeatureFixer(feature, tested, fix) })
+        {
+            var section = brief[brief.IndexOf("## Looking at your pages", StringComparison.Ordinal)..brief.IndexOf("## Deciding", StringComparison.Ordinal)];
+            Assert.Contains("This project's tests take its pictures", section, StringComparison.Ordinal);
+            Assert.Contains("`e2e/screenshots/`", section, StringComparison.Ordinal);
+            Assert.Contains("Run the tests that take the pictures", section, StringComparison.Ordinal);
+            Assert.Contains("open each picture", section, StringComparison.Ordinal);
+            Assert.Contains("fix what is wrong", section, StringComparison.Ordinal);
+            Assert.Contains("add one to a test", section, StringComparison.Ordinal);
+            Assert.Contains("name in `pictures`", section, StringComparison.Ordinal);
+            Assert.Contains("the worker runs the check on your pushed commit itself", section, StringComparison.Ordinal);
+            Assert.Contains("`looked` true only for those you looked at", section, StringComparison.Ordinal);
+            // Nothing to start: the pictures are the tests'.
+            Assert.DoesNotContain("DEVFLOW=1", section, StringComparison.Ordinal);
+            Assert.DoesNotContain("npx playwright", section, StringComparison.Ordinal);
+            Assert.Contains("- `pictures`:", brief, StringComparison.Ordinal);
+        }
+
+        foreach (var brief in new[] { Brief.Developer(Card, Facts), Brief.Fixer(Card, Facts, fix), Brief.FeatureFixer(feature, Facts, fix) })
+        {
+            Assert.DoesNotContain("This project's tests take its pictures", brief, StringComparison.Ordinal);
+            Assert.Contains($"DEVFLOW=1 setsid sh /work/{Job:D}/self/start.sh", brief, StringComparison.Ordinal);
+            Assert.Contains("- `pictures`:", brief, StringComparison.Ordinal);
+        }
+
+        // The reviewer weighs whether the test shows the state the card is about.
+        var review = new ReviewFacts(new string('a', 40), Facts.Branch, "main");
+        var reviewer = Brief.Reviewer(Card, review with { Tested = true });
+        Assert.Contains("taken by the project's own tests, in the worker's check of the commit", reviewer, StringComparison.Ordinal);
+        Assert.Contains("whether the test shows the state the card is about", reviewer, StringComparison.Ordinal);
+        Assert.DoesNotContain("started the project from the commit itself", reviewer, StringComparison.Ordinal);
+        var before = Brief.Reviewer(Card, review);
+        Assert.Contains("started the project from the commit itself", before, StringComparison.Ordinal);
+        Assert.DoesNotContain("whether the test shows the state the card is about", before, StringComparison.Ordinal);
+
+        // The setup writes the folder only where the check already saves pictures at both sizes.
+        var setup = Brief.Setup(new SetupFacts("devflow/setup", "main"));
+        Assert.Contains("Write `pictures` only when the project's check already saves pictures", setup, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void NoStartNoLooking()
     {

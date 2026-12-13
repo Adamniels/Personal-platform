@@ -3468,12 +3468,12 @@ bash devflow/tests/image/base-image.test.sh
   cannot `COPY` or `ADD`, and Dev flow refuses one that does: the project's own packages are
   installed by its check, in each card's working copy.
 - `.devflow/project.json`, how a card is checked and the project started:
-  `{"version": 1, "check": "<command>", "start": "<command or empty>", "url": "<http://localhost… or empty>", "check_paths": ["<path prefix>"]}`,
-  every field there but `check_paths`, which may be left out, and no other. Its schema is
+  `{"version": 1, "check": "<command>", "start": "<command or empty>", "url": "<http://localhost… or empty>", "check_paths": ["<path prefix>"], "pictures": "<folder>"}`,
+  every field there but `check_paths` and `pictures`, which may be left out, and no other. Its schema is
   `contracts/devflow/project.schema.json`, and `ProjectFile` in `src/DevFlow/Setup/` reads it by
   the same rules; it is Dev flow's own, never sent to the worker. Dev flow reads it when it hands
-  out a job, which carries its `check`, `start` and `url`; how `start` and `url` are used, and
-  what `start` must do, is "Screenshots". `check_paths` lists the paths outside `.devflow/` the
+  out a job, which carries its `check`, `start`, `url` and `pictures`; how `start` and `url` are
+  used, and what `start` must do, is "Screenshots". `check_paths` lists the paths outside `.devflow/` the
   check runs, such as `scripts/devflow/`: each a prefix from the repository's top, compared with a
   changed file's path whatever its case, a folder ending in `/`; absent is none, so `version`
   stays 1. An entry is written with no space at either end and no control character, does not
@@ -3481,7 +3481,12 @@ bash devflow/tests/image/base-image.test.sh
   pattern keeps, `ProjectFile.CheckPathPattern`; one that does not is refused naming it. The merge
   check holds a card changing a file under one, or under `.devflow/`, for the owner on every
   setting, rows 25 to 27 of "The merge check", and the setup run writes the list, as its brief,
-  `Briefs/setup.md`, asks.
+  `Briefs/setup.md`, asks. `pictures` is the folder, from the repository's top, that the check
+  leaves its pictures in, such as `e2e/screenshots/`, by the same rules as a `check_paths` entry
+  and refused naming it as one is; absent is none, everything as before it, and `version` stays 1.
+  With it, a card's pictures come from the worker's own check and the project is not started for
+  them, see "From the project's own tests" under "Screenshots". The setup run writes it only when
+  the project's check already saves pictures at both sizes.
 
 **What a check may rely on**, besides a clean clone of the commit it checks run as `agent` with
 the project's values, `HOME`, `PATH`, `LANG` and `CI=true`, see step 7 of "A build job" under "The
@@ -4334,9 +4339,11 @@ and `/work/<job>/`, the agent's, where root writes nothing:
    an `allowed` run's included.
 9. **The pictures**, when the agent succeeded, the check exited 0 and the push went through: the
    project is started from a clean copy of the pushed commit and the report's pages are taken, see
-   "Screenshots". The worker says `progress` `checking` every 5 minutes meanwhile, as during the
-   check, and what the project's start prints goes to the job's log as the check's output does.
-   Nothing that happens there fails the job.
+   "Screenshots"; or, for a job carrying `pictures`, the pictures the report names are read from the
+   check's own copy of step 7, `/work/<job>/check`, which is still there, and the project is not
+   started, see "From the project's own tests" under "Screenshots". The worker says `progress`
+   `checking` every 5 minutes meanwhile, as during the check, and what the project's start prints
+   goes to the job's log as the check's output does. Nothing that happens there fails the job.
 10. **The result** is sent, see "Jobs", after the job's log's last lines: the agent's report on a success, or the failure; the check;
    the head commit pushed; the auth method, usage and the last 200 lines of the agent's standard
    error; the duration; and the pictures' names and note, when they were tried. A push key or a
@@ -5506,14 +5513,17 @@ list's `decisions` are its decisions to look at, see "The merge check".
 
 After a build's or a fix's check passed and its branch was pushed, the worker starts the project
 from that commit and takes its own pictures of the pages the report names, at a desktop's width and a
-phone's. The reviewer judges them with the diff, and the owner sees them on the card's page, on
+phone's, or, for a project whose tests take its pictures, takes those its own check of that commit
+saved, see "From the project's own tests" below. The reviewer judges them with the diff, and the
+owner sees them on the card's page, on
 "Waiting for you" and in the pull request. They are evidence, and never decide anything: a run
 succeeds by its check whatever they show. Why it is built so is "The worker's pictures" in
 `docs/devflow-architecture.md`. It is `BuildJob.Screenshots.cs` and `Pages/` in the worker,
 `PageShots` and `ResultScreenshots` in `DevFlow.Protocol`, and `CardScreenshotEndpoints` in
 `src/DevFlow/Cards/`.
 
-**For a project's owner.** Two fields of `.devflow/project.json` say how:
+**For a project's owner.** Two fields of `.devflow/project.json` say how, unless a third, `pictures`,
+says its tests take them, below:
 
 - `start`, a command, run with `sh -c` from the root of a clean copy of the commit, that brings the
   project up and keeps it running, installing its packages first, such as
@@ -5535,7 +5545,8 @@ every start, so it has one path an agent can name in its report.
 
 **What the worker does**, after the push:
 
-1. With no `start` or `url`, the note is "This project has no pages to show"; with a report that
+1. A project that names `pictures` goes to "From the project's own tests" below instead. With no
+   `start` or `url`, the note is "This project has no pages to show"; with a report that
    names no page, "The report names no pages". Nothing else happens.
 2. The agent clones the pushed commit afresh, through a bundle in root's handover folder, into
    `/work/<job>/pages`, owned by `agent` and checked to be at the commit.
@@ -5562,6 +5573,44 @@ every start, so it has one path an agent can name in its report.
    as the app's bot; and pushes that commit with a fresh push key, never with force and never to
    the default branch. When the push is refused, the branch is fetched again and the commit made
    once more on top.
+
+**From the project's own tests.** A project whose check already saves pictures says where in
+`pictures` in `.devflow/project.json`, such as `e2e/screenshots/`, and the worker then takes a
+card's pictures from there instead of starting the project, `BuildJob.FromTheCheck`. A page opened
+on a fresh start has no user and no data behind it, so it shows a login page or an empty one; a
+test builds the state the card is about, so its picture shows it. Why that is evidence is "The
+worker's pictures" in `docs/devflow-architecture.md`.
+
+- The check saves `<name>-desktop.png` and `<name>-phone.png` in the folder, full page at the
+  sizes above; another size, such as `-wide`, is left out. This repository's `capture()` in
+  `e2e/conftest.py` is an example.
+- The report names them in `pictures`, a list of names without their size, such as
+  `board-whole-feature`, those that show what the card changed, the most telling first. A name is a
+  page's part of a picture's name, lowercase ASCII letters and digits in runs joined by single
+  hyphens, at most 60 characters, `PageShots.IsPage`, which the report's schema holds it to: data,
+  never a path. A report stored before the field reads with none, `Report.TryReadStored`; a run's
+  report must write it, empty for a project without a folder.
+- After the check passed and the push went through, the worker takes the report's first 10 names,
+  a name twice once, and each at both sizes from the folder in the check's own clean copy of the
+  pushed commit, `/work/<job>/check`, before it is removed; never from the developer's copy, so
+  they are evidence of what merges and not the developer's claim. Each is read as a page's picture
+  is, step 7 above, by a process of the agent's and kept only as a PNG of at most 5 MB, and pushed
+  as in step 8.
+- A file the commit itself holds was not taken by the check and is refused: one at the picture's
+  path in the commit's tree, and one whose content is a file anywhere in it, read by root from its
+  own repository, which the check cannot change.
+- The project is not started for its pictures, and Dev flow never falls back to opening a page: a
+  login page shown as evidence is worse than a line saying there is no picture. `start` and `url`
+  stay, for the developer's own look on a project without a folder and the check of a setup,
+  which still takes its picture of the address with them.
+- The note says what is missing, and never fails the job: "Screenshots could not be taken:" then,
+  for each picture, its name and size and why, "the check saved no <folder>/<name>-<size>.png",
+  "the picture is not a PNG of at most 5 MB", "the commit holds <path> itself, so the check did not
+  take it", or "the picture is a file the commit holds, so the check did not take it"; a name that
+  is not one, "<name>: not a picture's name". The others are still pushed. A picture whose test the
+  check skipped is missing as any other. A report that names pages and no picture gets "No test
+  took a picture of the pages the report names: <paths>", and one that names neither "The report
+  names no pictures"; no page is opened for either.
 
 **A failure to take them is said, not hidden**, and never fails the job or stops the card: the
 note is "Screenshots could not be taken: <why>", with why for each page and size that failed, or
@@ -5598,7 +5647,7 @@ too" in `docs/devflow-architecture.md`. For a project with both `start` and `url
 and the fix's briefs hold a section after how to work, `src/DevFlow/Briefs/looking.md`, filled by
 `Brief`; with either empty, a line that the project has no pages to look at, so a page it lists has
 `looked` false. The section gives the commands, the project's `start` and `url` only inside fenced
-blocks, as the check is:
+blocks, as the check is, unless the project names `pictures`, below:
 
 1. `start` written to `/work/<job>/self/start.sh` through a here document, and run with
    `DEVFLOW=1 setsid sh` in the background from the working copy, its output in `start.log` and
@@ -5613,6 +5662,17 @@ blocks, as the check is:
 4. open each picture and look at it against the card, fix what is wrong and look again;
 5. stop the project, `kill -- -"$(cat /work/<job>/self/start.pid)"`;
 6. in the report, `looked` true only for the pages it looked at.
+
+For a project that names `pictures`, the section is `src/DevFlow/Briefs/tested.md` instead,
+whatever its `start` and `url`: the pictures are its tests', so the developer runs the tests that
+take the pictures of the pages its change affects, opens each and fixes what is wrong; where its
+change affects a page no test takes a picture of, it adds one to a test, at both sizes; and it
+names them in `pictures`. It starts nothing, and `looked` in `pages` keeps its meaning. The fix's
+and the feature fix's briefs say the same, and the reviewer's says the pictures are the project's
+tests', taken in the worker's check of the commit, so it weighs whether the test shows the state
+the card is about, and judges a page the card changes with no picture as one that could not be
+taken. The setup's brief says to write `pictures` only when the project's check already saves
+pictures at both sizes.
 
 `/work/<job>/self`, `AgentFolders` in `DevFlow.Protocol`, is made as `agent` by the worker for each
 build and fix, beside the copy and never in it, so nothing in it is committed or pushed, and goes
