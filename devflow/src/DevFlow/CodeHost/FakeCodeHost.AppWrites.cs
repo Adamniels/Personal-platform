@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -311,7 +312,9 @@ public sealed partial class FakeCodeHost : IDisposable
 
     /// <summary>Whether the repository's git repository holds the commit with the full id
     /// <paramref name="commit"/>; false before its git repository is made, and for anything that is
-    /// not a full id, so nothing else reaches git as an argument.</summary>
+    /// not a full id, so nothing else reaches git as an argument. A commit kept loose, as the fake's
+    /// own and a small push's are, is read where git keeps it, with no process; git is asked about
+    /// anything else, such as an object packed away or a tag.</summary>
     internal async Task<bool> HasCommit(Guid userId, Repository repository, string commit, CancellationToken cancellationToken)
     {
         if (_gitRoot is null || !FullId().IsMatch(commit) || !Directory.Exists(GitPath(userId, repository)))
@@ -319,7 +322,37 @@ public sealed partial class FakeCodeHost : IDisposable
             return false;
         }
 
+        if (await IsLooseCommit(GitPath(userId, repository), commit, cancellationToken))
+        {
+            return true;
+        }
+
         return (await Git(cancellationToken, "--git-dir", GitPath(userId, repository), "cat-file", "-e", $"{commit}^{{commit}}")).Exit == 0;
+    }
+
+    /// <summary>How a loose commit's content starts: its type and the space before its size.</summary>
+    private static readonly byte[] LooseCommit = "commit "u8.ToArray();
+
+    /// <summary>Whether the object <paramref name="id"/> is kept loose in the bare repository at
+    /// <paramref name="gitDir"/> as a commit: its file, compressed with zlib, starts with the type
+    /// <c>commit</c>. Git writes a loose object whole and moves it into place, so one there is
+    /// complete.</summary>
+    private static async Task<bool> IsLooseCommit(string gitDir, string id, CancellationToken cancellationToken)
+    {
+        var path = Path.Combine(gitDir, "objects", id[..2], id[2..]);
+        try
+        {
+            await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            await using var inflated = new ZLibStream(file, CompressionMode.Decompress);
+            var header = new byte[LooseCommit.Length];
+            await inflated.ReadExactlyAsync(header, cancellationToken);
+            return header.AsSpan().SequenceEqual(LooseCommit);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // Not kept loose, packed away meanwhile, or not an object git wrote.
+            return false;
+        }
     }
 
     /// <summary>The paths <paramref name="head"/> changed since its merge base with

@@ -1654,12 +1654,13 @@ needs `git` on the machine only for this.
 It runs `git` as little as it can, since a test suite of it starts thousands of processes. It writes
 an empty repository's few files itself, as `git init --bare` would, so making one starts no
 process. It reads where a branch is from the repository's ref files, a loose ref and then
-`packed-refs`, asking `git` only for a name outside the plain ones. A commit it makes on a branch,
-the fake worker's or a merge of its own, is one `git fast-import`, which makes the commit, moves the
-branch and prints the id, forced for a commit as a forced push is and only onto where the branch was
-for a merge. What decides whether a merge can be made, such as whether a commit is there or already
-merged, is one `git` read each. Its commits keep the tree of their first parent, the empty tree for
-the first, and never conflict by themselves.
+`packed-refs`, asking `git` only for a name outside the plain ones, and whether it holds a commit
+from the object's file when the commit is kept loose, as the fake's own and a small push's are,
+asking `git` otherwise. A commit it makes on a branch, the fake worker's or a merge of its own, is
+one `git fast-import`, which makes the commit, moves the branch and prints the id, forced for a
+commit as a forced push is and only onto where the branch was for a merge. Its commits keep the
+tree of their first parent, the empty tree for the first, and never conflict by themselves. Its
+other reads, such as whether one commit is already in another, are one `git` process each.
 
 ### Staging a world
 
