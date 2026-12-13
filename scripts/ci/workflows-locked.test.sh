@@ -348,14 +348,14 @@ scripts/ci/x.sh:1:bash \"\$here/$rel/services.sh\" areas" old_paths "$tmp/refs"
 #
 # The exclusions after those two are for now: what the next cards of "Dev flow: the runner
 # retires" delete or rewrite, Dev flow's reader of the runner with its tests and docs (#564), the
-# plan-feature skill and the memory (#565), and the docs that say how the platform is built
-# (#566). #566 removes them, so only the history stays excluded.
+# memory (#565), and the docs that say how the platform is built (#566). #566 removes them, so
+# only the history stays excluded.
 runner_names() {
   git -C "$1" grep -nE 'scripts/agen[t]/|pick-up-slic[e]|review-featur[e]|\.claude/agents/reviewe[r]\.md' \
     -- . ':(exclude)docs/superpowers' ':(exclude)contracts/github' \
     ':(exclude)devflow/src/DevFlow/Runner' ':(exclude)devflow/tests/DevFlow.Tests/Runner' \
     ':(exclude)devflow/README.md' ':(exclude)devflow/docs/devflow-architecture.md' \
-    ':(exclude).claude/skills/plan-feature' ':(exclude).claude/memory' \
+    ':(exclude).claude/memory' \
     ':(exclude)AGENTS.md' ':(exclude)CLAUDE.md' \
     ':(exclude)High-level/docs/agent-workflow.md' ':(exclude)High-level/docs/how-we-build.md'
 }
@@ -371,9 +371,66 @@ printf 'as /%s step 6\n' "$skill" > "$tmp/runner/.claude/skills/plan-feature/SKI
 printf '# as %s/screenshots.sh prints them\n# run by the agents\n' "$old" > "$tmp/runner/scripts/dev/x.sh"
 printf 'after %s\nthen /%s\nscripts/dev/gate.sh\n' "$agent" "$review" > "$tmp/runner/e2e/README.md"
 git -C "$tmp/runner" add -A
-check "sample names of the runner" "e2e/README.md:1:after $agent
+check "sample names of the runner" ".claude/skills/plan-feature/SKILL.md:1:as /$skill step 6
+e2e/README.md:1:after $agent
 e2e/README.md:2:then /$review
 scripts/dev/x.sh:1:# as $old/screenshots.sh prints them" runner_names "$tmp/runner"
+
+# body_headings <skill>: prints the `## ` headings of the card body template in the plan-feature
+# skill, the first ```markdown block under its step 4, in their order, then one line per line of
+# the whole skill that names a `## Risk` heading. Dev flow reads a card's six headings and no Risk:
+# a card marked for the owner carries the review label instead.
+body_headings() {
+  awk '
+    /^## 4\./ { step = 1; next }
+    step && /^## / { step = 0 }
+    step && !done && /^```markdown/ { block = 1; next }
+    block && /^```/ { block = 0; done = 1; next }
+    block && /^## / { print }
+  ' "$1"
+  grep -n '## Risk' "$1" | sed 's/^/names: /'
+}
+
+plan_skill="$here/../../.claude/skills/plan-feature/SKILL.md"
+check "plan_feature_writes_six_headings" "## Goal
+## Context
+## Acceptance
+## Tasks
+## Settled
+## Out of scope" body_headings "$plan_skill"
+
+# board_names <skill>: prints one line per line of the skill that names the old board, Project 5,
+# its script or the proposer that read it, or a Ready status. Dev flow starts work from a label,
+# so the skill sets no board field and no status.
+board_names() {
+  grep -nE 'Project 5|board\.sh|next\.sh|(^|[^A-Za-z])Ready([^A-Za-z]|$)' "$1"
+}
+
+check "plan_feature_names_no_board" "" board_names "$plan_skill"
+
+mkdir -p "$tmp/skill"
+cat > "$tmp/skill/SKILL.md" <<'EOF'
+## 3. Cut
+```markdown
+## Not this one
+```
+## 4. The card body
+Set it Ready with board.sh, on Project 5.
+```markdown
+## Goal
+## Risk
+```
+```markdown
+## Later block
+```
+## 5. Write it
+## Risk is gone. Already read.
+EOF
+check "sample card body template" "## Goal
+## Risk
+names: 9:## Risk
+names: 15:## Risk is gone. Already read." body_headings "$tmp/skill/SKILL.md"
+check "sample board names" "6:Set it Ready with board.sh, on Project 5." board_names "$tmp/skill/SKILL.md"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
