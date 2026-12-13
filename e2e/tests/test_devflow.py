@@ -2789,7 +2789,8 @@ def test_board_folds_a_cell_to_ten_cards(
     page.reload()
 
     # Backlog on their own holds the twelve: its first ten show, then a button
-    # for the other two. The count is every Backlog card, #41 and #42 with them.
+    # for the other two. The count is every Backlog card, #41, #42 and the whole
+    # of feature #40 with them.
     _board_column(page, "Backlog")
     backlog = _board_cell(page, "On their own", "Backlog")
     cards = backlog.get_by_role("listitem")
@@ -2800,7 +2801,7 @@ def test_board_folds_a_cell_to_ten_cards(
         "button", name="Show 2 more in Backlog, On their own", exact=True
     )
     expect(more).to_have_attribute("aria-expanded", "false")
-    count = re.compile(r"^Backlog ?14$")
+    count = re.compile(r"^Backlog ?15$")
     board = page.get_by_role("region", name="Board", exact=True)
     counted = (
         board.get_by_role("tab", name=count)
