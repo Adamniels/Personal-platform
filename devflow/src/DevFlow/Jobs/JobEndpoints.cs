@@ -285,7 +285,7 @@ public static partial class JobEndpoints
     /// <summary>
     /// <paramref name="result"/> with each of <paramref name="scrub"/>'s values scrubbed from every
     /// text it holds: the report, a reading's and a verdict's among them, the failure's reason, the
-    /// check's output, the auth method, Claude's usage, the standard error the worker kept, the
+    /// check's output and its failures, the auth method, Claude's usage, the standard error the worker kept, the
     /// refused actions, the pictures' note and a conflict's remerge diff. The branch and the commit
     /// are the job's own and checked against it, a picture's name is one Dev flow's rule allows and
     /// its bytes are not text, so these are kept. A text with a length limit is cut to it after,
@@ -300,6 +300,7 @@ public static partial class JobEndpoints
             Report = scrub.ScrubOrNull(result.Report),
             FailureReason = scrub.ScrubOrNull(result.FailureReason),
             CheckOutput = scrub.ScrubOrNull(result.CheckOutput),
+            CheckFailures = scrub.ScrubOrNull(result.CheckFailures),
             AuthMethod = Cut(scrub.ScrubOrNull(result.AuthMethod), MaxText),
             Usage = scrub.Scrub(result.Usage),
             Stderr = scrub.Scrub(result.Stderr),
@@ -335,7 +336,8 @@ public static partial class JobEndpoints
                 request.Failure?.ResetsAt,
                 request.RemergeDiff,
                 request.Pictures,
-                request.Outcome == ResultRequest.Stopped);
+                request.Outcome == ResultRequest.Stopped,
+                request.Check?.Failures);
 
     /// <summary>Each field of <paramref name="request"/> that is missing or breaks a rule, for a
     /// job of <paramref name="kind"/>, or any job but a check when it is null.</summary>

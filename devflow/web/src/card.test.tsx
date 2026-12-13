@@ -43,7 +43,12 @@ function story(overrides: Partial<CardStory> = {}): CardStory {
 				auth_method: "oauth_token",
 				tokens: 24358,
 				cache_reads: 512870,
-				check: { exit_code: 0, output: "Tests: 12 passed", own_recipe: false },
+				check: {
+					exit_code: 0,
+					output: "Tests: 12 passed",
+					own_recipe: false,
+					failures: null,
+				},
 				head_commit: HEAD,
 				stderr_tail: null,
 				has_log: false,
@@ -1177,7 +1182,12 @@ function run(overrides: Partial<CardStory["runs"][number]>) {
 		auth_method: "oauth_token",
 		tokens: 24358,
 		cache_reads: 512870,
-		check: { exit_code: 0, output: "Tests: 12 passed", own_recipe: false },
+		check: {
+			exit_code: 0,
+			output: "Tests: 12 passed",
+			own_recipe: false,
+			failures: null,
+		},
 		head_commit: HEAD,
 		stderr_tail: null,
 		has_log: false,
@@ -1368,6 +1378,79 @@ describe("running a card outside its schedule", () => {
 });
 
 describe("a card's page tells its story in order", () => {
+	test("a failed check shows what failed above its last lines", async () => {
+		const failures =
+			"Lines 750 to 761 of 1622:\n  Failed DevFlow.Tests.ReasonTests.TheGatesReasonsBecomeWords [4 ms]\n";
+		open(() =>
+			Promise.resolve(
+				story({
+					state: "queued",
+					reason: "Its check failed; it runs again",
+					runs: [
+						run({
+							result: "check_failed",
+							reason: "The check failed with exit code 1",
+							check: {
+								exit_code: 1,
+								output: "FAIL dotnet-devflow (346s)\ncheck: failed",
+								own_recipe: false,
+								failures,
+							},
+						}),
+					],
+				}),
+			),
+		);
+
+		const [build] = (await entries()).map((item) => within(item));
+		if (build === undefined) throw new Error("no build");
+		expect(build.queryByText(/TheGatesReasonsBecomeWords/)).toBeNull();
+		fireEvent.click(build.getByRole("button", { name: "Show output" }));
+		const failed = build.getByText(/TheGatesReasonsBecomeWords/);
+		const tail = build.getByText(/FAIL dotnet-devflow/);
+		expect(failed.textContent).toBe(failures);
+		expect(build.getByText("What failed")).toBeTruthy();
+		expect(build.getByText("Its last lines")).toBeTruthy();
+		// What failed comes first.
+		expect(
+			failed.compareDocumentPosition(tail) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+	});
+
+	test("a failed check whose output holds nothing known says so", async () => {
+		open(() =>
+			Promise.resolve(
+				story({
+					state: "queued",
+					reason: "Its check failed; it runs again",
+					runs: [
+						run({
+							result: "check_failed",
+							reason: "The check failed with exit code 2",
+							check: {
+								exit_code: 2,
+								output: "something went wrong",
+								own_recipe: false,
+								failures: "",
+							},
+						}),
+					],
+				}),
+			),
+		);
+
+		const [build] = (await entries()).map((item) => within(item));
+		if (build === undefined) throw new Error("no build");
+		fireEvent.click(build.getByRole("button", { name: "Show output" }));
+		expect(
+			build.getByText(
+				"Nothing in the output was recognised as a failure. Its last lines:",
+			),
+		).toBeTruthy();
+		expect(build.getByText("something went wrong")).toBeTruthy();
+		expect(build.queryByText("What failed")).toBeNull();
+	});
+
 	test("a check a trial ran says it was on the card's own recipe", async () => {
 		open(() =>
 			Promise.resolve(
@@ -1380,6 +1463,7 @@ describe("a card's page tells its story in order", () => {
 								exit_code: 0,
 								output: "All 12 tests passed",
 								own_recipe: true,
+								failures: null,
 							},
 						}),
 					],

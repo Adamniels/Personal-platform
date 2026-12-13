@@ -39,6 +39,9 @@ namespace DevFlow.Jobs;
 /// when none were taken.</param>
 /// <param name="Stopped">Whether the owner stopped the run, which is judged by nothing it holds:
 /// it is <see cref="RunStore.StoppedByOwner"/>.</param>
+/// <param name="CheckFailures">The lines of the check's whole output that show what failed, for a
+/// check that failed, empty when none were recognised; null when it passed or did not run, and from
+/// a worker that sends none. See <see cref="Protocol.CheckFailures"/>.</param>
 public sealed record RunResult(
     bool Succeeded,
     JsonElement? Report,
@@ -58,7 +61,8 @@ public sealed record RunResult(
     DateTimeOffset? ResetsAt = null,
     string? RemergeDiff = null,
     IReadOnlyList<ResultPicture>? Pictures = null,
-    bool Stopped = false);
+    bool Stopped = false,
+    string? CheckFailures = null);
 
 /// <summary>How a run ended and what it does to its card: the run's <c>result</c>, the reason,
 /// the state the card moves to, and what the card says there when that is not the run's reason or
@@ -617,7 +621,7 @@ public static partial class RunStore
                 """
                 UPDATE runs SET
                     finished_at = @now, result = @result, reason = @reason,
-                    report = @report::jsonb, check_exit_code = @checkExitCode, check_output = @checkOutput,
+                    report = @report::jsonb, check_exit_code = @checkExitCode, check_output = @checkOutput, check_failures = @checkFailures,
                     head_commit = coalesce(@headCommit, head_commit), auth_method = @authMethod,
                     usage = @usage::jsonb, input_tokens = @inputTokens, output_tokens = @outputTokens,
                     cache_creation_input_tokens = @cacheCreation, cache_read_input_tokens = @cacheRead,
@@ -638,6 +642,7 @@ public static partial class RunStore
                     // A check a trial takes over is not the card's: the trial's is, once it ends.
                     checkExitCode = tried is null ? result.CheckExitCode : null,
                     checkOutput = tried is null && result.CheckOutput is { } output ? Tail(output) : null,
+                    checkFailures = tried is null && result.CheckFailures is { } failures ? Protocol.CheckFailures.Cut(failures) : null,
                     tried,
                     // A reading, a check and a recheck push nothing, so they name no commit whatever
                     // their worker sent; a recheck keeps the one it was handed.

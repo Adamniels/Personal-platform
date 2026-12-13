@@ -33,11 +33,12 @@ public sealed class EarlierTryTests
         Assert.Null(await OfCard(jobs, "devflow/4-the-card"));
 
         // A build whose check failed: from the card's base, as the agent's copy names it, to what it
-        // pushed; on any other branch, none.
+        // pushed, with its check's last lines and no lines that show what failed, which this worker did
+        // not send; on any other branch, none.
         var failed = await Stop.Run(jobs, Built.Prepared(Jobs.GoodReport(), checkExit: 1));
         var branch = (string)failed!["branch"]!;
         var head = (string)failed["head_commit"]!;
-        Assert.Equal(new BriefEarlierTry(BriefEarlierTry.Build, "check_failed", "The check failed with exit code 1", "origin/main", head), await OfCard(jobs, branch));
+        Assert.Equal(new BriefEarlierTry(BriefEarlierTry.Build, "check_failed", "The check failed with exit code 1", "origin/main", head, "Tests: 12 passed", null), await OfCard(jobs, branch));
         Assert.False((await OfCard(jobs, branch))!.LeftNothing);
         Assert.Null(await OfCard(jobs, branch + "-2"));
 
@@ -91,5 +92,22 @@ public sealed class EarlierTryTests
         Assert.Equal(
             new BriefEarlierTry(BriefEarlierTry.Setup, "failed_in_card", "The setup failed: The run failed: it reached the most turns, 200 turns", "origin/main", head),
             await OfSetup(jobs));
+    }
+
+    [Fact]
+    public async Task ASetupWhoseCheckFailedIsToldWhatItPrinted()
+    {
+        // What it pushed is not valid, judged as a check that failed: its check's lines are Dev
+        // flow's words, in which nothing is recognised as a failure.
+        await using var jobs = await SetupRun.Unset();
+        var job = await SetupRun.Next(jobs);
+        SetupRun.Stage(jobs, (".devflow/Dockerfile", "devflow/setup", "ARG DEVFLOW_BASE\nFROM ${DEVFLOW_BASE}\nCOPY . /app\n"), (".devflow/project.json", "devflow/setup", Jobs.ProjectFile()));
+        var head = await SetupRun.Push(jobs);
+        Assert.Equal(StatusCodes.Status204NoContent, (await SetupRun.Send(jobs, job, SetupRun.Result(head))).Response.StatusCode);
+
+        var tried = await OfSetup(jobs);
+        Assert.Equal("check_failed", tried!.Result);
+        Assert.Contains("a recipe cannot copy files into the image", tried.CheckOutput, StringComparison.Ordinal);
+        Assert.Equal("", tried.CheckFailures);
     }
 }

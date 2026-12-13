@@ -442,4 +442,7 @@ public sealed record RunFailure(string? Reason, bool? InCard, bool? TimedOut = n
 /// <summary>What the project's check did.</summary>
 /// <param name="ExitCode">Its exit code, <c>0</c> when it passed.</param>
 /// <param name="Output">The last 200 lines of its output.</param>
-public sealed record CheckResult(int? ExitCode, string? Output);
+/// <param name="Failures">The lines of its whole output that show what failed, by
+/// <see cref="CheckFailures.Of"/>, for a check that failed: empty when nothing in it was recognised
+/// as a failure. Null for a check that passed, and from a worker that sends none.</param>
+public sealed record CheckResult(int? ExitCode, string? Output, string? Failures = null);
