@@ -114,8 +114,8 @@ is in "The code host" in `devflow/README.md`.
 Two implementations sit behind it, chosen by `DEVFLOW_CODE_HOST` when the app is built: the GitHub
 adapter, see "GitHub" below, and `FakeCodeHost`, a world per platform account in memory, which is
 the default. The spec requires that automated tests never touch the real GitHub, since it
-costs usage and needs secrets; with the fake as the default the laptop's tests, CI and the runner's
-stack need nothing set, and every acceptance test stages the repositories and pull requests it
+costs usage and needs secrets; with the fake as the default the laptop's tests, CI and a worker's
+start of the project need nothing set, and every acceptance test stages the repositories and pull requests it
 needs in its own account through `/devflow/api/fake/`.
 
 **The fake sits at the interface, not as a stand in GitHub server.** A stand in server would
@@ -252,7 +252,7 @@ below.
 ## Acting as the owner
 
 What the owner does from Dev flow's pages is recorded on GitHub as done by him, round 3 of the
-spec. That is also a requirement of this repository's runner, which starts a fix run only on a
+spec. It was also a requirement of this repository's old runner, which started a fix run only on a
 comment whose author is the login `Adamniels`. So Dev flow holds a token that acts as him: a GitHub
 App's user access token, which GitHub documents as attributing what it does to the user, and which
 has only the permissions both the user and the app have. How it is got and kept is "Linking
@@ -688,15 +688,16 @@ stays the size of the work in flight.
 
 ## Acting from the page
 
-From the waiting list the owner merges a pull request or sends it back with a comment, and GitHub
-records both as done by him, so the runner picks his comment up as it does one written on GitHub,
-and he needs neither a terminal nor GitHub's own page for it. This is the only code in the first
-part that writes to a code host. The routes, their refusals and the page are "Acting from the
-page" and "The pages" in `devflow/README.md`.
+From the waiting list the owner merges a card's or a feature's pull request or sends it back with a
+comment, and GitHub records both as done by him, so Dev flow's next read takes his comment in as it
+does one written on GitHub, and he needs neither a terminal nor GitHub's own page for it. The
+routes, their refusals and the page are "Acting from the page" and "The pages" in
+`devflow/README.md`.
 
-**Only as the owner, by construction.** Both writes are made with his linked account's token from
-`UserTokens.For`, so they are recorded on GitHub as his, and the runner, which starts a fix run
-only on a comment by `Adamniels`, reads his comment as his input. The owner's two writes take a
+**Only as the owner, by construction.** Every one of his writes is made with his linked account's
+token from `UserTokens.For`, so it is recorded on GitHub as his, and Dev flow, which takes a comment
+as an instruction only from a trusted account, his linked login unless he adds another, reads his
+comment as his input. The owner's writes take a
 `UserAccessToken`, a type of its own, and nothing else that could authorise them; an installation's
 token is a string and an app's key an `AppWriteToken`, so handing either to one of his writes does
 not compile, only `UserTokens` makes the type, which a test of the compiled code holds, and his
@@ -708,26 +709,28 @@ the security entry "The owner's actions from the page are made only with his tok
 names the commit the page showed: Dev flow refuses one that is not the stored head, and GitHub,
 given it as `sha`, refuses to merge a pull request whose head moved on. Either way the project is
 read again and the owner is told it changed. A stale page can cost a click, never a wrong merge.
-What can be refused without GitHub, another user's item, a stopped or sent back item, checks that
-are not green, a missing or expired link, is refused before GitHub is asked.
+What can be refused without GitHub, another user's card, a card or a feature that does not wait for
+him, a stopped project, a feature whose CI has not passed on its head, a missing or expired link,
+is refused before GitHub is asked.
 
-**A stopped item cannot be merged from the page.** The runner gave up on it and says "do not merge
-it as it is", so neither the page nor the route offers a merge for it; a comment runs it again.
+**A stopped card cannot be merged from the page.** Dev flow stopped it because its run did not
+leave work it would hand him, so neither the page nor the route offers a merge for it; a comment
+runs it again.
 
 **A merge is one tap on a phone and cannot be cleanly undone**, so it asks first: a dialog names
 the pull request, its commit and how many of the agent's decisions merging confirms, as merging on
-GitHub does. Nothing else is recorded about a decision in this part. Sending back needs no
-confirmation, since a comment can be answered.
+GitHub does. Sending back needs no confirmation, since a comment can be answered.
 
-**The page never writes what the runner owns.** No runner label, no status, no board column: after
-a comment the runner sees the owner's input on its next turn and moves the label itself, and a merge
-is the merge the runner's gate would make, a merge commit on a head with both checks green.
+**The page writes only what GitHub records as his.** A merge or a comment is the act, and Dev flow
+moves nothing on GitHub for it, no label and no board column: after a comment its next read takes
+his input and moves the card itself, and after a merge the project is read again, which makes the
+card done or the feature merged from what GitHub holds.
 
 **The board's actions are label changes as the owner.** Starting, holding, marking for review or
 setting a priority puts on or takes off the project's own labels, and done closes the owner's step,
 each with his token exactly as a merge is, so GitHub records it as his, a label he puts on counts as
 a trusted account's by the rule that already exists, and nothing else is recorded. The labels are
-the owner's input that Dev flow reads, never the runner's, so this keeps the rule above. The route
+the owner's input that Dev flow reads, so this keeps the rule above. The route
 checks `BoardActions.For` on what is stored before it writes, see "Why the actions come from one
 rule".
 
@@ -1331,9 +1334,9 @@ changed or removed while a job runs is still found by one of them. Posting is sc
 code host, so a poster added later cannot forget it.
 
 **"Waiting for you" lists only a check that failed.** The feature has a project setting up shown
-there, but a project connected only so Dev flow reads this repository's runner, the platform
-itself until part 10, would sit there for good with nothing for the owner to do. So "Setup" lists a
-project whose newest check failed with no other asked for, where the owner is needed; the steps of
+there, but a project connected with nothing to set up, as the platform was while Dev flow read
+this repository's old runner, would sit there for good with nothing for the owner to do. So
+"Setup" lists a project whose newest check failed with no other asked for, where the owner is needed; the steps of
 one still setting up are on its own page. A setup run that waits for him to merge it, or stopped,
 is listed there too, for the same reason: he is needed.
 
@@ -1832,7 +1835,7 @@ lives on the run's report, as a card's handover note does on its run's.
 A card whose run built it, with a report in its form and a check that exited 0, gets a pull request
 of its own, from its branch into the branch it was built on, the default branch or, for a card of
 a feature, the feature's branch, as the spec's round 2 has every card, and the owner reads it as he
-reads the runner's. The routes, the body and the page are
+read the old runner's. The routes, the body and the page are
 "The pull request Dev flow opens" and "A card's page" in `devflow/README.md`.
 
 **Opened as the app, outside the reads.** Opening is one of the program's own writes, so it is made
@@ -1854,7 +1857,7 @@ the card's: a pull request from a fork can carry the same branch name.
 its `Closes` line, which a card of a feature replaces with "Card #<n> of the feature #<parent>.",
 since GitHub's closing keywords close an issue only from a pull request into the default branch and
 the app closes the card itself when it lands, "A card lands in its feature", Tasks, Decisions the agent made, Verification and Follow ups, as the feature
-keeps of this repository's runner, with Verification saying what Dev flow ran itself rather than
+kept of this repository's old runner, with Verification saying what Dev flow ran itself rather than
 what the agent says, since the report decides nothing. Everything in it but the check and Dev
 flow's own words is the agent's, and data, see the security entry below.
 
@@ -1919,7 +1922,7 @@ review when no review of it was recorded since the build or fix that left it, no
 for that commit: a fix may answer a review without a commit, by arguing every finding, and the
 same commit is then reviewed again, the later review deciding. The comment on the pull request is
 a copy for people and is never read back, so the record cannot be written by anyone who can
-comment; this repository's runner reads its verdict from a comment and needs guards against an
+comment; this repository's old runner read its verdict from a comment and needed guards against an
 agent approving its own work that Dev flow does not, since developer and reviewer share the app's
 identity and only the program writes the record, round 4.
 
@@ -2019,16 +2022,16 @@ project's behalf, but every project logs in differently, and Dev flow would then
 project's credentials. Instead `DEVFLOW=1` is the one thing it sets, and a project's `start` uses
 it to come up already signed in, a test mode the project owns and keeps off without it.
 
-**On `pr-screenshots`, beside the runner's.** The branch is where this repository's runner already
-keeps its pictures, and where a pull request body's images on GitHub point, so the owner reads Dev
-flow's pull requests as he reads the runner's. Dev flow's live under `devflow/`, so the two never
-share a name, and under the commit, so a commit pushed later does not replace an older commit's
-pictures. Root commits them with plumbing, on top of the branch as cloned, rather than in a
-checked out copy, and pushes without force, fetching once more when another job moved it, so
-pictures pushed at the same moment are never lost.
+**On `pr-screenshots`, under `devflow/`.** A branch of its own keeps the pictures out of the code
+and the pull request's diff, and a pull request body's images on GitHub point to it. It is the
+branch this repository's old runner kept its pictures on, which stay there as history; Dev flow's
+live under `devflow/`, so they never share a name with those, and under the commit, so a commit
+pushed later does not replace an older commit's pictures. Root commits them with plumbing, on top
+of the branch as cloned, rather than in a checked out copy, and pushes without force, fetching once
+more when another job moved it, so pictures pushed at the same moment are never lost.
 
-**Read as the app, served like part 1's.** The addresses a body embeds need a GitHub session, so
-the page reads each picture through Dev flow, with the same checks as the runner's items, see "A
+**Read as the app, through one guard.** The addresses a body embeds need a GitHub session, so the
+page reads each picture through Dev flow, with the checks every screenshot route shares, see "A
 code host's bytes handed to the browser" below.
 
 ## The merge check
@@ -2777,7 +2780,7 @@ once it is mended; leaving the cards be means mending the machine is enough. The
 machine that never mends costs a run every hour, which is why the project, not the card, waits: 5
 minutes after the first failure, doubling to an hour, so a short outage passes in minutes and a
 long one costs a request an hour; and why six in a row say so on the project's page and on "Waiting
-for you", this repository's runner's two failures about a slice, raised for a cause that is not the
+for you", as this repository's old runner did after two failures about a slice, raised for a cause that is not the
 card's, so a broken machine is not silent. At the usage limit the project waits until it resets,
 round 4b's default, which is shorter than the doubling's guess when the limit is near its reset and
 spends nothing on tries that cannot succeed. A lost run is outside the card too: whether its worker
@@ -2785,7 +2788,7 @@ or its machine went, the card did nothing.
 
 **One failure in the card is tried again; the second with nothing new stops it.** A first failure
 in the card is often a flake, a test that timed out or a run that lost its way, which a fresh run
-gets past, as this repository's runner gives a slice two failures before it stops it. A second with
+gets past, as this repository's old runner gave a slice two failures before it stopped it. A second with
 the branch where the first left it is the same answer twice, the spec's "a card that comes back
 twice with nothing new", so another run would spend usage on it again. A new commit between them is
 progress, and runs the card once more; how long that may go on is bounded by the fix rounds once a
@@ -2915,7 +2918,7 @@ as a new type of change, makes the read fail the same way, so a change the watch
 holds work rather than being let through.
 
 **Resuming** is the owner's alone, from "Waiting for you", where a stopped project is one of Dev
-flow's own items beside the runner's, counted in the same number. The page sends the commit it
+flow's own items, counted in its number. The page sends the commit it
 showed, and a project stopped since by something newer is refused, so what landed after he looked
 is never accepted unseen. Each resume is kept, with who resumed, when and which commit was
 accepted, so a later reader sees it.
@@ -2989,11 +2992,13 @@ project, since every feature starts from it.
 Kept for an audit the owner plans once the first part is in place. Each entry is a decision with
 its reason, or a risk accepted on purpose; each slice adds the ones it builds.
 
-- **The hosted copy shares a machine and a Docker with the runner's unattended agents**, until the
-  runner is retired. Dev flow runs in the hosted copy, so an agent working on the Mac mini could in
-  principle reach its container. This is accepted with the guardrails and the off machine backups
-  described in "The hosted copy" under "Safety" in `High-level/docs/agent-workflow.md` and in
-  `infra/hosted/README.md`, and ends when the runner is retired.
+- **The hosted copy shares a machine and a Docker with agents that run unattended.** Dev flow runs
+  in the hosted copy on the Mac mini, and Dev flow's workers run there too while the Mac mini is one
+  of the machines the owner added, as does any agent he starts on it himself, so an agent working
+  on the Mac mini could in principle reach its container. This is accepted with the guardrails and
+  the off machine backups described in "The hosted copy" under "Safety" in
+  `High-level/docs/agent-workflow.md` and in `infra/hosted/README.md`, for as long as agents run
+  on that machine.
 - **Text read from a code host is data.** An issue, a pull request, a comment or a commit message
   is shown as text, never inserted as HTML, and never followed as an instruction, by Dev flow or by
   an agent it runs, since anyone who can write on the code host could otherwise write into the
@@ -3112,14 +3117,14 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   It protects against someone holding a copy of the database, the backup role, a backup, or any
   other reader of it, and against a query that selects too much. It does not protect against
   someone who can read the service's environment, where the key is, and on the shared Mac mini
-  that includes the runner's agents, the risk the first entry above accepts.
+  that includes the agents that run on it, the risk the first entry above accepts.
 
   The key is not in the backups, by design, so a backup alone opens nothing. It is kept in the
   owner's password manager; if it is lost, what is sealed cannot be opened and is entered again, a
   GitHub link by linking again. A key is changed by making a new one current and listing the old
   one in `DEVFLOW_VAULT_OLD_KEYS` until every row has been put again; each row records the id of
   the key it was sealed with. Nothing rewrites every row under a new key yet. Without a key, the
-  fake code host, used by tests, CI and the runner's stack, makes one in memory at startup, and
+  fake code host, used by tests, CI and a worker's start of the project, makes one in memory at startup, and
   with `DEVFLOW_CODE_HOST=github` Dev flow refuses to start. How it works is "The vault" in
   `devflow/README.md`.
 - **The Claude token is sealed per user, never answered, and leaves Dev flow only inside a job.**
@@ -3168,7 +3173,7 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   stops the project, see the next entry. Someone who holds the app's private key could still
   make any key the app's permissions allow; the key is a file on the machine, outside the
   repository, mounted read only into Dev flow's container alone, and on the shared Mac mini it is
-  exposed to the runner's agents like the vault's key, the risk the first entry accepts.
+  exposed to the agents that run on it like the vault's key, the risk the first entry accepts.
 - **The default branch is watched, and that is what makes a push key acceptable.** A push key can
   reach `main` and merge through the API; nothing on GitHub stops it, so the watch is what catches
   it, within the minute of the next read, see "Watching the default branch". What is fine is
@@ -3183,9 +3188,7 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   A change of the default branch, which only an admin can make, begins the watch again on the new
   branch, so a push to it between the change and the next read would not be judged. The project's
   own runner, where it has one, merges as its own login, which is not the owner's and not Dev
-  flow's, so each of its merges stops the project; this repository's runner merges as
-  `mac-mini-agent`, so while it runs, a connected `Personal-platform` stops at each merge the gate
-  makes, and is resumed from the page.
+  flow's, so each of its merges stops the project, and is resumed from the page.
 - **A key that may change CI is given only to a run recorded `allowed`, and the worker checks
   before it pushes.** `PushCi` is the first purpose to give an agent's run a permission no key had
   before, `workflows: write`, and workflows steer what CI runs and with which secrets. So it takes
@@ -3252,7 +3255,7 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   reads no keyword or mention. The issue is opened with a `Post` key, never the merge's.
 - **The owner's actions from the page are made only with his token, and the code makes the other
   impossible.** What the owner does from the waiting list is recorded on GitHub as his, so the
-  runner reads his comment as his input; what the program does is the app's, so it is traced back
+  Dev flow reads his comment as his input; what the program does is the app's, so it is traced back
   to a card and a run, the spec's anti goal 8, and never passed off as his.
   `ICodeHost.Merge` and `ICodeHost.Comment` take a `UserAccessToken`, and nothing else that could
   authorise them. An installation's token is a string and an app's key an `AppWriteToken`, so
@@ -3270,10 +3273,12 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
 - **A merge names the commit that was shown.** The page sends the head commit it showed, Dev flow
   refuses it unless it is the stored head, and GitHub is given it as `sha`, which it must match, so
   neither a stale page nor a commit pushed since can be merged unseen.
-- **A stopped item cannot be merged from the page.** The route refuses a merge for an item of kind
-  `stopped`, as it does for one sent back or whose checks are not green, before GitHub is asked.
-- **The page never writes what the runner owns.** Neither route sets a label or a status; the
-  runner reads the owner's comment and moves its labels itself.
+- **Only what waits for him can be merged from the page.** The card route refuses a merge unless
+  the card is `waiting_for_owner` with its pull request, so a stopped card is never merged, and the
+  feature route unless the feature is ready for him and CI passed on its head; both refuse while
+  the project is stopped, before GitHub is asked.
+- **A merge or a comment moves nothing else on GitHub.** Neither sets a label for the act; Dev
+  flow's next read takes the owner's comment, or what was merged, and moves the card itself.
 - **A comment goes to the repository named by its stored owner and name.** GitHub's comment address
   names a repository by them, and a comment, unlike a merge, names no commit that would refuse it
   elsewhere. So if a connected repository is renamed and another repository the owner can write to
@@ -3612,7 +3617,7 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
 - **The fake code host must never be on where real data is.** It answers whatever an account
   staged, so a page in the fake mode can show a pull request that does not exist, and every
   signed in user can replace their own world through `/devflow/api/fake/`. It is the default, so
-  that tests and the runner's stack need nothing set, which makes the hosted copy the one place
+  that tests and a worker's start of the project need nothing set, which makes the hosted copy the one place
   that must say otherwise. It does: `infra/hosted/compose.yaml` passes `DEVFLOW_CODE_HOST`, empty
   when its `.env` leaves it out, which Dev flow refuses rather than reading as the default;
   `infra/hosted/.env.example` lists it as `github`, so the release's preflight refuses an env file
