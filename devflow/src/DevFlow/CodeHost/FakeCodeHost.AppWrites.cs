@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace DevFlow.CodeHost;
 
@@ -135,17 +136,48 @@ public sealed partial class FakeCodeHost : IDisposable
             if (!Directory.Exists(path))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                if ((await Git(cancellationToken, "init", "--quiet", "--bare", "--initial-branch=main", path)).Exit != 0)
-                {
-                    return new CodeHostResult<Uri>.Unavailable(RetryAt: null);
-                }
+                MakeEmptyRepository(path);
             }
 
             return new CodeHostResult<Uri>.Found(new Uri(path));
         }
+        catch (IOException)
+        {
+            return new CodeHostResult<Uri>.Unavailable(RetryAt: null);
+        }
         finally
         {
             _git.Release();
+        }
+    }
+
+    /// <summary>The folders an empty bare repository has, as <c>git init --bare</c> makes them.</summary>
+    private static readonly string[] EmptyFolders = ["objects/info", "objects/pack", "refs/heads", "refs/tags", "info"];
+
+    /// <summary>An empty bare repository at <paramref name="path"/>, with <c>main</c> as the branch
+    /// its <c>HEAD</c> names, written as <c>git init --bare --initial-branch=main</c> writes one,
+    /// less its sample hooks, so making one starts no process. It is written beside the path and
+    /// moved there whole, so a repository is never seen half made.</summary>
+    private static void MakeEmptyRepository(string path)
+    {
+        var making = string.Create(CultureInfo.InvariantCulture, $"{path}.making-{Guid.NewGuid():N}");
+        try
+        {
+            foreach (var folder in EmptyFolders)
+            {
+                Directory.CreateDirectory(Path.Combine(making, folder));
+            }
+
+            System.IO.File.WriteAllText(Path.Combine(making, "HEAD"), "ref: refs/heads/main\n");
+            System.IO.File.WriteAllText(Path.Combine(making, "config"), "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n");
+            Directory.Move(making, path);
+        }
+        finally
+        {
+            if (Directory.Exists(making))
+            {
+                Directory.Delete(making, recursive: true);
+            }
         }
     }
 
@@ -168,27 +200,9 @@ public sealed partial class FakeCodeHost : IDisposable
         await _git.WaitAsync(cancellationToken);
         try
         {
-            string[] who = ["-c", $"user.name={committer.Name}", "-c", $"user.email={committer.Email}", "--git-dir", GitPath(userId, repository)];
+            // The branch is moved wherever it was, as a forced push would move it.
             var parent = await BranchCommit(userId, repository, baseBranch, cancellationToken);
-            var tree = parent is null
-                ? await Git(cancellationToken, [.. who, "hash-object", "-t", "tree", "-w", "/dev/null"])
-                : await Git(cancellationToken, [.. who, "rev-parse", $"{parent}^{{tree}}"]);
-            if (tree.Exit != 0)
-            {
-                return null;
-            }
-
-            string[] commitTree = parent is null
-                ? [.. who, "commit-tree", tree.Output.Trim(), "-m", message]
-                : [.. who, "commit-tree", tree.Output.Trim(), "-p", parent, "-m", message];
-            var commit = await Git(cancellationToken, commitTree);
-            if (commit.Exit != 0)
-            {
-                return null;
-            }
-
-            var id = commit.Output.Trim();
-            if ((await Git(cancellationToken, [.. who, "update-ref", $"refs/heads/{branch}", id])).Exit != 0)
+            if (await Import(userId, repository, branch, parent is null ? [] : [parent], message, committer, force: true, cancellationToken) is not { } id)
             {
                 return null;
             }
@@ -264,15 +278,14 @@ public sealed partial class FakeCodeHost : IDisposable
         await _git.WaitAsync(cancellationToken);
         try
         {
-            string[] who = ["-c", $"user.name={committer.Name}", "-c", $"user.email={committer.Email}", "--git-dir", GitPath(userId, repository)];
-            var tree = await Git(cancellationToken, [.. who, "rev-parse", $"{from}^{{tree}}"]);
-            var made = tree.Exit == 0 ? await Git(cancellationToken, [.. who, "commit-tree", tree.Output.Trim(), "-p", from, "-p", other, "-m", message]) : tree;
-            if (made.Exit != 0 || (await Git(cancellationToken, [.. who, "update-ref", $"refs/heads/{branch}", made.Output.Trim(), from])).Exit != 0)
+            // Read again under the lock, so the branch is still where the merge goes on top of.
+            if (await BranchCommit(userId, repository, branch, cancellationToken) != from
+                || await Import(userId, repository, branch, [from, other], message, committer, force: false, cancellationToken) is not { } made)
             {
                 return null;
             }
 
-            merge = made.Output.Trim();
+            merge = made;
         }
         finally
         {
@@ -334,12 +347,13 @@ public sealed partial class FakeCodeHost : IDisposable
     /// repository's git repository, first parent first; empty when it holds no such commit.</summary>
     internal async Task<IReadOnlyList<string>> Parents(Guid userId, Repository repository, string commit, CancellationToken cancellationToken)
     {
-        if (!await HasCommit(userId, repository, commit, cancellationToken))
+        if (_gitRoot is null || !FullId().IsMatch(commit) || !Directory.Exists(GitPath(userId, repository)))
         {
             return [];
         }
 
-        var (exit, output) = await Git(cancellationToken, "--git-dir", GitPath(userId, repository), "rev-list", "--parents", "-n", "1", commit);
+        // One process: rev-list fails for a commit the repository does not hold.
+        var (exit, output) = await Git(cancellationToken, "--git-dir", GitPath(userId, repository), "rev-list", "--parents", "-n", "1", $"{commit}^{{commit}}");
         return exit == 0 ? [.. output.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Skip(1)] : [];
     }
 
@@ -591,20 +605,18 @@ public sealed partial class FakeCodeHost : IDisposable
         await _git.WaitAsync(cancellationToken);
         try
         {
-            string[] who = ["-c", $"user.name={MergeCommitter.Name}", "-c", $"user.email={MergeCommitter.Email}", "--git-dir", GitPath(userId, repository)];
-            if ((await Git(cancellationToken, [.. who, "merge-base", "--is-ancestor", from, into])).Exit == 0)
+            if (await IsAncestor(userId, repository, from, into, cancellationToken) == true)
             {
                 return new BringInResult.NothingToBringIn();
             }
 
-            var tree = await Git(cancellationToken, [.. who, "rev-parse", $"{into}^{{tree}}"]);
-            var made = tree.Exit == 0 ? await Git(cancellationToken, [.. who, "commit-tree", tree.Output.Trim(), "-p", into, "-p", from, "-m", message]) : tree;
-            if (made.Exit != 0 || (await Git(cancellationToken, [.. who, "update-ref", $"refs/heads/{baseBranch}", made.Output.Trim(), into])).Exit != 0)
+            if (await BranchCommit(userId, repository, baseBranch, cancellationToken) != into
+                || await Import(userId, repository, baseBranch, [into, from], message, MergeCommitter, force: false, cancellationToken) is not { } made)
             {
                 return new BringInResult.Unavailable(RetryAt: null);
             }
 
-            merge = made.Output.Trim();
+            merge = made;
         }
         finally
         {
@@ -669,21 +681,16 @@ public sealed partial class FakeCodeHost : IDisposable
         try
         {
             string[] who = ["-c", $"user.name={MergeCommitter.Name}", "-c", $"user.email={MergeCommitter.Email}", "--git-dir", GitPath(userId, repository)];
-            if (await BranchCommit(userId, repository, into, cancellationToken) is not { } before
-                || (await Git(cancellationToken, [.. who, "cat-file", "-e", $"{head}^{{commit}}"])).Exit != 0)
+            if (await BranchCommit(userId, repository, into, cancellationToken) is not { } before)
             {
                 return null;
             }
 
-            var tree = await Git(cancellationToken, [.. who, "rev-parse", $"{before}^{{tree}}"]);
+            // One process: commit-tree reads the base's tree itself, and fails when the head is
+            // not a commit the repository holds.
             var message = string.Create(CultureInfo.InvariantCulture, $"Merge pull request #{number} from {pull.HeadBranch}");
-            if (tree.Exit != 0)
-            {
-                return null;
-            }
-
-            var merge = await Git(cancellationToken, [.. who, "commit-tree", tree.Output.Trim(), "-p", before, "-p", head, "-m", message]);
-            return merge.Exit == 0 ? new PreparedMerge(into, before, merge.Output.Trim()) : null;
+            var merge = await Git(cancellationToken, [.. who, "commit-tree", $"{before}^{{tree}}", "-p", before, "-p", $"{head}^{{commit}}", "-m", message]);
+            return merge.Exit == 0 && FullId().IsMatch(merge.Output.Trim()) ? new PreparedMerge(into, before, merge.Output.Trim()) : null;
         }
         finally
         {
@@ -752,7 +759,7 @@ public sealed partial class FakeCodeHost : IDisposable
         await _git.WaitAsync(cancellationToken);
         try
         {
-            if ((await Git(cancellationToken, "check-ref-format", $"refs/heads/{name}")).Exit != 0)
+            if (!PlainBranch().IsMatch(name) && (await Git(cancellationToken, "check-ref-format", $"refs/heads/{name}")).Exit != 0)
             {
                 return new BranchResult.Refused(StatusCodes.Status422UnprocessableEntity, ValidationFailed);
             }
@@ -921,7 +928,10 @@ public sealed partial class FakeCodeHost : IDisposable
         new($"https://github.com/{Uri.EscapeDataString(repository.Owner)}/{Uri.EscapeDataString(repository.Name)}/{rest}");
 
     /// <summary>The commit the branch points at in the repository's git repository, or null when
-    /// it has none, or no git repository has been made for it.</summary>
+    /// it has none, or no git repository has been made for it. Read from the repository's ref
+    /// files, as git keeps them, a loose ref first and then <c>packed-refs</c>, so a read starts no
+    /// process; git is asked only for a name <see cref="PlainBranch"/> does not take, which never
+    /// reaches the files.</summary>
     internal async Task<string?> BranchCommit(Guid userId, Repository repository, string branch, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(branch);
@@ -930,20 +940,131 @@ public sealed partial class FakeCodeHost : IDisposable
             return null;
         }
 
+        if (PlainBranch().IsMatch(branch))
+        {
+            return await ReadBranch(GitPath(userId, repository), branch, cancellationToken);
+        }
+
         var (exit, output) = await Git(cancellationToken, "--git-dir", GitPath(userId, repository), "rev-parse", "--verify", "--quiet", $"refs/heads/{branch}^{{commit}}");
         return exit == 0 ? output.Trim() : null;
+    }
+
+    /// <summary>The id <c>refs/heads/</c><paramref name="branch"/> holds in the bare repository at
+    /// <paramref name="gitDir"/>: its loose ref when there is one, which git writes whole and moves
+    /// into place, and otherwise its line in <c>packed-refs</c>; null when neither has it.</summary>
+    private static async Task<string?> ReadBranch(string gitDir, string branch, CancellationToken cancellationToken)
+    {
+        var name = $"refs/heads/{branch}";
+        try
+        {
+            var loose = Path.Combine(gitDir, name);
+            if (System.IO.File.Exists(loose))
+            {
+                var id = (await System.IO.File.ReadAllTextAsync(loose, cancellationToken)).Trim();
+                return FullId().IsMatch(id) ? id : null;
+            }
+
+            var packed = Path.Combine(gitDir, "packed-refs");
+            if (!System.IO.File.Exists(packed))
+            {
+                return null;
+            }
+
+            foreach (var line in await System.IO.File.ReadAllLinesAsync(packed, cancellationToken))
+            {
+                var space = line.IndexOf(' ', StringComparison.Ordinal);
+                if (space > 0 && line[(space + 1)..] == name && FullId().IsMatch(line[..space]))
+                {
+                    return line[..space];
+                }
+            }
+
+            return null;
+        }
+        catch (IOException)
+        {
+            // Moved while read, as a branch being deleted.
+            return null;
+        }
+    }
+
+    /// <summary>A branch name git takes, of letters, digits, <c>.</c>, <c>_</c>, <c>-</c> and
+    /// <c>/</c> between parts, none starting with a dot or ending with <c>.lock</c> or a dot, and
+    /// no <c>..</c>: a part of what <c>git check-ref-format</c> takes, so such a name is never
+    /// refused by git and never leaves the repository's <c>refs/heads/</c> as a path.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(?!.*\.\.)(?:[A-Za-z0-9_-](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?(?<!\.lock)/)*[A-Za-z0-9_-](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?(?<!\.lock)$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex PlainBranch();
+
+    /// <summary>
+    /// One commit by <paramref name="committer"/> on <paramref name="branch"/>, with
+    /// <paramref name="parents"/> in order and the first parent's tree, or the empty tree with
+    /// none, the fake's commits never changing one, made with one <c>git fast-import</c>: the
+    /// commit, the branch moved to it, and its id printed back. Without <paramref name="force"/> the
+    /// branch is moved only when the commit holds where it was, as an unforced push. Its id, or null
+    /// when git fails or the branch or committer cannot be written into the stream.
+    /// </summary>
+    private async Task<string?> Import(Guid userId, Repository repository, string branch, IReadOnlyList<string> parents, string message, Committer committer, bool force, CancellationToken cancellationToken)
+    {
+        if (branch.Any(c => char.IsControl(c) || char.IsWhiteSpace(c))
+            || $"{committer.Name}{committer.Email}".Any(c => char.IsControl(c) || c is '<' or '>')
+            || !parents.All(parent => FullId().IsMatch(parent)))
+        {
+            return null;
+        }
+
+        // The message as commit-tree -m writes it, with a newline after; data counts its bytes.
+        var text = message + "\n";
+        var stream = new StringBuilder();
+        stream.Append(CultureInfo.InvariantCulture, $"commit refs/heads/{branch}\n");
+        stream.Append("mark :1\n");
+        stream.Append(committer.Name.Length > 0 ? $"committer {committer.Name} <{committer.Email}> now\n" : $"committer <{committer.Email}> now\n");
+        stream.Append(CultureInfo.InvariantCulture, $"data {Encoding.UTF8.GetByteCount(text)}\n{text}");
+        for (var each = 0; each < parents.Count; each++)
+        {
+            stream.Append(each == 0 ? "from " : "merge ").Append(parents[each]).Append('\n');
+        }
+
+        stream.Append("\nget-mark :1\n");
+        string[] arguments = force
+            ? ["--git-dir", GitPath(userId, repository), "fast-import", "--quiet", "--date-format=now", "--force"]
+            : ["--git-dir", GitPath(userId, repository), "fast-import", "--quiet", "--date-format=now"];
+        var (exit, output) = await Run(stream.ToString(), arguments, cancellationToken);
+        var id = output.Trim();
+        return exit == 0 && FullId().IsMatch(id) ? id : null;
     }
 
     /// <summary>The bare repository's folder, per account and repository, by installation and id.</summary>
     private string GitPath(Guid userId, Repository repository) =>
         Path.Combine(_gitRoot!, userId.ToString("N"), string.Create(CultureInfo.InvariantCulture, $"{repository.Installation}-{repository.Id}.git"));
 
-    /// <summary>git with <paramref name="arguments"/>, never through a shell, never asking for a
-    /// password, and given <see cref="GitTimeout"/>: its exit code, or <c>-1</c> when it could not
-    /// run or took longer, and what it printed.</summary>
-    private static async Task<(int Exit, string Output)> Git(CancellationToken cancellationToken, params string[] arguments)
+    /// <summary>How many git processes this fake has started, for a test to hold it to as few as
+    /// it needs.</summary>
+    internal int GitProcesses => Volatile.Read(ref _gitProcesses);
+
+    private int _gitProcesses;
+
+    /// <summary>git with <paramref name="arguments"/> and nothing on its input.</summary>
+    private Task<(int Exit, string Output)> Git(CancellationToken cancellationToken, params string[] arguments) =>
+        Run(input: null, arguments, cancellationToken);
+
+    /// <summary>git with <paramref name="arguments"/>, and <paramref name="input"/> on its input
+    /// when given, never through a shell, never asking for a password, and given
+    /// <see cref="GitTimeout"/>: its exit code, or <c>-1</c> when it could not run or took longer,
+    /// and what it printed.</summary>
+    private async Task<(int Exit, string Output)> Run(string? input, string[] arguments, CancellationToken cancellationToken)
     {
-        var start = new ProcessStartInfo("git") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var start = new ProcessStartInfo("git")
+        {
+            RedirectStandardInput = input is not null,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        if (input is not null)
+        {
+            start.StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
         foreach (var argument in arguments)
         {
@@ -960,15 +1081,28 @@ public sealed partial class FakeCodeHost : IDisposable
                 return (-1, "");
             }
 
+            Interlocked.Increment(ref _gitProcesses);
             var output = git.StandardOutput.ReadToEndAsync(timeout.Token);
             var error = git.StandardError.ReadToEndAsync(timeout.Token);
             try
             {
+                if (input is not null)
+                {
+                    await git.StandardInput.WriteAsync(input.AsMemory(), timeout.Token);
+                    git.StandardInput.Close();
+                }
+
                 await git.WaitForExitAsync(timeout.Token);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 git.Kill(entireProcessTree: true);
+                return (-1, "");
+            }
+            catch (IOException)
+            {
+                // git ended before it read its input.
+                await git.WaitForExitAsync(timeout.Token);
                 return (-1, "");
             }
 
