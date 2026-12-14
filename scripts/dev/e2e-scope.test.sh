@@ -89,9 +89,11 @@ check "--worker picks a page's files as CI does" $(has "$out" tests/test_devflow
 printf 'x\n' | bash "$here/e2e-scope.sh" --nope > /dev/null 2>&1; rc=$?
 check "an unknown flag is a usage error" $([ "$rc" = 2 ]; echo $?)
 
-# A page's change runs the tests that photograph it: for each service with a web/, every browser
-# test file of the service, those its manifest's e2e globs match, that calls capture( is picked,
-# and so is every shared file that does, since Dev flow shows those pictures (#615).
+# A page's change runs the tests that photograph it, since Dev flow shows those pictures (#615):
+# for each service with a web/, every browser test file that calls capture( is picked when it is
+# the service's own, by its manifest's e2e globs, or when it opens the service's page, by going to
+# its route or naming it as a page. The second is found here apart from the script, by a pattern of
+# its own, so a test that opens the page from another file, as test_nav.py does, cannot slip by.
 root="$(cd "$here/../.." && pwd -P)"
 bad=""
 while read -r dir name; do
@@ -106,8 +108,24 @@ while read -r dir name; do
     done
   done
   [ -n "$files" ] || bad="$bad"$'\n'"     $dir: no file of the service calls capture("
+  for f in "$root"/e2e/tests/*.py; do
+    grep -q 'capture(' "$f" || continue
+    grep -qE "goto\(f?[\"']/$name[\"'/?]|[\"']/$name[\"']" "$f" && files="$files ${f#"$root"/e2e/}"
+  done
   for f in $files; do has "$out" "$f" || bad="$bad"$'\n'"     $dir/web/: $f is not picked"; done
 done < <(jq -r '.services[] | "\(.dir) \(.name)"' "$root/infra/services.json")
 check "a page's change runs the tests that photograph it" $([ -z "$bad" ] || echo "$bad" >&2; [ -z "$bad" ]; echo $?)
+
+# The shell's tests open every service's page and photograph Dev flow's, so a page picks them.
+out="$(scope devflow/web/src/x.tsx)"
+check "Dev flow's page picks the shell's tests" $(has "$out" tests/test_nav.py && ! has "$out" all; echo $?)
+out="$(scope review/web/src/x.tsx)"
+check "Review's page picks the shell's tests and those that open it" \
+  $(has "$out" tests/test_nav.py && has "$out" tests/test_review_study.py && has "$out" tests/test_devflow.py \
+    && ! has "$out" all; echo $?)
+# A service's code, not its page, keeps to its own files and the shared ones.
+out="$(scope review/src/Review/Program.cs)"
+check "a service's code leaves out the files that only open its page" \
+  $(has "$out" tests/test_review.py && ! has "$out" tests/test_devflow.py && ! has "$out" all; echo $?)
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

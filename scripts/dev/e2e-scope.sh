@@ -17,8 +17,10 @@
 #   e2e/tests/<file>.py   that file, when it still exists: the card's own acceptance tests are here
 #   a service's folder    the files its manifest entry's "e2e" globs match, and SHARED below; a service
 #                         with no "e2e" field adds all, as the core does, since every test signs in
-#                         through it. Its page, its web/, adds the same, so a change to a page always
-#                         runs the tests that photograph it, which Dev flow shows (#615).
+#                         through it. Its page, its web/, adds the same and every other file that
+#                         opens the page and takes a picture, such as the shell's test_nav.py, so a
+#                         change to a page always runs the tests that photograph it, which Dev flow
+#                         shows (#615). See add_openers below.
 #   contracts/<folder>/   the same for each service changed-areas.sh runs for it, the services that
 #                         read it: Review's and Dev flow's folders pick that service's files and the
 #                         shared ones, and token/ and display/, which the core reads, all
@@ -62,6 +64,19 @@ add_globs() {
   done
 }
 
+# add_openers <service name>: every test file that opens the service's page and takes a picture,
+# wherever it lives, such as test_nav.py, which opens each service's page around the shell. A
+# file opens the page when it has the route, /<name>, as a string, alone or with a page's path,
+# a query or a fragment after it; a call to the service's api, /<name>/api/..., does not count.
+add_openers() {
+  local f
+  for f in "$root"/e2e/tests/*.py; do
+    [ -f "$f" ] && grep -q 'capture(' "$f" || continue
+    grep -oE "[\"'\`]/$1([\"'\`?#/][^\"'\`]*)?([\"'\`]|\$)" "$f" | grep -qvE "^.?/$1/api([^[:alnum:]_-]|\$)" \
+      && add "${f#"$root"/e2e/}"
+  done
+}
+
 while IFS= read -r path || [ -n "$path" ]; do
   [ -n "$path" ] || continue
   areas="$(printf '%s\n' "$path" | bash "$root/scripts/ci/changed-areas.sh" $flag 2> /dev/null)" \
@@ -87,11 +102,14 @@ while IFS= read -r path || [ -n "$path" ]; do
       continue
       ;;
   esac
-  service=""
+  service="" page=0
   while read -r dir name area; do
-    case "$path" in "$dir"/*) service="$name" ;; esac
+    case "$path" in "$dir"/*) service="$name" page=0 ;; esac
+    case "$path" in "$dir"/web/*) page=1 ;; esac
   done <<<"$services"
-  if [ -n "$service" ]; then add_globs "$service"; else all=1; fi
+  if [ -z "$service" ]; then all=1; continue; fi
+  add_globs "$service"
+  [ "$page" = 1 ] && add_openers "$service"
 done
 
 if [ "$all" = 1 ]; then

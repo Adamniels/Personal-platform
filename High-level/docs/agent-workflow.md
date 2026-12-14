@@ -95,9 +95,9 @@ whose result Dev flow reads, never the agent's word. It runs what CI runs for th
 the change can break, by `scripts/ci/changed-areas.sh`, and the browser tests, by
 `scripts/dev/e2e-scope.sh`, which picks whole files: a service's own, declared in
 `infra/services.json`, and the ones every page shares, or the whole suite for a change that reaches
-every page. So documentation runs nothing, a page runs `web` and the browser tests of its service,
-which are those that photograph it, and a contract runs the services that read it. Every path is
-named by a rule there, and a path no rule names runs everything, so a new folder is checked in full
+every page. So documentation runs nothing, a page runs `web`, the browser tests of its service
+and every other file that opens the page and photographs it, such as the shell's, and a contract
+runs the services that read it. Every path is named by a rule there, and a path no rule names runs everything, so a new folder is checked in full
 until it has a rule; the script's header lists them. Neither the check nor CI has a rule of its own,
 so the worker and CI choose the same. Only on a worker, a change under `.devflow/`, an empty diff and
 an unknown base run everything, since the check itself may have changed.

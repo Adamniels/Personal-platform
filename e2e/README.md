@@ -35,8 +35,9 @@ Screenshots land in `screenshots/`, which is git ignored.
 The agents do not run the suite by hand: CI, Dev flow's check and `scripts/dev/gate.sh` run the
 tests a change can reach, the files `scripts/dev/e2e-scope.sh` picks from each service's `e2e`
 globs in `infra/services.json` and the ones every page shares, by whole files and never single
-tests. A change to a page runs every file of its service that photographs it, and a change here
-outside `tests/`, to `conftest.py` or a helper, the whole suite. A feature's pull request into
+tests. A change to a page runs every file of its service that photographs it, and every other file
+that opens the page and takes a picture, such as `test_nav.py` around the shell. A change here
+outside `tests/`, to `conftest.py` or a helper, runs the whole suite. A feature's pull request into
 `main` and the nightly run on `main` run all of it.
 
 ## Running in parallel
