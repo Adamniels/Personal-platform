@@ -118,7 +118,11 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # Service containers start before the checkout exists, so the init script compose mounts
-      # runs here instead, from the runner, as brain.yml runs brain.sh.
+      # runs here instead, from the runner, as brain.yml runs brain.sh. First this job's own
+      # Postgres stops waiting for the disk, as .devflow/lib.sh starts a worker's. A service
+      # container takes no command of its own here, so the superuser sets the three with ALTER
+      # SYSTEM and a reload. What they give up is surviving a power cut, and the database lives as
+      # long as the job.
       - name: Create the database and roles
         if: inputs.postgres
         working-directory: .
@@ -132,6 +136,12 @@ jobs:
           APP_PASSWORD_VAR: ${{ inputs.app_password }}
         run: |
           set -euo pipefail
+          psql --set ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+          ALTER SYSTEM SET fsync = off;
+          ALTER SYSTEM SET synchronous_commit = off;
+          ALTER SYSTEM SET full_page_writes = off;
+          SELECT pg_reload_conf();
+          SQL
           export "$OWNER_PASSWORD_VAR=ci-only-owner" "$APP_PASSWORD_VAR=ci-only-app"
           bash "$INIT_SCRIPT"
 

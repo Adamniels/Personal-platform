@@ -299,6 +299,124 @@ public sealed class FakeAppWriteTests
         Assert.Single(fake.Writes(Owner), each => each.Kind == "branch_merge");
     }
 
+    /// <summary>The empty tree's id, the tree every commit of the fake has, since none changes one.</summary>
+    private const string EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+    [Fact]
+    public async Task ACommitTakesOneGitProcess()
+    {
+        using var fake = new FakeCodeHost(new FakeTimeProvider(At));
+        fake.Replace(Owner, World);
+        var gitDir = Assert.IsType<CodeHostResult<Uri>.Found>(await fake.CloneAddress(Owner, Platform, Ct)).Value.LocalPath;
+        var app = new Committer(FakeCodeHost.AppLogin, FakeCodeHost.AppEmail);
+
+        // The first commit, with no parent and the empty tree, on its branch.
+        var before = fake.GitProcesses;
+        var first = await fake.CommitOnBranch(Owner, Platform, "main", "main", "The first commit", app, Ct);
+        Assert.Equal(1, fake.GitProcesses - before);
+        Assert.Equal($"{first}\n", await Git.Run(null, "--git-dir", gitDir, "rev-list", "--parents", "-n", "1", first!));
+        Assert.Equal($"{EmptyTree}\n", await Git.Run(null, "--git-dir", gitDir, "rev-parse", $"{first}^{{tree}}"));
+
+        // One on top of main on a branch of its own, by the worker: main's head its parent, its
+        // tree main's, the branch at it, and the committer and message as given.
+        before = fake.GitProcesses;
+        var commit = await fake.CommitOnBranch(Owner, Platform, "618-faster-tests", "main", "Fewer processes", new Committer("Worker", "worker@example.invalid"), Ct);
+        Assert.Equal(1, fake.GitProcesses - before);
+        Assert.Equal($"{commit} {first}\n", await Git.Run(null, "--git-dir", gitDir, "rev-list", "--parents", "-n", "1", commit!));
+        Assert.Equal($"{EmptyTree}\n", await Git.Run(null, "--git-dir", gitDir, "rev-parse", $"{commit}^{{tree}}"));
+        Assert.Equal($"{commit}\n", await Git.Run(null, "--git-dir", gitDir, "rev-parse", "refs/heads/618-faster-tests"));
+        Assert.Equal($"{first}\n", await Git.Run(null, "--git-dir", gitDir, "rev-parse", "refs/heads/main"));
+        Assert.Equal("Worker <worker@example.invalid>|Worker <worker@example.invalid>|Fewer processes\n\n",
+            await Git.Run(null, "--git-dir", gitDir, "log", "-1", "--format=%an <%ae>|%cn <%ce>|%B", commit!));
+
+        // And again on the branch, which moves it on, as a push would.
+        var next = await fake.CommitOnBranch(Owner, Platform, "618-faster-tests", "618-faster-tests", "And more", app, Ct);
+        Assert.Equal($"{next} {commit}\n", await Git.Run(null, "--git-dir", gitDir, "rev-list", "--parents", "-n", "1", next!));
+        Assert.Equal(next, await fake.BranchCommit(Owner, Platform, "618-faster-tests", Ct));
+    }
+
+    [Fact]
+    public async Task AMergeTakesOneGitProcess()
+    {
+        using var fake = new FakeCodeHost(new FakeTimeProvider(At));
+        fake.Replace(Owner, World);
+        var gitDir = Assert.IsType<CodeHostResult<Uri>.Found>(await fake.CloneAddress(Owner, Platform, Ct)).Value.LocalPath;
+        var app = new Committer(FakeCodeHost.AppLogin, FakeCodeHost.AppEmail);
+        var first = await fake.CommitOnBranch(Owner, Platform, "main", "main", "The first commit", app, Ct);
+        var feature = await fake.CommitOnBranch(Owner, Platform, "feature-10", "main", "The feature", app, Ct);
+        var moved = await fake.CommitOnBranch(Owner, Platform, "main", "main", "Main moves on", app, Ct);
+
+        // A conflict job's merge: one process for the merge itself, with both parents in order; the
+        // read that decides it can merge, whether main's commit is there, starts none.
+        var before = fake.GitProcesses;
+        var merge = await fake.MergeOnBranch(Owner, Platform, "feature-10", feature!, moved!, "Bring main in", new Committer("Worker", "worker@example.invalid"), Ct);
+        Assert.Equal(1, fake.GitProcesses - before);
+        Assert.Equal($"{merge} {feature} {moved}\n", await Git.Run(null, "--git-dir", gitDir, "rev-list", "--parents", "-n", "1", merge!));
+        Assert.Equal($"{EmptyTree}\n", await Git.Run(null, "--git-dir", gitDir, "rev-parse", $"{merge}^{{tree}}"));
+        Assert.Equal($"{merge}\n", await Git.Run(null, "--git-dir", gitDir, "rev-parse", "refs/heads/feature-10"));
+        Assert.Equal("Worker <worker@example.invalid>|Bring main in\n\n", await Git.Run(null, "--git-dir", gitDir, "log", "-1", "--format=%cn <%ce>|%B", merge!));
+
+        // Only from where the branch is: from elsewhere, nothing made and the branch not moved.
+        Assert.Null(await fake.MergeOnBranch(Owner, Platform, "feature-10", feature!, moved!, "Again", app, Ct));
+        Assert.Equal(merge, await fake.BranchCommit(Owner, Platform, "feature-10", Ct));
+
+        // GitHub's merge of one branch into another: one read that decides there is something to
+        // bring in, whether the head is already in, and one process for the merge.
+        var again = await fake.CommitOnBranch(Owner, Platform, "main", "main", "Main moves again", app, Ct);
+        var merging = await Key(fake, WritePurpose.Merge);
+        before = fake.GitProcesses;
+        var made = Assert.IsType<BringInResult.Merged>(await fake.BringIn(Owner, merging, Platform, "feature-10", "main", "Bring main in again", Ct));
+        Assert.Equal(1 + 1, fake.GitProcesses - before);
+        Assert.Equal($"{made.Commit} {merge} {again}\n", await Git.Run(null, "--git-dir", gitDir, "rev-list", "--parents", "-n", "1", made.Commit!));
+        Assert.Equal($"{made.Commit}\n", await Git.Run(null, "--git-dir", gitDir, "rev-parse", "refs/heads/feature-10"));
+        Assert.Equal("GitHub <noreply@github.com>|Bring main in again\n\n", await Git.Run(null, "--git-dir", gitDir, "log", "-1", "--format=%cn <%ce>|%B", made.Commit!));
+        Assert.Equal(first, (await fake.Parents(Owner, Platform, feature!, Ct)).Single());
+    }
+
+    [Fact]
+    public async Task ANewRepositoryStartsNoGitProcess()
+    {
+        using var fake = new FakeCodeHost(new FakeTimeProvider(At));
+        fake.Replace(Owner, World);
+
+        var address = Assert.IsType<CodeHostResult<Uri>.Found>(await fake.CloneAddress(Owner, Platform, Ct)).Value;
+        Assert.Equal(0, fake.GitProcesses);
+
+        // A valid bare repository, empty, with main as its branch, that git clones and pushes to.
+        Assert.Equal("true\n", await Git.Run(null, "--git-dir", address.LocalPath, "rev-parse", "--is-bare-repository"));
+        Assert.Equal("refs/heads/main\n", await Git.Run(null, "--git-dir", address.LocalPath, "symbolic-ref", "HEAD"));
+        Assert.Equal("", await Git.Run(null, "ls-remote", address.AbsoluteUri));
+        Assert.Equal("", await Git.Run(null, "--git-dir", address.LocalPath, "fsck", "--no-progress"));
+        var pushed = await Git.PushBranch(address, "feature");
+        Assert.Equal(pushed, await fake.BranchCommit(Owner, Platform, "feature", Ct));
+        Assert.Equal(0, fake.GitProcesses);
+        Assert.Equal(address, Assert.IsType<CodeHostResult<Uri>.Found>(await fake.CloneAddress(Owner, Platform, Ct)).Value);
+    }
+
+    [Fact]
+    public async Task ACommitIsFoundWithoutAGitProcess()
+    {
+        using var fake = new FakeCodeHost(new FakeTimeProvider(At));
+        fake.Replace(Owner, World);
+        var address = Assert.IsType<CodeHostResult<Uri>.Found>(await fake.CloneAddress(Owner, Platform, Ct)).Value;
+        var made = await fake.CommitOnBranch(Owner, Platform, "made", "made", "The first commit", new Committer(FakeCodeHost.AppLogin, FakeCodeHost.AppEmail), Ct);
+        var pushed = await Git.PushBranch(address, "feature");
+
+        // A commit the fake made and one a worker pushed, each read where git keeps it.
+        var before = fake.GitProcesses;
+        Assert.True(await fake.HasCommit(Owner, Platform, made!, Ct));
+        Assert.True(await fake.HasCommit(Owner, Platform, pushed, Ct));
+        Assert.Equal(0, fake.GitProcesses - before);
+
+        // What is not a commit is not one: a tree, an id it does not hold, and one packed away,
+        // which git is asked about.
+        Assert.False(await fake.HasCommit(Owner, Platform, EmptyTree, Ct));
+        Assert.False(await fake.HasCommit(Owner, Platform, new string('d', 40), Ct));
+        await Git.Run(null, "--git-dir", address.LocalPath, "gc", "--quiet", "--prune=now");
+        Assert.True(await fake.HasCommit(Owner, Platform, pushed, Ct));
+        Assert.True(await fake.HasCommit(Owner, Platform, made!, Ct));
+    }
+
     /// <summary>git, as a worker runs it, in a folder of its own.</summary>
     private static class Git
     {

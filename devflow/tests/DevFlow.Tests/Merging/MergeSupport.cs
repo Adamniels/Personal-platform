@@ -185,4 +185,11 @@ internal static class Merged
 
     /// <summary>The card's pull request's number, as Dev flow recorded it.</summary>
     public static async Task<int> PullNumber(Jobs.Jobs jobs) => (await Built.Card(jobs, Card)).PullRequestNumber!.Value;
+
+    /// <summary>The card's state and reason, as recorded.</summary>
+    public static async Task<(string State, string? Reason)> State(Jobs.Jobs jobs)
+    {
+        var card = await Built.Card(jobs, Card);
+        return (card.State, card.Reason);
+    }
 }
