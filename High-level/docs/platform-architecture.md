@@ -540,8 +540,10 @@ runs each changed area's workflow, and ends in `ci-ok`, a job that always runs a
 every job it judged passed or was skipped. Among them is `hosted`, which builds the hosted images
 and checks a throwaway copy of them, run only when a change reaches what the images are built from,
 see "In CI" in `infra/hosted/README.md`. That one check is what branch protection requires, since
-a required check that only runs on some paths would block every pull request outside them. The
-number of languages is not itself a cost, since each directory keeps its own toolchain and lockfile
+a required check that only runs on some paths would block every pull request outside them. A
+card's pull request runs only what it touches, and a feature's pull request into `main`, which
+`scripts/ci/run-kind.sh` tells apart by its branch, runs every area, so the whole cost is paid once
+per feature and no failure is hidden by a card running less. The number of languages is not itself a cost, since each directory keeps its own toolchain and lockfile
 and nothing tries to build them as one graph. Continuous integration runs cargo with `--locked`,
 uv with `UV_LOCKED=1` and npm only as `npm ci`, so the lockfile is what gets tested, and a manifest changed without its
 lockfile fails instead of resolving again, which `scripts/ci/workflows-locked.test.sh` holds the

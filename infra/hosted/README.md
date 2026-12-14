@@ -563,6 +563,13 @@ resolving to `127.0.0.1`, as for the dev suite:
 bash infra/hosted/check.sh
 ```
 
+`HOSTED_SUITE` says how much of the acceptance suite runs: `whole`, the default, every test but
+those marked `dev_stack_only`, or `short`, the files `short_suite` names in `check.sh`:
+`tests/test_look.py`, which opens every page, and `tests/test_front_page.py`, which renders every
+feature's card and holds the `hosted_only` tests, still without `dev_stack_only`. Any other value is
+refused before any docker command runs. A run by hand is the whole suite, and CI runs the short one,
+see "In CI".
+
 It runs `tests/agree.test.sh` first, then makes passwords, a signing key and backup settings for
 this run in a temporary env file, building the core's and the backup's images to make the last two,
 and starts the stand in bucket. Then it starts the project `hostedcheck` the way the real copy is
@@ -597,13 +604,13 @@ It prints `ok <name>` or `FAIL <name>` for each case and exits non zero if any f
 - `no_container_runs_as_root`: every process of each service in `compose.yaml` that has replicas
   runs as a user id other than 0. The front, which is not one of them, runs as Caddy's image does;
 - `the_acceptance_suite_passes_against_the_containers`: one `backup now`, so the status file the
-  front page's backup line reads exists, then the whole suite in `e2e/`, every test but
-  those marked `dev_stack_only`, passes against `https://platform.test:9443`, with invite codes and
-  reset tokens made in the core's container through `E2E_CORE_COMMAND`, and the status file read
-  and replaced in the backup's container through `E2E_BACKUP_STATUS_READ` and
-  `E2E_BACKUP_STATUS_WRITE`, see "Fixtures" in `e2e/README.md`. Its output is shown as it
-  runs, and it says so when `uv` or Chromium is missing. A test that fails here because of the
-  hosted shape is fixed in the image or the compose file, never marked; see "Markers" in
+  front page's backup line reads exists, then the suite in `e2e/` `HOSTED_SUITE` selects, the
+  whole one or the short one, without the tests marked `dev_stack_only`, passes against
+  `https://platform.test:9443`, with invite codes and reset tokens made in the core's container
+  through `E2E_CORE_COMMAND`, and the status file read and replaced in the backup's container
+  through `E2E_BACKUP_STATUS_READ` and `E2E_BACKUP_STATUS_WRITE`, see "Fixtures" in
+  `e2e/README.md`. Its output is shown as it runs, and it says so when `uv` or Chromium is
+  missing. A test that fails here because of the hosted shape is fixed in the image or the compose file, never marked; see "Markers" in
   `e2e/README.md`. Its screenshots land in `e2e/screenshots/` and are not published;
 - `base_image_test`, `devflow/tests/image/base-image.test.sh` passes: it builds the worker's base
   image under a tag of its own, from the repository, and checks the agent
@@ -635,10 +642,13 @@ to on every pull request, the compose file names no
 project, and `platform-hosted` is in it only as an image's name, a service's or Dev flow's
 `DEVFLOW_WORKER_IMAGE`, the compose file builds no `devflow-worker` and still gives Dev flow
 `DEVFLOW_WORKER_IMAGE`, and each script in `infra/postgres/initdb/` is mounted into the hosted Postgres with the
-backup role's last. Each check also runs on a broken copy, so it cannot pass by matching nothing.
+backup role's last, and `check.sh`'s short suite names `tests/test_look.py` and
+`tests/test_front_page.py`, each file it names exists, and it holds every file with a `hosted_only`
+test. Each check also runs on a broken copy, so it cannot pass by matching nothing.
 
-The suite runs after the cases above, and takes as long as a dev run of it, several minutes, on top
-of the build; the backup tests take about a minute more.
+The suite runs after the cases above. The whole one takes as long as a dev run of it, several
+minutes, on top of the build, and the short one a fraction of that; the backup tests take about a
+minute more.
 
 ### In CI
 
@@ -651,6 +661,19 @@ dependency manifest, lockfile or toolchain pin: `Cargo.toml`, `Cargo.lock`, `rus
 `.node-version`, `*.csproj`, `Directory.Packages.props`, `Directory.Build.props`,
 `packages.lock.json` and `global.json`. Source code alone does not run it, since building every
 image adds minutes to a queue the runner waits on.
+
+A full run, a feature's pull request into `main` or a run started by hand, sets `hosted` with every
+other area, see "The check and the gate" in `High-level/docs/agent-workflow.md`.
+
+CI runs the short suite, `HOSTED_SUITE=short`, every time, a feature's pull request too: `ci.yml`
+calls `hosted.yml` with its input `suite` set to `short`. The whole browser suite runs once in a
+full run, in the `e2e` job, against the platform started from the code; running it again against
+the containers took 414 seconds on 2026-12-13, 713 tests beside the 710 that job had
+already run. What the short suite still proves on the images is that every page opens and every
+feature's card renders through the proxy, and the `hosted_only` tests, which nothing else runs.
+The build of every image, the backup round trip and the worker image's test run as before. The
+whole suite against the containers is a run by hand, `HOSTED_SUITE` unset, until a run at night
+takes it.
 
 What that leaves to a release, knowingly: a source change that breaks an image without touching
 any of those, such as a new file a service reads at runtime that its Dockerfile does not copy. The

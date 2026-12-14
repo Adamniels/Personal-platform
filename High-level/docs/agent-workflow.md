@@ -94,8 +94,14 @@ Every card is judged by the project's check, `.devflow/check.sh`, which the work
 whose result Dev flow reads, never the agent's word. It runs what CI runs for the change, scoped to
 what the change can reach by `scripts/ci/changed-areas.sh`, and e2e by `scripts/dev/e2e-scope.sh`,
 which names the tests a change can reach: a service's own, declared in `infra/services.json`, and
-the ones every page shares, or the whole suite for a change that reaches every page. CI runs
-everything in full on every push.
+the ones every page shares, or the whole suite for a change that reaches every page.
+
+CI runs a card's pull request the same way, scoped by its diff, whether it goes into a feature's
+branch or into `main`. A feature's pull request into `main`, from `feature-<number>` or
+`feature-<number>-<words>`, runs everything: every area, every C# service, the whole browser
+suite once and `hosted`, so a card may run less without a feature hiding a failure. So does a run
+started by hand, and anything `scripts/ci/run-kind.sh` cannot read. A push to `main` is scoped by
+its diff.
 
 On a clone of his own, the same areas run with `scripts/dev/gate.sh`, against the dev stack through
 `https://platform.test`; its header says how.
