@@ -1,0 +1,89 @@
+# The nightly full run: everything on main once a night, only when something landed since the last
+# night, and one issue when it fails. A card's pull request runs what its diff reaches and a
+# feature's pull request into main runs everything, so this is what finds a failure the scoping
+# missed. See "The check and the gate" in High-level/docs/agent-workflow.md.
+#
+# GitHub runs a schedule only from the default branch, so this runs from main alone.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *" # 02:17 UTC
+  workflow_dispatch:
+
+# Read only, but for the report, which writes issues and nothing else.
+permissions:
+  contents: read
+
+# One night at a time, so two cannot each open an issue. A second waits for the first.
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  # Whether anything landed since the commit the last night ran on, whether that night passed or
+  # failed; a run started by hand always runs. Reads the nightly's earlier runs.
+  landed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: decide
+        name: Decide whether tonight runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+        run: bash scripts/ci/nightly.sh decide
+
+  # Everything ci.yml runs on a feature's pull request into main, and the whole browser suite
+  # against the containers too. Run on main, it also saves the caches pull requests read from
+  # main, such as rust-cache's, now that a push to main no longer runs ci.yml.
+  full:
+    needs: landed
+    if: needs.landed.outputs.run == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      full: true
+      hosted_suite: whole
+
+  # Tells how the night went in the one issue of the nightly's, see scripts/ci/nightly.sh. Runs
+  # even when the night failed or was cancelled, and reports a night whose `landed` failed, so
+  # that could not start, as a failure. The only job that writes, and only issues.
+  report:
+    needs: [landed, full]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      # The whole history, for the merges since the last night that passed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Report the night
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+          SERVER_URL: ${{ github.server_url }}
+          OWNER: ${{ github.repository_owner }}
+          LANDED_RESULT: ${{ needs.landed.result }}
+          RUN: ${{ needs.landed.outputs.run }}
+          FULL_RESULT: ${{ needs.full.result }}
+        run: bash scripts/ci/nightly.sh report
