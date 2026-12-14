@@ -27,6 +27,14 @@
 # an area's output when it passes, and the failed areas' output last, then a line per area. The
 # pictures in e2e/screenshots/ are emptied once, before the lanes part.
 #
+# What it takes. A full check on 2026-12-14, on a worker with 6 GiB and 8 processors, took 754 s
+# with the lanes at once and 923 s in turn. The processors limit it: while Dev flow's C# tests and
+# e2e run side by side, the two longest areas, the worker used 7 of its 8 processors at a load of
+# 20 to 37, and the same work cost 4,640 processor seconds against 3,722 in turn, so each took
+# about half again as long, 513 s against 341 s and 581 s against 334 s. The memory peaked at the
+# 6 GiB limit, about 5.2 GiB of it the two areas', with up to 800 MiB swapped, as in turn, where
+# the core's build does the same; hence the 6 GiB at which the lanes run at once.
+#
 #   bash .devflow/check.sh
 #
 # Exit codes: 0 every area passed, 1 one failed or the setup did.
