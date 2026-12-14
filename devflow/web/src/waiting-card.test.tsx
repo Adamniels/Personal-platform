@@ -45,7 +45,8 @@ function card(overrides: Partial<CardItem> = {}): CardItem {
 		can_merge: true,
 		changed_at: "2026-11-18T11:55:00+00:00",
 		screenshots: null,
-		reason: "Waiting for CI to report on its commit",
+		reason: "This project waits for you on every pull request",
+		ci_passed: true,
 		...overrides,
 	};
 }
@@ -229,6 +230,7 @@ describe("a card of Dev flow's that waits", () => {
 		).toBeTruthy();
 		expect(tiles(shown)).toEqual([
 			["The check", "Passed", "npm ci && npm test · exit 0"],
+			["CI", "Passed", "on abc1234"],
 			["The review", "Approved", "on abc1234 · 0 blocking"],
 			["Decisions", "1 for you", "+2 it did not need you for"],
 		]);
@@ -258,6 +260,7 @@ describe("a card of Dev flow's that waits", () => {
 		const shown = await screen.findByRole("article", { name: TITLE });
 		expect(tiles(shown)).toEqual([
 			["The check", "Failed", "the project's check · exit 2"],
+			["CI", "Passed", "on abc1234"],
 			["The review", "Not reviewed", "no review of this commit yet"],
 			["Decisions", "None for you", "none it decided alone"],
 		]);
@@ -367,6 +370,54 @@ describe("a card of Dev flow's that waits", () => {
 		open([card({ pull_request_url: "javascript:alert(1)" })]);
 
 		expect((await item()).queryByRole("link")).toBeNull();
+	});
+
+	test("a card that cannot be merged shows no Merge", async () => {
+		open([
+			card({
+				can_merge: false,
+				ci_passed: false,
+				reason:
+					"CI failed: lint, again after Dev flow ran its failed jobs again",
+			}),
+		]);
+
+		const shown = await item();
+		expect(shown.queryByRole("button", { name: "Merge" })).toBeNull();
+		const article = await screen.findByRole("article", { name: TITLE });
+		expect(tiles(article)[1]).toEqual(["CI", "Not passed", "on abc1234"]);
+		// Send back is the first button, and Open on GitHub stays, as today.
+		const buttons = shown.getAllByRole("button");
+		expect(buttons[0]?.textContent).toBe("Send back");
+		expect(buttons[0]).toHaveProperty("disabled", false);
+		expect(
+			shown.getByRole("link", { name: "Open on GitHub" }).getAttribute("href"),
+		).toBe("https://github.com/Adamniels/Fodr/pull/7");
+		// Why it waits says the reason, and no line says the project stopped.
+		expect(
+			shown.getByText(
+				"CI failed: lint, again after Dev flow ran its failed jobs again",
+			),
+		).toBeTruthy();
+		expect(
+			shown.queryByText("The project is stopped: resume it before you merge."),
+		).toBeNull();
+		expect(shown.queryByText(/^Merging confirms/)).toBeNull();
+	});
+
+	test("a card that can be merged says CI passed", async () => {
+		open([card()]);
+
+		const shown = await item();
+		const article = await screen.findByRole("article", { name: TITLE });
+		expect(tiles(article)[1]).toEqual(["CI", "Passed", "on abc1234"]);
+		await waitFor(() =>
+			expect(shown.getByRole("button", { name: "Merge" })).toHaveProperty(
+				"disabled",
+				false,
+			),
+		);
+		expect(shown.getAllByRole("button")[0]?.textContent).toBe("Merge");
 	});
 
 	test("is not merged while its project is stopped, or without a link", async () => {
