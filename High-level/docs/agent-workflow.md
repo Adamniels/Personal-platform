@@ -100,8 +100,19 @@ CI runs a card's pull request the same way, scoped by its diff, whether it goes 
 branch or into `main`. A feature's pull request into `main`, from `feature-<number>` or
 `feature-<number>-<words>`, runs everything: every area, every C# service, the whole browser
 suite once and `hosted`, so a card may run less without a feature hiding a failure. So does a run
-started by hand, and anything `scripts/ci/run-kind.sh` cannot read. A push to `main` is scoped by
-its diff.
+started by hand, and anything `scripts/ci/run-kind.sh` cannot read. A push to `main` runs nothing:
+a card ran what it reaches and its feature ran everything just before it merged.
+
+What the scoping missed is found at night. `.github/workflows/nightly.yml` runs at 02:17 UTC, and by
+hand, when `main` is at another commit than the last night ran on, whether that night passed or
+failed: everything, by calling `ci.yml` with a full run, and the whole browser suite against the
+containers too. A failure, a cancelled night and one that could not start among them, is told in one
+issue, "The nightly full run on main failed", assigned to the owner: the failed jobs with a link to
+each, at most 60 failing lines for all of them together, the merges since the last night that
+passed, and the run's address. A second failure comments on the same issue, and a night that passes
+comments with its commit and closes it. The issue is written by `github-actions[bot]` and carries no
+label, so nothing starts on it: the owner plans the fix as an ordinary card. `scripts/ci/nightly.sh`
+decides the night and writes the issue, and only its job may write, and only issues.
 
 On a clone of his own, the same areas run with `scripts/dev/gate.sh`, against the dev stack through
 `https://platform.test`; its header says how.

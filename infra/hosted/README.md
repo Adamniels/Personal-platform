@@ -665,15 +665,17 @@ image adds minutes to a queue the runner waits on.
 A full run, a feature's pull request into `main` or a run started by hand, sets `hosted` with every
 other area, see "The check and the gate" in `High-level/docs/agent-workflow.md`.
 
-CI runs the short suite, `HOSTED_SUITE=short`, every time, a feature's pull request too: `ci.yml`
-calls `hosted.yml` with its input `suite` set to `short`. The whole browser suite runs once in a
+CI runs the short suite, `HOSTED_SUITE=short`, on every pull request, a feature's too: `ci.yml`
+calls `hosted.yml` with its input `suite` set to `short`, unless its caller asks otherwise by
+`ci.yml`'s input `hosted_suite`. The whole browser suite runs once in a
 full run, in the `e2e` job, against the platform started from the code; running it again against
 the containers took 414 seconds on 2026-12-13, 713 tests beside the 710 that job had
 already run. What the short suite still proves on the images is that every page opens and every
 feature's card renders through the proxy, and the `hosted_only` tests, which nothing else runs.
 The build of every image, the backup round trip and the worker image's test run as before. The
-whole suite against the containers is a run by hand, `HOSTED_SUITE` unset, until a run at night
-takes it.
+whole suite against the containers runs at night: `.github/workflows/nightly.yml` calls `ci.yml`
+with a full run and `hosted_suite` set to `whole`, see "The check and the gate" in
+`High-level/docs/agent-workflow.md`. On a clone it is `check.sh` with `HOSTED_SUITE` unset.
 
 What that leaves to a release, knowingly: a source change that breaks an image without touching
 any of those, such as a new file a service reads at runtime that its Dockerfile does not copy. The
