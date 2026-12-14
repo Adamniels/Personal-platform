@@ -20,6 +20,8 @@ check "a service's change runs its own files and the shared ones" \
   $(has "$out" tests/test_devflow.py && has "$out" tests/test_devflow_look.py && has "$out" tests/test_look.py \
     && has "$out" tests/test_front_page.py && ! has "$out" tests/test_review.py && ! has "$out" all; echo $?)
 
+out="$(scope devflow/src/DevFlow.Worker/Program.cs devflow/tests/DevFlow.Tests/Support.cs e2e/tests/test_registration.py)"
+check "the worker and C# tests add no file, beside a changed test" $([ "$out" = tests/test_registration.py ]; echo $?)
 out="$(scope devflow/web/src/sections.ts)"
 check "a service's frontend runs its service's files" $(has "$out" tests/test_devflow.py && ! has "$out" all; echo $?)
 

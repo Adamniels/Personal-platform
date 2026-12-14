@@ -106,7 +106,7 @@ mkdir -p "$R/devflow/src/DevFlow.Worker"; echo y > "$R/devflow/src/DevFlow.Worke
 check "a change to the worker runs only the worker's tests, as dotnet-tests.sh picks them" \
   $([ "$rc" = 0 ] && said "gate: dotnet-devflow runs tests/DevFlow.Worker.Tests" && called "dotnet build --no-restore -c Release @ devflow" \
     && called "dotnet test --no-build --no-restore -c Release tests/DevFlow.Worker.Tests @ devflow" \
-    && ! called "dotnet test --no-build --no-restore -c Release @ devflow"; echo $?)
+    && ! called "dotnet test --no-build --no-restore -c Release @ devflow" && ! said "ok e2e" && ! called "docker"; echo $?)
 
 setup; mkdir -p "$R/infra/hosted"; echo y > "$R/infra/hosted/compose.yaml"; commit hosted; gate
 check "the hosted check is never run here: it is left to CI" \

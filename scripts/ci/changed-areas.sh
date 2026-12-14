@@ -19,7 +19,10 @@
 #                                through scripts/dev/services.sh; a C# service, its own C# tests.
 #                                A C# service's page, its web/, runs web and e2e and leaves the
 #                                service out; the pages of the core, canary and the brain run their
-#                                service too.
+#                                service too. A C# service's tests/, and Dev flow's worker and
+#                                machine programs, src/DevFlow.Worker/ and src/DevFlow.Machine/,
+#                                run their C# tests and set no e2e: the platform e2e starts never
+#                                runs them. Which C# tests run is scripts/ci/dotnet-tests.sh's.
 #   a frontend                   web and e2e: a folder named web one level under the top, as
 #                                frontends.sh lists them. It names no path by itself, so a new
 #                                folder's web/ still runs everything.
@@ -127,6 +130,17 @@ set_area() {
   esac
 }
 
+# off_stack <path> <dir> <area>: whether the path is a C# service's that the platform e2e starts
+# never runs, so its change sets no e2e: the service's tests, and Dev flow's worker and machine
+# programs, which run on machines of their own and which the service does not reference.
+off_stack() {
+  [ "$3" = dotnet ] || return 1
+  case "$1" in
+    "$2"/tests/* | devflow/src/DevFlow.Worker/* | devflow/src/DevFlow.Machine/*) return 0 ;;
+  esac
+  return 1
+}
+
 # A path whose rule runs everything, or that no rule names. Everything is set once all are read.
 unnamed=false
 
@@ -152,7 +166,7 @@ place() {
         "$dir"/web/*) [ "$area" = dotnet ] && { named=true; continue; } ;;
       esac
       case "$path" in
-        "$dir"/*) set_area "$area"; e2e=true; named=true ;;
+        "$dir"/*) set_area "$area"; named=true; off_stack "$path" "$dir" "$area" || e2e=true ;;
       esac
     done <<< "$services"
     for i in "${!dotnet_dirs[@]}"; do
