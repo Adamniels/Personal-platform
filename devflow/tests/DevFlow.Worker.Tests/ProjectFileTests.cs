@@ -9,7 +9,7 @@ namespace DevFlow.Worker.Tests;
 
 /// <summary>
 /// A project's <c>.devflow/project.json</c>, read into <see cref="ProjectFile"/> strictly: every
-/// field there but the optional <c>check_paths</c>, none other, each by its rule; and the type and
+/// field there but the optional <c>check_paths</c> and <c>pictures</c>, none other, each by its rule; and the type and
 /// contracts/devflow/project.schema.json, which people and editors read, hold the same fields. See
 /// "The format of .devflow/" in devflow/README.md.
 /// </summary>
@@ -161,6 +161,17 @@ public sealed class ProjectFileTests
         Assert.Equal("string", (string)schema["properties"]!["pictures"]!["type"]!);
         Assert.Equal(ProjectFile.CheckPathPattern, (string)schema["properties"]!["pictures"]!["pattern"]!);
         Assert.DoesNotContain("pictures", schema["required"]!.AsArray().Select(name => (string)name!));
+    }
+
+    /// <summary>This repository's own <c>.devflow/project.json</c> reads, and names
+    /// <c>e2e/screenshots/</c>, where <c>capture()</c> in <c>e2e/conftest.py</c> saves the browser
+    /// tests' pictures, so a card that changes a page shows the page as its test left it.</summary>
+    [Fact]
+    public void ThePlatformsOwnFileNamesItsPictures()
+    {
+        var json = File.ReadAllText(Repository.Path(".devflow", "project.json"));
+        Assert.True(ProjectFile.TryRead(json, out var file, out var error), error);
+        Assert.Equal("e2e/screenshots/", file.Pictures);
     }
 
     [Fact]
