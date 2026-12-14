@@ -32,17 +32,25 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A new branch has no previous commit to diff against (before is all zeros), and a manual run
-      # has no diff at all, so both run every area and every C# service.
+      # A feature's pull request into main, and a run started by hand, run every area, every C#
+      # service and hosted, by scripts/ci/run-kind.sh, so a whole feature runs everything before it
+      # merges while its cards run what their diff reaches. A new branch has no previous commit to
+      # diff against (before is all zeros), so its push runs everything too. The head's name is
+      # chosen by whoever opened the pull request, so it reaches the scripts only through env.
       - id: areas
         env:
           EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
+          kind="$(bash scripts/ci/run-kind.sh)"
+          echo "run: $kind"
           base=""
-          if [ "$EVENT" = pull_request ]; then
+          if [ "$kind" = full ]; then
+            : # no diff to read: every area, below
+          elif [ "$EVENT" = pull_request ]; then
             base="origin/$BASE_REF"
           elif [ "$EVENT" = push ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$'; then
             base="$BEFORE"
