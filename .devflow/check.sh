@@ -174,6 +174,10 @@ dotnet_area() {
     [ "$prepared" = 1 ] || (cd "$root" && run bash scripts/dev/services.sh run "$name" migrate)
     export "$admin=$(admin_url)"
   fi
+  # One process, as CI's parts are not: on 2026-12-14, on a worker of 8 processors, Dev flow's
+  # tests in four at once by `run --part` took 241 s alone against 283 s, but in the check, beside
+  # e2e, the check took 913 s against 754 s, at a load of 60, and a timed test and a browser test
+  # failed. The processors are already full while the lanes run.
   run bash "$root/scripts/ci/dotnet-tests.sh" run "$tests"
 }
 
