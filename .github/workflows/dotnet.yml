@@ -1,6 +1,7 @@
 # One C# folder's checks: restore against the lock files, format, build with the analyzers as the
 # linter, and the tests the change reaches, as scripts/ci/dotnet-tests.sh picks them, against a real
-# Postgres when the service has a database. Called by ci.yml once for each C# service in
+# Postgres when the service has a database. Format is a job of its own, and the tests run in the
+# parts ci.yml asks for, a job each, as scripts/ci/parts.sh prints them. Called by ci.yml once for each C# service in
 # infra/services.json whose code or dependencies changed, with the fields changed-areas.sh reads
 # from its manifest entry, so a C# service is checked by its entry alone.
 # The C# libraries under libs/dotnet/ are checked by libs.yml with the same steps.
@@ -63,14 +64,54 @@ on:
           every test project whole, or test projects each whole or by class.
         type: string
         default: all
+      parts:
+        description: >-
+          The parts the tests run in, as scripts/ci/parts.sh prints them for the selection, such as
+          `[1,2,3,4]`: a job each, every one running its share of the selection.
+        type: string
+        default: "[1]"
 
 # Read only: no job here writes to the repository or to GitHub.
 permissions:
   contents: read
 
 jobs:
-  check:
+  # Format, a job of its own, since it reads every file and needs no build. The build with the
+  # analyzers, the lint, runs in every part below, which builds for itself.
+  format:
     runs-on: ubuntu-latest
+
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+
+    defaults:
+      run:
+        working-directory: ${{ inputs.dir }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: ${{ inputs.dir }}/global.json
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+
+      - name: Format
+        run: dotnet format --verify-no-changes --no-restore
+
+  # The tests in parts, a job each with its own Postgres and its own build, each running its share
+  # of the selection, as scripts/ci/dotnet-tests.sh run --part divides it. Every part runs even when
+  # another fails, so one run shows every failure.
+  tests:
+    name: tests ${{ matrix.part }} of ${{ strategy.job-total }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts) }}
 
     services:
       postgres:
@@ -163,9 +204,6 @@ jobs:
       - name: Restore
         run: dotnet restore --locked-mode
 
-      - name: Format
-        run: dotnet format --verify-no-changes --no-restore
-
       # The SDK's analyzers at latest-recommended, with warnings as errors, are the lint.
       - name: Build
         run: dotnet build --no-restore -c Release
@@ -183,16 +221,19 @@ jobs:
           export "$OWNER_URL_VAR=postgres://$OWNER:ci-only-owner@127.0.0.1:5432/$DATABASE"
           bash -c "$MIGRATE"
 
-      # The tests ci.yml picked with scripts/ci/dotnet-tests.sh, as Dev flow's check runs them: every
-      # test project whole for `all`, or only those the change reaches, each whole or by class. Restore,
-      # format and build above cover the whole solution whatever is picked. The superuser, for a test
-      # harness that creates a database per test, only on this step.
+      # This part's share of the tests ci.yml picked with scripts/ci/dotnet-tests.sh, as Dev flow's
+      # check runs them: every test project whole for `all`, or only those the change reaches, each
+      # whole or by class. With more than one part, the classes the built test programs list are
+      # divided among the parts, so a new class always runs in one. Restore and build above, and the
+      # format job, cover the whole solution whatever is picked. The superuser, for a test harness
+      # that creates a database per test, only on this step.
       - name: Test
         env:
           TESTS: ${{ inputs.tests }}
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
           set -euo pipefail
           if [ -n "${ADMIN_URL_VAR:-}" ]; then
             export "$ADMIN_URL_VAR=postgres://postgres:ci-only-superuser@127.0.0.1:5432/postgres"
           fi
-          bash "$GITHUB_WORKSPACE/scripts/ci/dotnet-tests.sh" run "$TESTS"
+          bash "$GITHUB_WORKSPACE/scripts/ci/dotnet-tests.sh" run --part "$PART" "$TESTS"

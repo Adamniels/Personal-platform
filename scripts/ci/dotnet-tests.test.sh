@@ -19,7 +19,7 @@ bad() { echo "FAIL $1"; shift; for l in "$@"; do echo "     $l"; done; fail=$((f
 # --- The stand-in repository ----------------------------------------------------------------
 R="$tmp/repo"
 mkdir -p "$R/scripts/ci" "$R/scripts/dev" "$R/infra"
-cp "$here/dotnet-tests.sh" "$here/changed-areas.sh" "$R/scripts/ci/"
+cp "$here/dotnet-tests.sh" "$here/changed-areas.sh" "$here/parts.sh" "$R/scripts/ci/"
 cp "$repo/scripts/dev/services.sh" "$R/scripts/dev/"
 cp "$repo/infra/services.json" "$R/infra/"
 
@@ -339,6 +339,12 @@ fi
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/dotnet" <<'FAKE'
 #!/usr/bin/env bash
+# The built test program asked for its tests answers from the list the case wrote for it.
+if [ "${2:-}" = -list ]; then
+  printf 'xUnit.net v3 In-Process Runner v4.0.3 (64-bit .NET 10.0.16)\n\n'
+  cat "$FAKE_LISTS/$(basename "$1" .dll)" 2> /dev/null
+  exit "${FAKE_LIST_EXIT:-0}"
+fi
 echo "dotnet $*" >> "$FAKE_LOG"
 results=""
 while [ "$#" -gt 0 ]; do
@@ -383,6 +389,123 @@ FAKE_EXIT=1 FAKE_TRX="$(trx DevFlow.Tests.A)" run_tests "$T:DevFlow.Tests.A $W"
 for s in "" "tests/x;rm" "../x" "tests/X:A B"; do
   run_tests "$s"
   [ "$rc" != 0 ] && [ ! -s "$FAKE_LOG" ] && ok "a selection it cannot read runs nothing: '$s'" || bad "a selection it cannot read runs nothing: '$s'" "rc $rc"
+done
+
+# --- Parts ------------------------------------------------------------------------------------
+# divide <i>/<n> reads "<weight> <project> <class>" lines and prints the "<project> <class>" lines
+# of its part.
+classes=""
+for c in $(seq 1 23); do classes="$classes$(( (c * 7) % 11 + 1 )) tests/DevFlow.Tests DevFlow.Tests.C$c"$'\n'; done
+classes="${classes}3 tests/DevFlow.Worker.Tests DevFlow.Worker.Tests.C1"$'\n'"1 tests/DevFlow.Machine.Tests DevFlow.Machine.Tests.C1"$'\n'
+want="$(printf '%s' "$classes" | cut -d' ' -f2- | LC_ALL=C sort)"
+problems=""
+for n in 1 2 3 4 5 6; do
+  got=""
+  for i in $(seq 1 "$n"); do
+    part="$(printf '%s' "$classes" | bash "$R/scripts/ci/dotnet-tests.sh" divide "$i/$n")" || problems="$problems $i/$n:rc"
+    [ -n "$part" ] || problems="$problems $i/$n:empty"
+    got="$got$part"$'\n'
+  done
+  [ "$(printf '%s' "$got" | grep -v '^$' | LC_ALL=C sort)" = "$want" ] || problems="$problems $n:not-each-once"
+done
+# The same list in another order makes the same parts, since every part divides it for itself.
+a="$(printf '%s' "$classes" | bash "$R/scripts/ci/dotnet-tests.sh" divide 2/4)"
+b="$(printf '%s' "$classes" | sort -r | bash "$R/scripts/ci/dotnet-tests.sh" divide 2/4)"
+[ "$a" = "$b" ] || problems="$problems order"
+# The heaviest go to the lightest part: three classes of 5, 4 and 3 tests over two parts.
+a="$(printf '5 p A\n4 p B\n3 p C\n' | bash "$R/scripts/ci/dotnet-tests.sh" divide 2/2)"
+[ "$a" = "p B
+p C" ] || problems="$problems balance:$a"
+[ -z "$problems" ] && ok "every class is in exactly one part" || bad "every class is in exactly one part" "$problems"
+
+for p in 0/4 5/4 x 2 1/0 ""; do
+  printf '1 p A\n' | bash "$R/scripts/ci/dotnet-tests.sh" divide "$p" > /dev/null 2>&1
+  [ "$?" = 2 ] && ok "a part it cannot read is a usage error: '$p'" || bad "a part it cannot read is a usage error: '$p'"
+done
+
+# parts.sh prints the parts a choice runs in, as the matrix of its jobs.
+parts() { bash "$R/scripts/ci/parts.sh" "$@" 2>&1; }
+problems=""
+[ "$(parts dotnet devflow all)" = "[1,2,3,4]" ] || problems="$problems devflow-all:$(parts dotnet devflow all)"
+[ "$(parts dotnet devflow "$W")" = "[1,2,3,4]" ] || problems="$problems devflow-whole"
+[ "$(parts dotnet devflow "$T:DevFlow.Tests.A $W")" = "[1,2,3,4]" ] || problems="$problems devflow-mixed"
+[ "$(parts e2e all)" = "[1,2,3,4]" ] || problems="$problems e2e-all"
+[ "$(parts e2e "tests/test_devflow.py tests/test_look.py tests/test_front_page.py")" = "[1,2,3,4]" ] || problems="$problems e2e-devflow"
+[ -z "$problems" ] && ok "a large choice is four parts" || bad "a large choice is four parts" "$problems"
+
+problems=""
+[ "$(parts dotnet devflow "$T:DevFlow.Tests.A,DevFlow.Tests.B")" = "[1]" ] || problems="$problems by-class:$(parts dotnet devflow "$T:DevFlow.Tests.A,DevFlow.Tests.B")"
+[ "$(parts dotnet devflow "$T:DevFlow.Tests.A $M:DevFlow.Machine.Tests.B")" = "[1]" ] || problems="$problems by-class-two"
+[ "$(parts dotnet review all)" = "[1]" ] || problems="$problems review"
+[ "$(parts e2e "tests/test_review.py tests/test_look.py tests/test_front_page.py")" = "[1]" ] || problems="$problems e2e-review"
+[ "$(parts e2e "tests/test_canary.py")" = "[1]" ] || problems="$problems e2e-short"
+[ "$(parts e2e none)" = "[1]" ] || problems="$problems e2e-none"
+[ -z "$problems" ] && ok "a small choice is one job" || bad "a small choice is one job" "$problems"
+
+for a in "dotnet devflow" "dotnet nowhere all" "e2e" "x all" ""; do
+  # shellcheck disable=SC2086
+  bash "$R/scripts/ci/parts.sh" $a > /dev/null 2>&1
+  [ "$?" != 0 ] && ok "parts.sh fails on what it cannot read: '$a'" || bad "parts.sh fails on what it cannot read: '$a'"
+done
+
+# run --part <i>/<n> lists the classes of the built test programs, divides them and runs its part's
+# by class, so every class runs in one part and a new one is never left out.
+export FAKE_LISTS="$tmp/lists"
+mkdir -p "$FAKE_LISTS"
+for p in DevFlow.Tests DevFlow.Worker.Tests DevFlow.Machine.Tests; do
+  mkdir -p "$R/devflow/tests/$p/bin/Release/net10.0"
+  : > "$R/devflow/tests/$p/bin/Release/net10.0/$p.dll"
+done
+{
+  for c in A B C D E F G; do for m in 1 2 3; do echo "DevFlow.Tests.Some.${c}Tests.M$m"; done; done
+  echo "DevFlow.Tests.Nested+Inner.M1"
+  echo "DevFlow.Tests.Nested.M2"
+} > "$FAKE_LISTS/DevFlow.Tests"
+printf 'DevFlow.Worker.Tests.RunnerTests.Runs\nDevFlow.Worker.Tests.RunnerTests.Stops\n' > "$FAKE_LISTS/DevFlow.Worker.Tests"
+printf 'DevFlow.Machine.Tests.InstallTests.Installs\n' > "$FAKE_LISTS/DevFlow.Machine.Tests"
+every="DevFlow.Machine.Tests.InstallTests DevFlow.Tests.Nested DevFlow.Tests.Some.ATests DevFlow.Tests.Some.BTests DevFlow.Tests.Some.CTests DevFlow.Tests.Some.DTests DevFlow.Tests.Some.ETests DevFlow.Tests.Some.FTests DevFlow.Tests.Some.GTests DevFlow.Worker.Tests.RunnerTests"
+# ran: the classes the calls in the log filtered on.
+ran() { grep -oE 'FullyQualifiedName~[A-Za-z0-9_.]+\.(\||$| )' "$FAKE_LOG" | sed -E 's/^FullyQualifiedName~//; s/\.[| ]?$//'; }
+run_part() { : > "$FAKE_LOG"; (cd "$R/devflow" && PATH="$tmp/bin:$PATH" bash "$R/scripts/ci/dotnet-tests.sh" run --part "$1" "$2") > "$tmp/out" 2>&1; rc=$?; }
+problems="" all_ran=""
+for i in 1 2 3 4; do
+  # shellcheck disable=SC2086
+  FAKE_TRX="$(trx $every)" run_part "$i/4" all
+  [ "$rc" = 0 ] || problems="$problems $i:rc=$rc:$(cat "$tmp/out")"
+  grep -q -- '--no-build --no-restore -c Release tests/' "$FAKE_LOG" || problems="$problems $i:not-by-project"
+  all_ran="$all_ran$(ran)"$'\n'
+done
+[ "$(printf '%s' "$all_ran" | grep -v '^$' | sort | paste -sd' ' -)" = "$every" ] || problems="$problems ran:$(printf '%s' "$all_ran" | sort | paste -sd' ' -)"
+[ -z "$problems" ] && ok "a part runs its share of every class the built programs list" || bad "a part runs its share of every class the built programs list" "$problems"
+
+# A selection of a project whole and classes of another is divided the same way: the whole one's
+# classes as listed, and only the classes picked of the other.
+all_ran=""
+for i in 1 2; do
+  # shellcheck disable=SC2086
+  FAKE_TRX="$(trx $every)" run_part "$i/2" "$T:DevFlow.Tests.Some.ATests $W"
+  all_ran="$all_ran$(ran)"$'\n'
+done
+[ "$(printf '%s' "$all_ran" | grep -v '^$' | sort | paste -sd' ' -)" = "DevFlow.Tests.Some.ATests DevFlow.Worker.Tests.RunnerTests" ] \
+  && ok "a part of a selection runs only what it picked" || bad "a part of a selection runs only what it picked" "$all_ran"
+
+FAKE_TRX="" run_part 1/1 all
+[ "$rc" = 0 ] && [ "$(cat "$FAKE_LOG")" = "dotnet test --no-build --no-restore -c Release" ] \
+  && ok "one part is the run without parts" || bad "one part is the run without parts" "$(cat "$FAKE_LOG")"
+
+# Fails closed: a program that lists nothing, or cannot be asked, never passes by running nothing.
+mv "$FAKE_LISTS/DevFlow.Worker.Tests" "$tmp/kept"; : > "$FAKE_LISTS/DevFlow.Worker.Tests"
+run_part 1/4 all
+[ "$rc" != 0 ] && [ ! -s "$FAKE_LOG" ] && ok "a program that lists no test fails the part" || bad "a program that lists no test fails the part" "rc $rc" "$(cat "$tmp/out")"
+mv "$tmp/kept" "$FAKE_LISTS/DevFlow.Worker.Tests"
+FAKE_LIST_EXIT=1 run_part 1/4 all
+[ "$rc" != 0 ] && [ ! -s "$FAKE_LOG" ] && ok "a program that cannot list fails the part" || bad "a program that cannot list fails the part" "rc $rc"
+rm "$R/devflow/tests/DevFlow.Machine.Tests/bin/Release/net10.0/DevFlow.Machine.Tests.dll"
+run_part 1/4 all
+[ "$rc" != 0 ] && grep -q 'not built' "$tmp/out" && ok "a test program that was not built fails the part" || bad "a test program that was not built fails the part" "rc $rc" "$(cat "$tmp/out")"
+for p in 0/4 5/4 x; do
+  run_part "$p" all
+  [ "$rc" = 2 ] && ok "run with a part it cannot read is a usage error: '$p'" || bad "run with a part it cannot read is a usage error: '$p'" "rc $rc"
 done
 
 # --- CI, the check and the gate run what it picks ----------------------------------------------

@@ -41,6 +41,7 @@ jobs:
       e2e_tests: ${{ steps.areas.outputs.e2e_tests }}
       dotnet_services: ${{ steps.areas.outputs.dotnet_services }}
       dotnet_tests: ${{ steps.areas.outputs.dotnet_tests }}
+      dotnet_parts: ${{ steps.areas.outputs.dotnet_parts }}
       hosted: ${{ steps.areas.outputs.hosted }}
     steps:
       - uses: actions/checkout@v7
@@ -71,9 +72,9 @@ jobs:
           fi
 
           if [ -z "$base" ]; then
-            bash scripts/ci/changed-areas.sh --all >> "$GITHUB_OUTPUT"
-            echo "e2e_tests=all" >> "$GITHUB_OUTPUT"
-            echo "dotnet_tests={}" >> "$GITHUB_OUTPUT"
+            areas="$(bash scripts/ci/changed-areas.sh --all)"
+            tests=all
+            picked='{}'
           else
             # Captured first, so a failing git fails this job instead of feeding changed-areas.sh
             # empty input, which would read as "nothing changed" and pass. Which areas run, and which
@@ -81,13 +82,11 @@ jobs:
             # lives here. A path no rule names runs everything, and changed-areas.sh says which.
             files="$(git -c core.quotepath=false diff --name-only --no-renames "$base...HEAD")"
             areas="$(printf '%s\n' "$files" | bash scripts/ci/changed-areas.sh)"
-            printf '%s\n' "$areas" >> "$GITHUB_OUTPUT"
             tests=none
             if grep -qx 'e2e=true' <<< "$areas"; then
               tests="$(printf '%s\n' "$files" | bash scripts/dev/e2e-scope.sh | tr '\n' ' ' | sed 's/ $//')"
               tests="${tests:-none}"
             fi
-            echo "e2e_tests=$tests" >> "$GITHUB_OUTPUT"
             # Which tests of each C# service run, as dotnet-tests.sh picks them, by the service's name,
             # for dotnet.yml's input tests; a service missing from it runs every test.
             picked='{}'
@@ -97,8 +96,23 @@ jobs:
               one="$(printf '%s\n' "$files" | bash scripts/ci/dotnet-tests.sh pick "$dir")"
               picked="$(jq -c --arg n "$name" --arg t "$one" '.[$n] = $t' <<< "$picked")"
             done < <(grep '^dotnet_services=' <<< "$areas" | cut -d= -f2- | jq -c '.[]')
-            echo "dotnet_tests=$picked" >> "$GITHUB_OUTPUT"
           fi
+          printf '%s\n' "$areas" >> "$GITHUB_OUTPUT"
+          echo "e2e_tests=$tests" >> "$GITHUB_OUTPUT"
+          echo "dotnet_tests=$picked" >> "$GITHUB_OUTPUT"
+
+          # The jobs each C# service's tests run in, as scripts/ci/parts.sh prints them for what was
+          # picked, by its name, for dotnet.yml's input parts. A long choice is divided, a short one
+          # is one job.
+          parts='{}'
+          while IFS= read -r svc; do
+            name="$(jq -r .name <<< "$svc")"
+            dir="$(jq -r .dir <<< "$svc")"
+            one="$(jq -r --arg n "$name" '.[$n] // "all"' <<< "$picked")"
+            these="$(bash scripts/ci/parts.sh dotnet "$dir" "$one")"
+            parts="$(jq -c --arg n "$name" --arg p "$these" '.[$n] = $p' <<< "$parts")"
+          done < <(grep '^dotnet_services=' <<< "$areas" | cut -d= -f2- | jq -c '.[]')
+          echo "dotnet_parts=$parts" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
   core:
@@ -150,8 +164,10 @@ jobs:
       tests: ${{ needs.changes.outputs.e2e_tests }}
 
   # One run of dotnet.yml per C# service whose code or dependencies changed, each with the fields
-  # of its manifest entry, so a C# service added later needs no change here.
+  # of its manifest entry, so a C# service added later needs no change here. Each runs its format job
+  # and its tests in the parts parts.sh gives it, named such as "dotnet devflow / tests 2 of 4".
   dotnet:
+    name: dotnet ${{ matrix.service.name }}
     needs: changes
     if: needs.changes.outputs.dotnet_services != '[]'
     strategy:
@@ -173,6 +189,7 @@ jobs:
       owner_password: ${{ matrix.service.owner_password }}
       app_password: ${{ matrix.service.app_password }}
       tests: ${{ fromJSON(needs.changes.outputs.dotnet_tests)[matrix.service.name] || 'all' }}
+      parts: ${{ fromJSON(needs.changes.outputs.dotnet_parts)[matrix.service.name] || '[1]' }}
 
   # The hosted images built and checked, only when the change reaches what they are built from, as
   # changed-areas.sh decides, since the build adds minutes to every run that has it. The short suite

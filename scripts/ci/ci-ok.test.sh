@@ -29,6 +29,20 @@ check "array fails" 1 "ci-ok: could not read the needs context" '[]'
 check "string fails" 1 "ci-ok: could not read the needs context" '"x"'
 check "a failed hosted job fails" 1 "hosted: failure" '{"core":{"result":"success"},"hosted":{"result":"failure"}}'
 check "a skipped hosted job passes" 0 "" '{"core":{"result":"success"},"hosted":{"result":"skipped"}}'
+# A job run in parts, dotnet's and e2e's, is one entry in needs, whose result is failure when any
+# of its parts failed, also when the others succeeded.
+check "a part that failed fails ci-ok" 1 "dotnet: failure" '{"changes":{"result":"success"},"dotnet":{"result":"failure"},"e2e":{"result":"success"}}'
+
+# The jobs in parts must keep every part running when one fails, or one run would hide the
+# failures of the parts it cancelled, and a cancelled part must still reach ci-ok as a failure.
+workflows="$here/../../.github/workflows"
+for wf in dotnet.yml; do
+  if grep -q 'fromJSON(inputs.parts)' "$workflows/$wf" && grep -q 'fail-fast: false' "$workflows/$wf"; then
+    echo "ok   $wf runs every part even when one fails"; pass=$((pass + 1))
+  else
+    echo "FAIL $wf runs every part even when one fails"; fail=$((fail + 1))
+  fi
+done
 
 # ci-ok judges only the jobs it needs, so one missing from its needs could fail and still merge.
 # Every other job under `jobs:` in ci.yml, read by its indentation, must be in ci-ok's needs.
