@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# Tests for check-lanes.sh, the lanes of .devflow/check.sh, with fake areas and a fake memory limit.
+# Run: bash scripts/dev/check-lanes.test.sh
+set -uo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+pass=0 fail=0
+check() { # name, condition result[, what came out]
+  if [ "$2" = 0 ]; then
+    pass=$((pass + 1)); echo "ok   $1"
+  else
+    fail=$((fail + 1)); echo "FAIL $1"
+    [ -z "${3:-}" ] || printf '%s\n' "$3" | sed 's/^/     /'
+  fi
+}
+
+# memory <bytes|max>: a fake cgroup whose limit is that, on a machine with 16 GiB.
+memory() {
+  rm -rf "$tmp/cg" && mkdir -p "$tmp/cg"
+  echo "$1" > "$tmp/cg/memory.max"
+  echo "MemTotal:       16777216 kB" > "$tmp/cg/meminfo"
+  export LANES_CGROUP="$tmp/cg" LANES_MEMINFO="$tmp/cg/meminfo"
+}
+GiB=1073741824
+
+# lanes <script>: the script run in a fresh shell with check-lanes.sh sourced, its output in
+# $tmp/out and its status in rc.
+lanes() {
+  bash -c "set -uo pipefail; . '$here/check-lanes.sh'; $1" > "$tmp/out" 2>&1
+  rc=$?
+}
+
+# --- The memory --------------------------------------------------------------------------------
+memory $((6 * GiB))
+check "the memory is the worker's own limit" $([ "$(bash -c ". '$here/check-lanes.sh'; lanes_memory")" = $((6 * GiB)) ]; echo $?)
+memory max
+check "no limit is the machine's memory" $([ "$(bash -c ". '$here/check-lanes.sh'; lanes_memory")" = $((16 * GiB)) ]; echo $?)
+rm -rf "$tmp/cg" && mkdir -p "$tmp/cg/memory"
+echo 9223372036854771712 > "$tmp/cg/memory/memory.limit_in_bytes"
+echo "MemTotal:       3145728 kB" > "$tmp/cg/meminfo"
+check "cgroup v1's limit is read, and never more than the machine has" \
+  $([ "$(bash -c ". '$here/check-lanes.sh'; lanes_memory")" = $((3 * GiB)) ]; echo $?)
+
+# --- At once, and in turn ----------------------------------------------------------------------
+# meet <me> <other>: an area that waits up to 10 seconds for the other to have started.
+cat > "$tmp/areas.sh" << 'EOF'
+meet() {
+  touch "$T/$1"
+  for _ in $(seq 1 100); do [ -e "$T/$2" ] && { echo "$1 met $2"; return 0; }; sleep 0.1; done
+  echo "$1 never met $2"; return 1
+}
+# alone <name>: an area that fails when another runs beside it, and logs its start.
+alone() {
+  echo "$1" >> "$T/order"
+  mkdir "$T/busy" 2> /dev/null || { echo "$1 ran beside another"; return 1; }
+  sleep 0.3
+  rmdir "$T/busy"
+}
+fails() { echo "$1 ran"; echo "$1" >> "$T/ran"; return 3; }
+passes() { echo "$1 ran"; echo "$1" >> "$T/ran"; }
+# talk <name> <lines>: prints its lines slowly, so another area's print between them.
+talk() { local i; for i in $(seq 1 "$2"); do echo "$1 line $i"; sleep 0.01; done; [ "$1" != loud ]; }
+EOF
+export T="$tmp/t"
+fresh() { rm -rf "$T" && mkdir -p "$T"; }
+
+memory $((4 * GiB))
+fresh
+lanes ". '$tmp/areas.sh'; lane_area 1 one meet one two; lane_area 2 two meet two one; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+check "the long areas run at once" \
+  $([ "$rc" = 0 ] && grep -q '^rc=0$' "$tmp/out" && grep -q '^one met two$' "$tmp/out" && grep -q '^two met one$' "$tmp/out" \
+    && grep -q '^ok one (' "$tmp/out" && grep -q '^ok two (' "$tmp/out" && grep -q 'run at once' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
+
+memory $((4 * GiB - 1))
+fresh
+lanes ". '$tmp/areas.sh'; lane_area 1 a1 alone a1; lane_area 2 b1 alone b1; lane_area 1 a2 alone a2; lane_area 2 b2 alone b2; lanes_run; echo \"rc=\$?\""
+check "little memory runs them in turn" \
+  $(grep -q '^rc=0$' "$tmp/out" && [ "$(tr '\n' ' ' < "$T/order")" = "a1 a2 b1 b2 " ] && grep -q 'run in turn' "$tmp/out"; echo $?) \
+  "$(cat "$tmp/out"; cat "$T/order" 2> /dev/null)"
+
+memory $((8 * GiB))
+fresh
+lanes ". '$tmp/areas.sh'; lane_area 1 bad fails bad; lane_area 1 after passes after; lane_area 2 other passes other; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+check "one failing area fails the check and stops no other" \
+  $(grep -q '^rc=1$' "$tmp/out" && [ "$(sort "$T/ran" | tr '\n' ' ')" = "after bad other " ] \
+    && grep -q '^FAIL bad (' "$tmp/out" && grep -q '^ok after (' "$tmp/out" && grep -q '^ok other (' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
+
+# --- The output --------------------------------------------------------------------------------
+memory $((8 * GiB))
+fresh
+lanes ". '$tmp/areas.sh'; lane_area 1 loud talk loud 150; lane_area 2 quiet talk quiet 150; lane_area 2 last passes last; lanes_run"
+# whole <name> <heading>: the heading, then exactly the area's own lines, one after the other.
+whole() {
+  awk -v h="$2" -v n="$1" '
+    $0 == h { inside = 1; next }
+    inside && $0 ~ "^" n " line " { if ($0 != n " line " (++seen)) bad = 1; next }
+    inside { inside = 0 }
+    END { exit (bad || seen != 150) }
+  ' "$tmp/out"
+}
+line_of() { grep -n -m 1 -x -- "$1" "$tmp/out" | cut -d: -f1; }
+ends="$(grep -n '^end ' "$tmp/out" | tail -n 1 | cut -d: -f1)"
+check "each area's output is whole" \
+  $([ "$rc" = 1 ] && whole loud "=== loud, failed" && whole quiet "=== quiet" \
+    && grep -q '^start loud$' "$tmp/out" && grep -q '^end loud: FAIL' "$tmp/out" && grep -q '^end quiet: ok' "$tmp/out" \
+    && [ "$(line_of "=== quiet")" -lt "$(line_of "=== loud, failed")" ] && [ "$ends" -lt "$(line_of "=== loud, failed")" ] \
+    && [ "$(grep -c '^loud line ' "$tmp/out")" = 150 ]; echo $?) "$(head -n 20 "$tmp/out")"
+
+# --- The pictures ------------------------------------------------------------------------------
+# A browser suite of four processes, each writing its pictures, beside an area of the other lane.
+cat >> "$tmp/areas.sh" << 'EOF'
+suite() {
+  local p
+  for p in 1 2 3 4; do
+    ( sleep "0.$p"; touch "$T/shots/page$p-desktop.png" "$T/shots/page$p-phone.png" ) &
+  done
+  wait
+}
+EOF
+memory $((8 * GiB))
+fresh
+mkdir -p "$T/shots" && touch "$T/shots/stale-desktop.png"
+lanes ". '$tmp/areas.sh'; lanes_pictures \"\$T/shots\"; lane_area 1 dotnet passes dotnet; lane_area 2 e2e suite; lanes_run"
+emptied="$(sed -n '/^e2e_area() {/,/^}/p' "$repo/.devflow/check.sh" | grep -c 'screenshots')"
+before="$(grep -n 'lanes_pictures e2e/screenshots' "$repo/.devflow/check.sh" | head -n 1 | cut -d: -f1)"
+runs="$(grep -n '^lanes_run' "$repo/.devflow/check.sh" | head -n 1 | cut -d: -f1)"
+check "the pictures are emptied once" \
+  $([ "$rc" = 0 ] && [ ! -e "$T/shots/stale-desktop.png" ] && [ "$(ls "$T/shots" | wc -l)" = 8 ] \
+    && [ "$emptied" = 0 ] && [ -n "$before" ] && [ -n "$runs" ] && [ "$before" -lt "$runs" ]; echo $?) \
+  "$(cat "$tmp/out"; ls "$T/shots"; echo "e2e_area empties: $emptied, check.sh empties at $before, runs the lanes at $runs")"
+
+# --- Stopping ----------------------------------------------------------------------------------
+# A check with an area in each lane that never ends, one of them in a session of its own, as e2e
+# starts the services, ended as the worker ends it.
+memory $((8 * GiB))
+fresh
+mark="$((RANDOM + 40000))"
+cat > "$tmp/stopped.sh" << EOF
+set -uo pipefail
+. '$here/check-lanes.sh'
+trap lanes_stop EXIT
+trap 'exit 1' INT TERM
+hang() { sleep ${mark}1 & setsid sleep ${mark}2 & touch "\$T/\$1"; wait; }
+lane_area 1 one hang one
+lane_area 2 two hang two
+lanes_run
+EOF
+bash "$tmp/stopped.sh" > "$tmp/out" 2>&1 &
+check_pid=$!
+for _ in $(seq 1 100); do [ -e "$T/one" ] && [ -e "$T/two" ] && break; sleep 0.1; done
+started="$(pgrep -f "sleep ${mark}" | wc -l)"
+kill -TERM "$check_pid"
+wait "$check_pid"
+sleep 0.5
+left="$(ps -e -o stat= -o args= | grep -v '^Z' | grep -c "[s]leep ${mark}")"
+check "a check that is stopped leaves nothing running" $([ "$started" = 4 ] && [ "$left" = 0 ]; echo $?) \
+  "started $started, left $left"$'\n'"$(cat "$tmp/out")"
+pkill -f "sleep ${mark}" 2> /dev/null
+
+echo "$pass passed, $fail failed"
+[ "$fail" = 0 ]
