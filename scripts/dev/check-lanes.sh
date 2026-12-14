@@ -141,7 +141,7 @@ lanes_tree() {
 
 # lanes_alive <pid...>: whether any of them still runs, a zombie not counted.
 lanes_alive() {
-  ps -o stat= -p "$(IFS=,; echo "$*")" 2> /dev/null | grep -qv '^Z'
+  ps -o stat= -p "$(IFS=,; echo "$*")" 2> /dev/null | grep -v '^Z' > /dev/null
 }
 
 # Every process under the lanes is stopped first, then the tree is read again, so none can start

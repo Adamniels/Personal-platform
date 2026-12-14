@@ -514,7 +514,7 @@ done
 # own, so the worker and CI choose the same tests.
 bad_callers=""
 for f in .github/workflows/ci.yml .devflow/check.sh scripts/dev/gate.sh; do
-  grep -vE '^[[:space:]]*#' "$repo/$f" | grep -q 'scripts/ci/dotnet-tests\.sh pick' || bad_callers="$bad_callers $f:pick"
+  grep -vE '^[[:space:]]*#' "$repo/$f" | grep 'scripts/ci/dotnet-tests\.sh pick' > /dev/null || bad_callers="$bad_callers $f:pick"
 done
 grep -q 'tests: ${{ fromJSON(needs.changes.outputs.dotnet_tests)\[matrix.service.name\]' "$repo/.github/workflows/ci.yml" \
   || bad_callers="$bad_callers ci.yml:matrix"
