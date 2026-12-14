@@ -3509,6 +3509,9 @@ def test_a_card_with_changes_is_fixed_and_reviewed_again(
     # Round 2's fix, and a review that approves it: the card waits for the
     # owner, and its page shows both rounds.
     second = _fake_fix(page, base_url, project, _fix_report())
+    # CI passed on it, and the project waits for me, so the approved card is mine.
+    _waits_for_me(page, base_url, project, "always")
+    _stage_ci(page, devflow_world, second["head_commit"], [check_run("test")])
     _fake_review(page, base_url, project, _verdict("approve"))
     page.reload()
     expect(page.get_by_text("Waiting for you", exact=True).first).to_be_visible()
