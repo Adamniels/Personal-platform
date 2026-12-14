@@ -40,6 +40,7 @@ jobs:
       e2e: ${{ steps.areas.outputs.e2e }}
       e2e_tests: ${{ steps.areas.outputs.e2e_tests }}
       dotnet_services: ${{ steps.areas.outputs.dotnet_services }}
+      dotnet_tests: ${{ steps.areas.outputs.dotnet_tests }}
       hosted: ${{ steps.areas.outputs.hosted }}
     steps:
       - uses: actions/checkout@v7
@@ -72,6 +73,7 @@ jobs:
           if [ -z "$base" ]; then
             bash scripts/ci/changed-areas.sh --all >> "$GITHUB_OUTPUT"
             echo "e2e_tests=all" >> "$GITHUB_OUTPUT"
+            echo "dotnet_tests={}" >> "$GITHUB_OUTPUT"
           else
             # Captured first, so a failing git fails this job instead of feeding changed-areas.sh
             # empty input, which would read as "nothing changed" and pass. Which areas run, and which
@@ -86,6 +88,16 @@ jobs:
               tests="${tests:-none}"
             fi
             echo "e2e_tests=$tests" >> "$GITHUB_OUTPUT"
+            # Which tests of each C# service run, as dotnet-tests.sh picks them, by the service's name,
+            # for dotnet.yml's input tests; a service missing from it runs every test.
+            picked='{}'
+            while IFS= read -r svc; do
+              name="$(jq -r .name <<< "$svc")"
+              dir="$(jq -r .dir <<< "$svc")"
+              one="$(printf '%s\n' "$files" | bash scripts/ci/dotnet-tests.sh pick "$dir")"
+              picked="$(jq -c --arg n "$name" --arg t "$one" '.[$n] = $t' <<< "$picked")"
+            done < <(grep '^dotnet_services=' <<< "$areas" | cut -d= -f2- | jq -c '.[]')
+            echo "dotnet_tests=$picked" >> "$GITHUB_OUTPUT"
           fi
           cat "$GITHUB_OUTPUT"
 
@@ -160,6 +172,7 @@ jobs:
       app_url: ${{ matrix.service.app_url }}
       owner_password: ${{ matrix.service.owner_password }}
       app_password: ${{ matrix.service.app_password }}
+      tests: ${{ fromJSON(needs.changes.outputs.dotnet_tests)[matrix.service.name] || 'all' }}
 
   # The hosted images built and checked, only when the change reaches what they are built from, as
   # changed-areas.sh decides, since the build adds minutes to every run that has it. The short suite

@@ -2,7 +2,8 @@
 # Checks that CI tests the committed lockfiles: every cargo command in a workflow that resolves
 # dependencies passes --locked, every job that runs `uv run` sets UV_LOCKED to 1, and npm installs
 # only with `npm ci`, and every `dotnet restore` passes --locked-mode while `dotnet build` and
-# `dotnet test` pass --no-restore, so the one restore is the locked one. The commands in infra/services.json, which e2e.yml and the agents run through
+# `dotnet test` pass --no-restore, here and in scripts/ci/dotnet-tests.sh, which runs dotnet.yml's
+# tests, so the one restore is the locked one. The commands in infra/services.json, which e2e.yml and the agents run through
 # scripts/dev/services.sh, are held to the same: cargo with --locked, and `uv run` with
 # UV_LOCKED=1 in front, since they also run outside any job's env. Without them cargo, uv and npm resolve again when a lockfile does not match
 # its manifest, and the push goes green. Every Dockerfile in the repository is held to the rules
@@ -163,8 +164,9 @@ real=("$workflows"/*.yml)
 check "cargo steps pass --locked" "checked 6" cargo_unlocked "${real[@]}"
 check "uv jobs set UV_LOCKED" "checked 5" uv_unlocked "${real[@]}"
 check "npm installs with npm ci" "checked 3" npm_unlocked "${real[@]}"
-# dotnet.yml's restore, build and test, and the same three in libs.yml's C# job.
-check "dotnet restores locked, and builds and tests without restoring" "checked 6" dotnet_unlocked "${real[@]}"
+# dotnet.yml's restore and build, the same three with the tests in libs.yml's C# job, and the two
+# tests scripts/ci/dotnet-tests.sh runs for dotnet.yml: the solution, and a project.
+check "dotnet restores locked, and builds and tests without restoring" "checked 7" dotnet_unlocked "${real[@]}" "$here/dotnet-tests.sh"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -505,9 +507,9 @@ devflow/README.md:4: devflow/docs/missing.md" broken_links "$tmp/links" devflow/
 
 # pg_disk <file>...: prints, per file and step in order, each Postgres setting the step turns off
 # with ALTER SYSTEM, its reload, the host it reaches through PGHOST and its condition, and the
-# name of a step that runs `dotnet test`. dotnet.yml's own throwaway Postgres, the service
-# container on 127.0.0.1, is to stop waiting for the disk as a worker's does, before the tests, and
-# only when the service has one. Comment lines are skipped.
+# name of a step that runs `dotnet test`, itself or through scripts/ci/dotnet-tests.sh. dotnet.yml's
+# own throwaway Postgres, the service container on 127.0.0.1, is to stop waiting for the disk as a
+# worker's does, before the tests, and only when the service has one. Comment lines are skipped.
 pg_disk() {
   awk '
     function base(f) { sub(/.*\//, "", f); return f }
@@ -521,7 +523,7 @@ pg_disk() {
       printf "%s: %s: %s off, on %s if %s\n", base(FILENAME), step, s, host, cond
     }
     /pg_reload_conf\(\)/ { printf "%s: %s: reload\n", base(FILENAME), step }
-    /dotnet test/ { printf "%s: %s: dotnet test\n", base(FILENAME), step }
+    /dotnet test|dotnet-tests\.sh" run/ { printf "%s: %s: dotnet test\n", base(FILENAME), step }
   ' "$@"
 }
 

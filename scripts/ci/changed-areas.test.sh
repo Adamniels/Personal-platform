@@ -287,6 +287,14 @@ reach "a C# service's page leaves its service out: Review" "$(areas web e2e)" "r
 reach "a C# service's page's lockfile also reaches hosted" "$(areas web e2e hosted)" "devflow/web/package-lock.json"
 reach "a page of the brain keeps running the brain" "$(areas brain web e2e)" "Brain/web/src/main.tsx"
 reach "the rest of a C# service runs it" "$(areas e2e dotnet=devflow)" "devflow/src/DevFlow/Program.cs"
+# The worker, the machine program and a C# service's tests run on no platform e2e starts.
+reach "the worker sets no e2e" "$(areas dotnet=devflow)" "devflow/src/DevFlow.Worker/Program.cs"
+reach "the machine program sets no e2e" "$(areas dotnet=devflow)" "devflow/src/DevFlow.Machine/Program.cs"
+reach "Dev flow's tests alone set no e2e" "$(areas dotnet=devflow)" "devflow/tests/DevFlow.Tests/Support.cs
+devflow/tests/DevFlow.Worker.Tests/RunnerTests.cs"
+reach "Review's tests alone set no e2e" "$(areas dotnet=review)" "review/tests/Review.Tests/DeckTests.cs"
+reach "the protocol the service reads still sets e2e" "$(areas e2e dotnet=devflow)" "devflow/src/DevFlow.Protocol/CheckFailures.cs"
+reach "a folder named like the worker's is the service's" "$(areas e2e dotnet=devflow)" "devflow/src/DevFlow.WorkerX/x.cs"
 
 # a contract reaches who reads it
 reach "a contract reaches who reads it: token" "$(areas core canary brain libs e2e dotnet=review,devflow)" "contracts/token/token.jwt"

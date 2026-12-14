@@ -1028,6 +1028,26 @@ DEVFLOW_APP_DATABASE_URL="postgres://devflow_app:$(grep '^DEVFLOW_APP_PASSWORD='
   dotnet test --no-build --no-restore -c Release
 ```
 
+That runs every test, as a full run does. A change runs only the tests it reaches, picked by
+`scripts/ci/dotnet-tests.sh` from the changed paths, the same in CI, in Dev flow's check and in the
+gate; restore, format and build still cover the whole solution. A change to the worker,
+`src/DevFlow.Worker/`, runs `tests/DevFlow.Worker.Tests` alone, and one to the machine program,
+`src/DevFlow.Machine/`, `tests/DevFlow.Machine.Tests`; neither runs e2e. A changed test file runs
+its own classes, read from the file, each whole, and any class that uses one of them by a member. A
+changed helper under `tests/DevFlow.Tests/`, which the other two projects run against, runs every
+test, and one under the worker's or the machine program's tests that project whole. The service
+itself, `src/DevFlow/` and `src/DevFlow.Protocol/`, its migrations, `libs/dotnet/`, a contract it
+reads and anything else here run every test: the service is not divided by folder, since its
+folders call each other. Which projects a source folder runs is a table in the script that its
+test holds to the `.csproj` references, so a new reference fails there until the table follows. To
+run what it picks for your branch, from this folder after the build, with the two variables above:
+
+```zsh
+bash ../scripts/ci/dotnet-tests.sh run "$(git diff --name-only origin/main | bash ../scripts/ci/dotnet-tests.sh pick devflow)"
+```
+
+A run by class fails when a class it picked ran no test.
+
 The tests that need a database each get one of their own, from `Databases.DevFlow` in
 `tests/DevFlow.Tests/Harness/TestDatabase.cs`, the harness `PlatformData.Testing` holds, see
 `libs/dotnet/PlatformData/README.md`, through the Postgres superuser's string,

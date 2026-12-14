@@ -1,7 +1,8 @@
 # One C# folder's checks: restore against the lock files, format, build with the analyzers as the
-# linter, and tests, against a real Postgres when the service has a database. Called by ci.yml once
-# for each C# service in infra/services.json whose code or dependencies changed, with the fields
-# changed-areas.sh reads from its manifest entry, so a C# service is checked by its entry alone.
+# linter, and the tests the change reaches, as scripts/ci/dotnet-tests.sh picks them, against a real
+# Postgres when the service has a database. Called by ci.yml once for each C# service in
+# infra/services.json whose code or dependencies changed, with the fields changed-areas.sh reads
+# from its manifest entry, so a C# service is checked by its entry alone.
 # The C# libraries under libs/dotnet/ are checked by libs.yml with the same steps.
 name: .NET
 
@@ -56,6 +57,12 @@ on:
         description: The variable the init script reads the app's password from.
         type: string
         default: ""
+      tests:
+        description: >-
+          Which tests run, as scripts/ci/dotnet-tests.sh pick prints them for the change: `all`,
+          every test project whole, or test projects each whole or by class.
+        type: string
+        default: all
 
 # Read only: no job here writes to the repository or to GitHub.
 permissions:
@@ -176,11 +183,16 @@ jobs:
           export "$OWNER_URL_VAR=postgres://$OWNER:ci-only-owner@127.0.0.1:5432/$DATABASE"
           bash -c "$MIGRATE"
 
-      # The superuser, for a test harness that creates a database per test, only on this step.
+      # The tests ci.yml picked with scripts/ci/dotnet-tests.sh, as Dev flow's check runs them: every
+      # test project whole for `all`, or only those the change reaches, each whole or by class. Restore,
+      # format and build above cover the whole solution whatever is picked. The superuser, for a test
+      # harness that creates a database per test, only on this step.
       - name: Test
+        env:
+          TESTS: ${{ inputs.tests }}
         run: |
           set -euo pipefail
           if [ -n "${ADMIN_URL_VAR:-}" ]; then
             export "$ADMIN_URL_VAR=postgres://postgres:ci-only-superuser@127.0.0.1:5432/postgres"
           fi
-          dotnet test --no-build --no-restore -c Release
+          bash "$GITHUB_WORKSPACE/scripts/ci/dotnet-tests.sh" run "$TESTS"
