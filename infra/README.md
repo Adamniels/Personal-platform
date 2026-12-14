@@ -176,12 +176,12 @@ with one entry per service in start order.
 | `port`     | the port it listens on, an integer, unique                                                 |
 | `health`   | optional, a path through Caddy that answers `200` without a token once it is up; a service without one is not waited for |
 | `language` | `rust`, `python` or `dotnet`                                                                |
-| `area`     | the area `scripts/ci/changed-areas.sh` prints for a change under `dir`; `dotnet` for a C# service, and only for one, which puts it in `dotnet_services` instead |
+| `area`     | the area `scripts/ci/changed-areas.sh` prints for a change under `dir`, except its `docs/`, which runs nothing; `dotnet` for a C# service, and only for one, which puts it in `dotnet_services` instead, and whose `web/` runs the frontends and its browser tests and not the service |
 | `migrate`  | optional, the command run from `dir` to apply its migrations                               |
 | `start`    | the command run from `dir` to start it in the foreground; it may use `$HOST`, 127.0.0.1 unless the caller sets it, and `$PORT`, the entry's port |
 | `database` | optional: `name`, its `owner` and `app` roles, `owner_password` and `app_password`, the names of their variables in `.env`, `owner_url`, the variable `migrate` reads the owner's URL from, and optionally `app_url`, the one `start` reads the app's URL from |
 | `ci`       | optional, for a C# service with a database: `{"init_script": "infra/postgres/initdb/<name>.sh"}`, the script `.github/workflows/dotnet.yml` creates its database and roles with |
-| `e2e`      | optional, its own e2e tests: globs under `e2e/`, such as `["tests/test_review*.py"]`. Dev flow's check and the local gate run them, with the tests every page shares, for a change under `dir`; a service without the field gets the whole suite, as the core does, since every test signs in through it. CI always runs the whole suite. See `scripts/dev/e2e-scope.sh` |
+| `e2e`      | optional, its own e2e tests: globs under `e2e/`, such as `["tests/test_review*.py"]`. CI, Dev flow's check and the local gate run them, with the tests every page shares, for a change under `dir`, its `web/` included, so a page's change runs the tests that photograph it, and for a contract the service reads; a service without the field gets the whole suite, as the core does, since every test signs in through it. A full run takes the whole suite. See `scripts/dev/e2e-scope.sh` |
 
 Each `uv run` in a command has `UV_LOCKED=1` in front and each `cargo` command `--locked`, as
 `scripts/ci/workflows-locked.test.sh` checks, since they also run outside CI's environment.
@@ -190,7 +190,7 @@ It is read through `scripts/dev/services.sh` alone, which lists the services and
 `migrate` or `start` with its database URL built from `.env`, never printed. Its readers:
 
 - `scripts/dev/reset-db.sh`, which recreates every database it lists;
-- `scripts/ci/changed-areas.sh`, which maps each folder to its CI area, and sets every area when
+- `scripts/ci/changed-areas.sh`, which maps each folder to its CI area, and runs everything when
   `services.json` itself changes, so a pull request cannot drop its own service to skip its checks;
   and lists each C# service to check in `dotnet_services`, with the fields `dotnet.yml` takes, so
   `ci.yml` runs `dotnet.yml` once for each;

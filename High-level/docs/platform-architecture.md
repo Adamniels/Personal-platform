@@ -530,19 +530,23 @@ it for that key; and `claims.json`, the claims and key id a verifier should expe
 signatures are deterministic, so a change to the bytes fails the core's test, and the files are
 regenerated on purpose, with `UPDATE_CONTRACTS=1 cargo test --test token_contract` from `Core/`,
 and the diff reviewed; `contracts/README.md` says more. Continuous integration's change detection,
-`scripts/ci/changed-areas.sh`, maps `contracts/` to every area that tests against it: the core,
-canary, the brain and the acceptance suite.
+`scripts/ci/changed-areas.sh`, maps each folder of `contracts/` to those who read it: the token to
+the core, canary, the brain, the libraries, every C# service and the acceptance suite, and the
+other folders to their readers alone, as its header lists.
 
 **What it costs, and how it is paid.** Every push would build and test every service, so
-continuous integration runs only what a change touches. `.github/workflows/ci.yml` is the single
+continuous integration runs only what a change can break. `.github/workflows/ci.yml` is the single
 entry point: it works out from the diff which areas changed, with `scripts/ci/changed-areas.sh`,
+and which browser tests run, with `scripts/dev/e2e-scope.sh`, the same two Dev flow's check uses,
 runs each changed area's workflow, and ends in `ci-ok`, a job that always runs and passes only when
 every job it judged passed or was skipped. Among them is `hosted`, which builds the hosted images
 and checks a throwaway copy of them, run only when a change reaches what the images are built from,
 see "In CI" in `infra/hosted/README.md`. That one check is what branch protection requires, since
 a required check that only runs on some paths would block every pull request outside them. A
-card's pull request runs only what it touches, and a feature's pull request into `main`, which
-`scripts/ci/run-kind.sh` tells apart by its branch, runs every area, so the whole cost is paid once
+card's pull request runs only what it reaches: documentation nothing, a page its frontend and the
+browser tests that photograph it, a workflow its own area. Every path is named by a rule, and a path
+no rule names runs everything, so a new folder is never left unchecked. A feature's pull request
+into `main`, which `scripts/ci/run-kind.sh` tells apart by its branch, runs every area, so the whole cost is paid once
 per feature and no failure is hidden by a card running less. A push to `main` runs nothing, and
 everything runs on `main` once a night instead, only when something landed since the last night,
 `.github/workflows/nightly.yml`, which also saves the caches pull requests read from `main`. The number of languages is not itself a cost, since each directory keeps its own toolchain and lockfile

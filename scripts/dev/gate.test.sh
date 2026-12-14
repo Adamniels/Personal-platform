@@ -84,7 +84,7 @@ check "a canary change runs canary's checks and e2e, and no check of the core, t
     && called "uv run ruff format --check @ canary" && called "uv run pytest @ canary" \
     && ! called "cargo fmt" && ! called "uv run mypy" && ! called "dotnet build" && said "gate: passed"; echo $?)
 check "its e2e runs only canary's tests and the shared ones, against the dev stack's origin" \
-  $(called "uv run pytest --base-url https://platform.test:8443 tests/test_canary.py tests/test_front_page.py tests/test_look.py @ e2e" \
+  $(called "uv run pytest tests/test_canary.py tests/test_front_page.py tests/test_look.py --base-url https://platform.test:8443 @ e2e" \
     && called "uv run ruff check @ e2e" && called "uv run ruff format --check @ e2e"; echo $?)
 check "the platform is started first: frontends built, Caddy recreated, every service migrated" \
   $(called "npm ci @ design/ui" && called "npm run build @ devflow/web" \
@@ -110,6 +110,14 @@ check "a core change runs the core's steps and the whole e2e suite" \
 
 setup; gate
 check "a branch with no change runs nothing and passes" $([ "$rc" = 0 ] && [ ! -s "$FAKE_LOG" ] && said "gate: passed"; echo $?)
+
+setup; mkdir -p "$R/newthing"; echo y > "$R/newthing/x"; commit newthing; gate
+# Each area runs; whether the stand-ins pass is the cases above.
+check "a path no rule names runs every area and the whole e2e suite, and says so" \
+  $(for a in core canary brain libs scripts web dotnet-review dotnet-devflow e2e; do grep -qE "^(ok|FAIL) $a( |\$)" <<<"$out" || { echo 1; exit; }; done \
+    && grep -q "no rule names newthing/x, so everything runs" <<<"$out" && called "uv run pytest --base-url https://platform.test:8443 @ e2e"; echo $?)
+setup; mkdir -p "$R/docs"; echo y > "$R/docs/x.md"; echo y > "$R/devflow/README.md"; commit docs; gate
+check "documentation runs nothing" $([ "$rc" = 0 ] && [ ! -s "$FAKE_LOG" ] && said "gate: passed"; echo $?)
 
 # --- Uncommitted work is gated --------------------------------------------------------------------------------------
 setup; echo y >> "$R/canary/src/main"; echo new > "$R/canary/src/new"; gate
@@ -154,7 +162,7 @@ done
 
 setup; echo y >> "$R/canary/src/main"; commit canary; export FAKE_DOWN=1; gate
 check "a platform that never answers fails e2e at once, without running the suite" \
-  $([ "$rc" = 1 ] && grep -q "^FAIL e2e" <<<"$out" && grep -q "never answered 200" <<<"$out" && ! called "uv run pytest --base-url"; echo $?)
+  $([ "$rc" = 1 ] && grep -q "^FAIL e2e" <<<"$out" && grep -q "never answered 200" <<<"$out" && ! called "--base-url"; echo $?)
 
 setup; echo y >> "$R/Core/src/main"; commit core; gate
 check "no password reaches the output or a log" \

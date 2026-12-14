@@ -33,13 +33,13 @@
 # failing step ends its own area.
 #
 # e2e runs the files scripts/dev/e2e-scope.sh picks for the same paths, or the whole suite when it prints
-# `all`; CI runs the whole suite on every push. First the platform is started from the working tree: any
-# service still listening from this clone is stopped, every frontend is built (unless web passed in this
-# call), Caddy is recreated so it reads the branch's Caddyfile, every service is migrated and started in the
-# background with its log in the log directory, and every health path must answer 200 through Caddy within
-# three minutes. If one does not, e2e fails at once with each service's log tail: the suite never runs against
-# a stack that is not up. e2e/screenshots/ is emptied first, so the PNGs the suite writes are this run's. The
-# services are stopped when the gate ends, unless --keep-running.
+# `all`, as CI's e2e job does; a path no rule of changed-areas.sh names runs everything. First the platform
+# is started from the working tree: any service still listening from this clone is stopped, every frontend
+# is built (unless web passed in this call), Caddy is recreated so it reads the branch's Caddyfile, every
+# service is migrated and started in the background with its log in the log directory, and every health path
+# must answer 200 through Caddy within three minutes. If one does not, e2e fails at once with each service's
+# log tail: the suite never runs against a stack that is not up. e2e/screenshots/ is emptied first, so the
+# PNGs the suite writes are this run's. The services are stopped when the gate ends, unless --keep-running.
 #
 # The cache. An area that passed is recorded by a key: a hash of the area's name, this script, the manifest,
 # the scripts that pick the areas, and the content, as it is in the working tree, of every file that can reach
@@ -114,9 +114,9 @@ paths_of() {
     core) echo "Core contracts infra/postgres .github/workflows/core.yml" ;;
     canary) echo "canary contracts libs .github/workflows/canary.yml" ;;
     brain) echo "Brain contracts infra/postgres libs .github/workflows/brain.yml" ;;
-    libs) echo "libs .github/workflows/libs.yml .github/workflows/dotnet.yml" ;;
-    dotnet-*) echo "$2 libs/dotnet contracts infra/postgres .github/workflows/dotnet.yml" ;;
-    web) echo "design $(bash scripts/ci/frontends.sh | tr '\n' ' ') .github/workflows/web.yml scripts/ci/frontends.sh" ;;
+    libs) echo "libs contracts .github/workflows/libs.yml .github/workflows/dotnet.yml" ;;
+    dotnet-*) echo "$2 libs/dotnet contracts infra/postgres .devflow .github/workflows/dotnet.yml" ;;
+    web) echo "design contracts $(bash scripts/ci/frontends.sh | tr '\n' ' ') .github/workflows/web.yml scripts/ci/frontends.sh" ;;
     *) echo "." ;;
   esac
 }
@@ -337,12 +337,15 @@ e2e_area() {
   cd e2e
   rm -f screenshots/*.png
   run uv run playwright install chromium
+  # The files, as e2e.yml runs them: none for `all`, the whole suite.
+  local files=""
   case "$1" in
-    all) run uv run pytest --base-url "$origin" ;;
+    all) ;;
     "") echo "== no e2e test reaches this change" ;;
-    # shellcheck disable=SC2086
-    *) run uv run pytest --base-url "$origin" $1 ;;
+    *) files="$1" ;;
   esac
+  # shellcheck disable=SC2086
+  [ -z "$1" ] || run uv run pytest $files --base-url "$origin"
   run uv run ruff check
   run uv run ruff format --check
 }

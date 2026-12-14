@@ -91,12 +91,18 @@ feature into `main`.
 ## The check and the gate
 
 Every card is judged by the project's check, `.devflow/check.sh`, which the worker runs itself and
-whose result Dev flow reads, never the agent's word. It runs what CI runs for the change, scoped to
-what the change can reach by `scripts/ci/changed-areas.sh`, and e2e by `scripts/dev/e2e-scope.sh`,
-which names the tests a change can reach: a service's own, declared in `infra/services.json`, and
-the ones every page shares, or the whole suite for a change that reaches every page.
+whose result Dev flow reads, never the agent's word. It runs what CI runs for the change: the areas
+the change can break, by `scripts/ci/changed-areas.sh`, and the browser tests, by
+`scripts/dev/e2e-scope.sh`, which picks whole files: a service's own, declared in
+`infra/services.json`, and the ones every page shares, or the whole suite for a change that reaches
+every page. So documentation runs nothing, a page runs `web`, the browser tests of its service
+and every other file that opens the page and photographs it, such as the shell's, and a contract
+runs the services that read it. Every path is named by a rule there, and a path no rule names runs everything, so a new folder is checked in full
+until it has a rule; the script's header lists them. Neither the check nor CI has a rule of its own,
+so the worker and CI choose the same. Only on a worker, a change under `.devflow/`, an empty diff and
+an unknown base run everything, since the check itself may have changed.
 
-CI runs a card's pull request the same way, scoped by its diff, whether it goes into a feature's
+CI runs a card's pull request the same way, scoped by its diff and with the same browser tests, whether it goes into a feature's
 branch or into `main`. A feature's pull request into `main`, from `feature-<number>` or
 `feature-<number>-<words>`, runs everything: every area, every C# service, the whole browser
 suite once and `hosted`, so a card may run less without a feature hiding a failure. So does a run
