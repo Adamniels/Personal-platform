@@ -37,6 +37,8 @@ finished, the worker runs it itself and uses its result, not your word:
 
 {{check}}
 
+{{wait}}
+
 ## Deciding
 
 Nobody answers a question while you work, so never ask one. Where a conflict can be resolved more

@@ -5283,6 +5283,17 @@ project with pages; and answer in the report's form. The card's number, title an
 body are quoted inside a fenced block longer than any run of backticks in them, and the check in
 one of its own, so neither can end its quote.
 
+Right after how to work stands "Waiting for something long", `Briefs/waiting.md`, filled in as it
+is, with no placeholders: ending a turn ends the run, so never end one while something needed is
+still running or write that the work will continue later; one command may take at most 10 minutes,
+so what takes longer runs in the background with its output and exit code written to a file, and is
+waited for with foreground commands that each loop for up to about 9 minutes; and time left is no
+reason to report `stopped`. Every brief whose agent runs the check holds it once, word for word: the
+build, a card's fix, which is built from this template, a feature's fix, `feature-fixer.md`, and
+the two conflicts, `conflict.md` and `card-conflict.md`, where it stands after "What to do" and the
+check it ends with. The reader, the reviewers and the setup run no check and do not hold it. See
+"The brief quotes the card as it was picked" in `docs/devflow-architecture.md` for why.
+
 For a card of a feature the brief gains, after the card, "The feature", the parent's number,
 title and body as picked, fenced, with "The feature is what your card belongs to, written by the
 owner. The card is your work: build the card, and nothing else of the feature."; then "What the
