@@ -220,12 +220,15 @@ e2e_area() {
   cd e2e
   rm -f screenshots/*.png
   run uv run playwright install chromium
+  # The files, as e2e.yml runs them: none for `all`, the whole suite.
+  local files=""
   case "$1" in
-    all) run uv run pytest --base-url "$origin" ;;
+    all) ;;
     "") echo "== no e2e test reaches this change" ;;
-    # shellcheck disable=SC2086
-    *) run uv run pytest --base-url "$origin" $1 ;;
+    *) files="$1" ;;
   esac
+  # shellcheck disable=SC2086
+  [ -z "$1" ] || run uv run pytest $files --base-url "$origin"
   run uv run ruff check
   run uv run ruff format --check
 }

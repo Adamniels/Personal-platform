@@ -38,6 +38,7 @@ jobs:
       scripts: ${{ steps.areas.outputs.scripts }}
       web: ${{ steps.areas.outputs.web }}
       e2e: ${{ steps.areas.outputs.e2e }}
+      e2e_tests: ${{ steps.areas.outputs.e2e_tests }}
       dotnet_services: ${{ steps.areas.outputs.dotnet_services }}
       hosted: ${{ steps.areas.outputs.hosted }}
     steps:
@@ -70,11 +71,21 @@ jobs:
 
           if [ -z "$base" ]; then
             bash scripts/ci/changed-areas.sh --all >> "$GITHUB_OUTPUT"
+            echo "e2e_tests=all" >> "$GITHUB_OUTPUT"
           else
             # Captured first, so a failing git fails this job instead of feeding changed-areas.sh
-            # empty input, which would read as "nothing changed" and pass.
+            # empty input, which would read as "nothing changed" and pass. Which areas run, and which
+            # browser tests, is the two scripts' alone, as in Dev flow's check: no rule for a path
+            # lives here. A path no rule names runs everything, and changed-areas.sh says which.
             files="$(git -c core.quotepath=false diff --name-only --no-renames "$base...HEAD")"
-            printf '%s\n' "$files" | bash scripts/ci/changed-areas.sh >> "$GITHUB_OUTPUT"
+            areas="$(printf '%s\n' "$files" | bash scripts/ci/changed-areas.sh)"
+            printf '%s\n' "$areas" >> "$GITHUB_OUTPUT"
+            tests=none
+            if grep -qx 'e2e=true' <<< "$areas"; then
+              tests="$(printf '%s\n' "$files" | bash scripts/dev/e2e-scope.sh | tr '\n' ' ' | sed 's/ $//')"
+              tests="${tests:-none}"
+            fi
+            echo "e2e_tests=$tests" >> "$GITHUB_OUTPUT"
           fi
           cat "$GITHUB_OUTPUT"
 
@@ -123,6 +134,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     uses: ./.github/workflows/e2e.yml
+    with:
+      tests: ${{ needs.changes.outputs.e2e_tests }}
 
   # One run of dotnet.yml per C# service whose code or dependencies changed, each with the fields
   # of its manifest entry, so a C# service added later needs no change here.

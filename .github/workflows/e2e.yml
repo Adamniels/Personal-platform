@@ -3,9 +3,20 @@
 name: E2E
 
 on:
-  # Called by ci.yml, which decides from the diff whether it runs.
+  # Called by ci.yml, which decides from the diff whether it runs, and which files: those
+  # scripts/dev/e2e-scope.sh picks, as Dev flow's check runs them, or the whole suite on a full run.
   workflow_call:
+    inputs:
+      # The test files, relative to e2e/ and separated by spaces, `all` for the whole suite, or
+      # `none` when no test reaches the change and only the lint runs.
+      tests:
+        type: string
+        default: all
   workflow_dispatch:
+    inputs:
+      tests:
+        type: string
+        default: all
 
 # Read only: no job here writes to the repository or to GitHub.
 permissions:
@@ -166,9 +177,22 @@ jobs:
         working-directory: e2e
         run: uv run playwright install --with-deps chromium
 
+      # Whole files, never single tests. The names reach the shell through env, and are split into
+      # words with globbing off.
       - name: Run the suite
         working-directory: e2e
-        run: uv run pytest
+        env:
+          TESTS: ${{ inputs.tests || 'all' }}
+        run: |
+          set -euf
+          files=""
+          case "$TESTS" in
+            none) echo "no browser test reaches this change, so only the lint runs"; exit 0 ;;
+            all) echo "the whole suite" ;;
+            *) files="$TESTS"; echo "the files e2e-scope.sh picked: $files" ;;
+          esac
+          # shellcheck disable=SC2086
+          uv run pytest $files
 
       - name: Lint
         working-directory: e2e
