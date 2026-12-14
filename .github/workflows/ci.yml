@@ -9,6 +9,19 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Called by nightly.yml, which asks for a full run and for the whole browser suite against the
+  # containers too.
+  workflow_call:
+    inputs:
+      # Every area, every C# service and hosted, whatever the event, as scripts/ci/run-kind.sh
+      # prints for a feature's pull request into main.
+      full:
+        type: boolean
+        default: false
+      # The suite hosted.yml runs against the containers, its HOSTED_SUITE: short or whole.
+      hosted_suite:
+        type: string
+        default: short
 
 # Read only: no job here writes to the repository or to GitHub.
 permissions:
@@ -35,10 +48,12 @@ jobs:
       # A feature's pull request into main, and a run started by hand, run every area, every C#
       # service and hosted, by scripts/ci/run-kind.sh, so a whole feature runs everything before it
       # merges while its cards run what their diff reaches. A new branch has no previous commit to
-      # diff against (before is all zeros), so its push runs everything too. The head's name is
-      # chosen by whoever opened the pull request, so it reaches the scripts only through env.
+      # diff against (before is all zeros), so its push runs everything too. A caller asking for a
+      # full run, nightly.yml, gets one whatever its event. The head's name is chosen by whoever
+      # opened the pull request, so it reaches the scripts only through env.
       - id: areas
         env:
+          FULL: ${{ inputs.full }}
           EVENT: ${{ github.event_name }}
           HEAD_REF: ${{ github.head_ref }}
           BASE_REF: ${{ github.base_ref }}
@@ -46,6 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           kind="$(bash scripts/ci/run-kind.sh)"
+          if [ "${FULL:-}" = true ]; then kind=full; fi
           echo "run: $kind"
           base=""
           if [ "$kind" = full ]; then
@@ -138,13 +154,14 @@ jobs:
 
   # The hosted images built and checked, only when the change reaches what they are built from, as
   # changed-areas.sh decides, since the build adds minutes to every run that has it. The short suite
-  # against the containers, a full run too: the whole suite runs once, in e2e.
+  # against the containers, a feature's full run too: the whole suite runs once, in e2e. The nightly
+  # run asks for the whole suite here as well, through the input hosted_suite.
   hosted:
     needs: changes
     if: needs.changes.outputs.hosted == 'true'
     uses: ./.github/workflows/hosted.yml
     with:
-      suite: short
+      suite: ${{ inputs.hosted_suite || 'short' }}
 
   # Fails unless every job above succeeded or was skipped. Runs even when one of them failed
   # or was cancelled, which is what `always()` is for.
