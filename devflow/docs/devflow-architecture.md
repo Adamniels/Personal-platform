@@ -1504,6 +1504,19 @@ again and could carry an edit made since by someone else. A change the owner mak
 that has not started at the next read, within a minute. Comparing the record before building on a
 card again and before merging stays with the later parts.
 
+The brief also says what ending a turn means, in "Waiting for something long",
+`src/DevFlow/Briefs/waiting.md`, which every brief whose agent runs the check holds, word for word.
+The agent is one headless run whose last answer is the report, see "The agent interface" in
+`devflow/README.md`: when it ends its turn, Claude Code asks for the report at once, and nothing it
+was waiting for brings it back. On 2026-12-14 the build of #624 started a check of about 15 minutes
+in the background, wrote "The baseline check is still running; I'll continue once it finishes.",
+ended its turn, and reported `stopped` with most of its 120 minutes left, though the code it had
+written passed the whole check. So the passage tells the agent never to end a turn while something
+it needs runs, to wait for what takes longer than a foreground command may, 10 minutes, with
+foreground commands that loop until it has ended, and that time left is no reason to report
+`stopped`. Dev flow does not start the agent again after a report given too early: that would change
+how a run is judged, and waits for the passage not being enough.
+
 **The rules are the program's, the facts are the project's**, as the spec's "Decided" has it. The
 brief is one template, the same for every project: how to work, tests first and one commit per
 task, never to push or touch the code host, never to ask but to decide and record each decision,

@@ -163,7 +163,9 @@ public sealed record ReaderAgain(IReadOnlyList<string> Missing, string? Note, IR
 
 /// <summary>
 /// The briefs an agent gets, <c>developer.md</c>, <c>reviewer.md</c>, <c>conflict.md</c>,
-/// <c>feature-reviewer.md</c>, <c>feature-fixer.md</c> and <c>reader.md</c> beside this file, embedded in the assembly: the same text for every project, filled with one card, or
+/// <c>feature-reviewer.md</c>, <c>feature-fixer.md</c> and <c>reader.md</c> beside this file, with
+/// the passages several share, <c>looking.md</c>, <c>tested.md</c> and <c>waiting.md</c>, the last
+/// in every brief whose agent runs the check, embedded in the assembly: the same text for every project, filled with one card, or
 /// for a conflict one feature, and its project's facts.
 /// The card's title and body, and for a card of a feature the parent's, are the only text from
 /// GitHub in either, each quoted inside a fenced block longer than any run of backticks in them,
@@ -178,6 +180,8 @@ public static class Brief
     private static readonly Lazy<string> ReviewerTemplate = new(() => Embedded("reviewer"));
 
     private static readonly Lazy<string> LookingTemplate = new(() => Embedded("looking"));
+
+    private static readonly Lazy<string> WaitingTemplate = new(() => Embedded("waiting"));
 
     private static readonly Lazy<string> TestedTemplate = new(() => Embedded("tested"));
 
@@ -406,6 +410,7 @@ public static class Brief
             ["touches"] = Touches(feature.Touches, "feature", "##"),
             ["fix"] = WhatToFix(fix, opening, "feature"),
             ["check"] = Fenced("sh", facts.Check),
+            ["wait"] = WaitingTemplate.Value,
             ["look"] = Looking(facts),
             ["ci"] = Ci(facts.CiChanges, "feature", "in `follow_ups`"),
             ["branch"] = facts.Branch,
@@ -543,6 +548,7 @@ public static class Brief
             ["touches"] = Touches(feature.Touches, "feature", "###"),
             ["files"] = files,
             ["check"] = Fenced("sh", facts.Check),
+            ["wait"] = WaitingTemplate.Value,
             ["branch"] = facts.Branch,
             ["default"] = facts.DefaultBranch,
         });
@@ -572,6 +578,7 @@ public static class Brief
             ["feature"] = parent,
             ["files"] = Files(facts.Files, "the card's branch"),
             ["check"] = Fenced("sh", facts.Check),
+            ["wait"] = WaitingTemplate.Value,
             ["branch"] = facts.Branch,
             ["base"] = facts.DefaultBranch,
         });
@@ -602,6 +609,7 @@ public static class Brief
             ["answers"] = Answers(reading?.Answers ?? [], reading?.Answered ?? false),
             ["fix"] = fix,
             ["check"] = Fenced("sh", facts.Check),
+            ["wait"] = WaitingTemplate.Value,
             ["look"] = Looking(facts),
             ["ci"] = Ci(facts.CiChanges, "card", "in `follow_ups`"),
             ["branch"] = facts.Branch,

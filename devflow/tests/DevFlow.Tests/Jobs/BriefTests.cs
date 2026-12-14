@@ -1069,4 +1069,67 @@ public sealed class BriefTests
         .Replace(facts.Job.ToString("D"), "<job>", StringComparison.Ordinal)
         .Replace(facts.Start, "<start>", StringComparison.Ordinal)
         .Replace(facts.Url, "<url>", StringComparison.Ordinal);
+
+    /// <summary>The passage on waiting for something long, as <c>src/DevFlow/Briefs/waiting.md</c>
+    /// holds it, so its wording lives in one place.</summary>
+    private static string Waiting() =>
+        File.ReadAllText(Repository.Path("devflow", "src", "DevFlow", "Briefs", "waiting.md")).Trim();
+
+    private static int Count(string text, string part)
+    {
+        var count = 0;
+        for (var at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + part.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Every brief whose agent runs the check, a build, a card's fix, a feature's fix, a feature's
+    /// conflict and a card's conflict, says once, word for word, that ending a turn ends the run and
+    /// how to wait for a command longer than one may take, as Settled in #638: the build of #624
+    /// ended its turn while its check ran and reported <c>stopped</c> with time left.
+    /// </summary>
+    [Fact]
+    public void EveryBriefThatRunsTheCheckSaysHowToWait()
+    {
+        var waiting = Waiting();
+        Assert.StartsWith("## Waiting for something long\n\n", waiting, StringComparison.Ordinal);
+        var fix = new FixInput(1, null, null, ["Name it EmptyList."], 3);
+        var briefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["build"] = Brief.Developer(Card, Facts),
+            ["card's fix"] = Brief.Fixer(Card, Facts, fix),
+            ["feature's fix"] = Brief.FeatureFixer(Feature, Facts, fix),
+            ["feature's conflict"] = Brief.Conflict(Feature, Conflict),
+            ["card's conflict"] = Brief.CardConflict(Card, Feature, Conflict),
+        };
+        foreach (var (kind, brief) in briefs)
+        {
+            Assert.True(Count(brief, waiting) == 1, kind);
+        }
+    }
+
+    /// <summary>The briefs whose agent runs no check, the reader, the reviewer, the feature's
+    /// reviewer, the setup and the setup's reviewer, say nothing of waiting.</summary>
+    [Fact]
+    public void ABriefThatRunsNoCheckSaysNothingOfWaiting()
+    {
+        var review = new ReviewFacts(new string('a', 40), Facts.Branch, "main");
+        var briefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["reader"] = Brief.Reader(Feature, [Card], new ReaderFacts(Facts.Branch)),
+            ["reviewer"] = Brief.Reviewer(Card, review),
+            ["feature's reviewer"] = Brief.FeatureReviewer(Feature, new FeatureReviewFacts(new string('a', 40), Facts.Branch, "main", false)),
+            ["setup"] = Brief.Setup(new SetupFacts("devflow/setup", "main")),
+            ["setup's reviewer"] = Brief.SetupReviewer(review),
+        };
+        foreach (var (kind, brief) in briefs)
+        {
+            Assert.False(brief.Contains("Waiting for something long", StringComparison.Ordinal), kind);
+            Assert.False(brief.Contains("Ending your turn ends the run", StringComparison.Ordinal), kind);
+        }
+    }
 }
