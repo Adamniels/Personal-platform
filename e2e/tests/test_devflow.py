@@ -2895,6 +2895,9 @@ def test_a_card_page_tells_its_story(
         page, base_url, devflow_world, verdict=_verdict("changes", [read_once])
     )
     fixed = _fake_fix(page, base_url, project, _fix_report())
+    # CI passed on it, and the project waits for me, so the approved card is mine.
+    _waits_for_me(page, base_url, project, "always")
+    _stage_ci(page, devflow_world, fixed["head_commit"], [check_run("test")])
     _fake_review(page, base_url, project, _verdict("approve"))
     pull = _opened(page)
 
