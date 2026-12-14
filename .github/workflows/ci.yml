@@ -39,6 +39,7 @@ jobs:
       web: ${{ steps.areas.outputs.web }}
       e2e: ${{ steps.areas.outputs.e2e }}
       e2e_tests: ${{ steps.areas.outputs.e2e_tests }}
+      e2e_parts: ${{ steps.areas.outputs.e2e_parts }}
       dotnet_services: ${{ steps.areas.outputs.dotnet_services }}
       dotnet_tests: ${{ steps.areas.outputs.dotnet_tests }}
       dotnet_parts: ${{ steps.areas.outputs.dotnet_parts }}
@@ -101,9 +102,10 @@ jobs:
           echo "e2e_tests=$tests" >> "$GITHUB_OUTPUT"
           echo "dotnet_tests=$picked" >> "$GITHUB_OUTPUT"
 
-          # The jobs each C# service's tests run in, as scripts/ci/parts.sh prints them for what was
-          # picked, by its name, for dotnet.yml's input parts. A long choice is divided, a short one
-          # is one job.
+          # The jobs each long suite runs in, as scripts/ci/parts.sh prints them for what was picked:
+          # the browser tests' for e2e.yml, and each C# service's, by its name, for dotnet.yml's
+          # input parts. A long choice is divided, a short one is one job.
+          echo "e2e_parts=$(bash scripts/ci/parts.sh e2e "$tests")" >> "$GITHUB_OUTPUT"
           parts='{}'
           while IFS= read -r svc; do
             name="$(jq -r .name <<< "$svc")"
@@ -162,6 +164,7 @@ jobs:
     uses: ./.github/workflows/e2e.yml
     with:
       tests: ${{ needs.changes.outputs.e2e_tests }}
+      parts: ${{ needs.changes.outputs.e2e_parts }}
 
   # One run of dotnet.yml per C# service whose code or dependencies changed, each with the fields
   # of its manifest entry, so a C# service added later needs no change here. Each runs its format job

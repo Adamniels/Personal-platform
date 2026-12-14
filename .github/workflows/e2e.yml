@@ -12,19 +12,35 @@ on:
       tests:
         type: string
         default: all
+      # The parts the tests run in, as scripts/ci/parts.sh prints them, such as `[1,2,3,4]`: a job
+      # each, running its share of the tests with pytest --part.
+      parts:
+        type: string
+        default: "[1]"
   workflow_dispatch:
     inputs:
       tests:
         type: string
         default: all
+      parts:
+        type: string
+        default: "[1]"
 
 # Read only: no job here writes to the repository or to GitHub.
 permissions:
   contents: read
 
 jobs:
+  # A job per part, each bringing up its own stack and running its share of the tests, see "Running
+  # in parallel" in e2e/README.md. Every part runs even when another fails, so one run shows every
+  # failure.
   acceptance:
+    name: suite ${{ matrix.part }} of ${{ strategy.job-total }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts || '[1]') }}
     timeout-minutes: 30
 
     # Throwaway values for a stack that lives as long as the job. Each
@@ -177,12 +193,14 @@ jobs:
         working-directory: e2e
         run: uv run playwright install --with-deps chromium
 
-      # Whole files, never single tests. The names reach the shell through env, and are split into
-      # words with globbing off.
+      # Whole files are picked, never single tests, and this part runs its share of the tests pytest
+      # collects from them. The names reach the shell through env, and are split into words with
+      # globbing off.
       - name: Run the suite
         working-directory: e2e
         env:
           TESTS: ${{ inputs.tests || 'all' }}
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
           set -euf
           files=""
@@ -192,13 +210,16 @@ jobs:
             *) files="$TESTS"; echo "the files e2e-scope.sh picked: $files" ;;
           esac
           # shellcheck disable=SC2086
-          uv run pytest $files
+          uv run pytest --part "$PART" $files
 
+      # Once, in the first part, since it reads every file whatever the part runs.
       - name: Lint
+        if: matrix.part == 1
         working-directory: e2e
         run: uv run ruff check
 
       - name: Format
+        if: matrix.part == 1
         working-directory: e2e
         run: uv run ruff format --check
 
@@ -210,10 +231,11 @@ jobs:
             tail -n 100 "$RUNNER_TEMP/$name.log" || true
           done
 
+      # Under a name of its own for each part, since two artifacts cannot share one.
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.part }}-of-${{ strategy.job-total }}
           path: e2e/screenshots/
           if-no-files-found: warn

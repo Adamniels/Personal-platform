@@ -36,8 +36,8 @@ check "a part that failed fails ci-ok" 1 "dotnet: failure" '{"changes":{"result"
 # The jobs in parts must keep every part running when one fails, or one run would hide the
 # failures of the parts it cancelled, and a cancelled part must still reach ci-ok as a failure.
 workflows="$here/../../.github/workflows"
-for wf in dotnet.yml; do
-  if grep -q 'fromJSON(inputs.parts)' "$workflows/$wf" && grep -q 'fail-fast: false' "$workflows/$wf"; then
+for wf in dotnet.yml e2e.yml; do
+  if grep -q 'fromJSON(inputs.parts' "$workflows/$wf" && grep -q 'fail-fast: false' "$workflows/$wf"; then
     echo "ok   $wf runs every part even when one fails"; pass=$((pass + 1))
   else
     echo "FAIL $wf runs every part even when one fails"; fail=$((fail + 1))
