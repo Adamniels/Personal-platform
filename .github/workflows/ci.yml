@@ -5,9 +5,9 @@
 name: CI
 
 on:
+  # Not on a push to main: a card ran what it reaches and its feature ran everything just before it
+  # merged, and nightly.yml runs everything on main once a night when something landed.
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
   # Called by nightly.yml, which asks for a full run and for the whole browser suite against the
   # containers too.
@@ -47,9 +47,8 @@ jobs:
 
       # A feature's pull request into main, and a run started by hand, run every area, every C#
       # service and hosted, by scripts/ci/run-kind.sh, so a whole feature runs everything before it
-      # merges while its cards run what their diff reaches. A new branch has no previous commit to
-      # diff against (before is all zeros), so its push runs everything too. A caller asking for a
-      # full run, nightly.yml, gets one whatever its event. The head's name is chosen by whoever
+      # merges while its cards run what their diff reaches. A caller asking for a full run,
+      # nightly.yml, gets one whatever its event. The head's name is chosen by whoever
       # opened the pull request, so it reaches the scripts only through env.
       - id: areas
         env:
@@ -57,7 +56,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           HEAD_REF: ${{ github.head_ref }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           kind="$(bash scripts/ci/run-kind.sh)"
@@ -68,8 +66,6 @@ jobs:
             : # no diff to read: every area, below
           elif [ "$EVENT" = pull_request ]; then
             base="origin/$BASE_REF"
-          elif [ "$EVENT" = push ] && ! printf '%s' "$BEFORE" | grep -qE '^0+$'; then
-            base="$BEFORE"
           fi
 
           if [ -z "$base" ]; then
