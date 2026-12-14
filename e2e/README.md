@@ -54,6 +54,23 @@ line's two tests, which read and replace the hosted copy's one status file. A lo
 pytest-xdist's `xdist_group`, which 3.8.0 cannot apply under pytest 9: it renames each test's node
 id in a field pytest 9 no longer reads, so the grouping silently does nothing.
 
+CI also divides the suite over several jobs, each bringing up a stack of its own. `--part <i>/<n>`,
+an option of `conftest.py`, keeps the `i`-th of `n` shares of the tests pytest collected, once the
+marks have left out what the run does not run: runs of tests next to each other, so a file's tests
+mostly stay in one part and its fixtures are not paid for in every part, and the shares differ by
+one test at most. Every worker of a part collects the same tests in the same order, so each keeps
+the same share, and a new test is always in one part. `tests/test_parts.py` holds it, with no
+platform. How many parts a run takes is `scripts/ci/parts.sh`'s: four for the whole suite, or when
+Dev flow's files are picked, and one for a short list of files, since each part pays about three
+minutes to bring up its stack. Every part runs even when another fails, so one run shows every
+failure, each is a job named such as "e2e / suite 2 of 4", and each uploads its pictures as the
+artifact `screenshots-<i>-of-<n>`, since two artifacts cannot share a name. Without `--part`, as on
+a worker and the gate, the whole of what was picked runs in one go.
+
+```zsh
+uv run pytest --part 2/4
+```
+
 ## Fixtures
 
 - `base_url` is the one address the suite uses: `https://platform.test` by default, set in
