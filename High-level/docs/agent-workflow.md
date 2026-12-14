@@ -102,6 +102,17 @@ until it has a rule; the script's header lists them. Neither the check nor CI ha
 so the worker and CI choose the same. Only on a worker, a change under `.devflow/`, an empty diff and
 an unknown base run everything, since the check itself may have changed.
 
+Within a C# service, `scripts/ci/dotnet-tests.sh` picks from the same paths which test projects
+run, each whole or by class, for CI's `dotnet.yml`, the check and the gate alike; restore, format
+and build always cover the whole solution. A test project runs for a source folder it references,
+by a table in the script that its test holds to the `.csproj` files: Dev flow's worker and machine
+program run their own tests alone, and set no browser tests either. A changed test file runs the
+classes it holds, read from the file, and the classes that use them; a helper runs every project
+that uses it, and a removed test file its project. The service's own source, a contract it reads
+and anything else under it run every test, since a service is not divided by folder: its folders
+call each other, and a list of who calls whom would go stale and miss failures silently. A run by
+class fails when a class it picked ran no test.
+
 CI runs a card's pull request the same way, scoped by its diff and with the same browser tests, whether it goes into a feature's
 branch or into `main`. A feature's pull request into `main`, from `feature-<number>` or
 `feature-<number>-<words>`, runs everything: every area, every C# service, the whole browser
