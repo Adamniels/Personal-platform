@@ -7,6 +7,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# The threshold is check-lanes.sh's own, whatever the shell that runs the scripts area set.
+unset LANES_MIN_MEMORY
 pass=0 fail=0
 check() { # name, condition result[, what came out]
   if [ "$2" = 0 ]; then
@@ -67,14 +69,14 @@ EOF
 export T="$tmp/t"
 fresh() { rm -rf "$T" && mkdir -p "$T"; }
 
-memory $((4 * GiB))
+memory $((6 * GiB))
 fresh
 lanes ". '$tmp/areas.sh'; lane_area 1 one meet one two; lane_area 2 two meet two one; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
 check "the long areas run at once" \
   $([ "$rc" = 0 ] && grep -q '^rc=0$' "$tmp/out" && grep -q '^one met two$' "$tmp/out" && grep -q '^two met one$' "$tmp/out" \
     && grep -q '^ok one (' "$tmp/out" && grep -q '^ok two (' "$tmp/out" && grep -q 'run at once' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
 
-memory $((4 * GiB - 1))
+memory $((6 * GiB - 1))
 fresh
 lanes ". '$tmp/areas.sh'; lane_area 1 a1 alone a1; lane_area 2 b1 alone b1; lane_area 1 a2 alone a2; lane_area 2 b2 alone b2; lanes_run; echo \"rc=\$?\""
 check "little memory runs them in turn" \

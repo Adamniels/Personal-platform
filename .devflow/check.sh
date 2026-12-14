@@ -21,7 +21,7 @@
 # by two at once; the areas then leave those steps out. Then the areas, in two lanes, by
 # scripts/dev/check-lanes.sh: the core, canary, the brain, the libraries and the C# services in one,
 # the scripts, the frontends and e2e in the other, each lane in this order, both on the one Postgres.
-# The lanes run at once when the worker's own memory limit is at least 4 GiB, and in turn otherwise,
+# The lanes run at once when the worker's own memory limit is at least 6 GiB, and in turn otherwise,
 # so a worker with Dev flow's default of 2 GB runs as before; they also run in turn after a failed
 # setup, when each area does its own setup again. A line is printed as each area starts and ends,
 # an area's output when it passes, and the failed areas' output last, then a line per area. The

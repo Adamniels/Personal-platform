@@ -22,14 +22,16 @@
 #
 # The memory is the worker's own limit, its cgroup's memory.max (v2) or memory.limit_in_bytes (v1),
 # under LANES_CGROUP, /sys/fs/cgroup by default, or the machine's memory in LANES_MEMINFO,
-# /proc/meminfo, when there is no limit, whichever is less. At least LANES_MIN_MEMORY bytes, 4 GiB
+# /proc/meminfo, when there is no limit, whichever is less. At least LANES_MIN_MEMORY bytes, 6 GiB
 # by default, runs the lanes at once; a worker with Dev flow's default of 2 GB runs them in turn.
+# Measured on 2026-12-14, on a worker of 8 processors: Dev flow's C# tests hold about 2 GiB and the
+# browser tests with the platform about 3.2 GiB, so the two side by side need more than 4 GiB.
 #
 # Needs bash, flock and ps, from util-linux and procps; Linux only, as the check is.
 
 LANES_CGROUP="${LANES_CGROUP:-/sys/fs/cgroup}"
 LANES_MEMINFO="${LANES_MEMINFO:-/proc/meminfo}"
-LANES_MIN_MEMORY="${LANES_MIN_MEMORY:-4294967296}"
+LANES_MIN_MEMORY="${LANES_MIN_MEMORY:-6442450944}"
 
 lanes_queue=() lanes_of=() lanes_names=() lanes_pids=() lanes_summary="" lanes_dir="" lanes_turn=0
 
