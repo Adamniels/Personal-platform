@@ -543,7 +543,9 @@ see "In CI" in `infra/hosted/README.md`. That one check is what branch protectio
 a required check that only runs on some paths would block every pull request outside them. A
 card's pull request runs only what it touches, and a feature's pull request into `main`, which
 `scripts/ci/run-kind.sh` tells apart by its branch, runs every area, so the whole cost is paid once
-per feature and no failure is hidden by a card running less. The number of languages is not itself a cost, since each directory keeps its own toolchain and lockfile
+per feature and no failure is hidden by a card running less. A push to `main` runs nothing, and
+everything runs on `main` once a night instead, only when something landed since the last night,
+`.github/workflows/nightly.yml`, which also saves the caches pull requests read from `main`. The number of languages is not itself a cost, since each directory keeps its own toolchain and lockfile
 and nothing tries to build them as one graph. Continuous integration runs cargo with `--locked`,
 uv with `UV_LOCKED=1` and npm only as `npm ci`, so the lockfile is what gets tested, and a manifest changed without its
 lockfile fails instead of resolving again, which `scripts/ci/workflows-locked.test.sh` holds the
