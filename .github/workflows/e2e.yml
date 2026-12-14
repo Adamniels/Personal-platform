@@ -100,6 +100,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
+          # The npm packages every frontend installs, kept between runs by their lock files, which
+          # npm ci still installs from exactly.
+          cache: npm
+          cache-dependency-path: "**/package-lock.json"
 
       # Every frontend is built before the services start, so the pages they
       # serve exist, and design/ui's install also provides the axe-core the
@@ -147,6 +151,9 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: libs/dotnet/PlatformAuth/global.json
+          # The NuGet packages the C# services restore before they migrate and start.
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
 
       # Every service in infra/services.json, in its order: migrated as its
       # owner role, then started in the background as its app role, each
