@@ -2,7 +2,8 @@
 # Checks that the hosted stack in infra/hosted/ agrees with the files the dev stack and the
 # services already describe: the service manifest, infra/services.json; the dev registry,
 # infra/features.toml; and the dev Caddyfile, infra/Caddyfile. It also checks the Dockerfiles
-# install only from lockfiles. It reads files only and needs no Docker; infra/hosted/check.sh runs
+# install only from lockfiles, and that check.sh's short suite opens every page and holds every
+# hosted_only test. It reads files only and needs no Docker; infra/hosted/check.sh runs
 # it first. See infra/hosted/README.md.
 # The same checks run on broken copies of the files, so they cannot pass by matching nothing.
 # Run: bash infra/hosted/tests/agree.test.sh
@@ -22,7 +23,8 @@ bad() { echo "FAIL $1"; [ -n "${2:-}" ] && echo "     $2"; fail=$((fail + 1)); }
 FILES="infra/services.json infra/features.toml infra/Caddyfile
 infra/hosted/compose.yaml infra/hosted/Caddyfile infra/hosted/features.toml infra/hosted/.env.example
 Core/Dockerfile canary/Dockerfile Brain/Dockerfile review/Dockerfile devflow/Dockerfile
-devflow/worker.Dockerfile infra/hosted/proxy/Dockerfile"
+devflow/worker.Dockerfile infra/hosted/proxy/Dockerfile
+infra/hosted/check.sh"
 
 # block <compose file> <service>: prints the lines of one service's entry under `services:`,
 # without its first line, nothing when there is no such service.
@@ -257,6 +259,33 @@ check_no_worker_build() {
   return 0
 }
 
+# check.sh's short suite, its short_suite line, names tests/test_look.py, which opens every page, and
+# tests/test_front_page.py, which renders every feature's card, each file it names exists, and it
+# names every file in e2e/tests/ with a hosted_only test, which only the hosted copy can run.
+check_short_suite() {
+  local root="$1" line file named
+  line="$(grep -E '^short_suite="[^"]*"$' "$root/infra/hosted/check.sh")"
+  if [ "$(printf '%s\n' "$line" | grep -c .)" != 1 ]; then
+    echo "check.sh does not name one short suite"
+    return 0
+  fi
+  named="$(printf '%s' "$line" | sed -E 's/^short_suite="(.*)"$/\1/' | tr ' ' '\n' | grep .)"
+  for file in tests/test_look.py tests/test_front_page.py; do
+    grep -Fqx "$file" <<< "$named" || echo "the short suite does not name $file"
+  done
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    [ -f "$root/e2e/$file" ] || echo "the short suite names $file, which does not exist"
+  done <<< "$named"
+  for file in "$root"/e2e/tests/*.py; do
+    [ -f "$file" ] || continue
+    grep -qw hosted_only "$file" || continue
+    file="tests/${file##*/}"
+    grep -Fqx "$file" <<< "$named" || echo "$file has hosted_only tests the short suite leaves out"
+  done
+  return 0
+}
+
 # run <case> <check>: the check on the repository's own files.
 run() {
   local name="$1" got
@@ -276,6 +305,8 @@ expect() {
   done
   mkdir -p "$root/infra/postgres"
   cp -R "$repo/infra/postgres/initdb" "$root/infra/postgres/"
+  mkdir -p "$root/e2e"
+  cp -R "$repo/e2e/tests" "$root/e2e/"
   sed -E "$script" "$root/$file" > "$root/$file.new" && mv "$root/$file.new" "$root/$file"
   got="$("$check" "$root" 2>&1)"
   if grep -qE "$pattern" <<< "$got"; then
@@ -295,6 +326,7 @@ run no_dockerfile_installs_unlocked check_locked
 run the_compose_file_names_no_project check_no_project
 run the_compose_file_builds_no_devflow_worker check_no_worker_build
 run every_init_script_is_mounted_and_the_backup_role_last check_initdb
+run the_short_suite_opens_every_page check_short_suite
 
 expect "a service missing from compose" check_services "canary: no compose service" \
   infra/hosted/compose.yaml 's/^  canary:$/  kanary:/'
@@ -358,6 +390,16 @@ name: hosted'
 expect "the project's name in a comment" check_no_project "platform-hosted appears" \
   infra/hosted/compose.yaml '1i\
 # docker compose -p platform-hosted up'
+
+expect "a short suite without test_look.py" check_short_suite "does not name tests/test_look.py" \
+  infra/hosted/check.sh 's#^(short_suite=.*) ?tests/test_look.py#\1#'
+expect "a short suite naming a file that is not there" check_short_suite "names tests/test_front_pages.py, which does not exist" \
+  infra/hosted/check.sh 's#^(short_suite=.*)tests/test_front_page.py#\1tests/test_front_pages.py#'
+expect "a hosted_only test outside the short suite" check_short_suite "tests/test_nav.py has hosted_only tests" \
+  e2e/tests/test_nav.py '$a\
+@pytest.mark.hosted_only'
+expect "no short suite" check_short_suite "does not name one short suite" \
+  infra/hosted/check.sh '/^short_suite=/d'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

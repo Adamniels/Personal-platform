@@ -14,6 +14,10 @@
 # Run from the repository root: bash infra/hosted/check.sh
 # HOSTED_PROJECT names the project, hostedcheck unless set. It is never platform-hosted, the
 # real copy, and the script refuses that before running any docker command.
+# HOSTED_SUITE says how much of the acceptance suite runs: whole, every test but those marked
+# dev_stack_only, or short, the files short_suite names below, still without dev_stack_only. whole
+# when unset, so a run by hand is the whole suite; CI runs short, see "In CI" in the README. Any
+# other value is refused before running any docker command.
 # HOSTED_CHECK_LOGS, when set, names a directory: if a case has failed, the project's compose logs
 # and its containers' states are written there before the teardown, as CI's hosted job uploads them.
 #
@@ -29,6 +33,21 @@ fi
 case "$project" in
   "" | *[!a-z0-9_-]* | [!a-z0-9]*)
     echo "check.sh: HOSTED_PROJECT '$project' is not a compose project name" >&2
+    exit 2
+    ;;
+esac
+
+# The short suite: tests/test_look.py opens every page, tests/test_front_page.py renders every
+# feature's card and holds the hosted_only tests, which only this copy can run. One line, which
+# tests/agree.test.sh reads and holds to that.
+short_suite="tests/test_look.py tests/test_front_page.py"
+
+suite_kind="${HOSTED_SUITE:-whole}"
+case "$suite_kind" in
+  whole) selection="" ;;
+  short) selection="$short_suite" ;;
+  *)
+    echo "check.sh: HOSTED_SUITE '$suite_kind' is neither whole nor short" >&2
     exit 2
     ;;
 esac
@@ -209,7 +228,8 @@ wait_healthy() {
 # and the backup status file is read and replaced in the backup's container, through
 # E2E_BACKUP_STATUS_READ and E2E_BACKUP_STATUS_WRITE, see e2e/README.md.
 # It installs nothing: uv and Chromium must be there, as the dev gate expects them, and a missing
-# one is written to suite.reason. A test marked dev_stack_only is left out.
+# one is written to suite.reason. A test marked dev_stack_only is left out, and with HOSTED_SUITE
+# short every file but those short_suite names.
 suite() {
   if ! command -v uv > /dev/null 2>&1; then
     echo "uv is not on PATH, see e2e/README.md" > "$tmp/suite.reason"
@@ -230,13 +250,13 @@ with sync_playwright() as p:
     echo "backup now failed, its log is above" > "$tmp/suite.reason"
     return 1
   fi
-  echo "-- the acceptance suite, against $origin"
+  echo "-- the acceptance suite, $suite_kind, against $origin"
   local exec="docker compose -p $project --env-file '$env_file' -f infra/hosted/compose.yaml exec -T"
   if ! (cd "$repo/e2e" &&
     E2E_CORE_COMMAND="$exec core platform_core" \
       E2E_BACKUP_STATUS_READ="$exec backup cat /status/backup.json" \
       E2E_BACKUP_STATUS_WRITE="$exec backup sh -c 'cat > /status/backup.json.tmp && mv /status/backup.json.tmp /status/backup.json'" \
-      UV_LOCKED=1 uv run pytest --base-url "$origin" -m "not dev_stack_only"); then
+      UV_LOCKED=1 uv run pytest --base-url "$origin" -m "not dev_stack_only" $selection); then
     echo "uv run pytest exited non zero, its output is above" > "$tmp/suite.reason"
     return 1
   fi
@@ -391,8 +411,8 @@ stack() {
     bad no_container_runs_as_root "$bad_lines"
   fi
 
-  # the_acceptance_suite_passes_against_the_containers: every e2e test but those marked
-  # dev_stack_only passes against the front, after the cases above, so they have the stack fresh.
+  # the_acceptance_suite_passes_against_the_containers: every e2e test HOSTED_SUITE selects passes
+  # against the front, after the cases above, so they have the stack fresh.
   if suite; then
     ok the_acceptance_suite_passes_against_the_containers
   else

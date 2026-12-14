@@ -177,6 +177,13 @@ E2E_CORE_COMMAND="<exec> core platform_core" \
   uv run pytest --base-url https://platform.test:9443 -m "not dev_stack_only"
 ```
 
+With `HOSTED_SUITE=short`, as CI runs it, the command names `tests/test_look.py` and
+`tests/test_front_page.py` after `-m`, so only the pages, every feature's card and the
+`hosted_only` tests run; the browser suite against the platform started from the code is CI's
+`e2e` job's.
+Unset, as a run by hand, it is the whole suite. A new `hosted_only` test goes in one of those two
+files, or its file in `short_suite` in `check.sh`, which `infra/hosted/tests/agree.test.sh` holds.
+
 It installs nothing: `uv` and Playwright's Chromium must be there, as for a dev run, and it says so
 when one is missing. `platform.test` must resolve to `127.0.0.1`, as for a dev run; the port is the
 test front's. See "check.sh" in `infra/hosted/README.md`.
