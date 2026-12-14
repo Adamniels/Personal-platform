@@ -137,11 +137,14 @@ jobs:
       app_password: ${{ matrix.service.app_password }}
 
   # The hosted images built and checked, only when the change reaches what they are built from, as
-  # changed-areas.sh decides, since the build adds minutes to every run that has it.
+  # changed-areas.sh decides, since the build adds minutes to every run that has it. The short suite
+  # against the containers, a full run too: the whole suite runs once, in e2e.
   hosted:
     needs: changes
     if: needs.changes.outputs.hosted == 'true'
     uses: ./.github/workflows/hosted.yml
+    with:
+      suite: short
 
   # Fails unless every job above succeeded or was skipped. Runs even when one of them failed
   # or was cancelled, which is what `always()` is for.
