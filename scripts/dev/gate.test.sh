@@ -45,7 +45,7 @@ setup() {
   mkdir -p "$R/scripts/dev" "$R/scripts/ci" "$R/infra" "$R/.github" "$R/e2e/tests"
   R="$(cd "$R" && pwd -P)"   # macOS's /var is /private/var, and the fakes log the physical folder
   cp "$repo/scripts/dev/gate.sh" "$repo/scripts/dev/services.sh" "$repo/scripts/dev/e2e-scope.sh" "$R/scripts/dev/"
-  cp "$repo/scripts/ci/changed-areas.sh" "$repo/scripts/ci/frontends.sh" "$R/scripts/ci/"
+  cp "$repo/scripts/ci/changed-areas.sh" "$repo/scripts/ci/frontends.sh" "$repo/scripts/ci/dotnet-tests.sh" "$R/scripts/ci/"
   cp "$repo/infra/services.json" "$R/infra/"
   cp -R "$repo/.github/workflows" "$R/.github/"
   jq -r '.services[].dir' "$R/infra/services.json" | while IFS= read -r d; do mkdir -p "$R/$d/src"; echo x > "$R/$d/src/main"; done
@@ -96,6 +96,17 @@ check "a C# service's change runs its dotnet steps in its folder, and its migrat
   $([ "$rc" = 0 ] && said "ok dotnet-devflow" && ! said "ok dotnet-review" && called "dotnet restore --locked-mode @ devflow" \
     && called "dotnet format --verify-no-changes --no-restore @ devflow" && called "dotnet build --no-restore -c Release @ devflow" \
     && called "dotnet test --no-build --no-restore -c Release @ devflow"; echo $?)
+
+setup
+for p in DevFlow.Tests DevFlow.Worker.Tests; do
+  mkdir -p "$R/devflow/tests/$p"; echo '<Project><PackageReference Include="Microsoft.NET.Test.Sdk" /></Project>' > "$R/devflow/tests/$p/$p.csproj"
+done
+commit projects; git -C "$R" update-ref refs/remotes/origin/main HEAD
+mkdir -p "$R/devflow/src/DevFlow.Worker"; echo y > "$R/devflow/src/DevFlow.Worker/Runner.cs"; commit worker; gate
+check "a change to the worker runs only the worker's tests, as dotnet-tests.sh picks them" \
+  $([ "$rc" = 0 ] && said "gate: dotnet-devflow runs tests/DevFlow.Worker.Tests" && called "dotnet build --no-restore -c Release @ devflow" \
+    && called "dotnet test --no-build --no-restore -c Release tests/DevFlow.Worker.Tests @ devflow" \
+    && ! called "dotnet test --no-build --no-restore -c Release @ devflow"; echo $?)
 
 setup; mkdir -p "$R/infra/hosted"; echo y > "$R/infra/hosted/compose.yaml"; commit hosted; gate
 check "the hosted check is never run here: it is left to CI" \

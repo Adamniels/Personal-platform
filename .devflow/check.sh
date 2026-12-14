@@ -6,12 +6,13 @@
 # https://platform.test. hosted, which builds and runs the images, is not run: CI on GitHub runs it.
 #
 # What runs. With DEVFLOW_BASE_COMMIT, the paths the card changed since it are put to the
-# project's own scoping, the same CI's ci.yml uses: the areas to scripts/ci/changed-areas.sh and
-# the browser tests to scripts/dev/e2e-scope.sh, both with --worker, which runs everything for a
-# change under .devflow/, since the check itself changed. Every rule for a path lives in those two
-# scripts, never here, so the worker and CI choose the same; a path no rule names runs everything
-# there. An empty diff runs everything, and so does a run without DEVFLOW_BASE_COMMIT or with one
-# the clone does not have, on the check of the recipe and a trial. Every area runs even after one
+# project's own scoping, the same CI's ci.yml uses: the areas to scripts/ci/changed-areas.sh, the
+# browser tests to scripts/dev/e2e-scope.sh and each C# service's tests to
+# scripts/ci/dotnet-tests.sh, all with --worker, which runs everything for a change under
+# .devflow/, since the check itself changed. Every rule for a path lives in those three scripts,
+# never here, so the worker and CI choose the same; a path no rule names runs everything there.
+# An empty diff runs everything, and so does a run without DEVFLOW_BASE_COMMIT or with one the
+# clone does not have, on the check of the recipe and a trial. Every area runs even after one
 # fails, as CI's jobs do.
 #
 #   bash .devflow/check.sh
@@ -135,9 +136,10 @@ libs_area() {
   return "$status"
 }
 
-# dotnet_area <one object of changed-areas.sh's dotnet_services>, as dotnet.yml.
+# dotnet_area <one object of changed-areas.sh's dotnet_services> <the tests dotnet-tests.sh picked>,
+# as dotnet.yml.
 dotnet_area() {
-  local json="$1" name dir app_var admin
+  local json="$1" tests="$2" name dir app_var admin
   field() { jq -r ".$1" <<< "$json"; }
   name="$(field name)" dir="$(field dir)"
   if [ "$(field postgres)" = true ]; then
@@ -156,7 +158,7 @@ dotnet_area() {
     (cd "$root" && run bash scripts/dev/services.sh run "$name" migrate)
     export "$admin=$(admin_url)"
   fi
-  run dotnet test --no-build --no-restore -c Release
+  run bash "$root/scripts/ci/dotnet-tests.sh" run "$tests"
 }
 
 scripts_area() {
@@ -235,9 +237,17 @@ pg_start || { echo "check: Postgres did not start"; exit 1; }
 for a in core canary brain libs; do
   [ "$(area "$a")" = true ] && run_area "$a" "${a}_area"
 done
+# Which of its tests each C# service runs, picked by scripts/ci/dotnet-tests.sh from the same paths:
+# every test project whole when everything runs.
 while IFS= read -r svc; do
   [ -n "$svc" ] || continue
-  run_area "dotnet-$(jq -r .name <<< "$svc")" dotnet_area "$svc"
+  tests=all
+  if [ "$all" = 0 ]; then
+    tests="$(printf '%s\n' "$paths" | bash scripts/ci/dotnet-tests.sh pick --worker "$(jq -r .dir <<< "$svc")")" \
+      || { echo "check: dotnet-tests.sh failed"; exit 1; }
+  fi
+  echo "check: dotnet-$(jq -r .name <<< "$svc") runs $tests"
+  run_area "dotnet-$(jq -r .name <<< "$svc")" dotnet_area "$svc" "$tests"
 done < <(area dotnet_services | jq -c '.[]')
 for a in scripts web; do
   [ "$(area "$a")" = true ] && run_area "$a" "${a}_area"

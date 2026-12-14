@@ -385,5 +385,25 @@ for s in "" "tests/x;rm" "../x" "tests/X:A B"; do
   [ "$rc" != 0 ] && [ ! -s "$FAKE_LOG" ] && ok "a selection it cannot read runs nothing: '$s'" || bad "a selection it cannot read runs nothing: '$s'" "rc $rc"
 done
 
+# --- CI, the check and the gate run what it picks ----------------------------------------------
+# ci.yml, .devflow/check.sh and scripts/dev/gate.sh pick with this script, and dotnet.yml and the
+# dotnet areas of the check and the gate run its selection through it, never `dotnet test` of their
+# own, so the worker and CI choose the same tests.
+bad_callers=""
+for f in .github/workflows/ci.yml .devflow/check.sh scripts/dev/gate.sh; do
+  grep -vE '^[[:space:]]*#' "$repo/$f" | grep -q 'scripts/ci/dotnet-tests\.sh pick' || bad_callers="$bad_callers $f:pick"
+done
+grep -q 'tests: ${{ fromJSON(needs.changes.outputs.dotnet_tests)\[matrix.service.name\]' "$repo/.github/workflows/ci.yml" \
+  || bad_callers="$bad_callers ci.yml:matrix"
+for f in .github/workflows/dotnet.yml .devflow/check.sh scripts/dev/gate.sh; do
+  case "$f" in
+    *.yml) body="$(grep -vE '^[[:space:]]*#' "$repo/$f")" ;;
+    *) body="$(sed -n '/^dotnet_area()/,/^}/p' "$repo/$f" | grep -vE '^[[:space:]]*#')" ;;
+  esac
+  grep -q 'scripts/ci/dotnet-tests\.sh" run' <<< "$body" || bad_callers="$bad_callers $f:run"
+  grep -q 'dotnet test' <<< "$body" && bad_callers="$bad_callers $f:own-dotnet-test"
+done
+if [ -z "$bad_callers" ]; then ok "CI, the check and the gate run what it picks"; else bad "CI, the check and the gate run what it picks" "$bad_callers"; fi
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
