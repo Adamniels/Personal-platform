@@ -5399,6 +5399,15 @@ true` it makes none and names the commit it was handed, as an agent that changed
 it ends with the prepared result, the reading as its `report`, changing nothing and naming no
 commit, and then posts the questions' comments and marks the stops, as the opening loop would.
 
+A claim takes a row with `FOR UPDATE ... SKIP LOCKED`, so a card whose row one of Dev flow's own
+loops holds at that moment is skipped and no job is handed out. That is right for a real worker,
+which asks again a moment later, and the real worker's routes and the `Dispatcher` keep it. The
+fake asks once, for a test, so at each place it asks for a job, when `Dispatcher.Next` hands it
+nothing, it waits for whoever holds the rows of the project's cards, features and setups, by
+selecting them `FOR UPDATE` without `SKIP LOCKED` in a transaction of its own that it ends at once,
+and then asks exactly once more: no sleep and no loop, and with nothing held it answers `204` at
+once.
+
 **The table**, from `migrations/0012_runs.sql`, guarded like every scoped table: `runs`, `id`,
 `project_id` and `user_id` referencing `projects`, `card_number`, by number so a removed card leaves
 its runs, `worker_id` referencing the project's `workers`, `kind`, `branch`, `base`, `started_at`,
