@@ -164,9 +164,10 @@ real=("$workflows"/*.yml)
 check "cargo steps pass --locked" "checked 6" cargo_unlocked "${real[@]}"
 check "uv jobs set UV_LOCKED" "checked 5" uv_unlocked "${real[@]}"
 check "npm installs with npm ci" "checked 3" npm_unlocked "${real[@]}"
-# dotnet.yml's restore and build, the same three with the tests in libs.yml's C# job, and the two
-# tests scripts/ci/dotnet-tests.sh runs for dotnet.yml: the solution, and a project.
-check "dotnet restores locked, and builds and tests without restoring" "checked 7" dotnet_unlocked "${real[@]}" "$here/dotnet-tests.sh"
+# dotnet.yml's restore and build in its parts and the restore and lint build of its format job, the
+# same three with the tests in libs.yml's C# job, and the two tests scripts/ci/dotnet-tests.sh runs
+# for dotnet.yml: the solution, and a project.
+check "dotnet restores locked, and builds and tests without restoring" "checked 9" dotnet_unlocked "${real[@]}" "$here/dotnet-tests.sh"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

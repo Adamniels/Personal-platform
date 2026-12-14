@@ -31,6 +31,56 @@ WIDE = {"width": 1920, "height": 1080}
 CAPTURED = {**VIEWPORTS, "wide": WIDE}
 
 
+def read_part(text: str) -> tuple[int, int]:
+    """The part --part asks for, `<i>/<n>`, as (i, n), with 1 <= i <= n."""
+    match = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", text)
+    if match is None or int(match[1]) > int(match[2]):
+        raise ValueError(f"cannot read the part {text!r}, as <i>/<n> with 1 <= i <= n")
+    return int(match[1]), int(match[2])
+
+
+def part_of[T](tests: Sequence[T], part: int, parts: int) -> list[T]:
+    """The part-th of `parts` shares of the tests, in their order: a run of
+    tests next to each other, so a file's tests mostly stay in one part, and
+    the shares differ by one test at most. Every share together is every
+    test, each once."""
+    start = len(tests) * (part - 1) // parts
+    end = len(tests) * part // parts
+    return list(tests[start:end])
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--part",
+        default=None,
+        help="run only the i-th of n shares of the collected tests, as <i>/<n>; "
+        'see "Running in parallel" in README.md',
+    )
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """With --part, keeps the part's share of what was collected, once the
+    marks have left out what this run does not run, so the shares are even.
+    Every worker collects the same tests in the same order, so each keeps
+    the same share."""
+    option = config.getoption("--part")
+    if option is None:
+        return
+    try:
+        part, parts = read_part(option)
+    except ValueError as error:
+        raise pytest.UsageError(str(error)) from None
+    kept = part_of(items, part, parts)
+    chosen = {id(item) for item in kept}
+    config.hook.pytest_deselected(
+        items=[item for item in items if id(item) not in chosen]
+    )
+    items[:] = kept
+
+
 # One lock for every test marked serial, whichever worker runs it.
 SERIAL_LOCK = Path(tempfile.gettempdir()) / "platform-e2e-serial.lock"
 

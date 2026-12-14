@@ -549,7 +549,18 @@ no rule names runs everything, so a new folder is never left unchecked. A featur
 into `main`, which `scripts/ci/run-kind.sh` tells apart by its branch, runs every area, so the whole cost is paid once
 per feature and no failure is hidden by a card running less. A push to `main` runs nothing, and
 everything runs on `main` once a night instead, only when something landed since the last night,
-`.github/workflows/nightly.yml`, which also saves the caches pull requests read from `main`. The number of languages is not itself a cost, since each directory keeps its own toolchain and lockfile
+`.github/workflows/nightly.yml`, which also saves the caches pull requests read from `main`. The
+two long suites run in several jobs at once, so what they reach is answered in about the time of
+the others: Dev flow's C# tests in four parts when a test project runs whole, each part dividing
+the classes its built test programs list by their number of tests with `scripts/ci/dotnet-tests.sh
+run --part`, and the browser suite in four when the whole of it or Dev flow's files run, with
+pytest's `--part`, see "Running in parallel" in `e2e/README.md`. Tests picked by class and a short
+list of browser files are one job, since each part pays its own setup, and `scripts/ci/parts.sh`
+says which is which. Format and the lint are a job of their own beside the parts, each part builds
+for itself without the analyzers, and every part runs even when another fails, so one run shows
+every failure; `ci-ok` judges a job in parts as failed when any part failed. On 2026-12-13, before
+the parts, the C# job for Dev flow took 944 seconds, 739 of them tests, and e2e 705 to 770, 574 of
+them the suite. The number of languages is not itself a cost, since each directory keeps its own toolchain and lockfile
 and nothing tries to build them as one graph. Continuous integration runs cargo with `--locked`,
 uv with `UV_LOCKED=1` and npm only as `npm ci`, so the lockfile is what gets tested, and a manifest changed without its
 lockfile fails instead of resolving again, which `scripts/ci/workflows-locked.test.sh` holds the

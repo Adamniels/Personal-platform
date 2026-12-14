@@ -55,7 +55,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd -P)"
 
 usage() {
-  echo "usage: dotnet-tests.sh pick [--worker] <service dir> < paths | run <selection>" >&2
+  echo "usage: dotnet-tests.sh pick [--worker] <service dir> < paths | run [--part <i>/<n>] <selection> | divide <i>/<n> < classes" >&2
   exit 2
 }
 
@@ -292,8 +292,108 @@ run_tests() {
   return "$status"
 }
 
+# --- parts -------------------------------------------------------------------------------------
+# read_part <i>/<n>: sets part and parts, or exits 2.
+read_part() {
+  case "$1" in
+    [1-9]/[1-9] | [1-9]/[1-9][0-9] | [1-9][0-9]/[1-9][0-9]) ;;
+    *) echo "dotnet-tests: cannot read the part '$1', as <i>/<n>" >&2; exit 2 ;;
+  esac
+  part="${1%/*}" parts="${1#*/}"
+  [ "$part" -le "$parts" ] || { echo "dotnet-tests: there is no part $1" >&2; exit 2; }
+}
+
+# divide <i>/<n>: reads "<weight> <project> <class>" lines and prints the "<project> <class>"
+# lines of part i of n. The heaviest class first, each to the part that holds the least weight so
+# far, the first such part on a tie. The list is sorted before it is divided, so every part, each
+# in a job of its own, divides it the same way whatever order it came in.
+divide() {
+  [ "$#" = 1 ] || usage
+  read_part "$1"
+  LC_ALL=C sort -k1,1nr -k2,2 -k3,3 | awk -v part="$part" -v parts="$parts" '
+    NF == 3 {
+      best = 1
+      for (p = 2; p <= parts; p++) if (load[p] < load[best]) best = p
+      load[best] += $1
+      if (best == part) print $2, $3
+    }'
+}
+
+# listed <project folder>: "<weight> <project> <class>" for each class of the project's built
+# test program, the number of its test methods as the weight, as the program lists them itself,
+# so a new class is always in one part. A nested class runs with the class it is in, since the
+# filter on a class's name picks both. Fails when the program was not built, cannot list, or lists
+# no test.
+listed() {
+  local project="$1" name dll out
+  name="${project##*/}"
+  dll="$(ls "$project"/bin/Release/*/"$name.dll" 2> /dev/null)"
+  if [ -z "$dll" ] || [ "$(wc -l <<< "$dll")" != 1 ]; then
+    echo "dotnet-tests: $project is not built, as $project/bin/Release/<framework>/$name.dll" >&2
+    return 1
+  fi
+  out="$(dotnet "$dll" -list methods)" || { echo "dotnet-tests: $name.dll could not list its tests" >&2; return 1; }
+  out="$(grep -E '^[A-Za-z_][A-Za-z0-9_+]*(\.[A-Za-z0-9_+]+)+$' <<< "$out" | sed -E 's/\.[^.]*$//; s/\+.*$//' | LC_ALL=C sort | uniq -c)"
+  [ -n "$out" ] || { echo "dotnet-tests: $name.dll lists no test" >&2; return 1; }
+  awk -v p="$project" '{ print $1, p, $2 }' <<< "$out"
+}
+
+# units <selection>: "<weight> <project> <class>" for every class the selection runs: every class
+# a whole project's program lists, and the classes picked by name with the weight it lists for
+# them, 1 for a class it does not list, which the run then fails on.
+units() {
+  local item project classes list c w
+  for item in $1; do
+    project="${item%%:*}" classes=""
+    case "$item" in *:*) classes="${item#*:}" ;; esac
+    list="$(listed "$project")" || return 1
+    if [ -z "$classes" ]; then
+      printf '%s\n' "$list"
+      continue
+    fi
+    for c in ${classes//,/ }; do
+      w="$(awk -v c="$c" '$3 == c { print $1 }' <<< "$list")"
+      echo "${w:-1} $project $c"
+    done
+  done
+}
+
+# run_part <i>/<n> <selection>: the part's share of the selection, by class, one item per project.
+run_part() {
+  local selection="$2" units_ chosen
+  read_part "$1"
+  if [ "$parts" = 1 ]; then run_tests "$selection"; return; fi
+  if [ "$selection" = all ]; then selection="$(test_projects "$(service_dir)")"; fi
+  units_="$(units "$selection")" || return 1
+  chosen="$(printf '%s\n' "$units_" | divide "$1" |
+    awk '{ if (!($1 in cls)) order[++n] = $1; cls[$1] = cls[$1] (cls[$1] == "" ? "" : ",") $2 }
+      END { for (i = 1; i <= n; i++) printf "%s%s:%s", (i > 1 ? " " : ""), order[i], cls[order[i]] }')"
+  if [ -z "$chosen" ]; then
+    echo "== part $1: no class falls in it, the selection has fewer classes than parts"
+    return 0
+  fi
+  echo "== part $1 of the selection"
+  run_tests "$chosen"
+}
+
+# service_dir: the service's folder, relative to the root, for `run`, which runs from it.
+service_dir() {
+  local here_
+  here_="$(pwd -P)"
+  echo "${here_#"$root"/}"
+}
+
 case "${1:-}" in
   pick) shift; pick "$@" ;;
-  run) shift; run_tests "$@" ;;
+  run)
+    shift
+    if [ "${1:-}" = --part ]; then
+      [ "$#" = 3 ] || usage
+      run_part "$2" "$3"
+    else
+      run_tests "$@"
+    fi
+    ;;
+  divide) shift; divide "$@" ;;
   *) usage ;;
 esac

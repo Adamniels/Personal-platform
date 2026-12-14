@@ -195,8 +195,10 @@ check "an unknown option is a usage error" $([ "$rc" = 2 ]; echo $?)
 
 # --- gate.sh runs what CI runs ----------------------------------------------------------------------------------------
 # Every command a workflow runs for a check: a single line `run:`, or a line of a `run: |` block, that starts with
-# cargo, uv run, npm, npx or dotnet. Setup that gate.sh leaves to the machine or does another way is listed below.
-skip='^(rustup toolchain install|cargo install sqlx-cli .*|cargo run --locked -- migrate|uv run brain migrate|uv run playwright install --with-deps chromium|cargo run --locked -q -- keygen >> \.env)$'
+# cargo, uv run, npm, npx or dotnet. Setup that gate.sh leaves to the machine or does another way is listed below,
+# with what only CI's parts run: a part's build without the analyzers, which the lint build covers, and a part's share
+# of the browser tests, where the gate runs all of them in one go.
+skip='^(rustup toolchain install|cargo install sqlx-cli .*|cargo run --locked -- migrate|uv run brain migrate|uv run playwright install --with-deps chromium|cargo run --locked -q -- keygen >> \.env|dotnet build --no-restore -c Release -p:RunAnalyzers=false|uv run pytest --part "\$PART" \$files)$'
 missing=""
 for wf in core canary brain libs dotnet web e2e; do
   while IFS= read -r cmd; do
