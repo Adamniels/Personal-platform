@@ -6,12 +6,13 @@
 # https://platform.test. hosted, which builds and runs the images, is not run: CI on GitHub runs it.
 #
 # What runs. With DEVFLOW_BASE_COMMIT, the paths the card changed since it are put to the
-# project's own scoping, scripts/ci/changed-areas.sh, and e2e to scripts/dev/e2e-scope.sh, as
-# gate.sh does. A path those rules set nothing for runs everything, unless it is one they leave
-# out on purpose (Brain/docs/, design/reference/) or documentation nothing reads (docs/,
-# High-level/, desk/); so does a file at the repository's top, anything under .devflow/ or
-# .github/, and an empty diff. Without DEVFLOW_BASE_COMMIT, on the check of the recipe and a trial,
-# everything runs. Every area runs even after one fails, as CI's jobs do.
+# project's own scoping, the same CI's ci.yml uses: the areas to scripts/ci/changed-areas.sh and
+# the browser tests to scripts/dev/e2e-scope.sh, both with --worker, which runs everything for a
+# change under .devflow/, since the check itself changed. Every rule for a path lives in those two
+# scripts, never here, so the worker and CI choose the same; a path no rule names runs everything
+# there. An empty diff runs everything, and so does a run without DEVFLOW_BASE_COMMIT or with one
+# the clone does not have, on the check of the recipe and a trial. Every area runs even after one
+# fails, as CI's jobs do.
 #
 #   bash .devflow/check.sh
 #
@@ -48,42 +49,14 @@ elif [ -z "$paths" ]; then
   all=1
 fi
 
-# placed <path>: whether the project's scoping knows what the path reaches.
-placed() {
-  local out
-  case "$1" in
-    .devflow/* | .github/*) return 1 ;;
-    */*) ;;
-    *) return 1 ;;
-  esac
-  out="$(printf '%s\n' "$1" | bash scripts/ci/changed-areas.sh)" || return 1
-  grep -q '=true$' <<< "$out" && return 0
-  grep -q '^dotnet_services=\[\]$' <<< "$out" || return 0
-  case "$1" in
-    Brain/docs/* | design/reference/* | docs/* | High-level/* | desk/*) return 0 ;;
-  esac
-  return 1
-}
-
-if [ "$all" = 0 ]; then
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    if ! placed "$path"; then
-      echo "check: $path is not placed by changed-areas.sh, so everything runs"
-      all=1
-      break
-    fi
-  done <<< "$paths"
-fi
-
 if [ "$all" = 1 ]; then
   areas="$(bash scripts/ci/changed-areas.sh --all)" || { echo "check: changed-areas.sh failed"; exit 1; }
   scope=all
 else
-  areas="$(printf '%s\n' "$paths" | bash scripts/ci/changed-areas.sh)" || { echo "check: changed-areas.sh failed"; exit 1; }
+  areas="$(printf '%s\n' "$paths" | bash scripts/ci/changed-areas.sh --worker)" || { echo "check: changed-areas.sh failed"; exit 1; }
   scope=""
   if grep -q '^e2e=true$' <<< "$areas"; then
-    scope="$(printf '%s\n' "$paths" | bash scripts/dev/e2e-scope.sh | tr '\n' ' ' | sed 's/ $//')" \
+    scope="$(printf '%s\n' "$paths" | bash scripts/dev/e2e-scope.sh --worker | tr '\n' ' ' | sed 's/ $//')" \
       || { echo "check: e2e-scope.sh failed"; exit 1; }
   fi
 fi

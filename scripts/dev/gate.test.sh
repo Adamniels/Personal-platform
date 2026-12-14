@@ -111,6 +111,14 @@ check "a core change runs the core's steps and the whole e2e suite" \
 setup; gate
 check "a branch with no change runs nothing and passes" $([ "$rc" = 0 ] && [ ! -s "$FAKE_LOG" ] && said "gate: passed"; echo $?)
 
+setup; mkdir -p "$R/newthing"; echo y > "$R/newthing/x"; commit newthing; gate
+# Each area runs; whether the stand-ins pass is the cases above.
+check "a path no rule names runs every area and the whole e2e suite, and says so" \
+  $(for a in core canary brain libs scripts web dotnet-review dotnet-devflow e2e; do grep -qE "^(ok|FAIL) $a( |\$)" <<<"$out" || { echo 1; exit; }; done \
+    && grep -q "no rule names newthing/x, so everything runs" <<<"$out" && called "uv run pytest --base-url https://platform.test:8443 @ e2e"; echo $?)
+setup; mkdir -p "$R/docs"; echo y > "$R/docs/x.md"; echo y > "$R/devflow/README.md"; commit docs; gate
+check "documentation runs nothing" $([ "$rc" = 0 ] && [ ! -s "$FAKE_LOG" ] && said "gate: passed"; echo $?)
+
 # --- Uncommitted work is gated --------------------------------------------------------------------------------------
 setup; echo y >> "$R/canary/src/main"; echo new > "$R/canary/src/new"; gate
 check "uncommitted and untracked changes are gated, so a task is gated before its commit" \

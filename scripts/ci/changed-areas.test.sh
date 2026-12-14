@@ -373,5 +373,24 @@ else
   echo "FAIL every path in the repository is placed: git ls-files listed nothing"; fail=$((fail + 1))
 fi
 
+# CI and the check pick the same: ci.yml and check.sh both take their browser tests from e2e-scope.sh
+# and their areas from this script, and neither has a rule of its own for a path, a case pattern
+# naming a folder, nor a step that runs e2e's whole suite for a change on its own.
+ci="$here/../../.github/workflows/ci.yml"
+chk="$here/../../.devflow/check.sh"
+bad=""
+for file in "$ci" "$chk"; do
+  grep -q 'scripts/dev/e2e-scope\.sh' "$file" || bad="$bad"$'\n'"     $(basename "$file") does not call e2e-scope.sh"
+  grep -q 'scripts/ci/changed-areas\.sh' "$file" || bad="$bad"$'\n'"     $(basename "$file") does not call changed-areas.sh"
+  rules="$(grep -vE '^[[:space:]]*#' "$file" | grep -nE '[A-Za-z0-9_.-]+/\*[^)]*\)' || true)"
+  [ -z "$rules" ] || bad="$bad"$'\n'"     $(basename "$file") has a rule of its own: $rules"
+done
+grep -q 'placed' "$chk" && bad="$bad"$'\n'"     check.sh still has placed"
+grep -q -- '--worker' "$chk" || bad="$bad"$'\n'"     check.sh does not read the paths as a worker"
+if [ -z "$bad" ]; then
+  echo "ok   CI and the check pick the same"; pass=$((pass + 1))
+else
+  echo "FAIL CI and the check pick the same$bad"; fail=$((fail + 1))
+fi
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
