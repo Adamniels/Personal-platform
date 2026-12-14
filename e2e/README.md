@@ -32,9 +32,12 @@ uv run ruff format --check
 With the stack down the tests fail with a connection error, which is the expected red.
 Screenshots land in `screenshots/`, which is git ignored.
 
-The agents do not run the suite by hand: `scripts/dev/gate.sh` runs the tests a change can reach,
-the files `scripts/dev/e2e-scope.sh` picks from each service's `e2e` globs in
-`infra/services.json`. CI runs all of it on every push.
+The agents do not run the suite by hand: CI, Dev flow's check and `scripts/dev/gate.sh` run the
+tests a change can reach, the files `scripts/dev/e2e-scope.sh` picks from each service's `e2e`
+globs in `infra/services.json` and the ones every page shares, by whole files and never single
+tests. A change to a page runs every file of its service that photographs it, and a change here
+outside `tests/`, to `conftest.py` or a helper, the whole suite. A feature's pull request into
+`main` and the nightly run on `main` run all of it.
 
 ## Running in parallel
 

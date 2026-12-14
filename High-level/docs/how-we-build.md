@@ -40,10 +40,12 @@ rather than becoming work of their own.
 **Acceptance criteria are automated tests, written first.** Each criterion is a named test, a cargo
 test, a pytest test, an xUnit test or a Playwright test in `e2e/`, that the agent writes before the code and
 watches fail. A card is done when they pass. Because they are tests, they keep running: the
-Playwright suite runs in continuous integration on every pull request that touches service code, so
-a later card breaking an earlier one fails its own pull request instead of waiting to be noticed.
-CI's e2e job starts the whole stack fresh each time, on every pull request that touches service code
-and on `main` after each merge. A feature is done when the owner merges it into `main`, once its
+Playwright tests a change can reach run in continuous integration on its pull request, so a later
+card breaking an earlier one fails its own pull request instead of waiting to be noticed, and the
+whole suite runs on a feature's pull request into `main` and on `main` once a night. CI's e2e job
+starts the whole stack fresh each time. What a change reaches is decided by rules in
+`scripts/ci/changed-areas.sh`, which name every path in the repository: documentation runs
+nothing, and a path no rule names runs everything. A feature is done when the owner merges it into `main`, once its
 last card has merged into its branch. A criterion that cannot be written as a test is a sign the
 card is not understood yet, and it is not started until it can be.
 
@@ -179,8 +181,9 @@ produced, and so does `PlatformAuth`, its C# twin in `libs/dotnet/PlatformAuth/`
 `tests/test_whoami.py` does, since the library cannot tell whether a route is behind it.
 
 **Browser tests drive the real stack.** The suite in `e2e/` is Playwright, run through Caddy on
-`https://platform.test` the way a person would use the platform, in full in continuous integration,
-on four workers, and in Dev flow's check and `scripts/dev/gate.sh` as the tests a change can
-reach, which `scripts/dev/e2e-scope.sh` picks. The browser ignores TLS errors rather than trusting
+`https://platform.test` the way a person would use the platform, on four workers. A card runs the
+test files its change can reach, which `scripts/dev/e2e-scope.sh` picks for continuous integration,
+Dev flow's check and `scripts/dev/gate.sh` alike, and a page's change always runs those that
+photograph it; a feature's full run and the nightly run take the whole suite. The browser ignores TLS errors rather than trusting
 Caddy's local certificate authority, since TLS is covered by `curl --cacert`; how to run it and its
 fixtures are in `e2e/README.md`.
