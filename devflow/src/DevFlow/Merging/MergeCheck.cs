@@ -289,7 +289,9 @@ public static class MergeCheck
     /// it, or the pull request going into another branch than the one it ran on; the latest review not
     /// an approve of that commit, or of one it reaches through Dev flow's clean bring ins alone, see
     /// <see cref="Covers"/>; the head not holding its base's tip, or that not read,
-    /// see <see cref="Behind"/>; the card not still valid, written by a trusted account,
+    /// see <see cref="Behind"/>; CI, every check run and status on the commit completed and
+    /// succeeded, see <see cref="Ci"/>, which with all before it is what must have passed, see
+    /// <see cref="Mergeable"/>; then what is the owner's to judge: the card not still valid, written by a trusted account,
     /// open with the pick-up label a trusted account put on, not held, by the hold label on it or
     /// one a trusted account put on and only someone untrusted took off, and edited by nobody
     /// outside the list since it was picked, where for a card of a feature the parent is held to
@@ -299,14 +301,58 @@ public static class MergeCheck
     /// <c>.github/</c>, see <see cref="FirstUnderDotGithub"/>, then none under <c>.devflow/</c>, and
     /// with the default branch's project file read and following its schema, none under a prefix it
     /// lists in <c>check_paths</c>, see <see cref="ChangesTheCheck"/>; the setting, <c>never</c> going on, <c>sometimes</c> going on unless a ticked condition
-    /// holds, see <see cref="Sometimes"/>, and anything else waiting; and CI, every check run and
-    /// status on the commit completed and succeeded. Only a wait that can clear by itself is tried
+    /// holds, see <see cref="Sometimes"/>, and anything else waiting. CI decides before what is
+    /// the owner's, so a card comes to him only once its CI has passed or failed for good, and
+    /// failed CI is run again whatever the card changes. Only a wait that can clear by itself is tried
     /// again: a branch unread, a read that failed, a head behind its base, which Dev flow brings
     /// up to date, CI running or not reported yet. Everything else is the owner's.
     /// </summary>
     public static MergeDecision Decide(MergeFacts facts)
     {
         ArgumentNullException.ThrowIfNull(facts);
+        if (MustPass(facts, out var head, out var checkedHead) is { } wait)
+        {
+            return wait;
+        }
+
+        return (MergeDecision?)Ci(facts.CheckRuns, facts.Statuses, facts.Now, checkedHead!.PushedAt)
+            ?? (MergeDecision?)Owners(facts)
+            ?? new MergeDecision.Merge(head!);
+    }
+
+    /// <summary>
+    /// The pull request's head when everything that must have passed on it held, the rows of
+    /// <see cref="Decide"/> up to its head holding its base's tip and CI, whatever a later row
+    /// says; null otherwise. Merge is offered on this commit alone, see
+    /// <see cref="CardMergeOffers"/>.
+    /// </summary>
+    public static string? Mergeable(MergeFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        return MustPass(facts, out var head, out var checkedHead) is null
+            && Ci(facts.CheckRuns, facts.Statuses, facts.Now, checkedHead!.PushedAt) is null
+                ? head
+                : null;
+    }
+
+    /// <summary>CI's answer when it is final, failed, silent or having run nothing, and everything
+    /// before it held; null otherwise. A card waiting with it has CI on its head read again each
+    /// minute, see <see cref="MergeChecker"/>.</summary>
+    public static MergeDecision.Wait? CiWait(MergeFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        return MustPass(facts, out _, out var checkedHead) is null
+            && Ci(facts.CheckRuns, facts.Statuses, facts.Now, checkedHead!.PushedAt) is { TryAgain: false } wait
+                ? wait
+                : null;
+    }
+
+    /// <summary>The rows of <see cref="Decide"/> up to the head holding its base's tip: the first
+    /// that holds, or null with the head and the checked head they held on.</summary>
+    private static MergeDecision.Wait? MustPass(MergeFacts facts, out string? head, out CheckedHead? checkedHead)
+    {
+        head = null;
+        checkedHead = null;
         switch (facts.Hold)
         {
             case ProjectHold.Stopped:
@@ -330,13 +376,13 @@ public static class MergeCheck
             return Final(NotOpen);
         }
 
-        var head = pull.HeadCommit;
-        if (facts.Head is not { } checkedHead || !string.Equals(checkedHead.Commit, head, StringComparison.Ordinal))
+        var pullHead = pull.HeadCommit;
+        if (facts.Head is not { } ran || !string.Equals(ran.Commit, pullHead, StringComparison.Ordinal))
         {
             return Final(NotChecked);
         }
 
-        if (checkedHead.CheckExitCode != 0)
+        if (ran.CheckExitCode != 0)
         {
             return Final(CheckFailed);
         }
@@ -344,15 +390,15 @@ public static class MergeCheck
         // Git's branch names are case sensitive, so is this: a pull request whose base was changed
         // since would merge where the card was never built to land, a feature's card into the
         // default branch among it.
-        if (!string.Equals(pull.BaseBranch, checkedHead.Base, StringComparison.Ordinal))
+        if (!string.Equals(pull.BaseBranch, ran.Base, StringComparison.Ordinal))
         {
-            return Final(IntoAnother(pull.BaseBranch, checkedHead.Base));
+            return Final(IntoAnother(pull.BaseBranch, ran.Base));
         }
 
         // A clean bring in leaves the card's own change as the reviewer read it, and its recheck,
         // which made the merge commit the checked head above, judged what the merge could break; a
         // conflict's resolution is never among the clean merges, so it needs a review of its own.
-        if (facts.Review is not { } review || !Covers(head, review.Commit, facts.CleanMerges ?? NoMerges))
+        if (facts.Review is not { } review || !Covers(pullHead, review.Commit, facts.CleanMerges ?? NoMerges))
         {
             return Final(NotApproved);
         }
@@ -376,6 +422,15 @@ public static class MergeCheck
             return Again(Behind(pull.BaseBranch));
         }
 
+        head = pullHead;
+        checkedHead = ran;
+        return null;
+    }
+
+    /// <summary>The rows of <see cref="Decide"/> after CI, what is the owner's to judge: the card's
+    /// own, the files on every setting, and the setting's. Null when none holds.</summary>
+    private static MergeDecision.Wait? Owners(MergeFacts facts)
+    {
         if (Card(facts) is { } invalid)
         {
             return invalid;
@@ -434,7 +489,7 @@ public static class MergeCheck
                 return Final(Always);
         }
 
-        return (MergeDecision?)Ci(facts.CheckRuns, facts.Statuses, facts.Now, checkedHead.PushedAt) ?? new MergeDecision.Merge(head);
+        return null;
     }
 
     /// <summary>No clean merges.</summary>

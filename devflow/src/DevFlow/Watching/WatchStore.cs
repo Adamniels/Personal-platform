@@ -211,6 +211,13 @@ public sealed class WatchStore(UserDb database, TimeProvider time)
                 new { id = Guid.CreateVersion7(now), projectId, userId, now },
                 transaction,
                 cancellationToken: cancellationToken));
+            // Each waiting card is checked again on what holds now, unless Dev flow has it already,
+            // so one that met the stop is not left without its Merge.
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                Merging.CardMergeOffers.CheckAgainSql,
+                new { projectId },
+                transaction,
+                cancellationToken: cancellationToken));
             return ResumeOutcome.Resumed;
         }, cancellationToken);
     }
