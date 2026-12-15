@@ -81,6 +81,9 @@ public static class BoardPlace
             // first, before any round, has none.
             "reviewing" => (BoardColumns.InProgress, entry.FixRounds > 0 ? Rounds("Review", entry.FixRounds, mostRounds) : "Review", null),
             "fixing" => (BoardColumns.InProgress, entry.FixRound is { } round ? Rounds("Fixing", round, mostRounds) : "Fixing your comment", null),
+            // Dev flow's turn while its merge check is due, its recheck waits or runs, or its
+            // conflict is an agent's: in progress, its reason the line.
+            "waiting_for_owner" when entry.DevFlowsTurn => (BoardColumns.InProgress, entry.Reason ?? Merging.MergeCheck.Checking, null),
             "waiting_for_owner" => (BoardColumns.NeedsYou, entry.Reason ?? "Approved. Waits for your merge", null),
             "needs_answers" => (BoardColumns.NeedsYou, "Waits for your answers", null),
             "refused" => (BoardColumns.NeedsYou, "Too thin to build: edit or comment on it", null),

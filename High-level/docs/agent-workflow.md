@@ -84,6 +84,11 @@ This project's settings in Dev flow, decided on 2026 12 02 and changed on its se
 So an approved card merges into its feature's branch on its own unless it is marked for the
 owner's review with `devflow-review`, touches a path on `wait_paths`, or its agent marked a
 decision for him. A change under `.github/` or `.devflow/` always waits, whatever the settings.
+A card comes to him only once its CI has passed, or failed for good after Dev flow ran its failed
+jobs again once, and its Merge in Dev flow is offered only on the commit everything passed on;
+while Dev flow still checks it, runs CI again or brings its base in, it is in progress, not his.
+One whose CI failed for good waits with why and no Merge: he can run CI again on GitHub, which
+makes Dev flow check it again, send it back, or merge it on GitHub himself.
 What waits shows on Dev flow's "Waiting for you", where he merges it or sends it back with a
 comment, which starts a fix round. A whole feature always waits for him, since he merges every
 feature into `main`.

@@ -699,6 +699,13 @@ line for 14 days, with its cards counted in Done, so what landed stays visible f
 keeps a card closed by hand; after that it is history, on its page and on GitHub, and the board
 stays the size of the work in flight.
 
+**Why a waiting card Dev flow works on is in progress.** A card in `waiting_for_owner` is in
+Needs you only while it is the owner's: while its merge check is due, its recheck is to come or
+runs, or an agent resolves its conflict, it is in progress with its reason as the line, as the
+project's summary counts it, by `CardMergeOffers.DevFlowsTurnSql`. Its `merge` is there only while
+Merge is offered, by the rule "Waiting for you" and the route read, so the board never offers a
+merge the route would refuse; Send back stays while it is his.
+
 ## Acting from the page
 
 From the waiting list the owner merges a card's or a feature's pull request or sends it back with a
@@ -750,6 +757,13 @@ rule".
 **A whole feature is merged the same way**, as the owner, with his token, naming the commit the page
 showed, and asking first; what it adds, and why it is offered without the review's approval but
 never without CI, is "Merging a feature" below.
+
+**Why a card's merge is refused before GitHub is asked.** `POST .../cards/{number}/merge` answers
+`409` "This card cannot be merged yet", with the card's reason, whenever `CardMergeOffers` does not
+offer it, after "This project is stopped" and before it compares the commit the page showed, which
+is the one that passed, `cards.mergeable_commit`. The page never offers that merge, so the refusal
+is for a stale page or a direct call, and it costs GitHub nothing: the route, the list and the board
+read the same rule from what Dev flow stored, as a feature's merge does.
 
 ## Workers
 
@@ -2437,6 +2451,30 @@ report it landed with, whose handover note is for it, and the owner's comment fe
 as the fix brief carries them. Its rounds and failures start afresh, since this is new work on the
 card, and the feature goes back to building, its pull request open, so its end, its review as a
 whole and its readiness run again once the card lands again.
+
+**Why CI is decided before what is the owner's.** The rows that must have passed, the head the
+worker checked and the reviewer approved holding its base's tip, and CI on it, come first, and
+only then what is the owner's to judge: the card's own validity, the files under `.github/`,
+`.devflow/` and the check paths, and the setting. Until 2026 12 14 CI came last, so the first row
+that held decided: a card that changed `.github/` waited for the owner before CI was judged, its
+failed CI was never run again and its reason never named it, and the owner merged #632 and #637
+with failed CI without being told. A reason that is the owner's says what he must judge, which is
+worth his time only once nothing is left for Dev flow to do: CI running is Dev flow's to wait for,
+CI that failed once is Dev flow's to run again, and only CI that passed or failed for good is his.
+Deciding CI first also keeps one rule for every card, so a `.github/` change gets the same re-run as
+any other. The head on which everything that must pass held is kept as `cards.mergeable_commit`,
+checked as a feature's `ci_passed_commit` is, and is the only commit the owner's Merge names.
+
+**Why nothing in Dev flow merges past it.** Merge is offered on "Waiting for you", on the board
+and by the route only by `CardMergeOffers`, one rule over what Dev flow stored, as
+`FeatureMergeOffers` is a feature's, and there is no confirmation or setting that overrides it. An
+override would bring back exactly the merge it exists to stop: a red pull request merged from a
+page that did not say so. The owner keeps his own way past it on GitHub, which shows CI beside the
+button, as he already has for a feature; a project with no CI at all therefore merges no card from
+Dev flow, which already held for its features. A card Dev flow is still working on, its check
+due, a recheck to come or running, a conflict an agent's, is not his either, so it is in none of
+the lists and counts that ask for him, and its state stays `waiting_for_owner` so that his comment
+still sends it back.
 
 ## The end of a feature
 

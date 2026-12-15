@@ -88,6 +88,8 @@ public sealed class BoardRouteTests
                         '{"summary": "Built.", "decisions": [{"chosen": "A", "for_owner": true}, {"chosen": "B", "for_owner": true}, {"chosen": "C", "for_owner": false}]}');
                 UPDATE cards SET state = 'waiting_for_owner', pull_request_number = 90, pull_request_url = 'https://github.com/Adamniels/Personal-platform/pull/90'
                 WHERE project_id = @project AND number = 12;
+                -- The merge check found everything that must pass, CI among it, held on its head.
+                UPDATE cards SET mergeable_commit = @head WHERE project_id = @project AND number = 12;
                 UPDATE cards SET state = 'reviewing', fix_rounds = 1 WHERE project_id = @project AND number = 11;
                 UPDATE features SET state = 'building' WHERE project_id = @project AND number = 10;
                 """,

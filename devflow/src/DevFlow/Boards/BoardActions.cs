@@ -86,6 +86,10 @@ public static class BoardActions
         if (entry.WaitsForMerge)
         {
             actions.Add(Merge);
+        }
+
+        if (entry.WaitsForMerge || entry.WaitsForOwner)
+        {
             actions.Add(SendBack);
         }
 

@@ -2197,7 +2197,9 @@ def _built_card(
     the card is picked, has the fake worker build it with a passing check, with
     `green` stages CI that passed on the commit it built, and then review its
     pull request with `verdict`, an approve unless given, unless `review` is
-    false. With `pictures`, the build's result lists them by name and the fake
+    false. An approve without `green` stages CI that passed too, and sets the
+    project to wait for me on every pull request, so the card waits for me
+    with its Merge. With `pictures`, the build's result lists them by name and the fake
     worker puts each on pr-screenshots, as a worker pushes them. With `report`,
     the build hands it back instead of `_report()`. The project's id and what
     the fake worker answered for the build."""
@@ -2228,6 +2230,11 @@ def _built_card(
     )
     assert ran.status == 200, ran.text()
     if green:
+        _stage_ci(page, devflow_world, ran.json()["head_commit"], [check_run("test")])
+    elif review and (verdict is None or verdict["verdict"] == "approve"):
+        # An approved card comes to me only once CI has passed on its head,
+        # and waits for me on a setting that waits: here, every pull request.
+        _waits_for_me(page, base_url, project, "always")
         _stage_ci(page, devflow_world, ran.json()["head_commit"], [check_run("test")])
     if review:
         reviewed = _fake_review(page, base_url, project, verdict or _verdict("approve"))
@@ -2888,6 +2895,9 @@ def test_a_card_page_tells_its_story(
         page, base_url, devflow_world, verdict=_verdict("changes", [read_once])
     )
     fixed = _fake_fix(page, base_url, project, _fix_report())
+    # CI passed on it, and the project waits for me, so the approved card is mine.
+    _waits_for_me(page, base_url, project, "always")
+    _stage_ci(page, devflow_world, fixed["head_commit"], [check_run("test")])
     _fake_review(page, base_url, project, _verdict("approve"))
     pull = _opened(page)
 
@@ -3502,6 +3512,9 @@ def test_a_card_with_changes_is_fixed_and_reviewed_again(
     # Round 2's fix, and a review that approves it: the card waits for the
     # owner, and its page shows both rounds.
     second = _fake_fix(page, base_url, project, _fix_report())
+    # CI passed on it, and the project waits for me, so the approved card is mine.
+    _waits_for_me(page, base_url, project, "always")
+    _stage_ci(page, devflow_world, second["head_commit"], [check_run("test")])
     _fake_review(page, base_url, project, _verdict("approve"))
     page.reload()
     expect(page.get_by_text("Waiting for you", exact=True).first).to_be_visible()
@@ -4599,6 +4612,100 @@ QUESTIONS = [
         "why": "Every group on the platform shows its count so",
     },
 ]
+
+
+def _stage_pull_files(page: Page, devflow_world, paths: list[str]) -> None:
+    """Stages the files the app's one pull request changes, as GitHub lists
+    them, keeping everything else the world holds."""
+    world = page.request.get("/devflow/api/fake/world").json()
+    number = _opened(page)["number"]
+    repository(world)["pull_request_files"] = [
+        {
+            "number": number,
+            "files": [{"path": path, "previous_path": None} for path in paths],
+        }
+    ]
+    devflow_world(world)
+
+
+def test_a_workflow_change_with_failed_ci_cannot_be_merged(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project, ran = _built_card(page, base_url, devflow_world, review=False)
+    head = ran["head_commit"]
+    _stage_pull_files(page, devflow_world, [".github/workflows/ci.yml"])
+    _stage_ci(
+        page,
+        devflow_world,
+        head,
+        [check_run("ci-ok", "failure")],
+        [workflow_run(CI_RUN, "CI", "failure")],
+    )
+    _fake_review(page, base_url, project, _verdict("approve"))
+
+    # CI decides before what changes under .github/: its failed jobs run again,
+    # and while they do the card is Dev flow's, in progress, not mine.
+    reruns = [write for write in _writes(page) if write["kind"] == "rerun_failed_jobs"]
+    assert [write["run"] for write in reruns] == [CI_RUN]
+    page.goto("/devflow")
+    expect(_waiting_row(page)).to_have_count(0)
+    page.goto(f"/devflow/projects/{project}")
+    expect(_board_cell(page, "On their own", "In progress")).to_contain_text(f"#{CARD}")
+
+    # It fails again: mine, with why, and no Merge.
+    _stage_ci(
+        page,
+        devflow_world,
+        head,
+        [check_run("ci-ok", "failure")],
+        [workflow_run(CI_RUN, "CI", "failure", attempt=2)],
+    )
+    _minute(page, base_url, project)
+    page.goto("/devflow")
+    card = _waiting_card(page)
+    expect(card).to_contain_text(
+        "CI failed: ci-ok, again after Dev flow ran its failed jobs again"
+    )
+    glance = card.get_by_role("list", name="At a glance")
+    expect(glance.get_by_role("listitem").nth(1)).to_have_text(
+        f"CINot passedon {head[:7]}"
+    )
+    expect(card.get_by_role("button", name="Merge")).to_have_count(0)
+    expect(card.get_by_role("button", name="Send back")).to_be_enabled()
+    expect(card.get_by_role("link", name="Open on GitHub")).to_be_visible()
+    _look(page, "card-ci-failed-no-merge")
+    refused = page.request.post(
+        f"/devflow/api/projects/{project}/cards/{CARD}/merge",
+        data={"head_commit": head},
+        headers={"Origin": base_url},
+    )
+    assert refused.status == 409, refused.text()
+    assert refused.json()["title"] == "This card cannot be merged yet"
+
+    # I run it again on GitHub and it passes on that commit: the card is
+    # checked again, and it waits for me for its .github/ change, with Merge.
+    _stage_ci(
+        page,
+        devflow_world,
+        head,
+        [check_run("ci-ok")],
+        [workflow_run(CI_RUN, "CI", "success", attempt=3)],
+    )
+    _minute(page, base_url, project)
+    _minute(page, base_url, project)
+    assert len([w for w in _writes(page) if w["kind"] == "rerun_failed_jobs"]) == 1
+    assert not [w for w in _writes(page) if w["kind"] == "merge"]
+    page.goto("/devflow")
+    card = _waiting_card(page)
+    expect(card).to_contain_text(
+        "It changes .github/workflows/ci.yml, which is under .github/: a change"
+        " there always waits for you"
+    )
+    glance = card.get_by_role("list", name="At a glance")
+    expect(glance.get_by_role("listitem").nth(1)).to_have_text(f"CIPassedon {head[:7]}")
+    expect(card.get_by_role("button", name="Merge")).to_be_enabled()
+    _look(page, "card-ci-passed-merge")
 
 
 def test_i_answer_a_cards_questions(
