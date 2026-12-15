@@ -19,10 +19,17 @@
 #                        fails there until the table follows.
 #   a .cs file of a test project that holds test classes
 #                        those classes, in its project, each whole, a partial class once and with
-#                        every file of it, and each class whose file uses a picked class by a member,
-#                        `Name.Member`, as ProjectValueJobTests uses ProjectValuesTests.Give: a
-#                        test class can lend a helper to another. A file that uses it and holds no
-#                        test class picks its folder's projects whole.
+#                        every file of it, and each class whose file uses a picked class: a test
+#                        class can lend a helper to another. A use is either form, on a line that
+#                        is not a // comment:
+#                          by a member, `Name.Member`, with or without a namespace before the
+#                          name, as ProjectValueJobTests uses ProjectValuesTests.Give and
+#                          RunSettingsTests uses Jobs.JobModelTests.EachKind;
+#                          `using static`, as FixTests has `using static
+#                          DevFlow.Tests.Setup.SetupRunTests;` and calls its members bare.
+#                        A use is matched by the class's own name, so a class of the same name in
+#                        another namespace picks too, which runs more and never less. A file that
+#                        uses it and holds no test class picks its folder's projects whole.
 #   a file of a test project that holds no test class
 #                        the projects the table lists for its folder, whole: a shared helper runs
 #                        every project that uses it.
@@ -173,8 +180,8 @@ whole() {
   for p in ${1#* }; do add "$p *"; done
 }
 
-# users <project folder> <class> <rule line>: picks what uses the class by a member, in the
-# projects of the rule.
+# users <project folder> <class> <rule line>: picks what uses the class, by a member or by
+# `using static`, in the projects of the rule.
 users() {
   local simple="${2##*.}" p f rel rule cls
   for p in ${3#* }; do
@@ -189,7 +196,10 @@ users() {
       else
         while IFS= read -r c; do add "${rule%% *} $c"; done <<< "$cls"
       fi
-    done < <(grep -rnE --include='*.cs' "(^|[^A-Za-z0-9_.])$simple\.[A-Za-z_]" "$svc_root/$p" 2> /dev/null |
+    done < <(grep -rnE --include='*.cs' \
+      -e "(^|[^A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*\.)*$simple\.[A-Za-z_]" \
+      -e "^[[:space:]]*(global[[:space:]]+)?using[[:space:]]+static[[:space:]]+(global::)?([A-Za-z_][A-Za-z0-9_]*\.)*$simple[[:space:]]*;" \
+      "$svc_root/$p" 2> /dev/null |
       grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | cut -d: -f1 | sort -u)
   done
 }

@@ -166,6 +166,50 @@ public sealed class DeckTests
     public void Deals() { }
 }
 EOF
+# Used with a namespace before its name, as RunSettingsTests uses Jobs.JobModelTests.EachKind.
+file devflow/tests/DevFlow.Tests/Jobs/JobModelTests.cs <<'EOF'
+namespace DevFlow.Tests.Jobs;
+
+public sealed class JobModelTests
+{
+    [Fact]
+    public void Models() { }
+
+    internal static void EachKind() { }
+}
+EOF
+file devflow/tests/DevFlow.Tests/Projects/RunSettingsTests.cs <<'EOF'
+namespace DevFlow.Tests.Projects;
+
+public sealed class RunSettingsTests
+{
+    [Fact]
+    public void Settles() => Jobs.JobModelTests.EachKind();
+}
+EOF
+# Used through `using static`, its members then called without its name.
+file devflow/tests/DevFlow.Tests/Setup/SetupRunTests.cs <<'EOF'
+namespace DevFlow.Tests.Setup;
+
+public sealed class SetupRunTests
+{
+    [Fact]
+    public void Runs() { }
+
+    internal static int Next() => 1;
+}
+EOF
+file devflow/tests/DevFlow.Tests/Fixes/FixTests.cs <<'EOF'
+using static DevFlow.Tests.Setup.SetupRunTests;
+
+namespace DevFlow.Tests.Fixes;
+
+public sealed class FixTests
+{
+    [Fact]
+    public void Fixes() => Assert.Equal(1, Next());
+}
+EOF
 
 # pick <name> <expected selection> <service dir> <paths, newline separated> [--worker]
 pick() {
@@ -219,6 +263,12 @@ pick "changed test classes run alone, from two projects" \
   "devflow/tests/DevFlow.Tests/Values/ScrubTests.cs
 devflow/tests/DevFlow.Worker.Tests/RunnerTests.cs
 devflow/tests/DevFlow.Tests/Merging/MergeCheckTests.cs"
+pick "changed test classes run alone, with the class that uses it with a namespace before its name" \
+  "$T:DevFlow.Tests.Jobs.JobModelTests,DevFlow.Tests.Projects.RunSettingsTests" devflow \
+  "devflow/tests/DevFlow.Tests/Jobs/JobModelTests.cs"
+pick "changed test classes run alone, with the class that uses it by using static" \
+  "$T:DevFlow.Tests.Fixes.FixTests,DevFlow.Tests.Setup.SetupRunTests" devflow \
+  "devflow/tests/DevFlow.Tests/Setup/SetupRunTests.cs"
 pick "changed test classes run alone, in review too" "tests/Review.Tests:Review.Tests.DeckTests" review \
   "review/tests/Review.Tests/DeckTests.cs"
 
