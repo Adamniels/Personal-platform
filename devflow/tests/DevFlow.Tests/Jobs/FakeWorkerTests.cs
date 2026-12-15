@@ -201,6 +201,56 @@ public sealed class FakeWorkerTests
     }
 
     [Fact]
+    public async Task AJobWhoseRowIsLockedIsWaitedFor()
+    {
+        await using var jobs = await Jobs.Start([Jobs.Card(4, "Add the empty state")]);
+        Assert.Equal(StatusCodes.Status200OK, (await Run(jobs, Prepared())).Response.StatusCode);
+        jobs.Routes.Time.Advance(TimeSpan.FromMinutes(1));
+
+        // Another transaction holds the card due for review, as one of Dev flow's own loops does
+        // for a moment, so the claim skips it.
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Jobs.Ct);
+        await using var holding = await admin.BeginTransactionAsync(Jobs.Ct);
+        await admin.ExecuteAsync(new CommandDefinition(
+            "SELECT 1 FROM cards WHERE project_id = @project AND number = 4 FOR UPDATE",
+            new { project = jobs.Project },
+            holding,
+            cancellationToken: Jobs.Ct));
+
+        var asked = Run(jobs, PullRequests.Built.PreparedVerdict());
+
+        // The fake answers at once, or waits for the lock: let it go once someone waits for it.
+        await using (var watch = await jobs.Routes.Database.OpenAdmin(Jobs.Ct))
+        {
+            var until = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+            while (!asked.IsCompleted && DateTime.UtcNow < until
+                && await watch.QuerySingleAsync<int>(new CommandDefinition("SELECT count(*)::int FROM pg_locks WHERE NOT granted", cancellationToken: Jobs.Ct)) == 0)
+            {
+                await Task.Delay(20, Jobs.Ct);
+            }
+        }
+
+        await holding.CommitAsync(Jobs.Ct);
+        var response = await asked;
+
+        Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
+        Assert.Equal("review", (string)(await Workers.Workers.Json(response))["kind"]!);
+    }
+
+    [Fact]
+    public async Task WithNoJobDueItAnswersNoJob()
+    {
+        await using var jobs = await Jobs.Start([]);
+        var before = jobs.Routes.Time.GetUtcNow();
+
+        var response = await Run(jobs, Prepared());
+
+        Assert.Equal(StatusCodes.Status204NoContent, response.Response.StatusCode);
+        Assert.Equal(before, jobs.Routes.Time.GetUtcNow());
+        Assert.Empty(await jobs.Runs());
+    }
+
+    [Fact]
     public async Task AnotherUsersProjectIsNotFound()
     {
         await using var jobs = await Jobs.Start();
