@@ -345,15 +345,25 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
         return inner.Statuses(userId, repository, commit, cancellationToken);
     }
 
-    public Task<CodeHostResult<IReadOnlyList<CheckRun>>> CheckRuns(Guid userId, CodeHost.Repository repository, string commit, CancellationToken cancellationToken)
+    /// <summary>When set, run each time the check runs are read, after they are read and before
+    /// they are answered, so a test can hold a reader that has read CI.</summary>
+    public Func<Task>? OnCheckRuns { get; set; }
+
+    public async Task<CodeHostResult<IReadOnlyList<CheckRun>>> CheckRuns(Guid userId, CodeHost.Repository repository, string commit, CancellationToken cancellationToken)
     {
         Record("CheckRuns", userId, repository, commit);
         if (Unavailable.ContainsKey("CheckRuns"))
         {
-            return Task.FromResult<CodeHostResult<IReadOnlyList<CheckRun>>>(new CodeHostResult<IReadOnlyList<CheckRun>>.Unavailable(RetryAt: null));
+            return new CodeHostResult<IReadOnlyList<CheckRun>>.Unavailable(RetryAt: null);
         }
 
-        return inner.CheckRuns(userId, repository, commit, cancellationToken);
+        var read = await inner.CheckRuns(userId, repository, commit, cancellationToken);
+        if (OnCheckRuns is { } step)
+        {
+            await step();
+        }
+
+        return read;
     }
 
     public Task<CodeHostResult<byte[]>> File(Guid userId, CodeHost.Repository repository, string path, string branch, CancellationToken cancellationToken)
@@ -523,17 +533,26 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
         return inner.WorkflowsGranted(userId, repository, cancellationToken);
     }
 
+    /// <summary>When set, run each time the grant is read, before it is read, so a test can hold a
+    /// check that has found no re-run of its head before it reads the workflow runs.</summary>
+    public Func<Task>? OnActionsGranted { get; set; }
+
     /// <summary>Recorded with the installation it is read for as its argument.</summary>
-    public Task<CodeHostResult<bool>> ActionsGranted(Guid userId, CodeHost.Repository repository, CancellationToken cancellationToken)
+    public async Task<CodeHostResult<bool>> ActionsGranted(Guid userId, CodeHost.Repository repository, CancellationToken cancellationToken)
     {
         Record("ActionsGranted", userId, repository, repository.Installation.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (OnActionsGranted is { } step)
+        {
+            await step();
+        }
+
         return Unavailable.ContainsKey("ActionsGranted")
-            ? Task.FromResult<CodeHostResult<bool>>(new CodeHostResult<bool>.Unavailable(RetryAt: null))
-            : inner.ActionsGranted(userId, repository, cancellationToken);
+            ? new CodeHostResult<bool>.Unavailable(RetryAt: null)
+            : await inner.ActionsGranted(userId, repository, cancellationToken);
     }
 
-    /// <summary>When set, run each time the workflow runs are read, before they are answered, so a
-    /// test can hold two readers until both have read.</summary>
+    /// <summary>When set, run each time the workflow runs are read, after they are read and before
+    /// they are answered, so a test can hold two readers until both have read.</summary>
     public Func<Task>? OnWorkflowRuns { get; set; }
 
     /// <summary>When set, what running failed jobs again answers, in place of the fake, as GitHub
@@ -543,17 +562,15 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     public async Task<CodeHostResult<IReadOnlyList<WorkflowRun>>> WorkflowRuns(Guid userId, CodeHost.Repository repository, string commit, CancellationToken cancellationToken)
     {
         Record("WorkflowRuns", userId, repository, commit);
+        var read = Unavailable.ContainsKey("WorkflowRuns")
+            ? new CodeHostResult<IReadOnlyList<WorkflowRun>>.Unavailable(RetryAt: null)
+            : await inner.WorkflowRuns(userId, repository, commit, cancellationToken);
         if (OnWorkflowRuns is { } step)
         {
             await step();
         }
 
-        if (Unavailable.ContainsKey("WorkflowRuns"))
-        {
-            return new CodeHostResult<IReadOnlyList<WorkflowRun>>.Unavailable(RetryAt: null);
-        }
-
-        return await inner.WorkflowRuns(userId, repository, commit, cancellationToken);
+        return read;
     }
 
     public async Task<WriteResult<long>> RerunFailedJobs(Guid userId, CodeHost.Repository repository, long runId, CancellationToken cancellationToken)

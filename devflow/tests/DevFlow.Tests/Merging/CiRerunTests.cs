@@ -90,4 +90,31 @@ public sealed class CiRerunTests
             MergeCheck.CiFailed("ci-ok"),
             MergeCheck.Ci(new CodeHostResult<IReadOnlyList<CheckRun>>.Found(runs), new CodeHostResult<IReadOnlyList<CommitStatus>>.Found(statuses), DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)!.Reason);
     }
+
+    /// <summary>Each case of whether a re-run of runs 7 and 8 is over and CI that failed on its head
+    /// its own failure, by its name, with the head's workflow runs read after its row was
+    /// found.</summary>
+    private static readonly Dictionary<string, (IReadOnlyList<WorkflowRun> Runs, bool Expected)> Ended = new()
+    {
+        ["one failed again"] = ([Run(7, CheckConclusion.Failure, attempt: 2), Run(8, null, attempt: 2, status: CheckStatus.InProgress)], true),
+        ["one timed out again"] = ([Run(7, CheckConclusion.TimedOut, attempt: 3), Run(8, CheckConclusion.Failure)], true),
+        ["both passed, something else failed"] = ([Run(7, CheckConclusion.Success, attempt: 2), Run(8, CheckConclusion.Success, attempt: 2)], true),
+        ["both running again"] = ([Run(7, null, attempt: 2, status: CheckStatus.InProgress), Run(8, null, attempt: 2, status: CheckStatus.Queued)], false),
+        ["one passed, one running"] = ([Run(7, CheckConclusion.Success, attempt: 2), Run(8, null, attempt: 2, status: CheckStatus.InProgress)], false),
+        ["the failure from before the re-run"] = ([Run(7, CheckConclusion.Failure), Run(8, CheckConclusion.Failure)], false),
+        ["one passed, one not seen again yet"] = ([Run(7, CheckConclusion.Success, attempt: 2), Run(8, CheckConclusion.Failure)], false),
+        ["a run it did not name failed again"] = ([Run(9, CheckConclusion.Failure, attempt: 2), Run(7, null, attempt: 2, status: CheckStatus.InProgress)], false),
+        ["one it named is gone"] = ([Run(7, CheckConclusion.Success, attempt: 2)], false),
+        ["no runs"] = ([], false),
+    };
+
+    public static TheoryData<string> EndedCases() => [.. Ended.Keys];
+
+    [Theory]
+    [MemberData(nameof(EndedCases))]
+    public void WhetherTheRerunFailed(string name)
+    {
+        var (runs, expected) = Ended[name];
+        Assert.Equal(expected, CiRerun.RerunFailed([7, 8], runs));
+    }
 }
