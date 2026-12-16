@@ -24,7 +24,8 @@
 #   canary   canary.yml, from canary/
 #   brain    brain.yml, from Brain/, with the brain's migrations from services.sh
 #   libs     libs.yml, every Python and C# library
-#   dotnet-<name>  dotnet.yml, for each C# service changed-areas.sh chose, from its folder
+#   dotnet-<name>  dotnet.yml, for each C# service changed-areas.sh chose, from its folder, its tests those
+#                  scripts/ci/dotnet-tests.sh picks for the same paths
 #   scripts  ci.yml's script tests, every scripts/**/*.test.sh
 #   web      web.yml, every frontend frontends.sh lists
 #   e2e      e2e.yml against the dev stack, scoped (below)
@@ -33,13 +34,13 @@
 # failing step ends its own area.
 #
 # e2e runs the files scripts/dev/e2e-scope.sh picks for the same paths, or the whole suite when it prints
-# `all`; CI runs the whole suite on every push. First the platform is started from the working tree: any
-# service still listening from this clone is stopped, every frontend is built (unless web passed in this
-# call), Caddy is recreated so it reads the branch's Caddyfile, every service is migrated and started in the
-# background with its log in the log directory, and every health path must answer 200 through Caddy within
-# three minutes. If one does not, e2e fails at once with each service's log tail: the suite never runs against
-# a stack that is not up. e2e/screenshots/ is emptied first, so the PNGs the suite writes are this run's. The
-# services are stopped when the gate ends, unless --keep-running.
+# `all`, as CI's e2e job does; a path no rule of changed-areas.sh names runs everything. First the platform
+# is started from the working tree: any service still listening from this clone is stopped, every frontend
+# is built (unless web passed in this call), Caddy is recreated so it reads the branch's Caddyfile, every
+# service is migrated and started in the background with its log in the log directory, and every health path
+# must answer 200 through Caddy within three minutes. If one does not, e2e fails at once with each service's
+# log tail: the suite never runs against a stack that is not up. e2e/screenshots/ is emptied first, so the
+# PNGs the suite writes are this run's. The services are stopped when the gate ends, unless --keep-running.
 #
 # The cache. An area that passed is recorded by a key: a hash of the area's name, this script, the manifest,
 # the scripts that pick the areas, and the content, as it is in the working tree, of every file that can reach
@@ -114,9 +115,9 @@ paths_of() {
     core) echo "Core contracts infra/postgres .github/workflows/core.yml" ;;
     canary) echo "canary contracts libs .github/workflows/canary.yml" ;;
     brain) echo "Brain contracts infra/postgres libs .github/workflows/brain.yml" ;;
-    libs) echo "libs .github/workflows/libs.yml .github/workflows/dotnet.yml" ;;
-    dotnet-*) echo "$2 libs/dotnet contracts infra/postgres .github/workflows/dotnet.yml" ;;
-    web) echo "design $(bash scripts/ci/frontends.sh | tr '\n' ' ') .github/workflows/web.yml scripts/ci/frontends.sh" ;;
+    libs) echo "libs contracts .github/workflows/libs.yml .github/workflows/dotnet.yml" ;;
+    dotnet-*) echo "${2%% *} libs/dotnet contracts infra/postgres .devflow .github/workflows/dotnet.yml" ;;
+    web) echo "design contracts $(bash scripts/ci/frontends.sh | tr '\n' ' ') .github/workflows/web.yml scripts/ci/frontends.sh" ;;
     *) echo "." ;;
   esac
 }
@@ -125,7 +126,7 @@ key() {
   # shellcheck disable=SC2046
   { echo "$1 $2"
     GIT_INDEX_FILE="$index" git ls-files -s -- $(paths_of "$3" "$2") scripts/dev/gate.sh scripts/dev/services.sh \
-      scripts/dev/e2e-scope.sh scripts/ci/changed-areas.sh infra/services.json
+      scripts/dev/e2e-scope.sh scripts/ci/changed-areas.sh scripts/ci/dotnet-tests.sh infra/services.json
   } | git hash-object --stdin
 }
 
@@ -225,9 +226,9 @@ libs_area() {
   return "$status"
 }
 
-# dotnet_area <one object of changed-areas.sh's dotnet_services>
+# dotnet_area <one object of changed-areas.sh's dotnet_services> <the tests dotnet-tests.sh picked>
 dotnet_area() {
-  local json="$1" name dir admin app_var
+  local json="$1" tests="$2" name dir admin app_var
   field() { jq -r ".$1" <<<"$json"; }
   name="$(field name)" dir="$(field dir)"
   cd "$dir"
@@ -244,7 +245,7 @@ dotnet_area() {
       export "$app_var=$(url "$(field app)" "$(field app_password)" "$(field database)")"
     fi
   fi
-  run dotnet test --no-build --no-restore -c Release
+  run bash "$root/scripts/ci/dotnet-tests.sh" run "$tests"
 }
 
 scripts_area() {
@@ -337,12 +338,15 @@ e2e_area() {
   cd e2e
   rm -f screenshots/*.png
   run uv run playwright install chromium
+  # The files, as e2e.yml runs them: none for `all`, the whole suite.
+  local files=""
   case "$1" in
-    all) run uv run pytest --base-url "$origin" ;;
+    all) ;;
     "") echo "== no e2e test reaches this change" ;;
-    # shellcheck disable=SC2086
-    *) run uv run pytest --base-url "$origin" $1 ;;
+    *) files="$1" ;;
   esac
+  # shellcheck disable=SC2086
+  [ -z "$1" ] || run uv run pytest $files --base-url "$origin"
   run uv run ruff check
   run uv run ruff format --check
 }
@@ -373,7 +377,12 @@ done
 while IFS= read -r svc; do
   [ -n "$svc" ] || continue
   name="$(jq -r .name <<<"$svc")" dir="$(jq -r .dir <<<"$svc")"
-  run_area "dotnet-$name" "$(key "dotnet-$name" "$dir" "dotnet-$name")" dotnet_area "$svc"
+  # The tests dotnet-tests.sh picks from the same paths, part of the key, so a cached pass of fewer
+  # tests never stands for more.
+  tests="$(printf '%s\n' "$paths" | sed '/^$/d' | bash scripts/ci/dotnet-tests.sh pick "$dir")" \
+    || { echo "FAIL dotnet-$name (dotnet-tests.sh failed)"; failed=1; continue; }
+  echo "gate: dotnet-$name runs $tests"
+  run_area "dotnet-$name" "$(key "dotnet-$name" "$dir $tests" "dotnet-$name")" dotnet_area "$svc" "$tests"
 done < <(area dotnet_services | jq -c '.[]')
 for a in scripts web; do
   [ "$(area "$a")" = true ] && run_area "$a" "$(key "$a" "" "$a")" "${a}_area"

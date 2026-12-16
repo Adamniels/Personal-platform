@@ -96,11 +96,60 @@ feature into `main`.
 ## The check and the gate
 
 Every card is judged by the project's check, `.devflow/check.sh`, which the worker runs itself and
-whose result Dev flow reads, never the agent's word. It runs what CI runs for the change, scoped to
-what the change can reach by `scripts/ci/changed-areas.sh`, and e2e by `scripts/dev/e2e-scope.sh`,
-which names the tests a change can reach: a service's own, declared in `infra/services.json`, and
-the ones every page shares, or the whole suite for a change that reaches every page. CI runs
-everything in full on every push.
+whose result Dev flow reads, never the agent's word. It runs what CI runs for the change: the areas
+the change can break, by `scripts/ci/changed-areas.sh`, and the browser tests, by
+`scripts/dev/e2e-scope.sh`, which picks whole files: a service's own, declared in
+`infra/services.json`, and the ones every page shares, or the whole suite for a change that reaches
+every page. So documentation runs nothing, a page runs `web`, the browser tests of its service
+and every other file that opens the page and photographs it, such as the shell's, and a contract
+runs the services that read it. Every path is named by a rule there, and a path no rule names runs everything, so a new folder is checked in full
+until it has a rule; the script's header lists them. Neither the check nor CI has a rule of its own,
+so the worker and CI choose the same. Only on a worker, a change under `.devflow/`, an empty diff and
+an unknown base run everything, since the check itself may have changed.
+
+Within a C# service, `scripts/ci/dotnet-tests.sh` picks from the same paths which test projects
+run, each whole or by class, for CI's `dotnet.yml`, the check and the gate alike; restore, format
+and build always cover the whole solution. A test project runs for a source folder it references,
+by a table in the script that its test holds to the `.csproj` files: Dev flow's worker and machine
+program run their own tests alone, and set no browser tests either. A changed test file runs the
+classes it holds, read from the file, and the classes that use them; a helper runs every project
+that uses it, and a removed test file its project. The service's own source, a contract it reads
+and anything else under it run every test, since a service is not divided by folder: its folders
+call each other, and a list of who calls whom would go stale and miss failures silently. A run by
+class fails when a class it picked ran no test.
+
+On a worker, the check runs its areas in two lanes, by `scripts/dev/check-lanes.sh`: the core,
+canary, the brain, the libraries and the C# services in one, the scripts, the frontends and e2e in
+the other, both on the one Postgres, after a setup that builds and migrates once what both would
+need. The lanes run at once when the worker's own memory limit is at least 6 GiB, and in turn below
+it, so a worker with Dev flow's default of 2 GB runs as before, only slower than it could. A line
+is printed as each area starts and ends, each area's output whole when it ends, and the failed
+areas' last, where the kept tail of the output has them. **The project's workers should have 6 GB**,
+"Memory per worker" in Dev flow: Dev flow's C# tests hold about 2 GiB and the browser tests with
+the platform about 3.2 GiB, and they are the two that overlap. Measured on 2026-12-14 on a worker
+with 6 GiB and 8 processors, a full check took 754 seconds at once against 923 in turn. What
+limits it is the processors, not the memory: side by side the two long areas kept 7 of 8 busy and
+each took about half again as long as alone, so more memory would not make it faster, and Dev
+flow's C# tests stay in one process, since four of them made the check slower. The check's header
+has the numbers. The gate on the Mac mini runs its areas in turn.
+
+CI runs a card's pull request the same way, scoped by its diff and with the same browser tests, whether it goes into a feature's
+branch or into `main`. A feature's pull request into `main`, from `feature-<number>` or
+`feature-<number>-<words>`, runs everything: every area, every C# service, the whole browser
+suite once and `hosted`, so a card may run less without a feature hiding a failure. So does a run
+started by hand, and anything `scripts/ci/run-kind.sh` cannot read. A push to `main` runs nothing:
+a card ran what it reaches and its feature ran everything just before it merged.
+
+What the scoping missed is found at night. `.github/workflows/nightly.yml` runs at 02:17 UTC, and by
+hand, when `main` is at another commit than the last night ran on, whether that night passed or
+failed: everything, by calling `ci.yml` with a full run, and the whole browser suite against the
+containers too. A failure, a cancelled night and one that could not start among them, is told in one
+issue, "The nightly full run on main failed", assigned to the owner: the failed jobs with a link to
+each, at most 60 failing lines for all of them together, the merges since the last night that
+passed, and the run's address. A second failure comments on the same issue, and a night that passes
+comments with its commit and closes it. The issue is written by `github-actions[bot]` and carries no
+label, so nothing starts on it: the owner plans the fix as an ordinary card. `scripts/ci/nightly.sh`
+decides the night and writes the issue, and only its job may write, and only issues.
 
 On a clone of his own, the same areas run with `scripts/dev/gate.sh`, against the dev stack through
 `https://platform.test`; its header says how.

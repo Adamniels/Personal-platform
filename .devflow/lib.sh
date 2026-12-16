@@ -158,24 +158,27 @@ all_answer() {
   done
 }
 
-# platform_up <origin> <site address> <log folder> [--built]: the platform as e2e.yml starts it,
-# with Postgres already up: every frontend built (unless --built), Core/.env written with a fresh
-# key, every service migrated and started in the background, every health path answering 200 on
-# its service's own port within six minutes, the first start compiling the core and the C#
-# services, and only then Caddy started and every health path answering 200 through it. Caddy
-# starts last so the origin answers nothing until every service does: Dev flow's worker takes its
-# pictures once the origin's root answers, and with Caddy first the core answered while Dev flow
-# still started, so a picture of /devflow was Caddy's empty 502. Fails with each service's log
-# tail when one never answers.
+# platform_up <origin> <site address> <log folder> [--built] [--migrated]: the platform as e2e.yml
+# starts it, with Postgres already up: every frontend built (unless --built), Core/.env written with
+# a fresh key, every service migrated (unless --migrated) and started in the background, every
+# health path answering 200 on its service's own port within six minutes, the first start compiling
+# the core and the C# services, and only then Caddy started and every health path answering 200
+# through it. Caddy starts last so the origin answers nothing until every service does: Dev flow's
+# worker takes its pictures once the origin's root answers, and with Caddy first the core answered
+# while Dev flow still started, so a picture of /devflow was Caddy's empty 502. Fails with each
+# service's log tail when one never answers.
 platform_up() {
-  local origin="$1" site="$2" logs="$3" built="${4:-}" var name health_path up port
+  local origin="$1" site="$2" logs="$3" built="" migrated="" var name health_path up port
   local -a direct proxied
+  for var in "${@:4}"; do
+    case "$var" in --built) built=1 ;; --migrated) migrated=1 ;; *) echo "platform_up: $var?" >&2; return 1 ;; esac
+  done
   export SQLX_OFFLINE=true
   # Each service checks every change against the origin the browser sends, this one here.
   for var in $(jq -r '.services[] | .public_origin // empty' infra/services.json); do
     export "$var=$origin"
   done
-  [ "$built" = --built ] || build_frontends || return 1
+  [ -n "$built" ] || build_frontends || return 1
   {
     echo CORE_LISTEN_ADDR=127.0.0.1:8080
     echo "CORE_PUBLIC_ORIGIN=$origin"
@@ -183,9 +186,11 @@ platform_up() {
   } > Core/.env
   (cd Core && run cargo run --locked -q -- keygen >> .env) || return 1
   caddyfile "$site" "$logs/Caddyfile" || return 1
-  for name in $(bash scripts/dev/services.sh names); do
-    run bash scripts/dev/services.sh run "$name" migrate || return 1
-  done
+  if [ -z "$migrated" ]; then
+    for name in $(bash scripts/dev/services.sh names); do
+      run bash scripts/dev/services.sh run "$name" migrate || return 1
+    done
+  fi
   for name in $(bash scripts/dev/services.sh names); do
     start_bg "$name" "$logs/service-$name.log" bash scripts/dev/services.sh run "$name" start
   done

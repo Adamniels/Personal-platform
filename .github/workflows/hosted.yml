@@ -7,6 +7,14 @@ on:
   # Called by ci.yml, only when changed-areas.sh prints hosted=true: building the images adds
   # minutes, so a change that cannot reach them does not pay for it.
   workflow_call:
+    inputs:
+      # How much of the acceptance suite check.sh runs against the containers, its HOSTED_SUITE:
+      # short, the pages and the hosted_only tests, as ci.yml runs it on every pull request, or
+      # whole, every test but those marked dev_stack_only. A full run has the whole suite once
+      # already, in e2e.yml, against the platform started from the code.
+      suite:
+        type: string
+        default: short
 
 # Read only: no job here writes to the repository or to GitHub.
 permissions:
@@ -56,6 +64,7 @@ jobs:
       - name: Run the hosted check
         env:
           HOSTED_CHECK_LOGS: ${{ runner.temp }}/hosted-logs
+          HOSTED_SUITE: ${{ inputs.suite }}
         run: bash infra/hosted/check.sh
 
       - name: Upload the compose logs

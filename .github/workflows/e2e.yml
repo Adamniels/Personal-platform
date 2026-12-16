@@ -3,17 +3,44 @@
 name: E2E
 
 on:
-  # Called by ci.yml, which decides from the diff whether it runs.
+  # Called by ci.yml, which decides from the diff whether it runs, and which files: those
+  # scripts/dev/e2e-scope.sh picks, as Dev flow's check runs them, or the whole suite on a full run.
   workflow_call:
+    inputs:
+      # The test files, relative to e2e/ and separated by spaces, `all` for the whole suite, or
+      # `none` when no test reaches the change and only the lint runs.
+      tests:
+        type: string
+        default: all
+      # The parts the tests run in, as scripts/ci/parts.sh prints them, such as `[1,2,3,4]`: a job
+      # each, running its share of the tests with pytest --part.
+      parts:
+        type: string
+        default: "[1]"
   workflow_dispatch:
+    inputs:
+      tests:
+        type: string
+        default: all
+      parts:
+        type: string
+        default: "[1]"
 
 # Read only: no job here writes to the repository or to GitHub.
 permissions:
   contents: read
 
 jobs:
+  # A job per part, each bringing up its own stack and running its share of the tests, see "Running
+  # in parallel" in e2e/README.md. Every part runs even when another fails, so one run shows every
+  # failure.
   acceptance:
+    name: suite ${{ matrix.part }} of ${{ strategy.job-total }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts || '[1]') }}
     timeout-minutes: 30
 
     # Throwaway values for a stack that lives as long as the job. Each
@@ -73,6 +100,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
+          # The npm packages every frontend installs, kept between runs by their lock files, which
+          # npm ci still installs from exactly.
+          cache: npm
+          cache-dependency-path: "**/package-lock.json"
 
       # Every frontend is built before the services start, so the pages they
       # serve exist, and design/ui's install also provides the axe-core the
@@ -120,6 +151,9 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: libs/dotnet/PlatformAuth/global.json
+          # The NuGet packages the C# services restore before they migrate and start.
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
 
       # Every service in infra/services.json, in its order: migrated as its
       # owner role, then started in the background as its app role, each
@@ -166,15 +200,33 @@ jobs:
         working-directory: e2e
         run: uv run playwright install --with-deps chromium
 
+      # Whole files are picked, never single tests, and this part runs its share of the tests pytest
+      # collects from them. The names reach the shell through env, and are split into words with
+      # globbing off.
       - name: Run the suite
         working-directory: e2e
-        run: uv run pytest
+        env:
+          TESTS: ${{ inputs.tests || 'all' }}
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: |
+          set -euf
+          files=""
+          case "$TESTS" in
+            none) echo "no browser test reaches this change, so only the lint runs"; exit 0 ;;
+            all) echo "the whole suite" ;;
+            *) files="$TESTS"; echo "the files e2e-scope.sh picked: $files" ;;
+          esac
+          # shellcheck disable=SC2086
+          uv run pytest --part "$PART" $files
 
+      # Once, in the first part, since it reads every file whatever the part runs.
       - name: Lint
+        if: matrix.part == 1
         working-directory: e2e
         run: uv run ruff check
 
       - name: Format
+        if: matrix.part == 1
         working-directory: e2e
         run: uv run ruff format --check
 
@@ -186,10 +238,11 @@ jobs:
             tail -n 100 "$RUNNER_TEMP/$name.log" || true
           done
 
+      # Under a name of its own for each part, since two artifacts cannot share one.
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.part }}-of-${{ strategy.job-total }}
           path: e2e/screenshots/
           if-no-files-found: warn

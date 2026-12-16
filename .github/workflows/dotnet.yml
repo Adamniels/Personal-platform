@@ -1,8 +1,10 @@
 # One C# folder's checks: restore against the lock files, format, build with the analyzers as the
-# linter, and tests, against a real Postgres when the service has a database. Called by ci.yml once
-# for each C# service in infra/services.json whose code or dependencies changed, with the fields
-# changed-areas.sh reads from its manifest entry, so a C# service is checked by its entry alone.
-# The C# libraries under libs/dotnet/ are checked by libs.yml with the same steps.
+# linter, and the tests the change reaches, as scripts/ci/dotnet-tests.sh picks them, against a real
+# Postgres when the service has a database. Format and the lint are a job of their own, and the
+# tests run in the parts ci.yml asks for, a job each, as scripts/ci/parts.sh prints them. Called by
+# ci.yml once for each C# service in infra/services.json whose code or dependencies changed, with
+# the fields changed-areas.sh reads from its manifest entry, so a C# service is checked by its
+# entry alone. The C# libraries under libs/dotnet/ are checked by libs.yml with the same steps.
 name: .NET
 
 on:
@@ -56,14 +58,71 @@ on:
         description: The variable the init script reads the app's password from.
         type: string
         default: ""
+      tests:
+        description: >-
+          Which tests run, as scripts/ci/dotnet-tests.sh pick prints them for the change: `all`,
+          every test project whole, or test projects each whole or by class.
+        type: string
+        default: all
+      parts:
+        description: >-
+          The parts the tests run in, as scripts/ci/parts.sh prints them for the selection, such as
+          `[1,2,3,4]`: a job each, every one running its share of the selection.
+        type: string
+        default: "[1]"
 
 # Read only: no job here writes to the repository or to GitHub.
 permissions:
   contents: read
 
 jobs:
-  check:
+  # Format and the lint, the build with the analyzers, in a job of their own beside the tests, so
+  # neither waits for the other. Each part below builds for itself, without the analyzers.
+  format:
+    name: format and lint
     runs-on: ubuntu-latest
+
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+
+    defaults:
+      run:
+        working-directory: ${{ inputs.dir }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: ${{ inputs.dir }}/global.json
+          # The NuGet packages, kept between runs by the lock files, so a restore downloads only
+          # what changed. What it restores is still checked against the lock files below.
+          cache: true
+          cache-dependency-path: |
+            ${{ inputs.dir }}/**/packages.lock.json
+            libs/dotnet/**/packages.lock.json
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+
+      - name: Format
+        run: dotnet format --verify-no-changes --no-restore
+
+      # The SDK's analyzers at latest-recommended, with warnings as errors, are the lint.
+      - name: Lint
+        run: dotnet build --no-restore -c Release
+
+  # The tests in parts, a job each with its own Postgres and its own build, each running its share
+  # of the selection, as scripts/ci/dotnet-tests.sh run --part divides it. Every part runs even when
+  # another fails, so one run shows every failure.
+  tests:
+    name: tests ${{ matrix.part }} of ${{ strategy.job-total }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts) }}
 
     services:
       postgres:
@@ -95,6 +154,12 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: ${{ inputs.dir }}/global.json
+          # The NuGet packages, kept between runs by the lock files, so a restore downloads only
+          # what changed. What it restores is still checked against the lock files below.
+          cache: true
+          cache-dependency-path: |
+            ${{ inputs.dir }}/**/packages.lock.json
+            libs/dotnet/**/packages.lock.json
 
       # Throwaway passwords for a database that lives as long as the job. The variable names come
       # from the manifest entry, so they are set here, for the steps that need them, rather than
@@ -118,7 +183,11 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # Service containers start before the checkout exists, so the init script compose mounts
-      # runs here instead, from the runner, as brain.yml runs brain.sh.
+      # runs here instead, from the runner, as brain.yml runs brain.sh. First this job's own
+      # Postgres stops waiting for the disk, as .devflow/lib.sh starts a worker's. A service
+      # container takes no command of its own here, so the superuser sets the three with ALTER
+      # SYSTEM and a reload. What they give up is surviving a power cut, and the database lives as
+      # long as the job.
       - name: Create the database and roles
         if: inputs.postgres
         working-directory: .
@@ -132,6 +201,12 @@ jobs:
           APP_PASSWORD_VAR: ${{ inputs.app_password }}
         run: |
           set -euo pipefail
+          psql --set ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+          ALTER SYSTEM SET fsync = off;
+          ALTER SYSTEM SET synchronous_commit = off;
+          ALTER SYSTEM SET full_page_writes = off;
+          SELECT pg_reload_conf();
+          SQL
           export "$OWNER_PASSWORD_VAR=ci-only-owner" "$APP_PASSWORD_VAR=ci-only-app"
           bash "$INIT_SCRIPT"
 
@@ -146,12 +221,10 @@ jobs:
       - name: Restore
         run: dotnet restore --locked-mode
 
-      - name: Format
-        run: dotnet format --verify-no-changes --no-restore
-
-      # The SDK's analyzers at latest-recommended, with warnings as errors, are the lint.
+      # Without the analyzers, which the format and lint job runs, so each part builds in about half
+      # the time. A compiler warning still fails it.
       - name: Build
-        run: dotnet build --no-restore -c Release
+        run: dotnet build --no-restore -c Release -p:RunAnalyzers=false
 
       # The command itself, on the job's real database, as the owner.
       - name: Migrate
@@ -166,11 +239,19 @@ jobs:
           export "$OWNER_URL_VAR=postgres://$OWNER:ci-only-owner@127.0.0.1:5432/$DATABASE"
           bash -c "$MIGRATE"
 
-      # The superuser, for a test harness that creates a database per test, only on this step.
+      # This part's share of the tests ci.yml picked with scripts/ci/dotnet-tests.sh, as Dev flow's
+      # check runs them: every test project whole for `all`, or only those the change reaches, each
+      # whole or by class. With more than one part, the classes the built test programs list are
+      # divided among the parts, so a new class always runs in one. Restore and build above, and the
+      # format and lint job, cover the whole solution whatever is picked. The superuser, for a test
+      # harness that creates a database per test, only on this step.
       - name: Test
+        env:
+          TESTS: ${{ inputs.tests }}
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
           set -euo pipefail
           if [ -n "${ADMIN_URL_VAR:-}" ]; then
             export "$ADMIN_URL_VAR=postgres://postgres:ci-only-superuser@127.0.0.1:5432/postgres"
           fi
-          dotnet test --no-build --no-restore -c Release
+          bash "$GITHUB_WORKSPACE/scripts/ci/dotnet-tests.sh" run --part "$PART" "$TESTS"

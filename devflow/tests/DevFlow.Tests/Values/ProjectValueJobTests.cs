@@ -12,15 +12,20 @@ namespace DevFlow.Tests.Values;
 
 using Jobs = DevFlow.Tests.Jobs.Jobs;
 
-public sealed partial class ProjectValuesTests
+/// <summary>
+/// A project's values carried by every job that runs the project's code, and by no other. Against
+/// real Postgres and the fake code host. See <see cref="ProjectValuesTests"/> and "Jobs" in
+/// devflow/README.md.
+/// </summary>
+public sealed class ProjectValueJobTests
 {
     private const string DatabaseUrl = "postgres://throwaway:throwaway-pass@localhost:5432/test";
 
     /// <summary>The project's two values given, as the owner gives them on its page.</summary>
     private static async Task GiveTwo(Jobs jobs)
     {
-        Assert.Equal(StatusCodes.Status204NoContent, (await Give(jobs.Routes.App, jobs.Project, "STRIPE_TEST_KEY", Value)).Response.StatusCode);
-        Assert.Equal(StatusCodes.Status204NoContent, (await Give(jobs.Routes.App, jobs.Project, "DATABASE_URL", DatabaseUrl)).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status204NoContent, (await ProjectValuesTests.Give(jobs.Routes.App, jobs.Project, "STRIPE_TEST_KEY", ProjectValuesTests.Value)).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status204NoContent, (await ProjectValuesTests.Give(jobs.Routes.App, jobs.Project, "DATABASE_URL", DatabaseUrl)).Response.StatusCode);
     }
 
     /// <summary>The job handed out next, after checking it is of <paramref name="kind"/>, as
@@ -37,12 +42,12 @@ public sealed partial class ProjectValuesTests
         [.. job["values"]!.AsArray().Select(value => ((string)value!["name"]!, (string)value!["value"]!))];
 
     private static void CarriesThem(JsonObject job) =>
-        Assert.Equal([("DATABASE_URL", DatabaseUrl), ("STRIPE_TEST_KEY", Value)], Carried(job));
+        Assert.Equal([("DATABASE_URL", DatabaseUrl), ("STRIPE_TEST_KEY", ProjectValuesTests.Value)], Carried(job));
 
     private static void CarriesNone(JsonObject job)
     {
         Assert.Empty(Carried(job));
-        Assert.DoesNotContain(Value, job.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(ProjectValuesTests.Value, job.ToJsonString(), StringComparison.Ordinal);
     }
 
     [Fact]

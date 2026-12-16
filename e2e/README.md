@@ -40,9 +40,13 @@ part of a picture's name, without its size, is what the developer's report lists
 only `-desktop` and `-phone` are taken, and `-wide` is left out. See "From the project's own tests"
 under "Screenshots" in `devflow/README.md`.
 
-The agents do not run the suite by hand: `scripts/dev/gate.sh` runs the tests a change can reach,
-the files `scripts/dev/e2e-scope.sh` picks from each service's `e2e` globs in
-`infra/services.json`. CI runs all of it on every push.
+The agents do not run the suite by hand: CI, Dev flow's check and `scripts/dev/gate.sh` run the
+tests a change can reach, the files `scripts/dev/e2e-scope.sh` picks from each service's `e2e`
+globs in `infra/services.json` and the ones every page shares, by whole files and never single
+tests. A change to a page runs every file of its service that photographs it, and every other file
+that opens the page and takes a picture, such as `test_nav.py` around the shell. A change here
+outside `tests/`, to `conftest.py` or a helper, runs the whole suite. A feature's pull request into
+`main` and the nightly run on `main` run all of it.
 
 ## Running in parallel
 
@@ -57,6 +61,23 @@ included, so no two run at once on any worker; the rest run beside them. Today t
 line's two tests, which read and replace the hosted copy's one status file. A lock rather than
 pytest-xdist's `xdist_group`, which 3.8.0 cannot apply under pytest 9: it renames each test's node
 id in a field pytest 9 no longer reads, so the grouping silently does nothing.
+
+CI also divides the suite over several jobs, each bringing up a stack of its own. `--part <i>/<n>`,
+an option of `conftest.py`, keeps the `i`-th of `n` shares of the tests pytest collected, once the
+marks have left out what the run does not run: runs of tests next to each other, so a file's tests
+mostly stay in one part and its fixtures are not paid for in every part, and the shares differ by
+one test at most. Every worker of a part collects the same tests in the same order, so each keeps
+the same share, and a new test is always in one part. `tests/test_parts.py` holds it, with no
+platform. How many parts a run takes is `scripts/ci/parts.sh`'s: four for the whole suite, or when
+Dev flow's files are picked, and one for a short list of files, since each part pays about three
+minutes to bring up its stack. Every part runs even when another fails, so one run shows every
+failure, each is a job named such as "e2e / suite 2 of 4", and each uploads its pictures as the
+artifact `screenshots-<i>-of-<n>`, since two artifacts cannot share a name. Without `--part`, as on
+a worker and the gate, the whole of what was picked runs in one go.
+
+```zsh
+uv run pytest --part 2/4
+```
 
 ## Fixtures
 
@@ -184,6 +205,13 @@ E2E_CORE_COMMAND="<exec> core platform_core" \
   E2E_BACKUP_STATUS_WRITE="<exec> backup sh -c 'cat > /status/backup.json.tmp && mv /status/backup.json.tmp /status/backup.json'" \
   uv run pytest --base-url https://platform.test:9443 -m "not dev_stack_only"
 ```
+
+With `HOSTED_SUITE=short`, as CI runs it, the command names `tests/test_look.py` and
+`tests/test_front_page.py` after `-m`, so only the pages, every feature's card and the
+`hosted_only` tests run; the browser suite against the platform started from the code is CI's
+`e2e` job's.
+Unset, as a run by hand, it is the whole suite. A new `hosted_only` test goes in one of those two
+files, or its file in `short_suite` in `check.sh`, which `infra/hosted/tests/agree.test.sh` holds.
 
 It installs nothing: `uv` and Playwright's Chromium must be there, as for a dev run, and it says so
 when one is missing. `platform.test` must resolve to `127.0.0.1`, as for a dev run; the port is the

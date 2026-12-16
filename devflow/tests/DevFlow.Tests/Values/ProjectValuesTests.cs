@@ -17,10 +17,10 @@ using Jobs = DevFlow.Tests.Jobs.Jobs;
 /// A project's values: what its tests or its start need, which the owner gives on its page,
 /// sealed in the vault in <c>project_values</c>, never answered by a route, listed by the values
 /// step against what the setup run asked for, and carried by every job that runs the project's
-/// code. Against real Postgres and the fake code host. See "Setting up a project" and "Jobs" in
-/// devflow/README.md.
+/// code, which <see cref="ProjectValueJobTests"/> holds, so the two run side by side. Against real
+/// Postgres and the fake code host. See "Setting up a project" and "Jobs" in devflow/README.md.
 /// </summary>
-public sealed partial class ProjectValuesTests
+public sealed class ProjectValuesTests
 {
     /// <summary>A throwaway value, never a real one.</summary>
     internal const string Value = "sk_test_throwaway-4f9a1c7e2b";

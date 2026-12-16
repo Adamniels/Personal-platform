@@ -6,12 +6,34 @@
 # https://platform.test. hosted, which builds and runs the images, is not run: CI on GitHub runs it.
 #
 # What runs. With DEVFLOW_BASE_COMMIT, the paths the card changed since it are put to the
-# project's own scoping, scripts/ci/changed-areas.sh, and e2e to scripts/dev/e2e-scope.sh, as
-# gate.sh does. A path those rules set nothing for runs everything, unless it is one they leave
-# out on purpose (Brain/docs/, design/reference/) or documentation nothing reads (docs/,
-# High-level/, desk/); so does a file at the repository's top, anything under .devflow/ or
-# .github/, and an empty diff. Without DEVFLOW_BASE_COMMIT, on the check of the recipe and a trial,
-# everything runs. Every area runs even after one fails, as CI's jobs do.
+# project's own scoping, the same CI's ci.yml uses: the areas to scripts/ci/changed-areas.sh, the
+# browser tests to scripts/dev/e2e-scope.sh and each C# service's tests to
+# scripts/ci/dotnet-tests.sh, all with --worker, which runs everything for a change under
+# .devflow/, since the check itself changed. Every rule for a path lives in those three scripts,
+# never here, so the worker and CI choose the same; a path no rule names runs everything there.
+# An empty diff runs everything, and so does a run without DEVFLOW_BASE_COMMIT or with one the
+# clone does not have, on the check of the recipe and a trial. Every area runs even after one
+# fails, as CI's jobs do.
+#
+# How it runs. First the setup, what two areas would both do, done once: every frontend built,
+# every C# solution an area or e2e needs restored and built, and every service's migrations an area
+# or e2e needs run, so nothing is built twice at once into the same folder and no database migrated
+# by two at once; the areas then leave those steps out. Then the areas, in two lanes, by
+# scripts/dev/check-lanes.sh: the core, canary, the brain, the libraries and the C# services in one,
+# the scripts, the frontends and e2e in the other, each lane in this order, both on the one Postgres.
+# The lanes run at once when the worker's own memory limit is at least 6 GiB, and in turn otherwise,
+# so a worker with Dev flow's default of 2 GB runs as before; they also run in turn after a failed
+# setup, when each area does its own setup again. A line is printed as each area starts and ends,
+# an area's output when it passes, and the failed areas' output last, then a line per area. The
+# pictures in e2e/screenshots/ are emptied once, before the lanes part.
+#
+# What it takes. A full check on 2026-12-14, on a worker with 6 GiB and 8 processors, took 754 s
+# with the lanes at once and 923 s in turn. The processors limit it: while Dev flow's C# tests and
+# e2e run side by side, the two longest areas, the worker used 7 of its 8 processors at a load of
+# 20 to 37, and the same work cost 4,640 processor seconds against 3,722 in turn, so each took
+# about half again as long, 513 s against 341 s and 581 s against 334 s. The memory peaked at the
+# 6 GiB limit, about 5.2 GiB of it the two areas', with up to 800 MiB swapped, as in turn, where
+# the core's build does the same; hence the 6 GiB at which the lanes run at once.
 #
 #   bash .devflow/check.sh
 #
@@ -20,9 +42,11 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 . .devflow/lib.sh
+. scripts/dev/check-lanes.sh
 
 logs="$(mktemp -d /tmp/devflow-check.XXXXXX)"
 finish() {
+  lanes_stop
   stop_started
   free_ports > /dev/null 2>&1
   pg_stop
@@ -48,42 +72,14 @@ elif [ -z "$paths" ]; then
   all=1
 fi
 
-# placed <path>: whether the project's scoping knows what the path reaches.
-placed() {
-  local out
-  case "$1" in
-    .devflow/* | .github/*) return 1 ;;
-    */*) ;;
-    *) return 1 ;;
-  esac
-  out="$(printf '%s\n' "$1" | bash scripts/ci/changed-areas.sh)" || return 1
-  grep -q '=true$' <<< "$out" && return 0
-  grep -q '^dotnet_services=\[\]$' <<< "$out" || return 0
-  case "$1" in
-    Brain/docs/* | design/reference/* | docs/* | High-level/* | desk/*) return 0 ;;
-  esac
-  return 1
-}
-
-if [ "$all" = 0 ]; then
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    if ! placed "$path"; then
-      echo "check: $path is not placed by changed-areas.sh, so everything runs"
-      all=1
-      break
-    fi
-  done <<< "$paths"
-fi
-
 if [ "$all" = 1 ]; then
   areas="$(bash scripts/ci/changed-areas.sh --all)" || { echo "check: changed-areas.sh failed"; exit 1; }
   scope=all
 else
-  areas="$(printf '%s\n' "$paths" | bash scripts/ci/changed-areas.sh)" || { echo "check: changed-areas.sh failed"; exit 1; }
+  areas="$(printf '%s\n' "$paths" | bash scripts/ci/changed-areas.sh --worker)" || { echo "check: changed-areas.sh failed"; exit 1; }
   scope=""
   if grep -q '^e2e=true$' <<< "$areas"; then
-    scope="$(printf '%s\n' "$paths" | bash scripts/dev/e2e-scope.sh | tr '\n' ' ' | sed 's/ $//')" \
+    scope="$(printf '%s\n' "$paths" | bash scripts/dev/e2e-scope.sh --worker | tr '\n' ' ' | sed 's/ $//')" \
       || { echo "check: e2e-scope.sh failed"; exit 1; }
   fi
 fi
@@ -99,7 +95,7 @@ core_area() {
   export CORE_APP_DATABASE_URL="postgres://core_app:$(pw CORE_APP_PASSWORD)@127.0.0.1:5432/core"
   cd Core
   run cargo fmt --check
-  (cd "$root" && run bash scripts/dev/services.sh run core migrate)
+  [ "$prepared" = 1 ] || (cd "$root" && run bash scripts/dev/services.sh run core migrate)
   run cargo clippy --locked --all-targets -- -D warnings
   (export CORE_TEST_ADMIN_DATABASE_URL="$(admin_url)"; run cargo test --locked)
   (
@@ -123,7 +119,7 @@ canary_area() {
 
 brain_area() {
   export BRAIN_APP_DATABASE_URL="postgres://brain_app:$(pw BRAIN_APP_PASSWORD)@127.0.0.1:5432/brain"
-  run bash scripts/dev/services.sh run brain migrate
+  [ "$prepared" = 1 ] || run bash scripts/dev/services.sh run brain migrate
   cd Brain
   run uv run ruff check
   run uv run ruff format --check
@@ -151,10 +147,10 @@ libs_area() {
     found=1
     (
       cd "$dir" &&
-        { [ ! -f .config/dotnet-tools.json ] || run dotnet tool restore; } &&
-        run dotnet restore --locked-mode &&
+        { [ "$prepared" = 1 ] || [ ! -f .config/dotnet-tools.json ] || run dotnet tool restore; } &&
+        { [ "$prepared" = 1 ] || run dotnet restore --locked-mode; } &&
         run dotnet format --verify-no-changes --no-restore &&
-        run dotnet build --no-restore -c Release &&
+        { [ "$prepared" = 1 ] || run dotnet build --no-restore -c Release; } &&
         run dotnet test --no-build --no-restore -c Release
     ) || status=1
   done
@@ -162,9 +158,10 @@ libs_area() {
   return "$status"
 }
 
-# dotnet_area <one object of changed-areas.sh's dotnet_services>, as dotnet.yml.
+# dotnet_area <one object of changed-areas.sh's dotnet_services> <the tests dotnet-tests.sh picked>,
+# as dotnet.yml.
 dotnet_area() {
-  local json="$1" name dir app_var admin
+  local json="$1" tests="$2" name dir app_var admin
   field() { jq -r ".$1" <<< "$json"; }
   name="$(field name)" dir="$(field dir)"
   if [ "$(field postgres)" = true ]; then
@@ -175,15 +172,21 @@ dotnet_area() {
     fi
   fi
   cd "$dir"
-  if [ -f .config/dotnet-tools.json ]; then run dotnet tool restore; fi
-  run dotnet restore --locked-mode
+  if [ "$prepared" != 1 ]; then
+    if [ -f .config/dotnet-tools.json ]; then run dotnet tool restore; fi
+    run dotnet restore --locked-mode
+  fi
   run dotnet format --verify-no-changes --no-restore
-  run dotnet build --no-restore -c Release
+  [ "$prepared" = 1 ] || run dotnet build --no-restore -c Release
   if [ "$(field postgres)" = true ]; then
-    (cd "$root" && run bash scripts/dev/services.sh run "$name" migrate)
+    [ "$prepared" = 1 ] || (cd "$root" && run bash scripts/dev/services.sh run "$name" migrate)
     export "$admin=$(admin_url)"
   fi
-  run dotnet test --no-build --no-restore -c Release
+  # One process, as CI's parts are not: on 2026-12-14, on a worker of 8 processors, Dev flow's
+  # tests in four at once by `run --part` took 241 s alone against 283 s, but in the check, beside
+  # e2e, the check took 913 s against 754 s, at a load of 60, and a timed test and a browser test
+  # failed. The processors are already full while the lanes run.
+  run bash "$root/scripts/ci/dotnet-tests.sh" run "$tests"
 }
 
 scripts_area() {
@@ -200,11 +203,11 @@ web_area() {
   for dir in $(bash scripts/ci/frontends.sh); do
     (
       cd "$dir" &&
-        run npm ci &&
+        { [ "$prepared" = 1 ] || run npm ci; } &&
         run npx biome ci . &&
         run npx tsc --noEmit &&
         run npx vitest run &&
-        run npm run build
+        { [ "$prepared" = 1 ] || run npm run build; }
     ) || { echo "FAILED $dir"; status=1; }
   done
   return "$status"
@@ -213,40 +216,83 @@ web_area() {
 # e2e_area <scope>: e2e.yml against the platform started here, the files e2e-scope.sh picked, all,
 # or none, when only the suite's lint runs, as gate.sh does.
 e2e_area() {
-  local origin=https://localhost:9443 built=""
+  local origin=https://localhost:9443 ready=""
   trap stop_started EXIT
-  case "$passed" in *" web "*) built=--built ;; esac
-  platform_up "$origin" "$origin" "$logs" $built
+  if [ "$prepared" = 1 ]; then
+    ready="--built --migrated"
+  else
+    case "$passed" in *" web "*) ready=--built ;; esac
+  fi
+  # shellcheck disable=SC2086
+  platform_up "$origin" "$origin" "$logs" $ready
   cd e2e
-  rm -f screenshots/*.png
   run uv run playwright install chromium
+  # The files, as e2e.yml runs them: none for `all`, the whole suite.
+  local files=""
   case "$1" in
-    all) run uv run pytest --base-url "$origin" ;;
+    all) ;;
     "") echo "== no e2e test reaches this change" ;;
-    # shellcheck disable=SC2086
-    *) run uv run pytest --base-url "$origin" $1 ;;
+    *) files="$1" ;;
   esac
+  # shellcheck disable=SC2086
+  [ -z "$1" ] || run uv run pytest $files --base-url "$origin"
   run uv run ruff check
   run uv run ruff format --check
 }
 
-failed=0 passed=" " summary=""
-# run_area <name> <function> [args...]: the function in a subshell under set -e.
+failed=0 passed=" " prepared=0
+# run_area <name> <function> [args...]: the function in a subshell under set -e, its status the
+# area's, and its result in failed and passed, which a later area of the same lane reads.
 run_area() {
-  local name="$1" start rc
+  local name="$1" rc
   shift
-  start="$(date +%s)"
-  echo
-  echo "=== $name"
   ( set -e; cd "$root"; "$@" )
   rc=$?
-  if [ "$rc" = 0 ]; then
-    summary="${summary}ok $name ($(( $(date +%s) - start ))s)"$'\n'
-    passed="$passed$name "
+  if [ "$rc" = 0 ]; then passed="$passed$name "; else failed=1; fi
+  return "$rc"
+}
+
+# --- Before the lanes part --------------------------------------------------------------------
+# What two areas would both do, done once, so that nothing is built twice at once into the same
+# folder and no database is migrated by two at once: every frontend built, for web and e2e; every
+# C# solution restored and built in Release, the libraries' for libs and each service's for its
+# dotnet area and for e2e, which starts every service with `dotnet run -c Release`; and each
+# service's migrations, for its area and for e2e. The areas then leave those steps out, and e2e
+# starts the platform --built and --migrated.
+reaches() { # <service name>: whether an area that runs needs its migrations
+  local where
+  [ "$(area e2e)" = true ] && return 0
+  where="$(jq -r --arg n "$1" '.services[] | select(.name == $n) | .area' infra/services.json)"
+  if [ "$where" = dotnet ]; then
+    area dotnet_services | jq -e --arg n "$1" 'any(.[]; .name == $n)' > /dev/null
   else
-    summary="${summary}FAIL $name ($(( $(date +%s) - start ))s)"$'\n'
-    failed=1
+    [ "$(area "$where")" = true ]
   fi
+}
+setup_area() {
+  local dir name dirs
+  if [ "$(area web)" = true ] || [ "$(area e2e)" = true ]; then build_frontends; fi
+  dirs=""
+  if [ "$(area libs)" = true ]; then
+    for dir in libs/dotnet/*/; do ls "$dir"*.slnx > /dev/null 2>&1 && dirs="$dirs ${dir%/}"; done
+  fi
+  for name in $(bash scripts/dev/services.sh names); do
+    if reaches "$name"; then
+      dir="$(jq -r --arg n "$name" '.services[] | select(.name == $n and .language == "dotnet") | .dir' infra/services.json)"
+      [ -z "$dir" ] || dirs="$dirs $dir"
+    fi
+  done
+  for dir in $dirs; do
+    (
+      cd "$dir"
+      if [ -f .config/dotnet-tools.json ]; then run dotnet tool restore; fi
+      run dotnet restore --locked-mode
+      run dotnet build --no-restore -c Release
+    )
+  done
+  for name in $(bash scripts/dev/services.sh names); do
+    if reaches "$name"; then run bash scripts/dev/services.sh run "$name" migrate; fi
+  done
 }
 
 # --- The run ----------------------------------------------------------------------------------
@@ -256,20 +302,53 @@ write_infra_env || exit 1
 echo "=== postgres"
 pg_start || { echo "check: Postgres did not start"; exit 1; }
 
+echo
+echo "=== setup"
+start="$(date +%s)"
+run_area setup setup_area
+if [ "$?" = 0 ]; then
+  prepared=1
+  summary="ok setup ($(( $(date +%s) - start ))s)"$'\n'
+else
+  # Each area does its own steps again, as before the lanes, so a failure is told by the area it
+  # breaks, and they run in turn, since two of them would build into the same folder at once.
+  summary="FAIL setup ($(( $(date +%s) - start ))s)"$'\n'
+  lanes_turn=1
+  echo "check: the setup failed, so every area does its own setup, and the lanes run in turn"
+fi
+
+# The lanes: the languages' tests in one, the scripts, the frontends and e2e in the other, both on
+# the one Postgres, at once when the worker has the memory; see scripts/dev/check-lanes.sh.
 for a in core canary brain libs; do
-  [ "$(area "$a")" = true ] && run_area "$a" "${a}_area"
+  [ "$(area "$a")" = true ] && lane_area 1 "$a" run_area "$a" "${a}_area"
 done
+# Which of its tests each C# service runs, picked by scripts/ci/dotnet-tests.sh from the same paths:
+# every test project whole when everything runs.
 while IFS= read -r svc; do
   [ -n "$svc" ] || continue
-  run_area "dotnet-$(jq -r .name <<< "$svc")" dotnet_area "$svc"
+  tests=all
+  if [ "$all" = 0 ]; then
+    tests="$(printf '%s\n' "$paths" | bash scripts/ci/dotnet-tests.sh pick --worker "$(jq -r .dir <<< "$svc")")" \
+      || { echo "check: dotnet-tests.sh failed"; exit 1; }
+  fi
+  echo "check: dotnet-$(jq -r .name <<< "$svc") runs $tests"
+  lane_area 1 "dotnet-$(jq -r .name <<< "$svc")" run_area "dotnet-$(jq -r .name <<< "$svc")" dotnet_area "$svc" "$tests"
 done < <(area dotnet_services | jq -c '.[]')
 for a in scripts web; do
-  [ "$(area "$a")" = true ] && run_area "$a" "${a}_area"
+  [ "$(area "$a")" = true ] && lane_area 2 "$a" run_area "$a" "${a}_area"
 done
-[ "$(area e2e)" = true ] && run_area e2e e2e_area "$scope"
+if [ "$(area e2e)" = true ]; then
+  # Emptied once, here, so every picture in it is one this check took, whatever wrote it.
+  lanes_pictures e2e/screenshots
+  lane_area 2 e2e run_area e2e e2e_area "$scope"
+fi
+echo
+# Not in a condition, where bash would ignore the set -e each area runs under.
+lanes_run
+[ "$?" = 0 ] || failed=1
 
 echo
-printf '%s' "$summary"
+printf '%s%s' "$summary" "$lanes_summary"
 [ "$(area hosted)" = true ] && echo "skip hosted (it builds and runs the images; CI's hosted job runs infra/hosted/check.sh)"
 if [ "$failed" = 0 ]; then
   echo "check: passed"

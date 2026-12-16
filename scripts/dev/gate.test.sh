@@ -45,7 +45,7 @@ setup() {
   mkdir -p "$R/scripts/dev" "$R/scripts/ci" "$R/infra" "$R/.github" "$R/e2e/tests"
   R="$(cd "$R" && pwd -P)"   # macOS's /var is /private/var, and the fakes log the physical folder
   cp "$repo/scripts/dev/gate.sh" "$repo/scripts/dev/services.sh" "$repo/scripts/dev/e2e-scope.sh" "$R/scripts/dev/"
-  cp "$repo/scripts/ci/changed-areas.sh" "$repo/scripts/ci/frontends.sh" "$R/scripts/ci/"
+  cp "$repo/scripts/ci/changed-areas.sh" "$repo/scripts/ci/frontends.sh" "$repo/scripts/ci/dotnet-tests.sh" "$R/scripts/ci/"
   cp "$repo/infra/services.json" "$R/infra/"
   cp -R "$repo/.github/workflows" "$R/.github/"
   jq -r '.services[].dir' "$R/infra/services.json" | while IFS= read -r d; do mkdir -p "$R/$d/src"; echo x > "$R/$d/src/main"; done
@@ -84,7 +84,7 @@ check "a canary change runs canary's checks and e2e, and no check of the core, t
     && called "uv run ruff format --check @ canary" && called "uv run pytest @ canary" \
     && ! called "cargo fmt" && ! called "uv run mypy" && ! called "dotnet build" && said "gate: passed"; echo $?)
 check "its e2e runs only canary's tests and the shared ones, against the dev stack's origin" \
-  $(called "uv run pytest --base-url https://platform.test:8443 tests/test_canary.py tests/test_front_page.py tests/test_look.py @ e2e" \
+  $(called "uv run pytest tests/test_canary.py tests/test_front_page.py tests/test_look.py --base-url https://platform.test:8443 @ e2e" \
     && called "uv run ruff check @ e2e" && called "uv run ruff format --check @ e2e"; echo $?)
 check "the platform is started first: frontends built, Caddy recreated, every service migrated" \
   $(called "npm ci @ design/ui" && called "npm run build @ devflow/web" \
@@ -96,6 +96,17 @@ check "a C# service's change runs its dotnet steps in its folder, and its migrat
   $([ "$rc" = 0 ] && said "ok dotnet-devflow" && ! said "ok dotnet-review" && called "dotnet restore --locked-mode @ devflow" \
     && called "dotnet format --verify-no-changes --no-restore @ devflow" && called "dotnet build --no-restore -c Release @ devflow" \
     && called "dotnet test --no-build --no-restore -c Release @ devflow"; echo $?)
+
+setup
+for p in DevFlow.Tests DevFlow.Worker.Tests; do
+  mkdir -p "$R/devflow/tests/$p"; echo '<Project><PackageReference Include="Microsoft.NET.Test.Sdk" /></Project>' > "$R/devflow/tests/$p/$p.csproj"
+done
+commit projects; git -C "$R" update-ref refs/remotes/origin/main HEAD
+mkdir -p "$R/devflow/src/DevFlow.Worker"; echo y > "$R/devflow/src/DevFlow.Worker/Runner.cs"; commit worker; gate
+check "a change to the worker runs only the worker's tests, as dotnet-tests.sh picks them" \
+  $([ "$rc" = 0 ] && said "gate: dotnet-devflow runs tests/DevFlow.Worker.Tests" && called "dotnet build --no-restore -c Release @ devflow" \
+    && called "dotnet test --no-build --no-restore -c Release tests/DevFlow.Worker.Tests @ devflow" \
+    && ! called "dotnet test --no-build --no-restore -c Release @ devflow" && ! said "ok e2e" && ! called "docker"; echo $?)
 
 setup; mkdir -p "$R/infra/hosted"; echo y > "$R/infra/hosted/compose.yaml"; commit hosted; gate
 check "the hosted check is never run here: it is left to CI" \
@@ -110,6 +121,14 @@ check "a core change runs the core's steps and the whole e2e suite" \
 
 setup; gate
 check "a branch with no change runs nothing and passes" $([ "$rc" = 0 ] && [ ! -s "$FAKE_LOG" ] && said "gate: passed"; echo $?)
+
+setup; mkdir -p "$R/newthing"; echo y > "$R/newthing/x"; commit newthing; gate
+# Each area runs; whether the stand-ins pass is the cases above.
+check "a path no rule names runs every area and the whole e2e suite, and says so" \
+  $(for a in core canary brain libs scripts web dotnet-review dotnet-devflow e2e; do grep -qE "^(ok|FAIL) $a( |\$)" <<<"$out" || { echo 1; exit; }; done \
+    && grep -q "no rule names newthing/x, so everything runs" <<<"$out" && called "uv run pytest --base-url https://platform.test:8443 @ e2e"; echo $?)
+setup; mkdir -p "$R/docs"; echo y > "$R/docs/x.md"; echo y > "$R/devflow/README.md"; commit docs; gate
+check "documentation runs nothing" $([ "$rc" = 0 ] && [ ! -s "$FAKE_LOG" ] && said "gate: passed"; echo $?)
 
 # --- Uncommitted work is gated --------------------------------------------------------------------------------------
 setup; echo y >> "$R/canary/src/main"; echo new > "$R/canary/src/new"; gate
@@ -154,7 +173,7 @@ done
 
 setup; echo y >> "$R/canary/src/main"; commit canary; export FAKE_DOWN=1; gate
 check "a platform that never answers fails e2e at once, without running the suite" \
-  $([ "$rc" = 1 ] && grep -q "^FAIL e2e" <<<"$out" && grep -q "never answered 200" <<<"$out" && ! called "uv run pytest --base-url"; echo $?)
+  $([ "$rc" = 1 ] && grep -q "^FAIL e2e" <<<"$out" && grep -q "never answered 200" <<<"$out" && ! called "--base-url"; echo $?)
 
 setup; echo y >> "$R/Core/src/main"; commit core; gate
 check "no password reaches the output or a log" \
@@ -176,8 +195,10 @@ check "an unknown option is a usage error" $([ "$rc" = 2 ]; echo $?)
 
 # --- gate.sh runs what CI runs ----------------------------------------------------------------------------------------
 # Every command a workflow runs for a check: a single line `run:`, or a line of a `run: |` block, that starts with
-# cargo, uv run, npm, npx or dotnet. Setup that gate.sh leaves to the machine or does another way is listed below.
-skip='^(rustup toolchain install|cargo install sqlx-cli .*|cargo run --locked -- migrate|uv run brain migrate|uv run playwright install --with-deps chromium|cargo run --locked -q -- keygen >> \.env)$'
+# cargo, uv run, npm, npx or dotnet. Setup that gate.sh leaves to the machine or does another way is listed below,
+# with what only CI's parts run: a part's build without the analyzers, which the lint build covers, and a part's share
+# of the browser tests, where the gate runs all of them in one go.
+skip='^(rustup toolchain install|cargo install sqlx-cli .*|cargo run --locked -- migrate|uv run brain migrate|uv run playwright install --with-deps chromium|cargo run --locked -q -- keygen >> \.env|dotnet build --no-restore -c Release -p:RunAnalyzers=false|uv run pytest --part "\$PART" \$files)$'
 missing=""
 for wf in core canary brain libs dotnet web e2e; do
   while IFS= read -r cmd; do

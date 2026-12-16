@@ -50,7 +50,7 @@ workflow_step() {
 }
 # devflow_area <area>: check.sh's own function for the area, run by its own run_area.
 devflow_area() {
-  echo 'set -uo pipefail; root="$PWD" failed=0 passed=" " summary=""'
+  echo 'set -uo pipefail; root="$PWD" failed=0 passed=" " prepared=0'
   echo 'run() { "$@"; }'
   sed -n "/^$1_area() {/,/^}/p;/^run_area() {/,/^}/p" "$repo/.devflow/check.sh"
   echo "run_area $1 $1_area; exit \"\$failed\""

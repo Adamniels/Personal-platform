@@ -3527,8 +3527,9 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   code, never holds one. The worker puts it in the environment of the agent's run, the check and the
   start and of nothing else, beneath its own variables, and keeps it only for the job; a name the
   worker, Claude Code, git or Playwright reads is refused, so a value cannot steer them. Tests hold
-  each, in `ProjectValuesTests` and `WorkerValuesTests`. Accepted: inside the container, the agent and
-  the project's code can read every value, which is what they are for, as the Claude token is.
+  each, in `ProjectValuesTests`, `ProjectValueJobTests` and `WorkerValuesTests`. Accepted: inside the
+  container, the agent and the project's code can read every value, which is what they are for, as
+  the Claude token is.
 - **Every known value is scrubbed from what Dev flow stores and posts, and from what the worker
   sends.** Each value of the project, as itself, URL-encoded, and in standard and URL-safe base64,
   whole or inside a longer encoding, becomes `[value of NAME]`, by `ValueScrub`: Dev flow scrubs every

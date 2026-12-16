@@ -5,8 +5,21 @@ against, so drift between them fails a test instead of a request. They belong to
 which is why they live here rather than in either one's directory. This is the one shared place
 "One repository" in `High-level/docs/platform-architecture.md` names, and the rule that no service
 imports from another service's directory still holds: a fixture is data that tests read, never
-code. `scripts/ci/changed-areas.sh` maps a change anywhere here to every area that tests against
-it.
+code. `scripts/ci/changed-areas.sh` maps a change in each folder here to those who read it, and a
+folder it has no rule for runs everything, so a new contract needs a rule there:
+
+| Folder | Runs |
+|---|---|
+| `token/` | the core, canary, the brain, the libraries, every C# service, the whole browser suite |
+| `display/` | the core, canary, every C# service, the whole browser suite |
+| `brain/` | the brain, Review, the frontends, and the browser tests of the brain and Review |
+| `review/` | Review, the frontends, and Review's browser tests |
+| `devflow/` | Dev flow, the frontends, and Dev flow's browser tests |
+| `github/` | Dev flow's C# tests |
+| this README | nothing |
+
+The browser tests of a service are the files its `e2e` globs in `infra/services.json` match and
+the ones every page shares, as `scripts/dev/e2e-scope.sh` picks them.
 
 **Everything here is public material only.** A fixture holds what any verifier may see, tokens and
 public keys, never a private key. The token fixture is signed with the RFC 8037 Appendix A test
