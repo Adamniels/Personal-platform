@@ -50,6 +50,18 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         {
             try
             {
+                // A card read only because it waits on CI that failed, did not report or ran
+                // nothing: CI on that head alone, and due again once it has moved.
+                if (!card.Due && !card.BaseMoved)
+                {
+                    if (hold == ProjectHold.None)
+                    {
+                        await CiAgain(projectId, userId, repository, card, cancellationToken);
+                    }
+
+                    continue;
+                }
+
                 MergeFacts facts;
                 if (hold != ProjectHold.None)
                 {
@@ -87,6 +99,12 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
 
                 var decision = MergeCheck.Decide(facts);
 
+                // What must pass, as this check read it: kept on the card as the commit that passed
+                // and the CI it waits on, unless the project holds, when nothing was read.
+                var read = hold != ProjectHold.None
+                    ? CheckRead.Unknown
+                    : new CheckRead(true, MergeCheck.Mergeable(facts), MergeCheck.CiWait(facts) is { Reason: var ciWait } ? (facts.Head!.Commit, ciWait) : null);
+
                 // CI that failed on the head is run again once before the card is the owner's, and
                 // CI that passed settles a re-run of it; only for a card due, so a wait that is
                 // already the owner's stays his.
@@ -94,26 +112,31 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                 {
                     decision = await reruns.Answer(userId, projectId, repository, facts.Head!.Commit, failed, CiRerunOf.Card(card.Number), cancellationToken);
                 }
-                else if (card.Due && decision is MergeDecision.Merge { Commit: var passed })
+                else if (card.Due && read.Mergeable is { } passed)
                 {
                     await reruns.Passed(userId, projectId, passed, cancellationToken);
                 }
 
                 var behind = decision is MergeDecision.Wait { Reason: var why }
-                    && facts.PullRequest is CodeHostResult<PullRequest>.Found { Value: var read }
-                    && string.Equals(why, MergeCheck.Behind(read.BaseBranch), StringComparison.Ordinal);
+                    && facts.PullRequest is CodeHostResult<PullRequest>.Found { Value: var pullRead }
+                    && string.Equals(why, MergeCheck.Behind(pullRead.BaseBranch), StringComparison.Ordinal);
                 if (!card.Due)
                 {
                     // Waiting for the owner, read again because its base moved: only brought up to
                     // date, never merged and its reason kept, so his wait is his; a read that failed
-                    // is read again on the next minute.
+                    // is read again on the next minute. One waiting on CI that has moved since is
+                    // due again instead, and one that no longer passes loses its Merge.
                     if (behind)
                     {
                         await BringIn(projectId, userId, repository, card, cancellationToken);
                     }
+                    else if (CiMoved(card, facts))
+                    {
+                        await DueAgain(userId, projectId, card, cancellationToken);
+                    }
                     else if (decision is not MergeDecision.Wait { TryAgain: true })
                     {
-                        await Checked(projectId, userId, card, cancellationToken);
+                        await Checked(projectId, userId, card, cancellationToken, read);
                     }
 
                     continue;
@@ -122,7 +145,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                 switch (decision)
                 {
                     case MergeDecision.Wait { Reason: var reason, TryAgain: var again }:
-                        await Record(projectId, userId, card, reason, again, cancellationToken);
+                        await Record(projectId, userId, card, reason, again, read, cancellationToken);
                         if (behind)
                         {
                             await BringIn(projectId, userId, repository, card, cancellationToken);
@@ -134,8 +157,8 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
 
                         break;
                     case MergeDecision.Merge { Commit: var commit }:
-                        await Checked(projectId, userId, card, cancellationToken);
-                        await Merge(projectId, userId, card, commit, setting, cancellationToken);
+                        await Checked(projectId, userId, card, cancellationToken, read);
+                        await Merge(projectId, userId, card, commit, setting, read, cancellationToken);
                         break;
                     default:
                         throw new InvalidOperationException("a merge decision that is not one of the two");
@@ -151,7 +174,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
     /// <summary>Merges the card as the app, while the project's setting is still
     /// <paramref name="setting"/>, the one the check decided on, and records what came of it when it
     /// did not merge.</summary>
-    private async Task Merge(Guid projectId, Guid userId, DueCard card, string commit, WaitSetting setting, CancellationToken cancellationToken)
+    private async Task Merge(Guid projectId, Guid userId, DueCard card, string commit, WaitSetting setting, CheckRead read, CancellationToken cancellationToken)
     {
         var (reason, again) = await merges.MergeCard(userId, projectId, card.Number, card.PullRequest, commit, setting, card.BaseTip, cancellationToken) switch
         {
@@ -170,7 +193,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         };
         if (reason is not null)
         {
-            await Record(projectId, userId, card, reason, again, cancellationToken);
+            await Record(projectId, userId, card, reason, again, read, cancellationToken);
         }
     }
 
@@ -192,26 +215,94 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
     /// <summary>
     /// The card's reason, and whether it stays due, only while it is still due with the same pull
     /// request, so a card that moved on meanwhile is left as it moved; <c>changed_at</c> moves only
-    /// when the reason does, so the list keeps its order while CI runs.
+    /// when the reason does, so the list keeps its order while CI runs. With what the check read of
+    /// what must pass, unless it read nothing: the commit that passed, and the CI a wait that is
+    /// not tried again waits on.
     /// </summary>
-    private async Task Record(Guid projectId, Guid userId, DueCard card, string reason, bool again, CancellationToken cancellationToken)
+    private async Task Record(Guid projectId, Guid userId, DueCard card, string reason, bool again, CheckRead read, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         now = now.AddTicks(-(now.Ticks % 10));
+        var ci = again ? null : read.CiWait;
         await database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             UPDATE cards SET reason = @reason, merge_check_due = @again,
-                             changed_at = CASE WHEN reason IS DISTINCT FROM @reason THEN @now ELSE changed_at END
+                             changed_at = CASE WHEN reason IS DISTINCT FROM @reason THEN @now ELSE changed_at END,
+                             mergeable_commit = CASE WHEN @known THEN @mergeable ELSE mergeable_commit END,
+                             ci_wait_commit = CASE WHEN @known THEN @ciCommit ELSE ci_wait_commit END,
+                             ci_wait = CASE WHEN @known THEN @ciWait ELSE ci_wait END
             WHERE project_id = @projectId AND number = @number AND state = 'waiting_for_owner' AND merge_check_due
               AND pull_request_number = @pull
             """,
-            new { projectId, number = card.Number, pull = card.PullRequest, reason, again, now },
+            new { projectId, number = card.Number, pull = card.PullRequest, reason, again, now, known = read.Known, mergeable = read.Mergeable, ciCommit = ci?.Commit, ciWait = ci?.Reason },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken);
         if (!again)
         {
             LogWaits(log, projectId, card.Number, reason);
         }
+    }
+
+    /// <summary>
+    /// A card read only because it waits on CI that failed, did not report or ran nothing on its
+    /// head: CI on that head is read again, and once it runs, has passed or answers otherwise, the
+    /// card is due for the whole check again, as when the owner runs it again on GitHub; while
+    /// nothing has changed, nothing is written, so its reason and <c>changed_at</c> stay. A read
+    /// that failed is tried again on the next minute.
+    /// </summary>
+    private async Task CiAgain(Guid projectId, Guid userId, Repository repository, DueCard card, CancellationToken cancellationToken)
+    {
+        if (card.CiWaitCommit is not { } commit || card.CiWait is not { } waited || card.PushedAt is not { } pushed)
+        {
+            return;
+        }
+
+        var statuses = await host.Statuses(userId, repository, commit, cancellationToken);
+        var checkRuns = await host.CheckRuns(userId, repository, commit, cancellationToken);
+        if (CiMoved(waited, MergeCheck.Ci(checkRuns, statuses, time.GetUtcNow(), Utc(pushed)), statuses, checkRuns))
+        {
+            await DueAgain(userId, projectId, card, cancellationToken);
+        }
+    }
+
+    /// <summary>Whether CI on the head a not-due card waits on has moved since, by what the check
+    /// just read of it on that head.</summary>
+    private static bool CiMoved(DueCard card, MergeFacts facts) =>
+        card.CiWaitCommit is { } commit && card.CiWait is { } waited
+        && facts.PullRequest is CodeHostResult<PullRequest>.Found { Value: var pull }
+        && string.Equals(pull.HeadCommit, commit, StringComparison.Ordinal)
+        && facts.Head is { } head
+        && CiMoved(waited, MergeCheck.Ci(facts.CheckRuns, facts.Statuses, facts.Now, head.PushedAt), facts.Statuses, facts.CheckRuns);
+
+    /// <summary>Whether CI that answered <paramref name="now"/>, both read, is no longer the wait
+    /// <paramref name="waited"/>: it runs, has passed, or answers another wait.</summary>
+    private static bool CiMoved(string waited, MergeDecision.Wait? now, CodeHostResult<IReadOnlyList<CommitStatus>> statuses, CodeHostResult<IReadOnlyList<CheckRun>> checkRuns) =>
+        statuses is CodeHostResult<IReadOnlyList<CommitStatus>>.Found
+        && checkRuns is CodeHostResult<IReadOnlyList<CheckRun>>.Found
+        && (now is null || now.TryAgain || !string.Equals(now.Reason, waited, StringComparison.Ordinal));
+
+    /// <summary>The card due for the merge check again, its CI wait let go, only while it still
+    /// waits with the same pull request on the same head.</summary>
+    private async Task DueAgain(Guid userId, Guid projectId, DueCard card, CancellationToken cancellationToken)
+    {
+        await database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE cards SET merge_check_due = true, ci_wait_commit = NULL, ci_wait = NULL
+            WHERE project_id = @projectId AND number = @number AND state = 'waiting_for_owner' AND pull_request_number = @pull
+              AND ci_wait_commit = @commit
+            """,
+            new { projectId, number = card.Number, pull = card.PullRequest, commit = card.CiWaitCommit },
+            transaction,
+            cancellationToken: cancellationToken)), cancellationToken);
+        LogCiMoved(log, projectId, card.Number);
+    }
+
+    /// <summary>What a check read of what must pass: whether it read it at all, which it does not
+    /// while the project holds; the head everything that must pass held on, null when it did not;
+    /// and the head and CI's reason when CI is what the card waits on for good.</summary>
+    private sealed record CheckRead(bool Known, string? Mergeable, (string Commit, string Reason)? CiWait)
+    {
+        public static CheckRead Unknown { get; } = new(false, null, null);
     }
 
     private MergeFacts Facts(
@@ -266,8 +357,9 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
         card.CleanMerges);
 
     /// <summary>The names of what failed in CI on the head when the check's answer is CI's failure,
-    /// by <see cref="MergeCheck.Ci"/>, the last condition it decides; null for any other answer.
-    /// <see cref="MergeCheck.Decide"/> stays as it is.</summary>
+    /// by <see cref="MergeCheck.Ci"/>, which decides directly after the head holds its base, before
+    /// anything that is the owner's; null for any other answer.
+    /// </summary>
     private static IReadOnlyList<string>? FailedCi(MergeFacts facts, MergeDecision decision) =>
         decision is MergeDecision.Wait { TryAgain: false } wait
         && facts.Head is { } head
@@ -303,7 +395,8 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                        f.picked_edit AS FeatureNewestEdit, NOT {WatchStore.FeatureWatchedSql} AS FeatureUnwatched,
                        EXISTS (SELECT 1 {DecisionStore.MarkedFrom("cards.project_id", "cards.number")}) AS DecisionForOwner,
                        rd.body_sha256 AS ReadBodySha256, rd.title AS ReadTitle, {JobStore.BaseTipOf} AS BaseTip,
-                       cards.merge_check_due AS Due, b.branch AS Branch
+                       cards.merge_check_due AS Due, b.branch AS Branch, {BaseMovedSql} AS BaseMoved,
+                       cards.ci_wait_commit AS CiWaitCommit, cards.ci_wait AS CiWait
                 FROM cards
                 LEFT JOIN features f ON f.id = cards.feature_id
                 LEFT JOIN LATERAL (SELECT branch FROM runs
@@ -322,7 +415,7 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                                    ORDER BY reviewed_at DESC, run_id DESC LIMIT 1) v ON true
                 WHERE cards.project_id = @projectId AND cards.state = 'waiting_for_owner'
                   AND cards.pull_request_number IS NOT NULL AND cards.picked_body_sha256 IS NOT NULL
-                  AND (cards.merge_check_due OR {BaseMovedSql})
+                  AND (cards.merge_check_due OR {BaseMovedSql} OR cards.ci_wait_commit IS NOT NULL)
                 ORDER BY cards.number
                 """,
                 new { projectId, watchedSince = WatchStore.WatchedSince(time.GetUtcNow()) },
@@ -376,6 +469,9 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Card {Card} of project {Project} is not merged and waits for its owner: {Reason}")]
     private static partial void LogWaits(ILogger logger, Guid project, int card, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "CI moved on the head card {Card} of project {Project} waits on; it is due for the merge check again")]
+    private static partial void LogCiMoved(ILogger logger, Guid project, int card);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The merge check of card {Card} of project {Project} failed; it is tried again on a later minute")]
     private static partial void LogFailed(ILogger logger, Guid project, int card, Exception failed);
@@ -470,6 +566,16 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
 
         /// <summary>Its branch, its newest build's, null before one ran.</summary>
         public string? Branch { get; init; }
+
+        /// <summary>Whether its base's watch names a tip it was not checked against, see
+        /// <see cref="BaseMovedSql"/>.</summary>
+        public bool BaseMoved { get; init; }
+
+        /// <summary>The head it waits on because CI failed, did not report or ran nothing there,
+        /// and that reason, as <see cref="MergeCheck.Ci"/> answered it; null otherwise.</summary>
+        public string? CiWaitCommit { get; init; }
+
+        public string? CiWait { get; init; }
 
         /// <summary>The merges Dev flow made bringing its base into <see cref="Branch"/> cleanly, by
         /// merge commit with the commit each merged into, set once the cards are read.</summary>

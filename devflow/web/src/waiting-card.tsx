@@ -45,16 +45,24 @@ export type WaitingCardProps = {
 	reload: () => Promise<unknown>;
 };
 
-/** The card's tiles: the check Dev flow ran, the review of the commit, and
- * the decisions. */
+/** The card's tiles: the check Dev flow ran, CI on the commit merging names,
+ * the review of the commit, and the decisions. CI is Passed when Merge is
+ * offered, or only the project's stop hides it. */
 export function cardTiles(card: CardItem): Tile[] {
 	const { check } = card;
+	const passed = card.can_merge || card.ci_passed;
 	return [
 		{
 			label: "The check",
 			tone: check.exit_code === 0 ? "done" : "failed",
 			status: check.exit_code === 0 ? "Passed" : "Failed",
 			line: `${check.command ?? "the project's check"} · exit ${check.exit_code}`,
+		},
+		{
+			label: "CI",
+			tone: passed ? "done" : "failed",
+			status: passed ? "Passed" : "Not passed",
+			line: `on ${short(card.head_commit)}`,
 		},
 		reviewTile(card.review, "no review of this commit yet"),
 		decisionsTile(card.decisions.length, card.other_decisions),
@@ -107,7 +115,8 @@ export function CardMergeDialog({
 }
 
 /** One waiting card: its frame, what the owner needs to judge it, and its
- * Merge, Send back and Open on GitHub. */
+ * Merge, while it is offered or only the project's stop hides it, Send back
+ * and Open on GitHub. */
 export function WaitingCard({
 	card,
 	primary,
@@ -124,7 +133,10 @@ export function WaitingCard({
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const linkLine =
 		link === "none" ? UNLINKED : link === "needs_relink" ? EXPIRED : null;
-	const line = card.can_merge ? linkLine : STOPPED_PROJECT;
+	// Merge is shown while it is offered, and, disabled with its line, while only
+	// the project's stop hides it; otherwise Send back is the first button.
+	const mergeShown = card.can_merge || card.ci_passed;
+	const line = card.can_merge || !mergeShown ? linkLine : STOPPED_PROJECT;
 
 	async function merge() {
 		try {
@@ -201,14 +213,16 @@ export function WaitingCard({
 						</form>
 					) : null}
 					<div className={styles.actions}>
-						<Button
-							kind={primary ? "primary" : "secondary"}
-							disabled={line !== null || link !== "linked"}
-							aria-describedby={line === null ? undefined : lineId}
-							onClick={() => setConfirming(true)}
-						>
-							Merge
-						</Button>
+						{mergeShown ? (
+							<Button
+								kind={primary ? "primary" : "secondary"}
+								disabled={line !== null || link !== "linked"}
+								aria-describedby={line === null ? undefined : lineId}
+								onClick={() => setConfirming(true)}
+							>
+								Merge
+							</Button>
+						) : null}
 						{writing ? null : (
 							<Button
 								disabled={link !== "linked"}
@@ -228,7 +242,7 @@ export function WaitingCard({
 								Open on GitHub
 							</a>
 						) : null}
-						{card.decisions.length > 0 ? (
+						{mergeShown && card.decisions.length > 0 ? (
 							<ActionNote>{mergeConfirms(card.decisions.length)}</ActionNote>
 						) : null}
 					</div>

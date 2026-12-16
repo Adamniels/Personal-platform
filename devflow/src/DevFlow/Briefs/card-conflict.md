@@ -37,6 +37,8 @@ finished, the worker runs it itself and uses its result, not your word:
 
 {{check}}
 
+{{wait}}
+
 ## Deciding
 
 Nobody answers a question while you work, so never ask one. Where a conflict can be resolved more
@@ -83,6 +85,9 @@ a list may be empty:
   such as `/habits/3/edit`, the one that opens on a fresh start of the project: the worker starts
   it anew to take its pictures, so it holds only ids the project's start creates the same every
   time, and never a placeholder such as `<id>` or `{id}`, which the form refuses.
+- `pictures`: for a project whose tests take its pictures, the names of those that show what the
+  resolution changed, each without its size, such as `board`, the most telling first; empty
+  otherwise, and when the resolution changes no page.
 - `installed`: each tool you installed.
 - `follow_ups`: work you suggest that is not this conflict's.
 - `replies`: empty.

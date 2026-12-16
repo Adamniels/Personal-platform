@@ -244,6 +244,59 @@ public sealed class BriefTests
         }
     }
 
+    /// <summary>For a project whose check saves its pictures, as Settled in the card "A card's
+    /// pictures come from the project's own tests": the developer, the fixes and the reviewer are
+    /// told the pictures are the project's tests', taken by the worker's own check, and named in the
+    /// report; the developer runs those tests, looks, and adds a picture to a test where a page it
+    /// changes has none, and is not told to start the project. A project without a folder gets
+    /// today's text; the setup's brief says when to write the folder. See "Screenshots" in
+    /// devflow/README.md.</summary>
+    [Fact]
+    public void TheBriefSaysWhereThePicturesComeFrom()
+    {
+        var tested = Facts with { Pictures = "e2e/screenshots/" };
+        var fix = new FixInput(1, null, null, ["Make the sentence shorter."], 3);
+        var feature = new BriefFeature(361, "Dev flow: features", "Cards of a feature.", []);
+        foreach (var brief in new[] { Brief.Developer(Card, tested), Brief.Fixer(Card, tested, fix), Brief.FeatureFixer(feature, tested, fix) })
+        {
+            var section = brief[brief.IndexOf("## Looking at your pages", StringComparison.Ordinal)..brief.IndexOf("## Deciding", StringComparison.Ordinal)];
+            Assert.Contains("This project's tests take its pictures", section, StringComparison.Ordinal);
+            Assert.Contains("`e2e/screenshots/`", section, StringComparison.Ordinal);
+            Assert.Contains("Run the tests that take the pictures", section, StringComparison.Ordinal);
+            Assert.Contains("open each picture", section, StringComparison.Ordinal);
+            Assert.Contains("fix what is wrong", section, StringComparison.Ordinal);
+            Assert.Contains("add one to a test", section, StringComparison.Ordinal);
+            Assert.Contains("name in `pictures`", section, StringComparison.Ordinal);
+            Assert.Contains("the worker runs the check on your pushed commit itself", section, StringComparison.Ordinal);
+            Assert.Contains("`looked` true only for those you looked at", section, StringComparison.Ordinal);
+            // Nothing to start: the pictures are the tests'.
+            Assert.DoesNotContain("DEVFLOW=1", section, StringComparison.Ordinal);
+            Assert.DoesNotContain("npx playwright", section, StringComparison.Ordinal);
+            Assert.Contains("- `pictures`:", brief, StringComparison.Ordinal);
+        }
+
+        foreach (var brief in new[] { Brief.Developer(Card, Facts), Brief.Fixer(Card, Facts, fix), Brief.FeatureFixer(feature, Facts, fix) })
+        {
+            Assert.DoesNotContain("This project's tests take its pictures", brief, StringComparison.Ordinal);
+            Assert.Contains($"DEVFLOW=1 setsid sh /work/{Job:D}/self/start.sh", brief, StringComparison.Ordinal);
+            Assert.Contains("- `pictures`:", brief, StringComparison.Ordinal);
+        }
+
+        // The reviewer weighs whether the test shows the state the card is about.
+        var review = new ReviewFacts(new string('a', 40), Facts.Branch, "main");
+        var reviewer = Brief.Reviewer(Card, review with { Tested = true });
+        Assert.Contains("taken by the project's own tests, in the worker's check of the commit", reviewer, StringComparison.Ordinal);
+        Assert.Contains("whether the test shows the state the card is about", reviewer, StringComparison.Ordinal);
+        Assert.DoesNotContain("started the project from the commit itself", reviewer, StringComparison.Ordinal);
+        var before = Brief.Reviewer(Card, review);
+        Assert.Contains("started the project from the commit itself", before, StringComparison.Ordinal);
+        Assert.DoesNotContain("whether the test shows the state the card is about", before, StringComparison.Ordinal);
+
+        // The setup writes the folder only where the check already saves pictures at both sizes.
+        var setup = Brief.Setup(new SetupFacts("devflow/setup", "main"));
+        Assert.Contains("Write `pictures` only when the project's check already saves pictures", setup, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void NoStartNoLooking()
     {
@@ -1016,4 +1069,67 @@ public sealed class BriefTests
         .Replace(facts.Job.ToString("D"), "<job>", StringComparison.Ordinal)
         .Replace(facts.Start, "<start>", StringComparison.Ordinal)
         .Replace(facts.Url, "<url>", StringComparison.Ordinal);
+
+    /// <summary>The passage on waiting for something long, as <c>src/DevFlow/Briefs/waiting.md</c>
+    /// holds it, so its wording lives in one place.</summary>
+    private static string Waiting() =>
+        File.ReadAllText(Repository.Path("devflow", "src", "DevFlow", "Briefs", "waiting.md")).Trim();
+
+    private static int Count(string text, string part)
+    {
+        var count = 0;
+        for (var at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + part.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Every brief whose agent runs the check, a build, a card's fix, a feature's fix, a feature's
+    /// conflict and a card's conflict, says once, word for word, that ending a turn ends the run and
+    /// how to wait for a command longer than one may take, as Settled in #638: the build of #624
+    /// ended its turn while its check ran and reported <c>stopped</c> with time left.
+    /// </summary>
+    [Fact]
+    public void EveryBriefThatRunsTheCheckSaysHowToWait()
+    {
+        var waiting = Waiting();
+        Assert.StartsWith("## Waiting for something long\n\n", waiting, StringComparison.Ordinal);
+        var fix = new FixInput(1, null, null, ["Name it EmptyList."], 3);
+        var briefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["build"] = Brief.Developer(Card, Facts),
+            ["card's fix"] = Brief.Fixer(Card, Facts, fix),
+            ["feature's fix"] = Brief.FeatureFixer(Feature, Facts, fix),
+            ["feature's conflict"] = Brief.Conflict(Feature, Conflict),
+            ["card's conflict"] = Brief.CardConflict(Card, Feature, Conflict),
+        };
+        foreach (var (kind, brief) in briefs)
+        {
+            Assert.True(Count(brief, waiting) == 1, kind);
+        }
+    }
+
+    /// <summary>The briefs whose agent runs no check, the reader, the reviewer, the feature's
+    /// reviewer, the setup and the setup's reviewer, say nothing of waiting.</summary>
+    [Fact]
+    public void ABriefThatRunsNoCheckSaysNothingOfWaiting()
+    {
+        var review = new ReviewFacts(new string('a', 40), Facts.Branch, "main");
+        var briefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["reader"] = Brief.Reader(Feature, [Card], new ReaderFacts(Facts.Branch)),
+            ["reviewer"] = Brief.Reviewer(Card, review),
+            ["feature's reviewer"] = Brief.FeatureReviewer(Feature, new FeatureReviewFacts(new string('a', 40), Facts.Branch, "main", false)),
+            ["setup"] = Brief.Setup(new SetupFacts("devflow/setup", "main")),
+            ["setup's reviewer"] = Brief.SetupReviewer(review),
+        };
+        foreach (var (kind, brief) in briefs)
+        {
+            Assert.False(brief.Contains("Waiting for something long", StringComparison.Ordinal), kind);
+            Assert.False(brief.Contains("Ending your turn ends the run", StringComparison.Ordinal), kind);
+        }
+    }
 }

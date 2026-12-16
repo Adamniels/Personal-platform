@@ -639,6 +639,36 @@ describe("the board on the phone", () => {
 		).toBeTruthy();
 	});
 
+	test("the board offers no merge for a card that cannot be merged", async () => {
+		const api = actions();
+		const waiting: Board = {
+			...ACTING,
+			lanes: [
+				...ACTING.lanes,
+				lane(600, "building", [
+					// Waiting for the owner, its CI failed for good: no merge offered.
+					card(
+						601,
+						"needs_you",
+						"CI failed: lint, again after Dev flow ran its failed jobs again",
+						{ actions: ["review", "send_back"], merge: null },
+					),
+				]),
+			],
+		};
+		renderBoard(waiting, api);
+
+		const cellOf = within(cell(laneOf("Feature #600"), "Needs you"));
+		expect(
+			cellOf.getByText(
+				"CI failed: lint, again after Dev flow ran its failed jobs again",
+			),
+		).toBeTruthy();
+		expect(cellOf.queryByRole("button", { name: "Merge #601" })).toBeNull();
+		expect(openMenu(601)).not.toContain("Merge");
+		expect(api.mergeCard).not.toHaveBeenCalled();
+	});
+
 	test("a card that needs you has its button", async () => {
 		const api = actions();
 		const merging: Board = {

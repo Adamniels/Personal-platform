@@ -129,6 +129,34 @@ public static class FakeWorkerEndpoints
     }
 
     /// <summary>
+    /// The project's next job for the fake worker, as <see cref="Dispatcher.Next"/> hands it. A
+    /// claim skips a row another transaction holds, which is right for a real worker, who asks again
+    /// a moment later, but the fake asks once, for a test. So when nothing is handed, it waits for
+    /// whoever holds the rows of the project's cards, features and setups, by locking them without
+    /// skipping in a transaction of its own that it ends at once, and asks exactly once more. No
+    /// sleep and no loop: with nothing held, the second ask answers as the first. Fake mode only.
+    /// </summary>
+    private static async Task<NextJob> Next(UserDb database, Dispatcher dispatcher, WorkerCaller caller, CancellationToken cancellationToken)
+    {
+        var next = await dispatcher.Next(caller, WorkerId, cancellationToken);
+        if (next is NextJob.Handed)
+        {
+            return next;
+        }
+
+        await database.InUserTransaction(caller.UserId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            """
+            SELECT 1 FROM cards WHERE project_id = @projectId FOR UPDATE;
+            SELECT 1 FROM features WHERE project_id = @projectId FOR UPDATE;
+            SELECT 1 FROM setups WHERE project_id = @projectId FOR UPDATE;
+            """,
+            new { projectId = caller.ProjectId },
+            transaction,
+            cancellationToken: cancellationToken)), cancellationToken);
+        return await dispatcher.Next(caller, WorkerId, cancellationToken);
+    }
+
+    /// <summary>
     /// The fake worker's slot in the project, on a machine of its own, so it takes jobs as the
     /// worker of a slot, as every worker does, and the e2e suite needs no machine and no machine
     /// program. The machine is the user's, made at its first run and seen at each, and the slot,
@@ -243,7 +271,7 @@ public static class FakeWorkerEndpoints
         // review as a worker would, or stages CI on a card's head and asks to have it checked.
         await merger.CheckPending(projectId, userId, cancellationToken);
         await readiness.DecidePending(projectId, userId, cancellationToken);
-        if (await dispatcher.Next(caller, WorkerId, cancellationToken) is not NextJob.Handed { Job: var job }
+        if (await Next(database, dispatcher, caller, cancellationToken) is not NextJob.Handed { Job: var job }
             || await workers.RepositoryOf(caller, cancellationToken) is not { } repository)
         {
             return TypedResults.NoContent();
@@ -254,7 +282,7 @@ public static class FakeWorkerEndpoints
             // Not the job the test prepared a result for: the check passes, as a recipe that works
             // would, and the worker asks again.
             await JobEndpoints.Complete(database, values, feed, fake, caller, job.JobId, WorkerId, PassedCheck(job.Branch), Now(time), cancellationToken);
-            if (await dispatcher.Next(caller, WorkerId, cancellationToken) is not NextJob.Handed { Job: var next })
+            if (await Next(database, dispatcher, caller, cancellationToken) is not NextJob.Handed { Job: var next })
             {
                 return TypedResults.NoContent();
             }
@@ -269,7 +297,7 @@ public static class FakeWorkerEndpoints
             // minute, and the worker asks again.
             await JobEndpoints.Complete(database, values, feed, fake, caller, job.JobId, WorkerId, PassedCheck(job.Branch), Now(time), cancellationToken);
             await merger.CheckPending(projectId, userId, cancellationToken);
-            if (await dispatcher.Next(caller, WorkerId, cancellationToken) is not NextJob.Handed { Job: var after })
+            if (await Next(database, dispatcher, caller, cancellationToken) is not NextJob.Handed { Job: var after })
             {
                 return TypedResults.NoContent();
             }
@@ -550,7 +578,7 @@ public static class FakeWorkerEndpoints
         else
         {
             await workers.Hello(caller, new WorkerHello(WorkerId, Name, commit, image.Name), cancellationToken);
-            if (await dispatcher.Next(caller, WorkerId, cancellationToken) is not NextJob.Handed { Job: var handed })
+            if (await Next(database, dispatcher, caller, cancellationToken) is not NextJob.Handed { Job: var handed })
             {
                 return TypedResults.NoContent();
             }

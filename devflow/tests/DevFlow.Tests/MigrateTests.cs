@@ -121,7 +121,8 @@ public sealed class MigrateTests
 
         await using (var owner = await database.OpenOwner(Ct))
         {
-            Assert.Equal([gone.Version], (await Migrator.Run(owner, DevFlowSettings.Service, all, Ct)).Select(migration => migration.Version));
+            // It, and every migration after it.
+            Assert.Equal([.. all.Where(migration => migration.Version >= gone.Version).Select(migration => migration.Version)], (await Migrator.Run(owner, DevFlowSettings.Service, all, Ct)).Select(migration => migration.Version));
         }
 
         await using (var admin = await database.OpenAdmin(Ct))

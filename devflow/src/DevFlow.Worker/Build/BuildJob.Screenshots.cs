@@ -18,7 +18,9 @@ namespace DevFlow.Worker.Build;
 /// of the agent's, so a link the project left in its place reads nothing the agent could not, and
 /// commits them to <c>pr-screenshots</c> in its own repository, pushed without force. Anything that
 /// goes wrong is said in the result's note and never fails the job: the pictures are evidence, and
-/// never decide anything. See "Screenshots" in devflow/README.md, and "The worker's pictures" in
+/// never decide anything. A project whose check saves its pictures, <see cref="Job.Pictures"/>, is
+/// not started: the report's <c>pictures</c> are taken from the check's own copy instead, see
+/// <see cref="FromTheCheck"/>. See "Screenshots" in devflow/README.md, and "The worker's pictures" in
 /// devflow/docs/devflow-architecture.md for why.
 /// </summary>
 internal sealed partial class BuildJob
@@ -44,7 +46,8 @@ internal sealed partial class BuildJob
     /// <summary>The pictures of the pushed commit <paramref name="head"/>, or why there are none.</summary>
     private async Task<ResultScreenshots> Screenshots(Job job, JobPaths paths, string head, AgentResult agent, CancellationToken stopping)
     {
-        if (job.Start.Trim().Length == 0 || job.Url.Trim().Length == 0)
+        var tested = job.Pictures.Length > 0;
+        if (!tested && (job.Start.Trim().Length == 0 || job.Url.Trim().Length == 0))
         {
             Log.Write("The project has no start or url, so no pictures are taken.");
             return new ResultScreenshots([], PageShots.NoPages);
@@ -53,6 +56,11 @@ internal sealed partial class BuildJob
         if (job.Repository.DefaultBranch == PageShots.Branch)
         {
             return NoPictures($"the repository's default branch is {PageShots.Branch}, which a worker never pushes to");
+        }
+
+        if (tested)
+        {
+            return await FromTheCheck(job, paths, head, agent, stopping);
         }
 
         var pages = Pages(agent.Report);
@@ -172,7 +180,7 @@ internal sealed partial class BuildJob
                         continue;
                     }
 
-                    if (await ReadPicture(paths, picture, stopping) is { } bytes)
+                    if (await ReadPicture(paths.Pictures, Path.Combine(paths.Pictures, $"{picture}.png"), stopping) is { Bytes: { } bytes })
                     {
                         pictures.Add((picture, bytes));
                     }
@@ -261,21 +269,200 @@ internal sealed partial class BuildJob
     /// A picture's bytes, read by a process of the agent's, <c>head</c>, at most one byte past
     /// <see cref="MostBytes"/>, so whatever the project put at its name, a link or a file that never
     /// ends, root reads only what the agent could and never more than that; null unless they are a
-    /// PNG of at most 5 MB.
+    /// PNG of at most 5 MB. <paramref name="file"/> is read from <paramref name="folder"/>; Found
+    /// false when it could not be read at all, as when there is no such file.
     /// </summary>
-    private async Task<byte[]?> ReadPicture(JobPaths paths, string name, CancellationToken stopping)
+    private async Task<(bool Found, byte[]? Bytes)> ReadPicture(string folder, string file, CancellationToken stopping)
     {
         var read = await Tools.AsAgent.Run(
-            new ProcessSpec("head", ["-c", (MostBytes + 1).ToString(CultureInfo.InvariantCulture), "--", Path.Combine(paths.Pictures, $"{name}.png")], paths.Pictures, Tools.User.Environment(), Bytes: true),
+            new ProcessSpec("head", ["-c", (MostBytes + 1).ToString(CultureInfo.InvariantCulture), "--", file], folder, Tools.User.Environment(), Bytes: true),
             WorkerGit.Limit,
             stopping);
         if (read.ExitCode != 0)
         {
-            return null;
+            return (false, null);
         }
 
         var bytes = Encoding.Latin1.GetBytes(read.Stdout);
-        return bytes.Length <= MostBytes && bytes.AsSpan().StartsWith(PngSignature) ? bytes : null;
+        return (true, bytes.Length <= MostBytes && bytes.AsSpan().StartsWith(PngSignature) ? bytes : null);
+    }
+
+    /// <summary>
+    /// The pictures of a project whose check saves them, as Settled in the card "A card's pictures
+    /// come from the project's own tests": the report's <c>pictures</c>, its first
+    /// <see cref="PageShots.MostPages"/>, each read at both sizes from <see cref="Job.Pictures"/> in
+    /// the check's own clean copy of the pushed commit, <c>check</c>, by a process of the agent's,
+    /// and pushed as a page's are. A file the commit itself holds, at that path or anywhere in its
+    /// tree, was not taken by the check, and is refused. The project is never started for them,
+    /// and a page no picture shows is said, never opened: a page opened on a fresh start with
+    /// nothing behind it shows evidence of nothing. Anything missing is said in the note by its name
+    /// and size, and never fails the job.
+    /// </summary>
+    private async Task<ResultScreenshots> FromTheCheck(Job job, JobPaths paths, string head, AgentResult agent, CancellationToken stopping)
+    {
+        if (PictureFolder(job.Pictures) is not { } folder)
+        {
+            return NoPictures($"the picture folder {OneLine(job.Pictures)} is not a folder inside the repository");
+        }
+
+        var (names, refused) = Named(agent.Report);
+        if (names.Count == 0 && refused.Count == 0)
+        {
+            var pages = Pages(agent.Report);
+            if (pages.Count == 0)
+            {
+                Log.Write("The report names no pictures, so none are taken.");
+                return new ResultScreenshots([], PageShots.NoPicturesNamed);
+            }
+
+            Log.Write("The report names pages but no picture of the check's; the pages are not opened.");
+            return new ResultScreenshots([], Cut(PageShots.NoTestPictures + string.Join(", ", pages.Select(page => OneLine(page.Path)))));
+        }
+
+        try
+        {
+            Log.Write($"Taking the pictures the check saved in {folder}/");
+            var (tracked, blobs) = await Held(paths, head, stopping);
+            var pictures = new List<(string Name, byte[] Bytes)>();
+            var failures = new List<string>(refused);
+            foreach (var name in names)
+            {
+                foreach (var viewport in PageShots.Viewports)
+                {
+                    var picture = string.Create(CultureInfo.InvariantCulture, $"{name}-{viewport.Name}");
+                    var path = $"{folder}/{picture}.png";
+                    var at = $"{name} at {viewport.Name} size";
+                    if (tracked.Contains(path))
+                    {
+                        failures.Add($"{at}: the commit holds {path} itself, so the check did not take it");
+                        continue;
+                    }
+
+                    var (found, bytes) = await ReadPicture(paths.Check, Path.Combine(paths.Check, path), stopping);
+                    if (!found)
+                    {
+                        failures.Add($"{at}: the check saved no {path}");
+                    }
+                    else if (bytes is null)
+                    {
+                        failures.Add($"{at}: the picture is not a PNG of at most 5 MB");
+                    }
+                    else if (blobs.Contains(await BlobId(paths, bytes, stopping)))
+                    {
+                        failures.Add($"{at}: the picture is a file the commit holds, so the check did not take it");
+                    }
+                    else
+                    {
+                        pictures.Add((picture, bytes));
+                    }
+                }
+            }
+
+            Log.Write($"Found {pictures.Count} of the check's pictures; {failures.Count} could not be taken.");
+            if (pictures.Count > 0)
+            {
+                await PushPictures(job, paths, head, pictures, stopping);
+            }
+
+            return new ResultScreenshots(
+                [.. pictures.Select(picture => picture.Name)],
+                failures.Count == 0 ? null : Note(string.Join("; ", failures)));
+        }
+        catch (StepFailed failed)
+        {
+            Log.Write($"No pictures: {failed.Message}.");
+            return NoPictures(failed.Message);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Log.Write($"No pictures: {e.GetType().Name}: {e.Message}.");
+            return NoPictures($"the worker failed: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// The report's pictures to take: its first <see cref="PageShots.MostPages"/> names, in its
+    /// order, a name an earlier one has left out, and a line for each that is not a page's part of
+    /// a picture's name, <see cref="PageShots.IsPage"/>, which is never joined to a path. None when
+    /// the report does not read, which Dev flow then stops the card for.
+    /// </summary>
+    internal static (IReadOnlyList<string> Names, IReadOnlyList<string> Refused) Named(System.Text.Json.Nodes.JsonObject? report)
+    {
+        if (report is null || !Report.TryRead(JsonSerializer.SerializeToElement(report, WorkerApi.Json), out var read, out _))
+        {
+            return ([], []);
+        }
+
+        var names = new List<string>();
+        var refused = new List<string>();
+        foreach (var name in read.Pictures.Take(PageShots.MostPages))
+        {
+            if (!PageShots.IsPage(name))
+            {
+                refused.Add($"{OneLine(name[..Math.Min(name.Length, PageShots.MostNameLength)])}: not a picture's name");
+            }
+            else if (!names.Contains(name, StringComparer.Ordinal))
+            {
+                names.Add(name);
+            }
+        }
+
+        return (names, refused);
+    }
+
+    /// <summary><paramref name="folder"/>, the job's picture folder, without a trailing slash, or
+    /// null unless it is a relative folder inside the copy: no leading slash, no empty, <c>.</c> or
+    /// <c>..</c> part, no backslash and no control character. Dev flow read it by the same rule;
+    /// the worker holds it to it again before joining it to a path.</summary>
+    internal static string? PictureFolder(string folder)
+    {
+        var trimmed = folder.EndsWith('/') ? folder[..^1] : folder;
+        return trimmed.Length > 0
+            && trimmed.Split('/').All(part => part.Length > 0 && part is not ("." or "..") && !part.Contains('\\', StringComparison.Ordinal))
+            && !trimmed.Any(char.IsControl)
+            && trimmed.Trim().Length == trimmed.Length
+            ? trimmed
+            : null;
+    }
+
+    /// <summary>What the pushed commit <paramref name="head"/> holds, read by root from its own
+    /// repository, which the check could not change: the path of each file in its tree, and the id
+    /// of each.</summary>
+    private async Task<(HashSet<string> Paths, HashSet<string> Blobs)> Held(JobPaths paths, string head, CancellationToken stopping)
+    {
+        var listed = await Git.AsRoot(paths, ["ls-tree", "-r", "-z", "--full-tree", head], stopping);
+        if (listed.ExitCode != 0)
+        {
+            throw new StepFailed(FailureSide.OutsideCard, $"the commit's files could not be listed: {Said(listed.Stderr)}");
+        }
+
+        var files = new HashSet<string>(StringComparer.Ordinal);
+        var blobs = new HashSet<string>(StringComparer.Ordinal);
+        // Each entry is "<mode> <type> <id>\t<path>", ended by a NUL.
+        foreach (var entry in listed.Stdout.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var tab = entry.IndexOf('\t', StringComparison.Ordinal);
+            var fields = tab < 0 ? [] : entry[..tab].Split(' ');
+            if (fields.Length == 3)
+            {
+                files.Add(entry[(tab + 1)..]);
+                blobs.Add(fields[2]);
+            }
+        }
+
+        return (files, blobs);
+    }
+
+    /// <summary>The id git gives <paramref name="bytes"/> as a file, by root, written to the job's
+    /// folder of secrets and not stored.</summary>
+    private async Task<string> BlobId(JobPaths paths, byte[] bytes, CancellationToken stopping)
+    {
+        var file = Path.Combine(paths.Secret, "picture.png");
+        await File.WriteAllBytesAsync(file, bytes, stopping);
+        var hashed = await Git.AsRoot(paths, ["hash-object", "--", file], stopping);
+        return hashed.ExitCode == 0
+            ? hashed.Stdout.Trim()
+            : throw new StepFailed(FailureSide.OutsideCard, $"a picture could not be compared with the commit's files: {Said(hashed.Stderr)}");
     }
 
     /// <summary>
@@ -383,11 +570,11 @@ internal sealed partial class BuildJob
     }
 
     /// <summary>The note for pictures that could not be taken, cut to what a result keeps.</summary>
-    private static string Note(string why)
-    {
-        var note = PageShots.CouldNot + why;
-        return note.Length <= PageShots.MostNote ? note : note[..(PageShots.MostNote - 1)] + "…";
-    }
+    private static string Note(string why) => Cut(PageShots.CouldNot + why);
+
+    /// <summary>A note cut to what a result keeps.</summary>
+    private static string Cut(string note) =>
+        note.Length <= PageShots.MostNote ? note : note[..(PageShots.MostNote - 1)] + "…";
 
     /// <summary>No pictures, and why.</summary>
     private static ResultScreenshots NoPictures(string why) => new([], Note(why));

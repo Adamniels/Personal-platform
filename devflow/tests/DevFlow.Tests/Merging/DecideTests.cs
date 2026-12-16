@@ -882,4 +882,94 @@ public sealed class DecideTests
             new MergeDecision.Merge(BroughtInAgain),
             MergeCheck.Decide(BroughtInto(BroughtInAgain, (BroughtInAgain, resolved)) with { Review = new LatestReview("approve", resolved) }));
     }
+
+    /// <summary>What is the owner's to judge, each case of it alone: rows 18 to 37 of "The merge
+    /// check" in devflow/README.md, after CI.</summary>
+    private static readonly (string Name, MergeFacts Facts)[] OwnersCases =
+    [
+        (".github/", Good with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile(".github/workflows/ci.yml", null)]) }),
+        (".devflow/", Good with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile(".devflow/check.sh", null)]) }),
+        ("a check path", Good with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("scripts/devflow/check.sh", null)]) }),
+        ("a listed path", GoodSometimes with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/auth/login.cs", null)]) }),
+        ("marked", GoodSometimes with { Labelled = Found<IReadOnlyList<Issue>>([CardIssue with { Labels = ["devflow", "devflow-review"] }]) }),
+        ("a decision", GoodSometimes with { DecisionForOwner = true }),
+        ("always", Good with { WaitsForOwner = "always" }),
+        ("held", Break("held")),
+        ("written by someone else", Break("written by someone else")),
+    ];
+
+    /// <summary>CI as it answers alone, by what it read.</summary>
+    private static readonly (MergeDecision.Wait Wait, Func<MergeFacts, MergeFacts> Ci)[] CiCases =
+    [
+        (new MergeDecision.Wait(MergeCheck.CiFailed("lint"), TryAgain: false), facts => facts with { CheckRuns = Break("check run failed").CheckRuns }),
+        (new MergeDecision.Wait(MergeCheck.CiRunning, TryAgain: true), facts => facts with { CheckRuns = Break("check run in progress").CheckRuns }),
+        (new MergeDecision.Wait(MergeCheck.CiSilent, TryAgain: false), facts => facts with { Now = Pushed.AddMinutes(30), Statuses = Found<IReadOnlyList<CommitStatus>>([]), CheckRuns = Found<IReadOnlyList<CheckRun>>([]) }),
+        (new MergeDecision.Wait(MergeCheck.CiRanNothing, TryAgain: false), facts => facts with { Statuses = Found<IReadOnlyList<CommitStatus>>([]), CheckRuns = Break("check run skipped").CheckRuns }),
+    ];
+
+    /// <summary>CI decides directly after the head holds its base's tip, before anything that is
+    /// the owner's to judge: with CI failed, running, silent or having run nothing, a card the owner
+    /// would otherwise judge answers CI's reason, so failed CI is run again and said, and nothing
+    /// passed on its head.</summary>
+    [Fact]
+    public void CiDecidesBeforeWhatIsTheOwners()
+    {
+        foreach (var (name, facts) in OwnersCases)
+        {
+            Assert.IsType<MergeDecision.Wait>(MergeCheck.Decide(facts));
+            foreach (var (wait, ci) in CiCases)
+            {
+                var decided = MergeCheck.Decide(ci(facts));
+                Assert.True(wait == decided as MergeDecision.Wait, $"{name} with {wait.Reason} answered {decided}");
+                Assert.Null(MergeCheck.Mergeable(ci(facts)));
+            }
+        }
+
+        // Still after the head holding its base: behind is brought in first.
+        Assert.Equal(MergeCheck.Behind("main"), ((MergeDecision.Wait)MergeCheck.Decide(CiCases[0].Ci(OwnersCases[0].Facts) with { HoldsBase = Found(false) })).Reason);
+    }
+
+    /// <summary>With CI passed, each of them answers today's reason, in today's order among
+    /// themselves, and its head is the one that passed.</summary>
+    [Fact]
+    public void WithCiPassedTheOwnersReasonIsSaid()
+    {
+        Assert.Equal(Owners(MergeCheck.UnderDotGithub(".github/workflows/ci.yml")), MergeCheck.Decide(OwnersCases[0].Facts));
+        Assert.Equal(Owners(MergeCheck.ChangesTheCheck(".devflow/check.sh")), MergeCheck.Decide(OwnersCases[1].Facts));
+        Assert.Equal(Owners(MergeCheck.ChangesTheCheck("scripts/devflow/check.sh")), MergeCheck.Decide(OwnersCases[2].Facts));
+        Assert.Equal(Owners(MergeCheck.PathListed("src/auth/login.cs", "src/auth/**")), MergeCheck.Decide(OwnersCases[3].Facts));
+        Assert.Equal(Owners(MergeCheck.Marked), MergeCheck.Decide(OwnersCases[4].Facts));
+        Assert.Equal(Owners(MergeCheck.Decision), MergeCheck.Decide(OwnersCases[5].Facts));
+        Assert.Equal(Owners(MergeCheck.Always), MergeCheck.Decide(OwnersCases[6].Facts));
+        Assert.Equal(Owners(MergeCheck.Held("devflow-hold")), MergeCheck.Decide(OwnersCases[7].Facts));
+        Assert.Equal(Owners(MergeCheck.WrittenBy("mallory")), MergeCheck.Decide(OwnersCases[8].Facts));
+        foreach (var (_, facts) in OwnersCases)
+        {
+            Assert.Equal(Head, MergeCheck.Mergeable(facts));
+        }
+
+        // Among themselves as before: the card's own rows, then .github/, .devflow/, the check
+        // paths, then the setting's.
+        var all = GoodSometimes with
+        {
+            Labelled = Found<IReadOnlyList<Issue>>([CardIssue with { Labels = ["devflow", "devflow-review", "devflow-hold"] }]),
+            DecisionForOwner = true,
+            Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/auth/a.cs", null), new ChangedFile("scripts/devflow/c.sh", null), new ChangedFile(".devflow/d", null), new ChangedFile(".github/e", null)]),
+        };
+        Assert.Equal(Owners(MergeCheck.Held("devflow-hold")), MergeCheck.Decide(all));
+        all = all with { Labelled = Found<IReadOnlyList<Issue>>([CardIssue with { Labels = ["devflow", "devflow-review"] }]) };
+        Assert.Equal(Owners(MergeCheck.UnderDotGithub(".github/e")), MergeCheck.Decide(all));
+        all = all with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/auth/a.cs", null), new ChangedFile("scripts/devflow/c.sh", null), new ChangedFile(".devflow/d", null)]) };
+        Assert.Equal(Owners(MergeCheck.ChangesTheCheck(".devflow/d")), MergeCheck.Decide(all));
+        all = all with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/auth/a.cs", null), new ChangedFile("scripts/devflow/c.sh", null)]) };
+        Assert.Equal(Owners(MergeCheck.ChangesTheCheck("scripts/devflow/c.sh")), MergeCheck.Decide(all));
+        all = all with { Files = Found<IReadOnlyList<ChangedFile>>([new ChangedFile("src/auth/a.cs", null)]) };
+        Assert.Equal(Owners(MergeCheck.Marked), MergeCheck.Decide(all));
+
+        // What must pass not holding, nothing passed; everything holding, the head did.
+        Assert.Null(MergeCheck.Mergeable(Good with { Review = null }));
+        Assert.Null(MergeCheck.Mergeable(Good with { HoldsBase = Found(false) }));
+        Assert.Null(MergeCheck.Mergeable(Good with { Hold = ProjectHold.Stopped }));
+        Assert.Equal(Head, MergeCheck.Mergeable(Good));
+    }
 }

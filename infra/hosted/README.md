@@ -69,8 +69,9 @@ owner's URL.
   `devflow/Dockerfile`.
 - `backup/`, the backup job's image and its bash scripts, and `postgres/backup-role.sh`, the role
   it dumps as, see "Backups".
-- `check.sh`, with `front/`, its test HTTPS front, `tests/agree.test.sh`, and
-  `tests/backup.test.sh` with its stand in bucket, `tests/s3_stub.py` and `tests/compose.yaml`, see
+- `check.sh`, with `front/`, its test HTTPS front, `tests/agree.test.sh`,
+  `tests/root-processes.sh`, the reading behind `no_container_runs_as_root`, with its test
+  `tests/root-processes.test.sh`, and `tests/backup.test.sh` with its stand in bucket, `tests/s3_stub.py` and `tests/compose.yaml`, see
   below.
 
 A route, a feature or a service added to the dev stack is added here in the same commit:
@@ -570,8 +571,8 @@ feature's card and holds the `hosted_only` tests, still without `dev_stack_only`
 refused before any docker command runs. A run by hand is the whole suite, and CI runs the short one,
 see "In CI".
 
-It runs `tests/agree.test.sh` first, then makes passwords, a signing key and backup settings for
-this run in a temporary env file, building the core's and the backup's images to make the last two,
+It runs `tests/agree.test.sh` and `tests/root-processes.test.sh` first, then makes passwords, a
+signing key and backup settings for this run in a temporary env file, building the core's and the backup's images to make the last two,
 and starts the stand in bucket. Then it starts the project `hostedcheck` the way the real copy is
 released, with `scripts/deploy/release.sh --local`: every image built, Postgres and its scripts, a
 backup, every `*-migrate` service, the rest started and each health path answering through the
@@ -586,6 +587,8 @@ retags one the real copy runs.
 It prints `ok <name>` or `FAIL <name>` for each case and exits non zero if any failed:
 
 - `agree_test`, `tests/agree.test.sh` passes;
+- `root_processes_test`, `tests/root-processes.test.sh` passes: the reading behind
+  `no_container_runs_as_root`, with a fake `docker` on `PATH`, so it needs no Docker;
 - `it_refuses_the_real_project`: with `HOSTED_PROJECT=platform-hosted` it exits non zero before
   running any docker command;
 - `a_release_brings_the_stack_up`: `release.sh --local` exits `0` on this copy, so every step of a
@@ -602,7 +605,12 @@ It prints `ok <name>` or `FAIL <name>` for each case and exits non zero if any f
   does, gives an image whose worker runs, refusing to start without its settings; built under a tag
   of its own and removed after;
 - `no_container_runs_as_root`: every process of each service in `compose.yaml` that has replicas
-  runs as a user id other than 0. The front, which is not one of them, runs as Caddy's image does;
+  runs as a user id other than 0. The front, which is not one of them, runs as Caddy's image does.
+  `tests/root-processes.sh` reads each with `docker top`, and a service whose reading has a process
+  of uid 0 is read again after 2 seconds; it fails only for a pid with uid 0 in both, and for a
+  service not running or with no process. So a process that runs as root for less than 2 seconds
+  is not found: Postgres's health check, `pg_isready` every 2 seconds, runs as root for a moment,
+  since `postgres:18` names no user. The check is for a service that runs as root, which stays;
 - `the_acceptance_suite_passes_against_the_containers`: one `backup now`, so the status file the
   front page's backup line reads exists, then the suite in `e2e/` `HOSTED_SUITE` selects, the
   whole one or the short one, without the tests marked `dev_stack_only`, passes against

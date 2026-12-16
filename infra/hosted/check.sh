@@ -6,9 +6,9 @@
 # below say through it, runs tests/backup.test.sh and the acceptance suite in e2e/ against it and
 # devflow/tests/image/base-image.test.sh on the worker's base image, and
 # takes the project down again, volumes included, whatever happened.
-# It runs agree.test.sh first. It needs Docker and jq, and for the suite uv and Playwright's Chromium,
-# which it never installs; it works while the dev stack is up, since it uses neither its ports nor
-# its project.
+# It runs agree.test.sh and root-processes.test.sh first. It needs Docker and jq, and for the suite
+# uv and Playwright's Chromium, which it never installs; it works while the dev stack is up, since
+# it uses neither its ports nor its project.
 # See infra/hosted/README.md.
 #
 # Run from the repository root: bash infra/hosted/check.sh
@@ -149,6 +149,14 @@ else
   bad agree_test "$(grep -E '^FAIL|^     ' "$tmp/agree.log" | tr '\n' ' ')"
 fi
 
+# --- root-processes.test.sh, beside it: the reading no_container_runs_as_root uses. -------------
+
+if bash "$here/tests/root-processes.test.sh" > "$tmp/root-processes.log" 2>&1; then
+  ok root_processes_test
+else
+  bad root_processes_test "$(grep -E '^FAIL|^     ' "$tmp/root-processes.log" | tr '\n' ' ')"
+fi
+
 # --- it_refuses_the_real_project --------------------------------------------------------------
 
 # Run again as the real copy, with a docker on PATH that only records that it was called.
@@ -267,7 +275,7 @@ with sync_playwright() as p:
 stack() {
   trap 'if [ -n "${HOSTED_CHECK_LOGS:-}" ] && grep -q "^FAIL " "$results"; then save_logs "$HOSTED_CHECK_LOGS"; fi; teardown' EXIT
   trap 'exit 130' INT TERM
-  local reached=0 released=0 got service id line published ports bad_lines
+  local reached=0 released=0 got service id line published ports bad_lines pairs
 
   # A run killed before its trap ran leaves the project behind; start from nothing.
   teardown
@@ -381,31 +389,16 @@ stack() {
   # no_container_runs_as_root: every process of each service of the hosted compose file that has
   # replicas, the front not among them, runs as a user id other than 0. A worker runs as root by
   # design, outside this project, started by a machine program; see "The base image" in
-  # devflow/README.md. docker top needs the pid
-  # column; a container it lists no process for fails, so the case cannot pass by reading nothing.
-  bad_lines=""
+  # devflow/README.md. tests/root-processes.sh reads each with docker top, and a service with a
+  # process of uid 0 again after 2 seconds, failing for a pid of uid 0 in both: Postgres's health
+  # check runs as root for a moment. A container it lists no process for fails, so the case cannot
+  # pass by reading nothing.
+  pairs=""
   for service in $(docker compose -p "$project" --env-file "$env_file" -f "$here/compose.yaml" config --format json |
     jq -r '.services | to_entries[] | select(.value.deploy.replicas != 0) | .key'); do
-    id="$(compose ps -q "$service")"
-    if [ -z "$id" ]; then
-      bad_lines="$bad_lines $service:not-running"
-      continue
-    fi
-    if ! docker top "$id" -o pid,uid > "$tmp/top.log" 2>&1; then
-      bad_lines="$bad_lines $service:$(tr -s ' \n' '_' < "$tmp/top.log")"
-      continue
-    fi
-    got="$(awk 'NR > 1 { print $2 }' "$tmp/top.log")"
-    if [ -z "$got" ]; then
-      bad_lines="$bad_lines $service:no-process"
-      continue
-    fi
-    for line in $got; do
-      [ "$line" = 0 ] && bad_lines="$bad_lines $service:uid-0"
-    done
-    echo "     $service runs as uid $(echo $got | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+    pairs="$pairs $service=$(compose ps -q "$service")"
   done
-  if [ -z "$bad_lines" ]; then
+  if bad_lines="$(bash "$here/tests/root-processes.sh" $pairs)"; then
     ok no_container_runs_as_root
   else
     bad no_container_runs_as_root "$bad_lines"

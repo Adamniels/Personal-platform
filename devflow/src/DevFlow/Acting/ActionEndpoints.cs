@@ -5,6 +5,7 @@ using DevFlow.Cards;
 using DevFlow.CodeHost;
 using DevFlow.Features;
 using DevFlow.Link;
+using DevFlow.Merging;
 using DevFlow.Reading;
 
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -52,7 +53,7 @@ public static class ActionEndpoints
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .WithName("mergeCard")
             .WithSummary("Merge a card's pull request that waits, as the caller")
-            .WithDescription("Merges a card of Dev flow's own, from Waiting for you, with a merge commit, as the caller's linked GitHub account and never as the app, only while its pull request's head is head_commit, the commit its run built and checked and the page showed. In order: 404 for a project or card the caller does not have; 422 without head_commit; 409 when the card is not waiting for the caller with a pull request; 409 when the project is stopped, since something landed on its default branch that Dev flow did not put there; 409 when head_commit is not the commit the run built, after the project is read again; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once merged and the project read again, which makes the card done. 409 when GitHub says the head moved, after the project is read again, and when GitHub will not merge it or refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.")
+            .WithDescription("Merges a card of Dev flow's own, from Waiting for you, with a merge commit, as the caller's linked GitHub account and never as the app, only while Merge is offered for it and its pull request's head is head_commit, the commit everything that must pass held on, its CI among them, and the page showed. In order: 404 for a project or card the caller does not have; 422 without head_commit; 409 when the card is not waiting for the caller with a pull request; 409 when the project is stopped, since something landed on its default branch that Dev flow did not put there; 409 This card cannot be merged yet, its detail the card's reason, when Merge is not offered for it: its merge check is due, its recheck waits or runs, its conflict is being resolved, or something that must pass, CI among it, has not passed on its head; 409 when head_commit is not the commit that passed, after the project is read again; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once merged and the project read again, which makes the card done. 409 when GitHub says the head moved, after the project is read again, and when GitHub will not merge it or refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.")
             .Produces(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -430,9 +431,10 @@ public static class ActionEndpoints
 
     /// <summary>
     /// The owner's merge of a card's pull request: it must wait for him, and its project must not be stopped,
-    /// since nothing a stopped project produced is merged until he resumes it. The commit named is
-    /// the one its run built and Dev flow's check passed on, so a pull request someone pushed to
-    /// since is refused, here or by GitHub, never merged unseen.
+    /// since nothing a stopped project produced is merged until he resumes it, and Merge must be
+    /// offered for it, by <see cref="CardMergeOffers"/>, as the list and the board offer it. The
+    /// commit named is the one everything that must pass held on, CI among it, so a pull request
+    /// someone pushed to since is refused, here or by GitHub, never merged unseen.
     /// </summary>
     private static async Task<Results<NoContent, ProblemHttpResult>> MergeCard(
         Guid id,
@@ -467,6 +469,14 @@ public static class ActionEndpoints
             return Conflict("This project is stopped", "Something landed on its default branch that Dev flow did not put there. Look at it and resume the project first.");
         }
 
+        // Only on the commit everything that must pass held on, by the one rule the list and the
+        // board read, and nothing here merges past it; the owner can merge on GitHub.
+        if (!card.Offered || card.MergeableCommit is null)
+        {
+            return Conflict(CardMergeOffers.NotYet, card.Reason ?? MergeCheck.Checking);
+        }
+
+        head = card.MergeableCommit;
         if (!string.Equals(request.HeadCommit, head, StringComparison.Ordinal))
         {
             await ReadAgain(refresher, card.ProjectId, userId, time, cancellationToken);

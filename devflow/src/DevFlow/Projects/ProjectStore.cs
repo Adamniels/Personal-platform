@@ -204,10 +204,10 @@ public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost h
                 transaction,
                 cancellationToken: cancellationToken));
             var cards = await transaction.Connection!.QueryAsync<CountsRow>(new CommandDefinition(
-                """
+                $"""
                 SELECT project_id AS ProjectId,
-                       count(*) FILTER (WHERE state = ANY(@needsYou))::int AS NeedsYou,
-                       count(*) FILTER (WHERE state = ANY(@inProgress))::int AS InProgress,
+                       count(*) FILTER (WHERE state = ANY(@needsYou) AND NOT {Merging.CardMergeOffers.DevFlowsTurnSql})::int AS NeedsYou,
+                       count(*) FILTER (WHERE state = ANY(@inProgress) OR {Merging.CardMergeOffers.DevFlowsTurnSql})::int AS InProgress,
                        count(*) FILTER (WHERE state = ANY(@queued))::int AS Queued,
                        count(*) FILTER (WHERE state = ANY(@done))::int AS Done
                 FROM cards

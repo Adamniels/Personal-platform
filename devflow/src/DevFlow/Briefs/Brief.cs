@@ -77,13 +77,15 @@ public sealed record BriefEarlierTry(string Kind, string Result, string Reason, 
 /// branch the work goes on and the branch that is made from; the job, whose folder for the agent's
 /// own pictures the brief names; the project's <c>start</c> and <c>url</c> from the same file,
 /// each empty when it has none; and whether the run may change the project's CI, one of
-/// <see cref="Protocol.CiChanges.Values"/>, as its job carries it.</summary>
-public sealed record BriefFacts(string Check, string Branch, string Base, Guid Job, string Start, string Url, string CiChanges = Protocol.CiChanges.Off);
+/// <see cref="Protocol.CiChanges.Values"/>, as its job carries it; and the folder its check leaves
+/// its pictures in, from the same file, empty when it names none.</summary>
+public sealed record BriefFacts(string Check, string Branch, string Base, Guid Job, string Start, string Url, string CiChanges = Protocol.CiChanges.Off, string Pictures = "");
 
 /// <summary>The commit a review brief is for, and where it was made: the card's branch and the
-/// branch that is made from; and how many earlier rounds the card had, none on its first
-/// review.</summary>
-public sealed record ReviewFacts(string Commit, string Branch, string Base, int EarlierRounds = 0);
+/// branch that is made from; how many earlier rounds the card had, none on its first review; and
+/// whether the project's check saves its pictures, so they are its tests' and not pages the worker
+/// opened, as its <c>.devflow/project.json</c> names a picture folder.</summary>
+public sealed record ReviewFacts(string Commit, string Branch, string Base, int EarlierRounds = 0, bool Tested = false);
 
 /// <summary>Where a setup run works: the setup's branch, <c>devflow/setup</c> or
 /// <c>devflow/setup-&lt;k&gt;</c>, the default branch it is made from, and whether the run may
@@ -161,7 +163,9 @@ public sealed record ReaderAgain(IReadOnlyList<string> Missing, string? Note, IR
 
 /// <summary>
 /// The briefs an agent gets, <c>developer.md</c>, <c>reviewer.md</c>, <c>conflict.md</c>,
-/// <c>feature-reviewer.md</c>, <c>feature-fixer.md</c> and <c>reader.md</c> beside this file, embedded in the assembly: the same text for every project, filled with one card, or
+/// <c>feature-reviewer.md</c>, <c>feature-fixer.md</c> and <c>reader.md</c> beside this file, with
+/// the passages several share, <c>looking.md</c>, <c>tested.md</c> and <c>waiting.md</c>, the last
+/// in every brief whose agent runs the check, embedded in the assembly: the same text for every project, filled with one card, or
 /// for a conflict one feature, and its project's facts.
 /// The card's title and body, and for a card of a feature the parent's, are the only text from
 /// GitHub in either, each quoted inside a fenced block longer than any run of backticks in them,
@@ -176,6 +180,10 @@ public static class Brief
     private static readonly Lazy<string> ReviewerTemplate = new(() => Embedded("reviewer"));
 
     private static readonly Lazy<string> LookingTemplate = new(() => Embedded("looking"));
+
+    private static readonly Lazy<string> WaitingTemplate = new(() => Embedded("waiting"));
+
+    private static readonly Lazy<string> TestedTemplate = new(() => Embedded("tested"));
 
     private static readonly Lazy<string> ConflictTemplate = new(() => Embedded("conflict"));
 
@@ -402,6 +410,7 @@ public static class Brief
             ["touches"] = Touches(feature.Touches, "feature", "##"),
             ["fix"] = WhatToFix(fix, opening, "feature"),
             ["check"] = Fenced("sh", facts.Check),
+            ["wait"] = WaitingTemplate.Value,
             ["look"] = Looking(facts),
             ["ci"] = Ci(facts.CiChanges, "feature", "in `follow_ups`"),
             ["branch"] = facts.Branch,
@@ -539,6 +548,7 @@ public static class Brief
             ["touches"] = Touches(feature.Touches, "feature", "###"),
             ["files"] = files,
             ["check"] = Fenced("sh", facts.Check),
+            ["wait"] = WaitingTemplate.Value,
             ["branch"] = facts.Branch,
             ["default"] = facts.DefaultBranch,
         });
@@ -568,6 +578,7 @@ public static class Brief
             ["feature"] = parent,
             ["files"] = Files(facts.Files, "the card's branch"),
             ["check"] = Fenced("sh", facts.Check),
+            ["wait"] = WaitingTemplate.Value,
             ["branch"] = facts.Branch,
             ["base"] = facts.DefaultBranch,
         });
@@ -598,6 +609,7 @@ public static class Brief
             ["answers"] = Answers(reading?.Answers ?? [], reading?.Answered ?? false),
             ["fix"] = fix,
             ["check"] = Fenced("sh", facts.Check),
+            ["wait"] = WaitingTemplate.Value,
             ["look"] = Looking(facts),
             ["ci"] = Ci(facts.CiChanges, "card", "in `follow_ups`"),
             ["branch"] = facts.Branch,
@@ -713,10 +725,22 @@ public static class Brief
     /// nothing to look at. The start and the address are the project's, from its
     /// <c>.devflow/project.json</c>, and appear only inside fenced blocks, as the check does, the
     /// address shell quoted where it is an argument. The start is written to a file through a
-    /// here document whose delimiter it does not hold, so it runs as written whatever it is.
+    /// here document whose delimiter it does not hold, so it runs as written whatever it is. A
+    /// project whose check saves its pictures, <see cref="BriefFacts.Pictures"/>, gets instead the
+    /// section on its tests' pictures, as Settled in the card "A card's pictures come from the
+    /// project's own tests": run them, look, add a picture to a test where a page has none, and name
+    /// them in <c>pictures</c>; nothing is started, whether it has a start or not.
     /// </summary>
     private static string Looking(BriefFacts facts)
     {
+        if (facts.Pictures.Length > 0)
+        {
+            return Fill(TestedTemplate.Value, new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["folder"] = InlineCode(facts.Pictures),
+            });
+        }
+
         if (facts.Start.Trim().Length == 0 || facts.Url.Trim().Length == 0)
         {
             return NoPages;
@@ -753,6 +777,22 @@ public static class Brief
         });
     }
 
+    /// <summary><paramref name="text"/> as inline code, between runs of backticks longer than any
+    /// inside it, so it cannot end its own quote.</summary>
+    private static string InlineCode(string text)
+    {
+        var longest = 0;
+        var run = 0;
+        foreach (var c in text)
+        {
+            run = c == '`' ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+        }
+
+        var ticks = new string('`', longest + 1);
+        return longest == 0 ? $"{ticks}{text}{ticks}" : $"{ticks} {text} {ticks}";
+    }
+
     /// <summary><paramref name="text"/> as one shell word, in single quotes.</summary>
     private static string ShellQuoted(string text) => "'" + text.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
@@ -779,6 +819,18 @@ public static class Brief
             ["commit"] = facts.Commit,
             ["branch"] = facts.Branch,
             ["base"] = facts.Base,
+            ["shots"] = facts.Tested
+                ? "they are taken by the project's own tests, in the worker's check of the commit itself: after the\n"
+                  + "    check passed and the commit was pushed, it took the pictures the report names in `pictures` from\n"
+                  + "    what that check saved, never from the developer's copy, so they are the worker's, not the\n"
+                  + "    developer's word, and it opened no page itself;"
+                : "after the check passed it started the project from the commit itself and opened each page the\n"
+                  + "    report names, so the pictures are the worker's, not the developer's word;",
+            ["weigh"] = facts.Tested
+                ? "\n\n   The pictures are taken by the project's tests, so weigh whether the test shows the state the card is about:\n"
+                  + "   a page without the data the card is about shows nothing of the card. A page the card changes\n"
+                  + "   with no picture, said in `review/screenshots.txt`, is judged as a picture that could not be taken."
+                : "",
             ["earlier"] = facts.EarlierRounds == 0
                 ? "This is the card's first review.\n"
                 : string.Create(CultureInfo.InvariantCulture, $"This is not the card's first review: it was sent back {facts.EarlierRounds} {(facts.EarlierRounds == 1 ? "time" : "times")} before, and `review/earlier.json` holds each round. Judge the whole change again, from `{facts.Base}` to the commit, not only what changed since: a finding that still holds is still blocking, each reply is read against the finding or comment its `to` names, one that argues a finding is weighed on its merits, and a new finding counts as any other.\n"),

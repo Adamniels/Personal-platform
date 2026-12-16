@@ -7,8 +7,9 @@ namespace DevFlow.Setup;
 
 /// <summary>
 /// A project's <c>.devflow/project.json</c>: how a card's working copy is checked, how the project
-/// is started for its screenshots, and which paths outside <c>.devflow/</c> the check runs. Read
-/// strictly by <see cref="TryRead"/>, with every field but <c>check_paths</c> required and no other
+/// is started for its screenshots or where its check leaves its pictures, and which paths outside
+/// <c>.devflow/</c> the check runs. Read strictly by <see cref="TryRead"/>, with every field but
+/// <c>check_paths</c> and <c>pictures</c> required and no other
 /// allowed; contracts/devflow/project.schema.json says the same for people and editors, and a test
 /// keeps the two in step. .NET can write a JSON Schema but not validate against one, so the rules
 /// are here, written out. Dev flow's own, never sent to the worker, so the merge check may read it;
@@ -24,7 +25,12 @@ namespace DevFlow.Setup;
 /// <param name="CheckPaths">The prefixes of the paths outside <c>.devflow/</c> the check runs, in
 /// the file's order, empty when the file lists none; a card changing a file under one always waits
 /// for the owner, see <c>MergeCheck</c>.</param>
-public sealed partial record ProjectFile(int Version, string Check, string Start, string Url, IReadOnlyList<string> CheckPaths)
+/// <param name="Pictures">The folder, from the repository's top, that the check leaves its pictures
+/// in, <c>&lt;name&gt;-desktop.png</c> and <c>&lt;name&gt;-phone.png</c>, such as
+/// <c>e2e/screenshots/</c>, by the rule of a <see cref="CheckPaths"/> entry; empty when the file
+/// names none, and then the project is started for its screenshots, as before it. See "Screenshots"
+/// in devflow/README.md.</param>
+public sealed partial record ProjectFile(int Version, string Check, string Start, string Url, IReadOnlyList<string> CheckPaths, string Pictures = "")
 {
     /// <summary>Where the file is in a repository.</summary>
     public const string Path = ".devflow/project.json";
@@ -43,9 +49,9 @@ public sealed partial record ProjectFile(int Version, string Check, string Start
     /// GitHub lists it, can start with, so none silently protects nothing.</summary>
     public const string CheckPathPattern = "^(?!\\s)(?!.*\\s$)(?:(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f]+/)*(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f]+/?$";
 
-    private static readonly string[] Fields = ["version", "check", "start", "url", "check_paths"];
+    private static readonly string[] Fields = ["version", "check", "start", "url", "check_paths", "pictures"];
 
-    private static readonly string[] Optional = ["check_paths"];
+    private static readonly string[] Optional = ["check_paths", "pictures"];
 
     /// <summary>An entry named as the file writes it, quotes and escapes included.</summary>
     private static readonly JsonSerializerOptions AsWritten = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -128,7 +134,12 @@ public sealed partial record ProjectFile(int Version, string Check, string Start
                 return false;
             }
 
-            file = new ProjectFile(number, check, start, url, checkPaths);
+            if (!TryReadPictures(root, out var pictures, out error))
+            {
+                return false;
+            }
+
+            file = new ProjectFile(number, check, start, url, checkPaths, pictures);
             error = null;
             return true;
         }
@@ -142,7 +153,8 @@ public sealed partial record ProjectFile(int Version, string Check, string Start
         && string.Equals(Check, other.Check, StringComparison.Ordinal)
         && string.Equals(Start, other.Start, StringComparison.Ordinal)
         && string.Equals(Url, other.Url, StringComparison.Ordinal)
-        && CheckPaths.SequenceEqual(other.CheckPaths, StringComparer.Ordinal);
+        && CheckPaths.SequenceEqual(other.CheckPaths, StringComparer.Ordinal)
+        && string.Equals(Pictures, other.Pictures, StringComparison.Ordinal);
 
     public override int GetHashCode()
     {
@@ -155,6 +167,8 @@ public sealed partial record ProjectFile(int Version, string Check, string Start
         {
             hash.Add(path, StringComparer.Ordinal);
         }
+
+        hash.Add(Pictures, StringComparer.Ordinal);
 
         return hash.ToHashCode();
     }
@@ -199,6 +213,36 @@ public sealed partial record ProjectFile(int Version, string Check, string Start
         }
 
         checkPaths = paths;
+        return true;
+    }
+
+    /// <summary><c>pictures</c>: absent is none, empty; otherwise a text by
+    /// <see cref="CheckPathPattern"/>, a folder inside the repository, named when it is not.</summary>
+    private static bool TryReadPictures(JsonElement root, out string pictures, [NotNullWhen(false)] out string? error)
+    {
+        pictures = "";
+        error = null;
+        if (!root.TryGetProperty("pictures", out var named))
+        {
+            return true;
+        }
+
+        if (named.ValueKind != JsonValueKind.String)
+        {
+            error = "pictures must be the folder the check leaves its pictures in, text, such as \"e2e/screenshots/\"";
+            return false;
+        }
+
+        var folder = named.GetString()!;
+        // As for url: .NET's $ also matches before a last newline.
+        if (folder.EndsWith('\n') || !CheckPath().IsMatch(folder))
+        {
+            error = $"pictures is {JsonSerializer.Serialize(folder, AsWritten)}, which is not a folder inside the repository: "
+                + "not blank, no space at either end, no leading /, no empty, . or .. part, and no backslash";
+            return false;
+        }
+
+        pictures = folder;
         return true;
     }
 

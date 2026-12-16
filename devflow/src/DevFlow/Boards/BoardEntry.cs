@@ -85,6 +85,14 @@ public sealed record BoardEntry
     /// null for every other.</summary>
     public BoardMerge? Merge { get; init; }
 
+    /// <summary>Whether a card waiting for the owner is Dev flow's turn, not his: its merge check is
+    /// due, its recheck waits or runs, or its conflict is an agent's, by
+    /// <see cref="Merging.CardMergeOffers.DevFlowsTurnSql"/>.</summary>
+    public bool DevFlowsTurn { get; init; }
+
+    /// <summary>Whether it is a card with its pull request recorded.</summary>
+    public bool HasPullRequest { get; init; }
+
     /// <summary>When it ended: a card's <c>changed_at</c> once it is done, or when the issue was
     /// closed; null while neither.</summary>
     public DateTimeOffset? EndedAt { get; init; }
@@ -96,6 +104,10 @@ public sealed record BoardEntry
     /// <summary>Whether it waits for the owner's merge: a card waiting for him with a commit to
     /// merge.</summary>
     public bool WaitsForMerge => State == "waiting_for_owner" && Merge is not null;
+
+    /// <summary>Whether it is the owner's turn with its pull request, Merge offered or not, so it can be
+    /// sent back: a card waiting for him that Dev flow is not working on.</summary>
+    public bool WaitsForOwner => State == "waiting_for_owner" && HasPullRequest && !DevFlowsTurn;
 
     /// <summary>Whether it is in Done: a card <c>done</c>, or an issue, no card, that is closed.</summary>
     public bool IsDone => State == "done" || (State is null && !Open);

@@ -699,6 +699,13 @@ line for 14 days, with its cards counted in Done, so what landed stays visible f
 keeps a card closed by hand; after that it is history, on its page and on GitHub, and the board
 stays the size of the work in flight.
 
+**Why a waiting card Dev flow works on is in progress.** A card in `waiting_for_owner` is in
+Needs you only while it is the owner's: while its merge check is due, its recheck is to come or
+runs, or an agent resolves its conflict, it is in progress with its reason as the line, as the
+project's summary counts it, by `CardMergeOffers.DevFlowsTurnSql`. Its `merge` is there only while
+Merge is offered, by the rule "Waiting for you" and the route read, so the board never offers a
+merge the route would refuse; Send back stays while it is his.
+
 ## Acting from the page
 
 From the waiting list the owner merges a card's or a feature's pull request or sends it back with a
@@ -750,6 +757,13 @@ rule".
 **A whole feature is merged the same way**, as the owner, with his token, naming the commit the page
 showed, and asking first; what it adds, and why it is offered without the review's approval but
 never without CI, is "Merging a feature" below.
+
+**Why a card's merge is refused before GitHub is asked.** `POST .../cards/{number}/merge` answers
+`409` "This card cannot be merged yet", with the card's reason, whenever `CardMergeOffers` does not
+offer it, after "This project is stopped" and before it compares the commit the page showed, which
+is the one that passed, `cards.mergeable_commit`. The page never offers that merge, so the refusal
+is for a stale page or a direct call, and it costs GitHub nothing: the route, the list and the board
+read the same rule from what Dev flow stored, as a feature's merge does.
 
 ## Workers
 
@@ -1490,6 +1504,19 @@ again and could carry an edit made since by someone else. A change the owner mak
 that has not started at the next read, within a minute. Comparing the record before building on a
 card again and before merging stays with the later parts.
 
+The brief also says what ending a turn means, in "Waiting for something long",
+`src/DevFlow/Briefs/waiting.md`, which every brief whose agent runs the check holds, word for word.
+The agent is one headless run whose last answer is the report, see "The agent interface" in
+`devflow/README.md`: when it ends its turn, Claude Code asks for the report at once, and nothing it
+was waiting for brings it back. On 2026-12-14 the build of #624 started a check of about 15 minutes
+in the background, wrote "The baseline check is still running; I'll continue once it finishes.",
+ended its turn, and reported `stopped` with most of its 120 minutes left, though the code it had
+written passed the whole check. So the passage tells the agent never to end a turn while something
+it needs runs, to wait for what takes longer than a foreground command may, 10 minutes, with
+foreground commands that loop until it has ended, and that time left is no reason to report
+`stopped`. Dev flow does not start the agent again after a report given too early: that would change
+how a run is judged, and waits for the passage not being enough.
+
 **The rules are the program's, the facts are the project's**, as the spec's "Decided" has it. The
 brief is one template, the same for every project: how to work, tests first and one commit per
 task, never to push or touch the code host, never to ask but to decide and record each decision,
@@ -2012,6 +2039,25 @@ makes a page that looks broken, empty or wrong a blocking finding, and the owner
 a failure to take them is said in a note and never fails the job: a project that will not start
 for pictures is worth knowing about, and the reviewer decides whether the card needed them.
 
+**A test's pictures are evidence too**, decided in the card "A card's pictures come from the
+project's own tests", after every picture the worker had taken of this repository's cards turned
+out to be a login page or blank, seen 2026-12-13. A fresh start of a project has no user and no
+data, so a page opened on it shows nothing the card is about, and signing in would not be enough:
+a board with a feature ready to merge exists only where something built it. A project's tests
+already build that state, and a project whose check saves pictures says where, in `pictures`. The
+worker then takes the pictures the report names from its own check of the pushed commit, a clean
+clone run as the agent, after the check passed and the push went through, and opens no page. They
+are evidence for the same reason the worker's own are: they are made by the worker's run of the
+commit that merges, never read from the developer's copy, so they are not the developer's claim.
+What the developer controls is which test takes which picture, as it controls the tests
+themselves, and the reviewer judges that as it judges the tests: whether the test shows the state
+the card is about. A file the commit itself holds was not made by the check, so it is refused,
+whether at the picture's path or copied from anywhere in the commit's tree. Dev flow never falls
+back to opening a page for a picture a test did not take: a login page shown as evidence is worse
+than a line saying there is no picture, which the reviewer weighs as a picture that could not be
+taken. The pictures are read, checked, pushed and served as the worker's own are, and still decide
+nothing.
+
 **The developer looks too.** This goes beyond the spec, which had only the worker take pictures,
 afterwards, and was decided with the owner on 2026-11-17: verification is what makes an agent good,
 and a developer that never sees its pages hands back layouts that fall apart for the reviewer to
@@ -2405,6 +2451,30 @@ report it landed with, whose handover note is for it, and the owner's comment fe
 as the fix brief carries them. Its rounds and failures start afresh, since this is new work on the
 card, and the feature goes back to building, its pull request open, so its end, its review as a
 whole and its readiness run again once the card lands again.
+
+**Why CI is decided before what is the owner's.** The rows that must have passed, the head the
+worker checked and the reviewer approved holding its base's tip, and CI on it, come first, and
+only then what is the owner's to judge: the card's own validity, the files under `.github/`,
+`.devflow/` and the check paths, and the setting. Until 2026 12 14 CI came last, so the first row
+that held decided: a card that changed `.github/` waited for the owner before CI was judged, its
+failed CI was never run again and its reason never named it, and the owner merged #632 and #637
+with failed CI without being told. A reason that is the owner's says what he must judge, which is
+worth his time only once nothing is left for Dev flow to do: CI running is Dev flow's to wait for,
+CI that failed once is Dev flow's to run again, and only CI that passed or failed for good is his.
+Deciding CI first also keeps one rule for every card, so a `.github/` change gets the same re-run as
+any other. The head on which everything that must pass held is kept as `cards.mergeable_commit`,
+checked as a feature's `ci_passed_commit` is, and is the only commit the owner's Merge names.
+
+**Why nothing in Dev flow merges past it.** Merge is offered on "Waiting for you", on the board
+and by the route only by `CardMergeOffers`, one rule over what Dev flow stored, as
+`FeatureMergeOffers` is a feature's, and there is no confirmation or setting that overrides it. An
+override would bring back exactly the merge it exists to stop: a red pull request merged from a
+page that did not say so. The owner keeps his own way past it on GitHub, which shows CI beside the
+button, as he already has for a feature; a project with no CI at all therefore merges no card from
+Dev flow, which already held for its features. A card Dev flow is still working on, its check
+due, a recheck to come or running, a conflict an agent's, is not his either, so it is in none of
+the lists and counts that ask for him, and its state stays `waiting_for_owner` so that his comment
+still sends it back.
 
 ## The end of a feature
 

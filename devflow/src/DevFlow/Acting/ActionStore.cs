@@ -18,6 +18,9 @@ namespace DevFlow.Acting;
 /// <param name="Sendable">Whether it is a card of a feature that landed in the feature's branch, of a
 /// feature neither merged nor closed, which is sent back on its issue, by
 /// <see cref="Features.SendingBack.Sendable"/>.</param>
+/// <param name="Offered">Whether Merge is offered for it, by <see cref="Merging.CardMergeOffers.OfferedSql"/>.</param>
+/// <param name="MergeableCommit">The head everything that must pass held on as the merge check last
+/// read it, which merging names, null when none.</param>
 public sealed record CardTarget(
     Guid ProjectId,
     long Installation,
@@ -30,7 +33,9 @@ public sealed record CardTarget(
     int? PullRequestNumber,
     string? HeadCommit,
     bool Stopped,
-    bool Sendable)
+    bool Sendable,
+    bool Offered,
+    string? MergeableCommit)
 {
     /// <summary>The repository, as the code host is asked for it.</summary>
     public Repository Repository => new(Installation, RepositoryId, Owner, Name);
@@ -87,7 +92,8 @@ public sealed class ActionStore(UserDb database)
                       AND r.kind IN ('build', 'fix', 'conflict') AND r.result = 'succeeded'
                     ORDER BY r.started_at DESC, r.id DESC LIMIT 1) AS HeadCommit,
                    EXISTS (SELECT 1 FROM project_stops s WHERE s.project_id = p.id) AS Stopped,
-                   {Features.SendingBack.Sendable} AS Sendable
+                   {Features.SendingBack.Sendable} AS Sendable,
+                   {Merging.CardMergeOffers.OfferedSql} AS Offered, cards.mergeable_commit AS MergeableCommit
             FROM cards JOIN projects p ON p.id = cards.project_id
             WHERE p.id = @projectId AND cards.number = @number
             """,

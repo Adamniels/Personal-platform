@@ -255,12 +255,12 @@ public sealed class DispatchTests
     {
         await using var jobs = await Jobs.Start(
             [Jobs.Card(12, "Show the habits' empty state!", "The list is blank when there are none.\n\n```js\nalert(1)\n```")],
-            projectFile: Jobs.ProjectFile(start: "npm ci && npm run dev", url: "http://localhost:5173"));
+            projectFile: Jobs.ProjectFile(start: "npm ci && npm run dev", url: "http://localhost:5173", pictures: "e2e/screenshots/"));
 
         var job = await jobs.Job();
 
         Assert.Equal(
-            ["base", "branch", "brief", "card", "check", "ci_changes", "committer", "credential", "job_id", "kind", "limits", "model", "push_key", "push_key_expires_at", "report_schema", "repository", "start", "to_check", "to_fix", "to_read", "to_recheck", "to_resolve", "to_review", "to_review_feature", "url", "values"],
+            ["base", "branch", "brief", "card", "check", "ci_changes", "committer", "credential", "job_id", "kind", "limits", "model", "pictures", "push_key", "push_key_expires_at", "report_schema", "repository", "start", "to_check", "to_fix", "to_read", "to_recheck", "to_resolve", "to_review", "to_review_feature", "url", "values"],
             job.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         // The project has no values, so a build carries an empty list of them.
         Assert.Empty(job["values"]!.AsArray());
@@ -268,6 +268,8 @@ public sealed class DispatchTests
         // check.
         Assert.Equal("npm ci && npm run dev", (string)job["start"]!);
         Assert.Equal("http://localhost:5173", (string)job["url"]!);
+        // And where its check leaves the pictures the worker takes instead, from the same file.
+        Assert.Equal("e2e/screenshots/", (string)job["pictures"]!);
         Assert.Equal((Guid)job["job_id"]!, Assert.Single(await jobs.Runs()).Id);
         Assert.Equal("build", (string)job["kind"]!);
         // A build reads nothing besides the code and the card, starts no fix and reads no card.

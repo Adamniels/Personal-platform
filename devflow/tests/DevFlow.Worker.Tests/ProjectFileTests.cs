@@ -9,7 +9,7 @@ namespace DevFlow.Worker.Tests;
 
 /// <summary>
 /// A project's <c>.devflow/project.json</c>, read into <see cref="ProjectFile"/> strictly: every
-/// field there but the optional <c>check_paths</c>, none other, each by its rule; and the type and
+/// field there but the optional <c>check_paths</c> and <c>pictures</c>, none other, each by its rule; and the type and
 /// contracts/devflow/project.schema.json, which people and editors read, hold the same fields. See
 /// "The format of .devflow/" in devflow/README.md.
 /// </summary>
@@ -107,6 +107,73 @@ public sealed class ProjectFileTests
         }
     }
 
+    /// <summary><c>pictures</c>, the folder the check leaves its pictures in, which the worker
+    /// takes a card's pictures from instead of starting the project: absent is none, so a file from
+    /// before it reads as it did; a relative folder by the rules of a <c>check_paths</c> entry reads
+    /// as written; one that is absolute or leaves the repository is refused naming it, as the file
+    /// writes it; and the schema holds the same rule.</summary>
+    [Fact]
+    public void APictureFolderIsReadAndMayBeLeftOut()
+    {
+        const string Before = """{"version": 1, "check": "c", "start": "s", "url": "http://localhost:8000"}""";
+        Assert.True(ProjectFile.TryRead(Before, out var file, out var error), error);
+        Assert.Equal("", file.Pictures);
+        Assert.Equal(new ProjectFile(1, "c", "s", "http://localhost:8000", []), file);
+
+        Assert.True(ProjectFile.TryRead("""{"version": 1, "check": "c", "start": "s", "url": "http://localhost:8000", "pictures": "e2e/screenshots/"}""", out file, out error), error);
+        Assert.Equal("e2e/screenshots/", file.Pictures);
+        Assert.Equal(new ProjectFile(1, "c", "s", "http://localhost:8000", [], "e2e/screenshots/"), file);
+        Assert.NotEqual(new ProjectFile(1, "c", "s", "http://localhost:8000", []), file);
+        Assert.NotEqual(new ProjectFile(1, "c", "s", "http://localhost:8000", [], "e2e/shots/"), file);
+
+        Assert.True(ProjectFile.TryRead("""{"version": 1, "check": "c", "start": "", "url": "", "pictures": "screenshots"}""", out file, out error), error);
+        Assert.Equal("screenshots", file.Pictures);
+
+        foreach (var (folder, named) in new[]
+        {
+            ("""/tmp/screenshots/""", "\"/tmp/screenshots/\""),
+            ("""/""", "\"/\""),
+            ("""../screenshots/""", "\"../screenshots/\""),
+            ("""e2e/../../screenshots/""", "\"e2e/../../screenshots/\""),
+            ("""..""", "\"..\""),
+            ("""./e2e/screenshots/""", "\"./e2e/screenshots/\""),
+            ("", "\"\""),
+            (""" e2e/""", "\" e2e/\""),
+            ("""e2e\\screenshots""", """ "e2e\\screenshots" """.Trim()),
+        })
+        {
+            var json = $$"""{"version": 1, "check": "c", "start": "", "url": "", "pictures": "{{folder}}"}""";
+            Assert.False(ProjectFile.TryRead(json, out var refused, out var why), $"{json} was read as {refused}");
+            Assert.Null(refused);
+            Assert.StartsWith("pictures", why, StringComparison.Ordinal);
+            Assert.Contains(named, why, StringComparison.Ordinal);
+        }
+
+        foreach (var folder in new[] { "null", "1", "[\"e2e/screenshots/\"]", "{}" })
+        {
+            var json = $$"""{"version": 1, "check": "c", "start": "", "url": "", "pictures": {{folder}}}""";
+            Assert.False(ProjectFile.TryRead(json, out var refused, out var why), $"{json} was read as {refused}");
+            Assert.StartsWith("pictures must be", why, StringComparison.Ordinal);
+        }
+
+        // The schema says the same: optional, and a text by the rule of a check_paths entry.
+        var schema = JsonNode.Parse(File.ReadAllText(Repository.Path("contracts", "devflow", "project.schema.json")))!;
+        Assert.Equal("string", (string)schema["properties"]!["pictures"]!["type"]!);
+        Assert.Equal(ProjectFile.CheckPathPattern, (string)schema["properties"]!["pictures"]!["pattern"]!);
+        Assert.DoesNotContain("pictures", schema["required"]!.AsArray().Select(name => (string)name!));
+    }
+
+    /// <summary>This repository's own <c>.devflow/project.json</c> reads, and names
+    /// <c>e2e/screenshots/</c>, where <c>capture()</c> in <c>e2e/conftest.py</c> saves the browser
+    /// tests' pictures, so a card that changes a page shows the page as its test left it.</summary>
+    [Fact]
+    public void ThePlatformsOwnFileNamesItsPictures()
+    {
+        var json = File.ReadAllText(Repository.Path(".devflow", "project.json"));
+        Assert.True(ProjectFile.TryRead(json, out var file, out var error), error);
+        Assert.Equal("e2e/screenshots/", file.Pictures);
+    }
+
     [Fact]
     public void TheTypeAndTheSchemaHoldTheSameFields()
     {
@@ -118,8 +185,8 @@ public sealed class ProjectFileTests
             .Order(StringComparer.Ordinal);
 
         Assert.Equal(fields, properties);
-        // check_paths is the one field that may be left out, absent being no paths.
-        Assert.Equal(fields.Where(field => field != "check_paths"), required);
+        // check_paths and pictures are the fields that may be left out, absent being none.
+        Assert.Equal(fields.Where(field => field is not ("check_paths" or "pictures")), required);
         Assert.False((bool)schema["additionalProperties"]!);
         Assert.Equal("object", (string)schema["type"]!);
         Assert.Equal(ProjectFile.Version1, (int)schema["properties"]!["version"]!["const"]!);

@@ -73,6 +73,58 @@ public sealed class CardRerunTests
         Assert.Single(Rerun.Posted(jobs));
     }
 
+    /// <summary>A card that changes .github/ has its failed CI run again once, as any card: CI
+    /// decides before the .github/ rule. Passing, it waits with the .github/ reason and can be
+    /// merged; failing again, it says so and cannot.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWorkflowChangesFailedCiIsRunAgain(bool passes)
+    {
+        await using var jobs = await Jobs.Jobs.Start(signIn: true);
+        var built = await Built.Run(jobs, Built.Prepared(Built.Report()));
+        var head = (string)built["head_commit"]!;
+        Merged.Files(jobs, await Merged.PullNumber(jobs), [new ChangedFile(".github/workflows/ci.yml", null)]);
+        Rerun.Fail(jobs, head);
+        await Built.Review(jobs, Built.Verdict("approve"));
+
+        var posted = Assert.Single(Rerun.Posted(jobs));
+        Assert.Equal(Rerun.RunId, posted.Run);
+        Assert.Equal(("waiting_for_owner", "CI failed on ci-ok; Dev flow is running its failed jobs again"), await State(jobs));
+        Assert.True(await Merged.Due(jobs));
+
+        if (passes)
+        {
+            Rerun.Green(jobs, head);
+        }
+        else
+        {
+            Rerun.Fail(jobs, head, attempt: 2);
+        }
+
+        await Merged.Check(jobs);
+        Assert.False(await Merged.Due(jobs));
+        Assert.Empty(Merged.AppMerges(jobs));
+        Assert.Single(Rerun.Posted(jobs));
+        var waiting = Assert.Single(await CardMergeOfferTests.Waiting(jobs));
+        if (passes)
+        {
+            Assert.Equal(("waiting_for_owner", MergeCheck.UnderDotGithub(".github/workflows/ci.yml")), await State(jobs));
+            Assert.Equal("passed", Assert.Single(await Rerun.Rows(jobs)).Outcome);
+            Assert.True((bool)waiting["can_merge"]!);
+            Assert.Equal(head, (string)waiting["head_commit"]!);
+            Assert.Equal(StatusCodes.Status204NoContent, (await CardMergeOfferTests.MergeRoute(jobs, head)).StatusCode);
+        }
+        else
+        {
+            Assert.Equal(("waiting_for_owner", "CI failed: ci-ok, again after Dev flow ran its failed jobs again"), await State(jobs));
+            Assert.False((bool)waiting["can_merge"]!);
+            var refused = await CardMergeOfferTests.MergeRoute(jobs, head);
+            Assert.Equal(StatusCodes.Status409Conflict, refused.StatusCode);
+            Assert.Equal("This card cannot be merged yet", (string)refused.Body!["title"]!);
+        }
+    }
+
     [Fact]
     public async Task ACardFailingAgainWaitsForTheOwner()
     {

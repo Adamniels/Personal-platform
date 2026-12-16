@@ -16,6 +16,40 @@ namespace DevFlow.Tests.PullRequests;
 /// </summary>
 public sealed class ReportTests
 {
+    /// <summary><c>pictures</c>, the names of the pictures the project's tests took that show what
+    /// the card changed: a run's report must write it, as every field, while a report stored before
+    /// it still reads, with none; nothing stored is rewritten. Its names are data, held to a
+    /// picture's name by the schema the agent answers in. See "Screenshots" in devflow/README.md.</summary>
+    [Fact]
+    public void AReportStoredBeforePicturesStillReads()
+    {
+        var json = Jobs.Jobs.GoodReport();
+        json["pictures"] = new JsonArray("board-whole-feature", "board");
+        Assert.True(Report.TryRead(JsonSerializer.SerializeToElement(json), out var read, out var error), error);
+        Assert.Equal(["board-whole-feature", "board"], read.Pictures);
+        Assert.True(Report.TryReadStored(JsonSerializer.SerializeToElement(json), out var stored));
+        Assert.Equal(["board-whole-feature", "board"], stored.Pictures);
+
+        json.Remove("pictures");
+        var before = JsonSerializer.SerializeToElement(json);
+        Assert.False(Report.TryRead(before, out _, out error));
+        Assert.Contains("pictures", error, StringComparison.Ordinal);
+        Assert.True(Report.TryReadStored(before, out stored));
+        Assert.Empty(stored.Pictures);
+        Assert.Equal("Added the empty state to the habits list.", stored.Summary);
+
+        json["pictures"] = new JsonArray("board", null);
+        Assert.False(Report.TryRead(JsonSerializer.SerializeToElement(json), out _, out error));
+        Assert.StartsWith("pictures", error, StringComparison.Ordinal);
+
+        // The schema holds each name to a picture's, without its size, and the pictures to a list.
+        var schema = Report.Schema()["properties"]!["pictures"]!;
+        Assert.Equal("array", (string)schema["type"]!);
+        Assert.Equal(PageShots.PagePattern, (string)schema["items"]!["pattern"]!);
+        Assert.Equal(PageShots.MostNameLength, (int)schema["items"]!["maxLength"]!);
+        Assert.Contains("pictures", Report.Schema()["required"]!.AsArray().Select(name => (string)name!));
+    }
+
     [Fact]
     public void AStoredReportWithAPlaceholderStillReads()
     {

@@ -48,6 +48,7 @@ is now.
    commit, so the next worker has it.
 7. No `Co-Authored-By` or "Generated with" lines, in a commit or anywhere else.
 
+{{wait}}
 {{look}}{{ci}}## Deciding
 
 Nobody answers a question while you work, so never ask one. Where what is asked, the feature and
@@ -85,6 +86,9 @@ a list may be empty:
   such as `/habits/3/edit`, the one that opens on a fresh start of the project: the worker starts
   it anew to take its pictures, so it holds only ids the project's start creates the same every
   time, and never a placeholder such as `<id>` or `{id}`, which the form refuses.
+- `pictures`: for a project whose tests take its pictures, the names of those that show what the
+  change did, each without its size, such as `board`, the most telling first, as the section on
+  looking at your pages says; empty for any other project.
 - `installed`: each tool you installed.
 - `follow_ups`: work you suggest that is not this fix's.
 - `replies`: your answer to each finding and each of the owner's comments, one reply per label the

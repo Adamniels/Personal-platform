@@ -74,6 +74,10 @@ namespace DevFlow.Protocol;
 /// that changes a workflow unless it is allowed, and no conflict's merge whose workflows are not
 /// exactly its base commit's; a Dev flow that sends none sends off.</param>
 /// <param name="ToRecheck">For a recheck, the commit it checks; null on any other job.</param>
+/// <param name="Pictures">For a build or a fix, the folder its check leaves its pictures in, from
+/// the same <c>.devflow/project.json</c> as <paramref name="Check"/>: the worker then takes the
+/// pictures the report names from its own check's copy, and does not start the project. Empty when
+/// the file names none, and on any other job; a Dev flow that sends none sends empty.</param>
 public sealed record Job(
     Guid JobId,
     string Kind,
@@ -100,7 +104,8 @@ public sealed record Job(
     JobCheck? ToCheck = null,
     IReadOnlyList<JobValue>? Values = null,
     string CiChanges = Protocol.CiChanges.Off,
-    JobRecheck? ToRecheck = null)
+    JobRecheck? ToRecheck = null,
+    string Pictures = "")
 {
     /// <summary>Building a card.</summary>
     public const string Build = "build";

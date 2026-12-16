@@ -23,6 +23,9 @@ public sealed class WaitingCardTests
     {
         await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4, "Add the empty state")]);
         var ran = await Built.Run(jobs, Built.Prepared(Built.Report()));
+        // It waits for the owner, CI having passed on its head.
+        await Merging.Merged.Waits(jobs, "always");
+        Merging.Merged.Ci(jobs, (string)ran["head_commit"]!, Merging.Merged.GreenRuns, Merging.Merged.GreenStatuses);
         await Built.Review(jobs);
         var pull = (await Built.Card(jobs, 4)).PullRequestNumber!.Value;
 
@@ -75,6 +78,9 @@ public sealed class WaitingCardTests
     {
         await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4, "Add the empty state")]);
         var ran = await Built.Run(jobs, Built.WithPictures(null, "habits-desktop", "habits-phone"));
+        // It waits for the owner, CI having passed on its head.
+        await Merging.Merged.Waits(jobs, "always");
+        Merging.Merged.Ci(jobs, (string)ran["head_commit"]!, Merging.Merged.GreenRuns, Merging.Merged.GreenStatuses);
         await Built.Review(jobs);
 
         var (_, list) = await Built.Get(jobs, "/devflow/api/waiting");
@@ -91,6 +97,9 @@ public sealed class WaitingCardTests
     {
         await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)], signIn: true);
         var ran = await Built.Run(jobs, Built.Prepared());
+        // It waits for the owner, CI having passed on its head.
+        await Merging.Merged.Waits(jobs, "always");
+        Merging.Merged.Ci(jobs, (string)ran["head_commit"]!, Merging.Merged.GreenRuns, Merging.Merged.GreenStatuses);
         await Built.Review(jobs);
         await Stop(jobs);
 
@@ -107,6 +116,9 @@ public sealed class WaitingCardTests
     {
         await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)], signIn: true);
         var ran = await Built.Run(jobs, Built.Prepared());
+        // It waits for the owner, CI having passed on its head.
+        await Merging.Merged.Waits(jobs, "always");
+        Merging.Merged.Ci(jobs, (string)ran["head_commit"]!, Merging.Merged.GreenRuns, Merging.Merged.GreenStatuses);
         await Built.Review(jobs);
         var head = (string)ran["head_commit"]!;
         var pull = (await Built.Card(jobs, 4)).PullRequestNumber!.Value;
@@ -138,6 +150,9 @@ public sealed class WaitingCardTests
     {
         await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4), Jobs.Jobs.Card(5)], signIn: true);
         var ran = await Built.Run(jobs, Built.Prepared());
+        // It waits for the owner, CI having passed on its head.
+        await Merging.Merged.Waits(jobs, "always");
+        Merging.Merged.Ci(jobs, (string)ran["head_commit"]!, Merging.Merged.GreenRuns, Merging.Merged.GreenStatuses);
         await Built.Review(jobs);
 
         // No head_commit; a card that is not waiting; one that does not exist.

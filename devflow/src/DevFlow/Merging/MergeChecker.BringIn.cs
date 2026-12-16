@@ -36,21 +36,26 @@ public sealed partial class MergeChecker
     /// <summary>
     /// Records that the card was checked against its base's tip as the check read it, so it is not
     /// read again for it while it waits for the owner; only while it is still waiting with the same
-    /// pull request.
+    /// pull request. With <paramref name="read"/>, a check that read what must pass, also the commit
+    /// that passed and the CI it waits on, so a card that no longer passes loses its Merge.
     /// </summary>
-    private async Task Checked(Guid projectId, Guid userId, DueCard card, CancellationToken cancellationToken)
+    private async Task Checked(Guid projectId, Guid userId, DueCard card, CancellationToken cancellationToken, CheckRead? read = null)
     {
-        if (card.BaseTip is null)
+        var known = read is { Known: true };
+        if (card.BaseTip is null && !known)
         {
             return;
         }
 
         await database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
-            UPDATE cards SET base_checked_at = @tip
+            UPDATE cards SET base_checked_at = coalesce(@tip, base_checked_at),
+                             mergeable_commit = CASE WHEN @known THEN @mergeable ELSE mergeable_commit END,
+                             ci_wait_commit = CASE WHEN @known THEN @ciCommit ELSE ci_wait_commit END,
+                             ci_wait = CASE WHEN @known THEN @ciWait ELSE ci_wait END
             WHERE project_id = @projectId AND number = @number AND state = 'waiting_for_owner' AND pull_request_number = @pull
             """,
-            new { projectId, number = card.Number, pull = card.PullRequest, tip = card.BaseTip },
+            new { projectId, number = card.Number, pull = card.PullRequest, tip = card.BaseTip, known, mergeable = read?.Mergeable, ciCommit = read?.CiWait?.Commit, ciWait = read?.CiWait?.Reason },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken);
     }
@@ -202,7 +207,8 @@ public sealed partial class MergeChecker
     /// <summary>The card checked against <paramref name="tip"/>, or failed at it when
     /// <paramref name="failed"/>, or in conflict with it, an agent's to resolve, when
     /// <paramref name="resolving"/>; due for the check as <paramref name="due"/> says, null leaving it;
-    /// and its reason, changed only when one is given.</summary>
+    /// and its reason, changed only when one is given, which, as its base was brought in, conflicts
+    /// or could not be, also takes its Merge and its CI wait: what passed is no longer its head.</summary>
     private static Task<int> Kept(Npgsql.NpgsqlTransaction transaction, Guid projectId, DueCard card, string tip, bool failed, bool? due, string? reason, DateTimeOffset now, CancellationToken cancellationToken, bool resolving = false) =>
         transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
@@ -211,6 +217,9 @@ public sealed partial class MergeChecker
                              resolving_at = CASE WHEN @resolving THEN @tip END,
                              merge_check_due = coalesce(@due, merge_check_due),
                              reason = coalesce(@reason, reason),
+                             mergeable_commit = CASE WHEN @reason IS NOT NULL THEN NULL ELSE mergeable_commit END,
+                             ci_wait_commit = CASE WHEN @reason IS NOT NULL THEN NULL ELSE ci_wait_commit END,
+                             ci_wait = CASE WHEN @reason IS NOT NULL THEN NULL ELSE ci_wait END,
                              changed_at = CASE WHEN @reason IS NOT NULL AND reason IS DISTINCT FROM @reason THEN @now ELSE changed_at END
             WHERE project_id = @projectId AND number = @number
             """,

@@ -104,20 +104,25 @@ public sealed record CardItemReview(string Verdict, string Summary, int Blocking
 /// <param name="WebUrl">Where the card's issue is on the code host.</param>
 /// <param name="PullRequestNumber">Its pull request's number.</param>
 /// <param name="PullRequestUrl">Where its pull request is on the code host.</param>
-/// <param name="HeadCommit">The commit its run built and checked, which merging names.</param>
+/// <param name="HeadCommit">The commit merging names: the one everything that must pass held on,
+/// CI among it, as the merge check last read it, and otherwise the one its run built and checked.</param>
 /// <param name="Base">The branch its pull request merges into.</param>
 /// <param name="Summary">The report's summary.</param>
 /// <param name="Decisions">The decisions the agent marked for the owner, each with what was
 /// chosen, the alternative and why, null when it wrote none.</param>
 /// <param name="OtherDecisions">How many it made that it did not mark for him.</param>
 /// <param name="Check">The check Dev flow ran.</param>
-/// <param name="CanMerge">Whether Merge is offered: false while the project is stopped.</param>
+/// <param name="CanMerge">Whether Merge is offered, by <see cref="Merging.CardMergeOffers.OfferedSql"/>:
+/// false while anything that must pass, CI among it, has not on its head, and while the project is
+/// stopped.</param>
 /// <param name="ChangedAt">When the card came to wait.</param>
 /// <param name="Review">The reviewer's verdict on its head commit, null when it has none.</param>
 /// <param name="Screenshots">The pictures the worker took of its head commit, null when its build
 /// tried none.</param>
 /// <param name="Reason">Why it waits, in words: the merge check's reason, such as CI not
 /// reporting, or that the project waits for the owner on every pull request.</param>
+/// <param name="CiPassed">Whether everything that must pass, CI among it, held on its head, by
+/// <see cref="Merging.CardMergeOffers.PassedSql"/>, so only the project's stop can hide Merge.</param>
 public sealed record CardItem(
     Guid ProjectId,
     string ProjectName,
@@ -137,7 +142,8 @@ public sealed record CardItem(
     DateTimeOffset ChangedAt,
     CardItemReview? Review,
     CardScreenshots? Screenshots,
-    string? Reason);
+    string? Reason,
+    bool CiPassed);
 
 /// <summary>An issue Dev flow opened for a decision the agent marked for the owner on a card it
 /// merged, which waits for him until he closes it on GitHub. Every text is the agent's or the
@@ -387,12 +393,12 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
                 transaction: transaction,
                 cancellationToken: cancellationToken));
             var cards = await transaction.Connection!.QueryAsync<CardRow>(new CommandDefinition(
-                """
+                $"""
                 SELECT c.project_id AS ProjectId, p.name AS ProjectName, p.owner AS Owner, c.number AS Number,
                        coalesce(c.picked_title, c.title) AS Title, c.web_url AS WebUrl, c.pull_request_number AS PullRequestNumber,
                        c.pull_request_url AS PullRequestUrl, r.head_commit AS HeadCommit, r.base AS Base, r.report::text AS Report,
                        r.check_command AS CheckCommand, r.check_exit_code AS CheckExitCode,
-                       NOT EXISTS (SELECT 1 FROM project_stops s WHERE s.project_id = c.project_id) AS CanMerge,
+                       o.offered AS CanMerge, o.passed AS CiPassed, coalesce(c.mergeable_commit, r.head_commit) AS MergeHead,
                        c.changed_at AS ChangedAt, c.reason AS Reason, v.verdict AS Verdict, v.summary AS VerdictSummary,
                        (SELECT count(*) FROM jsonb_array_elements(v.findings) f WHERE f->>'blocking' = 'true')::int AS Blocking,
                        r.screenshots::text AS Screenshots, r.screenshots_note AS ScreenshotsNote
@@ -403,7 +409,11 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
                 LEFT JOIN LATERAL (SELECT * FROM reviews WHERE reviews.project_id = c.project_id AND reviews.card_number = c.number
                                    AND reviews.reviewed_commit = r.head_commit
                                    ORDER BY reviewed_at DESC, run_id DESC LIMIT 1) v ON true
+                CROSS JOIN LATERAL (SELECT {Merging.CardMergeOffers.OfferedSql} AS offered, {Merging.CardMergeOffers.PassedSql} AS passed,
+                                           {Merging.CardMergeOffers.DevFlowsTurnSql} AS devflows
+                                    FROM cards WHERE cards.project_id = c.project_id AND cards.number = c.number) o
                 WHERE c.state = 'waiting_for_owner' AND c.pull_request_number IS NOT NULL AND r.head_commit IS NOT NULL
+                  AND NOT o.devflows
                 ORDER BY lower(p.owner), lower(p.name), p.id, c.number
                 """,
                 transaction: transaction,
@@ -729,7 +739,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             new Uri(row.WebUrl),
             row.PullRequestNumber,
             new Uri(row.PullRequestUrl),
-            row.HeadCommit,
+            row.MergeHead,
             row.Base,
             report?.Summary.Trim() ?? "",
             [.. marked.Select(decision => new OwnerDecision(decision.Chosen, Said(decision.Alternative), Said(decision.Why)))],
@@ -739,7 +749,8 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             GitHubLink.Utc(row.ChangedAt),
             row.Verdict is { } verdict ? new CardItemReview(verdict, row.VerdictSummary?.Trim() ?? "", row.Blocking, row.HeadCommit) : null,
             CardScreenshots.Of(row.HeadCommit, row.Screenshots, row.ScreenshotsNote),
-            row.Reason);
+            row.Reason,
+            row.CiPassed);
     }
 
     /// <summary>What the agent wrote, trimmed, or null when it wrote nothing.</summary>
@@ -780,6 +791,8 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
         string? CheckCommand,
         int? CheckExitCode,
         bool CanMerge,
+        bool CiPassed,
+        string MergeHead,
         DateTime ChangedAt,
         string? Reason,
         string? Verdict,

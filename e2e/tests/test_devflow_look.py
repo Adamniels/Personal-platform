@@ -31,6 +31,7 @@ from devflow_worlds import (
     add_activity,
     add_file,
     add_issue,
+    check_run,
     one_repository,
     repository,
     with_setup,
@@ -183,6 +184,7 @@ def build_a_card(page: Page, base_url: str, devflow_world, project: str) -> None
             ],
             "tests": [{"what": "list.test.tsx", "result": "passed"}],
             "pages": [],
+            "pictures": [],
             "installed": [],
             "follow_ups": [],
             "replies": [],
@@ -190,6 +192,17 @@ def build_a_card(page: Page, base_url: str, devflow_world, project: str) -> None
         },
         check={"exit_code": 0, "output": "Tests: 12 passed"},
     )
+    # CI passed on the head the build pushed, so the approved card comes to
+    # the owner with its Merge rather than staying Dev flow's to check.
+    staged = page.request.get("/devflow/api/fake/world").json()
+    heads = [pull["head_commit"] for pull in repository(staged)["pull_requests"]]
+    repository(staged)["commits"] = [
+        each for each in repository(staged)["commits"] if each["id"] not in heads
+    ] + [
+        {"id": head, "statuses": [], "check_runs": [check_run("test")]}
+        for head in heads
+    ]
+    devflow_world(staged)
     fake_job(
         page,
         base_url,
