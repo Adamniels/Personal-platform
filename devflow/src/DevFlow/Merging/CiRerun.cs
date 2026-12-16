@@ -143,6 +143,24 @@ public static class CiRerun
         return first.Count == 0 ? new RerunDecision.None(NoRerun.PastFirstAttempt) : new RerunDecision.Rerun(first);
     }
 
+    /// <summary>
+    /// Whether the re-run of <paramref name="runIds"/>, the runs a <c>ci_reruns</c> row names, is
+    /// over and CI that failed on its head is its own failure, as <paramref name="runs"/>, the head's
+    /// workflow runs read after the row was found, show it: a run it names concluded
+    /// <c>failure</c> or <c>timed_out</c> on an attempt after the first, or every run it names
+    /// completed on one, the re-run passing and what failed being something it did not run. A run
+    /// still on its first attempt, or running, is a re-run not seen yet or under way, and a failure
+    /// read before it is not its failure.
+    /// </summary>
+    public static bool RerunFailed(IReadOnlyList<long> runIds, IReadOnlyList<WorkflowRun> runs)
+    {
+        ArgumentNullException.ThrowIfNull(runIds);
+        ArgumentNullException.ThrowIfNull(runs);
+        var again = runs.Where(run => runIds.Contains(run.Id) && run.Attempt > FirstAttempt && run.Status == CheckStatus.Completed).ToList();
+        return again.Any(run => run.Conclusion is CheckConclusion.Failure or CheckConclusion.TimedOut)
+            || (runIds.Count > 0 && runIds.All(id => again.Any(run => run.Id == id)));
+    }
+
     /// <summary>What a card or a feature says while its failed jobs run again: tried again, so CI
     /// is read again on the next minute.</summary>
     public static string Running(IReadOnlyList<string> failed) => $"CI failed on {string.Join(", ", failed)}{RunningAgain}";

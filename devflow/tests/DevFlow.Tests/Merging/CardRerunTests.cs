@@ -153,6 +153,37 @@ public sealed class CardRerunTests
         Assert.Empty(Merged.AppMerges(jobs));
     }
 
+    /// <summary>A re-run that passed while a status it does not run still fails has ended, and the
+    /// card is the owner's rather than waiting on a re-run that is over.</summary>
+    [Fact]
+    public async Task ARerunThatPassedBesideAFailedStatusIsOver()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var head = await Failed(jobs);
+        CommitStatus preview = new("deploy/preview", StatusState.Failure, null);
+        Merged.Change(jobs, repository => repository with
+        {
+            Commits = [.. repository.Commits.Select(each => each.Id == head ? each with { Statuses = [preview] } : each)],
+        });
+        await Merged.Check(jobs);
+        Assert.Single(Rerun.Posted(jobs));
+
+        Merged.Change(jobs, repository => repository with
+        {
+            Commits =
+            [
+                .. repository.Commits.Where(each => each.Id != head),
+                new FakeCommit(head, [preview], [new CheckRun(Rerun.Check, CheckStatus.Completed, CheckConclusion.Success, "github-actions")], [new WorkflowRun(Rerun.RunId, "CI", CheckStatus.Completed, CheckConclusion.Success, 2)]),
+            ],
+        });
+        await Merged.Check(jobs);
+
+        Assert.Equal(("waiting_for_owner", CiRerun.FailedAgain("deploy/preview")), await State(jobs));
+        Assert.False(await Merged.Due(jobs));
+        Assert.Equal("failed", Assert.Single(await Rerun.Rows(jobs)).Outcome);
+        Assert.Single(Rerun.Posted(jobs));
+    }
+
     /// <summary>A new head is run again on its own: here Dev flow's bringing in of main, which the
     /// slice names beside a fix, whatever its earlier head had.</summary>
     [Fact]
