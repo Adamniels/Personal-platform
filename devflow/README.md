@@ -6362,12 +6362,29 @@ the head is next decided: `passed` when the card merges or the feature's CI pass
 when CI failed there again; and `not_run` at once when GitHub refused any of the runs or did not
 answer.
 
+Two checks of the same head can run at once, since the minute's loop and the one after a worker's
+result both check what is due, and no lock keeps them apart, since it would be held while GitHub is
+asked. Instead, the row is committed before anything is posted, so a check that reads the re-run's
+effect on GitHub always finds it, and a check answers by the re-run under way in two orders that
+would otherwise call it failed:
+
+- **It reads the workflow runs after the other posted.** Both found no row, and this one reads its
+  runs on their second attempt, so `CiRerun.Decide` answers that nothing is to be run again. Then
+  the head's row is read once more, and a row found answers as below, not "CI failed: <name>".
+- **It read CI as failed before the other posted.** It finds the row `running`, but the failure it
+  read may be from before the re-run. So a `running` row is decided `failed` only when the head's
+  workflow runs, read after the row was found, show it is over, `CiRerun.RerunFailed`: a run it
+  names failed or timed out on an attempt after the first, or every run it names completed on one,
+  when what still fails is something it did not run, such as a status. Otherwise the card waits for
+  the re-run, saying its failed jobs are running again, and stays due. A read of the runs that
+  failed is tried again, as below.
+
 What the card says:
 
 | What holds | The card's reason | Tried again |
 |---|---|---|
-| Its failed runs were posted, or another check of the head posted them | "CI failed on <names>; Dev flow is running its failed jobs again", every name that failed | yes, and "CI is still running on its commit" follows as row 14 |
-| CI failed again on the head after its re-run | "CI failed: <name>, again after Dev flow ran its failed jobs again" | no |
+| Its failed runs were posted, or another check of the head posted them, or their re-run is not over as its workflow runs show | "CI failed on <names>; Dev flow is running its failed jobs again", every name that failed | yes, and "CI is still running on its commit" follows as row 14 |
+| CI failed again on the head after its re-run, which its workflow runs show is over | "CI failed: <name>, again after Dev flow ran its failed jobs again" | no |
 | GitHub refused a re-run or did not answer it | "CI failed: <name>; Dev flow could not run it again" | no |
 | Whether Actions is granted, or the head's workflow runs, could not be read | "Dev flow could not read whether its failed CI can be run again; it tries again each minute" | yes |
 | No re-run for any other reason | "CI failed: <name>", as row 13 | no |
