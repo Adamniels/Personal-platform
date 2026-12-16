@@ -256,6 +256,81 @@ public sealed class CardRerunTests
         Assert.True(await Merged.Due(jobs));
     }
 
+    /// <summary>Both checks find no re-run of the head, and the second reads the workflow runs only
+    /// once the first has posted its re-run and recorded the card: they are running again, on
+    /// their second attempt, so nothing is to be run again, and the second answers by the re-run
+    /// under way rather than by CI that failed for good.</summary>
+    [Fact]
+    public async Task ACheckThatReadsTheRunsAfterTheRerunWaitsForIt()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        await Failed(jobs);
+
+        // Each reads the grant once it has found no row: the first goes on once both have, and the
+        // second once the first has ended.
+        var arrived = 0;
+        var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource<Task[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        jobs.Routes.Host.OnActionsGranted = async () =>
+        {
+            switch (Interlocked.Increment(ref arrived))
+            {
+                case 1:
+                    await both.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+                    break;
+                case 2:
+                    both.SetResult();
+                    var pair = await started.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+                    await Task.WhenAny(pair).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+                    break;
+            }
+        };
+        Task[] checks = [Merged.Check(jobs), Merged.Check(jobs)];
+        started.SetResult(checks);
+        await Task.WhenAll(checks);
+
+        Assert.Equal(2, arrived);
+        Assert.Single(Rerun.Posted(jobs));
+        Assert.Equal(1, Rerun.Asked(jobs));
+        Assert.Equal("running", Assert.Single(await Rerun.Rows(jobs)).Outcome);
+        Assert.Equal(("waiting_for_owner", "CI failed on ci-ok; Dev flow is running its failed jobs again"), await State(jobs));
+        Assert.True(await Merged.Due(jobs));
+    }
+
+    /// <summary>The second check reads CI as failed before the first posts its re-run, and finds the
+    /// re-run's row only after: the failure it read is from before the re-run, whose workflow run is
+    /// still on its second attempt, so the row stays running and the card waits for it.</summary>
+    [Fact]
+    public async Task AFailureReadBeforeTheRerunIsNotItsFailure()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        await Failed(jobs);
+
+        // The first to read CI goes on only once the other check has ended.
+        var arrived = 0;
+        var started = new TaskCompletionSource<Task[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        jobs.Routes.Host.OnCheckRuns = async () =>
+        {
+            if (Interlocked.Increment(ref arrived) == 1)
+            {
+                var pair = await started.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+                await Task.WhenAny(pair).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+            }
+        };
+        Task[] checks = [Merged.Check(jobs), Merged.Check(jobs)];
+        started.SetResult(checks);
+        await Task.WhenAll(checks);
+
+        Assert.Equal(2, arrived);
+        Assert.Single(Rerun.Posted(jobs));
+        Assert.Equal(1, Rerun.Asked(jobs));
+        var row = Assert.Single(await Rerun.Rows(jobs));
+        Assert.Equal("running", row.Outcome);
+        Assert.Null(row.DecidedAt);
+        Assert.Equal(("waiting_for_owner", "CI failed on ci-ok; Dev flow is running its failed jobs again"), await State(jobs));
+        Assert.True(await Merged.Due(jobs));
+    }
+
     [Theory]
     [InlineData("setting off")]
     [InlineData("actions read")]
