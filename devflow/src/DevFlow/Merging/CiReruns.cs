@@ -3,6 +3,8 @@ using Dapper;
 using DevFlow.CodeHost;
 using DevFlow.Projects;
 
+using Npgsql;
+
 using PlatformData;
 
 namespace DevFlow.Merging;
@@ -21,14 +23,21 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
     /// <summary>
     /// The wait a card or a feature takes for CI that failed on <paramref name="head"/>, with
     /// <paramref name="failed"/> the names that failed, as <see cref="MergeCheck.FailedChecks"/>
-    /// read them, at least one. A head run again already answers by how that went: still running
-    /// it failed again now, and is recorded <c>failed</c>; <c>failed</c> stays so; <c>not_run</c>
-    /// says it could not be run again; and <c>passed</c>, CI failing on the head again since, is
-    /// today's reason. A head not run again is run again when <see cref="CiRerun.Decide"/> says so,
-    /// tried again while it runs, and otherwise answers today's reason. A read of the grant or the
-    /// workflow runs that failed decides nothing: it answers <see cref="CiRerun.Unread"/>, tried
-    /// again, as a read that failed is everywhere in the merge check, so the head keeps its re-run.
-    /// A re-run is recorded as <paramref name="of"/>'s, whose page lists it.
+    /// read them, at least one. A head run again already answers by how that went: still running,
+    /// the head's workflow runs are read after the row was found, and it failed again, recorded
+    /// <c>failed</c>, only when <see cref="CiRerun.RerunFailed"/> says so from them; otherwise the
+    /// failure read is from before the re-run, another check of the same head having posted it a
+    /// moment ago, and the card or feature waits for it, tried again. <c>failed</c> stays so;
+    /// <c>not_run</c> says it could not be run again; and <c>passed</c>, CI failing on the head
+    /// again since, is today's reason. A head not run again is run again when
+    /// <see cref="CiRerun.Decide"/> says so, tried again while it runs; when it says nothing is to
+    /// be run again, the row is read once more, since another check may have posted a re-run
+    /// between this one's two reads, and a row found answers as above, none today's reason. A read
+    /// of the grant or the workflow runs that failed decides nothing: it answers
+    /// <see cref="CiRerun.Unread"/>, tried again, as a read that failed is everywhere in the merge
+    /// check, so the head keeps its re-run. A re-run is recorded as <paramref name="of"/>'s, whose
+    /// page lists it. Two checks of a head at once need no lock: the row is committed before
+    /// anything is posted, so a check that reads the re-run's effect on GitHub finds it.
     /// </summary>
     public async Task<MergeDecision.Wait> Answer(Guid userId, Guid projectId, Repository repository, string head, IReadOnlyList<string> failed, CiRerunOf of, CancellationToken cancellationToken)
     {
@@ -44,31 +53,46 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
         var first = failed[0];
         var plain = new MergeDecision.Wait(MergeCheck.CiFailed(first), TryAgain: false);
         var unread = new MergeDecision.Wait(CiRerun.Unread, TryAgain: true);
-        var (settingOn, outcome) = await database.InUserTransaction(userId, async transaction =>
+        var running = new MergeDecision.Wait(CiRerun.Running(failed), TryAgain: true);
+        var (settingOn, recorded) = await database.InUserTransaction(userId, async transaction =>
         {
             var settings = await RunSettings.Read(transaction, projectId, cancellationToken);
-            var recorded = await transaction.Connection!.QuerySingleOrDefaultAsync<string?>(new CommandDefinition(
-                "SELECT outcome FROM ci_reruns WHERE project_id = @projectId AND head_commit = @head",
-                new { projectId, head },
-                transaction,
-                cancellationToken: cancellationToken));
-            return (settings?.RerunFailedCi ?? false, recorded);
+            return (settings?.RerunFailedCi ?? false, await Row(transaction, projectId, head, cancellationToken));
         }, cancellationToken);
 
-        if (outcome is not null)
+        // How a re-run of the head went decides, once there is one. Still running, it failed again
+        // only as the workflow runs read now, after the row was found, show it; a failure read
+        // before another check posted it is not its failure.
+        async Task<MergeDecision.Wait> ByRerun(Recorded row)
         {
-            if (outcome == Running)
+            switch (row.Outcome)
             {
-                await Decided(userId, projectId, head, Failed, cancellationToken);
-                LogFailedAgain(log, projectId, head);
-            }
+                case Running:
+                    if (await Runs(userId, repository, head, cancellationToken) is not { } now)
+                    {
+                        return unread;
+                    }
 
-            return outcome switch
-            {
-                Running or Failed => new MergeDecision.Wait(CiRerun.FailedAgain(first), TryAgain: false),
-                NotRun => new MergeDecision.Wait(CiRerun.NotRun(first), TryAgain: false),
-                _ => plain,
-            };
+                    if (!CiRerun.RerunFailed(row.RunIds, now))
+                    {
+                        return running;
+                    }
+
+                    await Decided(userId, projectId, head, Failed, cancellationToken);
+                    LogFailedAgain(log, projectId, head);
+                    return new MergeDecision.Wait(CiRerun.FailedAgain(first), TryAgain: false);
+                case Failed:
+                    return new MergeDecision.Wait(CiRerun.FailedAgain(first), TryAgain: false);
+                case NotRun:
+                    return new MergeDecision.Wait(CiRerun.NotRun(first), TryAgain: false);
+                default:
+                    return plain;
+            }
+        }
+
+        if (recorded is not null)
+        {
+            return await ByRerun(recorded);
         }
 
         bool? granted = null;
@@ -87,28 +111,20 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
                     return unread;
             }
 
-            if (granted == true)
+            if (granted == true && (runs = await Runs(userId, repository, head, cancellationToken)) is null)
             {
-                switch (await host.WorkflowRuns(userId, repository, head, cancellationToken))
-                {
-                    case CodeHostResult<IReadOnlyList<WorkflowRun>>.Found { Value: var value }:
-                        runs = value;
-                        break;
-                    case CodeHostResult<IReadOnlyList<WorkflowRun>>.NotFound:
-                        runs = [];
-                        break;
-                    default:
-                        return unread;
-                }
+                return unread;
             }
         }
 
         if (CiRerun.Decide(new RerunFacts(failed, settingOn, RunAgainAlready: false, granted, runs)) is not RerunDecision.Rerun { RunIds: var ids })
         {
-            return plain;
+            // Another check of the same head may have posted its re-run since the row was read,
+            // which the runs read show as running again: its row, committed before it posted,
+            // decides.
+            var since = await database.InUserTransaction(userId, transaction => Row(transaction, projectId, head, cancellationToken), cancellationToken);
+            return since is null ? plain : await ByRerun(since);
         }
-
-        var running = new MergeDecision.Wait(CiRerun.Running(failed), TryAgain: true);
         if (!await Insert(userId, projectId, head, ids, failed, of, cancellationToken))
         {
             // Another check of the same head made the row a moment ago, and it posts.
@@ -146,6 +162,34 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
     private const string Running = "running";
     private const string Failed = "failed";
     private const string NotRun = "not_run";
+
+    /// <summary>The re-run of <paramref name="head"/> as recorded, null when it was not run
+    /// again.</summary>
+    private static async Task<Recorded?> Row(NpgsqlTransaction transaction, Guid projectId, string head, CancellationToken cancellationToken) =>
+        await transaction.Connection!.QuerySingleOrDefaultAsync<Recorded>(new CommandDefinition(
+            "SELECT outcome AS Outcome, run_ids AS RunIds FROM ci_reruns WHERE project_id = @projectId AND head_commit = @head",
+            new { projectId, head },
+            transaction,
+            cancellationToken: cancellationToken));
+
+    /// <summary>The workflow runs on <paramref name="head"/>, none when GitHub finds none, and null
+    /// when they could not be read.</summary>
+    private async Task<IReadOnlyList<WorkflowRun>?> Runs(Guid userId, Repository repository, string head, CancellationToken cancellationToken) =>
+        await host.WorkflowRuns(userId, repository, head, cancellationToken) switch
+        {
+            CodeHostResult<IReadOnlyList<WorkflowRun>>.Found { Value: var value } => value,
+            CodeHostResult<IReadOnlyList<WorkflowRun>>.NotFound => [],
+            _ => null,
+        };
+
+    /// <summary>A re-run as recorded: its outcome and the runs it ran again. Set by property, since
+    /// Dapper maps an array column only to a property.</summary>
+    private sealed class Recorded
+    {
+        public string Outcome { get; init; } = "";
+
+        public long[] RunIds { get; init; } = [];
+    }
 
     /// <summary>The re-run of <paramref name="head"/> recorded as <paramref name="of"/>'s, in a
     /// transaction of its own, before anything is posted; false when a row for the head was there
