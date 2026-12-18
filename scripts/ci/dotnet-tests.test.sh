@@ -402,6 +402,8 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 if [ -n "$results" ] && [ -n "${FAKE_TRX:-}" ]; then printf '%s\n' "$FAKE_TRX" > "$results/tests.trx"; fi
+# Results too long for one environment string, which Linux caps at 128 KB, come as a file.
+if [ -n "$results" ] && [ -n "${FAKE_TRX_FILE:-}" ]; then cp "$FAKE_TRX_FILE" "$results/tests.trx"; fi
 exit "${FAKE_EXIT:-0}"
 FAKE
 chmod +x "$tmp/bin/dotnet"
@@ -423,6 +425,12 @@ dotnet test --no-build --no-restore -c Release $M" ] \
 FAKE_TRX="$(trx DevFlow.Tests.A DevFlow.Tests.B+Inner)" run_tests "$T:DevFlow.Tests.A,DevFlow.Tests.B"
 [ "$rc" = 0 ] && grep -qF -- "--filter FullyQualifiedName~DevFlow.Tests.A.|FullyQualifiedName~DevFlow.Tests.A+|FullyQualifiedName~DevFlow.Tests.B.|FullyQualifiedName~DevFlow.Tests.B+" "$FAKE_LOG" \
   && ok "classes run by a filter on their names" || bad "classes run by a filter on their names" "$(cat "$FAKE_LOG" "$tmp/out")"
+
+# A grep -q reading a pipe stops at its first match, the grep writing into it is killed by
+# SIGPIPE, and under pipefail the pipe fails though the class ran: it takes many results.
+for _ in $(seq 1 5000); do trx DevFlow.Tests.A; echo; done > "$tmp/many.trx"
+FAKE_TRX_FILE="$tmp/many.trx" run_tests "$T:DevFlow.Tests.A"
+[ "$rc" = 0 ] && ok "a class with thousands of results ran" || bad "a class with thousands of results ran" "rc $rc" "$(cat "$tmp/out")"
 
 FAKE_TRX="$(trx DevFlow.Tests.A)" run_tests "$T:DevFlow.Tests.A,DevFlow.Tests.Nowhere $W"
 [ "$rc" = 1 ] && grep -q 'no test of DevFlow.Tests.Nowhere ran' "$tmp/out" && [ "$(wc -l < "$FAKE_LOG")" = 2 ] \

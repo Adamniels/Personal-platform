@@ -131,10 +131,13 @@ types() {
 # has_tests_elsewhere <project folder> <fully qualified name>: whether another file of the project
 # declares the same partial class with a test in it.
 has_tests_elsewhere() {
-  local simple="${2##*.}" f
+  # The types are read whole first: grep -q at the end of a pipe stops at its first match, and
+  # under pipefail the writer it leaves killed by SIGPIPE fails the pipe, as if nothing matched.
+  local simple="${2##*.}" f list
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    types "$f" | grep -qE "^$(printf '%s' "$2" | sed 's/\./\\./g') [a-z]*t" && return 0
+    list="$(types "$f")"
+    grep -qE "^$(printf '%s' "$2" | sed 's/\./\\./g') [a-z]*t" <<< "$list" && return 0
   done < <(grep -rlE --include='*.cs' "(^| )partial (.* )?class $simple([^A-Za-z0-9_]|$)" "$1" 2> /dev/null)
   return 1
 }
@@ -291,8 +294,10 @@ run_tests() {
     fi
     dotnet test --no-build --no-restore -c Release "${args[@]}" || status=1
     [ -n "$classes" ] || continue
+    # One grep on the files, never a pipe into grep -q: that stops at its first match, and under
+    # pipefail the grep it leaves writing, killed by SIGPIPE, fails the pipe though the class ran.
     for c in ${classes//,/ }; do
-      if ! grep -hoE "className=\"$c(\+[^\"]*)?\"" "$results"/*.trx 2> /dev/null | grep -q .; then
+      if ! grep -qE "className=\"$c(\+[^\"]*)?\"" "$results"/*.trx 2> /dev/null; then
         echo "dotnet-tests: no test of $c ran in $project" >&2
         status=1
       fi
