@@ -545,6 +545,66 @@ public sealed class FakeAppWriteTests
         Assert.Equal(new WriteResult<long>.Unavailable(null), await fake.RerunFailedJobs(Owner, Platform, failed.Id, Ct));
     }
 
+    [Fact]
+    public async Task TheFakeReadsTheFailedJobsAndTheirLogs()
+    {
+        using var fake = new FakeCodeHost(new FakeTimeProvider(At));
+        var failed = new WorkflowRun(47097112054, "CI", CheckStatus.Completed, CheckConclusion.Failure, 1);
+        var timedOut = new WorkflowRun(47097112070, "Nightly", CheckStatus.Completed, CheckConclusion.TimedOut, 2);
+        var passed = new WorkflowRun(47097112080, "Release", CheckStatus.Completed, CheckConclusion.Success, 1);
+        FakeJob[] jobs =
+        [
+            new(2, failed.Id, "dotnet (devflow)", CheckConclusion.Failure, "2026-12-06T09:14:02.1234567Z [FAIL] A test\n"),
+            new(1, failed.Id, "changes", CheckConclusion.Success, "fine\n"),
+            new(3, failed.Id, "ci-ok", CheckConclusion.Failure),
+            new(4, timedOut.Id, "e2e", CheckConclusion.TimedOut, "slow\n"),
+            new(5, passed.Id, "release", CheckConclusion.Failure, "a run that passed\n"),
+        ];
+        fake.Replace(Owner, WithRuns(World, new FakeCommit(Head, [], [], [timedOut, passed, failed], jobs)));
+
+        // The failed and timed out jobs of the failed runs, the runs by id, each at its address on
+        // GitHub's site and with the log the test staged.
+        var read = GitHub.Results.Value(await fake.FailedJobs(Owner, Platform, Head, Ct));
+        Assert.Equal(
+            [
+                new FailedJob(2, "dotnet (devflow)", new Uri($"https://github.com/{Platform.Owner}/{Platform.Name}/actions/runs/{failed.Id}/job/2"), jobs[0].Log),
+                new FailedJob(3, "ci-ok", new Uri($"https://github.com/{Platform.Owner}/{Platform.Name}/actions/runs/{failed.Id}/job/3"), ""),
+                new FailedJob(4, "e2e", new Uri($"https://github.com/{Platform.Owner}/{Platform.Name}/actions/runs/{timedOut.Id}/job/4"), "slow\n"),
+            ],
+            read);
+        Assert.Empty(GitHub.Results.Value(await fake.FailedJobs(Owner, Platform, new string('d', 40), Ct)));
+
+        // At most ten, and a long log its last five MB, from a whole line, as the adapter reads them.
+        var many = Enumerable.Range(10, 12).Select(i => new FakeJob(i, failed.Id, $"job {i}", CheckConclusion.Failure, string.Concat(Enumerable.Repeat("a line of the log\n", 400_000)))).ToArray();
+        fake.Replace(Owner, WithRuns(World, new FakeCommit(Head, [], [], [failed], many)));
+        read = GitHub.Results.Value(await fake.FailedJobs(Owner, Platform, Head, Ct));
+        Assert.Equal(Enumerable.Range(10, 10).Select(i => (long)i), read.Select(job => job.Id));
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(read[0].Log) <= FailedJob.MostLogBytes);
+        Assert.StartsWith("a line of the log\n", read[0].Log, StringComparison.Ordinal);
+
+        // A job is staged as a commit's jobs, and read back the same; one naming a run its commit
+        // does not have, or an id another job has, is malformed.
+        var staged = WithRuns(World, new FakeCommit(Head, [], [], [failed], [jobs[0]]));
+        var json = System.Text.Json.JsonSerializer.SerializeToNode(staged, FakeJson.Options)!;
+        var commitJson = json["installations"]![0]!["repositories"]![0]!["commits"]!.AsArray().Single(each => (string?)each!["id"] == Head)!;
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(
+            System.Text.Json.Nodes.JsonNode.Parse("""[{"id": 2, "run": 47097112054, "name": "dotnet (devflow)", "conclusion": "failure", "log": "2026-12-06T09:14:02.1234567Z [FAIL] A test\n"}]"""),
+            commitJson["jobs"]), commitJson.ToJsonString());
+        Assert.Null(FakeJson.Check(staged));
+        Assert.Equal("installations[0].repositories[0].commits[0].jobs[0].run",
+            FakeJson.Check(WithRuns(World, new FakeCommit(Head, [], [], [failed], [jobs[3]])))?.Field?.Replace(
+                $"commits[{World.Installations[0].Repositories[0].Commits.Count(each => each.Id != Head)}]", "commits[0]", StringComparison.Ordinal));
+        Assert.Equal("installations[0].repositories[0].commits[].jobs[1].id",
+            FakeJson.Check(WithRuns(World, new FakeCommit(Head, [], [], [failed], [jobs[0], jobs[0]])))?.Field);
+
+        // Without Actions granted to write, not found; with the account unavailable, unavailable.
+        fake.Replace(Owner, WithActions(WithRuns(World, new FakeCommit(Head, [], [], [failed], jobs)), FakeInstallation.Read));
+        Assert.IsType<CodeHostResult<IReadOnlyList<FailedJob>>.NotFound>(await fake.FailedJobs(Owner, Platform, Head, Ct));
+        fake.Replace(Owner, WithRuns(World, new FakeCommit(Head, [], [], [failed], jobs)));
+        fake.SetUnavailable(Owner, true);
+        Assert.IsType<CodeHostResult<IReadOnlyList<FailedJob>>.Unavailable>(await fake.FailedJobs(Owner, Platform, Head, Ct));
+    }
+
     /// <summary><paramref name="world"/> with <paramref name="commit"/> in its one repository, in
     /// place of any commit with the same id.</summary>
     private static FakeWorld WithRuns(FakeWorld world, FakeCommit commit) => world with
