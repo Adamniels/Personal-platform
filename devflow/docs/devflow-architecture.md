@@ -2833,6 +2833,22 @@ what "newer than the last run" is for. It does not count against the rounds: he 
 his own input is worth another run. "Send the whole feature back" posts his comment as him and lets
 the next read take it, so the comment on GitHub is the one record and there is one way in.
 
+**Failed CI is a round too, as on a card.** A feature's pull request into the default branch runs
+every test, so it is where a failure between its cards is found, at the moment the owner would
+otherwise meet it unexplained. So CI that failed for good on a head the review approved, with its
+jobs' logs read, gives the feature its next round, one of `fix_rounds_feature`, exactly as "A card
+whose CI failed goes back to its developer" under "The merge check" gives a card one, with the same
+brief, labels and replies: one rule for both, so the owner reads failed CI the same way wherever it
+lands. It is started by the feature's readiness, the minute that already reads CI on a feature's
+head, rather than the merge check, which never looks at a feature. A fix that moved the branch is
+reviewed again as a whole, as any fix of the feature is. A fix that moved nothing is the one place a
+feature's fix differs from its own rule above, that a fix which succeeded is always reviewed
+again: there the review already approves that very commit, a re-review would judge the same diff,
+and the question left is CI's, not the reviewer's. So it is not counted among the fixes that end a
+review's cover, the feature waits for the owner with the developer's answers under each job, and
+it is ready only once CI has passed on that head. An agent's "not the feature's" never stands in
+for CI passing, and his comment still sends it back as it always does.
+
 ### Merging a feature
 
 The owner merges a feature into the default branch himself, as the spec's round 2 has it in every
