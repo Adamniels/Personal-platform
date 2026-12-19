@@ -1614,6 +1614,19 @@ export interface components {
             /** Format: int32 */
             exit_code: number;
         };
+        CardCiFailedJob: {
+            lines: string;
+            name: string;
+            recognised: boolean;
+            url: null | string;
+        };
+        CardCiFailure: {
+            commit: string;
+            current: boolean;
+            jobs: components["schemas"]["CardCiFailedJob"][];
+            /** Format: date-time */
+            read_at: string;
+        };
         CardCiRerun: {
             checks: string[];
             commit: string;
@@ -1642,6 +1655,7 @@ export interface components {
             /** Format: date-time */
             changed_at: string;
             check: components["schemas"]["CardCheck"];
+            ci_failure: null | components["schemas"]["CardCiFailure"];
             ci_passed: boolean;
             decisions: components["schemas"]["OwnerDecision"][];
             head_commit: string;
@@ -1773,6 +1787,7 @@ export interface components {
             times: number;
         };
         CardStoryView: {
+            ci_failures: components["schemas"]["CardCiFailure"][];
             ci_reruns: components["schemas"]["CardCiRerun"][];
             earlier_readings: components["schemas"]["CardReadingView"][];
             feature: null | components["schemas"]["CardFeature"];
@@ -1960,6 +1975,7 @@ export interface components {
         FeatureItem: {
             /** Format: date-time */
             changed_at: string;
+            ci_failure: null | components["schemas"]["CardCiFailure"];
             merge: null | components["schemas"]["FeatureMergeOffer"];
             /** Format: int32 */
             number: number;
@@ -2017,6 +2033,7 @@ export interface components {
             /** Format: int64 */
             cache_reads: number;
             cards: components["schemas"]["FeatureCard"][];
+            ci_failures: components["schemas"]["CardCiFailure"][];
             ci_reruns: components["schemas"]["CardCiRerun"][];
             default_branch: null | string;
             /** Format: int32 */

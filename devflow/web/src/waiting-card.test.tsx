@@ -47,6 +47,7 @@ function card(overrides: Partial<CardItem> = {}): CardItem {
 		screenshots: null,
 		reason: "This project waits for you on every pull request",
 		ci_passed: true,
+		ci_failure: null,
 		...overrides,
 	};
 }
