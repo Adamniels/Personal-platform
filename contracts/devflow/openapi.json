@@ -365,6 +365,59 @@
         ],
         "type": "object"
       },
+      "CardCiFailedJob": {
+        "properties": {
+          "lines": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "recognised": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "lines",
+          "recognised"
+        ],
+        "type": "object"
+      },
+      "CardCiFailure": {
+        "properties": {
+          "commit": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/CardCiFailedJob"
+            },
+            "type": "array"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "jobs",
+          "read_at",
+          "current"
+        ],
+        "type": "object"
+      },
       "CardCiRerun": {
         "properties": {
           "checks": {
@@ -449,6 +502,16 @@
           },
           "check": {
             "$ref": "#/components/schemas/CardCheck"
+          },
+          "ci_failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CardCiFailure"
+              }
+            ]
           },
           "ci_passed": {
             "type": "boolean"
@@ -545,7 +608,8 @@
           "review",
           "screenshots",
           "reason",
-          "ci_passed"
+          "ci_passed",
+          "ci_failure"
         ],
         "type": "object"
       },
@@ -1007,6 +1071,12 @@
       },
       "CardStoryView": {
         "properties": {
+          "ci_failures": {
+            "items": {
+              "$ref": "#/components/schemas/CardCiFailure"
+            },
+            "type": "array"
+          },
           "ci_reruns": {
             "items": {
               "$ref": "#/components/schemas/CardCiRerun"
@@ -1152,7 +1222,8 @@
           "most_rounds",
           "reading",
           "earlier_readings",
-          "ci_reruns"
+          "ci_reruns",
+          "ci_failures"
         ],
         "type": "object"
       },
@@ -1777,6 +1848,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "ci_failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CardCiFailure"
+              }
+            ]
+          },
           "merge": {
             "oneOf": [
               {
@@ -1860,7 +1941,8 @@
           "review",
           "unanswered",
           "changed_at",
-          "merge"
+          "merge",
+          "ci_failure"
         ],
         "type": "object"
       },
@@ -1995,6 +2077,12 @@
             },
             "type": "array"
           },
+          "ci_failures": {
+            "items": {
+              "$ref": "#/components/schemas/CardCiFailure"
+            },
+            "type": "array"
+          },
           "ci_reruns": {
             "items": {
               "$ref": "#/components/schemas/CardCiRerun"
@@ -2113,7 +2201,8 @@
           "most_rounds",
           "default_branch",
           "stopped_by_owner",
-          "ci_reruns"
+          "ci_reruns",
+          "ci_failures"
         ],
         "type": "object"
       },

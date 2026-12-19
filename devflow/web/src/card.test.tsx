@@ -108,6 +108,7 @@ function story(overrides: Partial<CardStory> = {}): CardStory {
 		most_rounds: 3,
 		reading: null,
 		ci_reruns: [],
+		ci_failures: [],
 		earlier_readings: [],
 		run_now: { outside_schedule: false, something_to_run: true, on: false },
 		...overrides,

@@ -32,6 +32,7 @@ function story(overrides: Partial<FeatureStory> = {}): FeatureStory {
 		state: "building",
 		reason: null,
 		ci_reruns: [],
+		ci_failures: [],
 		stopped_by_owner: false,
 		branch: { name: BRANCH, commit: COMMIT },
 		pull_request: null,

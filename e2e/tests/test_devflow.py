@@ -4467,14 +4467,18 @@ def _stage_ci(
     commit: str,
     check_runs: list[dict],
     workflow_runs: list[dict] | None = None,
+    jobs: list[dict] | None = None,
 ) -> None:
     """Stages `check_runs` on the commit in the fake world, and with
-    `workflow_runs` the GitHub Actions runs they came from, as CI posting them
-    would leave GitHub, keeping everything else the world holds."""
+    `workflow_runs` the GitHub Actions runs they came from, and with `jobs`
+    those runs' jobs and their logs, as CI posting them would leave GitHub,
+    keeping everything else the world holds."""
     world = page.request.get("/devflow/api/fake/world").json()
     staged: dict = {"id": commit, "statuses": [], "check_runs": check_runs}
     if workflow_runs:
         staged["workflow_runs"] = workflow_runs
+    if jobs:
+        staged["jobs"] = jobs
     repository(world)["commits"] = [
         each for each in repository(world)["commits"] if each["id"] != commit
     ] + [staged]
@@ -4593,6 +4597,131 @@ def test_ci_failing_twice_waits_for_me(
         " failed jobs again."
     )
     _look(page, "card-ci-run-again-failed")
+
+
+# Why CI failed, as Dev flow read it from the failed jobs' logs, on a card's
+# page, a feature's and "Waiting for you". See "A card's page" in
+# devflow/README.md.
+
+FAILED_TEST = "  Failed Fodr.Tests.Habits.TheListIsSortedByDate [12 ms]"
+
+
+def _failed_jobs() -> list[dict]:
+    """CI's two failed jobs, as GitHub writes their logs: one whose test
+    failed, its message holding markup, and ci-ok, which judges the others and
+    shows no failure Dev flow knows."""
+    stamp = "2026-12-06T09:14:05.0000000Z "
+    dotnet = "".join(
+        f"{stamp}{line}\n"
+        for line in [
+            "##[group]Run dotnet test",
+            "Build succeeded.",
+            FAILED_TEST,
+            "  Error Message:",
+            "   Assert.Equal() Failure: <b>Values differ</b>",
+            "Failed!  - Failed:     1, Passed:   900, Skipped:     0, Total:   901",
+            "##[error]Process completed with exit code 1.",
+        ]
+    )
+    ci_ok = (
+        f"{stamp}dotnet: failure\n{stamp}##[error]Process completed with exit code 1.\n"
+    )
+    return [
+        {
+            "id": 11,
+            "run": CI_RUN,
+            "name": "ci-ok",
+            "conclusion": "failure",
+            "log": ci_ok,
+        },
+        {
+            "id": 12,
+            "run": CI_RUN,
+            "name": "dotnet (fodr)",
+            "conclusion": "failure",
+            "log": dotnet,
+        },
+    ]
+
+
+def _fails_for_good(
+    page: Page, base_url: str, devflow_world, project: str, head: str
+) -> None:
+    """CI fails again on the head's second attempt, with its two jobs' logs:
+    the next minute reads them, and the card or the feature waits for me."""
+    _stage_ci(
+        page,
+        devflow_world,
+        head,
+        [check_run("ci-ok", "failure")],
+        [workflow_run(CI_RUN, "CI", "failure", attempt=2)],
+        _failed_jobs(),
+    )
+    _minute(page, base_url, project)
+
+
+def _assert_why_ci_failed(section: Locator) -> None:
+    """The section with its two jobs: the one whose test failed first and open,
+    its lines as text with the markup in them shown, and ci-ok folded; each with
+    its link to the job on GitHub."""
+    expect(section.get_by_role("heading", name="Why CI failed")).to_have_count(1)
+    first = section.get_by_role("button", name="dotnet (fodr)")
+    second = section.get_by_role("button", name="ci-ok")
+    expect(first).to_have_attribute("aria-expanded", "true")
+    expect(second).to_have_attribute("aria-expanded", "false")
+    lines = section.locator("pre")
+    expect(lines).to_have_count(1)
+    expect(lines).to_contain_text(FAILED_TEST.strip())
+    expect(lines).to_contain_text("Assert.Equal() Failure: <b>Values differ</b>")
+    expect(section.locator("b")).to_have_count(0)
+    links = section.get_by_role("link", name="Open on GitHub")
+    expect(links).to_have_count(2)
+    expect(links.first).to_have_attribute(
+        "href", re.compile(rf"^https://github\.com/.+/actions/runs/{CI_RUN}/job/12$")
+    )
+    expect(links.nth(1)).to_have_attribute(
+        "href", re.compile(rf"^https://github\.com/.+/actions/runs/{CI_RUN}/job/11$")
+    )
+
+
+def test_a_card_shows_why_its_ci_failed(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project, head = _ci_failed_and_run_again(page, base_url, devflow_world)
+    _fails_for_good(page, base_url, devflow_world, project, head)
+
+    # Its page shows why, with the head's CI, the first job open; its history
+    # keeps the one line of the re-run.
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+    panel = page.get_by_role("article", name="Why CI failed")
+    expect(panel).to_be_visible()
+    _assert_why_ci_failed(panel)
+    expect(page.get_by_role("list", name="How it got here")).to_contain_text(
+        f"CI failed on ci-ok at {head[:7]}, and failed again when Dev flow ran its"
+        " failed jobs again."
+    )
+    _look(page, "card-ci-failed")
+
+    # The folded job opens.
+    panel.get_by_role("button", name="ci-ok").click()
+    expect(panel.locator("pre")).to_have_count(2)
+    expect(panel.locator("pre").nth(1)).to_contain_text("dotnet: failure")
+    expect(panel).to_contain_text(
+        "Dev flow did not recognise what failed; these are the log's last lines."
+    )
+    assert_nothing_scrolls_sideways(page)
+
+    # "Waiting for you" shows it in the item's detail, under why it waits.
+    page.goto("/devflow")
+    card = _waiting_card(page)
+    expect(card).to_contain_text(
+        "CI failed: ci-ok, again after Dev flow ran its failed jobs again"
+    )
+    section = card.get_by_role("region", name="Why CI failed")
+    expect(section).to_be_visible()
+    _assert_why_ci_failed(section)
+    _look(page, "waiting-ci-failed")
 
 
 QUESTIONS = [
@@ -6568,6 +6697,64 @@ def test_a_features_flaky_ci_is_run_again(
         " jobs again: a check that fails only sometimes."
     )
     _look(page, "feature-ci-run-again-passed")
+
+
+def test_a_feature_shows_why_its_ci_failed(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """CI failing twice on a feature's approved head: its page shows why with
+    the head's CI in its merge card, and so does "Waiting for you"."""
+    register_and_log_in(page, invite_code, base_url)
+    project, _ = _published_feature(page, base_url, devflow_world)
+    reviewed = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={
+            "project_id": project,
+            "result": {
+                "outcome": "succeeded",
+                "report": _verdict("approve"),
+                "failure": None,
+                "check": None,
+                "auth_method": "oauth_token",
+                "usage": {"usage": {"input_tokens": 30, "output_tokens": 1200}},
+                "duration_ms": 95000,
+                "stderr": "",
+            },
+        },
+        headers={"Origin": base_url},
+    )
+    assert reviewed.status == 200, reviewed.text()
+    head = reviewed.json()["head_commit"]
+    _stage_ci(
+        page,
+        devflow_world,
+        head,
+        [check_run("ci-ok", "failure")],
+        [workflow_run(CI_RUN, "CI", "failure")],
+        _failed_jobs(),
+    )
+    _minute(page, base_url, project)
+    _fails_for_good(page, base_url, devflow_world, project, head)
+
+    page.goto(f"/devflow/projects/{project}/features/60")
+    merging = page.get_by_role("article", name=re.compile("^Merging into"))
+    section = merging.get_by_role("region", name="Why CI failed")
+    expect(section).to_be_visible()
+    _assert_why_ci_failed(section)
+    expect(page.get_by_role("article", name="Its own runs")).to_contain_text(
+        f"CI failed on ci-ok at {head[:7]}, and failed again when Dev flow ran its"
+        " failed jobs again."
+    )
+    _look(page, "feature-ci-failed")
+
+    # "Waiting for you" shows it in the item's detail, under why it waits.
+    page.goto("/devflow")
+    item = _item(page, "The feature's branch", "Features ready for your review")
+    expect(item).to_contain_text(
+        "CI failed: ci-ok, again after Dev flow ran its failed jobs again"
+    )
+    _assert_why_ci_failed(item.get_by_role("region", name="Why CI failed"))
+    assert_nothing_scrolls_sideways(page)
 
 
 def test_the_board_shows_the_whole_feature(

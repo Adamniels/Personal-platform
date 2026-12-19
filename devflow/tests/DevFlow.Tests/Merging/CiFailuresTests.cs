@@ -331,6 +331,154 @@ public sealed class CiFailuresTests
         Assert.Contains("   Expected the key [value of DEPLOY_KEY] to be taken\n", lines, StringComparison.Ordinal);
     }
 
+    /// <summary>A job as a page reads it: its name, its link, its lines and whether they were
+    /// recognised.</summary>
+    private static List<(string Name, string? Url, string Lines, bool Recognised)> Shown(JsonNode failure) =>
+        [.. failure["jobs"]!.AsArray().Select(job => ((string)job!["name"]!, (string?)job["url"], (string)job["lines"]!, (bool)job["recognised"]!))];
+
+    /// <summary>What a page answers of the two jobs <see cref="Logs"/> stages, as
+    /// <see cref="AssertTheTwoJobs"/> reads them kept.</summary>
+    private static void AssertTheTwoShown(JsonNode failure, string head)
+    {
+        Assert.Equal(head, (string)failure["commit"]!);
+        var jobs = Shown(failure);
+        Assert.Equal([("dotnet (devflow)", true), ("ci-ok", false)], jobs.Select(job => (job.Name, job.Recognised)));
+        Assert.StartsWith("https://github.com/", jobs[0].Url, StringComparison.Ordinal);
+        Assert.EndsWith($"/actions/runs/{Rerun.RunId}/job/12", jobs[0].Url, StringComparison.Ordinal);
+        Assert.Contains("  Failed DevFlow.Tests.Merging.SomeTests.ATest [12 ms]\n", jobs[0].Lines, StringComparison.Ordinal);
+        Assert.Equal("dotnet: failure\n##[error]Process completed with exit code 1.\n", jobs[1].Lines);
+        Assert.NotNull(failure["read_at"]);
+    }
+
+    /// <summary>Another head of the same card or feature, kept before, whose one job's address
+    /// is not on GitHub; one still being read and one given up on, which a page does not show; and
+    /// a head of another user's project.</summary>
+    private static async Task Others(Jobs.Jobs jobs, string column, int number)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        foreach (var (head, state, jobsKept, at) in new[]
+        {
+            (new string('a', 40), "read", """[{"name": "deploy", "address": "https://example.com/job/1", "recognised": true, "lines": "<b>boom</b>\n"}]""", "2026-01-01T00:00:00Z"),
+            (new string('b', 40), "reading", "[]", "2026-01-01T00:01:00Z"),
+            (new string('c', 40), "unread", "[]", "2026-01-01T00:02:00Z"),
+        })
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                $"""
+                INSERT INTO ci_failures (id, project_id, user_id, head_commit, {column}, state, jobs, first_tried_at, decided_at)
+                VALUES (@id, @project, @user, @head, @number, @state, @jobs::jsonb, @at::timestamptz,
+                        CASE WHEN @state = 'reading' THEN NULL ELSE @at::timestamptz END)
+                """,
+                new { id = Guid.CreateVersion7(), project = jobs.Project, user = Jobs.Jobs.User, head, number, state, jobs = jobsKept, at },
+                cancellationToken: Ct));
+        }
+    }
+
+    /// <summary>The older head of <see cref="Others"/>, as the story answers it: not the head, its
+    /// link left out since it is not on GitHub, its lines as they were kept.</summary>
+    private static void AssertTheOlder(JsonNode failure)
+    {
+        Assert.Equal(new string('a', 40), (string)failure["commit"]!);
+        Assert.False((bool)failure["current"]!);
+        Assert.Equal(("deploy", (string?)null, "<b>boom</b>\n", true), Assert.Single(Shown(failure)));
+    }
+
+    /// <summary>A card's and a feature's story answer why CI failed on each of their heads whose
+    /// logs were read, oldest first, the head's marked current; a head not read is not answered, nor
+    /// another user's. See "A card's page" and "A feature's page" in devflow/README.md.</summary>
+    [Fact]
+    public async Task AStoryHoldsWhyCiFailed()
+    {
+        await using (var jobs = await Jobs.Jobs.Start())
+        {
+            var story = $"/devflow/api/projects/{jobs.Project}/cards/{Merged.Card}";
+            await Rerun.Setting(jobs, on: false);
+            var head = await Card(jobs);
+            Assert.Empty((await Built.Get(jobs, story)).Body!["ci_failures"]!.AsArray());
+            Fail(jobs, head);
+            await Merged.Check(jobs);
+            await Others(jobs, "card_number", Merged.Card);
+
+            var (status, body) = await Built.Get(jobs, story);
+            Assert.Equal(200, status);
+            var failures = body!["ci_failures"]!.AsArray();
+            Assert.Equal(2, failures.Count);
+            AssertTheOlder(failures[0]!);
+            AssertTheTwoShown(failures[1]!, head);
+            Assert.True((bool)failures[1]!["current"]!);
+
+            // Another user's card is not found, whatever is kept for it.
+            var bobs = await jobs.Routes.Project(Reading.Reading.Bob, name: "bobs-repository");
+            await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+            await admin.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO ci_failures (id, project_id, user_id, head_commit, card_number, state, jobs, first_tried_at, decided_at)
+                VALUES (@id, @bobs, @bob, @head, 4, 'read', '[{"name": "bob", "address": "https://github.com/", "recognised": true, "lines": "x\n"}]', now(), now())
+                """,
+                new { id = Guid.CreateVersion7(), bobs, bob = Reading.Reading.Bob, head = new string('d', 40) },
+                cancellationToken: Ct));
+            Assert.Equal(404, (await Built.Get(jobs, $"/devflow/api/projects/{bobs}/cards/4")).Status);
+        }
+
+        await using (var jobs = await Ending.Feature())
+        {
+            var story = FeaturePage.PathOf(jobs.Project);
+            await Rerun.Setting(jobs, on: false);
+            var head = await Feature(jobs);
+            Fail(jobs, head);
+            await Reviewing.Minute(jobs);
+            await Others(jobs, "feature_number", Ending.Parent);
+
+            var (status, body) = await Built.Get(jobs, story);
+            Assert.Equal(200, status);
+            var failures = body!["ci_failures"]!.AsArray();
+            Assert.Equal(2, failures.Count);
+            AssertTheOlder(failures[0]!);
+            AssertTheTwoShown(failures[1]!, head);
+            Assert.True((bool)failures[1]!["current"]!);
+
+            // Its cards' stories never answer it, and another user's feature is not found.
+            Assert.Empty((await Built.Get(jobs, $"/devflow/api/projects/{jobs.Project}/cards/{Ending.First}")).Body!["ci_failures"]!.AsArray());
+            var bobs = await jobs.Routes.Project(Reading.Reading.Bob, name: "bobs-repository");
+            Assert.Equal(404, (await Built.Get(jobs, FeaturePage.PathOf(bobs))).Status);
+        }
+    }
+
+    /// <summary>A card and a feature that wait because CI failed hold, on "Waiting for you", why it
+    /// failed on their head, and no other head's. See "What waits" in
+    /// devflow/README.md.</summary>
+    [Fact]
+    public async Task WaitingSaysWhichTestsFailed()
+    {
+        await using (var jobs = await Jobs.Jobs.Start())
+        {
+            await Rerun.Setting(jobs, on: false);
+            var head = await Card(jobs);
+            Fail(jobs, head);
+            await Merged.Check(jobs);
+            await Others(jobs, "card_number", Merged.Card);
+
+            var card = Assert.Single(await CardMergeOfferTests.Waiting(jobs));
+            Assert.Equal(head, (string)card["head_commit"]!);
+            AssertTheTwoShown(card["ci_failure"]!, head);
+            Assert.True((bool)card["ci_failure"]!["current"]!);
+        }
+
+        await using (var jobs = await Ending.Feature())
+        {
+            await Rerun.Setting(jobs, on: false);
+            var head = await Feature(jobs);
+            Fail(jobs, head);
+            await Reviewing.Minute(jobs);
+            await Others(jobs, "feature_number", Ending.Parent);
+
+            var (_, list) = await Built.Get(jobs, "/devflow/api/waiting");
+            var feature = Assert.Single(list!["features"]!.AsArray())!;
+            Assert.Equal("waiting_for_owner", (string)feature["state"]!);
+            AssertTheTwoShown(feature["ci_failure"]!, head);
+        }
+    }
+
     /// <summary>
     /// <c>ci_failures</c> is guarded like every scoped table: through the door another user neither
     /// sees a project's rows nor changes or deletes them, nor plants one in it; and a row cannot

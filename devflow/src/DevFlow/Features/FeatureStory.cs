@@ -118,6 +118,8 @@ public sealed record FeatureCard(
 /// he runs it again, see "Stops" in devflow/README.md.</param>
 /// <param name="CiReruns">Each re-run of failed CI on its own head, oldest first, none of its
 /// cards'; empty when there was none.</param>
+/// <param name="CiFailures">Why CI failed for good on each of its own heads whose failed jobs'
+/// logs Dev flow read, oldest first, none of its cards'; empty when there was none.</param>
 /// <param name="RunNow">What its page says of "Run now anyway", see "Schedules" under "Jobs" in
 /// devflow/README.md; set by its page's route, <see cref="FeatureStory.ForPage"/>, and null where the
 /// story is read for something else.</param>
@@ -142,6 +144,7 @@ public sealed record FeatureStoryView(
     string? DefaultBranch,
     bool StoppedByOwner,
     IReadOnlyList<CardCiRerun> CiReruns,
+    IReadOnlyList<CardCiFailure> CiFailures,
     Jobs.RunNowState? RunNow = null);
 
 /// <summary>
@@ -294,7 +297,8 @@ public static class FeatureStory
             (await Projects.RunSettings.Read(transaction, projectId, cancellationToken))?.FixRoundsFeature ?? Projects.RunSettings.Defaults.FixRoundsFeature,
             feature.DefaultBranch,
             feature.StoppedByOwner,
-            await CardStory.CiReruns(transaction, projectId, Merging.CiRerunOf.Feature(feature.Number), cancellationToken));
+            await CardStory.CiReruns(transaction, projectId, Merging.CiRerunOf.Feature(feature.Number), cancellationToken),
+            await CardCiFailures.Of(transaction, projectId, Merging.CiRerunOf.Feature(feature.Number), feature.State is "merged" or "closed" ? null : feature.BranchCommit, cancellationToken));
     }
 
     /// <summary>Each merge of the default branch Dev flow made cleanly on the feature's branch, by its

@@ -20,6 +20,12 @@ import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import styles from "./card.module.css";
 import { StepsBar, stateWord } from "./cards";
+import {
+	CiFailureLine,
+	currentCiFailure,
+	ShowWhyCiFailed,
+	WhyCiFailed,
+} from "./ci-failure";
 import { CiRerunLine } from "./ci-rerun";
 import { Inline } from "./format";
 import { FinishedLog, KEPT_90_DAYS, type LoadRunLog } from "./run-log";
@@ -224,6 +230,9 @@ export function CardPage({
 		);
 	}
 
+	// Why CI failed on the head, which stands with it while it is the one that
+	// failed.
+	const failing = currentCiFailure(story.ci_failures);
 	const { word, tone } = stateWord(story.state);
 	const caption = `${story.repository} · Card #${story.number} · ${
 		story.feature === null ? "No feature" : `Feature #${story.feature.number}`
@@ -274,6 +283,13 @@ export function CardPage({
 			    phone. */}
 			<div className={styles.columns}>
 				<div className={styles.main}>
+					{failing === undefined ? null : (
+						<Panel title="Why CI failed">
+							<div className={styles.body}>
+								<WhyCiFailed failure={failing} titled={false} />
+							</div>
+						</Panel>
+					)}
 					{story.reading === null ? null : (
 						<Reading
 							reading={story.reading}
@@ -597,8 +613,28 @@ function HowItGotHere({ story, log }: { story: CardStory; log: LogSource }) {
 			),
 		});
 	}
-	// A re-run of failed CI is a line of its own, by when it was asked for.
+	// A re-run of failed CI is a line of its own, by when it was asked for, and
+	// so is why CI failed on a head not run again, by when it was read. An
+	// older head's opens its section from the line; the head's stands above.
+	const failed = new Map(story.ci_failures.map((each) => [each.commit, each]));
+	const rerunHeads = new Set(story.ci_reruns.map((each) => each.commit));
+	for (const failure of story.ci_failures) {
+		if (rerunHeads.has(failure.commit)) continue;
+		moments.push({
+			at: failure.read_at,
+			entry: (
+				<TimelineEntry
+					key={`ci-failure-${failure.commit}`}
+					time={when(failure.read_at)}
+				>
+					<CiFailureLine failure={failure} />
+					{failure.current ? null : <ShowWhyCiFailed failure={failure} />}
+				</TimelineEntry>
+			),
+		});
+	}
 	for (const rerun of story.ci_reruns) {
+		const failure = failed.get(rerun.commit);
 		moments.push({
 			at: rerun.requested_at,
 			entry: (
@@ -607,6 +643,9 @@ function HowItGotHere({ story, log }: { story: CardStory; log: LogSource }) {
 					time={when(rerun.requested_at)}
 				>
 					<CiRerunLine rerun={rerun} />
+					{failure === undefined || failure.current ? null : (
+						<ShowWhyCiFailed failure={failure} />
+					)}
 				</TimelineEntry>
 			),
 		});
