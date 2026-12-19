@@ -143,7 +143,9 @@ public sealed record ClaimedFeatureReview(Guid RunId, BriefFeature Feature, stri
 /// <param name="Review">The review of the whole feature the fix answers, null when there is
 /// none.</param>
 /// <param name="Comments">The owner's comments the fix answers, each exactly as he wrote it.</param>
-public sealed record ClaimedFeatureFix(Guid RunId, BriefFeature Feature, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptFeatureReview? Review, IReadOnlyList<string> Comments);
+/// <param name="Ci">The CI that failed for good on its approved head and started its round, with
+/// the jobs Dev flow read, null when it did not.</param>
+public sealed record ClaimedFeatureFix(Guid RunId, BriefFeature Feature, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptFeatureReview? Review, IReadOnlyList<string> Comments, BriefFailedCi? Ci = null);
 
 /// <summary>The project's first feature or card to resolve, as read before it is taken: the
 /// feature's id, or the card's number, and the commits its job would start from and bring in, which
@@ -356,12 +358,15 @@ public static class JobStore
     /// When a feature's newest fix of the whole feature that succeeded ended, as SQL over
     /// <c>features</c>, or <c>-infinity</c> before one did: a review of the feature recorded before
     /// it is one that fix answered, which no longer decides the feature's head, whether or not the
-    /// fix moved it.
+    /// fix moved it. A fix of failed CI that left the head where it was is not among them: the
+    /// review that approved that head still decides it, so it is not reviewed again, and the
+    /// feature waits for the owner until CI has passed there.
     /// </summary>
     internal const string FeatureFixedAt = """
         coalesce((SELECT max(x.finished_at) FROM runs x
                   WHERE x.project_id = features.project_id AND x.feature_number = features.number
-                    AND x.kind = 'feature_fix' AND x.result = 'succeeded'), '-infinity')
+                    AND x.kind = 'feature_fix' AND x.result = 'succeeded'
+                    AND NOT (x.fix_ci_failure_id IS NOT NULL AND x.head_commit IS NOT DISTINCT FROM x.from_commit)), '-infinity')
         """;
 
     /// <summary>
@@ -1062,7 +1067,7 @@ public static class JobStore
     /// <summary>
     /// A feature's earlier fix rounds, oldest first, read inside <paramref name="transaction"/>,
     /// which runs as the feature's user: each fix of the whole feature that succeeded, with the
-    /// review of the whole feature it answered, if any, and its report's replies, as
+    /// review of the whole feature it answered, if any, the jobs of the failed CI it answered, if any, and its report's replies, as
     /// <see cref="Earlier"/> reads a card's.
     /// </summary>
     public static async Task<IReadOnlyList<EarlierRound>> FeatureEarlier(NpgsqlTransaction transaction, Guid projectId, int number, CancellationToken cancellationToken)
@@ -1072,7 +1077,8 @@ public static class JobStore
             """
             SELECT f.fix_round AS Round, v.reviewed_commit AS ReviewedCommit, v.verdict AS Verdict, v.summary AS Summary,
                    v.findings::text AS Findings, coalesce(f.owner_comments, '[]'::jsonb)::text AS Comments,
-                   coalesce(f.report->'replies', '[]'::jsonb)::text AS Replies, f.head_commit AS FixedCommit, NULL::text AS CiJobs
+                   coalesce(f.report->'replies', '[]'::jsonb)::text AS Replies, f.head_commit AS FixedCommit,
+                   (SELECT c.jobs::text FROM ci_failures c WHERE c.project_id = f.project_id AND c.id = f.fix_ci_failure_id) AS CiJobs
             FROM runs f
             LEFT JOIN feature_reviews v ON v.project_id = f.project_id AND v.run_id = f.fix_review_id
             WHERE f.project_id = @projectId AND f.feature_number = @number AND f.kind = 'feature_fix' AND f.result = 'succeeded'
@@ -1105,6 +1111,7 @@ public static class JobStore
             SELECT features.id AS Id, features.number AS Number, coalesce(features.picked_title, features.title) AS Title,
                    coalesce(features.picked_body, '') AS Body, features.branch AS Branch, {FeatureHeadOf} AS FromCommit,
                    features.next_fix_round AS Round, features.fix_review_id AS ReviewId,
+                   features.fix_ci_failure_id AS CiFailureId,
                    coalesce(features.fix_comments, '[]'::jsonb)::text AS Comments,
                    (SELECT r.report::text FROM runs r
                     WHERE r.project_id = features.project_id AND r.feature_number = features.number AND r.kind = 'feature_fix' AND r.result = 'succeeded'
@@ -1142,18 +1149,23 @@ public static class JobStore
             transaction,
             cancellationToken: cancellationToken));
         var review = feature.ReviewId is { } reviewId ? await FeatureReviewStore.Of(transaction, reviewId, cancellationToken) : null;
+        // A round failed CI started carries the jobs Dev flow kept of that head, in their order, the
+        // order their F labels follow, as a card's does.
+        var ci = feature.CiFailureId is { } ciFailureId
+            ? await Fixing.CiFixes.Failed(transaction, projectId, ciFailureId, cancellationToken)
+            : null;
         var comments = JsonSerializer.Deserialize<List<string>>(feature.Comments) ?? [];
         var claimed = new ClaimedFeatureFix(
             Guid.CreateVersion7(now),
             new BriefFeature(feature.Number, feature.Title, feature.Body, [.. done], await Readings.ReadingStore.NoteOfFeature(transaction, projectId, feature.Number, cancellationToken)),
             feature.Branch, defaultBranch,
-            feature.FromCommit, feature.Round, feature.Report, review, comments);
+            feature.FromCommit, feature.Round, feature.Report, review, comments, ci);
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO runs (id, project_id, user_id, feature_number, worker_id, kind, branch, base, check_command, from_commit, fix_round,
-                              fix_review_id, owner_comments, started_at, run_minutes)
+                              fix_review_id, fix_ci_failure_id, owner_comments, started_at, run_minutes)
             VALUES (@id, @projectId, @userId, @number, @workerId, 'feature_fix', @branch, @baseBranch, @check, @fromCommit, @round, @reviewId,
-                    @comments::jsonb, @now, @minutes)
+                    @ciFailureId, @comments::jsonb, @now, @minutes)
             """,
             new
             {
@@ -1169,6 +1181,7 @@ public static class JobStore
                 fromCommit = claimed.FromCommit,
                 round = claimed.Round,
                 reviewId = feature.ReviewId,
+                ciFailureId = ci is null ? null : feature.CiFailureId,
                 comments = comments.Count == 0 ? null : feature.Comments,
                 now,
             },
@@ -1354,7 +1367,7 @@ public static class JobStore
 
     private sealed record FeatureParent(int Number, string Title, string Body);
 
-    private sealed record ToFixFeature(Guid Id, int Number, string Title, string Body, string Branch, string FromCommit, int? Round, Guid? ReviewId, string Comments, string? Report);
+    private sealed record ToFixFeature(Guid Id, int Number, string Title, string Body, string Branch, string FromCommit, int? Round, Guid? ReviewId, Guid? CiFailureId, string Comments, string? Report);
 
     private sealed record ToReviewFeature(Guid Id, int Number, string Title, string Body, string Branch, string Commit);
 

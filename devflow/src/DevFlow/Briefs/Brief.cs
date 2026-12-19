@@ -120,7 +120,7 @@ public sealed record SetupSentBack(string? Recipe, string? ProjectFile, int Exit
 /// when it did not.</param>
 public sealed record FixInput(int? Round, string? Report, ReviewVerdict? Review, IReadOnlyList<string> Comments, int Rounds, BriefFailedCheck? Recheck = null, BriefFailedTrial? Trial = null, BriefFailedCi? Ci = null);
 
-/// <summary>CI that failed for good on a card's approved head, as Dev flow read it from the failed
+/// <summary>CI that failed for good on a card's or a feature's approved head, as Dev flow read it from the failed
 /// GitHub Actions jobs' logs: the head, and each job with the lines kept, in the order they were
 /// kept, which their <c>F</c> labels follow. Every text came from a log, scrubbed of the project's
 /// values, and is quoted to the fix as data.</summary>
@@ -398,9 +398,9 @@ public static class Brief
     /// feature": the card's fix brief with the feature in the card's place. The parent quoted as it
     /// was picked, its number and title first, then its body; each done card's handover note in the
     /// feature's order, as information; then what to fix, <see cref="WhatToFix"/>, the same section
-    /// a card's fix has: the round or the owner's comment, the earlier report, each blocking finding
-    /// to fix test first or argue in <c>replies</c>, the nits when cheap, and his comments fenced as
-    /// his input. The parent's words are the owner's, the notes an agent's, so each is quoted inside a
+    /// a card's fix has: the round or the owner's comment, the earlier report, the jobs that failed in
+    /// CI when failed CI started the round, each blocking finding to fix test first or argue in
+    /// <c>replies</c>, the nits when cheap, and his comments fenced as his input. The parent's words are the owner's, the notes an agent's, so each is quoted inside a
     /// fenced block longer than any run of backticks in it, and none can end its quote and write into
     /// the brief.
     /// </summary>
@@ -411,7 +411,9 @@ public static class Brief
         ArgumentNullException.ThrowIfNull(fix);
         var opening = "The feature was built and reviewed as a whole, and its pull request is open. You continue its branch from where it is: fix what is asked below, and do not build its cards again. "
             + (fix.Round is { } round
-                ? string.Create(CultureInfo.InvariantCulture, $"This is fix round {round} of {fix.Rounds}: the review of the whole feature asked for changes.\n\n")
+                ? fix.Ci is not null
+                    ? string.Create(CultureInfo.InvariantCulture, $"This is fix round {round} of {fix.Rounds}: the feature was reviewed and approved, and the project's CI failed on its pull request.\n\n")
+                    : string.Create(CultureInfo.InvariantCulture, $"This is fix round {round} of {fix.Rounds}: the review of the whole feature asked for changes.\n\n")
                 : "The owner sent the feature back with his comment below, which is not one of the review's rounds.\n\n");
         return Fill(FeatureFixerTemplate.Value, new Dictionary<string, string>(StringComparer.Ordinal)
         {

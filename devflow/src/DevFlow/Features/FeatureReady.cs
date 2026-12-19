@@ -32,8 +32,10 @@ public sealed record ReadyFacts(string Head, string? FailedAt, ReviewOfFeature? 
 public sealed record ReadyCi(CodeHostResult<IReadOnlyList<CheckRun>> CheckRuns, CodeHostResult<IReadOnlyList<CommitStatus>> Statuses, DateTimeOffset Now, DateTimeOffset PushedAt);
 
 /// <summary>Where a feature moves: its state, its reason, the commit to review when it is to be
-/// reviewed, and the fix round its covering review starts when it is to be fixed.</summary>
-public sealed record ReadyDecision(string State, string? Reason, string? ReviewCommit, int? FixRound = null);
+/// reviewed, and the fix round its covering review starts when it is to be fixed; or, for a round
+/// CI that failed for good on the approved head starts, the <c>ci_failures</c> row it answers, in
+/// the review's place, and the CI wait as it was worded.</summary>
+public sealed record ReadyDecision(string State, string? Reason, string? ReviewCommit, int? FixRound = null, Guid? CiFailureId = null, string? CiWait = null);
 
 /// <summary>
 /// Whether a feature whose pull request is open needs a review of the whole feature, and whether it

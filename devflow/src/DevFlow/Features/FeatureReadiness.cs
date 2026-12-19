@@ -52,7 +52,28 @@ public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, Ci
                 // the owner's, as a card's; CI passing there settles a re-run of it.
                 if (repository is not null && FailedCi(ci, decision) is { } failed)
                 {
-                    decision = decision with { Reason = (await reruns.Answer(userId, projectId, repository, feature.Head, failed, CiRerunOf.Feature(feature.Number), cancellationToken)).Reason };
+                    var wait = await reruns.Answer(userId, projectId, repository, feature.Head, failed, CiRerunOf.Feature(feature.Number), cancellationToken);
+                    decision = decision with { Reason = wait.Reason };
+
+                    // Failed for good on a head its latest review approves, with its logs read: the
+                    // feature goes back to a developer as a fix round, as a card does, or waits for
+                    // the owner saying why none runs. A status or another app's check that failed has
+                    // no log Dev flow reads, and waits as before.
+                    if (!wait.TryAgain && FeatureReady.Covering(facts) is { Verdict: "approve" }
+                        && ci!.CheckRuns is CodeHostResult<IReadOnlyList<CheckRun>>.Found { Value: var runs }
+                        && ci.Statuses is CodeHostResult<IReadOnlyList<CommitStatus>>.Found { Value: var statuses }
+                        && Fixing.CiFixes.OnlyActions(runs, statuses))
+                    {
+                        var round = await Fixing.CiFixes.OfFeature(database, userId, projectId, feature.Head, feature.RoundsUsed, feature.MostRounds, cancellationToken);
+                        decision = round.Start switch
+                        {
+                            Fixing.CiFixStart.Started => new ReadyDecision("fixing", Fixing.FixRounds.CiFailed(feature.RoundsUsed + 1, feature.MostRounds), null,
+                                feature.RoundsUsed + 1, round.FailureId, wait.Reason),
+                            Fixing.CiFixStart.UsedUp => decision with { Reason = Fixing.FixRounds.CiUsedUp(wait.Reason) },
+                            Fixing.CiFixStart.Unchanged => decision with { Reason = Fixing.FixRounds.CiUnchanged(wait.Reason) },
+                            _ => decision,
+                        };
+                    }
                 }
 
                 var passed = CiPassed(feature, ci);
@@ -175,8 +196,9 @@ public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, Ci
     /// <summary>Moves the feature as <paramref name="decision"/> says, with the head CI passed on,
     /// only while it is still in the state it was read in and nothing of its own runs, and only when
     /// something changes; its <c>changed_at</c> moves only with its state or its reason. A decision
-    /// to fix starts its round: the round counted, and what the fix answers, the latest review and
-    /// no comment, set.</summary>
+    /// to fix starts its round: the round counted, and what the fix answers, the latest review or,
+    /// for a round failed CI started, the head's <c>ci_failures</c> row and its CI wait, and no
+    /// comment, set.</summary>
     private async Task Move(Guid userId, Due feature, ReadyDecision decision, string? ciPassed, CancellationToken cancellationToken)
     {
         if (decision.State == feature.State && decision.Reason == feature.Reason && decision.ReviewCommit == feature.ReviewCommit
@@ -192,13 +214,28 @@ public sealed partial class FeatureReadiness(UserDb database, ICodeHost host, Ci
                                 changed_at = CASE WHEN state IS DISTINCT FROM @state OR reason IS DISTINCT FROM @reason THEN @now ELSE changed_at END,
                                 fix_round = coalesce(@round, fix_round),
                                 next_fix_round = CASE WHEN @round IS NULL THEN next_fix_round ELSE @round END,
-                                fix_review_id = CASE WHEN @round IS NULL THEN fix_review_id ELSE @reviewId END,
+                                fix_review_id = CASE WHEN @round IS NULL THEN fix_review_id WHEN @ciFailureId::uuid IS NOT NULL THEN NULL ELSE @reviewId END,
+                                fix_ci_failure_id = CASE WHEN @round IS NULL THEN fix_ci_failure_id ELSE @ciFailureId::uuid END,
+                                fix_ci_wait = CASE WHEN @round IS NULL THEN fix_ci_wait ELSE @ciWait::text END,
                                 fix_comments = CASE WHEN @round IS NULL THEN fix_comments END,
                                 fix_failed_at = CASE WHEN @round IS NULL THEN fix_failed_at END
             WHERE id = @id AND state = @before
               AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.project_id = features.project_id AND r.feature_number = features.number AND r.finished_at IS NULL)
             """,
-            new { id = feature.Id, before = feature.State, state = decision.State, reason = decision.Reason, reviewCommit = decision.ReviewCommit, ciPassed, round = decision.FixRound, reviewId = feature.ReviewRunId, now },
+            new
+            {
+                id = feature.Id,
+                before = feature.State,
+                state = decision.State,
+                reason = decision.Reason,
+                reviewCommit = decision.ReviewCommit,
+                ciPassed,
+                round = decision.FixRound,
+                reviewId = feature.ReviewRunId,
+                ciFailureId = decision.CiFailureId,
+                ciWait = decision.CiWait,
+                now,
+            },
             transaction,
             cancellationToken: cancellationToken)), cancellationToken);
         if (decision.State != feature.State || decision.Reason != feature.Reason)

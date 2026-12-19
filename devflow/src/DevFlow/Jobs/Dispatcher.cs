@@ -851,7 +851,7 @@ public sealed partial class Dispatcher(
         var brief = Brief.FeatureFixer(
             claimed.Feature,
             new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges, facts.Pictures),
-            new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsFeature));
+            new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsFeature, Ci: claimed.Ci));
         return new Job(
             claimed.RunId,
             Job.FeatureFix,

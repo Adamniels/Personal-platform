@@ -117,9 +117,12 @@ public sealed class CiFailuresTests
         return (string)(await Merged.Approved(jobs, green: false))["head_commit"]!;
     }
 
-    /// <summary>The feature published, its review an approve. Its head.</summary>
+    /// <summary>The feature published, its review an approve, its project giving a feature no fix
+    /// round, so a feature whose CI failed for good waits for the owner rather than go back to a
+    /// developer, which FeatureCiFixTests covers. Its head.</summary>
     private static async Task<string> Feature(Jobs.Jobs jobs)
     {
+        await Merged.Sql(jobs, "UPDATE project_settings SET fix_rounds_feature = 0 WHERE project_id = @project");
         var head = await Reviewing.Published(jobs);
         await Reviewing.Review(jobs, Built.Verdict("approve"));
         return head;
@@ -179,7 +182,7 @@ public sealed class CiFailuresTests
             await Reviewing.Minute(jobs);
             await Reviewing.Minute(jobs);
 
-            Assert.Equal(("waiting_for_owner", "CI failed: ci-ok, again after Dev flow ran its failed jobs again"), await FeatureState(jobs));
+            Assert.Equal(("waiting_for_owner", DevFlow.Fixing.FixRounds.CiUsedUp("CI failed: ci-ok, again after Dev flow ran its failed jobs again")), await FeatureState(jobs));
             var row = Assert.Single(await Rows(jobs));
             Assert.Equal((head, (int?)null, (int?)Ending.Parent, "read"), (row.HeadCommit, row.CardNumber, row.FeatureNumber, row.State));
             AssertTheTwoJobs(row);
@@ -240,7 +243,7 @@ public sealed class CiFailuresTests
             await Reviewing.Minute(jobs);
 
             Assert.Empty(Rerun.Posted(jobs));
-            Assert.Equal(("waiting_for_owner", "CI failed: ci-ok"), await FeatureState(jobs));
+            Assert.Equal(("waiting_for_owner", DevFlow.Fixing.FixRounds.CiUsedUp("CI failed: ci-ok")), await FeatureState(jobs));
             var row = Assert.Single(await Rows(jobs));
             Assert.Equal((head, (int?)Ending.Parent, "read"), (row.HeadCommit, row.FeatureNumber, row.State));
             AssertTheTwoJobs(row);
