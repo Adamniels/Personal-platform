@@ -34,18 +34,23 @@ public sealed partial class GitHubCodeHost
             return Fail<AppWriteToken, IReadOnlyList<WorkflowRun>>(key);
         }
 
-        return Map(
+        return await Runs(repository, commit, found.Value, cancellationToken);
+    }
+
+    /// <summary>The workflow runs on <paramref name="commit"/>, read with <paramref name="key"/>, see
+    /// <see cref="WorkflowRuns"/>.</summary>
+    private async Task<CodeHostResult<IReadOnlyList<WorkflowRun>>> Runs(Repository repository, string commit, AppWriteToken key, CancellationToken cancellationToken) =>
+        Map(
             await List<WorkflowRunsAnswer, WorkflowRunAnswer>(
                 $"{Repo(repository)}/actions/runs?head_sha={Escape(commit)}&per_page=100",
                 page => page.WorkflowRuns,
-                WithKey(found.Value, cancellationToken)),
+                WithKey(key, cancellationToken)),
             runs => (IReadOnlyList<WorkflowRun>)[.. runs.Select(run => new WorkflowRun(
                 run.Id,
                 run.Name ?? "",
                 ToCheckStatus(run.Status),
                 run.Conclusion is null ? null : ToConclusion(run.Conclusion),
                 run.RunAttempt))]);
-    }
 
     /// <summary>
     /// <c>POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs</c>, with no body and

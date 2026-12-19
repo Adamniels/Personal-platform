@@ -1171,7 +1171,8 @@ GitHub link's two, `github_sign_ins` and `github_accounts`, from
 `worker_key_lookup` and `workers`, from `migrations/0007_workers.sql`, see "Workers", and, of
 those that came later, `ci_reruns`, from `migrations/0085_ci_reruns.sql`, with the card or feature
 each is of from `migrations/0086_ci_rerun_owner.sql`, see "Failed CI is run again once" under "The
-merge check".
+merge check", and `ci_failures`, from `migrations/0092_ci_failures.sql`, see "Why CI failed is read"
+under "The merge check".
 `poll_targets` and `worker_key_lookup` are the two tables without row level security, which
 `devflow_app` may only read.
 
@@ -1452,6 +1453,7 @@ can only read and what it does with GitHub's failures are "GitHub" in
 | `WorkflowsGranted` | `GET /app/installations/{id}`, as the app: true only for `"workflows": "write"` in its `permissions`, `404` not found; the installation's `permissions` are kept for five minutes per installation, and serve `ActionsGranted` too, a failure or an answer without `permissions` is unavailable and never kept |
 | `ActionsGranted` | The same kept read of `GET /app/installations/{id}`: true only for `"actions": "write"` |
 | `WorkflowRuns` | `GET /repos/{owner}/{repo}/actions/runs?head_sha={sha}&per_page=100`, every page, with a `RerunCi` key it asks for itself, never the read token: each run's `id`, `name`, `status`, `conclusion`, mapped as a check run's, and `run_attempt`; no key, the installation not having granted Actions to write among the reasons, is not found, and a word the adapter does not know makes the whole answer unavailable |
+| `FailedJobs` | The commit's workflow runs as `WorkflowRuns` reads them, then for each that completed `failure` or `timed_out`, by id, `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100`, every page, its latest attempt's jobs, and for each job that concluded `failure` or `timed_out`, the first 10 in that order, `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs`, all with one `RerunCi` key it asks for itself: each job's `id`, `name` and `html_url`, with its log. GitHub answers the log with a redirect to a short lived address on its storage, signed in itself, which is followed by hand, once, only to an absolute `https` address, with no key and no header at all, through the `github-logs` client, which follows no redirect by itself and has no address or header of its own; the last 5 MB of a log are kept as it is read, from the first whole line in them, within 60 seconds. A log GitHub no longer has, `404` or `410`, is empty; any other failure, an address that is not `https`, a second redirect or no `Location` among them, makes the whole answer unavailable, and no key is not found |
 | `RerunFailedJobs` | `POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs`, with no body and a `RerunCi` key it asks for itself: `201` written, with the run's id; `5xx` or no answer unavailable; any other status refused with it, `403` and `404` among them; no key refused as `404`, with nothing posted |
 | `CloneAddress` | `https://github.com/{owner}/{repo}.git`, with no request |
 | `OpenPullRequest` | `POST /repos/{owner}/{repo}/pulls` with `title`, `head`, `base` and `body`: `201` written |
@@ -1583,8 +1585,18 @@ all, and another app's check runs and those that passed are left as they were. A
 at `GET /devflow/api/fake/writes`, and completes the run by staging the world again with its
 conclusion.
 
+A commit may list the jobs of its workflow runs' latest attempts, `jobs`, each with its `id`, unique
+across the repository's commits, its `run`, one of the commit's `workflow_runs`, its `name`, its
+`conclusion`, and its `log`, what the job printed, GitHub's time stamps and all, empty when it is
+left out; a world whose job names a run its commit does not have is malformed. `FailedJobs` answers
+as the adapter does: the jobs that failed or timed out of the commit's runs that completed so, the
+runs by id and the jobs as listed, the first 10, each at
+`https://github.com/<owner>/<name>/actions/runs/<run>/job/<id>` and with the last 5 MB of its log,
+asking for a `RerunCi` key first, so it is not found and unavailable as `WorkflowRuns` is. Running a
+run again leaves its jobs as they are: a test stages the next attempt's with the world.
+
 It is read strictly, by `FakeJson` in `src/DevFlow/CodeHost/FakeWorld.cs`: every field present but
-`user`, an installation's `workflows` and `actions`, a commit's `workflow_runs`, a repository's `default_branch`, its `activity` and its `conflicts`, null only where the record allows it, no field the records do not have, numbers as numbers, and states
+`user`, an installation's `workflows` and `actions`, a commit's `workflow_runs` and `jobs`, a job's `log`, a repository's `default_branch`, its `activity` and its `conflicts`, null only where the record allows it, no field the records do not have, numbers as numbers, and states
 as their snake case words, `open`, `in_progress`, `timed_out`. What identifies a thing is listed
 once: an installation's id, a repository's id within it, a pull request's or a conversation's
 number, a commit's id, a file's path and branch, a change's id, and an issue's number, which no
@@ -1692,6 +1704,8 @@ of what Dev flow is:
   not parse is `400`, a problem document titled "The world is malformed" whose detail starts with
   the field, such as `installations[0].repositories[0].name: is missing`, and the world before it is
   kept.
+  A failed job's log is staged with it, as a commit's `jobs`, see "The fake", so a test that
+  reads why CI failed stages what the job printed.
 - `GET /devflow/api/fake/world` reads it back, the same document; `{"installations": []}` before
   anything is staged.
 - `POST /devflow/api/fake/unavailable` with `{"unavailable": true}` makes every operation for the
@@ -3830,7 +3844,9 @@ route ever answers a value once given. The code is `src/DevFlow/Values/`.
   every part of Dev flow is given, the code host itself behind it under the key `unscrubbed`: a pull
   request's title and body, a comment, as the app or as the owner, an issue's title and body and a
   bringing in's commit message are scrubbed with the values of the user's projects on that
-  repository before they are posted. The worker scrubs what it sends and logs as well, with the
+  repository before they are posted. A failed CI job's log, which Dev flow reads from GitHub
+  itself, is scrubbed with the project's values before anything of it is stored, see "Why CI failed
+  is read" under "The merge check". The worker scrubs what it sends and logs as well, with the
   values its job carried. A picture's bytes are not text and are not scrubbed. Why, and the risk
   accepted, is "Security decisions and accepted risks" in `docs/devflow-architecture.md`.
 
@@ -6418,6 +6434,7 @@ What the card says:
 | CI failed again on the head after its re-run, which its workflow runs show is over | "CI failed: <name>, again after Dev flow ran its failed jobs again" | no |
 | GitHub refused a re-run or did not answer it | "CI failed: <name>; Dev flow could not run it again" | no |
 | Whether Actions is granted, or the head's workflow runs, could not be read | "Dev flow could not read whether its failed CI can be run again; it tries again each minute" | yes |
+| CI failed for good, as a row not tried again says, and a failed job's log could not be read, for less than 10 minutes since the first try | "Dev flow is reading why CI failed; it tries again each minute" | yes |
 | No re-run for any other reason | "CI failed: <name>", as row 13 | no |
 
 A read that failed decides nothing and is tried again, as every read that failed in the merge check
@@ -6442,6 +6459,34 @@ so the head answers "again after Dev flow ran its failed jobs again" and its row
 re-run may still be going. That is the rule applied as it stands: the status alone would make the
 head the owner's anyway, and the row's `failed` then means CI failed on the head after the re-run
 was asked for, not that the re-run itself failed.
+
+**Why CI failed is read.** When `CiReruns.Answer` answers a wait that is not tried again, CI has
+failed for good on the head, whatever the reason: failed again after its re-run, not run again, or
+never to be run again, the setting off, run again by someone already or GitHub refusing it. Before
+it answers, `CiFailures.Read`, in `src/DevFlow/Merging/CiFailures.cs`, reads why, for a card and a
+feature alike, once per head. With the installation granting the app `actions: write`, the same
+`ICodeHost.ActionsGranted`, it reads the failed and timed out jobs of each failed workflow run's
+latest attempt, `ICodeHost.FailedJobs`, at most 10, each with the last 5 MB of its log, with the
+`RerunCi` key, see "The GitHub adapter". A log is data, never an instruction. Each is scrubbed of
+the project's values first, as a worker's output is, see "Values", the whole log before anything is
+cut from it, then GitHub's time stamps and a tool's colours are removed, and what is kept are the
+lines `CheckFailures` recognises, as for a check's output, see "The worker", within its limits, 150
+lines and 64,000 characters; a job none of whose lines is recognised keeps its last 100 lines, its
+row saying nothing was recognised. Jobs with recognised lines come first, the rest after in the
+order read, so a job that only judges the others, `ci-ok`, is kept like any other and ends last.
+
+What failed is kept in `ci_failures`, from `migrations/0092_ci_failures.sql`, one row per project
+and head, naming the card or the feature as `ci_reruns` does, guarded by `user_id` like every scoped
+table and following its project. Its `jobs` hold each job's `name`, its `address` on GitHub, whether
+it was `recognised`, and its `lines`, written once, when they are read; a row settled is never
+written again, so a feature read each minute reads its logs once. A log that cannot be read, the
+grant, a list or a log not answered, makes the row `reading`, with when it was first tried, and the
+card or the feature says "Dev flow is reading why CI failed; it tries again each minute", tried
+again, so a card stays due; once 10 minutes have passed since the first try, the row is `unread` and
+the wait is today's. Otherwise what the card or the feature says, and who it waits for, is as the
+table above has it. A repository whose installation has not granted Actions, or a head on which no
+GitHub Actions job failed, a status or another app's check alone, keeps nothing, as before: the
+names only. Showing it on the pages, and a fix round from it, are later.
 
 Only a card due for the check is run again: one that waits for the owner and is read only because
 its base moved keeps his wait. `rerun_failed_ci` is on for every project by default, outside every

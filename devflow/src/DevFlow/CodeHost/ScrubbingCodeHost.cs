@@ -91,6 +91,11 @@ internal sealed class ScrubbingCodeHost(ICodeHost inner, ProjectValues values) :
     public Task<CodeHostResult<IReadOnlyList<WorkflowRun>>> WorkflowRuns(Guid userId, Repository repository, string commit, CancellationToken cancellationToken) =>
         inner.WorkflowRuns(userId, repository, commit, cancellationToken);
 
+    /// <summary>A read, so nothing is scrubbed here: what a log holds is scrubbed by the one who
+    /// keeps it, see <see cref="Merging.CiFailures"/>.</summary>
+    public Task<CodeHostResult<IReadOnlyList<FailedJob>>> FailedJobs(Guid userId, Repository repository, string commit, CancellationToken cancellationToken) =>
+        inner.FailedJobs(userId, repository, commit, cancellationToken);
+
     /// <summary>Posts no text, so nothing is scrubbed.</summary>
     public Task<WriteResult<long>> RerunFailedJobs(Guid userId, Repository repository, long runId, CancellationToken cancellationToken) =>
         inner.RerunFailedJobs(userId, repository, runId, cancellationToken);

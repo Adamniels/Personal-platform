@@ -212,6 +212,10 @@ internal sealed class GitHubHost : IDisposable
         services.AddHttpClient(GitHubCodeHost.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(() => Stub)
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        // And the logs' client, which follows no redirect by itself, as the stub does not.
+        services.AddHttpClient(GitHubCodeHost.LogClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => Stub)
+            .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         _services = services.BuildServiceProvider();
         CodeHost = _services.GetRequiredService<ICodeHost>();
     }

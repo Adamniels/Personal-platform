@@ -188,10 +188,12 @@ public sealed class NextUpTests
         // Nothing changes, so nothing is sent.
         Assert.Null(await stream.AfterChecks(jobs.Routes.Time, most: 2));
 
-        // The owner resumes it: the card's reason goes, sent within a check.
+        // The owner resumes it: the card's reason goes, sent at the next checks. The clock moves
+        // until it comes, as every stream's test does, since the stream's own wait may not be set
+        // yet when it first moves.
         var resumed = await jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/resume", Contract.Token, $$"""{"commit": "{{new string('e', 40)}}"}""");
         Assert.Equal(StatusCodes.Status204NoContent, resumed.Response.StatusCode);
-        var changed = await stream.AfterChecks(jobs.Routes.Time, most: 1);
+        var changed = await stream.AfterChecks(jobs.Routes.Time);
         Assert.NotNull(changed);
         Assert.Equal("running", changed.Value.EventType);
         card = Assert.Single(JsonNode.Parse(changed.Value.Data)!["next"]!.AsArray())!;

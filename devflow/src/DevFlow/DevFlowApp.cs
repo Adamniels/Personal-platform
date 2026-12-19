@@ -159,8 +159,12 @@ public static class DevFlowApp
         // See "The merge check" in devflow/README.md.
         // Failed CI on a card's head or a feature's run again once, shared by the merge check and a
         // feature's readiness. See "Failed CI is run again once" in devflow/README.md.
+        // And why it failed for good read from the failed jobs' logs, kept scrubbed of the project's
+        // values.
+        builder.Services.AddSingleton(provider => new CiFailures(
+            database, provider.GetRequiredService<ICodeHost>(), provider.GetRequiredService<ProjectValues>(), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<CiFailures>>()));
         builder.Services.AddSingleton(provider => new CiReruns(
-            database, provider.GetRequiredService<ICodeHost>(), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<CiReruns>>()));
+            database, provider.GetRequiredService<ICodeHost>(), provider.GetRequiredService<CiFailures>(), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<CiReruns>>()));
         builder.Services.AddSingleton(provider => new MergeChecker(
             database, provider.GetRequiredService<ICodeHost>(), provider.GetRequiredService<AppMerges>(), provider.GetRequiredService<CiReruns>(), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<MergeChecker>>()));
         // Kept when a test registered its own, which asks with the loops off.

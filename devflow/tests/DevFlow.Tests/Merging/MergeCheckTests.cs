@@ -194,12 +194,19 @@ public sealed class MergeCheckTests
         // An agent, its brief, its report, a worker or a job: none is named on the way.
         var agents = assembly.GetTypes().Concat(typeof(Protocol.Report).Assembly.GetTypes())
             .Where(type => type.Namespace is { } name && Forbidden.Any(forbidden => name == forbidden || name.StartsWith(forbidden + ".", StringComparison.Ordinal)))
+            .Where(type => !TextOnly.Contains(IlScan.Outermost(type)))
             .ToHashSet();
         Assert.Contains(typeof(Briefs.Brief), agents);
         Assert.Contains(typeof(Protocol.Report), agents);
         Assert.Contains(typeof(DevFlow.Jobs.Dispatcher), agents);
         Assert.Empty(reached.Where(method => IlScan.References(method, agents)).Select(method => $"{method.DeclaringType}.{method.Name}"));
     }
+
+    /// <summary>The text functions the worker shares, which read no report and no agent's words:
+    /// reading why CI failed for good scrubs a log of the project's values and keeps the lines that
+    /// show what failed with them, and decides nothing. See "Why CI failed is read" under "The merge
+    /// check" in devflow/docs/devflow-architecture.md.</summary>
+    private static readonly HashSet<Type> TextOnly = [typeof(Protocol.CheckFailures), typeof(Protocol.ValueScrub), typeof(Protocol.JobValue)];
 
     /// <summary>Where an agent, its brief, its report, a worker and a job live.</summary>
     private static readonly string[] Forbidden = ["DevFlow.Briefs", "DevFlow.Protocol", "DevFlow.Jobs", "DevFlow.Workers", "DevFlow.ClaudeLogin", "DevFlow.Recipes"];

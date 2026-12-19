@@ -18,7 +18,7 @@ namespace DevFlow.Merging;
 /// caller whose insert made the row posts. See "Failed CI is run again once" in devflow/README.md
 /// and "The merge check" in devflow/docs/devflow-architecture.md.
 /// </summary>
-public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvider time, ILogger<CiReruns> log)
+public sealed partial class CiReruns(UserDb database, ICodeHost host, CiFailures failures, TimeProvider time, ILogger<CiReruns> log)
 {
     /// <summary>
     /// The wait a card or a feature takes for CI that failed on <paramref name="head"/>, with
@@ -38,8 +38,19 @@ public sealed partial class CiReruns(UserDb database, ICodeHost host, TimeProvid
     /// check, so the head keeps its re-run. A re-run is recorded as <paramref name="of"/>'s, whose
     /// page lists it. Two checks of a head at once need no lock: the row is committed before
     /// anything is posted, so a check that reads the re-run's effect on GitHub finds it.
+    /// A wait not tried again is CI failed for good, and what failed is read first, through
+    /// <see cref="CiFailures.Read"/>, which may make it a wait tried again while a log cannot be
+    /// read.
     /// </summary>
     public async Task<MergeDecision.Wait> Answer(Guid userId, Guid projectId, Repository repository, string head, IReadOnlyList<string> failed, CiRerunOf of, CancellationToken cancellationToken)
+    {
+        var wait = await Rerun(userId, projectId, repository, head, failed, of, cancellationToken);
+        return wait.TryAgain ? wait : await failures.Read(userId, projectId, repository, head, of, wait, cancellationToken);
+    }
+
+    /// <summary>The wait for CI that failed on <paramref name="head"/> as running it again once
+    /// decides it, see <see cref="Answer"/>.</summary>
+    private async Task<MergeDecision.Wait> Rerun(Guid userId, Guid projectId, Repository repository, string head, IReadOnlyList<string> failed, CiRerunOf of, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(of);
