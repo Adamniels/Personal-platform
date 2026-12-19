@@ -122,3 +122,29 @@
 	align-self: stretch;
 	min-width: 0;
 }
+
+/* The developer's answer to a job, under it, folded or not: a caption that
+ * says whose words they are, then the words as text, wrapping. */
+.answer {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-width: 0;
+	padding-top: var(--space-2);
+	border-top: 1px solid var(--border);
+}
+
+.said {
+	margin: 0;
+	color: var(--text-2);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+	font-weight: 600;
+}
+
+.words {
+	margin: 0;
+	color: var(--text);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

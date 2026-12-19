@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 using Dapper;
@@ -14,7 +15,10 @@ namespace DevFlow.Cards;
 /// <param name="Lines">The lines kept: those that show what failed, or the log's last lines when
 /// none was recognised.</param>
 /// <param name="Recognised">Whether any line of its log was recognised as a failure.</param>
-public sealed record CardCiFailedJob(string Name, string? Url, string Lines, bool Recognised);
+/// <param name="Answer">What the developer answered of it, its reply to the job's <c>F</c> label,
+/// when failed CI sent the card back and the fix ended in its form; null otherwise. An agent's
+/// words, shown as text.</param>
+public sealed record CardCiFailedJob(string Name, string? Url, string Lines, bool Recognised, string? Answer = null);
 
 /// <summary>Why CI failed for good on one of a card's heads, or of a feature's own, as Dev flow read
 /// it from the failed jobs' logs. A head whose logs were not read has none. See "Failed CI is run
@@ -35,6 +39,16 @@ public static class CardCiFailures
     /// <summary>Where a job's link may point: GitHub alone.</summary>
     public const string GitHub = "https://github.com/";
 
+    /// <summary>The replies of the fix that answered a row, as SQL over <c>ci_failures</c>: the
+    /// newest fix of it that succeeded, whose report Dev flow checked against the row's labels; null
+    /// when none did.</summary>
+    private const string Answers = """
+        (SELECT (r.report->'replies')::text FROM runs r
+         WHERE r.project_id = ci_failures.project_id AND r.fix_ci_failure_id = ci_failures.id
+           AND r.kind = 'fix' AND r.result = 'succeeded'
+         ORDER BY r.finished_at DESC, r.id DESC LIMIT 1)
+        """;
+
     /// <summary>The heads of <paramref name="of"/> whose failed jobs were read, oldest first, each
     /// <see cref="CardCiFailure.Current"/> when it is <paramref name="head"/>, the head merging
     /// names, null when there is none or it merged.</summary>
@@ -43,8 +57,8 @@ public static class CardCiFailures
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(of);
         var rows = await transaction.Connection!.QueryAsync<Row>(new CommandDefinition(
-            """
-            SELECT head_commit AS HeadCommit, jobs::text AS Jobs, decided_at AS DecidedAt
+            $"""
+            SELECT head_commit AS HeadCommit, jobs::text AS Jobs, decided_at AS DecidedAt, {Answers} AS Replies
             FROM ci_failures
             WHERE project_id = @projectId AND (card_number = @card OR feature_number = @feature)
               AND state = 'read' AND jobs <> '[]'
@@ -62,8 +76,8 @@ public static class CardCiFailures
     {
         ArgumentNullException.ThrowIfNull(transaction);
         var row = await transaction.Connection!.QuerySingleOrDefaultAsync<Row>(new CommandDefinition(
-            """
-            SELECT head_commit AS HeadCommit, jobs::text AS Jobs, decided_at AS DecidedAt
+            $"""
+            SELECT head_commit AS HeadCommit, jobs::text AS Jobs, decided_at AS DecidedAt, {Answers} AS Replies
             FROM ci_failures
             WHERE project_id = @projectId AND head_commit = @head AND state = 'read' AND jobs <> '[]'
             """,
@@ -80,12 +94,42 @@ public static class CardCiFailures
     private static CardCiFailure Shown(Row row, bool current)
     {
         using var document = JsonDocument.Parse(row.Jobs);
-        var jobs = document.RootElement.EnumerateArray().Select(job => new CardCiFailedJob(
+        // Each job's answer is the reply to its label, F1 for the first kept, as its fix brief gave them.
+        var answers = Replies(row.Replies);
+        var jobs = document.RootElement.EnumerateArray().Select((job, at) => new CardCiFailedJob(
             Text(job, "name"),
             Link(Text(job, "address")),
             Text(job, "lines"),
-            job.TryGetProperty("recognised", out var recognised) && recognised.ValueKind == JsonValueKind.True)).ToList();
+            job.TryGetProperty("recognised", out var recognised) && recognised.ValueKind == JsonValueKind.True,
+            answers.GetValueOrDefault(string.Create(CultureInfo.InvariantCulture, $"F{at + 1}")))).ToList();
         return new CardCiFailure(row.HeadCommit, jobs, new DateTimeOffset(DateTime.SpecifyKind(row.DecidedAt ?? default, DateTimeKind.Utc)), current);
+    }
+
+    /// <summary>The replies of a fix, as its report holds them, by the label each names; none when
+    /// no fix answered.</summary>
+    private static Dictionary<string, string> Replies(string? replies)
+    {
+        var answers = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (replies is null)
+        {
+            return answers;
+        }
+
+        using var document = JsonDocument.Parse(replies);
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+        {
+            return answers;
+        }
+
+        foreach (var reply in document.RootElement.EnumerateArray())
+        {
+            if (reply.ValueKind == JsonValueKind.Object && Text(reply, "to") is { Length: > 0 } to)
+            {
+                answers.TryAdd(to, Text(reply, "answer"));
+            }
+        }
+
+        return answers;
     }
 
     private static string Text(JsonElement job, string name) =>
@@ -99,5 +143,7 @@ public static class CardCiFailures
         public string Jobs { get; init; } = "[]";
 
         public DateTime? DecidedAt { get; init; }
+
+        public string? Replies { get; init; }
     }
 }

@@ -956,6 +956,12 @@ function RoundEntry({
 	const after = reviews.find(
 		(review) => review.run_id === round.review_after_run_id,
 	);
+	// A fix that moved nothing, as one failed CI started may, left a commit a
+	// review already approved: it is not reviewed again.
+	const approved = reviews.find(
+		(review) =>
+			review.verdict === "approve" && review.commit === round.fixed_commit,
+	);
 	const title =
 		round.round === null
 			? "Fix, for your comment"
@@ -985,7 +991,9 @@ function RoundEntry({
 					{round.result !== "succeeded"
 						? "."
 						: after === undefined
-							? ", not reviewed yet."
+							? approved === undefined
+								? ", not reviewed yet."
+								: ", which the review already approved."
 							: `, and the review of it ${AFTER[after.verdict] ?? `said ${after.verdict}`}.`}
 				</p>
 			)}

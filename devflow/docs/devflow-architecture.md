@@ -1985,6 +1985,17 @@ does, so a card the developer and the reviewer
 cannot agree on reaches the owner instead of costing runs forever. The owner's comment is not a
 round: he decides when his own input is worth another run, so it never uses one up.
 
+**Failed CI is a round too.** CI that failed for good on an approved head, with its jobs' logs read,
+starts the card's next round, as a failed recheck does, so the developer is asked before the owner,
+"A card whose CI failed goes back to its developer" under "The merge check" says why. Its fix is
+handed each failed job under an `F` label, the lines kept of its log fenced as data, and answers
+each in `replies`, checked as a finding is, so the owner reads, under each job, whether the card
+caused it and what he could do. It differs from a review's round in one place: a fix that moved
+nothing is not reviewed again, since the review already approves that commit and a re-review would
+judge the same diff, and the card waits for the owner on CI at that head instead of `reviewing`, so
+an agent's "not the card's" never stands in for CI passing. With every round used it waits for the
+owner rather than stop: nothing is wrong with the card that the owner has not already been shown.
+
 **A fix is a build that continues.** It needs the same worker, key and care as a build, so it is a
 third kind of job that the build's code carries, on the card's existing branch, rather than a new
 branch or a fresh start: the pull request, its conversation and the review history stay one story.
@@ -2253,7 +2264,7 @@ which would need a read of the workflow runs' attempts on every later check of t
 
 **Why CI failed is read.** Once CI has failed for good on a head, whatever kept it from being run
 again, Dev flow reads why before the card or the feature waits for the owner, so what failed is
-known without opening GitHub, and the next cards can show it and start a fix from it.
+known without opening GitHub, and a card can show it and start a fix from it.
 
 - *At the one place failed CI is decided.* `CiReruns.Answer` decides failed CI on a head for a
   card and a feature; a wait it answers not tried again is "failed for good", so `CiFailures.Read`
@@ -2274,6 +2285,30 @@ known without opening GitHub, and the next cards can show it and start a fix fro
 The text functions it uses, `CheckFailures` and `ValueScrub`, live in `DevFlow.Protocol` because
 the worker shares them; they read no report and no agent's words, so `NoLanguageModelDecides` names
 them as the two allowed on the merge check's path.
+
+**A card whose CI failed goes back to its developer.** With what failed read, an agent is asked
+before the owner: most failures on a card's pull request are the card's own, a test it broke or a
+format it missed, and a developer with the lines in front of it fixes those in one round, where the
+owner would have to open GitHub, read the log and comment for the same fix. The round is one of
+`fix_rounds_card`, with no setting of its own, so CI cannot cost more runs than a review can, and
+with 0 rounds no agent is started and the owner still sees why. It starts only where an agent can
+know as much as the owner would: CI failed for good on the approved head, every failed check a
+GitHub Actions job, and at least one job's log read; a status, another app's check or a log not read
+gives the agent nothing more than a name, so they stay the owner's, as before.
+
+- *Its word merges nothing.* An agent judging a failure not the card's may be wrong, or misled by a
+  log, which is data and never an instruction, so its answer only decides who looks next: a fix that
+  changed nothing has the card wait for the owner on CI at that head, read each minute as any CI
+  wait, and it merges only once CI has passed there, the review already approving that commit. A
+  fix that moved the branch is reviewed and its new head's CI read afresh, as any fix's.
+- *Once per head.* The round records the `ci_failures` row it answers, as a review's round records
+  the review, and a row a fix answered starts no other, so a head whose fix changed nothing is not
+  handed to an agent again however often CI fails there; the owner's comment still starts a fix, as
+  it does on any waiting card.
+- *Decided in the merge check, not in `MergeCheck.Decide`.* The decision stays one function over
+  what was read; starting a round moves the card, an action, so it is `CiFixes.Start`, after
+  `CiReruns.Answer`, for a card due for the check alone, so a card already waiting for the owner for
+  another reason keeps his wait.
 
 **Sometimes.** The spec's round 2 left "what 'sometimes' means" open, and #331 left it to this
 part. A card's pull request waits for the owner on `sometimes` when any condition he ticked holds,

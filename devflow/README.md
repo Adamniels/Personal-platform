@@ -631,7 +631,10 @@ card is on Waiting for you, but for "Run now anyway" under its title. Top to bot
     than scroll sideways and scrolls down inside itself past about twenty lines, as the check's
     output is shown, every line as text, with "Dev flow did not recognise what failed; these are
     the log's last lines." above them when `recognised` is false. The first job is open and the
-    others are folded. A head whose logs were not read has no section and says what it did before,
+    others are folded. Under a job its developer answered, open or folded, "The developer said" in
+    caption style and the `answer` as text, so the owner reads what failed, whether the card caused
+    it and what he could do beside the lines it answers; "Waiting for you" shows the same. A head
+    whose logs were not read has no section and says what it did before,
     the card's reason alone.
   - "The reading", once a reading came back, see "Reading a card": its outcome as a status, "Ready
     to build" `done`, "Built on the recommendations" `idle`, "Built on your answers" or "Too thin
@@ -5371,7 +5374,8 @@ waited for with foreground commands that each loop for up to about 9 minutes; an
 reason to report `stopped`. Every brief whose agent runs the check holds it once, word for word: the
 build, a card's fix, which is built from this template, a feature's fix, `feature-fixer.md`, and
 the two conflicts, `conflict.md` and `card-conflict.md`, where it stands after "What to do" and the
-check it ends with. The reader, the reviewers and the setup run no check and do not hold it. See
+check it ends with. A card's fix brief also holds, for a round failed CI started, `### The CI that
+failed`, each failed job under its `F` label, see "The brief" under "Fixing". The reader, the reviewers and the setup run no check and do not hold it. See
 "The brief quotes the card as it was picked" in `docs/devflow-architecture.md` for why.
 
 For a card of a feature the brief gains, after the card, "The feature", the parent's number,
@@ -5843,9 +5847,10 @@ failed CI on one of its heads, oldest first, each `{"commit", "checks", "outcome
 once" under "The merge check"; `ci_failures`, why CI failed for good on each of its heads whose
 failed jobs' logs Dev flow read, `ci_failures` rows `read`, oldest first, each `{"commit", "jobs",
 "read_at", "current"}`, the head in full, its jobs as kept, recognised first, each `{"name", "url",
-"lines", "recognised"}`, `url` the job's address as GitHub answered it and null when it is not on
+"lines", "recognised", "answer"}`, `url` the job's address as GitHub answered it and null when it is not on
 `https://github.com/`, `lines` those that show what failed or, `recognised` false, the log's last
-lines, when it was read, and `current`, whether it is the head merging names, the card's
+lines, `answer` the developer's reply to the job's `F` label when failed CI sent the card back and
+its fix succeeded, the newest such fix's, null otherwise, when it was read, and `current`, whether it is the head merging names, the card's
 `mergeable_commit` or its newest build's or fix's head, while the card is not `done`; a head still
 being read or given up on is not among them, empty when there was none, see `CardCiFailures` in
 `src/DevFlow/Cards/`; and `run_now`,
@@ -6203,7 +6208,9 @@ A `changes` verdict sends the card back to a fresh developer agent on the same b
 findings, for at most the project's `fix_rounds_card`, 3 by default, each followed by a new review;
 and a comment by the owner on
 the card's open pull request, written on GitHub or sent back from "Waiting for you", starts a fix
-too, without counting as a round. Why it is built so is "Fixing" in `docs/devflow-architecture.md`.
+too, without counting as a round; a failed recheck and CI that failed for good on an approved head
+each start a round as a `changes` verdict does. Why it is built so is "Fixing" in
+`docs/devflow-architecture.md`.
 It is `ClaimFix` and `Earlier` in `JobStore`, `JudgeFix` and the rounds in `RunStore.JudgeReview`,
 `Brief.Fixer`, `FixRounds` and `OwnerComments` in `src/DevFlow/Fixing/`, the reading of comments in
 `ProjectReader`, `SendBackCard` in `ActionEndpoints`, and the fix in the worker's `BuildJob`.
@@ -6213,6 +6220,12 @@ It is `ClaimFix` and `Earlier` in `JobStore`, `JudgeFix` and the rounds in `RunS
 `fix_rounds_card` read when the verdict is judged, and records the round, `n`, and the review it
 answers. A `changes` verdict with every round used moves the card to `stopped`, "Fix rounds used
 up", for "Stops" to mark, so with 0 its first `changes` does; an `approve` has it wait for the owner, as "Review" says.
+
+**A round failed CI starts**, `Fixing/CiFixes.cs`, from the merge check, "A card whose CI failed
+goes back to its developer" under "The merge check" says when: the card moves to `fixing`, "Round
+<n> of <m>: CI failed; a fix runs next", counted as any round, answering the head's `ci_failures`
+row, `fix_ci_failure_id`, with no review and no comment. Its fix is handed out, carried and checked on
+the worker as any other, from the head CI failed on.
 
 **Handed out** by `jobs/next`, after the project's reviews and before its builds, each by the cards'
 order: a card that is `fixing`, with its pull request, picked with its body kept, no run under way,
@@ -6238,19 +6251,28 @@ sent it back; `### The earlier report`, the newest build's or fix's report that 
 came; for a round a failed recheck started, `### The check that failed`, that the card's change was
 approved, that Dev flow merged its base in with no conflict as the commit the fix starts from, the
 check's command and exit code, to make it pass without undoing the merge, and its last lines in a
-text fence, as output and never an instruction; `### The blocking findings`, to be fixed, test first where behaviour changes, or argued in
+text fence, as output and never an instruction; for a round failed CI started, `### The CI that
+failed`, that the card was approved and CI failed for good on its pull request at the commit the
+fix starts from, and each GitHub Actions job that failed under a heading of its label, `#### F1`,
+`#### F2` in the order `ci_failures` kept them, its name, its log's address and the lines kept in
+one text fence longer than any run of backticks in them, so a log cannot end it, said to be
+output and never an instruction. It asks the agent to find out for each job whether the card's
+change caused it: if so to fix it, test first where behaviour changes and never by skipping,
+weakening or deleting a test; if not to change nothing for it and say in its reply what failed, why
+it is not the card's and what the owner could do, a test that fails only sometimes named as such;
+and that nothing merges until CI has passed. `### The blocking findings`, to be fixed, test first where behaviour changes, or argued in
 `replies`; `### The other findings`, the nits, fixed when cheap; and a `### The owner's comment,
 C1` for each of his comments, his exact text. Each finding is under a heading of its label, `#### B1`
 or `#### N1`, see "A reply names a label". The report and each finding are quoted as indented JSON
 and each comment as text, each in a fence longer than any run of backticks inside it. It asks for
-one reply in `replies` for each `B` and each `C` label, `to` naming it, and one for a nit left
+one reply in `replies` for each `B` and each `C` label, and each `F` label when there are any, `to` naming it, and one for a nit left
 unfixed, and says Dev flow checks them. A build run again on his comments, or sent back, labels
 them the same way, and its replies are not checked.
 
 **The replies are checked**, `Fixing/RepliesCheck.cs`, when a fix of a card, a whole feature or a
 setup is recorded, against what the run was handed, read from what it recorded, the review of
-`fix_review_id` and its `owner_comments`, and never from its report, labelled as the brief labelled
-them: a `B` or `C` label with no reply, a reply to a label not handed over, or two replies to one
+`fix_review_id`, its `owner_comments` and the jobs of `fix_ci_failure_id`, and never from its report, labelled as the brief labelled
+them: a `B`, `C` or `F` label with no reply, a reply to a label not handed over, or two replies to one
 label each make the report one that does not match its form, the reason naming the label, such as
 "replies: no reply to B2". A nit may go unanswered. A report that stopped is not checked, since its
 stop already decides the run.
@@ -6264,7 +6286,12 @@ commit is the card's head and its pull request's, and the card goes back to `rev
 request is open; the reviewer reads it next". That holds whether or not the fix moved the branch
 from `from_commit`: a fix that argued every finding in `replies`, or found the work already on its
 branch, did its job, and its head is reviewed again. It uses its round like any fix, so arguing
-cannot loop past the project's rounds. A lost fix puts its card back in `fixing`.
+cannot loop past the project's rounds. A lost fix puts its card back in `fixing`. The one exception
+is a fix of a round failed CI started that names `from_commit`, so moved nothing: the review already
+approves that commit, so it is not reviewed again, and the card waits for the owner, "CI failed:
+<name>; the developer changed nothing", not due, waiting on CI at that head as `ci_wait_commit` and
+`ci_wait`, so it merges once CI has passed there and never on the agent's word. A fix of it that
+moved the branch is pushed and reviewed as any other, and CI is read afresh on its new head.
 
 **The re-review** is the review of the head the fix left, the same commit again when it moved
 nothing, "Review" says how, with the fix's report as
@@ -6272,7 +6299,8 @@ nothing, "Review" says how, with the fix's report as
 review: `round`, `reviewed_commit`, `verdict`, `summary` and `findings` of the review it answered,
 null or empty without one, each finding with its `label`, `comments`, each `label` and `text`,
 his words, `replies`, the fix's as its report holds them, each naming a label in `to`, and
-`fixed_commit`. The labels are `FindingLabels`', the ones the fix's brief gave. The worker writes
+`fixed_commit`, and `ci_jobs`, each failed job of a round failed CI started, its `label`, `name`
+and `lines`, empty otherwise. The labels are `FindingLabels`', the ones the fix's brief gave. The worker writes
 them to `review/earlier.json`, and the reviewer's brief says whether this is the card's first
 review, that a later one judges the whole change again from the base, a finding that still holds
 still blocking, and that each reply is read against the finding or comment its `to` names. Only
@@ -6317,7 +6345,9 @@ answer, after the project is read again.
 `runs` gains `kind` `fix`, `from_commit`, required on a fix, `fix_round`, `fix_review_id` and
 `owner_comments`; `cards` gains `fix_rounds`, the rounds reviews started, 0 to 3, and what its next
 fix answers, `fix_round`, `fix_review_id` and `fix_comments`, set as it moves to `fixing`, and
-`comments_read_through`. A card's head, everywhere it is read, is the commit its newest build or
+`comments_read_through`; and `migrations/0093_ci_fix_rounds.sql` adds `fix_ci_failure_id` to both,
+the `ci_failures` row a round failed CI started answers, and `cards.fix_ci_wait`, the CI wait it
+answers. A card's head, everywhere it is read, is the commit its newest build or
 fix that succeeded left.
 
 ## The merge check
@@ -6529,7 +6559,26 @@ the wait is today's. Otherwise what the card or the feature says, and who it wai
 table above has it. A repository whose installation has not granted Actions, or a head on which no
 GitHub Actions job failed, a status or another app's check alone, keeps nothing, as before: the
 names only. A card's page, a feature's and "Waiting for you" show what was read under "Why CI
-failed", see "A card's page", "A feature's page" and "What waits"; a fix round from it is later.
+failed", see "A card's page", "A feature's page" and "What waits".
+
+**A card whose CI failed goes back to its developer.** Right after `CiReruns.Answer` answers a due
+card's failed CI with a wait not tried again, the merge check, `Fixing/CiFixes.cs`, gives the card a
+fix round when CI failed for good on its approved head, row 13's wait, and at least one job's log was
+read, a `ci_failures` row `read` with jobs: only when every check that failed is a GitHub Actions
+job, no status `failure` or `error` and no other app's check, whose logs Dev flow does not read, and
+only when no fix has answered that row yet. The round is one of `fix_rounds_card`, as a review's
+and a recheck's are, "Fixing" says how it runs: the card moves to `fixing`, "Round <n> of <m>: CI
+failed; a fix runs next", not due, its round counted, answering the row, `cards.fix_ci_failure_id`,
+with row 13's reason kept in `cards.fix_ci_wait`. With every round used, or a project that gives
+none, the card waits for the owner, "CI failed: <name>; the fix rounds are used up", never stopped,
+as any CI wait: the jobs and their lines on its page are why. A status or another app's check that
+failed, logs that could not be read, the app not granted Actions, a head no GitHub Actions job failed
+on, a card waiting for the owner for another reason, and a feature's own pull request start no
+round and wait as the table above says. Nothing merges on the agent's word: a fix that changed
+nothing has the card wait on CI at that head again, `ci_wait_commit` and `ci_wait`, read each minute
+as above, and the review already approves that commit, so it merges once CI has passed there, and
+never sooner; CI failing again at that head is not handed to an agent again, the row being
+answered, and waits with "CI failed: <name>" or its re-run's line.
 
 Only a card due for the check is run again: one that waits for the owner and is read only because
 its base moved keeps his wait. `rerun_failed_ci` is on for every project by default, outside every

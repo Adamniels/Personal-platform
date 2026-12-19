@@ -213,10 +213,10 @@ public sealed partial record ReportReply(string To, string Answer)
     [JsonIgnore]
     public string? StoredFinding { get; init; }
 
-    /// <summary>Whether <paramref name="to"/> is a label's form: <c>B</c>, <c>N</c> or <c>C</c> and
+    /// <summary>Whether <paramref name="to"/> is a label's form: <c>B</c>, <c>N</c>, <c>C</c> or <c>F</c> and
     /// a number from 1, with no leading zero.</summary>
     public static bool IsLabel(string to) => Label().IsMatch(to);
 
-    [GeneratedRegex("^[BNC][1-9][0-9]*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^[BNCF][1-9][0-9]*$", RegexOptions.CultureInvariant)]
     private static partial Regex Label();
 }

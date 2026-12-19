@@ -1615,6 +1615,7 @@ export interface components {
             exit_code: number;
         };
         CardCiFailedJob: {
+            answer?: null | string;
             lines: string;
             name: string;
             recognised: boolean;
@@ -2215,6 +2216,7 @@ export interface components {
             screenshots?: null | components["schemas"]["ResultScreenshots"];
         };
         JobRound: {
+            ci_jobs?: null | components["schemas"]["JobRoundCiJob"][];
             comments: components["schemas"]["JobRoundComment"][];
             findings: components["schemas"]["JobRoundFinding"][];
             fixed_commit: string;
@@ -2224,6 +2226,11 @@ export interface components {
             round: null | number;
             summary: null | string;
             verdict: null | string;
+        };
+        JobRoundCiJob: {
+            label: string;
+            lines: string;
+            name: string;
         };
         JobRoundComment: {
             label: string;

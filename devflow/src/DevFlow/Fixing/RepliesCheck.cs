@@ -11,10 +11,10 @@ namespace DevFlow.Fixing;
 
 /// <summary>
 /// The check of a fix's replies against what its run was handed, as Settled in the slice "Replies
-/// name the finding they answer": one reply to each <c>B</c> and each <c>C</c> label, none to a label
+/// name the finding they answer": one reply to each <c>B</c>, each <c>C</c> and each <c>F</c> label, none to a label
 /// that was not handed over, and never two to one label; a nit may go unanswered. A report that
 /// fails it does not match its form. What was handed over is read from what the run recorded, the
-/// review it answers and the owner's comments, never from the agent's report, and labelled by
+/// review it answers, the owner's comments and the failed CI, never from the agent's report, and labelled by
 /// <see cref="FindingLabels"/>, as the brief labelled it. See "Fixing" in devflow/README.md.
 /// </summary>
 public static class RepliesCheck
@@ -53,9 +53,11 @@ public static class RepliesCheck
     /// findings of <paramref name="reviewId"/>, the review it answers, none when it answers the
     /// owner's comment alone, from where its kind keeps them, a card's in <c>reviews</c>, a
     /// feature's in <c>feature_reviews</c> and a setup's in its review run's report; and
-    /// <paramref name="comments"/>, the owner's comments it recorded as JSON, none when null.
+    /// <paramref name="comments"/>, the owner's comments it recorded as JSON, none when null; and the
+    /// jobs of <paramref name="ciFailureId"/>, the <c>ci_failures</c> row of <paramref name="projectId"/>
+    /// it answers, none when null.
     /// </summary>
-    internal static async Task<FindingLabels> Handed(NpgsqlTransaction transaction, string kind, Guid? reviewId, string? comments, CancellationToken cancellationToken)
+    internal static async Task<FindingLabels> Handed(NpgsqlTransaction transaction, Guid projectId, string kind, Guid? reviewId, string? comments, Guid? ciFailureId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         IReadOnlyList<ReviewFinding> findings = [];
@@ -70,7 +72,9 @@ public static class RepliesCheck
         }
 
         var handed = comments is null ? [] : JsonSerializer.Deserialize<List<string>>(comments) ?? [];
-        return FindingLabels.Of(findings, handed);
+        // The jobs as they were kept, read from the row the run recorded, as its brief read them.
+        var jobs = ciFailureId is { } failure ? (await CiFixes.Failed(transaction, projectId, failure, cancellationToken))?.Jobs : null;
+        return FindingLabels.Of(findings, handed, jobs);
     }
 
     /// <summary>The findings of the setup's review run <paramref name="runId"/>, read from its report
