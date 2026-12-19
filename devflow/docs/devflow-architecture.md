@@ -170,7 +170,7 @@ keeps the three apart. Each key is asked for with exactly its purpose's permissi
 | `Post` | `issues: write`, `pull_requests: write`, `metadata: read` | opening a pull request or an issue, commenting, labelling |
 | `Merge` | `contents: write`, `pull_requests: read`, `metadata: read` | merging only, a pull request or a base brought into a branch |
 | `MergeCi` | `contents: write`, `workflows: write`, `metadata: read` | bringing in a base that changed `.github/workflows/` since the branch parted from it |
-| `RerunCi` | `actions: write`, `metadata: read` | reading a commit's GitHub Actions workflow runs and running the failed jobs of one again |
+| `RerunCi` | `actions: write`, `metadata: read` | reading a commit's GitHub Actions workflow runs, their failed jobs and those jobs' logs, and running the failed jobs of one again |
 
 Only `PushCi` and `MergeCi` ask for `workflows`. Only the push key route makes a `PushCi` key, for
 a run whose `ci_changes` was recorded `allowed` when its job was handed out, the project's owner
@@ -197,14 +197,14 @@ Only `RerunCi` asks for `actions`, and it has a key of its own rather than Actio
 token: a token request naming a permission the installation has not granted fails whole, so
 Actions on the read token would stop every read on an installation that has not accepted it.
 Listing a commit's workflow runs needs Actions read, which `actions: write` holds, so
-`ICodeHost.WorkflowRuns` and `ICodeHost.RerunFailedJobs` each ask for a `RerunCi` key themselves,
-and without the grant both are not found. `ActionsGranted` answers whether it is granted, from the
+`ICodeHost.WorkflowRuns`, `ICodeHost.FailedJobs` and `ICodeHost.RerunFailedJobs` each ask for a
+`RerunCi` key themselves, and without the grant each is not found. `ActionsGranted` answers whether it is granted, from the
 same kept read of the installation as `WorkflowsGranted`.
 
 A write key is
 never kept: each `ForWrite` asks GitHub for a new one, so a push key handed to one worker is never
-another's, and no write key is used to read, but for `RerunCi` listing a commit's workflow runs,
-which only it can. A write refuses a key for another purpose or
+another's, and no write key is used to read, but for `RerunCi` listing a commit's workflow runs
+and their failed jobs' logs, which only it can. A write refuses a key for another purpose or
 repository before GitHub is asked, so a bug that hands a push key to a merge fails loudly rather
 than at GitHub. GitHub answers `422` when the installation has not granted a permission asked for,
 which reads as not found, as a repository outside the installation does.
@@ -222,7 +222,7 @@ key; the post and merge keys are the later slices'.
 
 The reads cannot reach a write key: `ReadPathTests` reads the compiled code and fails if anything
 under `Reading/`, or anything a read of the adapter runs, through its helpers, lambdas
-and async state machines, names an `AppWriteToken` or a `WritePurpose`, or calls `WorkflowRuns` or `RerunFailedJobs`, the two
+and async state machines, names an `AppWriteToken` or a `WritePurpose`, or calls `WorkflowRuns`, `FailedJobs` or `RerunFailedJobs`, the three
 operations that ask for a key themselves and so are not reads. `AppWriteTokenTests` holds
 each purpose's request body, that only `PushCi` and `MergeCi` name `workflows`, only `RerunCi` names `actions` and the read
 token never does, and only a bring in takes `MergeCi`, and that only the two issuers make a key.
@@ -2251,6 +2251,30 @@ attempt's failure, and records the head `failed` and the owner's while its re-ru
 starting. The window is one request long and fails closed, so it is accepted rather than guarded,
 which would need a read of the workflow runs' attempts on every later check of the head.
 
+**Why CI failed is read.** Once CI has failed for good on a head, whatever kept it from being run
+again, Dev flow reads why before the card or the feature waits for the owner, so what failed is
+known without opening GitHub, and the next cards can show it and start a fix from it.
+
+- *At the one place failed CI is decided.* `CiReruns.Answer` decides failed CI on a head for a
+  card and a feature; a wait it answers not tried again is "failed for good", so `CiFailures.Read`
+  runs there, after the re-run is decided, and the decision itself is unchanged: nothing read from
+  a log can let anything merge, nor change who a card or a feature waits for. The one wait it adds
+  is "Dev flow is reading why CI failed; it tries again each minute", while a log cannot be read,
+  for 10 minutes from the first try, which a row `reading` remembers across restarts; then the wait
+  is as it was, so GitHub's storage failing costs the owner 10 minutes, never the card.
+- *Once per head, and bounded.* `ci_failures` is unique per project and head, as `ci_reruns` is,
+  and a row settled is never written again, so a feature read each minute reads its logs once. At
+  most 10 jobs are read, and the last 5 MB of each log, kept in a ring as it is read, since the end
+  of a log is where a test tool sums up, and what is kept is `CheckFailures`' own excerpt, 150 lines
+  and 64,000 characters a job, or the last 100 lines when nothing is recognised.
+- *Only what GitHub Actions ran.* A status or another app's check run has no log Dev flow can read,
+  and an installation that has not granted Actions is not asked: both keep the names alone, as
+  before.
+
+The text functions it uses, `CheckFailures` and `ValueScrub`, live in `DevFlow.Protocol` because
+the worker shares them; they read no report and no agent's words, so `NoLanguageModelDecides` names
+them as the two allowed on the merge check's path.
+
 **Sometimes.** The spec's round 2 left "what 'sometimes' means" open, and #331 left it to this
 part. A card's pull request waits for the owner on `sometimes` when any condition he ticked holds,
 the first deciding, and merges as with `never` otherwise. Each condition is a reason a person would
@@ -3313,6 +3337,19 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   record, tied to its commit. `MergeCheckTests.NoLanguageModelDecides` walks everything the check
   and its caller run in Dev flow's code and fails if any of it names a type of the briefs, the
   worker protocol, the agent's report, the jobs, the workers, the Claude login or the recipes.
+- **A failed job's log is fetched without the key, and kept scrubbed.** GitHub answers a job's log
+  with a redirect to a short lived address on its storage, signed in itself. A client that followed
+  it by itself would carry the request on, and while .NET drops `Authorization` on a redirect to
+  another host, nothing would stop a redirect to plain `http` or a second hop. So the adapter asks
+  for the log through a client of its own, `github-logs`, which follows no redirect, has no address
+  and no header of its own, and is asked the `Location` once, only when it is an absolute `https`
+  address, with nothing but that address: no key, no user agent and no API version, so nothing
+  sent says whose log it is. Anything else is unavailable. Accepted: the address itself is
+  GitHub's, and who holds it can read the log until it expires, as anyone with the link could. A
+  log is a project's data, and may print a value the owner gave: it is scrubbed with the project's
+  values, `ValueScrub`, whole, before anything of it is cut or stored, and it is data, never an
+  instruction, as a check's output is. What scrubbing does not find, a value printed transformed,
+  is the risk accepted for a project's values below.
 - **CI that never reports is not a pass.** No check run and no status on the commit is waited for
   30 minutes from the push and then left to the owner, "CI did not report"; any conclusion but
   `success`, `skipped` or `neutral`, a status `failure` or `error`, refuses with its name; CI where
