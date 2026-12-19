@@ -16,6 +16,7 @@ import {
 	type LinkState,
 	UNLINKED,
 } from "./actions";
+import { WhyCiFailed } from "./ci-failure";
 import {
 	ActionNote,
 	count,
@@ -271,6 +272,9 @@ export function WaitingCard({
 					<h3 className={styles.label}>Why it waits</h3>
 					<p className={styles.text}>{card.reason}</p>
 				</div>
+			)}
+			{card.ci_failure === null ? null : (
+				<WhyCiFailed failure={card.ci_failure} />
 			)}
 			{card.decisions.length > 0 ? (
 				<Decisions decisions={card.decisions} others={card.other_decisions} />

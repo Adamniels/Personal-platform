@@ -11,6 +11,7 @@ import { Status } from "@platform/ui";
 import { useId } from "react";
 import type { ActionsApi, LinkState } from "./actions";
 import { stateWord } from "./cards";
+import { WhyCiFailed } from "./ci-failure";
 import {
 	ArrowLink,
 	Detail,
@@ -142,6 +143,9 @@ export function WaitingFeature({
 			}
 		>
 			<Tiles tiles={featureTiles(feature)} />
+			{feature.ci_failure === null ? null : (
+				<WhyCiFailed failure={feature.ci_failure} />
+			)}
 			<ArrowLink href={featurePath(feature.project_id, feature.number)}>
 				Open the feature
 			</ArrowLink>
