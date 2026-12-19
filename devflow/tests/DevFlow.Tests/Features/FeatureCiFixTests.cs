@@ -201,6 +201,16 @@ public sealed class FeatureCiFixTests
         Assert.Single(await FeatureFixing.Runs(jobs));
         Assert.Equal(1, (await FeatureFixing.Row(jobs)).FixRound);
 
+        // Its page and "Waiting for you" show each answer under the job it answers.
+        var story = await FeatureMerging.Story(jobs);
+        var shown = Assert.Single(story["ci_failures"]!.AsArray())!;
+        Assert.Equal(
+            [("dotnet (devflow)", "Not the feature's: the test fails only sometimes, on the clock."), ("ci-ok", "Not the feature's.")],
+            shown["jobs"]!.AsArray().Select(job => ((string)job!["name"]!, (string?)job["answer"])));
+        var item = await FeatureMerging.Item(jobs);
+        Assert.Equal("CI failed: ci-ok; the developer changed nothing", (string)item["reason"]!);
+        Assert.Equal("Not the feature's.", (string?)item["ci_failure"]!["jobs"]![1]!["answer"]);
+
         // The owner's comment on its pull request still sends it back, answering his comment alone.
         Fixed.Comment(jobs, await FeatureMerging.Pull(jobs), Jobs.Jobs.Owner, "The clock test is ours: fix it here.");
         await Reviewing.ReadAgain(jobs);

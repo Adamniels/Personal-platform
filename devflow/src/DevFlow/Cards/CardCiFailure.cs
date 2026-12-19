@@ -40,12 +40,12 @@ public static class CardCiFailures
     public const string GitHub = "https://github.com/";
 
     /// <summary>The replies of the fix that answered a row, as SQL over <c>ci_failures</c>: the
-    /// newest fix of it that succeeded, whose report Dev flow checked against the row's labels; null
+    /// newest fix of it that succeeded, a card's or a whole feature's, whose report Dev flow checked against the row's labels; null
     /// when none did.</summary>
     private const string Answers = """
         (SELECT (r.report->'replies')::text FROM runs r
          WHERE r.project_id = ci_failures.project_id AND r.fix_ci_failure_id = ci_failures.id
-           AND r.kind = 'fix' AND r.result = 'succeeded'
+           AND r.kind IN ('fix', 'feature_fix') AND r.result = 'succeeded'
          ORDER BY r.finished_at DESC, r.id DESC LIMIT 1)
         """;
 
