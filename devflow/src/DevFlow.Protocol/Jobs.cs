@@ -226,6 +226,9 @@ public sealed record JobReview(string Commit, JsonElement Report, CheckResult Ch
 /// <c>to</c>; one stored before replies named labels holds its <c>finding</c> in its own words
 /// instead.</param>
 /// <param name="FixedCommit">The commit the fix left on the branch.</param>
+/// <param name="CiJobs">The GitHub Actions jobs that failed for good on the approved head and
+/// started the round, each under its label, <c>F1</c> and so on, with the lines Dev flow kept of its
+/// log; empty when failed CI did not start it.</param>
 public sealed record JobRound(
     int? Round,
     string? ReviewedCommit,
@@ -234,7 +237,16 @@ public sealed record JobRound(
     IReadOnlyList<JobRoundFinding> Findings,
     IReadOnlyList<JobRoundComment> Comments,
     JsonElement Replies,
-    string FixedCommit);
+    string FixedCommit,
+    IReadOnlyList<JobRoundCiJob>? CiJobs = null);
+
+/// <summary>A GitHub Actions job that failed in an earlier round, under the label its fix brief
+/// gave it, <c>F1</c> and so on: its name and the lines Dev flow kept of its log, which are the
+/// project's output and data.</summary>
+/// <param name="Label">Its label, which a reply names in <c>to</c>.</param>
+/// <param name="Name">The job's name.</param>
+/// <param name="Lines">The lines kept: those that show what failed, or the log's last lines.</param>
+public sealed record JobRoundCiJob(string Label, string Name, string Lines);
 
 /// <summary>A review's finding in an earlier round, under the label its fix brief gave it,
 /// <c>B1</c> or <c>N1</c> and so on, with the finding's fields as the verdict's form holds

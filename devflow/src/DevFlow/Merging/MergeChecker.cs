@@ -111,6 +111,27 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
                 if (card.Due && FailedCi(facts, decision) is { } failed)
                 {
                     decision = await reruns.Answer(userId, projectId, repository, facts.Head!.Commit, failed, CiRerunOf.Card(card.Number), cancellationToken);
+
+                    // Failed for good, with its logs read: the card goes back to its developer as a
+                    // fix round, or, with none left, waits for the owner saying so. A status or
+                    // another app's check that failed has no log Dev flow reads, and waits as before.
+                    if (decision is MergeDecision.Wait { TryAgain: false } && read.CiWait is { Reason: var ciFailed }
+                        && facts.CheckRuns is CodeHostResult<IReadOnlyList<CheckRun>>.Found { Value: var runs }
+                        && facts.Statuses is CodeHostResult<IReadOnlyList<CommitStatus>>.Found { Value: var statuses }
+                        && Fixing.CiFixes.OnlyActions(runs, statuses))
+                    {
+                        switch (await Fixing.CiFixes.Start(database, userId, projectId, card.Number, card.PullRequest, facts.Head!.Commit, ciFailed, time.GetUtcNow(), cancellationToken))
+                        {
+                            case Fixing.CiFixStart.Started:
+                                LogCiFix(log, projectId, card.Number);
+                                continue;
+                            case Fixing.CiFixStart.UsedUp:
+                                decision = new MergeDecision.Wait(Fixing.FixRounds.CiUsedUp(ciFailed), TryAgain: false);
+                                break;
+                            default:
+                                break;
+                        }
+                    }
                 }
                 else if (card.Due && read.Mergeable is { } passed)
                 {
@@ -469,6 +490,9 @@ public sealed partial class MergeChecker(UserDb database, ICodeHost host, AppMer
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Card {Card} of project {Project} is not merged and waits for its owner: {Reason}")]
     private static partial void LogWaits(ILogger logger, Guid project, int card, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "CI failed for good on card {Card} of project {Project}; it goes back to its developer as a fix round")]
+    private static partial void LogCiFix(ILogger logger, Guid project, int card);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "CI moved on the head card {Card} of project {Project} waits on; it is due for the merge check again")]
     private static partial void LogCiMoved(ILogger logger, Guid project, int card);
