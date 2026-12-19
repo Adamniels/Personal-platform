@@ -93,7 +93,7 @@ internal static class Form
         {
             if (!old.ContainsKey(at) && !ReportReply.IsLabel(replies[at].To))
             {
-                return $"replies: \"{replies[at].To}\" is not a label; `to` names one the brief gave, such as B1, N1 or C1";
+                return $"replies: \"{replies[at].To}\" is not a label; `to` names one the brief gave, such as B1, N1, C1 or F1";
             }
         }
 
