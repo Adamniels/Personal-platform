@@ -270,6 +270,14 @@ adapter" in `devflow/README.md`:
   failed on its first attempt. The adapter reads `id`, `name`, `status`, `conclusion` and
   `run_attempt`; the test makes a second page from it for the other cases. Running failed jobs
   again answers `201` with no body, so nothing is recorded for it.
+- `workflow-jobs.json`, written on 2026 12 19 in the shape GitHub documents for `GET
+  /repos/{owner}/{repo}/actions/runs/{run_id}/jobs?filter=latest`, for the recorded run above,
+  since the worker that added it does not reach GitHub: the run's jobs `changes`, which passed,
+  and `dotnet (devflow)` and `ci-ok`, which failed. Recording it as the bot, with `gh api
+  'repos/Adamniels/Personal-platform/actions/runs/47097112054/jobs?filter=latest'`, replaces it.
+  The adapter reads `id`, `name`, `conclusion` and `html_url`; the test makes other runs' jobs
+  from it. A job's log, `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs`, answers `302` to
+  a short lived address on GitHub's storage, whose plain text nothing here records.
 
 What handing out a conflict reads, for the slice "Resolving a conflict", read by
 `devflow/tests/DevFlow.Tests/GitHub/GitHubJobReadTests.cs`; see "A conflict" in

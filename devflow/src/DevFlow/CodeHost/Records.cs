@@ -122,6 +122,37 @@ public sealed record CheckRun(string Name, CheckStatus Status, CheckConclusion? 
 /// <param name="Attempt">Its latest attempt, 1 for the first; each run again adds one.</param>
 public sealed record WorkflowRun(long Id, string Name, CheckStatus Status, CheckConclusion? Conclusion, int Attempt);
 
+/// <summary>
+/// A GitHub Actions job that failed or timed out on the latest attempt of a workflow run that did,
+/// as <see cref="ICodeHost.FailedJobs"/> reads it, with the last part of its log. See "Failed CI is
+/// run again once" in devflow/README.md.
+/// </summary>
+/// <param name="Id">Its id on the host.</param>
+/// <param name="Name">Its name, such as <c>dotnet (devflow)</c>.</param>
+/// <param name="Address">Where a person reads it on the host's site.</param>
+/// <param name="Log">Its log as the host keeps it: the last <see cref="MostLogBytes"/> of it, from
+/// the first whole line in them, when it is longer; empty when the host keeps none.</param>
+public sealed record FailedJob(long Id, string Name, Uri Address, string Log)
+{
+    /// <summary>The most jobs read for a commit, the first ones: those past it are left out.</summary>
+    public const int MostJobs = 10;
+
+    /// <summary>The most bytes of a job's log read, its last ones: 5 MB.</summary>
+    public const int MostLogBytes = 5 * 1024 * 1024;
+
+    /// <summary>The text of <paramref name="tail"/>, the last bytes of a log, as UTF-8: from the
+    /// first whole line in them when <paramref name="cut"/>, since the first is part of one.</summary>
+    public static string Text(ReadOnlySpan<byte> tail, bool cut)
+    {
+        if (cut && tail.IndexOf((byte)'\n') is var newline and >= 0)
+        {
+            tail = tail[(newline + 1)..];
+        }
+
+        return System.Text.Encoding.UTF8.GetString(tail);
+    }
+}
+
 /// <summary>A file's bytes as they were at a commit, and that commit.</summary>
 /// <param name="Content">The file's bytes, as they are.</param>
 /// <param name="Commit">The full id of the commit they were read at.</param>

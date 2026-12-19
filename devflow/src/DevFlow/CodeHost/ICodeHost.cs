@@ -173,6 +173,18 @@ public interface ICodeHost
     Task<CodeHostResult<IReadOnlyList<WorkflowRun>>> WorkflowRuns(Guid userId, Repository repository, string commit, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The jobs that failed or timed out on the latest attempt of each GitHub Actions workflow run on
+    /// <paramref name="commit"/> that failed or timed out, the runs by id and their jobs as the host
+    /// lists them, at most <see cref="FailedJob.MostJobs"/>, each with the last
+    /// <see cref="FailedJob.MostLogBytes"/> of its log: the whole list or a failure, never part of
+    /// it. Read as the app with a <see cref="WritePurpose.RerunCi"/> key the code host asks for
+    /// itself, as <see cref="WorkflowRuns"/> is; not found when that key is, or the repository is
+    /// not there. A log is fetched from where the host sends the reader on to, with no key. None
+    /// when no workflow run on the commit failed.
+    /// </summary>
+    Task<CodeHostResult<IReadOnlyList<FailedJob>>> FailedJobs(Guid userId, Repository repository, string commit, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Runs the failed jobs of the workflow run <paramref name="runId"/> again, with every job that
     /// depends on them, as its next attempt, as the app with a <see cref="WritePurpose.RerunCi"/> key
     /// the code host asks for itself. Written when the host took it; refused with the host's status
