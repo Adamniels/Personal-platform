@@ -123,7 +123,7 @@ public static partial class RunStore
         var waiting = (await transaction.Connection!.QueryAsync<TriedRun>(new CommandDefinition(
             """
             SELECT r.id AS RunId, r.card_number AS Card, r.kind AS Kind, r.fix_round AS FixRound,
-                   r.fix_recheck_id IS NOT NULL AS AnswersRecheck,
+                   r.fix_recheck_id IS NOT NULL AS AnswersRecheck, r.fix_ci_failure_id IS NOT NULL AS AnswersCi,
                    coalesce((SELECT c.fix_rounds FROM cards c WHERE c.project_id = r.project_id AND c.number = r.card_number), 0) AS RoundsUsed,
                    t.commit AS Commit, t.state AS State, t.exit_code AS ExitCode, t.output AS Output,
                    (SELECT x.check_command FROM runs x WHERE x.project_id = t.project_id AND x.trial_id = t.id) AS Command,
@@ -181,7 +181,7 @@ public static partial class RunStore
                 continue;
             }
 
-            await MoveCard(transaction, projectId, run.Card, run.Kind, run.FixRound, run.AnswersRecheck, mostRounds, ending, ["checking"], now, cancellationToken);
+            await MoveCard(transaction, projectId, run.Card, run.Kind, run.FixRound, run.AnswersRecheck, run.AnswersCi, mostRounds, ending, ["checking"], now, cancellationToken);
         }
     }
 
@@ -226,5 +226,5 @@ public static partial class RunStore
     /// <paramref name="kind"/>, see <see cref="WaitForTrial"/>.</summary>
     private static string WaitingIn(string kind) => kind == Job.Recheck ? "waiting_for_owner" : "checking";
 
-    private sealed record TriedRun(Guid RunId, int Card, string Kind, int? FixRound, bool AnswersRecheck, int RoundsUsed, string Commit, string State, int? ExitCode, string? Output, string? Command, string? Failures, int LostInARow, bool Waits);
+    private sealed record TriedRun(Guid RunId, int Card, string Kind, int? FixRound, bool AnswersRecheck, bool AnswersCi, int RoundsUsed, string Commit, string State, int? ExitCode, string? Output, string? Command, string? Failures, int LostInARow, bool Waits);
 }

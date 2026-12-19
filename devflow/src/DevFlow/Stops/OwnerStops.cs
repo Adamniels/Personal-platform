@@ -58,7 +58,7 @@ public static class OwnerStops
             var card = await transaction.Connection!.QuerySingleOrDefaultAsync<StoppedCard>(new CommandDefinition(
                 """
                 SELECT state AS State, stopped_by_owner AS ByOwner, stopped_kind AS Kind, stopped_round AS Round,
-                       fix_recheck_id IS NOT NULL AS CheckFailed
+                       fix_recheck_id IS NOT NULL AS CheckFailed, fix_ci_failure_id IS NOT NULL AS CiFailed
                 FROM cards WHERE project_id = @projectId AND number = @number
                 FOR UPDATE
                 """,
@@ -78,7 +78,7 @@ public static class OwnerStops
             var (state, reason) = kind switch
             {
                 Job.Review => ("reviewing", PullRequestOpener.ToReview),
-                Job.Fix => ("fixing", FixRounds.Waiting(card.Round, settings.FixRoundsCard, card.CheckFailed)),
+                Job.Fix => ("fixing", FixRounds.Waiting(card.Round, settings.FixRoundsCard, card.CheckFailed, card.CiFailed)),
                 _ => ("queued", (string?)null),
             };
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
@@ -190,7 +190,7 @@ public static class OwnerStops
     }
 
     /// <summary>A card as running it again reads it.</summary>
-    private sealed record StoppedCard(string State, bool ByOwner, string? Kind, int? Round, bool CheckFailed);
+    private sealed record StoppedCard(string State, bool ByOwner, string? Kind, int? Round, bool CheckFailed, bool CiFailed);
 
     /// <summary>A feature as running it again reads it.</summary>
     private sealed record HeldFeature(string State, string? Reason, bool Held, int? Round, string? DefaultBranch);

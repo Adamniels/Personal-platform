@@ -108,8 +108,14 @@ public sealed class CiFailuresTests
         return (row.State, row.Reason);
     }
 
-    /// <summary>The card built and approved while CI has not reported. Its head.</summary>
-    private static async Task<string> Card(Jobs.Jobs jobs) => (string)(await Merged.Approved(jobs, green: false))["head_commit"]!;
+    /// <summary>The card built and approved while CI has not reported, its project giving a card no
+    /// fix round, so a card whose CI failed for good waits for the owner rather than go back to its
+    /// developer, which CiFixTests covers. Its head.</summary>
+    private static async Task<string> Card(Jobs.Jobs jobs)
+    {
+        await Merged.Sql(jobs, "UPDATE project_settings SET fix_rounds_card = 0 WHERE project_id = @project");
+        return (string)(await Merged.Approved(jobs, green: false))["head_commit"]!;
+    }
 
     /// <summary>The feature published, its review an approve. Its head.</summary>
     private static async Task<string> Feature(Jobs.Jobs jobs)
@@ -154,7 +160,7 @@ public sealed class CiFailuresTests
 
             // It says what it said, and waits for the owner as before; the head's one row holds each
             // job.
-            Assert.Equal(("waiting_for_owner", "CI failed: ci-ok, again after Dev flow ran its failed jobs again"), await CardState(jobs));
+            Assert.Equal(("waiting_for_owner", DevFlow.Fixing.FixRounds.CiUsedUp("CI failed: ci-ok")), await CardState(jobs));
             Assert.False(await Merged.Due(jobs));
             var row = Assert.Single(await Rows(jobs));
             Assert.Equal((head, (int?)Merged.Card, (int?)null, "read"), (row.HeadCommit, row.CardNumber, row.FeatureNumber, row.State));
@@ -216,7 +222,7 @@ public sealed class CiFailuresTests
             await Merged.Check(jobs);
 
             Assert.Empty(Rerun.Posted(jobs));
-            Assert.Equal(("waiting_for_owner", "CI failed: ci-ok"), await CardState(jobs));
+            Assert.Equal(("waiting_for_owner", DevFlow.Fixing.FixRounds.CiUsedUp("CI failed: ci-ok")), await CardState(jobs));
             var row = Assert.Single(await Rows(jobs));
             Assert.Equal((head, (int?)Merged.Card, "read"), (row.HeadCommit, row.CardNumber, row.State));
             AssertTheTwoJobs(row);
@@ -299,7 +305,7 @@ public sealed class CiFailuresTests
         later.Routes.Time.Advance(TimeSpan.FromMinutes(1));
         await later.Routes.Read(later.Project, Jobs.Jobs.User);
         await Merged.Check(later);
-        Assert.Equal(("waiting_for_owner", "CI failed: ci-ok"), await CardState(later));
+        Assert.Equal(("waiting_for_owner", DevFlow.Fixing.FixRounds.CiUsedUp("CI failed: ci-ok")), await CardState(later));
         var read = Assert.Single(await Rows(later));
         Assert.Equal("read", read.State);
         AssertTheTwoJobs(read);

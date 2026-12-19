@@ -185,9 +185,14 @@ public static partial class RunStore
     /// head, whether or not the fix moved it from the commit it was handed: a fix that argued every
     /// finding, or found the work already on its branch, did its job. A report whose replies do not
     /// answer <paramref name="handed"/>, the labels the fix was handed, does not match its form, see
-    /// <see cref="RepliesCheck"/>.
+    /// <see cref="RepliesCheck"/>. A fix of a round failed CI started, <paramref name="ciFailed"/>
+    /// the CI wait it answers, that names <paramref name="fromCommit"/>, the commit it was handed,
+    /// moved nothing: the review already approves that commit, so it is not reviewed again, and the
+    /// card waits for the owner with <see cref="FixRounds.CiUnchanged"/>, its replies saying why the
+    /// failure is not the card's; it merges only once CI has passed there, see
+    /// <see cref="Fixing.CiFixes"/>.
     /// </summary>
-    public static RunEnding JudgeFix(RunResult result, FindingLabels handed)
+    public static RunEnding JudgeFix(RunResult result, FindingLabels handed, string? ciFailed = null, string? fromCommit = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         if (!result.Succeeded)
@@ -209,6 +214,11 @@ public static partial class RunStore
         if (result.HeadCommit is null)
         {
             return new RunEnding("failed_in_card", NothingPushed, "stopped", Retry: true);
+        }
+
+        if (built.Result == "succeeded" && ciFailed is not null && string.Equals(result.HeadCommit, fromCommit, StringComparison.Ordinal))
+        {
+            return new RunEnding("succeeded", null, "waiting_for_owner", FixRounds.CiUnchanged(ciFailed));
         }
 
         return built.Result == "succeeded" ? new RunEnding("succeeded", null, "reviewing") : built;
@@ -549,7 +559,9 @@ public static partial class RunStore
                        coalesce((SELECT c.fix_rounds FROM cards c WHERE c.project_id = runs.project_id AND c.number = runs.card_number),
                                 (SELECT s.fix_rounds FROM setups s WHERE s.project_id = runs.project_id AND s.number = runs.setup_number), 0) AS RoundsUsed,
                        recipe_version AS RecipeVersion, setup_number AS SetupNumber, credential AS Credential,
-                       fix_review_id AS FixReviewId, owner_comments::text AS OwnerComments, fix_recheck_id AS FixRecheckId
+                       fix_review_id AS FixReviewId, owner_comments::text AS OwnerComments, fix_recheck_id AS FixRecheckId,
+                       fix_ci_failure_id AS FixCiFailureId,
+                       (SELECT c.fix_ci_wait FROM cards c WHERE c.project_id = runs.project_id AND c.number = runs.card_number) AS CiWait
                 FROM runs
                 WHERE id = @runId AND project_id = @projectId AND worker_id = @workerId AND finished_at IS NULL
                 FOR UPDATE OF runs
@@ -587,14 +599,14 @@ public static partial class RunStore
             // What a fix, of a card, a feature or a setup, was handed, as the run recorded it, which its
             // replies must answer; a setup's first run, from no commit, is no fix.
             var handed = run.Kind is Job.Fix or Job.FeatureFix || (run.Kind == Setup.SetupRunStore.SetupKind && run.FromCommit is not null)
-                ? await RepliesCheck.Handed(transaction, run.Kind, run.FixReviewId, run.OwnerComments, cancellationToken)
+                ? await RepliesCheck.Handed(transaction, projectId, run.Kind, run.FixReviewId, run.OwnerComments, run.FixCiFailureId, cancellationToken)
                 : null;
             // A stop is judged by nothing the run holds: the owner ended it.
             var ending = result.Stopped ? new RunEnding(StoppedByOwner, StoppedByYou, "stopped") : run.Kind switch
             {
                 // The rounds as the project has them now, so a change takes effect at this verdict.
                 Job.Review => JudgeReview(result, run.RoundsUsed, settings.FixRoundsCard),
-                Job.Fix => JudgeFix(result, handed!),
+                Job.Fix => JudgeFix(result, handed!, run.FixCiFailureId is null ? null : run.CiWait ?? Merging.MergeCheck.CiFailed("its checks"), run.FromCommit),
                 Job.Conflict => JudgeConflict(result, run.FromCommit!),
                 Job.FeatureReview => JudgeFeatureReview(result),
                 Job.FeatureFix => JudgeFeatureFix(result, handed!),
@@ -822,14 +834,29 @@ public static partial class RunStore
                 Job.Fix => Fixing,
                 _ => Building,
             };
-            var moved = await MoveCard(transaction, projectId, card, run.Kind, run.FixRound, run.FixRecheckId is not null, settings.FixRoundsCard, ending, running, now, cancellationToken);
+            var moved = await MoveCard(transaction, projectId, card, run.Kind, run.FixRound, run.FixRecheckId is not null, run.FixCiFailureId is not null, settings.FixRoundsCard, ending, running, now, cancellationToken);
+
+            if (moved && run.Kind == Job.Fix && ending.CardState == "waiting_for_owner" && run.FixCiFailureId is not null)
+            {
+                // A fix of failed CI that moved nothing: the owner's, waiting on CI at the head it
+                // failed on, which the merge check reads each minute and which merges nothing until it
+                // has passed there; its CI is not handed to an agent again at that commit.
+                await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                    """
+                    UPDATE cards SET merge_check_due = false, ci_wait_commit = @head, ci_wait = @ciWait
+                    WHERE project_id = @projectId AND number = @number
+                    """,
+                    new { projectId, number = card, head = run.FromCommit, ciWait = run.CiWait ?? Merging.MergeCheck.CiFailed("its checks") },
+                    transaction,
+                    cancellationToken: cancellationToken));
+            }
 
             if (moved && review && ending.CardState == "fixing")
             {
                 // The round the changes start, and the review its fix answers, with no comment yet.
                 await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                     """
-                    UPDATE cards SET fix_rounds = @round, fix_round = @round, fix_review_id = @runId, fix_recheck_id = NULL, fix_comments = NULL
+                    UPDATE cards SET fix_rounds = @round, fix_round = @round, fix_review_id = @runId, fix_recheck_id = NULL, fix_ci_failure_id = NULL, fix_comments = NULL
                     WHERE project_id = @projectId AND number = @number
                     """,
                     new { projectId, number = card, round = run.RoundsUsed + 1, runId },
@@ -863,17 +890,17 @@ public static partial class RunStore
                 return [];
             }
 
-            var lost = (await transaction.Connection!.QueryAsync<(Guid, int?, string, int?, int?, bool)>(new CommandDefinition(
+            var lost = (await transaction.Connection!.QueryAsync<(Guid, int?, string, int?, int?, bool, bool)>(new CommandDefinition(
                 """
                 UPDATE runs r SET finished_at = @now, result = 'lost', reason = @reason
                 WHERE r.project_id = @projectId AND r.finished_at IS NULL
                   AND coalesce(r.last_heard_at, r.started_at) <= @heardBefore
-                RETURNING r.id, r.card_number, r.kind, r.fix_round, r.feature_number, r.fix_recheck_id IS NOT NULL
+                RETURNING r.id, r.card_number, r.kind, r.fix_round, r.feature_number, r.fix_recheck_id IS NOT NULL, r.fix_ci_failure_id IS NOT NULL
                 """,
                 new { projectId, now, reason = LostReason, heardBefore = now - Silence },
                 transaction,
                 cancellationToken: cancellationToken))).ToList();
-            foreach (var (id, card, kind, round, feature, checkFailed) in lost)
+            foreach (var (id, card, kind, round, feature, checkFailed, ciFailed) in lost)
             {
                 // A lost run lies outside the card: it never counts against it, and its project waits.
                 await ProjectWaits.Failed(transaction, projectId, userId, LostReason, null, now, cancellationToken);
@@ -917,7 +944,7 @@ public static partial class RunStore
                 var (running, state, reason) = kind switch
                 {
                     Job.Review => (UnderReview, "reviewing", PullRequestOpener.ToReview),
-                    Job.Fix => (Fixing, "fixing", FixRounds.Waiting(round, settings.FixRoundsCard, checkFailed)),
+                    Job.Fix => (Fixing, "fixing", FixRounds.Waiting(round, settings.FixRoundsCard, checkFailed, ciFailed)),
                     _ => (Building, "queued", (string?)null),
                 };
                 await EndCard(transaction, projectId, number, running, state, reason, now, cancellationToken);
@@ -1034,7 +1061,7 @@ public static partial class RunStore
     /// a fix round's from <paramref name="fixRound"/> of <paramref name="mostRounds"/>. Whether it
     /// was moved.
     /// </summary>
-    private static async Task<bool> MoveCard(NpgsqlTransaction transaction, Guid projectId, int number, string kind, int? fixRound, bool fixAnswersRecheck, int mostRounds, RunEnding ending, string[] running, DateTimeOffset now, CancellationToken cancellationToken)
+    private static async Task<bool> MoveCard(NpgsqlTransaction transaction, Guid projectId, int number, string kind, int? fixRound, bool fixAnswersRecheck, bool fixAnswersCi, int mostRounds, RunEnding ending, string[] running, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (ending.Retry)
         {
@@ -1057,7 +1084,7 @@ public static partial class RunStore
             "checking" => Built,
             "reviewing" => PullRequestOpener.ToReview,
             "waiting_for_owner" => MergeCheck.Checking,
-            "fixing" => FixRounds.Waiting(fixRound, mostRounds, fixAnswersRecheck),
+            "fixing" => FixRounds.Waiting(fixRound, mostRounds, fixAnswersRecheck, fixAnswersCi),
             _ => ending.Reason,
         };
         var moved = await EndCard(transaction, projectId, number, running, ending.CardState, cardReason, now, cancellationToken);
@@ -1193,7 +1220,7 @@ public static partial class RunStore
         : char.IsHighSurrogate(reason[MostReason - 1]) && char.IsLowSurrogate(reason[MostReason]) ? reason[..(MostReason - 1)]
         : reason[..MostReason];
 
-    private sealed record HeldRun(int? CardNumber, int? FeatureNumber, string Branch, string Base, string Kind, string? HeadCommit, string? FromCommit, string? DefaultCommit, int? FixRound, int RoundsUsed, string? RecipeVersion, int? SetupNumber, string Credential, Guid? FixReviewId, string? OwnerComments, Guid? FixRecheckId);
+    private sealed record HeldRun(int? CardNumber, int? FeatureNumber, string Branch, string Base, string Kind, string? HeadCommit, string? FromCommit, string? DefaultCommit, int? FixRound, int RoundsUsed, string? RecipeVersion, int? SetupNumber, string Credential, Guid? FixReviewId, string? OwnerComments, Guid? FixRecheckId, Guid? FixCiFailureId, string? CiWait);
 
     /// <summary>
     /// Moves a feature whose conflict run has just ended to <paramref name="ending"/>'s state, only
@@ -1303,6 +1330,7 @@ public static partial class RunStore
                         fix_round = CASE WHEN @fixing THEN @round ELSE fix_round END,
                         fix_review_id = CASE WHEN @fixing THEN NULL ELSE fix_review_id END,
                         fix_recheck_id = CASE WHEN @fixing THEN @runId ELSE fix_recheck_id END,
+                        fix_ci_failure_id = CASE WHEN @fixing THEN NULL ELSE fix_ci_failure_id END,
                         fix_comments = CASE WHEN @fixing THEN NULL ELSE fix_comments END
                     WHERE project_id = @projectId AND number = @number
                     """,

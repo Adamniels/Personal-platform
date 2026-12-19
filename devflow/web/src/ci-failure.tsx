@@ -1,7 +1,8 @@
 // "Why CI failed", shared by a card's page, a feature's page and "Waiting for you": the GitHub
 // Actions jobs that failed for good on a head, as Dev flow read them from their logs, each a row
 // with its name, "Open on GitHub" and its lines in the mono font, the first open and the others
-// folded. Every line is the log's own, scrubbed of the project's values, and shown as text. See
+// folded, and under a job the developer's answer to it when failed CI sent the card back. Every
+// line is the log's own, scrubbed of the project's values, and shown as text. See
 // "Failed CI is run again once" and "A card's page" in devflow/README.md.
 import { useId, useState } from "react";
 import type { components } from "./api/schema";
@@ -50,8 +51,9 @@ export function WhyCiFailed({
 	);
 }
 
-/** A job: its name, which opens and folds its lines, its link, and when
- * open its lines, said to be the log's last when nothing was recognised. */
+/** A job: its name, which opens and folds its lines, its link, when
+ * open its lines, said to be the log's last when nothing was recognised,
+ * and the developer's answer to it, open or folded. */
 function JobRow({ job, open }: { job: Job; open: boolean }) {
 	const [showing, setShowing] = useState(open);
 	const id = useId();
@@ -87,6 +89,12 @@ function JobRow({ job, open }: { job: Job; open: boolean }) {
 						<p className={styles.note}>{NOT_RECOGNISED}</p>
 					)}
 					<pre className={styles.lines}>{job.lines}</pre>
+				</div>
+			) : null}
+			{job.answer ? (
+				<div className={styles.answer}>
+					<p className={styles.said}>The developer said</p>
+					<p className={styles.words}>{job.answer}</p>
 				</div>
 			) : null}
 		</li>

@@ -67,7 +67,9 @@ public sealed record ClaimedReview(Guid RunId, int Number, string Title, string 
 /// <param name="Comments">The owner's comments it answered, as a JSON array.</param>
 /// <param name="Replies">The fix report's replies as JSON.</param>
 /// <param name="FixedCommit">The commit the fix left.</param>
-public sealed record EarlierRound(int? Round, string? ReviewedCommit, string? Verdict, string? Summary, string? Findings, string Comments, string Replies, string FixedCommit);
+/// <param name="CiJobs">The jobs of the <c>ci_failures</c> row it answered, as stored, null when
+/// failed CI did not start it.</param>
+public sealed record EarlierRound(int? Round, string? ReviewedCommit, string? Verdict, string? Summary, string? Findings, string Comments, string Replies, string FixedCommit, string? CiJobs);
 
 /// <summary>A card taken for a fix, with the run made for it and what the fix answers.</summary>
 /// <param name="RunId">The fix run's id, the job's.</param>
@@ -90,7 +92,9 @@ public sealed record EarlierRound(int? Round, string? ReviewedCommit, string? Ve
 /// <param name="Recheck">The recheck whose failed check started its round, null when none did.</param>
 /// <param name="Trial">The trial of the card's own recipe that was that recheck's check, in its
 /// place, null when none was.</param>
-public sealed record ClaimedFix(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptReview? Review, IReadOnlyList<string> Comments, BriefFeature? Feature = null, BriefReading? Reading = null, BriefEarlierTry? Earlier = null, BriefFailedCheck? Recheck = null, BriefFailedTrial? Trial = null);
+/// <param name="Ci">The CI that failed for good on its approved head and started its round, with
+/// the jobs Dev flow read, null when it did not.</param>
+public sealed record ClaimedFix(Guid RunId, int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, string? Report, KeptReview? Review, IReadOnlyList<string> Comments, BriefFeature? Feature = null, BriefReading? Reading = null, BriefEarlierTry? Earlier = null, BriefFailedCheck? Recheck = null, BriefFailedTrial? Trial = null, BriefFailedCi? Ci = null);
 
 /// <summary>A feature taken to resolve its conflict with the default branch, with the run made for
 /// it.</summary>
@@ -646,7 +650,8 @@ public static class JobStore
             """
             SELECT f.fix_round AS Round, v.reviewed_commit AS ReviewedCommit, v.verdict AS Verdict, v.summary AS Summary,
                    v.findings::text AS Findings, coalesce(f.owner_comments, '[]'::jsonb)::text AS Comments,
-                   coalesce(f.report->'replies', '[]'::jsonb)::text AS Replies, f.head_commit AS FixedCommit
+                   coalesce(f.report->'replies', '[]'::jsonb)::text AS Replies, f.head_commit AS FixedCommit,
+                   (SELECT c.jobs::text FROM ci_failures c WHERE c.project_id = f.project_id AND c.id = f.fix_ci_failure_id) AS CiJobs
             FROM runs f
             LEFT JOIN reviews v ON v.project_id = f.project_id AND v.run_id = f.fix_review_id
             WHERE f.project_id = @projectId AND f.card_number = @number AND f.kind = 'fix' AND f.result = 'succeeded'
@@ -676,6 +681,7 @@ public static class JobStore
             $"""
             SELECT cards.number AS Number, cards.picked_title AS Title, cards.picked_body AS Body, b.branch AS Branch, b.base AS Base,
                    {BranchHeadOf} AS FromCommit, cards.fix_round AS Round, cards.fix_review_id AS ReviewId, cards.fix_recheck_id AS RecheckId,
+                   cards.fix_ci_failure_id AS CiFailureId,
                    coalesce(cards.fix_comments, '[]'::jsonb)::text AS Comments,
                    (SELECT r.report::text FROM runs r
                     WHERE r.project_id = cards.project_id AND r.card_number = cards.number AND r.kind IN ('build', 'fix') AND r.result = 'succeeded'
@@ -720,19 +726,25 @@ public static class JobStore
             : null;
         var recheck = failed is { Tried: false, ExitCode: { } exitCode } ? new BriefFailedCheck(failed.Command ?? check, exitCode, failed.Output, failed.Commit, failed.Base) : null;
         var trial = failed is { Tried: true } ? new BriefFailedTrial(failed.Commit, failed.ExitCode, failed.Output) : null;
+        // A round failed CI started carries the jobs Dev flow kept of that head, in their order, the
+        // order their F labels follow.
+        var ci = card.CiFailureId is { } ciFailureId
+            ? await Fixing.CiFixes.Failed(transaction, projectId, ciFailureId, cancellationToken)
+            : null;
         var comments = JsonSerializer.Deserialize<List<string>>(card.Comments) ?? [];
         var claimed = new ClaimedFix(Guid.CreateVersion7(now), card.Number, card.Title, card.Body, card.Branch, card.Base, card.FromCommit, card.Round, card.Report, review, comments,
             await FeatureOf(transaction, projectId, card.Number, cancellationToken),
             new BriefReading(await Readings.ReadingStore.NoteOfCard(transaction, projectId, card.Number, cancellationToken), []),
             await EarlierTries.OfCard(transaction, projectId, card.Number, card.Branch, cancellationToken),
             recheck,
-            trial);
+            trial,
+            ci);
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO runs (id, project_id, user_id, card_number, worker_id, kind, branch, base, check_command, from_commit, fix_round,
-                              fix_review_id, fix_recheck_id, owner_comments, started_at, run_minutes)
+                              fix_review_id, fix_recheck_id, fix_ci_failure_id, owner_comments, started_at, run_minutes)
             VALUES (@id, @projectId, @userId, @number, @workerId, 'fix', @branch, @baseBranch, @check, @fromCommit, @round, @reviewId,
-                    @recheckId, @comments::jsonb, @now, @minutes)
+                    @recheckId, @ciFailureId, @comments::jsonb, @now, @minutes)
             """,
             new
             {
@@ -749,6 +761,7 @@ public static class JobStore
                 round = claimed.Round,
                 reviewId = card.ReviewId,
                 recheckId = recheck is null ? null : card.RecheckId,
+                ciFailureId = ci is null ? null : card.CiFailureId,
                 comments = comments.Count == 0 ? null : card.Comments,
                 now,
             },
@@ -1059,7 +1072,7 @@ public static class JobStore
             """
             SELECT f.fix_round AS Round, v.reviewed_commit AS ReviewedCommit, v.verdict AS Verdict, v.summary AS Summary,
                    v.findings::text AS Findings, coalesce(f.owner_comments, '[]'::jsonb)::text AS Comments,
-                   coalesce(f.report->'replies', '[]'::jsonb)::text AS Replies, f.head_commit AS FixedCommit
+                   coalesce(f.report->'replies', '[]'::jsonb)::text AS Replies, f.head_commit AS FixedCommit, NULL::text AS CiJobs
             FROM runs f
             LEFT JOIN feature_reviews v ON v.project_id = f.project_id AND v.run_id = f.fix_review_id
             WHERE f.project_id = @projectId AND f.feature_number = @number AND f.kind = 'feature_fix' AND f.result = 'succeeded'
@@ -1357,7 +1370,7 @@ public static class JobStore
     /// recipe was its check.</summary>
     private sealed record FailedRecheck(string? Command, int? ExitCode, string Output, string Commit, string Base, bool Tried);
 
-    private sealed record ToFix(int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, Guid? ReviewId, Guid? RecheckId, string Comments, string? Report);
+    private sealed record ToFix(int Number, string Title, string Body, string Branch, string Base, string FromCommit, int? Round, Guid? ReviewId, Guid? RecheckId, Guid? CiFailureId, string Comments, string? Report);
 
     private sealed record ToRecheck(int Number, string Title, string Body, string Branch, string Base, string Commit);
 
