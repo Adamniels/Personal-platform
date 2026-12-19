@@ -367,6 +367,12 @@
       },
       "CardCiFailedJob": {
         "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "lines": {
             "type": "string"
           },
@@ -2887,6 +2893,15 @@
       },
       "JobRound": {
         "properties": {
+          "ci_jobs": {
+            "items": {
+              "$ref": "#/components/schemas/JobRoundCiJob"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "comments": {
             "items": {
               "$ref": "#/components/schemas/JobRoundComment"
@@ -2940,6 +2955,25 @@
           "comments",
           "replies",
           "fixed_commit"
+        ],
+        "type": "object"
+      },
+      "JobRoundCiJob": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "name",
+          "lines"
         ],
         "type": "object"
       },

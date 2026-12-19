@@ -3301,9 +3301,12 @@ def _fix_report(to: str = "B1") -> dict:
     return report
 
 
-def _fake_fix(page: Page, base_url: str, project: str, report: dict) -> dict:
+def _fake_fix(
+    page: Page, base_url: str, project: str, report: dict, leave_no_commit=False
+) -> dict:
     """The fake worker takes the project's next job, a fix of the card on its
-    branch, and ends it with `report` and a passing check. What it answered."""
+    branch, and ends it with `report` and a passing check; with
+    `leave_no_commit`, nothing is pushed. What it answered."""
     fixed = page.request.post(
         "/devflow/api/fake/worker/run",
         data={
@@ -3321,6 +3324,7 @@ def _fake_fix(page: Page, base_url: str, project: str, report: dict) -> dict:
                 "duration_ms": 98000,
                 "stderr": "",
             },
+            "leave_no_commit": leave_no_commit,
         },
         headers={"Origin": base_url},
     )
@@ -4689,6 +4693,9 @@ def test_a_card_shows_why_its_ci_failed(
 ):
     register_and_log_in(page, invite_code, base_url)
     project, head = _ci_failed_and_run_again(page, base_url, devflow_world)
+    # With no fix round to give, it waits for me rather than go back to its
+    # developer.
+    _fix_rounds(page, base_url, project, 0)
     _fails_for_good(page, base_url, devflow_world, project, head)
 
     # Its page shows why, with the head's CI, the first job open; its history
@@ -4715,13 +4722,82 @@ def test_a_card_shows_why_its_ci_failed(
     # "Waiting for you" shows it in the item's detail, under why it waits.
     page.goto("/devflow")
     card = _waiting_card(page)
-    expect(card).to_contain_text(
-        "CI failed: ci-ok, again after Dev flow ran its failed jobs again"
-    )
+    expect(card).to_contain_text("CI failed: ci-ok; the fix rounds are used up")
     section = card.get_by_role("region", name="Why CI failed")
     expect(section).to_be_visible()
     _assert_why_ci_failed(section)
     _look(page, "waiting-ci-failed")
+
+
+def _fix_rounds(page: Page, base_url: str, project: str, rounds: int) -> None:
+    """Sets the project's Fix rounds for a card, keeping every other setting
+    as it is."""
+    current = page.request.get(f"/devflow/api/projects/{project}/settings")
+    assert current.status == 200, current.text()
+    settings = current.json()
+    _waits_for_me(
+        page, base_url, project, settings["waits_for_owner"], fix_rounds_card=rounds
+    )
+
+
+FLAKY = (
+    "Not the card's: TheListIsSortedByDate reads the clock, and fails only"
+    " sometimes, near midnight. Run the job again, or give the test a fixed clock."
+)
+CI_OK = "Not the card's: ci-ok judges the others, and passes once dotnet does."
+
+
+def test_a_card_shows_what_its_developer_said_about_ci(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project, head = _ci_failed_and_run_again(page, base_url, devflow_world)
+
+    # CI fails again, with its two jobs' logs: the next minute reads them,
+    # and the card goes back to its developer, told what failed, who finds
+    # neither job the card's, changes nothing and says why, one reply to each.
+    _stage_ci(
+        page,
+        devflow_world,
+        head,
+        [check_run("ci-ok", "failure")],
+        [workflow_run(CI_RUN, "CI", "failure", attempt=2)],
+        _failed_jobs(),
+    )
+    report = _report()
+    report["replies"] = [{"to": "F1", "answer": FLAKY}, {"to": "F2", "answer": CI_OK}]
+    fixed = _fake_fix(page, base_url, project, report, leave_no_commit=True)
+    assert fixed["head_commit"] == head
+    assert (
+        "This is fix round 1 of 3: the card was reviewed and approved"
+        in (fixed["brief"])
+    )
+    assert "### The CI that failed" in fixed["brief"]
+
+    # It waits for me, and nothing is merged.
+    page.goto("/devflow")
+    card = _waiting_card(page)
+    expect(card).to_contain_text("CI failed: ci-ok; the developer changed nothing")
+    section = card.get_by_role("region", name="Why CI failed")
+    expect(section).to_contain_text(FLAKY)
+    assert not [w for w in _writes(page) if w["kind"] == "merge"]
+
+    # Its page shows each answer under the job it answers.
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+    panel = page.get_by_role("article", name="Why CI failed")
+    jobs = panel.get_by_role("listitem")
+    expect(jobs).to_have_count(2)
+    first = jobs.filter(has=page.get_by_role("button", name="dotnet (fodr)"))
+    second = jobs.filter(has=page.get_by_role("button", name="ci-ok"))
+    expect(first).to_contain_text("The developer said")
+    expect(first).to_contain_text(FLAKY)
+    expect(first).not_to_contain_text(CI_OK)
+    expect(second).to_contain_text(CI_OK)
+    expect(second.locator("pre")).to_have_count(0)
+    expect(page.get_by_role("list", name="How it got here")).to_contain_text(
+        f"It left {head[:7]}, which the review already approved."
+    )
+    _look(page, "card-ci-answered")
 
 
 QUESTIONS = [
