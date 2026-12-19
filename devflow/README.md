@@ -621,6 +621,18 @@ card is on Waiting for you, but for "Run now anyway" under its title. Top to bot
   `questions/<project>/<n>` for `needs_answers`, "It has <n> questions for you before it is
   built." Every other state has none.
 - **The main column**, the package's `Card`s:
+  - "Why CI failed", first, only while the head merging names is one whose failed jobs' logs Dev
+    flow read, the route's newest `ci_failures` entry that is `current`: so it stands with the
+    head's CI while that head is the one that failed, and goes once the head moves on or the card
+    is done. It is `WhyCiFailed` of `src/ci-failure.tsx`, which a feature's page and "Waiting for
+    you" share: a list of the head's jobs, each an inset row with its name, a button that opens and
+    folds its lines, and "Open on GitHub", in a new tab with `rel="noreferrer"`, only when its
+    `url` is on `https://github.com/`; open, its lines in the mono font in a box that wraps rather
+    than scroll sideways and scrolls down inside itself past about twenty lines, as the check's
+    output is shown, every line as text, with "Dev flow did not recognise what failed; these are
+    the log's last lines." above them when `recognised` is false. The first job is open and the
+    others are folded. A head whose logs were not read has no section and says what it did before,
+    the card's reason alone.
   - "The reading", once a reading came back, see "Reading a card": its outcome as a status, "Ready
     to build" `done`, "Built on the recommendations" `idle`, "Built on your answers" or "Too thin
     to build" `failed`, with "Read on <time>" beside it; for a card with questions what they are
@@ -689,6 +701,14 @@ card is on Waiting for you, but for "Run now anyway" under its title. Top to bot
 
     It is `CiRerunLine` of `src/ci-rerun.tsx`, which a feature's page shares. See "Failed CI is
     run again once" under "The merge check".
+
+    Every head with an entry in `ci_failures` has a line too: a head run again keeps its one line
+    above, and one never run again, the project's re-run setting off or the head run again
+    already, has a line of its own by `read_at`, "CI failed on <jobs> at <commit>.", its jobs'
+    names joined with commas, `CiFailureLine` of `src/ci-failure.tsx`. An older head's line, one
+    not `current`, ends with "Show why CI failed", which opens its "Why CI failed" under it,
+    "Hide why CI failed" closing it again; the head's own stands at the top of the main column
+    instead.
 - **The side column**, at a glance and its pictures, which stacks under the main column on phone:
   - "At a glance": for a card Dev flow merged as the app, "The merge" first, "Into <base>, by Dev
     flow as the app." and, muted, "Merge commit <commit> of the approved <commit>, on <time>.";
@@ -1922,7 +1942,9 @@ action, first in its row. Each kind:
   `<command> · exit <code>`, "CI", Passed `on <commit>` when Merge is offered or only the project's
   stop hides it, and Not passed otherwise, "The review", the verdict with
   `on <commit> · <n> blocking` or Not reviewed, and "Decisions", `<n> for you` or None for you with `+<n> it did not need you for`;
-  then "Why it waits" with its reason, "The agent decided", each decision on an inset, the chosen
+  then "Why it waits" with its reason, and under it, while CI has not passed on the head and Dev
+  flow read why it failed there, its `ci_failure`, "Why CI failed", the same `WhyCiFailed` as "A
+  card's page" shows, the first job open; then "The agent decided", each decision on an inset, the chosen
   at weight 500, "Instead of" and "Because" with their prefixes in `--text-3`, and "and <n> more
   it did not need you for" under them, "The reviewer" with the review's summary, and its
   screenshots. Its actions are Merge, Send back and Open on GitHub, with "Merging confirms the
@@ -1933,7 +1955,8 @@ action, first in its row. Each kind:
 - A feature, `src/waiting-feature.tsx`: `feature #<n>`, its pull request and its head when it may
   be merged; why it waits, when it does; the tiles "CI", Passed on its head, which is when merging
   is offered, or Not passed, "The review" as a card's, or Not reviewed, and "Decisions", how many
-  its cards marked for the owner he has not answered; "Open the feature", an arrow link inset to
+  its cards marked for the owner he has not answered; under them, while it waits on a head Dev flow
+  read why CI failed on, its `ci_failure`, "Why CI failed", as a card's; "Open the feature", an arrow link inset to
   its page, under them; and "The reviewer" with the review's summary. Its actions are "Merge into
   <default>", the primary, "Send the whole feature back" and Open on GitHub, as "Merging a
   feature" and "Fixing a feature" say.
@@ -5582,8 +5605,10 @@ null, `other_decisions`, how many the newest report made that it did not mark, `
 the commit has none, `can_merge`, whether Merge is offered by `CardMergeOffers`, see "The merge
 check", false while something that must pass, CI among it, has not on its head and while the
 project is stopped, `changed_at`, `screenshots`, the pictures of that commit as the card's page has
-them, or null, `reason`, why it waits in the merge check's words, or null, and `ci_passed`, whether
-everything that must pass held on its head, so only the project's stop can hide its Merge. A card
+them, or null, `reason`, why it waits in the merge check's words, or null, `ci_passed`, whether
+everything that must pass held on its head, so only the project's stop can hide its Merge, and
+`ci_failure`, why CI failed for good on that head, as "A card's page" answers an entry of
+`ci_failures`, while CI has not passed there, and null otherwise or when its logs were not read. A card
 Dev flow is still working on, its merge check due, its recheck to come or running, or its conflict
 an agent's, is not listed: it comes to the owner only once its CI has passed or failed for good. Its run is
 the latest build or fix that succeeded, never a review, whose report is a verdict. They count in the list's `count`, in the display data's `waiting` and in
@@ -5815,7 +5840,15 @@ shape with the answers given to it, empty for a card read once; `ci_reruns`, eac
 failed CI on one of its heads, oldest first, each `{"commit", "checks", "outcome",
 "requested_at"}`, the head in full, the names that had failed, `running`, `passed`, `failed` or
 `not_run`, and when Dev flow asked for it, empty when there was none, see "Failed CI is run again
-once" under "The merge check"; and `run_now`,
+once" under "The merge check"; `ci_failures`, why CI failed for good on each of its heads whose
+failed jobs' logs Dev flow read, `ci_failures` rows `read`, oldest first, each `{"commit", "jobs",
+"read_at", "current"}`, the head in full, its jobs as kept, recognised first, each `{"name", "url",
+"lines", "recognised"}`, `url` the job's address as GitHub answered it and null when it is not on
+`https://github.com/`, `lines` those that show what failed or, `recognised` false, the log's last
+lines, when it was read, and `current`, whether it is the head merging names, the card's
+`mergeable_commit` or its newest build's or fix's head, while the card is not `done`; a head still
+being read or given up on is not among them, empty when there was none, see `CardCiFailures` in
+`src/DevFlow/Cards/`; and `run_now`,
 `{"outside_schedule", "something_to_run", "on"}`, see "Run now anyway" under "Jobs", read in the
 same transaction, `something_to_run` false for a card of a feature, whose feature is run now
 instead. A project or
@@ -5857,7 +5890,9 @@ each as "A card's page" answers a run, a whole feature's review among them, and 
 newest first, each as "A card's page" answers a review, see "Reviewing a feature"; and
 `fix_rounds` and `rounds`, its fix rounds, see "Fixing a feature" under "Reviewing a feature";
 `ci_reruns`, each re-run of failed CI on its own head, none of its cards', as "A card's page"
-answers them; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now
+answers them; `ci_failures`, why CI failed for good on each of its own heads, none of its cards',
+as "A card's page" answers them, `current` when it is the commit its branch's watch is at while the
+feature is neither `merged` nor `closed`; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now
 anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`.
 
 **Answering.** `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`
@@ -5905,7 +5940,10 @@ read an alert. Top to bottom:
   merge is offered or once it is merged, "Not passed", "merging waits for it", otherwise; "The
   review of the whole feature", the newest review's verdict with whether it covers the head and its
   open, blocking, findings, or "Not reviewed"; and "Decisions for you", "<answered> of <all>
-  answered", needing the owner while one is open, or "None". Then, while the feature is offered for
+  answered", needing the owner while one is open, or "None". Under the tiles, with the head's CI,
+  "Why CI failed" while the head is one whose failed jobs' logs Dev flow read, the route's newest
+  `ci_failures` entry that is `current`, the same `WhyCiFailed` as "A card's page" shows, headed
+  "Why CI failed" in caption style. Then, while the feature is offered for
   merging, the primary "Merge into <default>", the page's one, see "Merging a feature"; "Send the
   whole feature back" beside it as a secondary while the feature is `ready` or `waiting_for_owner`
   with its pull request, which opens a comment box, see "Fixing a feature" under "Reviewing a
@@ -5961,10 +5999,14 @@ The side column:
   words, the developer's replies, each its label in code, what that label names and the answer, an
   old reply its own words for its finding, and the commit it left with the review of it. Before any, "The
   whole feature has not been reviewed yet."
-- **"Its own runs"**, only when the feature has a run of its own or a re-run of failed CI on its
+- **"Its own runs"**, only when the feature has a run of its own, or a re-run of failed CI or a read failure of CI on its
   own head: among the runs, newest first by `requested_at`, each re-run is a row labelled "CI run
   again" with its line, plain, in the four wordings "A card's page" gives under "How it got here",
-  from the same `CiRerunLine`. Each run is label and value rows, the run's kind, "Conflict" or
+  from the same `CiRerunLine`; and each head CI failed on for good whose logs were read and that
+  was not run again is a row labelled "CI failed", by `read_at`, with the line `CiFailureLine`
+  says. An older head's row, one not `current`, ends with "Show why CI failed", which opens its
+  "Why CI failed" under it, as on "A card's page".
+  Each run is label and value rows, the run's kind, "Conflict" or
   "Review of the feature" among them, and its result, how long it took and its tokens with their
   cache reads beside, "3,412 tokens · 51,200 cache reads", as a card's run says them; a
   failed one also why, its cause said to lie in the job, "so the feature waits for you", or outside
@@ -6486,7 +6528,8 @@ again, so a card stays due; once 10 minutes have passed since the first try, the
 the wait is today's. Otherwise what the card or the feature says, and who it waits for, is as the
 table above has it. A repository whose installation has not granted Actions, or a head on which no
 GitHub Actions job failed, a status or another app's check alone, keeps nothing, as before: the
-names only. Showing it on the pages, and a fix round from it, are later.
+names only. A card's page, a feature's and "Waiting for you" show what was read under "Why CI
+failed", see "A card's page", "A feature's page" and "What waits"; a fix round from it is later.
 
 Only a card due for the check is run again: one that waits for the owner and is read only because
 its base moved keeps his wait. `rerun_failed_ci` is on for every project by default, outside every
@@ -7031,7 +7074,9 @@ answer never posts it twice. It is a copy: Dev flow never reads a comment to lea
 **On "Waiting for you"**, `features` in `GET /devflow/api/waiting`, the group "Features ready for
 your review" after "Pull requests waiting": each feature `ready` or `waiting_for_owner`, by project
 and number, `{"project_id", "project_name", "owner", "number", "title", "web_url", "state",
-"reason", "pull_request_number", "pull_request_url", "review", "unanswered", "changed_at", "merge"}`,
+"reason", "pull_request_number", "pull_request_url", "review", "unanswered", "changed_at", "merge",
+"ci_failure"}`, `ci_failure` why CI failed for good on its head while it is `waiting_for_owner`, as
+its page's `current` entry of `ci_failures`, or null,
 `review` its latest, `{"verdict", "summary", "blocking", "commit"}` or null, and `unanswered` how
 many decisions its cards' latest reports marked for the owner have no answer, counted as its page
 counts them, in the same transaction. Each is counted in `count`, in the nav's dot, `attention`,
