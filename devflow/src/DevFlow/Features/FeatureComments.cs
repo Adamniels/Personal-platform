@@ -97,6 +97,8 @@ public static class FeatureComments
                                                                              AND r.kind = 'feature_fix' AND r.result = 'succeeded'), '-infinity')
                                            ORDER BY v.reviewed_at DESC, v.run_id DESC LIMIT 1) END,
                 fix_comments = CASE WHEN state = 'fixing' THEN coalesce(fix_comments, '[]'::jsonb) || @bodies::jsonb ELSE @bodies::jsonb END,
+                fix_ci_failure_id = CASE WHEN state = 'fixing' THEN fix_ci_failure_id END,
+                fix_ci_wait = CASE WHEN state = 'fixing' THEN fix_ci_wait END,
                 fix_failed_at = CASE WHEN state = 'fixing' THEN fix_failed_at END,
                 review_commit = CASE WHEN state = 'fixing' THEN review_commit END,
                 comments_read_through = @through,

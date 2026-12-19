@@ -12,7 +12,7 @@ using PlatformData;
 
 namespace DevFlow.Fixing;
 
-/// <summary>What came of asking for a fix round for a card's failed CI.</summary>
+/// <summary>What came of asking for a fix round for a card's or a feature's failed CI.</summary>
 public enum CiFixStart
 {
     /// <summary>No round: no log of the head was read, or a fix already answered it, or the card
@@ -25,7 +25,16 @@ public enum CiFixStart
     /// <summary>Every round is used, or the project gives none: the card waits for the owner with
     /// <see cref="FixRounds.CiUsedUp"/>, never stopped.</summary>
     UsedUp,
+
+    /// <summary>A feature's fix of the head's CI already ended and changed nothing: the feature waits
+    /// for the owner with <see cref="FixRounds.CiUnchanged"/>, and no round starts again at that
+    /// head.</summary>
+    Unchanged,
 }
+
+/// <summary>What came of asking for a feature's fix round for its failed CI, and the
+/// <c>ci_failures</c> row the round answers when it <see cref="CiFixStart.Started"/>.</summary>
+public sealed record FeatureCiFix(CiFixStart Start, Guid? FailureId = null);
 
 /// <summary>
 /// A card whose CI failed for good goes back to its developer: called by the merge check, for a card
@@ -118,6 +127,43 @@ public static class CiFixes
             return CiFixStart.Started;
         }, cancellationToken);
     }
+
+    /// <summary>
+    /// Whether a feature whose CI failed for good on <paramref name="head"/>, its pull request's, which
+    /// its latest review approves, gets its next fix round, as the project's user: only when the
+    /// head's <c>ci_failures</c> row was read with jobs and no run has answered it yet, and while
+    /// <paramref name="used"/> of <paramref name="most"/>, the project's <c>fix_rounds_feature</c>,
+    /// leave one. A fix of the row that succeeded and left the head where it was is
+    /// <see cref="CiFixStart.Unchanged"/>, so the feature keeps saying so on each minute, and a fix of
+    /// it that ended otherwise starts nothing again. Nothing is written here: the feature's readiness
+    /// moves it, see <see cref="Features.FeatureReadiness"/>.
+    /// </summary>
+    public static async Task<FeatureCiFix> OfFeature(UserDb database, Guid userId, Guid projectId, string head, int used, int most, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        var row = await database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<FeatureRow>(new CommandDefinition(
+            """
+            SELECT f.id AS Id,
+                   EXISTS (SELECT 1 FROM runs r WHERE r.project_id = f.project_id AND r.fix_ci_failure_id = f.id) AS Answered,
+                   EXISTS (SELECT 1 FROM runs r WHERE r.project_id = f.project_id AND r.fix_ci_failure_id = f.id
+                             AND r.kind = 'feature_fix' AND r.result = 'succeeded' AND r.head_commit = r.from_commit) AS Unchanged
+            FROM ci_failures f
+            WHERE f.project_id = @projectId AND f.head_commit = @head AND f.state = 'read' AND f.jobs <> '[]'
+            """,
+            new { projectId, head },
+            transaction,
+            cancellationToken: cancellationToken)), cancellationToken);
+        return row switch
+        {
+            null => new FeatureCiFix(CiFixStart.None),
+            { Unchanged: true } => new FeatureCiFix(CiFixStart.Unchanged),
+            { Answered: true } => new FeatureCiFix(CiFixStart.None),
+            _ when used >= most => new FeatureCiFix(CiFixStart.UsedUp),
+            _ => new FeatureCiFix(CiFixStart.Started, row.Id),
+        };
+    }
+
+    private sealed record FeatureRow(Guid Id, bool Answered, bool Unchanged);
 
     /// <summary>The CI a fix answers, the <c>ci_failures</c> row <paramref name="id"/>, read inside
     /// <paramref name="transaction"/> as the project's user: the head and its jobs as they were

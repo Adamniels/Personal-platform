@@ -326,9 +326,14 @@ public static partial class RunStore
     /// fresh review of its head, whether or not the fix moved it. A feature is never stopped by its
     /// fix: the owner reviews it anyway. A report whose replies do not answer
     /// <paramref name="handed"/>, the labels the fix was handed, does not match its form, see
-    /// <see cref="RepliesCheck"/>.
+    /// <see cref="RepliesCheck"/>. A fix of a round failed CI started, <paramref name="ciFailed"/>
+    /// the CI wait it answers, that names <paramref name="fromCommit"/>, the commit it was handed,
+    /// moved nothing: the review already approves that commit, so it is not reviewed again, and the
+    /// feature waits for the owner with <see cref="FixRounds.CiUnchanged"/>, its replies saying why
+    /// the failure is not the feature's; it is ready only once CI has passed there, as a card's fix
+    /// of failed CI is judged by <see cref="JudgeFix"/>.
     /// </summary>
-    public static RunEnding JudgeFeatureFix(RunResult result, FindingLabels handed)
+    public static RunEnding JudgeFeatureFix(RunResult result, FindingLabels handed, string? ciFailed = null, string? fromCommit = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         if (!result.Succeeded)
@@ -348,6 +353,8 @@ public static partial class RunStore
 
         return result.HeadCommit is null
             ? new RunEnding("failed_in_card", NothingPushed, "waiting_for_owner", Retry: true)
+            : ciFailed is not null && string.Equals(result.HeadCommit, fromCommit, StringComparison.Ordinal)
+            ? new RunEnding("succeeded", null, "waiting_for_owner", FixRounds.CiUnchanged(ciFailed))
             : new RunEnding("succeeded", null, "reviewing");
     }
 
@@ -561,7 +568,8 @@ public static partial class RunStore
                        recipe_version AS RecipeVersion, setup_number AS SetupNumber, credential AS Credential,
                        fix_review_id AS FixReviewId, owner_comments::text AS OwnerComments, fix_recheck_id AS FixRecheckId,
                        fix_ci_failure_id AS FixCiFailureId,
-                       (SELECT c.fix_ci_wait FROM cards c WHERE c.project_id = runs.project_id AND c.number = runs.card_number) AS CiWait
+                       coalesce((SELECT c.fix_ci_wait FROM cards c WHERE c.project_id = runs.project_id AND c.number = runs.card_number),
+                                (SELECT f.fix_ci_wait FROM features f WHERE f.project_id = runs.project_id AND f.number = runs.feature_number)) AS CiWait
                 FROM runs
                 WHERE id = @runId AND project_id = @projectId AND worker_id = @workerId AND finished_at IS NULL
                 FOR UPDATE OF runs
@@ -609,7 +617,7 @@ public static partial class RunStore
                 Job.Fix => JudgeFix(result, handed!, run.FixCiFailureId is null ? null : run.CiWait ?? Merging.MergeCheck.CiFailed("its checks"), run.FromCommit),
                 Job.Conflict => JudgeConflict(result, run.FromCommit!),
                 Job.FeatureReview => JudgeFeatureReview(result),
-                Job.FeatureFix => JudgeFeatureFix(result, handed!),
+                Job.FeatureFix => JudgeFeatureFix(result, handed!, run.FixCiFailureId is null ? null : run.CiWait ?? Merging.MergeCheck.CiFailed("its checks"), run.FromCommit),
                 Job.Read => JudgeRead(result, readCards),
                 Job.RecipeCheck or Trials.TrialStore.RunKind => Setup.SetupStore.Judge(result),
                 // The rounds as the project has them now, as a card's review reads them.
@@ -1397,12 +1405,15 @@ public static partial class RunStore
     /// failure in the job that runs it again, the first from <paramref name="fromCommit"/>, it stays
     /// there with <see cref="Features.FeatureFix.Again"/> and remembers the commit; on the second in a
     /// row from that commit, or one that never runs again, it waits for the owner with why, and the
-    /// commit is remembered, so its readiness leaves it so until its branch moves.
+    /// commit is remembered, so its readiness leaves it so until its branch moves. A success of a fix
+    /// of failed CI that moved nothing, <see cref="JudgeFeatureFix"/>'s <c>waiting_for_owner</c>,
+    /// waits for the owner instead, with what it answered cleared, its review still the one that
+    /// approved the head, see <see cref="JobStore.FeatureFixedAt"/>.
     /// </summary>
     private static async Task EndFeatureFix(NpgsqlTransaction transaction, Guid projectId, int number, string? fromCommit, int? round, int mostRounds, RunEnding ending, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var failedAt = await transaction.Connection!.QuerySingleOrDefaultAsync<(string State, string? FailedAt)?>(new CommandDefinition(
-            "SELECT state, fix_failed_at FROM features WHERE project_id = @projectId AND number = @number FOR UPDATE",
+        var failedAt = await transaction.Connection!.QuerySingleOrDefaultAsync<(string State, string? FailedAt, bool CiFailed)?>(new CommandDefinition(
+            "SELECT state, fix_failed_at, fix_ci_failure_id IS NOT NULL FROM features WHERE project_id = @projectId AND number = @number FOR UPDATE",
             new { projectId, number },
             transaction,
             cancellationToken: cancellationToken));
@@ -1414,20 +1425,23 @@ public static partial class RunStore
         var reason = ending.Reason ?? "";
         var (state, said, remember) = ending switch
         {
+            { Result: "succeeded", CardState: "waiting_for_owner" } => ("waiting_for_owner", ending.CardReason, (string?)null),
             { Result: "succeeded" } => ("reviewing", Features.FeatureFix.Fixed, (string?)null),
-            { CardState: "fixing" } => ("fixing", Features.FeatureFix.Waiting(round, mostRounds), feature.FailedAt),
+            { CardState: "fixing" } => ("fixing", Features.FeatureFix.Waiting(round, mostRounds, feature.CiFailed), feature.FailedAt),
             { Retry: true } when !string.Equals(feature.FailedAt, fromCommit, StringComparison.Ordinal)
                 => ("fixing", Features.FeatureFix.Again(reason), fromCommit),
             { Retry: true } => ("waiting_for_owner", Features.FeatureFix.Failed(Twice(reason)), fromCommit),
             _ => ("waiting_for_owner", Features.FeatureFix.Failed(reason), fromCommit),
         };
-        var succeeded = state == "reviewing";
+        var succeeded = ending.Result == "succeeded";
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             """
             UPDATE features SET state = @state, reason = @said, changed_at = @now, fix_failed_at = @remember,
                 next_fix_round = CASE WHEN @succeeded THEN NULL ELSE next_fix_round END,
                 fix_review_id = CASE WHEN @succeeded THEN NULL ELSE fix_review_id END,
                 fix_comments = CASE WHEN @succeeded THEN NULL ELSE fix_comments END,
+                fix_ci_failure_id = CASE WHEN @succeeded THEN NULL ELSE fix_ci_failure_id END,
+                fix_ci_wait = CASE WHEN @succeeded THEN NULL ELSE fix_ci_wait END,
                 review_commit = CASE WHEN @succeeded THEN NULL ELSE review_commit END,
                 review_failed_at = CASE WHEN @succeeded THEN NULL ELSE review_failed_at END
             WHERE project_id = @projectId AND number = @number AND state = 'fixing'

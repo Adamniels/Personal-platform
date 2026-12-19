@@ -6,7 +6,7 @@ namespace DevFlow.Features;
 
 /// <summary>
 /// What a feature says while its whole review's fix rounds run: a <c>changes</c> verdict on the
-/// feature starts a round, at most the project's <c>fix_rounds_feature</c> of them, and the owner's comment on
+/// feature starts a round, as does CI that failed for good on a head the review approved, at most the project's <c>fix_rounds_feature</c> of them, and the owner's comment on
 /// its pull request starts a fix that is not one. A feature is never stopped by its review: with its
 /// rounds used up, or its fix failing twice in a row, it waits for the owner. See "Fixing a feature"
 /// in devflow/README.md, and in devflow/docs/devflow-architecture.md for why.
@@ -30,8 +30,11 @@ public static class FeatureFix
         string.Create(CultureInfo.InvariantCulture, $"Round {round} of {most}: the review of the whole feature asked for changes; a fix runs next");
 
     /// <summary>What a feature says while its fix waits to be handed out: round
-    /// <paramref name="round"/>'s line, or <see cref="Commented"/> for the owner's comment.</summary>
-    public static string Waiting(int? round, int most) => round is { } r ? Asked(r, most) : Commented;
+    /// <paramref name="round"/>'s line, <see cref="FixRounds.CiFailed"/>'s when failed CI started it,
+    /// <paramref name="ciFailed"/>, or <see cref="Commented"/> for the owner's comment.</summary>
+    public static string Waiting(int? round, int most, bool ciFailed = false) => round is { } r
+        ? ciFailed ? FixRounds.CiFailed(r, most) : Asked(r, most)
+        : Commented;
 
     /// <summary>What a feature says while its fix runs: round <paramref name="round"/> of
     /// <paramref name="most"/>, or a line of its own for the owner's comment.</summary>

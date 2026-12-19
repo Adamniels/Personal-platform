@@ -5897,7 +5897,8 @@ newest first, each as "A card's page" answers a review, see "Reviewing a feature
 `ci_reruns`, each re-run of failed CI on its own head, none of its cards', as "A card's page"
 answers them; `ci_failures`, why CI failed for good on each of its own heads, none of its cards',
 as "A card's page" answers them, `current` when it is the commit its branch's watch is at while the
-feature is neither `merged` nor `closed`; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now
+feature is neither `merged` nor `closed`, each job's `answer` the reply to its `F` label of the
+newest fix of the whole feature that answered that head and succeeded, see "Fixing a feature"; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now
 anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`.
 
 **Answering.** `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`
@@ -5948,7 +5949,8 @@ read an alert. Top to bottom:
   answered", needing the owner while one is open, or "None". Under the tiles, with the head's CI,
   "Why CI failed" while the head is one whose failed jobs' logs Dev flow read, the route's newest
   `ci_failures` entry that is `current`, the same `WhyCiFailed` as "A card's page" shows, headed
-  "Why CI failed" in caption style. Then, while the feature is offered for
+  "Why CI failed" in caption style, with "The developer said" and its answer under each job a fix
+  of the whole feature answered, as on a card's page. Then, while the feature is offered for
   merging, the primary "Merge into <default>", the page's one, see "Merging a feature"; "Send the
   whole feature back" beside it as a secondary while the feature is `ready` or `waiting_for_owner`
   with its pull request, which opens a comment box, see "Fixing a feature" under "Reviewing a
@@ -6573,8 +6575,9 @@ with row 13's reason kept in `cards.fix_ci_wait`. With every round used, or a pr
 none, the card waits for the owner, "CI failed: <name>; the fix rounds are used up", never stopped,
 as any CI wait: the jobs and their lines on its page are why. A status or another app's check that
 failed, logs that could not be read, the app not granted Actions, a head no GitHub Actions job failed
-on, a card waiting for the owner for another reason, and a feature's own pull request start no
-round and wait as the table above says. Nothing merges on the agent's word: a fix that changed
+on, and a card waiting for the owner for another reason start no round and wait as the table above
+says; a feature's own pull request gets its round from its readiness, see "A round failed CI
+starts" under "Fixing a feature". Nothing merges on the agent's word: a fix that changed
 nothing has the card wait on CI at that head again, `ci_wait_commit` and `ci_wait`, read each minute
 as above, and the review already approves that commit, so it merges once CI has passed there, and
 never sooner; CI failing again at that head is not handed to an agent again, the row being
@@ -7023,7 +7026,9 @@ request moves the feature to `reviewing`, with no reason, for it to decide. For 
   could not read CI on its commit; it tries again each minute". Each is `waiting_for_owner` with
   that reason. A failure is first run again once, as a card's, see "Failed CI is run again once"
   under "The merge check", with the same reasons, still `waiting_for_owner`, and read again on the
-  next minute as every feature waiting on CI is. Every check passed: `ready`, no reason. The push is when Dev flow recorded the head
+  next minute as every feature waiting on CI is. Once it has failed for good there, a wait not tried
+  again, with at least one GitHub Actions job's log read, the feature goes back to a developer as a
+  fix round, or waits saying none is left, see "A round failed CI starts" under "Fixing a feature". Every check passed: `ready`, no reason. The push is when Dev flow recorded the head
   in `merges_made` or `pushes_made`, or the feature's last change for a head of the owner's.
 
 Whatever the review, the head CI passed on is kept in `ci_passed_commit`, null when it has not or
@@ -7125,7 +7130,8 @@ your review" after "Pull requests waiting": each feature `ready` or `waiting_for
 and number, `{"project_id", "project_name", "owner", "number", "title", "web_url", "state",
 "reason", "pull_request_number", "pull_request_url", "review", "unanswered", "changed_at", "merge",
 "ci_failure"}`, `ci_failure` why CI failed for good on its head while it is `waiting_for_owner`, as
-its page's `current` entry of `ci_failures`, or null,
+its page's `current` entry of `ci_failures`, each job's `answer` with it, which the item shows
+under the job as its page does, or null,
 `review` its latest, `{"verdict", "summary", "blocking", "commit"}` or null, and `unanswered` how
 many decisions its cards' latest reports marked for the owner have no answer, counted as its page
 counts them, in the same transaction. Each is counted in `count`, in the nav's dot, `attention`,
@@ -7151,8 +7157,9 @@ A `changes` verdict on a feature sends it to a fresh developer agent on the feat
 the findings, for at most the project's `fix_rounds_feature`, 3 by default, each followed by a new
 review of the whole feature; the
 owner's comment on the feature's pull request, written on GitHub or sent back from its page or its
-item on "Waiting for you", starts a fix too, without counting as a round. With the rounds used up
-the feature waits for him; it is never stopped. Why it is built so is "Fixing a feature" in
+item on "Waiting for you", starts a fix too, without counting as a round. CI that failed for good on a head the review approved
+starts a round too, as a card's does. With the rounds used up the feature waits for him; it is never
+stopped. Why it is built so is "Fixing a feature" in
 `docs/devflow-architecture.md`. It is `FeatureFix` and `FeatureComments` in `src/DevFlow/Features/`,
 the round's start in `FeatureReady.Decide` and `FeatureReadiness`, `ClaimFeatureFix` and
 `FeatureEarlier` in `JobStore`, `JudgeFeatureFix` in `RunStore`, `Brief.FeatureFixer` and
@@ -7166,6 +7173,20 @@ counts the round in `fix_round`, and records what its fix
 answers, `next_fix_round`, the round, and `fix_review_id`, that review. A `changes` covering the
 head with every round used, or with 0 rounds its first, leaves it `waiting_for_owner`, "Review rounds used up", with the findings on its
 page and on "Waiting for you"; nothing more is handed out until the branch moves or he comments.
+
+**A round failed CI starts**, on the same minute, `FeatureReadiness` with `Fixing/CiFixes.cs`, as
+"A card whose CI failed goes back to its developer" under "The merge check" gives a card one, with
+the feature in the card's place: when the latest review covers the head and approved it, CI failed
+there for good, `CiReruns.Answer`'s wait not tried again, every check that failed is a GitHub
+Actions job, no status `failure` or `error` and no other app's check, and the head's `ci_failures`
+row was read with jobs and no run has answered it yet. The feature moves to `fixing`, "Round <n> of
+<m>: CI failed; a fix runs next", counts the round in `fix_round`, one of `fix_rounds_feature` as a
+review's is, and records what its fix answers: `next_fix_round`, `fix_ci_failure_id`, the row, in
+the review's place, `fix_review_id` null, and `fix_ci_wait`, CI's reason as it was worded. With every
+round used, or 0 rounds, it waits for the owner, "CI failed: <name>; the fix rounds are used up",
+the jobs and their lines on its page being why. A status or another app's check that failed, logs
+not read, a head a review did not approve, and a feature waiting for the owner for another reason
+start no round and wait as above.
 
 **Handed out** by `jobs/next` after the project's card fixes and before its conflicts, see "Jobs":
 a feature that is `fixing`, with its pull request, its branch made and its parent picked with its
@@ -7183,9 +7204,12 @@ comment.
 **The brief**, `Briefs/feature-fixer.md`, filled by `Brief.FeatureFixer`: the parent fenced as
 picked, each done card's handover note in the feature's order as information, and the section "What
 to fix" a card's fix brief has, see "Fixing": its round or his comment, the earlier report, the
-newest feature fix's that succeeded, the blocking findings of the review it answers to fix, test
+newest feature fix's that succeeded, for a round failed CI started `### The CI that failed`, that the feature was approved and CI
+failed for good on its pull request, each failed job under its `F` label with its lines fenced as
+data, word for word a card's with the feature in the card's place, the blocking findings of the review it answers to fix, test
 first where behaviour changes, or argue in `replies`, the nits when cheap, and each of his comments
-fenced as his input, each under its label, with one reply asked for each `B` and `C` label. The
+fenced as his input, each under its label, with one reply asked for each `B` and `C` label. One reply is asked for each `F` label too when there
+are any. The
 replies are checked as a card's fix's are, see "The replies are checked" under "Fixing".
 
 **On the worker** it is carried as a card's fix, "The worker" says with what differences: pushed to
@@ -7199,6 +7223,7 @@ check passed.
 | A failure outside the job | `failed_outside_card` | Stays `fixing` in the same round, handed out again after the project's wait, see "Stops" |
 | A failure in the job, a report out of its form, its replies included, a check that did not run or failed, or a success that names no commit, "Nothing was pushed to the branch" | `failed_in_card`, `report_invalid` or `check_failed` | The first from a commit stays `fixing`, "Failed once in the job, so it runs again: <reason>", with `fix_failed_at` that commit; the second in a row from it `waiting_for_owner`, "Dev flow could not fix the whole feature: Failed twice in a row with no new commit: <reason>" |
 | A time limit, or a report that stopped | `failed_in_card` or `stopped` | `waiting_for_owner`, "Dev flow could not fix the whole feature: <reason>", at once |
+| A fix of a round failed CI started that names its `from_commit`, its check passed | `succeeded` | `waiting_for_owner`, "CI failed: <name>; the developer changed nothing", not reviewed again |
 | Anything else, its check passed, whether or not it moved the branch | `succeeded` | `reviewing`, "Fixed; the reviewer reads the whole feature again next", and the commit a review last failed at is forgotten |
 
 A success records its commit in `pushes_made`, as every run on a feature's branch does, and the
@@ -7207,13 +7232,18 @@ commit it was handed records nothing, and the minute queues the review of that s
 A review of the feature recorded before its newest fix that succeeded no longer covers its head,
 `JobStore.FeatureFixedAt`, so a fix that argued every finding is reviewed again rather than fixed
 again from the review it answered. A feature waiting with `fix_failed_at` its head stays so until
-the branch moves or he comments. A lost fix leaves the feature `fixing` in the same round.
+the branch moves or he comments. A lost fix leaves the feature `fixing` in the same round. A fix
+of failed CI that left the head where it was is not among the fixes `FeatureFixedAt` counts: the
+review that approved the head still covers it, so it is neither reviewed nor fixed again there, and
+the feature waits for the owner, ready only once CI has passed on that head, never on the agent's
+word; its replies are on its page and on "Waiting for you", under the jobs they answer. A fix of it
+that moved the branch is reviewed at the new head as any other. His comment sends it back as above.
 
 **The re-review** is the review of the new head, as above, with `to_review_feature.earlier`, each
 earlier round oldest first as a card's re-review has them, see "Fixing": `round`,
 `reviewed_commit`, `verdict`, `summary` and `findings` of the review it answered, each with its
-`label`, `comments`, his words under theirs, `replies`, the fix's, each naming a label in `to`, and
-`fixed_commit`. The worker writes them to `review/earlier.json`, an
+`label`, `comments`, his words under theirs, `replies`, the fix's, each naming a label in `to`,
+`fixed_commit`, and `ci_jobs`, each failed job of a round failed CI started, as a card's. The worker writes them to `review/earlier.json`, an
 empty list on a first review, and the brief says whether this is the feature's first review, and
 that a later one judges the whole feature again from where its branch and the default branch last
 met, so a finding that still holds is still blocking.
@@ -7255,6 +7285,9 @@ needs `feature_number` and `from_commit`, and uses `fix_round`, `fix_review_id`,
 `feature_reviews`, and `owner_comments`; `features` uses `fix_round`, from 0024, as the rounds its
 reviews started, and gains `next_fix_round`, `fix_review_id` and `fix_comments`, what its next fix
 answers, set as it moves to `fixing`, `comments_read_through`, and `fix_failed_at`.
+`migrations/0094_feature_ci_fix_rounds.sql` adds `features.fix_ci_failure_id`, the `ci_failures` row
+a round failed CI started answers, copied onto the fix's `runs.fix_ci_failure_id`, 0093's, and
+`features.fix_ci_wait`, the CI wait it answers.
 
 **In the fake**, the fake worker answers a feature's fix as a worker would: it pushes a commit by
 the app on the feature's branch only when the prepared result succeeded with a `done` report and its
