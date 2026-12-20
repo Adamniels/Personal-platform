@@ -119,19 +119,25 @@ call each other, and a list of who calls whom would go stale and miss failures s
 class fails when a class it picked ran no test.
 
 On a worker, the check runs its areas in two lanes, by `scripts/dev/check-lanes.sh`: the core,
-canary, the brain, the libraries and the C# services in one, the scripts, the frontends and e2e in
-the other, both on the one Postgres, after a setup that builds and migrates once what both would
-need. The lanes run at once when the worker's own memory limit is at least 6 GiB, and in turn below
-it, so a worker with Dev flow's default of 2 GB runs as before, only slower than it could. A line
-is printed as each area starts and ends, each area's output whole when it ends, and the failed
-areas' last, where the kept tail of the output has them. **The project's workers should have 6 GB**,
-"Memory per worker" in Dev flow: Dev flow's C# tests hold about 2 GiB and the browser tests with
-the platform about 3.2 GiB, and they are the two that overlap. Measured on 2026-12-14 on a worker
-with 6 GiB and 8 processors, a full check took 754 seconds at once against 923 in turn. What
-limits it is the processors, not the memory: side by side the two long areas kept 7 of 8 busy and
-each took about half again as long as alone, so more memory would not make it faster, and Dev
-flow's C# tests stay in one process, since four of them made the check slower. The check's header
-has the numbers. The gate on the Mac mini runs its areas in turn.
+canary, the brain, the libraries and the C# services in one, the scripts, the frontends and e2e
+in the other, both on the one Postgres, after a setup that builds and migrates once what both
+would need. When e2e runs, the core runs alone between the setup and the lanes, so it is built
+before e2e starts: e2e runs the core by `cargo run` in the same build folder, and beside the
+core's build the first browser tests of a card that changed the core failed. A failed core stops
+no lane, and without e2e the core runs first in its lane. The lanes run at once when the worker's
+own memory limit is at least 6 GiB, and in turn below it, so a worker with Dev flow's default of
+2 GB runs as before, only slower than it could. A line is printed as each area starts and ends,
+each area's output whole when it ends, and the failed areas' last, where the kept tail of the
+output has them. **The project's workers should have 6 GB**, "Memory per worker" in Dev flow:
+Dev flow's C# tests hold about 2 GiB and the browser tests with the platform about 3.2 GiB, and
+they are the two that overlap. Measured on 2026-12-14 on a worker with 6 GiB and 8 processors,
+a full check took 754 seconds at once against 923 in turn. What limits it is the processors,
+not the memory: side by side the two long areas kept 7 of 8 busy and each took about half
+again as long as alone, so more memory would not make it faster, and Dev flow's C# tests stay
+in one process, since four of them made the check slower. Running the core first cost nothing
+measurable: on 2026-12-20, with the core compiled anew, a full check took 832 seconds with it
+beside the lanes and 820 with it first, since the lane with Dev flow's C# tests is the longer
+either way. The check's header has the numbers. The gate on the Mac mini runs its areas in turn.
 
 CI runs a card's pull request the same way, scoped by its diff and with the same browser tests, whether it goes into a feature's
 branch or into `main`. A feature's pull request into `main`, from `feature-<number>` or
