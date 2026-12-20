@@ -1,10 +1,12 @@
 # The lanes of .devflow/check.sh, sourced by it: its areas in two lanes that run at once when the
-# worker has the memory for both, and one after the other otherwise, each area's output kept whole.
+# worker has the memory for both, and one after the other otherwise, after those it queues to run
+# alone first, each area's output kept whole.
 # Tested with fake areas by check-lanes.test.sh, which the scripts area runs.
 #
-#   lane_area <lane> <name> <command...>   queues an area in lane 1 or 2, its command's status its
-#                                          result; the command runs in the shell of its lane, so an
-#                                          area sees what an earlier one of its lane set
+#   lane_area <lane> <name> <command...>   queues an area in lane 0, 1 or 2, its command's status
+#                                          its result; the command runs in the shell of its lane, so
+#                                          an area sees what an earlier one of its lane set; lane 0
+#                                          runs whole, alone, before lanes 1 and 2 start
 #   lanes_run                              runs the queued areas, and returns 1 when one failed;
 #                                          lanes_turn=1 before it runs them in turn whatever the
 #                                          memory
@@ -17,8 +19,9 @@
 # stdout and stderr, under its heading "=== <name>" when it passes, or after both lanes ended when
 # it fails, so the failures come last, where the kept tail of the output has them. Then lanes_run
 # sets lanes_summary, "ok <name> (<seconds>s)" or "FAIL <name> (<seconds>s)" for each area in the
-# order queued. In turn, lane 1 runs whole first, then lane 2: the order the areas were queued in.
-# An area runs with stdin from /dev/null.
+# order queued. Lane 0 runs first, whether lanes 1 and 2 then run at once or in turn, and its
+# failure stops neither: every area still runs. In turn, lane 1 runs whole, then lane 2. An area
+# runs with stdin from /dev/null.
 #
 # The memory is the worker's own limit, its cgroup's memory.max (v2) or memory.limit_in_bytes (v1),
 # under LANES_CGROUP, /sys/fs/cgroup by default, or the machine's memory in LANES_MEMINFO,
@@ -92,6 +95,15 @@ lanes_run() {
   local i lane status=0 time
   lanes_dir="$(mktemp -d "${TMPDIR:-/tmp}/check-lanes.XXXXXX")" || return 1
   : > "$lanes_dir/lock"
+  # Lane 0 alone first, in the background with its pid in lanes_pids, so that lanes_stop ends it
+  # and a check stopped meanwhile leaves by its trap before either lane starts.
+  if [[ " ${lanes_of[*]-} " == *" 0 "* ]]; then
+    echo "=== lane 0 runs alone, before the lanes"
+    lane_go 0 &
+    lanes_pids=("$!")
+    wait "$!"
+    lanes_pids=()
+  fi
   if [ "$lanes_turn" != 1 ] && lanes_at_once; then
     echo "=== the lanes run at once: $(( $(lanes_memory) / 1048576 )) MiB of memory, at least $(( LANES_MIN_MEMORY / 1048576 )) runs them at once"
     for lane in 1 2; do

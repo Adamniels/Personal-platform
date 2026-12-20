@@ -1,4 +1,5 @@
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -84,6 +85,32 @@ function nextRow(name: string): HTMLElement {
 	return row;
 }
 
+/** A read of the list held until the test answers it. */
+function heldRead() {
+	let answer: (list: RunningList) => void = () => {};
+	const read = new Promise<RunningList>((resolve) => {
+		answer = resolve;
+	});
+	return {
+		load: () => read,
+		answer: async (list: RunningList) => {
+			await act(async () => {
+				answer(list);
+				await read;
+			});
+		},
+	};
+}
+
+/** Waits until the row of "Next up" named `name` gives `reason`. */
+async function reasonIs(name: string, reason: string) {
+	await waitFor(() =>
+		expect(within(nextRow(name)).getAllByText(reason).length).toBeGreaterThan(
+			0,
+		),
+	);
+}
+
 /** The first "Run now anyway" in a row of "Next up": the reason is in its
  * column on a wide screen and under the title on a phone, both rendered. */
 function runNowIn(name: string): HTMLElement {
@@ -103,9 +130,10 @@ function linksTo(row: HTMLElement, name: string, href: string) {
 }
 
 /** Dev flow at Running now, its list and streams the test's own, and the
- * clock at `clock.now`, which the test moves. */
+ * clock at `clock.now`, which the test moves. `first` is the list each read
+ * answers, or the read itself, for a test that holds it. */
 function openRunning(
-	first: RunningList,
+	first: RunningList | RunningApi["loadRunning"],
 	stopRun: RunningApi["stopRun"] = () => Promise.resolve(),
 	runNow: RunningApi["runNow"] = () => Promise.resolve(),
 ) {
@@ -113,7 +141,8 @@ function openRunning(
 	const events = fakeEvents();
 	const clock = { now: NOW };
 	const api: RunningApi = {
-		loadRunning: () => Promise.resolve(first),
+		loadRunning:
+			typeof first === "function" ? first : () => Promise.resolve(first),
 		stopRun,
 		runNow,
 		openEvents: events.open,
@@ -149,6 +178,12 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 };
 
 afterEach(cleanup);
+
+/** "Dark mode" next up, for the reason `reason`. */
+const DARK = "#61 Dark mode";
+function dark(reason: string): RunningList {
+	return list([], [nextCard({ number: 61, title: "Dark mode", reason })]);
+}
 
 describe("Running now", () => {
 	test("a panel shows the card, state, time, tokens, and the log as lines arrive", async () => {
@@ -571,6 +606,45 @@ describe("Running now", () => {
 		expect(screen.getByRole("heading", { name: /^Next up/ }).textContent).toBe(
 			"Next up 1",
 		);
+	});
+
+	test("an older read does not replace what the stream sent", async () => {
+		const read = heldRead();
+		const { events } = openRunning(read.load);
+
+		// The first read is under way when everything is paused, and the
+		// stream sends the list that says so.
+		events.at(LIST).send("running", dark("Everything is paused: continue it"));
+		await reasonIs(DARK, "Everything is paused: continue it");
+
+		// The first read answers last, with the list from before the pause.
+		await read.answer(dark("No Claude login"));
+		await reasonIs(DARK, "Everything is paused: continue it");
+		expect(within(nextRow(DARK)).queryAllByText("No Claude login")).toEqual([]);
+	});
+
+	test("lists the stream sends close together show the last one", async () => {
+		const read = heldRead();
+		const { events } = openRunning(read.load);
+
+		const stream = events.at(LIST);
+		stream.send("running", dark("No Claude login"));
+		stream.send("running", dark("Everything is paused: continue it"));
+		await read.answer(dark("No worker is running for Fodr"));
+
+		await reasonIs(DARK, "Everything is paused: continue it");
+		const row = within(nextRow(DARK));
+		expect(row.queryAllByText("No Claude login")).toEqual([]);
+		expect(row.queryAllByText("No worker is running for Fodr")).toEqual([]);
+	});
+
+	test("the list is still read when the stream sends nothing", async () => {
+		const read = heldRead();
+		openRunning(read.load);
+
+		await screen.findByRole("tab", { name: /^Running now/ });
+		await read.answer(dark("No Claude login"));
+		await reasonIs(DARK, "No Claude login");
 	});
 
 	test("a long list says how many more", async () => {

@@ -430,7 +430,8 @@ function RunNowButton({ card, acts }: { card: NextCard; acts: NextActs }) {
 }
 
 /** Keeps the list current from its stream while the tab shows: each running
- * event replaces it. A stream closed for good, a 401 among the reasons, has
+ * event replaces it, and a read of it under way, which started before the
+ * event, is cancelled so its older answer is never shown. A stream closed for good, a 401 among the reasons, has
  * the list read once through the client, which refreshes the session, and is
  * opened again a moment later. */
 function useListStream(open: RunningApi["openEvents"], queries: QueryClient) {
@@ -438,11 +439,20 @@ function useListStream(open: RunningApi["openEvents"], queries: QueryClient) {
 		let stream: EventStream | null = null;
 		let again: number | undefined;
 		let gone = false;
+		let writes = Promise.resolve();
 		const connect = () => {
 			const opened = open(RUNNING_EVENTS);
 			stream = opened;
 			opened.addEventListener("running", (event) => {
-				queries.setQueryData(RUNNING, dataOf<RunningList>(event));
+				const sent = dataOf<RunningList>(event);
+				// A read under way is older than the event, so it is cancelled
+				// and the list written once it has ended, each after the one
+				// sent before it.
+				writes = writes
+					.then(() => queries.cancelQueries({ queryKey: RUNNING }))
+					.then(() => {
+						queries.setQueryData(RUNNING, sent);
+					});
 			});
 			opened.addEventListener("error", () => {
 				if (gone || opened.readyState !== CLOSED) return;
