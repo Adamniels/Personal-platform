@@ -534,33 +534,52 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   "Merge #<pull request> into <base>?", with the card's title, `merge.head_commit`, which it
   posts to `POST /devflow/api/projects/{id}/cards/{number}/merge`, and "This confirms <n>
   decisions the agent made." from `merge.decisions`, as "Waiting for you" says it. Send back opens the comment box under the card, "What
-  should the developer change in #<n>?", posted to `.../cards/{number}/send-back`. While an action
-  is under way its menu button is `aria-disabled` and described as "Under way", and "Start
-  feature" is disabled. Done, the board is read again and the nav bar asked again; there is no
-  toast, the card moving is the answer. A refusal shows under the card's line, or the lane's
-  header, in `--danger`, weight 500, as "Error: <title>. <detail>", the board left as it is, until
-  the next read.
-- **Shown at once.** A card's Start and Back to Backlog, from its menu or by a drop, and a
-  feature's Start, from "Start feature" or its menu, do not wait for the board to be read again:
-  the card stands in Queued at once with the line "Starting…", or in Backlog with "Moving back…",
-  the columns' counts and the phone's tabs following it, and the lane's state says "Starting…".
-  A folded cell shows the card even past its first ten. Until it ends the card cannot be dragged,
-  and its menu button and "Start feature" are disabled as for any action under way. It ends when
-  a read shows the result, a started card out of Backlog, a card taken back in it, a feature past
-  "Not started", not when the request answers: reads that still show the old place, every
-  `BOARD_EVERY_MS` and on focus, leave it where it was put, for up to `SHOWN_WITHIN_MS`, a
-  minute, after the request answered `204`. Then the board is shown as read, with the note "Not
-  shown as started yet. Read the board again." ("Not shown as back in Backlog yet." for a move
-  back) in `--text-2`, no alert, since Dev flow's own read after the write can give up after ten
-  seconds. A refusal that is certain, `404`, `422` or a `409` other than "This is not offered for
-  #<n>", moves it back at once, with the refusal as above. "This is not offered for #<n>" reads the
-  board again: a read that shows the result, as when another tab started it, shows no error, and
-  any other shows the refusal. `503` "GitHub did not answer" reads the board again and leaves the
-  card where that read puts it, with the refusal. A region of `role="status"`, seen by a screen
-  reader alone, says "Starting #<n>" or "Moving #<n> back to Backlog", and the refusal's alert says
-  a failure. A card moved from its menu keeps the focus on its menu button, and on a phone the tab
-  of the column it moved to is chosen, so it stays in view. The header's summary line and pills
-  count the board as read. It is `shownAtOnce`, `Pending` and `withPending` in `src/board.tsx`.
+  should the developer change in #<n>?", posted to `.../cards/{number}/send-back`. Every action
+  is followed until a read shows its result, see "Shown at once": meanwhile its menu button is
+  `aria-disabled` and described as "Under way", and "Start feature" is disabled. Once the request
+  answers, whatever it answered, the nav bar is asked again, and once more when the result shows.
+  A refusal shows under the card's line, or the lane's header, in `--danger`, weight 500, as
+  "Error: <title>. <detail>", the card as read, until the next read.
+- **Shown at once.** Every action on a card or a lane says what is happening from the press until a
+  read shows its result, in two steps: its own words until the request answers, then "Updating…".
+  Its words are "Closing…" for Done, "Merging…" for Merge, "Sending back…" for Send back, and
+  "Saving…" for Hold, Release, Mark for my review, Unmark and a priority. The card's line says them,
+  a lane's state does for a lane, and the pressed button does too while it is on the page: Done or
+  Merge on the card is `busy` with the words, and the merge dialog's Merge says "Merging…" and
+  stays open, Cancel, Escape and the backdrop doing nothing, until the request answers, then
+  closes, on a success and on a refusal. The comment box keeps its Send busy with "Sending back…",
+  its words and Cancel locked, until the request answers; a success closes it, a refusal leaves it
+  open with the words. A card's Start and Back to Backlog, from its menu or by a drop, and a
+  feature's Start, from "Start feature" or its menu, keep "Starting…" and "Moving back…"
+  throughout and move at once: the card stands in Queued or in Backlog from the press, the
+  columns' counts and the phone's tabs following it, and the lane's state says "Starting…"; a
+  folded cell shows the card even past its first ten. No other action moves a card before a read
+  does. Until the result shows the card cannot be dragged, and its buttons, its menu and "Start
+  feature" do nothing, so nothing is posted twice. The result shows when the card is in Done or
+  no longer on the board, for Done and Merge; no longer in Needs you, for Send back; its tags
+  carry the priority asked for, or its `actions` no longer offer what was asked, as its opposite
+  is then, for the others; and for Start and Back to Backlog a started card out of Backlog, a card
+  taken back in it, and a feature past "Not started". From a `204` until then the board is read
+  again every second, `READ_EVERY_MS`, one read at a time and only while the page is visible,
+  besides the reads every `BOARD_EVERY_MS` and on focus, for up to `SHOWN_WITHIN_MS`, a minute,
+  since Dev flow's own read after the write can give up after ten seconds. Then it ends with a
+  note in `--text-2`, no alert, and the card as read can be used again: "Done on GitHub, but not
+  shown here yet. Read the page again.", or for Start and Back to Backlog "Not shown as started
+  yet. Read the board again." and "Not shown as back in Backlog yet. Read the board again.". Once
+  the result shows, a toast says "#<n> is done", "Merged #<pull request>" or "Sent back #<n>";
+  the other actions have none, the card shows it. A refusal that is certain, `404`, `422` or a
+  `409` other than "This is not offered for #<n>", gives the card back as read at once, with the
+  refusal as above, a start or move back in its old column. "This is not offered for #<n>" and
+  `503` "GitHub did not answer" read the board again first: a read that already shows the result,
+  as when another tab did it, counts as success, and any other shows the refusal. A region of
+  `role="status"`, seen by a screen reader alone, says the first step, "Closing #<n>", "Merging
+  #<n>", "Sending back #<n>", "Saving #<n>", "Starting #<n>" or "Moving #<n> back to Backlog", and
+  "Saved #<n>" once an action without a toast shows; the toast's own status says the rest, and
+  the refusal's alert says a failure. A card moved from its menu keeps the focus on its menu
+  button, and on a phone the tab of the column it moved to is chosen, so it stays in view. The
+  header's summary line and pills count the board as read. It is `useFollow` in `src/follow.ts`,
+  the one way the pages follow an action, and `acted`, `shows` and `withPending` in
+  `src/board.tsx`.
 - **Dragging**, from 640px up. A card on its own is dragged between its lane's Backlog and Queued,
   and nothing else is: from Backlog to Queued when its `actions` hold `start`, which posts `start`,
   and from Queued to Backlog when they hold `back_to_backlog`, which posts `back_to_backlog`. A card
@@ -591,13 +610,14 @@ as it starts and does not start below 640px, where the menu makes the same moves
   card in that column folds to one line in a bordered `--surface` box, "<title> has nothing
   here", in place of its header and its cells.
 - **A card that needs the owner**, in Needs you, carries its main action as a button under its
-  tags: Merge when its `actions` hold `merge`, primary on the first such card of the board in its
+  tags, on a phone and on a computer alike: Merge when its `actions` hold `merge`, primary on the first such card of the board in its
   lanes' order and secondary after it, since a page has at most one primary button; Done,
   secondary, for a step of the owner. Each sits beside a secondary "Open", which opens the card's
   page, or for an issue that is no card the issue on GitHub in a new tab when its address is
   https. Each is named with its card's number, as "Merge #<n>", and acts through the same code
-  as the menu: Merge opens the same confirmation, Done posts `done`. Every button is
-  `--control-h` high, 44px on phone. From 640px they are not drawn, and the menu alone acts.
+  as the menu: Merge opens the same confirmation, Done posts `done`, each followed as "Shown at
+  once" says. Every button is `--control-h` high, 44px on phone. From 640px they are drawn the
+  same, wrapping within the card's column, and the menu keeps its items.
 
 A card's page, `src/card.tsx`, is at `/devflow/projects/<id>/cards/<number>`, under the Projects
 tab, which stays selected there, read from `GET /devflow/api/projects/{id}/cards/{number}` as it
@@ -2670,13 +2690,17 @@ success. Written, the project is read again and the answer is `204`. GitHub refu
 earlier write of the same action landed; no answer `503` "GitHub did not answer", after the project
 is read again, since it may have been written.
 
-The board's page shows a card's `start` and `back_to_backlog`, and a feature's `start`, at once,
-before this route answers, and does not take a `409` "This is not offered for #<n>" as a failure
-until it has read the board again: when that read shows the card or feature already where it was
-asked to go, as when another tab started it, it shows no error. A `204` can come back before the
-stored board shows the change, when the read again gives up at its ten seconds, so the page keeps
-the card in its new place through the reads that follow, for up to a minute. See "Shown at once"
-under "A project's board".
+The board's page follows each action, this route's and a card's merge and send back, from the
+press until a read of the board shows its result: it says what is happening, "Closing…",
+"Merging…", "Sending back…" or "Saving…", then "Updating…", and offers the card nothing
+meanwhile; a card's `start` and `back_to_backlog`, and a feature's `start`, also stand in their
+new place at once, before this route answers. It does not take a `409` "This is not offered for
+#<n>" or a `503` "GitHub did not answer" as a failure until it has read the board again: when
+that read shows the result already, as when another tab did it, it shows no error. A `204` can
+come back before the stored board shows the change, when the read again gives up at its ten
+seconds, so the page reads the board every second until it does, for up to a minute, then ends
+with a note that it was done on GitHub but is not shown yet. See "Shown at once" under "A
+project's board"; it is `src/follow.ts`, which the board uses.
 
 Reading again goes through `ProjectRefresher` and waits for the read as the refresh route does, at
 most ten seconds, so the list the page reads next is current. After either, whatever it answered,
