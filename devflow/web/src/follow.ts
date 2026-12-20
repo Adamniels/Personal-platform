@@ -40,6 +40,9 @@ export const unknownIfMade = (error: unknown): boolean =>
 export type Action<D, T> = {
 	/** What it is, which the page reads back while it is under way. */
 	what: T;
+	/** The issue a "not offered" refusal names; the key when the key is a
+	 * number. */
+	number?: number;
 	/** What it says from the press until the request answers. */
 	words: string;
 	/** What it says from then until a read shows it; UPDATING unless given. */
@@ -57,6 +60,10 @@ export type Action<D, T> = {
 	 * showing it. */
 	notShown?: () => void;
 };
+
+/** What an action is followed by: an issue's number on the board; a word
+ * naming the item where numbers of several kinds or projects meet. */
+export type Key = number | string;
 
 /** An action under way, as the page draws it. */
 export type Following<T> = {
@@ -77,28 +84,28 @@ type Entry<D, T> = {
 	settle?: (succeeded: boolean) => void;
 };
 
-export type Follow<D, T> = {
+export type Follow<D, T, K extends Key = number> = {
 	/** Every action under way, by its key. */
-	under: ReadonlyMap<number, Following<T>>;
+	under: ReadonlyMap<K, Following<T>>;
 	/** Starts an action on `key`, unless one is under way on it, when it
 	 * posts nothing and answers false. Answers, once the request has, whether
 	 * it succeeded: true for a success, or a refusal the read after it found
 	 * already done; false for a refusal. Its result shows later. */
-	start: (key: number, action: Action<D, T>) => Promise<boolean>;
+	start: (key: K, action: Action<D, T>) => Promise<boolean>;
 };
 
 /** Follows actions on the page whose data is `data`, read again by
  * `reload`. Each read that changes `data` ends what it shows, before the page
  * is drawn, so nothing flickers back to its old place in between. */
-export function useFollow<D, T>(
+export function useFollow<D, T, K extends Key = number>(
 	data: D | null | undefined,
 	reload: () => Promise<unknown>,
-): Follow<D, T> {
+): Follow<D, T, K> {
 	// Kept in a ref as well as in state, so a start or an end is seen at once
 	// by the next one, before React draws again.
-	const entries = useRef(new Map<number, Entry<D, T>>());
+	const entries = useRef(new Map<K, Entry<D, T>>());
 	const [, setDrawn] = useState(entries.current);
-	const put = (key: number, next: Entry<D, T> | null) => {
+	const put = (key: K, next: Entry<D, T> | null) => {
 		const now = new Map(entries.current);
 		if (next === null) now.delete(key);
 		else now.set(key, next);
@@ -110,7 +117,7 @@ export function useFollow<D, T>(
 	reading.current = reload;
 	// The minute each answered action waits, by key; the next read's timer;
 	// whether a read is under way; whether the page is still there.
-	const waits = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+	const waits = useRef(new Map<K, ReturnType<typeof setTimeout>>());
 	const next = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	const busyReading = useRef(false);
 	const alive = useRef(true);
@@ -153,19 +160,23 @@ export function useFollow<D, T>(
 		void read();
 	}
 
-	const end = (key: number) => {
+	const end = (key: K) => {
 		put(key, null);
 		clearTimeout(waits.current.get(key));
 		waits.current.delete(key);
 	};
 
-	async function start(key: number, action: Action<D, T>): Promise<boolean> {
+	async function start(key: K, action: Action<D, T>): Promise<boolean> {
 		if (entries.current.has(key)) return false;
+		const named = action.number ?? (typeof key === "number" ? key : undefined);
 		put(key, { action, phase: "sent" });
 		try {
 			await action.request();
 		} catch (error) {
-			if (notOffered(error, key) || unknownIfMade(error)) {
+			if (
+				(named !== undefined && notOffered(error, named)) ||
+				unknownIfMade(error)
+			) {
 				try {
 					await reading.current();
 				} catch {
@@ -212,7 +223,7 @@ export function useFollow<D, T>(
 		}
 	});
 
-	const under = new Map<number, Following<T>>();
+	const under = new Map<K, Following<T>>();
 	for (const [key, each] of entries.current) {
 		under.set(key, {
 			what: each.action.what,

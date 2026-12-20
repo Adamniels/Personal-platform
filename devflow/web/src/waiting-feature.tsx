@@ -9,6 +9,7 @@
 // "Merging a feature" in devflow/README.md.
 import { Status } from "@platform/ui";
 import { useId } from "react";
+import type { Acting } from "./acting";
 import type { ActionsApi, LinkState } from "./actions";
 import { stateWord } from "./cards";
 import { WhyCiFailed } from "./ci-failure";
@@ -70,14 +71,28 @@ export type WaitingFeatureProps = {
 	api: ActionsApi;
 	/** Reads the list again. */
 	reload: () => Promise<unknown>;
+	/** How the list acts, which keeps what is under way on the feature while
+	 * it goes from the list. */
+	acting: Acting<WaitingList>;
 };
+
+/** The feature's key on the list, its item's own. */
+export const featureKey = (feature: { project_id: string; number: number }) =>
+	`feature/${feature.project_id}/${feature.number}`;
+
+/** Whether the list, as read, no longer holds the feature: merged, or sent
+ * back to be fixed. */
+const gone = (key: string) => (list: WaitingList) =>
+	!list.features.some((each) => featureKey(each) === key);
 
 export function WaitingFeature({
 	feature,
 	link,
 	api,
 	reload,
+	acting,
 }: WaitingFeatureProps) {
+	const on = featureKey(feature);
 	const { word, tone } = stateWord(feature.state);
 	// Merging and sending back share the line saying why neither can be pressed.
 	const linkLineId = useId();
@@ -87,7 +102,9 @@ export function WaitingFeature({
 			number={feature.number}
 			link={link}
 			send={api.sendBackFeature}
-			reload={reload}
+			acting={acting}
+			on={on}
+			sentBack={gone(on)}
 			lineShownAt={feature.merge === null ? undefined : linkLineId}
 		/>
 	) : null;
@@ -130,6 +147,9 @@ export function WaitingFeature({
 						link={link}
 						api={api}
 						reload={reload}
+						acting={acting}
+						on={on}
+						merged={gone(on)}
 						primary
 						lineId={linkLineId}
 						after={

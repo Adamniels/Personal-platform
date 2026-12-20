@@ -11,6 +11,7 @@ import {
 	useId,
 	useState,
 } from "react";
+import { type Acting, useActing } from "./acting";
 import type { ActionsApi, LinkState } from "./actions";
 import { navigate, plainClick, useSearch } from "./address";
 import type { GetAnswer } from "./api/client";
@@ -105,6 +106,9 @@ type Act = {
 	link: LinkState;
 	api: ActionsApi;
 	reload: () => Promise<unknown>;
+	/** Merges and sends back, keeping what is under way by the list, since
+	 * an item goes from it when its action succeeds. */
+	acting: Acting<WaitingList>;
 };
 
 const plural = (count: number, word: string) =>
@@ -164,7 +168,7 @@ function groups(list: WaitingList) {
 							primary
 							link={act.link}
 							api={act.api}
-							reload={act.reload}
+							acting={act.acting}
 						/>
 					),
 				}),
@@ -189,6 +193,7 @@ function groups(list: WaitingList) {
 						link={act.link}
 						api={act.api}
 						reload={act.reload}
+						acting={act.acting}
 					/>
 				),
 			})),
@@ -378,6 +383,9 @@ export function Waiting({
 	link,
 	actions,
 }: WaitingProps) {
+	// What each merge and send back has under way, kept here, by the list,
+	// and followed until a read of the list shows it; see src/acting.tsx.
+	const acting = useActing(list, reload);
 	if (list === undefined) {
 		return failed ? (
 			<p className={styles.error} role="alert">
@@ -414,7 +422,10 @@ export function Waiting({
 							detail="Your agents have nothing for you to decide."
 						/>
 					) : (
-						<Inbox groups={waiting} act={{ link, api: actions, reload }} />
+						<Inbox
+							groups={waiting}
+							act={{ link, api: actions, reload, acting }}
+						/>
 					)}
 				</>
 			)}

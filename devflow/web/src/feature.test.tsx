@@ -1,4 +1,5 @@
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -16,6 +17,8 @@ import type { FeatureMergeConfirmation } from "./feature-merge";
 import type { RunLogPage } from "./run-log";
 import { cardPath, featureAt, featurePath } from "./sections";
 import type { Status } from "./status";
+import waitingStyles from "./waiting.module.css";
+import waitingCss from "./waiting.module.css?raw";
 
 const PROJECT = "11111111-1111-1111-1111-111111111111";
 const BRANCH = "feature-38-feeding-plan-v2";
@@ -1887,5 +1890,235 @@ describe("the page puts merging and the decisions first", () => {
 		expect(cards.compareDocumentPosition(branch)).toBe(
 			Node.DOCUMENT_POSITION_FOLLOWING,
 		);
+	});
+});
+
+describe("merging and sending back say what they do until the page shows it", () => {
+	/** A request held until the test answers it. */
+	function held() {
+		let answer = () => {};
+		const promise = new Promise<void>((resolve) => {
+			answer = resolve;
+		});
+		return { promise, answer };
+	}
+
+	/** The feature as read: `first` until `show` is given another. */
+	function reads(first: FeatureStory) {
+		let answer = first;
+		const loadFeature = vi.fn(() => Promise.resolve(answer));
+		return {
+			loadFeature,
+			show: (next: FeatureStory) => {
+				answer = next;
+			},
+		};
+	}
+
+	const READ = { timeout: 3_000 };
+
+	const pressable = (button: HTMLElement) =>
+		!(button as HTMLButtonElement).disabled &&
+		button.getAttribute("aria-disabled") !== "true";
+
+	test("a feature's merge is locked until the page shows it merged", async () => {
+		const merging = held();
+		const { loadFeature, show } = reads(ready());
+		const api = open({
+			loadFeature,
+			loadFeatureMerge: () => Promise.resolve(confirmation()),
+			mergeFeature: vi.fn(() => merging.promise),
+		});
+
+		const panel = within(
+			await screen.findByRole("article", { name: "Merging into main" }),
+		);
+		fireEvent.click(panel.getByRole("button", { name: "Merge into main" }));
+		const dialog = await screen.findByRole("dialog", {
+			name: "Merge feature #38 into main?",
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+
+		// "Merging…" in the dialog, which Cancel and Escape do not close; the
+		// whole feature's send back is locked meanwhile.
+		const busy = await within(dialog).findByRole("button", {
+			name: "Merging…",
+		});
+		expect(busy.getAttribute("aria-busy")).toBe("true");
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		fireEvent(dialog, new Event("cancel", { cancelable: true }));
+		expect(screen.getByRole("dialog")).toBe(dialog);
+		expect(
+			pressable(
+				panel.getByRole("button", { name: "Send the whole feature back" }),
+			),
+		).toBe(false);
+
+		// Answered: the dialog closes, and the button says "Updating…" and
+		// cannot be pressed while the page still shows the feature ready.
+		merging.answer();
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		const updating = panel.getByRole("button", { name: "Updating…" });
+		expect(pressable(updating)).toBe(false);
+		fireEvent.click(updating);
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(screen.queryByText("Merged feature #38")).toBeNull();
+		await waitFor(
+			() => expect(loadFeature.mock.calls.length).toBeGreaterThan(2),
+			READ,
+		);
+
+		// Shown merged: the toast, once.
+		show(story({ state: "merged", merge: null }));
+		expect(
+			await screen.findByText("Merged feature #38", {}, READ),
+		).toBeTruthy();
+		expect(
+			await screen.findByRole("article", { name: "Merged into main" }),
+		).toBeTruthy();
+		expect(api.mergeFeature).toHaveBeenCalledTimes(1);
+	});
+
+	test("sending back says so until it shows", async () => {
+		const whole = held();
+		const card = held();
+		const waiting = story({
+			state: "waiting_for_owner",
+			pull_request: {
+				number: 51,
+				url: "https://github.com/Adamniels/Fodr/pull/51",
+			},
+		});
+		const { loadFeature, show } = reads(waiting);
+		open({
+			loadFeature,
+			sendBack: vi
+				.fn<FeatureApi["sendBack"]>()
+				.mockRejectedValueOnce(
+					new ApiError({
+						status: 409,
+						title: "GitHub refused the comment",
+						detail: "GitHub answered 403.",
+					}),
+				)
+				.mockReturnValue(whole.promise),
+			sendBackCard: vi.fn(() => card.promise),
+		});
+
+		// The whole feature, refused first: said, and the words kept.
+		fireEvent.click(
+			await screen.findByRole("button", {
+				name: "Send the whole feature back",
+			}),
+		);
+		const box = screen.getByLabelText(
+			"What should the developer change in the whole feature?",
+		) as HTMLTextAreaElement;
+		fireEvent.change(box, { target: { value: "Split the list in two." } });
+		fireEvent.click(screen.getByRole("button", { name: "Send" }));
+		expect((await screen.findByRole("alert")).textContent).toBe(
+			"GitHub refused the comment. GitHub answered 403.",
+		);
+		expect(box.value).toBe("Split the list in two.");
+
+		// Again: "Sending back…", the words locked, until it answers; then
+		// the box closes and the button says "Updating…".
+		fireEvent.click(screen.getByRole("button", { name: "Send" }));
+		expect(
+			screen
+				.getByRole("button", { name: "Sending back…" })
+				.getAttribute("aria-busy"),
+		).toBe("true");
+		expect(box.readOnly).toBe(true);
+		whole.answer();
+		await waitFor(() =>
+			expect(
+				screen.queryByLabelText(
+					"What should the developer change in the whole feature?",
+				),
+			).toBeNull(),
+		);
+		expect(pressable(screen.getByRole("button", { name: "Updating…" }))).toBe(
+			false,
+		);
+
+		// A card at the same time: its own words, and its decision's send
+		// back locked, since it is the same card.
+		fireEvent.click(screen.getByRole("button", { name: "Send back #39" }));
+		fireEvent.change(
+			screen.getByLabelText("What should the developer change in #39?"),
+			{ target: { value: "Round to 0.25 kg." } },
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Send" }));
+		expect(screen.getByRole("button", { name: "Sending back…" })).toBeTruthy();
+		expect(
+			pressable(
+				screen.getByRole("button", {
+					name: "Send back #39: Round amounts to `0.5 kg`",
+				}),
+			),
+		).toBe(false);
+		card.answer();
+		await waitFor(() =>
+			expect(screen.getAllByRole("button", { name: "Updating…" })).toHaveLength(
+				2,
+			),
+		);
+
+		// Each shown: no longer offered, and its toast said then.
+		expect(screen.queryByText("Sent back feature #38")).toBeNull();
+		show({ ...waiting, state: "fixing" });
+		expect(
+			await screen.findByText("Sent back feature #38", {}, READ),
+		).toBeTruthy();
+		expect(screen.queryByText("Sent back #39")).toBeNull();
+		show({
+			...waiting,
+			state: "fixing",
+			cards: waiting.cards.map((each) => ({ ...each, can_send_back: false })),
+		});
+		expect(await screen.findByText("Sent back #39", {}, READ)).toBeTruthy();
+	});
+});
+
+describe("a merge GitHub did that the page does not show", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	test("a merge not shown within a minute ends with a note", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		const loadFeature = vi.fn(() => Promise.resolve(ready()));
+		open({
+			loadFeature,
+			loadFeatureMerge: () => Promise.resolve(confirmation()),
+		});
+		await act(() => vi.advanceTimersByTimeAsync(0));
+		fireEvent.click(screen.getByRole("button", { name: "Merge into main" }));
+		await act(() => vi.advanceTimersByTimeAsync(0));
+		const dialog = screen.getByRole("dialog");
+		fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+		await act(() => vi.advanceTimersByTimeAsync(0));
+
+		await act(() => vi.advanceTimersByTimeAsync(59_000));
+		expect(screen.getByRole("button", { name: "Updating…" })).toBeTruthy();
+		await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+		// The note, in --text-2 and no alert, and Merge usable again.
+		const note = screen.getByText(
+			"Done on GitHub, but not shown here yet. Read the page again.",
+		);
+		expect(note.classList.contains(waitingStyles.note as string)).toBe(true);
+		expect(waitingCss.match(/\.note\s*\{([^}]*)\}/)?.[1]).toMatch(
+			/color:\s*var\(--text-2\)/,
+		);
+		expect(screen.queryByRole("alert")).toBeNull();
+		const merge = screen.getByRole("button", { name: "Merge into main" });
+		expect(merge.getAttribute("aria-disabled")).toBeNull();
+		expect((merge as HTMLButtonElement).disabled).toBe(false);
+		// No more reads for it.
+		const reads = loadFeature.mock.calls.length;
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		expect(loadFeature).toHaveBeenCalledTimes(reads);
 	});
 });
