@@ -1960,6 +1960,11 @@ describe("merging and sending back say what they do until the page shows it", ()
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		const updating = panel.getByRole("button", { name: "Updating…" });
 		expect(pressable(updating)).toBe(false);
+		expect(
+			pressable(
+				panel.getByRole("button", { name: "Send the whole feature back" }),
+			),
+		).toBe(false);
 		fireEvent.click(updating);
 		expect(screen.queryByRole("dialog")).toBeNull();
 		expect(screen.queryByText("Merged feature #38")).toBeNull();
