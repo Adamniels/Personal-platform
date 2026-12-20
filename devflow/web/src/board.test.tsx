@@ -721,10 +721,12 @@ describe("the board on the phone", () => {
 			null,
 		);
 
-		// They show on phone only, where a button is --control-h, 44px high,
-		// which test_board_on_the_phone measures.
-		expect(rule(".cardButtons")).toMatch(/display:\s*none/);
-		expect(rule(".cardButtons", true)).toMatch(/display:\s*flex/);
+		// They show at every width, wrapping within the column; on phone a
+		// button is --control-h, 44px high, which test_board_on_the_phone
+		// measures.
+		expect(rule(".cardButtons")).toMatch(/display:\s*flex/);
+		expect(rule(".cardButtons")).toMatch(/flex-wrap:\s*wrap/);
+		expect(rule(".cardButtons", true)).toBe("");
 
 		// Merge acts as the menu's: the same confirmation, then the merge of
 		// the commit the board showed.
