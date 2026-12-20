@@ -1,3 +1,4 @@
+import { ToastProvider } from "@platform/ui";
 import {
 	cleanup,
 	fireEvent,
@@ -402,7 +403,12 @@ function renderPage(
 		machines: _____,
 		...rest
 	} = props;
-	render(<ProjectPage id={ID} now={() => NOW} {...api} {...rest} />);
+	// The toasts the board raises once an action shows, as the app gives them.
+	render(
+		<ToastProvider>
+			<ProjectPage id={ID} now={() => NOW} {...api} {...rest} />
+		</ToastProvider>,
+	);
 	return api;
 }
 

@@ -82,6 +82,7 @@ export function CardMergeDialog({
 	title,
 	headCommit,
 	decisions,
+	busyLabel,
 	onConfirm,
 	onCancel,
 }: {
@@ -89,6 +90,8 @@ export function CardMergeDialog({
 	title: string;
 	headCommit: string;
 	decisions?: number;
+	/** What Merge says while onConfirm is pending, such as "Merging…". */
+	busyLabel?: string;
 	onConfirm: () => Promise<void>;
 	onCancel: () => void;
 }) {
@@ -97,6 +100,7 @@ export function CardMergeDialog({
 			open
 			title={question}
 			confirmLabel="Merge"
+			busyLabel={busyLabel}
 			onConfirm={onConfirm}
 			onCancel={onCancel}
 		>
