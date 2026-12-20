@@ -263,6 +263,7 @@ function groups(list: WaitingList) {
 								api={act.api}
 								reload={act.reload}
 								linkable={linkable}
+								acting={act.acting}
 							/>
 						),
 					}),
