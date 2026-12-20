@@ -122,8 +122,8 @@ async fn a_restarted_core_verifies_a_token_issued_before() {
     let restarted = state(db.pool.clone(), &seed).await;
     let claims = restarted.verifier.verify(&token, now).unwrap();
     assert_eq!(
-        (claims.account_id, claims.family_id, claims.token_id),
-        (a, f, j)
+        (claims.account_id, claims.family_id(), claims.token_id),
+        (a, Some(f), j)
     );
 
     let rekeyed = state(db.pool.clone(), &other_seed).await;

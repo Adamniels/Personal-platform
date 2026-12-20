@@ -116,6 +116,7 @@ impl Verifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::claims::{Holder, Level};
     use crate::issuer::Issuer;
     use ed25519_dalek::Signer;
     use jsonwebtoken::{EncodingKey, Header};
@@ -149,8 +150,8 @@ mod tests {
 
         let claims = verifier.verify(&token, at(1)).unwrap();
         assert_eq!(
-            (claims.account_id, claims.family_id, claims.token_id),
-            (account, family, jti)
+            (claims.account_id, claims.holder, claims.token_id),
+            (account, Holder::User { family_id: family }, jti)
         );
     }
 
@@ -257,6 +258,89 @@ mod tests {
         let signature = ed25519_dalek::SigningKey::from_bytes(&seed).sign(input.as_bytes());
         let no_kid = format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()));
         assert_eq!(verifier.verify(&no_kid, at(0)), Err(Refused::Invalid));
+    }
+
+    // A token with exactly `claims`, signed with the key `seed` is the seed
+    // of, under its key id: only the claims can be wrong with it.
+    fn signed(claims: serde_json::Value, seed: &str) -> String {
+        let key = SigningKey::parse(seed).unwrap();
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some(key.key_id().to_owned());
+        jsonwebtoken::encode(&header, &claims, key.encoding_key()).unwrap()
+    }
+
+    fn agent_claims(lvl: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "sub": Uuid::now_v7().to_string(),
+            "akid": Uuid::now_v7().to_string(),
+            "lvl": lvl,
+            "jti": Uuid::now_v7().to_string(),
+            "iat": at(0).unix_timestamp(),
+            "exp": at(300).unix_timestamp(),
+        })
+    }
+
+    #[test]
+    fn an_agent_token_verifies_with_its_key_id_and_level() {
+        let (_, verifier, seed) = setup();
+        for (lvl, level) in [
+            ("read", Level::Read),
+            ("change", Level::Change),
+            ("everything", Level::Everything),
+        ] {
+            let claims = agent_claims(lvl.into());
+            let verified = verifier
+                .verify(&signed(claims.clone(), &seed), at(1))
+                .unwrap();
+            assert_eq!(
+                verified.holder,
+                Holder::Agent {
+                    key_id: Uuid::parse_str(claims["akid"].as_str().unwrap()).unwrap(),
+                    level
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn a_token_with_an_unknown_level_is_refused() {
+        let (_, verifier, seed) = setup();
+        // The control: a known level verifies, signed the same way.
+        assert!(
+            verifier
+                .verify(&signed(agent_claims("read".into()), &seed), at(1))
+                .is_ok()
+        );
+        for lvl in [
+            serde_json::json!("admin"),
+            serde_json::json!("Read"),
+            serde_json::json!("READ"),
+            serde_json::json!("everything "),
+            serde_json::json!(""),
+            serde_json::json!(null),
+            serde_json::json!(1),
+            serde_json::json!(["read"]),
+            serde_json::json!({"level": "read"}),
+        ] {
+            assert_eq!(
+                verifier.verify(&signed(agent_claims(lvl.clone()), &seed), at(1)),
+                Err(Refused::Invalid),
+                "accepted lvl {lvl}"
+            );
+        }
+    }
+
+    // A token that is half a user's and half an agent's is neither, so it
+    // cannot pass for a user's by carrying a sid.
+    #[test]
+    fn a_token_with_a_level_and_a_session_id_is_refused() {
+        let (_, verifier, seed) = setup();
+        let mut claims = agent_claims("read".into());
+        claims["sid"] = Uuid::now_v7().to_string().into();
+        assert_eq!(
+            verifier.verify(&signed(claims, &seed), at(1)),
+            Err(Refused::Invalid)
+        );
     }
 
     #[test]
