@@ -225,5 +225,17 @@ check "a check stopped during the first area leaves nothing running" \
   "started $started, left $left"$'\n'"$(cat "$tmp/out"; cat "$T/ran" 2> /dev/null)"
 pkill -f "sleep ${mark}" 2> /dev/null
 
+# The lines of check.sh that queue the core, run with fake areas: lane 0 when e2e runs, lane 1
+# before every other area of it when e2e does not.
+queues="$(sed -n '/^core_lane=/,/^done$/p' "$repo/.devflow/check.sh")"
+queued() { # <whether e2e runs>: the lane and name of each area queued, in order
+  bash -c "area() { case \"\$1\" in core | canary | brain | libs) echo true ;; e2e) echo $1 ;; esac; }
+    lane_area() { echo \"\$1 \$2\"; }
+    $queues" 2>&1 | tr '\n' ',' | sed 's/,$//'
+}
+check "the check queues the core first when e2e runs" \
+  $([ "$(queued true)" = "0 core,1 canary,1 brain,1 libs" ] && [ "$(queued false)" = "1 core,1 canary,1 brain,1 libs" ]; echo $?) \
+  "with e2e: $(queued true)"$'\n'"without: $(queued false)"$'\n'"$queues"
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

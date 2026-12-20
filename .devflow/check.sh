@@ -318,8 +318,13 @@ else
 fi
 
 # The lanes: the languages' tests in one, the scripts, the frontends and e2e in the other, both on
-# the one Postgres, at once when the worker has the memory; see scripts/dev/check-lanes.sh.
-for a in core canary brain libs; do
+# the one Postgres, at once when the worker has the memory; see scripts/dev/check-lanes.sh. When
+# e2e runs, the core runs alone before them, in lane 0, since e2e runs `cargo run` in the same
+# CARGO_TARGET_DIR the core's area compiles in, and beside it e2e's first tests failed.
+core_lane=1
+[ "$(area e2e)" = true ] && core_lane=0
+[ "$(area core)" = true ] && lane_area "$core_lane" core run_area core core_area
+for a in canary brain libs; do
   [ "$(area "$a")" = true ] && lane_area 1 "$a" run_area "$a" "${a}_area"
 done
 # Which of its tests each C# service runs, picked by scripts/ci/dotnet-tests.sh from the same paths:
