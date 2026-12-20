@@ -746,6 +746,23 @@ moves nothing on GitHub for it, no label and no board column: after a comment it
 his input and moves the card itself, and after a merge the project is read again, which makes the
 card done or the feature merged from what GitHub holds.
 
+**The route answers once GitHub has, and does not wait for the read.** When GitHub did what was
+asked, a merge, a send back or a board action, the route asks `ProjectRefresher` for the project's
+read and answers `204` at once. It used to wait up to ten seconds for that read, and a read that
+took longer left the page showing the old state as if nothing had happened, while the owner, who
+saw no answer, could press again. Reading a project from GitHub takes as long as it takes, so the
+route does not tie its answer to it: the `204` says GitHub did it, which is what the owner needs to
+know first, and the page says "Updating…" and reads Dev flow's own data every second until it shows
+the result, for at most a minute, then ends with a note that it was done but is not shown yet,
+which is no error. The read runs under the refresher's lifetime, never the request's, so a browser
+that gives up the request, or a page closed, loses nothing, and a request made while a read runs
+gets one more after it, so the change is never missed. The page does not ask the refresh route for
+it, which would put a read on top of the one under way. A refusal for which the project is read
+first still waits for that read, at most ten seconds: the head moved, or GitHub did not answer and
+it may have been done, and the refusal says it was read again, so the page that shows it must find
+it read. The refresh route, which exists to wait for a read, and the merge of a project's setup,
+whose page has steps of its own, wait as before.
+
 **The board's actions are label changes as the owner.** Starting, holding, marking for review or
 setting a priority puts on or takes off the project's own labels, and done closes the owner's step,
 each with his token exactly as a merge is, so GitHub records it as his, a label he puts on counts as

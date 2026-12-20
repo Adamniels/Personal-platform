@@ -815,16 +815,27 @@ answer's `count` as a badge once it is more than none. Its parts, top to bottom:
   Every link to the code host, "Open on GitHub" and its kin, opens in a new tab with
   `rel="noreferrer"` and is offered only when its address is `https`.
 - A card of Dev flow's own, `src/waiting-card.tsx`, has "Merge", the primary, a secondary "Send
-  back" and "Open on GitHub" to its pull request. Send back opens a `TextArea`, "What should the
-  developer change?", with "Send" and "Cancel", posts to
-  `/devflow/api/projects/{id}/cards/{number}/send-back`, and ends in a toast, "Sent back #<pull
-  request>", or a refusal in the card, and the list read again; it is disabled without a usable
-  link. Merge is disabled with a line saying why while the project is stopped, "The project is
+  back" and "Open on GitHub" to its pull request. Send back opens the comment box, `src/comment-box.tsx`,
+  "What should the developer change?", with "Send" and "Cancel", and posts to
+  `/devflow/api/projects/{id}/cards/{number}/send-back`; it is disabled without a usable link. Merge is disabled with a line saying why while the project is stopped, "The project is
   stopped: resume it before you merge.", or GitHub is not linked or the link has expired; it opens
   a `Dialog`, "Merge #<pull request> into <base>?", with the title, the commit and how many
-  decisions it confirms, posts to `/devflow/api/projects/{id}/cards/{number}/merge` with the
-  commit shown, and ends in a toast, "Merged #<pull request>", or a refusal in the card, and the
-  list read again.
+  decisions it confirms, and posts to `/devflow/api/projects/{id}/cards/{number}/merge` with the
+  commit shown.
+- Merging and sending back an item, a card or a feature, say what they do until the list shows the
+  result, by `src/acting.tsx` over `src/follow.ts`. The merge dialog says "Merging…" and stays open,
+  Cancel, Escape and the backdrop doing nothing, until the request answers, then closes; Send says
+  "Sending back…", the words and Cancel locked, until it answers, and a refusal leaves the box open
+  with the words. A `204` says GitHub did it, not that it is stored, see "When a route answers"
+  under "Acting from the page", so the button pressed then says "Updating…" and cannot be pressed,
+  nor can the item's other merge or send back, while the list is read every second, one read at a
+  time while the page is visible, until it no longer holds the item, for at most a minute. What is
+  under way is kept by the list, not by the item, since the item goes when its action succeeds:
+  other items can be used meanwhile, and choosing another and coming back still shows it. The toast,
+  "Merged #<pull request>", "Sent back #<pull request>", "Merged feature #<n>" or "Sent back feature
+  #<n>", is said once the item is gone, and the nav asked again then and after a refusal; after the
+  minute without, the note "Done on GitHub, but not shown here yet. Read the page again." in the
+  item, in `--text-2` and no alert. A refusal is said in the item, and the list read again.
 - With no project, the `EmptyState` "Nothing waits for you", "Connect a repository under Projects
   to see what waits for you."; with projects and no item, "Nothing waits for you", "Your agents
   have nothing for you to decide."; and a list that cannot be read says so as an alert.
@@ -2603,8 +2614,8 @@ request has changed since this was shown" when `head_commit` is not that commit,
 linked" when the caller has no link, `409` "Your GitHub link has expired" when it is
 `needs_relink` or renewing it was refused, and `503` "GitHub did not answer" when the token
 needed renewing and GitHub did not answer, nothing sent. Only then is GitHub asked to merge that
-commit, with a merge commit. Merged, the project is read again, which makes the card `done`, and
-the answer is `204`. GitHub saying the head moved is the same `409` "The pull request has changed
+commit, with a merge commit. Merged, the answer is `204` at once, and the project's read, which
+makes the card `done`, is asked for and not waited for, see the end of this section. GitHub saying the head moved is the same `409` "The pull request has changed
 since this was shown", after the project is read again. Not mergeable is `409` "GitHub would not
 merge it", with GitHub's words in the detail; any other refusal `409` "GitHub refused the merge",
 with its status and words; no answer `503` "GitHub did not answer", after the project is read
@@ -2621,7 +2632,8 @@ not have; `422` without `head_commit`; `409` "This feature is not waiting for yo
 names; `409` "The pull request has changed since this was shown" when `head_commit` is not that
 head, after the project is read again; the two `409`s and the `503` for the link; then GitHub is
 asked to merge the feature's pull request at that commit, with a merge commit, and answers as a
-card's merge does. Merged, the project is read again, which makes the feature `merged`. The review's
+card's merge does. Merged, it answers `204` at once, and the read it asks for makes the feature
+`merged`. The review's
 verdict refuses nothing; the confirmation says it, see "Merging a feature".
 
 **`GET /devflow/api/projects/{id}/features/{number}/merge`** answers what the dialog shows before
@@ -2685,7 +2697,8 @@ normal priority, never carrying both. It checks, in this order, and answers the 
 | `503` | GitHub did not answer | As merging: the token needed renewing and GitHub did not answer; nothing was sent. |
 
 Only then is GitHub written. A label already on, or already off, which GitHub answers `404` for, is
-success. Written, the project is read again and the answer is `204`. GitHub refusing is `409`
+success. Written, the answer is `204` at once, and the project's read is asked for and not waited
+for. GitHub refusing is `409`
 "GitHub refused the change", with its status and words, after the project is read again when an
 earlier write of the same action landed; no answer `503` "GitHub did not answer", after the project
 is read again, since it may have been written.
@@ -2696,15 +2709,24 @@ press until a read of the board shows its result: it says what is happening, "Cl
 meanwhile; a card's `start` and `back_to_backlog`, and a feature's `start`, also stand in their
 new place at once, before this route answers. It does not take a `409` "This is not offered for
 #<n>" or a `503` "GitHub did not answer" as a failure until it has read the board again: when
-that read shows the result already, as when another tab did it, it shows no error. A `204` can
-come back before the stored board shows the change, when the read again gives up at its ten
-seconds, so the page reads the board every second until it does, for up to a minute, then ends
-with a note that it was done on GitHub but is not shown yet. See "Shown at once" under "A
-project's board"; it is `src/follow.ts`, which the board uses.
+that read shows the result already, as when another tab did it, it shows no error. See "Shown at
+once" under "A project's board"; it is `src/follow.ts`, which the board uses. A feature's page and
+"Waiting for you" follow their merges and send backs the same way, through `src/acting.tsx` over
+it: see "The pages" and "Merging a feature".
 
-Reading again goes through `ProjectRefresher` and waits for the read as the refresh route does, at
-most ten seconds, so the list the page reads next is current. After either, whatever it answered,
-the page reads the list again and dispatches `platform-nav-attention` on `window`, so the nav bar
+**When a route answers.** A `204` from any of these routes, a card's or a feature's merge, every
+send back, of a card, a feature or a decision, and every action of the board's route, says GitHub
+did what was asked, not that Dev flow has stored it yet. Once GitHub has, the route asks
+`ProjectRefresher` for the project's read, does not wait for it, and answers, so a read that takes
+long no longer holds the page; the read runs under the refresher's own lifetime, so it goes on when
+the browser gives up the request or the page is closed. Every caller that needs what is stored
+reads it again until it shows: the pages read Dev flow's own data every second, one read at a time
+while the page is visible, for at most a minute, and never call the refresh route for it, since the
+read it asks for would come on top of the one under way. A refusal for which the project is read
+first, a head that moved and GitHub not answering among them, still waits for that read, at most
+ten seconds as the refresh route does, since it says the project was read again. Why is "Acting
+from the page" in `docs/devflow-architecture.md`. After an action the page dispatches
+`platform-nav-attention` on `window`, once the result shows and after a refusal, so the nav bar
 asks `GET /devflow/api/attention` again and its dot follows; a refusal can change the answer too,
 an expired link among them. It is `askNavAgain` in `web/src/nav-attention.ts`.
 
@@ -5990,8 +6012,8 @@ column stacking under the main one on phone. The main column:
   open · <answered> answered" in mono on its right, in attention while any is open: the list
   "Decisions for you". An open one is an inset: "#<card> · <title>" in mono, what was chosen in body
   large at weight 500, "Instead of <alternative>", "Because <why>" and "Reviewer: <view>", or
-  "Reviewer: gave no view on it.", then a secondary "Fine as it is", which posts the answer and
-  shows it in place, and, while its card can be sent back, a secondary "Send back #<card>", which
+  "Reviewer: gave no view on it.", then a secondary "Fine as it is", which posts the answer, `busy` saying "Saving…" while it is
+  kept, and shows it in place, and, while its card can be sent back, a secondary "Send back #<card>", which
   opens a comment box "What should the developer change in #<card>?" with Send and Cancel. An
   answered one is one plain line under its card: what was chosen, the `done` status "Fine as it
   is", "Sent back", or "Confirmed by merging" for one merging confirmed, and "answered <when>". A
@@ -6048,6 +6070,20 @@ Every text from the code host or an agent goes through `src/format.tsx`, as ever
 the owner's own words are shown as he wrote them, his line breaks kept. The comment boxes of "Send back" and "Send the whole
 feature back" are one component, `src/comment-box.tsx`.
 
+**What is under way.** Merging and every send back on the page, of the whole feature, a card or a
+decision, say what they do until the page shows the result, by `src/acting.tsx` over
+`src/follow.ts`. Send says "Sending back…", the words and Cancel locked, until the request answers;
+a success closes the box, a refusal leaves it open with the words and says why above it. A `204`
+says GitHub did it, not that it is stored, see "When a route answers" under "Acting from the page",
+so the button that opened the box then says "Updating…" and cannot be pressed while the feature is
+read every second, one read at a time while the page is visible, until sending it back is no longer
+offered, for the whole feature or a card, or the decision has its answer, for a decision; the merge
+until the feature is `merged`, see "Merging a feature". Meanwhile every merge and send back of the
+same feature, or of the same card, its decisions' among them, is locked. The toast, "Sent back
+feature #<n>" or "Sent back #<card>", is said once the result shows, and the nav asked again then
+and after a refusal; after a minute without, the note "Done on GitHub, but not shown here yet. Read
+the page again." where it was pressed, in `--text-2` and no alert.
+
 **Send back.** A card of a feature that has landed in the feature's branch is sent back with the
 owner's comment: its issue opens again, and a fresh agent builds it on a new branch from the
 feature's branch, with what was built for it and his comment; once it lands again the feature goes
@@ -6061,14 +6097,16 @@ through its end again. Why a sent back card gets a new branch is "Sending a card
   share, so they never disagree.
 - **From the page**, `POST /devflow/api/projects/{id}/cards/{number}/send-back`, the route "Fixing"
   describes, posts his comment on the card's issue, closed or not, as him with his linked token and
-  never as the app, and reads the project again. For any other card it refuses as it does there,
+  never as the app, and asks for the project's read, answering `204` without waiting for it. For any
+other card it refuses as it does there,
   `409` "This card cannot be sent back now".
 - **From a decision**,
   `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/send-back`, with
   `{"comment"}`, under the `Api` policy and the origin check, posts on the card's issue the decision
   quoted, `> Chosen: <chosen>` and `> Instead of: <alternative>`, each further line quoted too and
   the second left out when there is no alternative, then a blank line and his comment, trimmed; once
-  posted, it keeps the decision answered `sent_back` and reads the project again. In this order:
+  posted, it keeps the decision answered `sent_back` and asks for the project's read, which it does not
+wait for. In this order:
   `404` "No such decision", as for "Fine as it is"; `422` for a comment missing, empty once trimmed
   or longer than 10,000 characters; `409` "A newer report"; `409` "This decision is answered", since
   an answer is kept as first given; `409` "This card cannot be sent back now"; `409` without a usable
@@ -6356,7 +6394,8 @@ the read as any other read does.
 **Sending back** a Dev flow card from "Waiting for you":
 `POST /devflow/api/projects/{id}/cards/{number}/send-back`, with `{"comment"}`, under the `Api`
 policy and the origin check, posts the comment, trimmed and with nothing added, as the owner with
-his linked token, never as the app, and reads the project again, which takes it as above: on the
+his linked token, never as the app, and asks for the project's read, which it does not wait for and
+which takes it as above: on the
 card's pull request for a card that waits for him, and on the card's issue for a stopped one, as
 "Comment to run again", see "Stops", since its issue is there whatever became of its pull request;
 and on the card's issue for a card landed in an open feature's branch, which sends it back, see
@@ -7287,7 +7326,8 @@ trigger nor in the brief.
 **Sending the whole feature back**:
 `POST /devflow/api/projects/{id}/features/{number}/send-back`, with `{"comment"}`, under the `Api`
 policy and the origin check, posts the comment, trimmed and with nothing added, as the owner with
-his linked token, never as the app, on the feature's pull request, and reads the project again,
+his linked token, never as the app, on the feature's pull request, and asks for the project's read,
+without waiting for it,
 which takes it as above. In this order: `404` "No such feature"; `422` for a comment missing, empty
 once trimmed or longer than 10,000 characters; `409` "This feature cannot be sent back now" for a
 feature neither `ready` nor `waiting_for_owner` with its pull request; `409` without a usable link;
@@ -7344,13 +7384,22 @@ says, by `review`: `approved` when the newest review approved a commit that cove
 review approved this commit."; `changes` when the newest review asked for changes, "The review asked
 for changes: <n> open findings", with the list "Open findings", its blocking findings, each with its
 file and line, what and why; and `not_reviewed` otherwise, "Not reviewed as a whole". `unanswered`
-counts as the feature's page counts. "Merge" posts the merge naming the commit the dialog showed;
-the answer is said as "Merged feature #<number>" or the refusal in words where the button is, and
-the page or the list is read again and the nav asked to ask again, as for a card's merge. Without a
-usable link the button is disabled, with why, as a card's Merge is.
+counts as the feature's page counts. While the confirmation is read the button is `busy`, saying
+"Reading…". "Merge" posts the merge naming the commit the dialog showed and says "Merging…", the
+dialog staying open, Cancel, Escape and the backdrop doing nothing, until the request answers; then
+it closes, on a success and on a refusal. A `204` says GitHub merged it, not that Dev flow has
+stored it, see "When a route answers" under "Acting from the page": the button says "Updating…"
+and cannot be pressed, nor can the feature's "Send the whole feature back", while the page or the
+list is read every second, until the page shows the feature `merged` or the list no longer holds
+it, for at most a minute. Then "Merged feature #<number>" is said as a toast and the nav asked to
+ask again; after the minute without, the note "Done on GitHub, but not shown here yet. Read the page
+again." where the button is, in `--text-2` and no alert, and the button can be pressed again. A
+refusal is said in words where the button is, the page or the list read again and the nav asked to
+ask again, as for a card's merge. It is `src/acting.tsx` over `src/follow.ts`. Without a usable link
+the button is disabled, with why, as a card's Merge is.
 
-**After a merge.** The read that finds the feature's pull request merged, the one the route waits
-for or the next one, makes the feature `merged`, no reason, and keeps each decision its cards' latest
+**After a merge.** The read that finds the feature's pull request merged, the one the route asks for
+or the next one, makes the feature `merged`, no reason, and keeps each decision its cards' latest
 reports marked for the owner that has no answer as `merged` in `decision_answers`, whoever merged
 it. Its branch is no longer watched, since the watch reads only the branches of features neither
 `merged` nor `closed`. The parent closes by its pull request's `Closes` line. On the next minute,
