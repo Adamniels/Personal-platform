@@ -326,7 +326,7 @@ public sealed class CardCurrentTests
 
     /// <summary>The owner sends the card back from the list, as the page does.</summary>
     private static Task<HttpContext> SendBack(Jobs.Jobs jobs, int card, string comment) =>
-        jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/cards/{card}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment }));
+        jobs.Routes.App.AndRead(jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/cards/{card}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment })), jobs.Project);
 
     /// <summary>One of the card's text columns, read past row level security.</summary>
     private static async Task<string?> CardColumn(Jobs.Jobs jobs, string column)

@@ -93,7 +93,7 @@ internal static class FeatureMerging
 
     /// <summary>Asks to merge the feature, as the page does, naming the commit it showed.</summary>
     public static Task<HttpContext> Merge(Jobs.Jobs jobs, string? headCommit) =>
-        jobs.Routes.App.SendJson("POST", MergePath(jobs.Project), Contract.Token, JsonSerializer.Serialize(new { head_commit = headCommit }));
+        jobs.Routes.App.AndRead(jobs.Routes.App.SendJson("POST", MergePath(jobs.Project), Contract.Token, JsonSerializer.Serialize(new { head_commit = headCommit })), jobs.Project);
 
     /// <summary>The feature's story, as its page reads it.</summary>
     public static async Task<JsonNode> Story(Jobs.Jobs jobs)

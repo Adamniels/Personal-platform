@@ -26,6 +26,9 @@ public sealed partial class ProjectRefresher(ProjectReader reader, ILogger<Proje
         public Task Running { get; set; } = Task.CompletedTask;
 
         public TaskCompletionSource? Next { get; set; }
+
+        /// <summary>Completed once no read of the project is under way or asked for.</summary>
+        public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     /// <summary>
@@ -84,12 +87,26 @@ public sealed partial class ProjectRefresher(ProjectReader reader, ILogger<Proje
                 {
                     slot.Next?.TrySetResult();
                     _slots.Remove(projectId);
+                    slot.Ended.TrySetResult();
                     return;
                 }
 
                 done = slot.Next;
                 slot.Next = null;
             }
+        }
+    }
+
+    /// <summary>
+    /// Completes once the project has no read under way or asked for, at once when it has none:
+    /// how a test that acted, whose route asks for the read and answers without it, waits for what
+    /// it stores. It never faults.
+    /// </summary>
+    internal Task Settled(Guid projectId)
+    {
+        lock (_gate)
+        {
+            return _slots.TryGetValue(projectId, out var slot) ? slot.Ended.Task : Task.CompletedTask;
         }
     }
 
