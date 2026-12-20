@@ -55,6 +55,7 @@ function renderDialog(
 		kind: DialogKind;
 		onConfirm: () => unknown;
 		onCancel: () => void;
+		busyLabel: string;
 		open: boolean;
 	}> = {},
 ) {
@@ -65,6 +66,7 @@ function renderDialog(
 			open={props.open ?? true}
 			title="Delete 3 entries?"
 			confirmLabel="Delete entries"
+			busyLabel={props.busyLabel}
 			kind={props.kind ?? "destructive"}
 			onConfirm={onConfirm}
 			onCancel={onCancel}
@@ -285,17 +287,19 @@ describe("Tab cycles inside the dialog", () => {
 		expect(document.activeElement).toBe(cancel);
 	});
 
-	it("skips the confirming button while it is disabled", async () => {
+	it("keeps both buttons in the Tab order while the action is under way", async () => {
 		const onConfirm = vi.fn(() => new Promise(() => undefined));
 		renderDialog({ onConfirm });
 		const cancel = screen.getByRole("button", { name: "Cancel" });
-		fireEvent.click(screen.getByRole("button", { name: "Delete entries" }));
+		const confirm = screen.getByRole("button", { name: "Delete entries" });
+		fireEvent.click(confirm);
 		await act(async () => undefined);
 
-		cancel.focus();
-		const wrapped = fireEvent.keyDown(cancel, { key: "Tab" });
+		// The busy button keeps the focus the press gave it, and Tab still
+		// wraps between the two.
+		confirm.focus();
+		const wrapped = fireEvent.keyDown(confirm, { key: "Tab" });
 
-		// Cancel is the first control and the last, so Tab wraps to itself.
 		expect(wrapped).toBe(false);
 		expect(document.activeElement).toBe(cancel);
 	});
@@ -338,7 +342,7 @@ describe("a click on the backdrop cancels, and a click inside does not", () => {
 });
 
 describe("confirming reports once even when pressed twice", () => {
-	it("disables the confirming button while the caller's work runs", async () => {
+	it("makes the confirming button busy while the caller's work runs", async () => {
 		let finish: () => void = () => undefined;
 		const work = new Promise<void>((resolve) => {
 			finish = resolve;
@@ -351,14 +355,14 @@ describe("confirming reports once even when pressed twice", () => {
 		fireEvent.click(confirm);
 
 		expect(onConfirm).toHaveBeenCalledOnce();
-		expect(confirm).toHaveProperty("disabled", true);
+		expect(confirm.getAttribute("aria-busy")).toBe("true");
 
 		await act(async () => {
 			finish();
 			await work;
 		});
 
-		expect(confirm).toHaveProperty("disabled", false);
+		expect(confirm.hasAttribute("aria-busy")).toBe(false);
 		fireEvent.click(confirm);
 		expect(onConfirm).toHaveBeenCalledTimes(2);
 	});
@@ -373,7 +377,7 @@ describe("confirming reports once even when pressed twice", () => {
 
 		expect(onConfirm).toHaveBeenCalledOnce();
 		await act(async () => undefined);
-		expect(confirm).toHaveProperty("disabled", false);
+		expect(confirm.hasAttribute("aria-busy")).toBe(false);
 	});
 
 	it("closes and returns focus once the caller's work is done", async () => {
@@ -394,6 +398,131 @@ describe("confirming reports once even when pressed twice", () => {
 
 		expect(close).toHaveBeenCalledOnce();
 		expect(document.activeElement).toBe(opener);
+	});
+});
+
+describe("a dialog under way holds until its action ended", () => {
+	/** A confirm whose promise the test settles. */
+	function pending() {
+		let resolve: () => void = () => undefined;
+		let reject: (error: Error) => void = () => undefined;
+		const work = new Promise<void>((yes, no) => {
+			resolve = yes;
+			reject = no;
+		});
+		return { work, resolve, reject, onConfirm: vi.fn(() => work) };
+	}
+
+	function pressEscape() {
+		const event = new Event("cancel", { cancelable: true });
+		fireEvent(screen.getByRole("dialog"), event);
+		return event;
+	}
+
+	function backdrop() {
+		const dialog = screen.getByRole("dialog");
+		fireEvent.mouseDown(dialog);
+		fireEvent.click(dialog);
+	}
+
+	it("a dialog under way cannot be closed or confirmed again", async () => {
+		const { onConfirm } = pending();
+		const { onCancel } = renderDialog({ onConfirm, busyLabel: "Deleting…" });
+		fireEvent.click(screen.getByRole("button", { name: "Delete entries" }));
+		await act(async () => undefined);
+		const cancel = screen.getByRole("button", { name: "Cancel" });
+		const confirm = screen.getByRole("button", { name: "Deleting…" });
+
+		expect(cancel.getAttribute("aria-disabled")).toBe("true");
+		fireEvent.click(cancel);
+		const escaped = pressEscape();
+		backdrop();
+		fireEvent.click(confirm);
+
+		expect(onCancel).not.toHaveBeenCalled();
+		expect(onConfirm).toHaveBeenCalledOnce();
+		// Escape is still kept from the browser, which would close it.
+		expect(escaped.defaultPrevented).toBe(true);
+		expect((screen.getByRole("dialog") as HTMLDialogElement).open).toBe(true);
+	});
+
+	it("a dialog under way says so", async () => {
+		const { onConfirm } = pending();
+		renderDialog({ onConfirm, busyLabel: "Deleting…" });
+		fireEvent.click(screen.getByRole("button", { name: "Delete entries" }));
+		await act(async () => undefined);
+
+		const confirm = screen.getByRole("button", { name: "Deleting…" });
+		expect(confirm.getAttribute("aria-busy")).toBe("true");
+		expect(confirm.getAttribute("aria-disabled")).toBe("true");
+		expect(
+			confirm.querySelector(`.${buttonStyles.spinner as string}`),
+		).not.toBe(null);
+		// The press gave it the focus, and it keeps it.
+		confirm.focus();
+		expect(document.activeElement).toBe(confirm);
+	});
+
+	it("says its confirm label while under way when it has no busy label", async () => {
+		const { onConfirm } = pending();
+		renderDialog({ onConfirm });
+		fireEvent.click(screen.getByRole("button", { name: "Delete entries" }));
+		await act(async () => undefined);
+
+		const confirm = screen.getByRole("button", { name: "Delete entries" });
+		expect(confirm.getAttribute("aria-busy")).toBe("true");
+		expect(
+			confirm.querySelector(`.${buttonStyles.spinner as string}`),
+		).not.toBe(null);
+	});
+
+	it.each([
+		["resolved", (p: ReturnType<typeof pending>) => p.resolve()],
+		[
+			"rejected",
+			(p: ReturnType<typeof pending>) => p.reject(new Error("refused")),
+		],
+	])(
+		"a dialog can be used again once its action ended: %s",
+		async (_how, settle) => {
+			const first = pending();
+			let calls = 0;
+			const onConfirm = vi.fn(() => (calls++ === 0 ? first.work : undefined));
+			const { onCancel } = renderDialog({ onConfirm, busyLabel: "Deleting…" });
+			fireEvent.click(screen.getByRole("button", { name: "Delete entries" }));
+			await act(async () => undefined);
+
+			await act(async () => {
+				settle(first);
+				await first.work.catch(() => undefined);
+			});
+
+			const cancel = screen.getByRole("button", { name: "Cancel" });
+			const confirm = screen.getByRole("button", { name: "Delete entries" });
+			expect(cancel.hasAttribute("aria-disabled")).toBe(false);
+			expect(confirm.hasAttribute("aria-busy")).toBe(false);
+			fireEvent.click(confirm);
+			expect(onConfirm).toHaveBeenCalledTimes(2);
+			// A confirm that returns at once is done by the next task.
+			await act(async () => undefined);
+			fireEvent.click(cancel);
+			pressEscape();
+			backdrop();
+			expect(onCancel).toHaveBeenCalledTimes(3);
+		},
+	);
+
+	it("reports cancel while under way when the browser closes it all the same", async () => {
+		const { onConfirm } = pending();
+		const { onCancel } = renderDialog({ onConfirm });
+		fireEvent.click(screen.getByRole("button", { name: "Delete entries" }));
+		await act(async () => undefined);
+		const dialog = screen.getByRole("dialog") as HTMLDialogElement;
+
+		dialog.open = false;
+		fireEvent(dialog, new Event("close"));
+
+		expect(onCancel).toHaveBeenCalledOnce();
 	});
 });
 

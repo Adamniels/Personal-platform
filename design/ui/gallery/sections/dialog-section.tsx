@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Button, Dialog } from "../../src";
 import { Note, Row, Section } from "./section";
 
-/** How long the archive pretends to take, so the disabled confirming button
- * can be seen. */
-const ARCHIVE_MS = 800;
+/** How long the archive pretends to take, so the dialog under way can be
+ * seen. */
+const ARCHIVE_MS = 2000;
 
 /** A dialog of each kind, each opened from a button. */
 export function DialogSection() {
@@ -21,7 +21,8 @@ export function DialogSection() {
 			<p aria-live="polite">{result}</p>
 			<Note>
 				Escape, Cancel and a click on the backdrop cancel. The archive takes a
-				moment, and its button is disabled while it runs.
+				moment: meanwhile its button says "Archiving…" with a spinner, and
+				nothing closes the dialog or archives again.
 			</Note>
 			<Dialog
 				open={open === "delete"}
@@ -43,6 +44,7 @@ export function DialogSection() {
 				open={open === "archive"}
 				title="Archive the project?"
 				confirmLabel="Archive project"
+				busyLabel="Archiving…"
 				onConfirm={async () => {
 					await new Promise((resolve) => setTimeout(resolve, ARCHIVE_MS));
 					setResult("Archived.");
