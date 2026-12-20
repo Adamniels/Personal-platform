@@ -26,7 +26,7 @@ public sealed class ReadPathTests
     /// <summary>The interface's operations that ask for a <see cref="WritePurpose.RerunCi"/> key
     /// themselves, since listing a commit's workflow runs needs Actions, which the read token never
     /// asks for. Not reads, so the reading code must never call them.</summary>
-    private static readonly HashSet<string> AskForTheirOwnKey = [nameof(ICodeHost.WorkflowRuns), nameof(ICodeHost.RerunFailedJobs)];
+    private static readonly HashSet<string> AskForTheirOwnKey = [nameof(ICodeHost.WorkflowRuns), nameof(ICodeHost.FailedJobs), nameof(ICodeHost.RerunFailedJobs)];
 
     /// <summary>The interface's operations that write or make a key that does: those taking a
     /// person's token, an app's key or a purpose, and those that ask for a key themselves. Every

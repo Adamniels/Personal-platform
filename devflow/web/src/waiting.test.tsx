@@ -67,6 +67,7 @@ function pullCard(overrides: Partial<CardItem> = {}): CardItem {
 		screenshots: null,
 		reason: null,
 		ci_passed: true,
+		ci_failure: null,
 		...overrides,
 	};
 }
@@ -1046,6 +1047,7 @@ describe("the inbox", () => {
 			screenshots: null,
 			reason: null,
 			ci_passed: true,
+			ci_failure: null,
 		};
 	}
 

@@ -25,6 +25,11 @@ public static class GitHubServices
             })
             // Every header's value is left out of the client's logs, the tokens among them.
             .RedactLoggedHeaders(_ => true);
+        // A job's log: no address and no header of its own, and no redirect followed by itself, so
+        // the redirect GitHub answers is followed by hand, with nothing of the request carried on.
+        services.AddHttpClient(GitHubCodeHost.LogClientName, client => client.Timeout = GitHubCodeHost.LogTimeout)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+            .RedactLoggedHeaders(_ => true);
         services.AddSingleton(provider => new GitHubCodeHost(
             provider.GetRequiredService<IHttpClientFactory>(), settings, provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ICodeHost>(provider => provider.GetRequiredService<GitHubCodeHost>());

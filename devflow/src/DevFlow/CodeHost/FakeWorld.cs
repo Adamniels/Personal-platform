@@ -166,11 +166,26 @@ public sealed record FakeConversation(int Number, IReadOnlyList<Comment> Comment
 /// <see cref="ICodeHost.WorkflowRuns"/> answers them; none when it is left out, as it may be, and
 /// left out when it is written back unset. Running one again moves it to its next attempt
 /// here.</param>
+/// <param name="Jobs">The jobs of its workflow runs' latest attempts, as
+/// <see cref="ICodeHost.FailedJobs"/> reads them; none when it is left out, as it may be, and left
+/// out when it is written back unset. Running a run again leaves them as they are: a test stages
+/// the next attempt's.</param>
 public sealed record FakeCommit(
     string Id,
     IReadOnlyList<CommitStatus> Statuses,
     IReadOnlyList<CheckRun> CheckRuns,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<WorkflowRun>? WorkflowRuns = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<WorkflowRun>? WorkflowRuns = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FakeJob>? Jobs = null);
+
+/// <summary>A job of a workflow run on its commit, on the run's latest attempt, as
+/// <see cref="ICodeHost.FailedJobs"/> reads those that failed or timed out.</summary>
+/// <param name="Id">Its id, which no other job of the repository has.</param>
+/// <param name="Run">The id of the workflow run it is of, one of its commit's.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Conclusion">How it ended, null while it runs.</param>
+/// <param name="Log">Its log, as a test stages it, GitHub's time stamps and all; empty when left
+/// out, as GitHub has none once a log has expired.</param>
+public sealed record FakeJob(long Id, long Run, string Name, CheckConclusion? Conclusion, string Log = "");
 
 /// <summary>A file on a branch; its content is base64 in the JSON.</summary>
 public sealed record FakeFile(string Path, string Branch, byte[] Content);
@@ -270,6 +285,12 @@ public static partial class FakeJson
         ?? Duplicate(repository.Conversations, conversation => conversation.Number, i => $"{at}.conversations[{i}].number")
         ?? Duplicate(repository.Commits, commit => commit.Id, i => $"{at}.commits[{i}].id")
         ?? Duplicate([.. repository.Commits.SelectMany(commit => commit.WorkflowRuns ?? [])], run => run.Id, i => $"{at}.commits[].workflow_runs[{i}].id")
+        ?? Duplicate([.. repository.Commits.SelectMany(commit => commit.Jobs ?? [])], job => job.Id, i => $"{at}.commits[].jobs[{i}].id")
+        ?? repository.Commits.Select((commit, i) => (commit.Jobs ?? []).Select((job, j) => (commit.WorkflowRuns ?? []).Any(run => run.Id == job.Run)
+                    ? null
+                    : new Malformed($"{at}.commits[{i}].jobs[{j}].run", "names no workflow run of this commit"))
+                .FirstOrDefault(error => error is not null))
+            .FirstOrDefault(error => error is not null)
         ?? Duplicate(repository.Files, file => (file.Path, file.Branch), i => $"{at}.files[{i}]")
         ?? Duplicate(repository.Issues, issue => issue.Number, i => $"{at}.issues[{i}].number")
         ?? Duplicate(repository.Activity ?? [], activity => activity.Id, i => $"{at}.activity[{i}].id")

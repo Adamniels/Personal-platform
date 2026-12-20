@@ -123,6 +123,8 @@ public sealed record CardItemReview(string Verdict, string Summary, int Blocking
 /// reporting, or that the project waits for the owner on every pull request.</param>
 /// <param name="CiPassed">Whether everything that must pass, CI among it, held on its head, by
 /// <see cref="Merging.CardMergeOffers.PassedSql"/>, so only the project's stop can hide Merge.</param>
+/// <param name="CiFailure">Why CI failed for good on its head, the jobs Dev flow read from their
+/// logs, while CI has not passed there; null otherwise, and when the logs were not read.</param>
 public sealed record CardItem(
     Guid ProjectId,
     string ProjectName,
@@ -143,7 +145,8 @@ public sealed record CardItem(
     CardItemReview? Review,
     CardScreenshots? Screenshots,
     string? Reason,
-    bool CiPassed);
+    bool CiPassed,
+    Cards.CardCiFailure? CiFailure);
 
 /// <summary>An issue Dev flow opened for a decision the agent marked for the owner on a card it
 /// merged, which waits for him until he closes it on GitHub. Every text is the agent's or the
@@ -311,6 +314,8 @@ public sealed record FeatureItemReview(string Verdict, string Summary, int Block
 /// <param name="ChangedAt">When it came to be where it is.</param>
 /// <param name="Merge">"Merge into &lt;default&gt;" when it is offered for merging, as on its page;
 /// null when it is not.</param>
+/// <param name="CiFailure">Why CI failed for good on its head, the jobs Dev flow read from their
+/// logs, while it waits there; null otherwise, and when the logs were not read.</param>
 public sealed record FeatureItem(
     Guid ProjectId,
     string ProjectName,
@@ -325,7 +330,8 @@ public sealed record FeatureItem(
     FeatureItemReview? Review,
     int Unanswered,
     DateTimeOffset ChangedAt,
-    Features.FeatureMergeOffer? Merge);
+    Features.FeatureMergeOffer? Merge,
+    Cards.CardCiFailure? CiFailure);
 
 /// <summary>What <c>GET /devflow/api/waiting</c> answers.</summary>
 /// <param name="Count">Dev flow's own items, cards, stopped and refused
@@ -368,7 +374,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
     public async Task<WaitingList> For(Guid userId, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var (projects, relink, stops, budgets, cardRows, stoppedRows, stoppedFeatureRows, refusedRows, failingRows, decisionRows, features, cardDecisions, askedRows, setupRows, setupRunRows) = await database.InUserTransaction(userId, async transaction =>
+        var (projects, relink, stops, budgets, cardRows, stoppedRows, stoppedFeatureRows, refusedRows, failingRows, decisionRows, features, cardDecisions, askedRows, setupRows, setupRunRows, cardsCiFailed) = await database.InUserTransaction(userId, async transaction =>
         {
             var projects = await transaction.Connection!.QueryAsync<ProjectRow>(new CommandDefinition(
                 """
@@ -567,11 +573,22 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             foreach (var row in featureRows)
             {
                 var story = await Features.FeatureStory.Read(transaction, row.ProjectId, row.Number, cancellationToken);
-                features.Add(Feature(row, story?.Cards.Sum(card => card.Decisions.Count(decision => decision.Answer is null)) ?? 0));
+                features.Add(Feature(row, story?.Cards.Sum(card => card.Decisions.Count(decision => decision.Answer is null)) ?? 0, row.State == "waiting_for_owner" ? story?.CiFailures.LastOrDefault(failure => failure.Current) : null));
+            }
+
+            // Why CI failed on each waiting card's head, while CI has not passed there.
+            var cardList = cards.ToList();
+            var ciFailed = new Dictionary<(Guid, int), Cards.CardCiFailure>();
+            foreach (var row in cardList.Where(row => !row.CiPassed))
+            {
+                if (await Cards.CardCiFailures.AtHead(transaction, row.ProjectId, row.MergeHead, cancellationToken) is { } failure)
+                {
+                    ciFailed[(row.ProjectId, row.Number)] = failure;
+                }
             }
 
             var budgets = await Usage.DailyBudget.AllReachedIn(transaction, now, cancellationToken);
-            return (projects.ToList(), relink, stops.ToList(), budgets, cards.ToList(), stopped.ToList(), stoppedFeatures.ToList(), refused.ToList(), failing.ToList(), decisions.ToList(), features, marked.ToList(), asked.ToList(), setup.ToList(), setupRuns.ToList());
+            return (projects.ToList(), relink, stops.ToList(), budgets, cardList, stopped.ToList(), stoppedFeatures.ToList(), refused.ToList(), failing.ToList(), decisions.ToList(), features, marked.ToList(), asked.ToList(), setup.ToList(), setupRuns.ToList(), ciFailed);
         }, cancellationToken);
 
         // The stopped projects first, then those that reached their budget, each by project.
@@ -594,7 +611,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             budget.Reached.Budget,
             budget.Reached.LiftsAt,
             budget.TimeZone)));
-        var cards = cardRows.Select(row => Card(row, cardDecisions.Where(decision => decision.ProjectId == row.ProjectId && decision.Number == row.Number))).ToList();
+        var cards = cardRows.Select(row => Card(row, cardDecisions.Where(decision => decision.ProjectId == row.ProjectId && decision.Number == row.Number), cardsCiFailed.GetValueOrDefault((row.ProjectId, row.Number)))).ToList();
         var decided = decisionRows.Select(row => new DecisionItem(
             row.Id,
             row.ProjectId,
@@ -705,7 +722,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
 
     /// <summary>A feature as the list answers it, from its row, with how many of its decisions are
     /// not answered.</summary>
-    private static FeatureItem Feature(FeatureRow row, int unanswered) => new(
+    private static FeatureItem Feature(FeatureRow row, int unanswered, Cards.CardCiFailure? ciFailure) => new(
         row.ProjectId,
         row.ProjectName,
         row.Owner,
@@ -719,13 +736,14 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
         row.Verdict is { } verdict && row.ReviewedCommit is { } commit ? new FeatureItemReview(verdict, row.VerdictSummary?.Trim() ?? "", row.Blocking, commit) : null,
         unanswered,
         GitHubLink.Utc(row.ChangedAt),
-        Features.FeatureMergeOffers.Of(row.MergeInto, row.Head));
+        Features.FeatureMergeOffers.Of(row.MergeInto, row.Head),
+        ciFailure);
 
     /// <summary>A waiting card as the list answers it, from its row and its newest run's report,
     /// read into its form, and its decisions for the owner, <paramref name="marked"/>, from every
     /// report; a report that does not read, which a waiting card's run never has, says
     /// nothing.</summary>
-    private static CardItem Card(CardRow row, IEnumerable<CardDecisionRow> marked)
+    private static CardItem Card(CardRow row, IEnumerable<CardDecisionRow> marked, Cards.CardCiFailure? ciFailure)
     {
         using var document = JsonDocument.Parse(row.Report ?? "null");
         var report = Protocol.Report.TryReadStored(document.RootElement, out var read) ? read : null;
@@ -750,7 +768,8 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             row.Verdict is { } verdict ? new CardItemReview(verdict, row.VerdictSummary?.Trim() ?? "", row.Blocking, row.HeadCommit) : null,
             CardScreenshots.Of(row.HeadCommit, row.Screenshots, row.ScreenshotsNote),
             row.Reason,
-            row.CiPassed);
+            row.CiPassed,
+            ciFailure);
     }
 
     /// <summary>What the agent wrote, trimmed, or null when it wrote nothing.</summary>

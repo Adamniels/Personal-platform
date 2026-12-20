@@ -39,6 +39,13 @@ import {
 } from "./card";
 import styles from "./card.module.css";
 import { countsTowardItsFeature, StepsBar, stateWord } from "./cards";
+import {
+	type CiFailure,
+	CiFailureLine,
+	currentCiFailure,
+	ShowWhyCiFailed,
+	WhyCiFailed,
+} from "./ci-failure";
 import { type CiRerun, CiRerunLine } from "./ci-rerun";
 import { CommentBox } from "./comment-box";
 import { short, type Tile, Tiles } from "./detail";
@@ -240,6 +247,9 @@ export function FeaturePage({
 		story.cards.length,
 		"card",
 	)}`.toUpperCase();
+	// Why CI failed on the head, which stands with its CI in the merge card
+	// while it is the one that failed.
+	const failing = currentCiFailure(story.ci_failures);
 	const unanswered = decisions.filter(
 		({ decision }) => decision.answer === null,
 	).length;
@@ -317,6 +327,7 @@ export function FeaturePage({
 			>
 				<div className={styles.body}>
 					<Tiles tiles={mergeTiles(story)} />
+					{failing === undefined ? null : <WhyCiFailed failure={failing} />}
 					{story.merge === null ? (
 						sendBackWhole
 					) : (
@@ -437,10 +448,13 @@ export function FeaturePage({
 				<div className={styles.side}>
 					<TheBranch story={story} copy={copy} />
 					<ReviewsAndRounds story={story} />
-					{story.runs.length === 0 && story.ci_reruns.length === 0 ? null : (
+					{story.runs.length === 0 &&
+					story.ci_reruns.length === 0 &&
+					story.ci_failures.length === 0 ? null : (
 						<OwnRuns
 							runs={story.runs}
 							reruns={story.ci_reruns}
+							failures={story.ci_failures}
 							log={{ project, load: loadRunLog }}
 						/>
 					)}
@@ -780,30 +794,58 @@ function MomentRow({ moment, most }: { moment: Moment; most: number }) {
 function OwnRuns({
 	runs,
 	reruns,
+	failures,
 	log,
 }: {
 	runs: FeatureStory["runs"];
 	reruns: CiRerun[];
+	failures: CiFailure[];
 	log: LogSource;
 }) {
 	type Row =
 		| { at: string; run: FeatureStory["runs"][number] }
-		| { at: string; rerun: CiRerun };
+		| { at: string; rerun: CiRerun }
+		| { at: string; failure: CiFailure };
+	const failed = new Map(failures.map((each) => [each.commit, each]));
+	const rerunHeads = new Set(reruns.map((each) => each.commit));
 	// Newest first; the sort is stable, so equal times keep the story's order.
 	const rows: Row[] = [
 		...runs.map((run): Row => ({ at: run.started_at, run })),
 		...reruns.map((rerun): Row => ({ at: rerun.requested_at, rerun })),
+		...failures
+			.filter((failure) => !rerunHeads.has(failure.commit))
+			.map((failure): Row => ({ at: failure.read_at, failure })),
 	].sort((one, other) => Date.parse(other.at) - Date.parse(one.at));
 	return (
 		<Panel title="Its own runs">
 			<dl className={styles.facts}>
 				{rows.map((row) => {
+					if ("failure" in row) {
+						return (
+							<div
+								key={`ci-failure-${row.failure.commit}`}
+								className={styles.fact}
+							>
+								<dt>CI failed</dt>
+								<dd className={own.rerunLine}>
+									<CiFailureLine failure={row.failure} />
+									{row.failure.current ? null : (
+										<ShowWhyCiFailed failure={row.failure} />
+									)}
+								</dd>
+							</div>
+						);
+					}
 					if ("rerun" in row) {
+						const failure = failed.get(row.rerun.commit);
 						return (
 							<div key={`ci-rerun-${row.rerun.commit}`} className={styles.fact}>
 								<dt>CI run again</dt>
 								<dd className={own.rerunLine}>
 									<CiRerunLine rerun={row.rerun} />
+									{failure === undefined || failure.current ? null : (
+										<ShowWhyCiFailed failure={failure} />
+									)}
 								</dd>
 							</div>
 						);

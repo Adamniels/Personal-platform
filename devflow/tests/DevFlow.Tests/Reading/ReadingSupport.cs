@@ -573,6 +573,14 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
         return read;
     }
 
+    public async Task<CodeHostResult<IReadOnlyList<FailedJob>>> FailedJobs(Guid userId, CodeHost.Repository repository, string commit, CancellationToken cancellationToken)
+    {
+        Record("FailedJobs", userId, repository, commit);
+        return Unavailable.ContainsKey("FailedJobs")
+            ? new CodeHostResult<IReadOnlyList<FailedJob>>.Unavailable(RetryAt: null)
+            : await inner.FailedJobs(userId, repository, commit, cancellationToken);
+    }
+
     public async Task<WriteResult<long>> RerunFailedJobs(Guid userId, CodeHost.Repository repository, long runId, CancellationToken cancellationToken)
     {
         Record("RerunFailedJobs", userId, repository, runId.ToString(System.Globalization.CultureInfo.InvariantCulture));

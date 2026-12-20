@@ -386,7 +386,8 @@ public sealed class CardMergeOfferTests
 
         await using (var owner = await database.OpenOwner(Ct))
         {
-            Assert.Equal([migration.Version], (await Migrator.Run(owner, DevFlowSettings.Service, all, Ct)).Select(each => each.Version));
+            // Up to it alone, so a later migration does not change what is run here.
+            Assert.Equal([migration.Version], (await Migrator.Run(owner, DevFlowSettings.Service, [.. all.Where(each => each.Version <= migration.Version)], Ct)).Select(each => each.Version));
         }
 
         await using (var admin = await database.OpenAdmin(Ct))

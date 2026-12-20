@@ -45,6 +45,49 @@ public sealed partial class FakeCodeHost
         };
     }
 
+    /// <summary>
+    /// The jobs staged on <paramref name="commit"/> that failed or timed out, of its workflow runs
+    /// that completed so, the runs by id and the jobs as staged, the first
+    /// <see cref="FailedJob.MostJobs"/>, each at its address on GitHub's site and with the last
+    /// <see cref="FailedJob.MostLogBytes"/> of its log, as the adapter reads them. Asks for a
+    /// <see cref="WritePurpose.RerunCi"/> key first, as <see cref="WorkflowRuns"/> does, so it is
+    /// not found and unavailable as that is.
+    /// </summary>
+    public async Task<CodeHostResult<IReadOnlyList<FailedJob>>> FailedJobs(Guid userId, Repository repository, string commit, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(commit);
+        switch (await ForWrite(userId, repository, WritePurpose.RerunCi, cancellationToken))
+        {
+            case CodeHostResult<AppWriteToken>.Unavailable unavailable:
+                return new CodeHostResult<IReadOnlyList<FailedJob>>.Unavailable(unavailable.RetryAt);
+            case CodeHostResult<AppWriteToken>.Found when Find(Of(userId).World, repository) is { } found:
+                var held = Commit(found, commit);
+                var failed = (held?.WorkflowRuns ?? [])
+                    .Where(run => run is { Status: CheckStatus.Completed, Conclusion: CheckConclusion.Failure or CheckConclusion.TimedOut })
+                    .OrderBy(run => run.Id)
+                    .SelectMany(run => (held!.Jobs ?? []).Where(job => job.Run == run.Id && job.Conclusion is CheckConclusion.Failure or CheckConclusion.TimedOut))
+                    .Take(FailedJob.MostJobs)
+                    .Select(job => new FailedJob(
+                        job.Id,
+                        job.Name,
+                        new Uri(System.FormattableString.Invariant($"https://github.com/{Uri.EscapeDataString(repository.Owner)}/{Uri.EscapeDataString(repository.Name)}/actions/runs/{job.Run}/job/{job.Id}")),
+                        Tail(job.Log)));
+                return new CodeHostResult<IReadOnlyList<FailedJob>>.Found([.. failed]);
+            default:
+                return new CodeHostResult<IReadOnlyList<FailedJob>>.NotFound();
+        }
+    }
+
+    /// <summary>The last <see cref="FailedJob.MostLogBytes"/> of <paramref name="log"/>, as the
+    /// adapter keeps them.</summary>
+    private static string Tail(string log)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(log);
+        return bytes.Length <= FailedJob.MostLogBytes
+            ? log
+            : FailedJob.Text(bytes.AsSpan(bytes.Length - FailedJob.MostLogBytes), cut: true);
+    }
+
     /// <summary>A check run of a workflow run whose failed jobs run again: one by GitHub Actions
     /// that failed or timed out is in progress again, as GitHub makes the jobs' check runs again;
     /// the fake does not tie a check run to its workflow run, so every such one on the commit

@@ -851,7 +851,7 @@ public sealed partial class Dispatcher(
         var brief = Brief.FeatureFixer(
             claimed.Feature,
             new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges, facts.Pictures),
-            new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsFeature));
+            new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsFeature, Ci: claimed.Ci));
         return new Job(
             claimed.RunId,
             Job.FeatureFix,
@@ -887,7 +887,7 @@ public sealed partial class Dispatcher(
         var brief = Brief.Fixer(
             new BriefCard(claimed.Number, claimed.Title, claimed.Body),
             new BriefFacts(facts.Check, claimed.Branch, claimed.Base, claimed.RunId, facts.Start, facts.Url, ciChanges, facts.Pictures),
-            new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsCard, claimed.Recheck, claimed.Trial),
+            new FixInput(claimed.Round, claimed.Report, claimed.Review?.Verdict, claimed.Comments, run.FixRoundsCard, claimed.Recheck, claimed.Trial, claimed.Ci),
             claimed.Feature,
             claimed.Reading,
             claimed.Earlier);
@@ -953,7 +953,8 @@ public sealed partial class Dispatcher(
         ArgumentNullException.ThrowIfNull(round);
         var findings = JsonSerializer.Deserialize<List<ReviewFinding>>(round.Findings ?? "[]", ReviewVerdict.Json) ?? [];
         var comments = JsonSerializer.Deserialize<List<string>>(round.Comments) ?? [];
-        var labels = Fixing.FindingLabels.Of(findings, comments);
+        var jobs = round.CiJobs is { } kept ? Fixing.CiFixes.Jobs(kept) : null;
+        var labels = Fixing.FindingLabels.Of(findings, comments, jobs);
         using var replies = JsonDocument.Parse(round.Replies);
         return new JobRound(
             round.Round,
@@ -963,7 +964,8 @@ public sealed partial class Dispatcher(
             [.. labels.Findings.Select(each => new JobRoundFinding(each.Label, each.Finding.Blocking, each.Finding.File, each.Finding.Line, each.Finding.What, each.Finding.Why))],
             [.. labels.Comments.Select(each => new JobRoundComment(each.Label, each.Text))],
             replies.RootElement.Clone(),
-            round.FixedCommit);
+            round.FixedCommit,
+            [.. labels.Jobs.Select(each => new JobRoundCiJob(each.Label, each.Job.Name, each.Job.Lines))]);
     }
 
     /// <summary>A fresh push key for the job, only for the worker holding it while it runs, and

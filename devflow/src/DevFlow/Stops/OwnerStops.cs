@@ -58,7 +58,7 @@ public static class OwnerStops
             var card = await transaction.Connection!.QuerySingleOrDefaultAsync<StoppedCard>(new CommandDefinition(
                 """
                 SELECT state AS State, stopped_by_owner AS ByOwner, stopped_kind AS Kind, stopped_round AS Round,
-                       fix_recheck_id IS NOT NULL AS CheckFailed
+                       fix_recheck_id IS NOT NULL AS CheckFailed, fix_ci_failure_id IS NOT NULL AS CiFailed
                 FROM cards WHERE project_id = @projectId AND number = @number
                 FOR UPDATE
                 """,
@@ -78,7 +78,7 @@ public static class OwnerStops
             var (state, reason) = kind switch
             {
                 Job.Review => ("reviewing", PullRequestOpener.ToReview),
-                Job.Fix => ("fixing", FixRounds.Waiting(card.Round, settings.FixRoundsCard, card.CheckFailed)),
+                Job.Fix => ("fixing", FixRounds.Waiting(card.Round, settings.FixRoundsCard, card.CheckFailed, card.CiFailed)),
                 _ => ("queued", (string?)null),
             };
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
@@ -115,6 +115,7 @@ public static class OwnerStops
             var feature = await transaction.Connection!.QuerySingleOrDefaultAsync<HeldFeature>(new CommandDefinition(
                 """
                 SELECT f.state AS State, f.reason AS Reason, f.stopped_by_owner_at IS NOT NULL AS Held, f.next_fix_round AS Round,
+                       f.fix_ci_failure_id IS NOT NULL AS CiFailed,
                        (SELECT d.branch FROM branch_watches d WHERE d.project_id = f.project_id AND d.feature_id IS NULL) AS DefaultBranch
                 FROM features f WHERE f.project_id = @projectId AND f.number = @number
                 FOR UPDATE OF f
@@ -135,7 +136,7 @@ public static class OwnerStops
             var reason = feature.State switch
             {
                 "reviewing" => FeatureReview.ToReview,
-                "fixing" => FeatureFix.Waiting(feature.Round, settings.FixRoundsFeature),
+                "fixing" => FeatureFix.Waiting(feature.Round, settings.FixRoundsFeature, feature.CiFailed),
                 "resolving" when feature.DefaultBranch is { } branch => FeatureEnd.Conflict(branch),
                 _ => feature.Reason == RunStore.StoppedByYou ? null : feature.Reason,
             };
@@ -190,10 +191,10 @@ public static class OwnerStops
     }
 
     /// <summary>A card as running it again reads it.</summary>
-    private sealed record StoppedCard(string State, bool ByOwner, string? Kind, int? Round, bool CheckFailed);
+    private sealed record StoppedCard(string State, bool ByOwner, string? Kind, int? Round, bool CheckFailed, bool CiFailed);
 
     /// <summary>A feature as running it again reads it.</summary>
-    private sealed record HeldFeature(string State, string? Reason, bool Held, int? Round, string? DefaultBranch);
+    private sealed record HeldFeature(string State, string? Reason, bool Held, int? Round, bool CiFailed, string? DefaultBranch);
 }
 
 /// <summary>A card the owner asked to drop, as stored, with what dropping it needs.</summary>

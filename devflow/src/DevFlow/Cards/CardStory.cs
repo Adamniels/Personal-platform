@@ -198,6 +198,8 @@ public sealed record CardReply(string? To, string? About, string Answer);
 /// carried into its brief.</param>
 /// <param name="CiReruns">Each re-run of failed CI on one of its heads, oldest first; empty when
 /// there was none.</param>
+/// <param name="CiFailures">Why CI failed for good on each of its heads whose failed jobs' logs
+/// Dev flow read, oldest first; empty when there was none.</param>
 /// <param name="RunNow">What its page says of "Run now anyway", see "Schedules" under "Jobs" in
 /// devflow/README.md; null only for a card that is gone.</param>
 public sealed record CardStoryView(
@@ -219,6 +221,7 @@ public sealed record CardStoryView(
     Readings.CardReadingView? Reading,
     IReadOnlyList<Readings.CardReadingView> EarlierReadings,
     IReadOnlyList<CardCiRerun> CiReruns,
+    IReadOnlyList<CardCiFailure> CiFailures,
     Jobs.RunNowState? RunNow = null);
 
 /// <summary>The feature a card is a card of, by its parent's number and title as last read.</summary>
@@ -263,7 +266,7 @@ public static class CardStory
                 SELECT cards.number AS Number, cards.title AS Title, cards.web_url AS WebUrl, cards.state AS State,
                        {CardStore.ShownReason} AS Reason, cards.pull_request_number AS PullRequestNumber,
                        cards.pull_request_url AS PullRequestUrl, f.number AS FeatureNumber, f.title AS FeatureTitle,
-                       p.owner || '/' || p.name AS Repository
+                       p.owner || '/' || p.name AS Repository, cards.mergeable_commit AS MergeableCommit
                 FROM cards JOIN projects p ON p.id = cards.project_id
                 LEFT JOIN features f ON f.project_id = cards.project_id AND f.id = cards.feature_id
                 WHERE cards.project_id = @projectId AND cards.number = @number
@@ -329,6 +332,8 @@ public static class CardStory
                 readings.Count == 0 ? null : readings[0],
                 [.. readings.Skip(1)],
                 await CiReruns(transaction, projectId, Merging.CiRerunOf.Card(number), cancellationToken),
+                // The head merging names, as "Waiting for you" names it, until the card is done.
+                await CardCiFailures.Of(transaction, projectId, Merging.CiRerunOf.Card(number), card.State == "done" ? null : card.MergeableCommit ?? head, cancellationToken),
                 await Jobs.RunNowStore.StateIn(transaction, projectId, Jobs.RunNowOf.Card, number, now, cancellationToken));
         }, cancellationToken);
     }
@@ -514,7 +519,7 @@ public static class CardStory
     private sealed record MergeRow(string Commit, DateTime MergedAt, string? Base);
 
     private sealed record CardRow(
-        int Number, string Title, string WebUrl, string State, string? Reason, int? PullRequestNumber, string? PullRequestUrl, int? FeatureNumber, string? FeatureTitle, string Repository);
+        int Number, string Title, string WebUrl, string State, string? Reason, int? PullRequestNumber, string? PullRequestUrl, int? FeatureNumber, string? FeatureTitle, string Repository, string? MergeableCommit);
 
     private sealed record RunRow(
         Guid Id,
