@@ -193,6 +193,23 @@ case is one already issued access token surviving half an hour. Fifteen minutes 
 figure and is aimed at a stranger replaying a stolen token, which is not the threat on a platform
 with a handful of invited accounts.
 
+**An agent's token is an access token with a level, and lasts five minutes.** An agent holds a key
+of its own and exchanges it at the core for an access token signed like any other, carrying `lvl`,
+its level, `read`, `change` or `everything`, and `akid`, the key's id, and no `sid`, since it
+belongs to no browser session; a token with `lvl` is an agent's, one without it a user's. Its
+claims, the levels and how a route names the one it requires are in "A third way, an agent's token"
+in `High-level/docs/feature-contract.md`, and the fixture is `agent-token.jwt` in
+`contracts/token/`. Five minutes rather than thirty because the key, not the token, is what the
+owner takes away: no refresh token stands behind an agent token, a new one is exchanged for the key
+each time, so a key taken away works for at most five more minutes, through the last token
+exchanged. The verifier, `src/claims.rs` and `src/verifier.rs`, reads both kinds, and refuses a
+level it does not know and a token mixing the two, where it used to ignore a claim it did not know:
+a verifier that ignores `lvl` would read an agent token as the owner's full token, which is why
+every verifier learns agent tokens before the core issues one. The core's own routes are closed to
+them: none names a level, and `src/session.rs`, the one check behind every core page and API, takes
+only a user's token from the access cookie, so an agent token is answered as no token, in the
+cookie or in an `Authorization` header the core does not read.
+
 **The clock leeway on verification is chosen, not inherited, and it is five seconds everywhere.**
 JWT libraries accept a token slightly past its expiry to absorb clock skew, and their defaults
 differ: Rust's `jsonwebtoken` allows sixty seconds unless told otherwise, PyJWT none. Left at the
@@ -818,7 +835,11 @@ backend receives a credential that would also work against every other feature, 
 calling each other is a topology rule rather than something cryptography enforces. Per feature
 tokens are the real answer and are where the scopes in the registry manifest eventually lead. Not
 built now, because it is a token exchange mechanism to design and every feature is the owner's own
-code.
+code. An agent's token is not this either: its level, `read`, `change` or `everything`, is the
+platform's scoping, the same on every service, and says how much an agent may do, not which
+feature it may reach. Every route names the level it requires, or none and refuses agent tokens,
+see "A third way, an agent's token" in `High-level/docs/feature-contract.md`; an audience per
+feature stays unbuilt.
 
 **A revocation feed, so a session can be killed instantly.** Every version of this works the same
 way: the verifier has to learn something the token cannot tell it, so it is either a lookup on

@@ -225,7 +225,7 @@ it:
   keys without every feature rejecting fresh tokens. Refetch at most once every thirty seconds,
   or a stream of made up key ids turns every request into a call to the core. The token arrives in a cookie when a browser is
   asking, and in an `Authorization` header when the core is calling a display endpoint on the
-  user's behalf, so accept both. Set the clock leeway explicitly rather than taking the library's
+  user's behalf, so accept both; an agent's token, the third way below, only in the header. Set the clock leeway explicitly rather than taking the library's
   default, see `Core/docs/core-architecture.md` for the value and why. The identity is whatever the
   verified token says.
 - On anything that changes state, check that the `Origin` header is the platform's own, and never
@@ -255,6 +255,36 @@ accepted risks" in `devflow/docs/devflow-architecture.md`. Dev flow's machines a
 same way, with a machine's own key, `dfm_…`, on its machine routes alone, which lead to the user who
 enrolled the machine, see "Machines" there. A feature that wants a key of its own follows that, not
 a token of its own making.
+
+**A third way, an agent's token, on a route that names a level.** An agent, such as Claude in a
+chat the owner opens, acts for the owner without a browser. It holds an agent key of its own, made
+by the owner on a page of the core, and exchanges it at the core for an access token, signed like
+any other and verified by each feature locally, as today. The core issues such tokens only once
+every verifier refuses them, so a service that has not learned them cannot read one as the owner's
+full token. An agent token's claims are:
+
+- `sub`, the account it acts for, as in a user's token;
+- `akid`, the id of the agent key it was exchanged for, a UUID;
+- `lvl`, its level: `read`, `change` or `everything`;
+- `jti`, `iat` and `exp`, as in a user's token, with `exp` five minutes after `iat`.
+
+It has no `sid`, since it belongs to no browser session. A token with `lvl` is an agent token, and
+one without it a user's, exactly as before; a `lvl` other than the three, or a token mixing the
+two, fails verification. The fixture is `agent-token.jwt` in `contracts/token/`.
+
+The levels are ordered, `read` below `change` below `everything`, and each includes the ones
+before it: a route that requires a level accepts that level and those above it, and a user's
+token. **Closed by default:** a route that names no level refuses every agent token, answered
+exactly as a missing token, a 401 or the redirect to refresh, so a route someone forgets to mark is
+closed, never open. What the owner never lets an agent do, such as reading secrets or making agent
+keys, is simply never given a level. An agent token is taken only from `Authorization: Bearer`; one
+found in the access cookie is treated as no token, since only a browser session puts a token
+there. For the same reason a request authenticated by an agent token in the header is outside the
+`Origin` check, as a worker's key is: no browser sends that header by itself. A user's token keeps
+the check exactly as before, wherever it arrives. Each language's library holds this, the level a
+route names included, so a feature never reads `lvl` itself; the core names no level on any of its
+own routes. Why levels rather than a token per feature is in "What we are not doing" in
+`Core/docs/core-architecture.md`.
 
 So a feature frontend needing no authentication code is not quite true. It needs none to be
 authenticated, since the browser attaches the session cookie by itself on a shared origin, but the
