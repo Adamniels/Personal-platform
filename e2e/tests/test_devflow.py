@@ -2719,6 +2719,137 @@ def test_board_starts_a_card_at_once_while_github_is_slow(
     assert labels == [(14, "devflow", "octo-owner")], labels
 
 
+def test_board_marks_a_step_done_while_github_is_slow(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    # The board's world, with a step of mine that nothing blocks.
+    world = _board_world()
+    add_issue(world, 91, "Change the branch protection", labels=["owner-task"])
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    registered(page, base_url, project)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+
+    # Closing #91 is held until the test lets it through, as an answer that
+    # takes as long as GitHub likes; every post on the board is counted.
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route(f"**/devflow/api/projects/{project}/board/91/done", hold)
+    posted = []
+    page.on(
+        "request",
+        lambda request: (
+            posted.append(request.url)
+            if request.method == "POST" and "/board/" in request.url
+            else None
+        ),
+    )
+    page.reload()
+    board = page.get_by_role("region", name="Board", exact=True)
+    step = _board_card(page, 91)
+    _board_column(page, "Needs you")
+    done = step.get_by_role("button", name="Done #91", exact=True)
+    expect(done).to_be_visible()
+    page.evaluate("document.fonts.ready.then(() => null)")
+
+    # Pressed, while the answer is held: "Closing…" on its line and on the
+    # button, which cannot be pressed, and said to a screen reader.
+    done.click()
+    busy = step.locator("button[aria-busy='true']")
+    expect(busy).to_have_text("Closing…")
+    expect(busy).to_have_attribute("aria-disabled", "true")
+    expect(step.locator("p").first).to_have_text("Closing…")
+    expect(board.get_by_role("status")).to_have_text("Closing #91")
+    expect(
+        board.get_by_role("button", name="Actions for #91", exact=True)
+    ).to_have_attribute("aria-disabled", "true")
+    # It has not moved: only a read moves it.
+    expect(_board_cell(page, "On their own", "Needs you")).to_contain_text("#91")
+    for check in (assert_headings_are_capitals, assert_nothing_scrolls_sideways):
+        check(page)
+    capture(page, "devflow-board-closing")
+
+    # A second press does nothing and shows no error. Playwright counts
+    # aria-disabled as disabled, so the press is forced.
+    busy.click(force=True)
+    assert len(held) == 1
+    assert len(posted) == 1, posted
+    expect(board.get_by_role("alert")).to_have_count(0)
+
+    # Let through, the issue is closed once, as me, and the board read again
+    # shows it in Done, with the toast.
+    held[0].continue_()
+    expect(_board_cell(page, "On their own", "Done")).to_contain_text("#91")
+    expect(page.get_by_role("status").filter(has_text="#91 is done")).to_be_visible()
+    expect(board.get_by_role("alert")).to_have_count(0)
+    closed = [
+        (write["number"], write["by"])
+        for write in _writes(page)
+        if write["kind"] == "issue_closed"
+    ]
+    assert closed == [(91, "octo-owner")], closed
+
+
+def test_board_shows_done_and_merge_as_buttons(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    # A card waiting for my merge, and beside it a step of mine.
+    project, _ = _built_card(page, base_url, devflow_world)
+    staged = page.request.get("/devflow/api/fake/world").json()
+    add_issue(staged, 91, "Change the branch protection", labels=["owner-task"])
+    devflow_world(staged)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+
+    page.goto(f"/devflow/projects/{project}")
+    _board_column(page, "Needs you")
+    needs_you = _board_cell(page, "On their own", "Needs you")
+    expect(needs_you).to_contain_text(f"#{CARD}")
+    expect(needs_you).to_contain_text("#91")
+    card = _board_card(page, CARD)
+    step = _board_card(page, 91)
+    merge = card.get_by_role("button", name=f"Merge #{CARD}", exact=True)
+    done = step.get_by_role("button", name="Done #91", exact=True)
+    # Buttons at both sizes, each beside Open, Merge the page's one primary.
+    for button in (
+        merge,
+        done,
+        card.get_by_role("button", name=f"Open #{CARD}", exact=True),
+        step.get_by_role("button", name="Open #91", exact=True),
+    ):
+        expect(button).to_be_visible()
+    assert "primary" in (merge.get_attribute("class") or "")
+    assert "primary" not in (done.get_attribute("class") or "")
+    # Within the card, whose column it wraps in.
+    for item, button in ((card, merge), (step, done)):
+        box = item.bounding_box()
+        inner = button.bounding_box()
+        assert box is not None and inner is not None
+        assert inner["x"] >= box["x"] and (
+            inner["x"] + inner["width"] <= box["x"] + box["width"] + 0.5
+        ), (box, inner)
+    page.evaluate("document.fonts.ready.then(() => null)")
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_active_is_inverted,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    assert _axe_violations(page) == []
+    capture(page, "devflow-board-needs-you")
+
+
 def test_board_on_the_phone(page: Page, invite_code: str, base_url: str, devflow_world):
     page.set_viewport_size(VIEWPORTS["phone"])
     register_and_log_in(page, invite_code, base_url)
