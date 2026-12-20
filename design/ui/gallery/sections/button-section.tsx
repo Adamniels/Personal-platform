@@ -14,6 +14,17 @@ export function ButtonSection() {
 			<Row label="States">
 				<Button disabled>Disabled</Button>
 			</Row>
+			<Row label="Busy">
+				<Button kind="primary" busy busyLabel="Merging…">
+					Merge
+				</Button>
+				<Button busy busyLabel="Updating…">
+					Done
+				</Button>
+				<Button kind="destructive" busy>
+					Delete entries
+				</Button>
+			</Row>
 			<Row label="With an icon">
 				<Button>
 					<Plus size={16} aria-hidden="true" />
@@ -25,7 +36,9 @@ export function ButtonSection() {
 			</Row>
 			<Note>
 				Hover fills secondary and ghost with surface-2. Tab to a button to see
-				the focus ring. At most one primary per view.
+				the focus ring. At most one primary per view. A busy button keeps its
+				kind's colours and its focus, says what it is doing, and a press does
+				nothing; with reduced motion its spinner stands still.
 			</Note>
 		</Section>
 	);
