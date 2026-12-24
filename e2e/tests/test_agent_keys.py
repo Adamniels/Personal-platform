@@ -9,10 +9,7 @@ from playwright.sync_api import Page, expect
 
 from conftest import capture, log_in, register
 
-EVERYTHING_HINT = (
-    "Only for a chat you sit in yourself. Agents that run on their own get read "
-    "or change."
-)
+EVERYTHING_HINT = "Only for a chat you sit in yourself."
 
 
 def make_key(page: Page, name: str, level: str, password: str) -> None:
@@ -77,7 +74,7 @@ def test_owner_makes_a_key_and_takes_it_away(
     page.goto("/settings/agents")
     expect(rows(page)).to_have_count(3)
     everything = rows(page).filter(has_text="Claude, sitting with me")
-    expect(everything).to_contain_text(EVERYTHING_HINT)
+    expect(everything.locator(".hint")).to_have_text(EVERYTHING_HINT)
     assert_fits(page)
     capture(page, "settings-agents")
 

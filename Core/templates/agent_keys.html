@@ -8,7 +8,7 @@
 
 {#- Next to `everything`, in the list and on the form. #}
 {%- macro everything_hint(id) -%}
-<span class="hint"{% if !id.is_empty() %} id="{{ id }}"{% endif %}>Only for a chat you sit in yourself. Agents that run on their own get read or change.</span>
+<span class="hint"{% if !id.is_empty() %} id="{{ id }}"{% endif %}>Only for a chat you sit in yourself.</span>
 {%- endmacro %}
 
 {% block content %}

@@ -26,8 +26,7 @@ const PASSWORD: &str = "the-owners-password-long-enough";
 const WRONG: &str = "not-the-password-at-all";
 const INCORRECT: &str = "Current password is incorrect.";
 const NAME_MISSING: &str = "Give the key a name.";
-const EVERYTHING_HINT: &str =
-    "Only for a chat you sit in yourself. Agents that run on their own get read or change.";
+const EVERYTHING_HINT: &str = "Only for a chat you sit in yourself.";
 const TAKEN: &str = "Key taken away. It is no longer exchanged; a token it was already given works at most five more minutes.";
 
 async fn serve(pool: PgPool) -> (std::net::SocketAddr, AppState) {
@@ -293,7 +292,12 @@ async fn the_agents_page_lists_keys_with_level_and_last_used() {
         chat.contains(r#"<span class="badge">everything</span>"#),
         "{chat}"
     );
-    assert!(chat.contains(EVERYTHING_HINT), "{chat}");
+    // The whole hint, ending where its span does: it says what `everything` is
+    // for and nothing about agents the owner does not sit with.
+    assert!(
+        chat.contains(&format!("{EVERYTHING_HINT}</span>")),
+        "{chat}"
+    );
 
     // Taken away keys and another account's are not listed.
     assert!(!body.contains("Gone"), "{body}");
