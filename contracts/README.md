@@ -52,8 +52,9 @@ key cache reads `jwks.json` as the core serves it in `tests/test_keys.py`, see
 `libs/python/platform-auth/README.md`. The brain's `tests/test_whoami.py` sends the token, and
 tokens made from it, through its own route. `PlatformAuth`, the C# verifier, does the same in its
 `VerifyTests` and `KeyCacheTests`, see `libs/dotnet/PlatformAuth/README.md`. A feature in another
-language verifies them with that language's library. The libraries read only the user's token
-today; each is taught the agent token, and to refuse it, in a card of its own.
+language verifies them with that language's library. Both libraries also verify
+`agent-token.jwt` and read its key id and level, in `test_verify.py` and `VerifyTests`, and refuse
+it on every route that does not name the level it requires, in `test_auth.py` and `EdgeTests`.
 
 Ed25519 signatures are deterministic, so the same inputs give the same bytes every time. A change
 that alters them, a dependency reordering the header included, fails the core's test. That is the
