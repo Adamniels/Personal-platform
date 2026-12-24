@@ -9,7 +9,9 @@ token to the core's refresh endpoint with the way back, and `api` answers it
 token, an expired one and one that fails verification are the same to both:
 the service never decides between refreshing and logging in, the core does.
 Both take only a user's token: an agent's is answered as no token, so a route
-is closed to agents unless it names the level it requires.
+is closed to agents unless it names the level it requires. `api_at(level)` is
+that route: `api` that also takes an agent token at `level` or above, and
+answers one below it 403.
 
 Both find the key cache at `request.app.state.keys`, which the service sets
 when it starts.
@@ -22,10 +24,11 @@ from urllib.parse import quote
 
 import jwt
 from starlette.requests import Request
-from starlette.responses import RedirectResponse, Response
+from starlette.responses import PlainTextResponse, RedirectResponse, Response
+from starlette.types import Scope
 
 from platform_auth.keys import KeyCache
-from platform_auth.verify import Claims, Refused, verify
+from platform_auth.verify import Claims, Level, Refused, verify
 
 # Set by the core at login and refresh, see "The session" in
 # Core/docs/core-architecture.md.
@@ -142,3 +145,47 @@ def api(endpoint: Endpoint) -> Callable[[Request], Awaitable[Response]]:
         return await endpoint(request, claims)
 
     return required
+
+
+def api_at(
+    level: Level,
+) -> Callable[[Endpoint], Callable[[Request], Awaitable[Response]]]:
+    """For a route a script or an agent calls, open to agents at `level` and
+    above: `api` with an agent token at that level as well as a user's token.
+    An agent token below it is valid, so it gets 403 with a body naming the
+    level required, rather than the 401 that would send a caller to refresh.
+
+    ```python
+    @auth.api_at(Level.READ)
+    async def list_items(request: Request, claims: Claims) -> Response: ...
+    ```
+    """
+
+    def wrap(endpoint: Endpoint) -> Callable[[Request], Awaitable[Response]]:
+        @wraps(endpoint)
+        async def required(request: Request) -> Response:
+            if (claims := await _claims(request)) is None:
+                return Response(status_code=401)
+            if claims.level is not None and not claims.level.includes(level):
+                return PlainTextResponse(
+                    f"Forbidden: this route requires an agent token at level"
+                    f" {level.value} or above.\n",
+                    status_code=403,
+                )
+            return await endpoint(request, claims)
+
+        return required
+
+    return wrap
+
+
+async def carries_an_agent_token(scope: Scope) -> bool:
+    """Whether the request is authenticated by a valid agent token in its
+    `Authorization` header, by the key cache of the app the scope is for.
+    False for every other request, and for an app with no key cache."""
+    keys = getattr(getattr(scope.get("app"), "state", None), "keys", None)
+    if not isinstance(keys, KeyCache):
+        return False
+    claims = await authenticate(Request(scope), keys, int(time.time()))
+    # `authenticate` takes an agent token only from the header.
+    return claims is not None and claims.is_agent
