@@ -63,11 +63,19 @@ def mint(
     account_id: str | None = None,
     expires_in: int = 1800,
     key: Ed25519PrivateKey = SIGNING_KEY,
+    level: str | None = None,
 ) -> str:
+    """A user's token, or with `level` an agent's: `lvl` and `akid` and no
+    `sid`, as the core writes one."""
     now = int(time.time())
+    holder = (
+        {"sid": str(uuid.uuid7())}
+        if level is None
+        else {"akid": str(uuid.uuid7()), "lvl": level}
+    )
     claims = {
         "sub": account_id or str(uuid.uuid7()),
-        "sid": str(uuid.uuid7()),
+        **holder,
         "jti": str(uuid.uuid7()),
         "iat": now,
         "exp": now + expires_in,
@@ -225,3 +233,28 @@ def test_an_unreachable_core_with_no_cached_key_counts_as_no_valid_token() -> No
     assert page.headers["location"] == "/auth/refresh?return_to=%2Ffeature"
     assert api.status_code == 401
     assert api.content == b""
+
+
+LEVELS = ["read", "change", "everything"]
+
+
+@pytest.mark.parametrize("level", LEVELS)
+def test_page_and_api_refuse_an_agent_token(level: str) -> None:
+    token = mint(level=level)
+
+    for headers in [bearer(token), cookie(token)]:
+        page = client().get(f"{PAGE}?a=1", headers=headers)
+        api = client().get(WHOAMI, headers=headers)
+
+        # Exactly as no token at all.
+        assert page.status_code == 303
+        assert page.headers["location"] == "/auth/refresh?return_to=%2Ffeature%3Fa%3D1"
+        assert api.status_code == 401
+        assert api.content == b""
+
+
+def test_an_agent_token_in_the_header_is_not_rescued_by_a_users_cookie() -> None:
+    headers = {**cookie(mint()), **bearer(mint(level="everything"))}
+
+    assert client().get(WHOAMI, headers=headers).status_code == 401
+    assert client().get(PAGE, headers=headers).status_code == 303
