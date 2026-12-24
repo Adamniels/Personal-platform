@@ -57,6 +57,22 @@ impl Level {
     pub fn includes(self, required: Level) -> bool {
         self >= required
     }
+
+    /// The level as the token and the database write it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Level::Read => "read",
+            Level::Change => "change",
+            Level::Everything => "everything",
+        }
+    }
+
+    /// The level `text` names, or `None` when it is not one of the three.
+    pub fn parse(text: &str) -> Option<Level> {
+        [Level::Read, Level::Change, Level::Everything]
+            .into_iter()
+            .find(|level| level.as_str() == text)
+    }
 }
 
 /// The claims as they are on the wire, every id a UUID string. Every
@@ -175,6 +191,20 @@ mod tests {
         assert!(Everything.includes(Read) && Everything.includes(Change));
         assert!(Change.includes(Read) && Change.includes(Change));
         assert!(!Read.includes(Change) && !Change.includes(Everything));
+    }
+
+    // The names the database stores are the names the token carries.
+    #[test]
+    fn a_level_reads_back_from_its_name_as_the_token_writes_it() {
+        for level in [Level::Read, Level::Change, Level::Everything] {
+            assert_eq!(Level::parse(level.as_str()), Some(level));
+            assert_eq!(
+                serde_json::to_string(&level).unwrap(),
+                format!("\"{}\"", level.as_str())
+            );
+        }
+        assert_eq!(Level::parse("Read"), None);
+        assert_eq!(Level::parse("admin"), None);
     }
 
     #[test]
