@@ -18,8 +18,8 @@
 // mark, Home, Memory (the brain's memory centre, which is not a feature and
 // so is fixed here), one item per feature in the order the endpoint gives,
 // and the theme toggle at its bottom; the element itself is the top bar,
-// with the crumb and the account pill, whose menu holds "Change password"
-// and "Log out". On phone the rail goes: the top bar gains the mark, the
+// with the crumb and the account pill, whose menu holds "Change password",
+// "Agent keys" and "Log out". On phone the rail goes: the top bar gains the mark, the
 // links become a tab bar fixed to the bottom, past five the last ones fold
 // under More, and the theme toggle moves into the account menu. It renders
 // and links and does nothing else: when /api/nav fails it shows the mark,
@@ -952,6 +952,7 @@
         "ul",
         { id: "user-menu", class: "popover menu" },
         link("Change password", "/settings/password"),
+        link("Agent keys", "/settings/agents"),
         link("Log out", "/auth/logout"),
         element("li", { class: "theme-item" }, this.#menuTheme(signal)),
       );

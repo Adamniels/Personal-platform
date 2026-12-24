@@ -12,6 +12,13 @@ namespace PlatformAuth;
 /// It sits in front of routing, so a route added later is covered without anyone remembering to,
 /// and runs before a body is read. A websocket handshake is a GET and passes: no service serves
 /// one yet, and one added later needs its own check on the handshake's Origin.
+///
+/// One request is outside it: one authenticated by a valid agent token in the
+/// <c>Authorization</c> header, which no browser sends by itself. That is decided from the token,
+/// verified here with the key cache <see cref="PlatformAuthServiceCollectionExtensions.AddPlatformAuth"/>
+/// registered, never from the path or the header's mere presence. A user's token keeps the check
+/// exactly, in the header or the cookie, and so does an agent token in the cookie, which is no
+/// token. A service without that key cache exempts nothing.
 /// </summary>
 public sealed class OriginCheckMiddleware
 {
@@ -50,9 +57,22 @@ public sealed class OriginCheckMiddleware
             return _next(context);
         }
 
+        return RefuseUnlessAnAgentAsync(context);
+    }
+
+    // Verified before routing, from the service's key cache, so the check never trusts a token it
+    // has not verified. Only a request the check would refuse pays for it.
+    private async Task RefuseUnlessAnAgentAsync(HttpContext context)
+    {
+        if (await PlatformAuthHandler.CarriesAnAgentTokenAsync(context).ConfigureAwait(false))
+        {
+            await _next(context).ConfigureAwait(false);
+            return;
+        }
+
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         context.Response.ContentType = "text/plain; charset=utf-8";
-        return context.Response.WriteAsync(Refusal, context.RequestAborted);
+        await context.Response.WriteAsync(Refusal, context.RequestAborted).ConfigureAwait(false);
     }
 }
 

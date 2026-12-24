@@ -28,6 +28,7 @@ STORAGE_KEY = "platform-theme"
 OPEN_PAGES = {"login": "/login", "register": "/register", "reset": "/reset"}
 SIGNED_IN_PAGES = {
     "settings-password": "/settings/password",
+    "settings-agents": "/settings/agents",
     "logout": "/auth/logout",
     "front-signed-in": "/",
 }
@@ -314,6 +315,7 @@ def test_core_pages_name_their_crumb(page: Page, invite_code: str, base_url: str
     crumb = page.locator("platform-nav .crumb")
     for path, name in [
         ("/settings/password", "Settings / Password"),
+        ("/settings/agents", "Settings / Agents"),
         ("/auth/logout", "Log out"),
         ("/", "Home"),
     ]:

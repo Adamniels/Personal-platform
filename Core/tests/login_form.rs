@@ -223,7 +223,7 @@ async fn a_login_sets_both_cookies_and_redirects_to_the_return_path() {
     .await
     .unwrap();
     assert_eq!(lasts, Duration::days(14).whole_seconds());
-    assert_eq!(claims.family_id, family_id);
+    assert_eq!(claims.family_id(), Some(family_id));
 
     db.close().await;
 }

@@ -286,7 +286,7 @@ fn graced(state: &AppState, outcome: Outcome, now: OffsetDateTime) -> (Uuid, Uui
         panic!("not grace");
     };
     let claims = state.verifier.verify(&access_token, now).unwrap();
-    (claims.account_id, claims.family_id)
+    (claims.account_id, claims.family_id().unwrap())
 }
 
 #[tokio::test]
@@ -652,7 +652,7 @@ async fn a_refresh_sets_both_cookies_and_returns_to_the_path() {
         .verify(&access, OffsetDateTime::now_utc())
         .unwrap();
     assert_eq!(claims.account_id, account_id);
-    assert_eq!(claims.family_id, started.family_id);
+    assert_eq!(claims.family_id(), Some(started.family_id));
 
     let (_, refresh_token, attrs) = cookie(named(&response, "__Secure-refresh"));
     assert_ne!(refresh_token, started.refresh_token);
@@ -724,7 +724,7 @@ async fn a_grace_response_sets_only_the_access_cookie() {
         .verify(&access, OffsetDateTime::now_utc())
         .unwrap();
     assert_eq!(claims.account_id, account_id);
-    assert_eq!(claims.family_id, started.family_id);
+    assert_eq!(claims.family_id(), Some(started.family_id));
     assert_eq!(snapshot(&db.pool).await, before, "grace changed a row");
 
     db.close().await;

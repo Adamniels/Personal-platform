@@ -193,6 +193,23 @@ case is one already issued access token surviving half an hour. Fifteen minutes 
 figure and is aimed at a stranger replaying a stolen token, which is not the threat on a platform
 with a handful of invited accounts.
 
+**An agent's token is an access token with a level, and lasts five minutes.** An agent holds a key
+of its own and exchanges it at the core for an access token signed like any other, carrying `lvl`,
+its level, `read`, `change` or `everything`, and `akid`, the key's id, and no `sid`, since it
+belongs to no browser session; a token with `lvl` is an agent's, one without it a user's. Its
+claims, the levels and how a route names the one it requires are in "A third way, an agent's token"
+in `High-level/docs/feature-contract.md`, and the fixture is `agent-token.jwt` in
+`contracts/token/`. Five minutes rather than thirty because the key, not the token, is what the
+owner takes away: no refresh token stands behind an agent token, a new one is exchanged for the key
+each time, so a key taken away works for at most five more minutes, through the last token
+exchanged. The verifier, `src/claims.rs` and `src/verifier.rs`, reads both kinds, and refuses a
+level it does not know and a token mixing the two, where it used to ignore a claim it did not know:
+a verifier that ignores `lvl` would read an agent token as the owner's full token, which is why
+every verifier learns agent tokens before the core issues one. The core's own routes are closed to
+them: none names a level, and `src/session.rs`, the one check behind every core page and API, takes
+only a user's token from the access cookie, so an agent token is answered as no token, in the
+cookie or in an `Authorization` header, which no page or API of the core reads.
+
 **The clock leeway on verification is chosen, not inherited, and it is five seconds everywhere.**
 JWT libraries accept a token slightly past its expiry to absorb clock skew, and their defaults
 differ: Rust's `jsonwebtoken` allows sixty seconds unless told otherwise, PyJWT none. Left at the
@@ -255,6 +272,46 @@ the query parameter `return_to`, in the core and in every feature, and is checke
 decoding. A backslash, a control character or whitespace anywhere refuses it too, and so does more
 than 2048 bytes, since browsers read `\` as `/` and drop tabs and newlines, which turns `/\evil`
 and `/<tab>/evil` into `//evil`.
+
+### Agent keys
+
+**An agent key is exchanged at `POST /auth/agent-token`, and only while it lives.** The key is
+`pak_` and thirty two random bytes from the source refresh tokens come from, `src/secret_token.rs`,
+handed to the owner once when it is made and stored only as its hash, like the core's other
+secrets, see the core's data below; the prefix says what a key is when one turns up in a log or a
+paste, as Dev flow's `dfw_` worker keys do. The agent sends it in `Authorization: Bearer` with
+nothing in the body, and gets `{"access_token": "...", "expires_in": 300}`, a token from
+`Issuer::issue_agent` whose `sub` is the key's account, `akid` the key's id and `lvl` its level.
+The key is read from that header and nowhere else: a key in the body, the query or a cookie is no
+key, so it is never written into a URL a log keeps. It exchanges while it is not taken away, its
+account is active, it was used within ninety days, or made within ninety days if it never was, and
+it was made less than a year ago, 365 days, however often it is used; each limit is the first
+instant it no longer works, `agent_keys::exchangeable` in `src/agent_keys.rs`. So a key forgotten
+somewhere dies by itself, and none lives forever. A disabled account's keys stop with it, as its
+sessions do at their next refresh. Every refusal is the same 401, `WWW-Authenticate: Bearer` and
+no body, so whoever holds a guess cannot tell a key taken away, or expired, from one that never
+existed. An exchange writes the key's last use, which the owner's page shows; with a five minute
+token that is at most a write every five minutes per agent. The write is a conditional update
+that changes nothing once the key has been taken away, and the token is issued only after it, so
+taking a key away takes effect at once for the exchange; a token already issued lives out its five
+minutes, the accepted window above. The route is the one route outside the `Origin` check, merged
+after it in `app` in `src/lib.rs`: it takes a key from a header no browser sends by itself and
+never reads a cookie, so a page on another origin cannot make a browser exchange anything, the
+reasoning behind Dev flow's worker routes. Nothing limits the rate of exchanges beyond what the
+core already has: a key is thirty two random bytes, which cannot be guessed however fast.
+
+**The owner makes and takes away keys on `/settings/agents`.** The page, `src/agent_keys_page.rs`
+and `templates/agent_keys.html`, reached from "Agent keys" in the nav's user menu, is built like
+`/settings/password`: it needs a user's session, so an agent token never opens it, and it changes
+state only by a `POST` behind the `Origin` check. It lists the account's keys that were not taken
+away, each with its name, level, when it was made and when it was last used, "never used" until
+then. Making a key takes a name, a level and the current password, verified as changing the
+password verifies it, and a refused form comes back empty. The key is shown on the answer to the
+making and never again, since only its hash is kept: that answer is a `200` with
+`Cache-Control: no-store`, not a redirect, as there is nowhere to redirect the key to. Taking a key
+away asks for no password and posts to `/settings/agents/{id}/take-away`, scoped by the account.
+The page says that `everything` is only for a chat the owner sits in himself, that a copied key
+works until it is taken away, and that a token already exchanged lives at most five more minutes.
 
 ### The signing key
 
@@ -362,7 +419,7 @@ that an address has an account, and holding one is exactly the trust registratio
 
 ## The core's data
 
-Four tables, and nothing else.
+Five tables, and nothing else.
 
 `accounts` holds the id, the email, the password hash, a status, and when it was created.
 `invite_codes` holds the code hashed, when it was created, when it expires, when it was used and
@@ -371,11 +428,16 @@ token hash, issued at, expires at, family expires at, used at, revoked at. The f
 at login and copied forward on each rotation, so a refresh can respect the cap by reading one row.
 `password_reset_tokens` has the invite code shape with the account id in place of `used_by`: token
 hash, account id, created at, expires at, used at. A reset token belongs to an account from the
-start, since reset is the invite code machinery again, see password reset above.
+start, since reset is the invite code machinery again, see password reset above. `agent_keys`
+holds the keys agents exchange for a token: id, the token's `akid`, account id, the name the owner
+gave it, its level, the key hash, when it was made, when it was last used, and when it was taken
+away, null while it lives. Taking a key away sets that time and deletes nothing, so a key taken
+away stays to show it was, see the exchange above.
 
-Invite codes, reset tokens and refresh tokens are stored hashed. Each of them is a credential, and
-a database backup should not be a working set of them. All three are plain random bytes rather
-than UUIDs, since a UUIDv7 carries its own creation time and a secret should carry nothing.
+Invite codes, reset tokens, refresh tokens and agent keys are stored hashed. Each of them is a
+credential, and a database backup should not be a working set of them. All four are plain random
+bytes rather than UUIDs, since a UUIDv7 carries its own creation time and a secret should carry
+nothing.
 
 They are hashed with SHA-256, not Argon2id. A slow hash exists to make guessing expensive, which
 matters for a password a person chose and not for thirty two random bytes, which cannot be guessed
@@ -446,16 +508,21 @@ real. The core is outside that rule.
 
 Look at what its queries are. Login finds an account by email, run by someone who has not yet
 proved they are anyone. Refresh finds a session by its token hash, located by the secret rather
-than by its owner. Redeeming an invite code is the same shape. There is no user id to put in the
-transaction scoped setting at the moment any of them run, because producing that user id is the
-entire job. Switching policies on would make login return zero rows, so it would have to be
-carved back out with an unauthenticated role permitting exactly those reads, which is ceremony
-protecting nothing.
+than by its owner. Redeeming an invite code is the same shape, and so is exchanging an agent
+key. There is no user id to put in the transaction scoped setting at the moment any of them run,
+because producing that user id is the entire job. Switching policies on would make login return
+zero rows, so it would have to be carved back out with an unauthenticated role permitting exactly
+those reads, which is ceremony protecting nothing.
 
 The deeper reason is that row level security earns its cost where the query surface is large,
 growing and written over years, which is the brain exactly. The core is a fixed handful of queries
 in one small codebase, and most of them cannot be user scoped even in principle. A safety
 mechanism placed where the failure mode is not becomes decoration.
+
+Where a query can be user scoped, it is, in the query itself. Listing an account's agent keys and
+taking one away name the account in the `WHERE` clause beside the key's id, `src/agent_keys.rs`,
+so one account can never see or take away another's key even with its id in hand, and a key
+exchanges only for the account it belongs to.
 
 Two halves of the discipline are kept anyway, because they cost nothing and stand on their own:
 the application connects as a role that does not own its tables, and migrations run as the owner.
@@ -818,7 +885,11 @@ backend receives a credential that would also work against every other feature, 
 calling each other is a topology rule rather than something cryptography enforces. Per feature
 tokens are the real answer and are where the scopes in the registry manifest eventually lead. Not
 built now, because it is a token exchange mechanism to design and every feature is the owner's own
-code.
+code. An agent's token is not this either: its level, `read`, `change` or `everything`, is the
+platform's scoping, the same on every service, and says how much an agent may do, not which
+feature it may reach. Every route names the level it requires, or none and refuses agent tokens,
+see "A third way, an agent's token" in `High-level/docs/feature-contract.md`; an audience per
+feature stays unbuilt.
 
 **A revocation feed, so a session can be killed instantly.** Every version of this works the same
 way: the verifier has to learn something the token cannot tell it, so it is either a lookup on

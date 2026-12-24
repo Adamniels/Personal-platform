@@ -57,14 +57,42 @@ class Refused(Exception):
         self.reason = reason
 
 
+class Level(Enum):
+    """What an agent token may do, in order: `read` below `change` below
+    `everything`, each including the ones below it. See "A third way, an
+    agent's token" in `High-level/docs/feature-contract.md`."""
+
+    READ = "read"
+    CHANGE = "change"
+    EVERYTHING = "everything"
+
+    def includes(self, required: Level) -> bool:
+        """Whether a token at this level may use a route requiring
+        `required`."""
+        order = list(Level)
+        return order.index(self) >= order.index(required)
+
+
 @dataclass(frozen=True)
 class Claims:
+    """A user's token has the `family_id` of its browser session and no
+    `level`. An agent's token has a `level` and the `agent_key_id` it was
+    exchanged for, and no `family_id`. A feature reads neither: the wrappers
+    in `auth.py` decide who may use a route, and the user id is `account_id`
+    either way."""
+
     account_id: UUID
-    family_id: UUID
+    family_id: UUID | None
     token_id: UUID
     issued_at: int
     expires_at: int
     key_id: str
+    agent_key_id: UUID | None = None
+    level: Level | None = None
+
+    @property
+    def is_agent(self) -> bool:
+        return self.level is not None
 
 
 def verify(token: str, keys: Mapping[str, Ed25519PublicKey], now: int) -> Claims:
@@ -79,13 +107,31 @@ def verify(token: str, keys: Mapping[str, Ed25519PublicKey], now: int) -> Claims
     except jwt.PyJWTError:
         raise Refused(Reason.INVALID) from None
 
+    # A token with `lvl` is an agent's, with `akid` and no `sid`; one without
+    # it is a user's, with `sid` and no `akid`. A claim is present whatever
+    # its value, so a `null` is malformed rather than absent.
+    family_id: UUID | None = None
+    agent_key_id: UUID | None = None
+    level: Level | None = None
+    if "lvl" in payload:
+        if "sid" in payload:
+            raise Refused(Reason.INVALID)
+        agent_key_id = _uuid(payload.get("akid"))
+        level = _level(payload["lvl"])
+    else:
+        if "akid" in payload:
+            raise Refused(Reason.INVALID)
+        family_id = _uuid(payload.get("sid"))
+
     claims = Claims(
         account_id=_uuid(payload.get("sub")),
-        family_id=_uuid(payload.get("sid")),
+        family_id=family_id,
         token_id=_uuid(payload.get("jti")),
         issued_at=_seconds(payload.get("iat")),
         expires_at=_seconds(payload.get("exp")),
         key_id=key_id,
+        agent_key_id=agent_key_id,
+        level=level,
     )
     if claims.expires_at + LEEWAY_SECONDS < now:
         raise Refused(Reason.EXPIRED)
@@ -96,6 +142,15 @@ def _uuid(value: object) -> UUID:
     if not isinstance(value, str) or not UUID_FORM.fullmatch(value):
         raise Refused(Reason.INVALID)
     return UUID(value)
+
+
+def _level(value: object) -> Level:
+    # One of the three exactly as the core writes it, in lower case.
+    if isinstance(value, str):
+        for level in Level:
+            if value == level.value:
+                return level
+    raise Refused(Reason.INVALID)
 
 
 def _seconds(value: object) -> int:

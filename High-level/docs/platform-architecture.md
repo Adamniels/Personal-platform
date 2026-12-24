@@ -315,7 +315,7 @@ a feature and has no registry entry, so the link is fixed in `nav.js`, as Home a
 change a password are, rather than coming from `/api/nav`. The element itself is the top bar above
 the page: the crumb on the left, and on the right the account pill, the first letter of the email
 and the email, opening a menu with "Change password", to the core's `/settings/password`, and "Log
-out", to its logout page `/auth/logout`: links rather than forms, so the bar still only renders and
+out", to its logout page `/auth/logout`, with "Agent keys" between them, to `/settings/agents`: links rather than forms, so the bar still only renders and
 links, and both work from every feature's page without any of them changing. On phone the rail
 goes: the top bar gains the mark, the pill shows the letter alone, the theme toggle moves into its
 menu, and the links move to a tab bar at the bottom, where past five the first four show and More
@@ -524,9 +524,10 @@ each one. `design/ui/README.md` says how a frontend uses it and what may go in i
 languages is tested by both sides against the same bytes, and those bytes belong to neither side's
 directory. The first is the token: the core's tests assert that it still produces the committed
 token exactly, and each feature's tests verify that token against the committed public keys. It
-holds public material only. It lives in `contracts/token/` as three files: `token.jwt`, the token
+holds public material only. It lives in `contracts/token/`: `token.jwt`, the token
 minted from fixed inputs and the RFC 8037 test seed; `jwks.json`, the key set as the core serves
-it for that key; and `claims.json`, the claims and key id a verifier should expect. Ed25519
+it for that key; `claims.json`, the claims and key id a verifier should expect; and
+`agent-token.jwt` and `agent-claims.json`, the same for an agent's token. Ed25519
 signatures are deterministic, so a change to the bytes fails the core's test, and the files are
 regenerated on purpose, with `UPDATE_CONTRACTS=1 cargo test --test token_contract` from `Core/`,
 and the diff reviewed; `contracts/README.md` says more. Continuous integration's change detection,

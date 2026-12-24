@@ -35,16 +35,26 @@ The access token as the core produces it for fixed inputs:
   key, pretty printed, with a trailing newline.
 - `claims.json`: the token's `sub`, `sid`, `jti`, `iat` and `exp`, and the `kid` in its header,
   so a verifier's test knows what to expect and which time to verify at.
+- `agent-token.jwt`: an agent's token, signed by the same fixture key, with no trailing newline.
+  Its claims are `sub`, `akid`, `lvl`, `jti`, `iat` and `exp`, with no `sid`, its level is
+  `change`, the middle one, so a test can show a route it reaches and one it does not, and it lives
+  the five minutes an agent token lives. See "A third way, an agent's token" in
+  `High-level/docs/feature-contract.md`.
+- `agent-claims.json`: the agent token's `sub`, `akid`, `lvl`, `jti`, `iat` and `exp`, and the
+  `kid` in its header, as `claims.json` is for the user's token.
 
 The core's test, `Core/tests/token_contract.rs`, checks that the core still produces these bytes
 exactly, and that the token verifies at its `iat` and at `exp + 5` and is refused as expired at
-`exp + 6`. On the other side, `platform-auth`, the one verifier every Python service installs,
+`exp + 6`, the agent token included, read with its key id and level and no session. On the other
+side, `platform-auth`, the one verifier every Python service installs,
 verifies `token.jwt` against `jwks.json` at the same times in its `tests/test_verify.py`, and its
 key cache reads `jwks.json` as the core serves it in `tests/test_keys.py`, see
 `libs/python/platform-auth/README.md`. The brain's `tests/test_whoami.py` sends the token, and
 tokens made from it, through its own route. `PlatformAuth`, the C# verifier, does the same in its
 `VerifyTests` and `KeyCacheTests`, see `libs/dotnet/PlatformAuth/README.md`. A feature in another
-language verifies them with that language's library.
+language verifies them with that language's library. Both libraries also verify
+`agent-token.jwt` and read its key id and level, in `test_verify.py` and `VerifyTests`, and refuse
+it on every route that does not name the level it requires, in `test_auth.py` and `EdgeTests`.
 
 Ed25519 signatures are deterministic, so the same inputs give the same bytes every time. A change
 that alters them, a dependency reordering the header included, fails the core's test. That is the

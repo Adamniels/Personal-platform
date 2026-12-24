@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_keys SET revoked_at = $3\n         WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d1ea39c0e8f5dea0e3fc4cca81a4f685117c1a72dbe0eaba1cdc7683bfd1decb"
+}

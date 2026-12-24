@@ -74,13 +74,42 @@ public static partial class TokenVerifier
 
         using var payloadJson = Parse(Decode(payload));
         var claims = payloadJson.RootElement;
+
+        // A token with lvl is an agent's: akid and no sid. One without it is a user's: sid and no
+        // akid. Present means present, so a claim written as null counts, and fails its form.
+        Guid? familyId = null;
+        Guid? agentKeyId = null;
+        Level? level = null;
+        if (claims.TryGetProperty("lvl", out var lvl))
+        {
+            level = (lvl.ValueKind == JsonValueKind.String ? LevelExtensions.Parse(lvl.GetString()) : null)
+                ?? throw Invalid();
+            if (claims.TryGetProperty("sid", out _))
+            {
+                throw Invalid();
+            }
+
+            agentKeyId = Uuid(claims, "akid");
+        }
+        else
+        {
+            if (claims.TryGetProperty("akid", out _))
+            {
+                throw Invalid();
+            }
+
+            familyId = Uuid(claims, "sid");
+        }
+
         var verified = new Claims(
             AccountId: Uuid(claims, "sub"),
-            FamilyId: Uuid(claims, "sid"),
+            FamilyId: familyId,
             TokenId: Uuid(claims, "jti"),
             IssuedAt: Seconds(claims, "iat"),
             ExpiresAt: Seconds(claims, "exp"),
-            KeyId: keyId);
+            KeyId: keyId,
+            AgentKeyId: agentKeyId,
+            Level: level);
 
         if (verified.ExpiresAt + LeewaySeconds < now)
         {

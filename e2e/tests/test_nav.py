@@ -449,6 +449,7 @@ def test_the_account_pill_opens_the_menu(
         expect(shown).to_be_hidden()
 
     change = nav(page).get_by_role("link", name="Change password", exact=True)
+    agents = nav(page).get_by_role("link", name="Agent keys", exact=True)
     log_out = nav(page).get_by_role("link", name="Log out", exact=True)
     theme = nav(page).get_by_role("button", name=re.compile("^(Light|Dark) mode$"))
     expect(button).to_have_attribute("aria-expanded", "false")
@@ -458,6 +459,8 @@ def test_the_account_pill_opens_the_menu(
     expect(button).to_have_attribute("aria-expanded", "true")
     expect(change).to_be_visible()
     expect(change).to_have_attribute("href", "/settings/password")
+    expect(agents).to_be_visible()
+    expect(agents).to_have_attribute("href", "/settings/agents")
     expect(log_out).to_be_visible()
     expect(log_out).to_have_attribute("href", "/auth/logout")
     # On phone the theme toggle is in the menu, since there is no rail.
@@ -472,7 +475,7 @@ def test_the_account_pill_opens_the_menu(
     )
     assert menu_style["shadow"] == resolve(page, "--shadow-1", "box-shadow")
     row_h = size(page, "--row-h")
-    for item in [change, log_out, *([theme] if viewport == "phone" else [])]:
+    for item in [change, agents, log_out, *([theme] if viewport == "phone" else [])]:
         assert item.bounding_box()["height"] == row_h
 
     # Escape closes it and gives focus back to the pill.
@@ -492,7 +495,7 @@ def test_the_account_pill_opens_the_menu(
     # So does focus leaving it, past its last item.
     button.click()
     expect(change).to_be_visible()
-    for _ in range(4 if viewport == "phone" else 3):
+    for _ in range(5 if viewport == "phone" else 4):
         page.keyboard.press("Tab")
     expect(change).to_be_hidden()
 

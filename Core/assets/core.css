@@ -59,7 +59,7 @@ label {
   color: var(--text-2);
 }
 
-input:not([type="hidden"]) {
+input:not([type="hidden"], [type="radio"]) {
   box-sizing: border-box;
   width: 100%;
   height: var(--control-h);
@@ -441,4 +441,196 @@ input[aria-invalid="true"] {
   border-radius: 50%;
   background: var(--accent-text);
   vertical-align: middle;
+}
+
+/* The agent keys page, /settings/agents: what happened first, then the
+   list and the form side by side, as section 2's main plus side panel, the
+   form stacking under the list on phone. */
+.page > .notice,
+.page > .new-key {
+  margin: 0 0 var(--space-4);
+}
+
+.agent-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.agent-keys > .keys {
+  flex: 999 1 560px;
+}
+
+.agent-keys > .make-key {
+  flex: 1 1 320px;
+}
+
+.agent-keys > .card,
+.new-key {
+  min-width: 0;
+}
+
+.agent-keys form,
+.new-key form {
+  margin: 0;
+}
+
+/* The key, shown once: mono, on an inset, breaking anywhere so it never
+   pushes the page sideways on phone, and selected whole with one click. */
+.new-key .key {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  user-select: all;
+}
+
+/* One key: an inset row, its name and level over a mono line of when it
+   was made and last used, and its button on the right, wrapping under on
+   phone. */
+.key-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--inset-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.key-row {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.key-what {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.key-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.key-meta {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: var(--text-mono-line);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+/* The badge rule, for a key's level: a category, so no dot. */
+.badge,
+.status {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  font-weight: 500;
+}
+
+.badge {
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+
+/* The idle status label, for a key past its limits: a dot and its word. */
+.status.idle {
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+
+.status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* The destructive button, for taking a key away. */
+.page button.destructive {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  font-weight: 600;
+}
+
+.page button.destructive:hover {
+  background: var(--danger-soft);
+}
+
+/* The level: native radios, the whole label row the target, as the
+   checkbox rule, each level's words beside its name. */
+fieldset.levels {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+fieldset.levels legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+label.level {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: var(--row-h);
+  padding: var(--space-2) 0;
+  box-sizing: border-box;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  color: var(--text);
+  cursor: pointer;
+}
+
+label.level input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--info);
+}
+
+label.level > span {
+  display: grid;
+  gap: 2px;
+}
+
+.level-name {
+  font-weight: 500;
+}
+
+.page input[type="radio"]:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }

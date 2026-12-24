@@ -8,7 +8,7 @@
 //! which answers 401 instead, since a redirect is no use to a fetch. The
 //! rows behind a session are in `sessions`.
 
-use crate::claims::Claims;
+use crate::claims::{Claims, Holder};
 use crate::cookies;
 use crate::refresh;
 use crate::return_path::ReturnPath;
@@ -41,9 +41,9 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Session, Redirect> {
         match verified_claims(parts, state) {
-            Some((claims, access_token)) => Ok(Session {
-                account_id: claims.account_id,
-                family_id: claims.family_id,
+            Some((account_id, family_id, access_token)) => Ok(Session {
+                account_id,
+                family_id,
                 access_token,
             }),
             // Missing, expired and failing tokens alike: the deciding endpoint
@@ -82,24 +82,39 @@ where
     type Rejection = StatusCode;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<ApiSession, StatusCode> {
-        let (claims, _) = verified_claims(parts, state).ok_or(StatusCode::UNAUTHORIZED)?;
+        let (account_id, family_id, _) =
+            verified_claims(parts, state).ok_or(StatusCode::UNAUTHORIZED)?;
         Ok(ApiSession {
-            account_id: claims.account_id,
-            family_id: claims.family_id,
+            account_id,
+            family_id,
         })
     }
 }
 
-// The claims of the request's access cookie and the token itself, if it has
-// one that verifies now. The one check behind both extractors, so they cannot
-// drift apart.
-fn verified_claims<S>(parts: &Parts, state: &S) -> Option<(Claims, String)>
+// The account and session family of the request's access cookie and the
+// token itself, if it holds a user's token that verifies now. The one check
+// behind both extractors, so they cannot drift apart.
+//
+// An agent's token is answered as no token at all, closed by default: no
+// route of the core names a level an agent token needs, and an agent token
+// is never taken from a cookie, which only a browser session sets. No page or
+// API of the core reads an `Authorization` header, so one sent there is no
+// token either; only the exchange, src/agent_token.rs, reads it, for a key. See
+// "A third way, an agent's token" in High-level/docs/feature-contract.md.
+fn verified_claims<S>(parts: &Parts, state: &S) -> Option<(Uuid, Uuid, String)>
 where
     Arc<Verifier>: FromRef<S>,
 {
     let verifier = Arc::<Verifier>::from_ref(state);
     let jar = CookieJar::from_headers(&parts.headers);
     let token = jar.get(cookies::ACCESS)?.value();
-    let claims = verifier.verify(token, OffsetDateTime::now_utc()).ok()?;
-    Some((claims, token.to_owned()))
+    let Claims {
+        account_id,
+        holder: Holder::User { family_id },
+        ..
+    } = verifier.verify(token, OffsetDateTime::now_utc()).ok()?
+    else {
+        return None;
+    };
+    Some((account_id, family_id, token.to_owned()))
 }
