@@ -235,6 +235,19 @@ never reads a cookie, so a page on another origin cannot make a browser exchange
 reasoning behind Dev flow's worker routes. Nothing limits the rate of exchanges beyond what the
 core already has: a key is thirty two random bytes, which cannot be guessed however fast.
 
+**The owner makes and takes away keys on `/settings/agents`.** The page, `src/agent_keys_page.rs`
+and `templates/agent_keys.html`, reached from "Agent keys" in the nav's user menu, is built like
+`/settings/password`: it needs a user's session, so an agent token never opens it, and it changes
+state only by a `POST` behind the `Origin` check. It lists the account's keys that were not taken
+away, each with its name, level, when it was made and when it was last used, "never used" until
+then. Making a key takes a name, a level and the current password, verified as changing the
+password verifies it, and a refused form comes back empty. The key is shown on the answer to the
+making and never again, since only its hash is kept: that answer is a `200` with
+`Cache-Control: no-store`, not a redirect, as there is nowhere to redirect the key to. Taking a key
+away asks for no password and posts to `/settings/agents/{id}/take-away`, scoped by the account.
+The page says that `everything` is only for a chat the owner sits in himself, that a copied key
+works until it is taken away, and that a token already exchanged lives at most five more minutes.
+
 **The clock leeway on verification is chosen, not inherited, and it is five seconds everywhere.**
 JWT libraries accept a token slightly past its expiry to absorb clock skew, and their defaults
 differ: Rust's `jsonwebtoken` allows sixty seconds unless told otherwise, PyJWT none. Left at the
