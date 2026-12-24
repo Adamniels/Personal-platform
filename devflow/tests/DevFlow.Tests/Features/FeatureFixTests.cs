@@ -407,7 +407,7 @@ internal static class FeatureFixing
 
     /// <summary>The owner's send back of the feature with the number, with his comment.</summary>
     public static Task<HttpContext> SendBack(Jobs.Jobs jobs, int number, string comment) =>
-        jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/features/{number}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment }));
+        jobs.Routes.App.AndRead(jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/features/{number}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment })), jobs.Project);
 
     /// <summary>The feature as stored, with its rounds, read past row level security.</summary>
     public static async Task<FixRow> Row(Jobs.Jobs jobs)

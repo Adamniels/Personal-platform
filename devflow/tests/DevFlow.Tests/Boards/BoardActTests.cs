@@ -42,7 +42,7 @@ public sealed class BoardActTests
         };
 
     /// <summary>The board's world: every kind of card and lane its actions are offered on.</summary>
-    private static IReadOnlyList<FakeIssue> World(params string[] ownLabels) =>
+    internal static IReadOnlyList<FakeIssue> World(params string[] ownLabels) =>
     [
         Issue(NotStarted, subIssues: [11, 12]),
         Issue(11),
@@ -57,7 +57,7 @@ public sealed class BoardActTests
 
     /// <summary>The owner presses <paramref name="action"/> on the card or lane, as the page will.</summary>
     internal static Task<HttpContext> Act(Jobs.Jobs jobs, int number, string action, object? body = null, Guid? project = null) =>
-        jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{project ?? jobs.Project}/board/{number}/{action}", Contract.Token, JsonSerializer.Serialize(body ?? new { }));
+        jobs.Routes.App.AndRead(jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{project ?? jobs.Project}/board/{number}/{action}", Contract.Token, JsonSerializer.Serialize(body ?? new { })), project ?? jobs.Project);
 
     private static FakeIssue IssueAt(Jobs.Jobs jobs, int number) =>
         Assert.Single(jobs.Fake.World(Jobs.Jobs.User).Installations.SelectMany(installation => installation.Repositories)).Issues.Single(issue => issue.Number == number);

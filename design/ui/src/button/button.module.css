@@ -48,14 +48,49 @@
 	font-weight: 600;
 }
 
-.secondary:hover:not(:disabled),
-.ghost:hover:not(:disabled) {
+.secondary:hover:not(:disabled, [aria-disabled="true"]),
+.ghost:hover:not(:disabled, [aria-disabled="true"]) {
 	background: var(--surface-2);
 }
 
-.button:disabled {
+/* Unavailable. An aria-disabled button, such as a dialog's Cancel while its
+ * action is under way, looks the same and keeps its focus; a busy one does
+ * not, below. */
+.button:disabled,
+.button[aria-disabled="true"]:not([aria-busy="true"]) {
 	background: transparent;
 	color: var(--text-3);
 	border-color: var(--border);
 	cursor: not-allowed;
+}
+
+/* Busy: what it started is under way. It keeps its kind's colours, so it
+ * does not look merely unavailable, and is not pressed again. */
+.button[aria-busy="true"] {
+	cursor: default;
+}
+
+/* A 16px ring in the text's own colour, a quarter of it clear, that turns.
+ * With reduced motion it stands still, and the words say it. */
+.spinner {
+	box-sizing: border-box;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border: 2px solid currentColor;
+	border-top-color: transparent;
+	border-radius: 50%;
+	animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.spinner {
+		animation: none;
+	}
 }

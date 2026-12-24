@@ -473,7 +473,11 @@ describe("the board", () => {
 
 		// Nothing before the board answers.
 		const api = actions();
-		render(<BoardPanel project={ID} api={api} reload={api.reload} />);
+		render(
+			<ToastProvider>
+				<BoardPanel project={ID} api={api} reload={api.reload} />
+			</ToastProvider>,
+		);
 		expect(screen.queryByRole("region", { name: "Board" })).toBeNull();
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
@@ -717,10 +721,12 @@ describe("the board on the phone", () => {
 			null,
 		);
 
-		// They show on phone only, where a button is --control-h, 44px high,
-		// which test_board_on_the_phone measures.
-		expect(rule(".cardButtons")).toMatch(/display:\s*none/);
-		expect(rule(".cardButtons", true)).toMatch(/display:\s*flex/);
+		// They show at every width, wrapping within the column; on phone a
+		// button is --control-h, 44px high, which test_board_on_the_phone
+		// measures.
+		expect(rule(".cardButtons")).toMatch(/display:\s*flex/);
+		expect(rule(".cardButtons")).toMatch(/flex-wrap:\s*wrap/);
+		expect(rule(".cardButtons", true)).toBe("");
 
 		// Merge acts as the menu's: the same confirmation, then the merge of
 		// the commit the board showed.
@@ -807,6 +813,28 @@ const ACTING: Board = {
 			}),
 		]),
 	],
+};
+
+/** ACTING read again once #561 is held: it offers Release in Hold's place. */
+const HELD: Board = {
+	...ACTING,
+	lanes: ACTING.lanes.map((each) =>
+		each.kind !== "own"
+			? each
+			: {
+					...each,
+					cards: each.cards.map((one) =>
+						one.number === 561
+							? {
+									...one,
+									line: "Held",
+									tags: ["Held"],
+									actions: ["back_to_backlog", "release", "review", "priority"],
+								}
+							: one,
+					),
+				},
+	),
 };
 
 /** The "…" button of a card or a lane, by its number. */
@@ -940,7 +968,7 @@ describe("acting from the board", () => {
 					finish = resolve;
 				}),
 		);
-		renderBoard(ACTING, api);
+		const { rerender } = renderBoard(ACTING, api);
 
 		openMenu(561);
 		choose("Hold");
@@ -952,6 +980,9 @@ describe("acting from the board", () => {
 		finish();
 		await settled();
 		expect(api.reload).toHaveBeenCalledTimes(1);
+		// Until a read shows it held, the card still offers nothing.
+		expect(menuButton(561).getAttribute("aria-disabled")).toBe("true");
+		rerender(HELD);
 		expect(menuButton(561).getAttribute("aria-disabled")).toBeNull();
 
 		// A priority is posted with its value.
@@ -1015,7 +1046,10 @@ describe("acting from the board", () => {
 		expect(api.reload).toHaveBeenCalledTimes(1);
 		expect(screen.queryByRole("dialog")).toBeNull();
 
-		// Send back opens the comment box on the card, and sends its words.
+		// Send back opens the comment box on the card, and sends its words,
+		// on a board where no merge is under way.
+		cleanup();
+		renderBoard(ACTING, api);
 		openMenu(543);
 		choose("Send back");
 		const box = screen.getByRole("textbox", {
@@ -1515,10 +1549,13 @@ describe("a cell folded to ten cards", () => {
 
 /** An action that answers when the test says: `answer` resolves it,
  * `refuse` rejects it with the error given. */
-function slow(api: ReturnType<typeof actions>) {
+function slow(
+	api: ReturnType<typeof actions>,
+	which: "actOnBoard" | "mergeCard" | "sendBackCard" = "actOnBoard",
+) {
 	let answer = () => {};
 	let refuse: (error: unknown) => void = () => {};
-	vi.mocked(api.actOnBoard).mockImplementationOnce(
+	vi.mocked(api[which]).mockImplementationOnce(
 		() =>
 			new Promise<void>((resolve, reject) => {
 				answer = resolve;
@@ -1735,7 +1772,7 @@ describe("a move shown at once", () => {
 		);
 	});
 
-	test("GitHub not answering leaves the card where the next read puts it", async () => {
+	test("GitHub not answering, and a read that shows it started, is no error", async () => {
 		windowWide(true);
 		const api = actions();
 		const request = slow(api);
@@ -1755,10 +1792,33 @@ describe("a move shown at once", () => {
 		);
 		await act(settled);
 		await act(settled);
-		// The read put it in Queued, where it stays, with GitHub's reason.
+		// The read put it in Queued, where it stays: it was started, so the
+		// refusal counts as success.
 		expect(api.reload).toHaveBeenCalledTimes(1);
 		expect(shownIn(cell(laneOf("On their own"), "Queued"))).toContain(570);
 		expect(within(cardItem(570)).queryByText("Starting…")).toBeNull();
+		expect(within(board()).queryByRole("alert")).toBeNull();
+	});
+
+	test("GitHub not answering, and a read that still shows it in Backlog, moves it back with the reason", async () => {
+		windowWide(true);
+		const api = actions();
+		const request = slow(api);
+		renderBoard(DRAGGING, api);
+
+		await drop(570, "Queued");
+		request.refuse(
+			new ApiError({
+				status: 503,
+				title: "GitHub did not answer",
+				detail:
+					"It is not known whether the change was made; the project was read again.",
+			}),
+		);
+		await act(settled);
+		await act(settled);
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		expect(shownIn(cell(laneOf("On their own"), "Backlog"))).toContain(570);
 		expect(within(cardItem(570)).getByRole("alert").textContent).toBe(
 			"Error: GitHub did not answer. It is not known whether the change was made; the project was read again.",
 		);
@@ -1890,5 +1950,341 @@ describe("a move shown at once", () => {
 		expect(
 			within(queued()).getByRole("button", { name: /^Show 1 more/ }),
 		).toBeTruthy();
+	});
+});
+
+/** ACTING read again with #number in Done, as the route gives it once it is
+ * closed or merged. */
+const inDone = (number: number): Board => ({
+	...ACTING,
+	lanes: ACTING.lanes.map((each) => ({
+		...each,
+		cards: each.cards.map((one) =>
+			one.number === number
+				? { ...one, column: "done", line: "Closed", actions: [], merge: null }
+				: one,
+		),
+	})),
+});
+
+/** The list item of #number, its line and its Done or Merge button. */
+const lineOf = (number: number) =>
+	cardItem(number).querySelector(`.${styles.line as string}`)?.textContent;
+
+describe("an action followed until the board shows it", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	test("done says it is closing the step until the board shows it done", async () => {
+		const api = actions();
+		const request = slow(api);
+		const { rerender } = renderBoard(ACTING, api);
+		const done = within(cardItem(564)).getByRole("button", {
+			name: "Done #564",
+		});
+
+		// From the press until the request answers: "Closing…" on its line
+		// and on the button, which is busy, and said to a screen reader.
+		fireEvent.click(done);
+		expect(api.actOnBoard).toHaveBeenCalledWith(ID, 564, "done", undefined);
+		expect(lineOf(564)).toBe("Closing…");
+		expect(done.textContent).toBe("Closing…");
+		expect(done.getAttribute("aria-busy")).toBe("true");
+		expect(done.getAttribute("aria-disabled")).toBe("true");
+		expect(announced()).toBe("Closing #564");
+		// It does not move before a read does.
+		expect(shownIn(cell(laneOf("On their own"), "Needs you"))).toContain(564);
+
+		// Answered: "Updating…" while the reads still show it in Needs you.
+		request.answer();
+		await act(settled);
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		rerender({ ...ACTING });
+		expect(lineOf(564)).toBe("Updating…");
+		expect(done.textContent).toBe("Updating…");
+		expect(done.getAttribute("aria-disabled")).toBe("true");
+		expect(screen.queryByText("#564 is done")).toBeNull();
+
+		// A read that shows it in Done ends it, with the toast.
+		rerender(inDone(564));
+		expect(shownIn(cell(laneOf("On their own"), "Done"))).toContain(564);
+		expect(lineOf(564)).toBe("Closed");
+		expect(screen.getByText("#564 is done")).toBeTruthy();
+		expect(within(board()).queryByRole("alert")).toBeNull();
+	});
+
+	test("a merge is locked until the board shows it", async () => {
+		const api = actions();
+		const request = slow(api, "mergeCard");
+		const { rerender } = renderBoard(ACTING, api);
+		const merge = within(cardItem(543)).getByRole("button", {
+			name: "Merge #543",
+		});
+
+		fireEvent.click(merge);
+		const dialog = screen.getByRole("dialog", {
+			name: "Merge #90 into main?",
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+		expect(api.mergeCard).toHaveBeenCalledTimes(1);
+		// The dialog stays, saying "Merging…", and Cancel and Escape do not
+		// close it; the card says it too.
+		await act(settled);
+		const busy = within(dialog).getByRole("button", { name: "Merging…" });
+		expect(busy.getAttribute("aria-busy")).toBe("true");
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		fireEvent(dialog, new Event("cancel", { cancelable: true }));
+		expect(screen.getByRole("dialog")).toBe(dialog);
+		expect(lineOf(543)).toBe("Merging…");
+		expect(merge.textContent).toBe("Merging…");
+		expect(announced()).toBe("Merging #543");
+
+		// Answered, the dialog closes and the card says "Updating…" while
+		// the reads still show it waiting.
+		request.answer();
+		await act(settled);
+		expect(screen.queryByRole("dialog")).toBeNull();
+		rerender({ ...ACTING });
+		expect(lineOf(543)).toBe("Updating…");
+		expect(merge.textContent).toBe("Updating…");
+		expect(menuButton(543).getAttribute("aria-disabled")).toBe("true");
+
+		// Shown merged: the toast names the pull request.
+		rerender(inDone(543));
+		expect(screen.getByText("Merged #90")).toBeTruthy();
+		expect(shownIn(cell(laneOf("Feature #540"), "Done"))).toContain(543);
+	});
+
+	test("an action under way cannot be started twice", async () => {
+		const api = actions();
+		const request = slow(api);
+		const { rerender } = renderBoard(ACTING, api);
+		const done = within(cardItem(564)).getByRole("button", {
+			name: "Done #564",
+		});
+
+		fireEvent.click(done);
+		// Again from the button, and from the menu, which does not open.
+		fireEvent.click(done);
+		fireEvent.click(menuButton(564));
+		expect(screen.queryByRole("menu")).toBeNull();
+		request.answer();
+		await act(settled);
+		rerender({ ...ACTING });
+		// Still under way while it shows as before: nothing more is posted.
+		fireEvent.click(done);
+		fireEvent.click(menuButton(564));
+		expect(screen.queryByRole("menu")).toBeNull();
+		expect(api.actOnBoard).toHaveBeenCalledTimes(1);
+
+		// A merge under way does not open its confirmation again.
+		const merging = slow(api, "mergeCard");
+		const merge = within(cardItem(543)).getByRole("button", {
+			name: "Merge #543",
+		});
+		fireEvent.click(merge);
+		fireEvent.click(
+			within(screen.getByRole("dialog")).getByRole("button", { name: "Merge" }),
+		);
+		merging.answer();
+		await act(settled);
+		expect(screen.queryByRole("dialog")).toBeNull();
+		fireEvent.click(merge);
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(api.mergeCard).toHaveBeenCalledTimes(1);
+	});
+
+	test("the board is read every second while an action waits to show", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		const api = actions();
+		const { rerender } = renderBoard(ACTING, api);
+
+		openMenu(561);
+		choose("Hold");
+		expect(lineOf(561)).toBe("Saving…");
+		expect(announced()).toBe("Saving #561");
+		await act(() => vi.advanceTimersByTimeAsync(0));
+		// Read once as it answers, then each second, one read at a time.
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		expect(lineOf(561)).toBe("Updating…");
+		await act(() => vi.advanceTimersByTimeAsync(1_000));
+		expect(api.reload).toHaveBeenCalledTimes(2);
+		await act(() => vi.advanceTimersByTimeAsync(1_000));
+		expect(api.reload).toHaveBeenCalledTimes(3);
+
+		// Not while the page is hidden.
+		Object.defineProperty(document, "hidden", {
+			configurable: true,
+			get: () => true,
+		});
+		await act(() => vi.advanceTimersByTimeAsync(3_000));
+		expect(api.reload).toHaveBeenCalledTimes(3);
+		Object.defineProperty(document, "hidden", {
+			configurable: true,
+			get: () => false,
+		});
+		await act(() => vi.advanceTimersByTimeAsync(1_000));
+		expect(api.reload).toHaveBeenCalledTimes(4);
+
+		// Shown held: no read more, and no toast, the card shows it.
+		rerender(HELD);
+		expect(lineOf(561)).toBe("Held");
+		expect(announced()).toBe("Saved #561");
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		expect(api.reload).toHaveBeenCalledTimes(4);
+		expect(menuButton(561).getAttribute("aria-disabled")).toBeNull();
+	});
+
+	test("an action not shown within a minute ends with a note", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		const api = actions();
+		renderBoard(ACTING, api);
+		const done = within(cardItem(564)).getByRole("button", {
+			name: "Done #564",
+		});
+
+		fireEvent.click(done);
+		await act(() => vi.advanceTimersByTimeAsync(59_000));
+		expect(lineOf(564)).toBe("Updating…");
+		await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+		// The note, in --text-2 and no alert; the card as read, usable again.
+		const note = within(cardItem(564)).getByText(
+			"Done on GitHub, but not shown here yet. Read the page again.",
+		);
+		expect(note.classList.contains(styles.note as string)).toBe(true);
+		expect(css.match(/\.note\s*\{([^}]*)\}/)?.[1]).toMatch(
+			/color:\s*var\(--text-2\)/,
+		);
+		expect(within(board()).queryByRole("alert")).toBeNull();
+		expect(lineOf(564)).toBe("Nothing blocks it");
+		expect(done.textContent).toBe("Done");
+		expect(done.getAttribute("aria-disabled")).toBeNull();
+		expect(menuButton(564).getAttribute("aria-disabled")).toBeNull();
+		const reads = vi.mocked(api.reload).mock.calls.length;
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		expect(api.reload).toHaveBeenCalledTimes(reads);
+		fireEvent.click(done);
+		expect(api.actOnBoard).toHaveBeenCalledTimes(2);
+	});
+
+	test("a refused action gives the card back with the reason", async () => {
+		const api = actions();
+		const request = slow(api);
+		renderBoard(ACTING, api);
+		const done = within(cardItem(564)).getByRole("button", {
+			name: "Done #564",
+		});
+
+		fireEvent.click(done);
+		request.refuse(
+			new ApiError({
+				status: 409,
+				title: "GitHub refused the change",
+				detail: "GitHub answered 403: Resource not accessible.",
+			}),
+		);
+		await act(settled);
+		expect(within(cardItem(564)).getByRole("alert").textContent).toBe(
+			"Error: GitHub refused the change. GitHub answered 403: Resource not accessible.",
+		);
+		expect(lineOf(564)).toBe("Nothing blocks it");
+		expect(done.textContent).toBe("Done");
+		expect(done.getAttribute("aria-disabled")).toBeNull();
+		expect(announced()).toBe("");
+		expect(api.reload).not.toHaveBeenCalled();
+
+		// A refused Send back keeps the box open with the words written; while
+		// it is under way Send says "Sending back…", and the words and Cancel
+		// are locked.
+		const sending = slow(api, "sendBackCard");
+		openMenu(543);
+		choose("Send back");
+		const box = screen.getByRole("textbox", {
+			name: "What should the developer change in #543?",
+		}) as HTMLTextAreaElement;
+		fireEvent.change(box, { target: { value: "Show it on every list." } });
+		fireEvent.click(screen.getByRole("button", { name: "Send" }));
+		await act(settled);
+		expect(
+			screen
+				.getByRole("button", { name: "Sending back…" })
+				.getAttribute("aria-busy"),
+		).toBe("true");
+		expect(box.readOnly).toBe(true);
+		expect(lineOf(543)).toBe("Sending back…");
+		expect(announced()).toBe("Sending back #543");
+		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(screen.getByRole("textbox")).toBe(box);
+		sending.refuse(
+			new ApiError({
+				status: 409,
+				title: "Your GitHub link has expired",
+				detail: "Link it again on the Projects tab.",
+			}),
+		);
+		await act(settled);
+		expect(screen.getByRole("textbox")).toBe(box);
+		expect(box.value).toBe("Show it on every list.");
+		expect(box.readOnly).toBe(false);
+		expect(within(cardItem(543)).getByRole("alert").textContent).toBe(
+			"Error: Your GitHub link has expired. Link it again on the Projects tab.",
+		);
+		expect(api.sendBackCard).toHaveBeenCalledTimes(1);
+	});
+
+	test("a send back closes its box once it answered, and says so once the card leaves Needs you", async () => {
+		const api = actions();
+		const { rerender } = renderBoard(ACTING, api);
+
+		openMenu(543);
+		choose("Send back");
+		fireEvent.change(screen.getByRole("textbox"), {
+			target: { value: "Show it on every list." },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Send" }));
+		await act(settled);
+		expect(screen.queryByRole("textbox")).toBeNull();
+		expect(lineOf(543)).toBe("Updating…");
+		rerender({
+			...ACTING,
+			lanes: ACTING.lanes.map((each) => ({
+				...each,
+				cards: each.cards.map((one) =>
+					one.number === 543
+						? { ...one, column: "in_progress", line: "Fixing" }
+						: one,
+				),
+			})),
+		});
+		expect(lineOf(543)).toBe("Fixing");
+		expect(screen.getByText("Sent back #543")).toBeTruthy();
+	});
+
+	test("GitHub not answering reads the board first, and a read that shows the result is success", async () => {
+		const api = actions();
+		const request = slow(api);
+		const { rerender } = renderBoard(ACTING, api);
+		vi.mocked(api.reload).mockImplementationOnce(async () => {
+			rerender(HELD);
+		});
+
+		openMenu(561);
+		choose("Hold");
+		request.refuse(
+			new ApiError({
+				status: 503,
+				title: "GitHub did not answer",
+				detail:
+					"It is not known whether the change was made; the project was read again.",
+			}),
+		);
+		await act(settled);
+		await act(settled);
+		expect(api.reload).toHaveBeenCalledTimes(1);
+		expect(lineOf(561)).toBe("Held");
+		expect(within(board()).queryByRole("alert")).toBeNull();
+		expect(menuButton(561).getAttribute("aria-disabled")).toBeNull();
 	});
 });

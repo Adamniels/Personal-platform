@@ -226,7 +226,9 @@ internal sealed class Harness : IAsyncDisposable
 
     /// <summary>A request with <paramref name="json"/> as its body, from the platform's own
     /// origin, as the page sends a change.</summary>
-    public Task<HttpContext> SendJson(string method, string path, string? token, string json) =>
+    /// <param name="aborted">Gives the request up, as a browser leaving the page does, when it is
+    /// cancelled; the test's own token when not given.</param>
+    public Task<HttpContext> SendJson(string method, string path, string? token, string json, CancellationToken? aborted = null) =>
         Server.SendAsync(context =>
         {
             context.Request.Method = method;
@@ -243,7 +245,7 @@ internal sealed class Harness : IAsyncDisposable
             {
                 context.Request.Headers.Cookie = $"__Host-access={token}";
             }
-        }, TestContext.Current.CancellationToken);
+        }, aborted ?? TestContext.Current.CancellationToken);
 
     /// <summary>Says a request has a body, as one sent with JSON does.</summary>
     private sealed class HasBody : IHttpRequestBodyDetectionFeature
@@ -255,6 +257,16 @@ internal sealed class Harness : IAsyncDisposable
 
     /// <summary>The app's services, for a test that checks what a route did to one of them.</summary>
     public IServiceProvider Services => _app.Services;
+
+    /// <summary>The answer to an action, once the project's read it asked for is done. A route that
+    /// acted answers as soon as GitHub has and does not wait for that read, so a test that then
+    /// looks at what is stored waits for it here.</summary>
+    public async Task<HttpContext> AndRead(Task<HttpContext> sent, Guid project)
+    {
+        var answer = await sent;
+        await Services.GetRequiredService<DevFlow.Reading.ProjectRefresher>().Settled(project).WaitAsync(TestContext.Current.CancellationToken);
+        return answer;
+    }
 
     public static async Task<string> Body(HttpContext context) =>
         await new StreamReader(context.Response.Body).ReadToEndAsync(TestContext.Current.CancellationToken);

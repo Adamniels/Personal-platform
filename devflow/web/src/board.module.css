@@ -27,10 +27,16 @@
 	display: none;
 }
 
-/* The buttons of a card that needs the owner: drawn on phone alone, where a
-   button is --control-h, 44px, high. */
+/* The buttons of a card that needs the owner, at every width: on a computer
+   they wrap within the card's column, and on phone a button is
+   --control-h, 44px, high. */
 .cardButtons {
-	display: none;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	min-width: 0;
+	max-width: 100%;
+	margin-top: var(--space-2);
 }
 
 /* A lane with nothing in the chosen column, as one line: drawn on phone
@@ -375,13 +381,6 @@ a.number:hover {
 
 	.nothing > .grid {
 		display: none;
-	}
-
-	.cardButtons {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-2);
-		margin-top: var(--space-2);
 	}
 
 	.nothingHere {

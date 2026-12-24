@@ -198,6 +198,7 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     private readonly ConcurrentQueue<UserAccessToken> _writeTokens = new();
     private Func<Task>? _beforeCommitter;
     private Func<Task>? _beforeMergeAsApp;
+    private Func<Task>? _afterMerge;
     private Func<Task>? _beforeBringIn;
     private BringInResult? _bringInAnswer;
     private IReadOnlyList<string>? _changedFilesAnswer;
@@ -233,6 +234,14 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     /// <summary>The branches whose changes answer unavailable, as GitHub not answering for one
     /// branch would, while every other read answers.</summary>
     public ConcurrentDictionary<string, bool> UnavailableBranches { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>When set, run once after a person's next merge is answered, before the route goes
+    /// on: so a test can give the request up just after GitHub merged.</summary>
+    public Func<Task>? AfterMerge
+    {
+        get => Volatile.Read(ref _afterMerge);
+        set => Volatile.Write(ref _afterMerge, value);
+    }
 
     /// <summary>When set, run once as the app next merges, before the code host is asked: so a
     /// test can move a pull request's head between the merge check's read and its merge.</summary>
@@ -600,11 +609,17 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     /// <summary>The token each write was asked with, in the order asked.</summary>
     public IReadOnlyList<UserAccessToken> WriteTokens => [.. _writeTokens];
 
-    public Task<MergeResult> Merge(Guid userId, UserAccessToken token, CodeHost.Repository repository, int number, string commit, CancellationToken cancellationToken)
+    public async Task<MergeResult> Merge(Guid userId, UserAccessToken token, CodeHost.Repository repository, int number, string commit, CancellationToken cancellationToken)
     {
         _writeTokens.Enqueue(token);
         Record("Merge", userId, repository, $"{number} {commit}");
-        return inner.Merge(userId, token, repository, number, commit, cancellationToken);
+        var merged = await inner.Merge(userId, token, repository, number, commit, cancellationToken);
+        if (Interlocked.Exchange(ref _afterMerge, null) is { } step)
+        {
+            await step();
+        }
+
+        return merged;
     }
 
     public Task<CommentResult> Comment(Guid userId, UserAccessToken token, CodeHost.Repository repository, int number, string body, CancellationToken cancellationToken)

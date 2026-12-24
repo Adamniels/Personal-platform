@@ -22,11 +22,17 @@ type Confirming = {
 	/** The confirming button, which repeats the title's verb: "Delete
 	 * entries". */
 	confirmLabel: string;
+	/** What the confirming button says while `onConfirm` is pending, such as
+	 * "Deleting…". Without it the button keeps `confirmLabel`. */
+	busyLabel?: string;
 	/** The confirming button's kind: primary (the default) or destructive. */
 	kind?: DialogKind;
 	/** Called when the confirming button is pressed. It may return a promise:
-	 * while that is pending the button is disabled, so a second press does
-	 * nothing. Any other return value is ignored. */
+	 * while that is pending the action is under way: the confirming button is
+	 * busy, Cancel is `aria-disabled`, and neither they, Escape nor the
+	 * backdrop do anything, since closing the dialog would not stop the
+	 * action. Once it resolves or rejects, both work again; showing a failure
+	 * is the caller's. Any other return value is ignored. */
 	onConfirm: () => unknown;
 };
 
@@ -34,6 +40,7 @@ type Confirming = {
  * which reports cancel, and nothing to confirm. */
 type Showing = {
 	confirmLabel?: undefined;
+	busyLabel?: undefined;
 	kind?: undefined;
 	onConfirm?: undefined;
 };
@@ -59,7 +66,8 @@ export type DialogProps = Omit<
 	/** The body: what happens, and what cannot be undone; or what it shows. */
 	children?: ReactNode;
 	/** Called on the cancel or Close button, Escape, and a click on the
-	 * backdrop. */
+	 * backdrop, unless an action is under way, and when the browser closes
+	 * the dialog by itself. */
 	onCancel: () => void;
 } & (Confirming | Showing);
 
@@ -74,6 +82,7 @@ export function Dialog({
 	title,
 	children,
 	confirmLabel,
+	busyLabel,
 	kind = "primary",
 	onConfirm,
 	onCancel,
@@ -83,7 +92,7 @@ export function Dialog({
 	const ref = useRef<HTMLDialogElement>(null);
 	const titleId = useId();
 	const [pending, setPending] = useState(false);
-	// Set at once on a press, since the disabled button only renders later.
+	// Set at once on a press, since the busy button only renders later.
 	const confirming = useRef(false);
 	// Whether the press that ended in a click began on the backdrop.
 	const pressedBackdrop = useRef(false);
@@ -109,11 +118,19 @@ export function Dialog({
 		} catch (error) {
 			work = Promise.reject(error);
 		}
-		// A failure is the caller's to handle, so it is not swallowed here.
-		void work.finally(() => {
+		// Settled either way, the dialog is free again; a failure is the
+		// caller's to show, from its own onConfirm.
+		const ended = () => {
 			confirming.current = false;
 			setPending(false);
-		});
+		};
+		void work.then(ended, ended);
+	}
+
+	function cancel() {
+		// An action under way goes on whether the dialog closes or not.
+		if (confirming.current) return;
+		onCancel();
 	}
 
 	function wrapTab(event: KeyboardEvent<HTMLDialogElement>) {
@@ -149,7 +166,7 @@ export function Dialog({
 		const outside =
 			event.target === event.currentTarget && pressedBackdrop.current;
 		pressedBackdrop.current = false;
-		if (outside) onCancel();
+		if (outside) cancel();
 	}
 
 	return (
@@ -161,7 +178,7 @@ export function Dialog({
 			onCancel={(event) => {
 				// Escape. The caller closes it, by passing open={false}.
 				event.preventDefault();
-				onCancel();
+				cancel();
 			}}
 			onClose={() => {
 				// Closed by the browser while the caller still has it open.
@@ -183,8 +200,15 @@ export function Dialog({
 						<Button onClick={onCancel}>Close</Button>
 					) : (
 						<>
-							<Button onClick={onCancel}>Cancel</Button>
-							<Button kind={kind} disabled={pending} onClick={confirm}>
+							<Button aria-disabled={pending || undefined} onClick={cancel}>
+								Cancel
+							</Button>
+							<Button
+								kind={kind}
+								busy={pending}
+								busyLabel={busyLabel}
+								onClick={confirm}
+							>
 								{confirmLabel}
 							</Button>
 						</>
