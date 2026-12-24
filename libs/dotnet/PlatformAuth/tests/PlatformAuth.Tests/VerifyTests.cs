@@ -226,4 +226,79 @@ public sealed class VerifyTests : IDisposable
         Assert.Equal(typeof(Refused), expired.GetType());
         Assert.Equal(typeof(Refused), invalid.GetType());
     }
+
+    [Fact]
+    public void TheAgentFixtureVerifiesWithItsLevel()
+    {
+        var expected = Contract.ExpectedAgentClaims;
+        var iat = (long)expected["iat"]!;
+        var claims = new Claims(
+            AccountId: Guid.Parse((string)expected["sub"]!),
+            FamilyId: null,
+            TokenId: Guid.Parse((string)expected["jti"]!),
+            IssuedAt: iat,
+            ExpiresAt: (long)expected["exp"]!,
+            KeyId: (string)expected["kid"]!,
+            AgentKeyId: Guid.Parse((string)expected["akid"]!),
+            Level: Level.Change);
+
+        var verified = TokenVerifier.Verify(Contract.AgentToken, Contract.Keys(), iat);
+
+        Assert.Equal(claims, verified);
+        Assert.True(verified.IsAgent);
+        Assert.Equal("change", (string)expected["lvl"]!);
+        // A user's token is none of this.
+        var user = TokenVerifier.Verify(Contract.Token, Contract.Keys(), (long)Contract.ExpectedClaims["iat"]!);
+        Assert.False(user.IsAgent);
+        Assert.Null(user.Level);
+        Assert.Null(user.AgentKeyId);
+    }
+
+    [Fact]
+    public void EachLevelVerifiesAndIncludesThoseBelowIt()
+    {
+        foreach (var (name, level) in new[] { ("read", Level.Read), ("change", Level.Change), ("everything", Level.Everything) })
+        {
+            var claims = TokenVerifier.Verify(Mint(_signingKey, AgentWire(name)), _keys, Now);
+            Assert.Equal(level, claims.Level);
+            Assert.Equal(Guid.Parse(AgentKeyId), claims.AgentKeyId);
+            Assert.Null(claims.FamilyId);
+        }
+
+        Assert.True(Level.Everything.Includes(Level.Read));
+        Assert.True(Level.Change.Includes(Level.Change));
+        Assert.True(Level.Change.Includes(Level.Read));
+        Assert.False(Level.Read.Includes(Level.Change));
+        Assert.False(Level.Change.Includes(Level.Everything));
+    }
+
+    [Fact]
+    public void ATokenWithAnUnknownLevelIsRefused()
+    {
+        foreach (var level in new JsonNode[] { "admin", "Read", "CHANGE", " read", "", 1, true, new JsonArray("read") })
+        {
+            AssertInvalid(Mint(_signingKey, AgentWire("read", ("lvl", level))), level.ToJsonString());
+        }
+
+        // A null level, written out, is not a missing one.
+        var nullLevel = Wire(changes: [("sid", null), ("akid", AgentKeyId)]);
+        nullLevel["lvl"] = null;
+        AssertInvalid(Mint(_signingKey, nullLevel), "lvl: null");
+    }
+
+    [Fact]
+    public void ATokenMixingAUsersAndAnAgentsClaimsIsRefused()
+    {
+        AssertInvalid(Mint(_signingKey, AgentWire("read", ("sid", "01900000-0000-7000-8000-00000000000b"))), "agent with sid");
+        AssertInvalid(Mint(_signingKey, AgentWire("read", ("akid", null))), "agent without akid");
+        AssertInvalid(Mint(_signingKey, AgentWire("read", ("akid", "not-a-uuid"))), "agent with a bad akid");
+        AssertInvalid(Mint(_signingKey, Wire(changes: ("akid", AgentKeyId))), "user with akid");
+
+        var nullSid = AgentWire("read");
+        nullSid["sid"] = null;
+        AssertInvalid(Mint(_signingKey, nullSid), "agent with sid: null");
+        var nullAkid = Wire();
+        nullAkid["akid"] = null;
+        AssertInvalid(Mint(_signingKey, nullAkid), "user with akid: null");
+    }
 }

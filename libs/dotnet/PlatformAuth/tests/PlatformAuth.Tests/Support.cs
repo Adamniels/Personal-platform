@@ -18,6 +18,11 @@ internal static class Contract
 
     public static string Jwks => Read("jwks.json");
 
+    /// <summary>The agent token the core produces, at level <c>change</c>, signed by the same key.</summary>
+    public static string AgentToken => Read("agent-token.jwt");
+
+    public static JsonObject ExpectedAgentClaims => JsonNode.Parse(Read("agent-claims.json"))!.AsObject();
+
     /// <summary>The fixture's one key, by its key id.</summary>
     public static Dictionary<string, PublicKey> Keys()
     {
@@ -90,6 +95,14 @@ internal static class Tokens
 
         return claims;
     }
+
+    /// <summary>The claims the core writes in an agent token at <paramref name="level"/>: no
+    /// <c>sid</c>, and <c>akid</c> and <c>lvl</c> in its place, with each entry in
+    /// <paramref name="changes"/> then applied as in <see cref="Wire"/>.</summary>
+    public static JsonObject AgentWire(string level, params (string Name, JsonNode? Value)[] changes) =>
+        Wire(Now, [("sid", null), ("akid", AgentKeyId), ("lvl", level), .. changes]);
+
+    public const string AgentKeyId = "01900000-0000-7000-8000-00000000000d";
 
     public static JsonObject Header(string alg = "EdDSA", string kid = Kid) =>
         new() { ["typ"] = "JWT", ["alg"] = alg, ["kid"] = kid };

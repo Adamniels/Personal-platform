@@ -267,4 +267,23 @@ public sealed class EdgeTests : IAsyncLifetime
         Assert.Equal("/auth/refresh?return_to=%2Ffeature", page.Response.Headers.Location.ToString());
         await AssertRefusedApi(api);
     }
+
+    private string AgentToken(string level, long expiresIn = Lifetime) =>
+        Mint(_signingKey, AgentWire(level, ("sub", AccountA), ("exp", Now + expiresIn)));
+
+    public static TheoryData<string> Levels() => ["read", "change", "everything"];
+
+    [Theory]
+    [MemberData(nameof(Levels))]
+    public async Task ApiAndPageRefuseAnAgentToken(string level)
+    {
+        // Answered exactly as no token: a 401 with an empty body, or the redirect to refresh.
+        var token = AgentToken(level);
+
+        await AssertRefusedApi(await Send(WhoAmI, Bearer(token)));
+        await AssertRefusedApi(await Send(Forward, Bearer(token)));
+        var page = await Send($"{PagePath}?a=1", Bearer(token));
+        Assert.Equal(StatusCodes.Status303SeeOther, page.Response.StatusCode);
+        Assert.Equal("/auth/refresh?return_to=%2Ffeature%3Fa%3D1", page.Response.Headers.Location.ToString());
+    }
 }
