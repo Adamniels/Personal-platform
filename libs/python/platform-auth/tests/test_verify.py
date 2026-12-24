@@ -14,7 +14,14 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
-from platform_auth.verify import LEEWAY_SECONDS, Claims, Reason, Refused, verify
+from platform_auth.verify import (
+    LEEWAY_SECONDS,
+    Claims,
+    Level,
+    Reason,
+    Refused,
+    verify,
+)
 
 # The contract fixture the core's own test pins, at the repository root.
 CONTRACT = Path(__file__).resolve().parents[4] / "contracts" / "token"
@@ -248,3 +255,84 @@ def test_every_refusal_looks_the_same_to_a_caller(
     assert (expired.reason, invalid.reason) == (Reason.EXPIRED, Reason.INVALID)
     assert str(expired) == str(invalid)
     assert type(expired) is type(invalid) is Refused
+
+
+def agent_wire(**changes: object) -> dict[str, object]:
+    agent: dict[str, object] = {
+        "sid": None,
+        "akid": "01900000-0000-7000-8000-00000000000d",
+        "lvl": "change",
+    }
+    return wire(**{**agent, **changes})
+
+
+def test_the_agent_fixture_verifies_with_its_level() -> None:
+    _, _, keys = committed()
+    token = (CONTRACT / "agent-token.jwt").read_text().strip()
+    expected = json.loads((CONTRACT / "agent-claims.json").read_text())
+
+    claims = verify(token, keys, expected["iat"])
+
+    assert claims == Claims(
+        account_id=UUID(expected["sub"]),
+        family_id=None,
+        token_id=UUID(expected["jti"]),
+        issued_at=expected["iat"],
+        expires_at=expected["exp"],
+        key_id=expected["kid"],
+        agent_key_id=UUID(expected["akid"]),
+        level=Level(expected["lvl"]),
+    )
+    assert claims.level is Level.CHANGE
+    assert claims.is_agent
+
+
+def test_a_users_token_has_no_level(signing_key: Ed25519PrivateKey, keys: Keys) -> None:
+    claims = verify(mint(signing_key), keys, NOW)
+
+    assert claims.level is None
+    assert claims.agent_key_id is None
+    assert not claims.is_agent
+
+
+def test_a_token_with_an_unknown_level_is_refused(
+    signing_key: Ed25519PrivateKey, keys: Keys
+) -> None:
+    # The control: each of the three verifies.
+    for level in ["read", "change", "everything"]:
+        assert verify(mint(signing_key, agent_wire(lvl=level)), keys, NOW).level
+
+    for unknown in ["admin", "Read", "CHANGE", " read", "", 1, True, ["read"]]:
+        token = mint(signing_key, agent_wire(lvl=unknown))
+        assert refused(token, keys) == Reason.INVALID, unknown
+
+
+def test_an_agent_token_must_be_one_kind_of_token(
+    signing_key: Ed25519PrivateKey, keys: Keys
+) -> None:
+    sid = "01900000-0000-7000-8000-00000000000b"
+    for payload in [
+        # An agent's token with a session, or without its key.
+        agent_wire(sid=sid),
+        agent_wire(akid=None),
+        agent_wire(akid="not-a-uuid"),
+        # A user's token naming a key, with or without its session.
+        wire(akid="01900000-0000-7000-8000-00000000000d"),
+        wire(sid=None, akid="01900000-0000-7000-8000-00000000000d"),
+    ]:
+        assert refused(mint(signing_key, payload), keys) == Reason.INVALID, payload
+
+    # A level or a key written as null is present, and malformed.
+    for name in ["lvl", "akid", "sid"]:
+        payload = {**agent_wire(), name: None}
+        assert refused(mint(signing_key, payload), keys) == Reason.INVALID, name
+
+
+def test_a_level_includes_the_ones_below_it() -> None:
+    read, change, everything = Level.READ, Level.CHANGE, Level.EVERYTHING
+
+    assert [level.value for level in Level] == ["read", "change", "everything"]
+    assert everything.includes(change) and everything.includes(read)
+    assert change.includes(change) and change.includes(read)
+    assert not change.includes(everything)
+    assert not read.includes(change)
