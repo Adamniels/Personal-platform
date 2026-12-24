@@ -19,15 +19,20 @@ namespace PlatformAuth.Tests;
 /// The rules are in "How a feature authenticates" in High-level/docs/feature-contract.md. The C#
 /// twin of libs/python/platform-auth/tests/test_auth.py.
 ///
-/// The tests run through a stub service with one page and one API route, with its own key cache
-/// over a key set answered from memory, so they mint tokens with a key they hold and never reach
-/// a real core. The clock is a fake one at <see cref="Tokens.Now"/>.
+/// The tests run through a stub service with one page, API routes under Api and under each level,
+/// and the Origin check in front, with its own key cache over a key set answered from memory, so
+/// they mint tokens with a key they hold and never reach a real core. The clock is a fake one at
+/// <see cref="Tokens.Now"/>.
 /// </summary>
 public sealed class EdgeTests : IAsyncLifetime
 {
     private const string PagePath = "/feature";
     private const string WhoAmI = "/feature/api/whoami";
     private const string Forward = "/feature/api/forward";
+    private const string AtRead = "/feature/api/read";
+    private const string AtChange = "/feature/api/change";
+    private const string AtEverything = "/feature/api/everything";
+    private const string Platform = "https://platform.test";
     private const string AccountA = "01900000-0000-7000-8000-0000000000a1";
     private const string AccountB = "01900000-0000-7000-8000-0000000000b2";
 
@@ -66,6 +71,8 @@ public sealed class EdgeTests : IAsyncLifetime
         builder.Services.AddPlatformAuth(options => options.CoreUrl = new Uri(StubCore.Url));
 
         var app = builder.Build();
+        app.UsePlatformOriginCheck(Platform);
+        app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapGet(PagePath, (HttpContext context) => Results.Content(
@@ -80,6 +87,21 @@ public sealed class EdgeTests : IAsyncLifetime
             .RequireAuthorization(PlatformAuthPolicies.Api);
         app.MapGet(Forward, (HttpContext context) => context.Features.GetRequiredFeature<IPlatformToken>().Token)
             .RequireAuthorization(PlatformAuthPolicies.Api);
+        foreach (var (path, policy) in new[]
+        {
+            (AtRead, PlatformAuthPolicies.ApiAtRead),
+            (AtChange, PlatformAuthPolicies.ApiAtChange),
+            (AtEverything, PlatformAuthPolicies.ApiAtEverything),
+        })
+        {
+            app.MapMethods(path, ["GET", "POST"], (HttpContext context) => Results.Json(new
+            {
+                account_id = context.Features.GetRequiredFeature<IPlatformToken>().Claims.AccountId,
+                level = context.Features.GetRequiredFeature<IPlatformToken>().Claims.Level?.Name(),
+            }))
+                .RequireAuthorization(policy);
+        }
+
         await app.StartAsync();
         return app;
     }
@@ -271,6 +293,15 @@ public sealed class EdgeTests : IAsyncLifetime
     private string AgentToken(string level, long expiresIn = Lifetime) =>
         Mint(_signingKey, AgentWire(level, ("sub", AccountA), ("exp", Now + expiresIn)));
 
+    private Task<HttpContext> Post(string path, params (string Name, string Value)[] headers) =>
+        Server.SendAsync(
+            context =>
+            {
+                Get(path, headers)(context);
+                context.Request.Method = "POST";
+            },
+            TestContext.Current.CancellationToken);
+
     public static TheoryData<string> Levels() => ["read", "change", "everything"];
 
     [Theory]
@@ -285,5 +316,100 @@ public sealed class EdgeTests : IAsyncLifetime
         var page = await Send($"{PagePath}?a=1", Bearer(token));
         Assert.Equal(StatusCodes.Status303SeeOther, page.Response.StatusCode);
         Assert.Equal("/auth/refresh?return_to=%2Ffeature%3Fa%3D1", page.Response.Headers.Location.ToString());
+    }
+
+    [Fact]
+    public async Task ARouteNamingALevelTakesThatLevelAndAbove()
+    {
+        foreach (var level in new[] { "change", "everything" })
+        {
+            var response = await Send(AtChange, Bearer(AgentToken(level)));
+
+            Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
+            Assert.Equal($"{{\"account_id\":\"{AccountA}\",\"level\":\"{level}\"}}", await Body(response));
+        }
+
+        // A user's token is accepted wherever a level is named, from either place.
+        foreach (var header in new[] { Bearer(Token(AccountB)), Cookie(Token(AccountB)) })
+        {
+            var response = await Send(AtChange, header);
+
+            Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
+            Assert.Equal($"{{\"account_id\":\"{AccountB}\",\"level\":null}}", await Body(response));
+        }
+
+        // A valid token below the level is a 403 naming the level, not the 401 that sends a
+        // caller to refresh.
+        var below = await Send(AtChange, Bearer(AgentToken("read")));
+        Assert.Equal(StatusCodes.Status403Forbidden, below.Response.StatusCode);
+        Assert.StartsWith("text/plain", below.Response.ContentType, StringComparison.Ordinal);
+        Assert.Equal(
+            "Forbidden: this route requires an agent token at level change or above.\n",
+            await Body(below));
+
+        // No valid token is still a 401, as under Api.
+        await AssertRefusedApi(await Send(AtChange));
+        await AssertRefusedApi(await Send(AtChange, Bearer(AgentToken("everything", expiresIn: -3600))));
+    }
+
+    [Fact]
+    public async Task EachLevelPolicyTakesItsLevelAndAbove()
+    {
+        var cases = new (string Path, string Level, int Expected)[]
+        {
+            (AtRead, "read", 200), (AtRead, "change", 200), (AtRead, "everything", 200),
+            (AtEverything, "read", 403), (AtEverything, "change", 403), (AtEverything, "everything", 200),
+        };
+        foreach (var (path, level, expected) in cases)
+        {
+            var response = await Send(path, Bearer(AgentToken(level)));
+
+            Assert.True(response.Response.StatusCode == expected, $"{level} at {path}: {response.Response.StatusCode}");
+        }
+
+        Assert.Equal(StatusCodes.Status200OK, (await Send(AtEverything, Cookie(Token()))).Response.StatusCode);
+        Assert.Contains("level everything or above", await Body(await Send(AtEverything, Bearer(AgentToken("change")))), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnAgentTokenInTheCookieIsRefused()
+    {
+        // Even on a route that names a level, and even at the highest level: no token.
+        var token = AgentToken("everything");
+
+        await AssertRefusedApi(await Send(AtChange, Cookie(token)));
+        await AssertRefusedApi(await Send(AtRead, Cookie(token)));
+        await AssertRefusedApi(await Send(WhoAmI, Cookie(token)));
+        Assert.Equal(StatusCodes.Status303SeeOther, (await Send(PagePath, Cookie(token))).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnAgentTokenIsOutsideTheOriginCheck()
+    {
+        var passed = await Post(AtChange, Bearer(AgentToken("change")));
+        Assert.Equal(StatusCodes.Status200OK, passed.Response.StatusCode);
+        // Past the check, the route still decides: a read token gets the level's 403, not the
+        // Origin's.
+        Assert.Contains("level change or above", await Body(await Post(AtChange, Bearer(AgentToken("read")))), StringComparison.Ordinal);
+
+        // A user's token keeps the check, wherever it arrives, and so does every agent token that
+        // is no token: in the cookie, or expired.
+        foreach (var header in new[]
+        {
+            Bearer(Token()),
+            Cookie(Token()),
+            Cookie(AgentToken("change")),
+            Bearer(AgentToken("change", expiresIn: -3600)),
+            ("Authorization", "Bearer not-a-token"),
+        })
+        {
+            var refused = await Post(AtChange, header);
+
+            Assert.Equal(StatusCodes.Status403Forbidden, refused.Response.StatusCode);
+            Assert.Equal(OriginCheckMiddleware.Refusal, await Body(refused));
+        }
+
+        // With the platform's Origin, a user's token passes as before.
+        Assert.Equal(StatusCodes.Status200OK, (await Post(AtChange, Bearer(Token()), ("Origin", Platform))).Response.StatusCode);
     }
 }

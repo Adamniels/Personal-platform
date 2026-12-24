@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -29,9 +30,9 @@ internal sealed class PlatformAuthSchemeOptions : AuthenticationSchemeOptions
 /// Who is asking, at a service's edge: the token read from the request, verified against the
 /// core's keys, and what a request without a valid one gets. The rules are in "How a feature
 /// authenticates" in <c>High-level/docs/feature-contract.md</c>; the C# twin of platform-auth's
-/// <c>auth.py</c>. Registered twice by
-/// <see cref="PlatformAuthServiceCollectionExtensions.AddPlatformAuth"/>, once per policy, the two
-/// differing only in their challenge.
+/// <c>auth.py</c>. Registered by <see cref="PlatformAuthServiceCollectionExtensions.AddPlatformAuth"/>
+/// once per policy: <c>Page</c> and <c>Api</c> differ only in their challenge and take no agent
+/// token, and each level's scheme is <c>Api</c> that takes one, from the header alone.
 /// </summary>
 internal sealed partial class PlatformAuthHandler(
     IOptionsMonitor<PlatformAuthSchemeOptions> options,
@@ -146,6 +147,65 @@ internal sealed partial class PlatformAuthHandler(
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// A valid agent token below the level a route requires: <c>403</c>, with a plain body naming
+    /// the level, so the agent knows it is not a token to refresh.
+    /// </summary>
+    protected override Task HandleForbiddenAsync(AuthenticationProperties properties)
+    {
+        Response.StatusCode = StatusCodes.Status403Forbidden;
+        if (Options.Level is not { } level)
+        {
+            return Task.CompletedTask;
+        }
+
+        Response.ContentType = "text/plain; charset=utf-8";
+        return Response.WriteAsync(
+            $"Forbidden: this route requires an agent token at level {level.Name()} or above.\n",
+            Context.RequestAborted);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="user"/>, as this handler authenticated it, may use a route that
+    /// requires <paramref name="required"/>: a user's token always, an agent's at that level or
+    /// above.
+    /// </summary>
+    internal static bool Allows(ClaimsPrincipal user, Level required)
+    {
+        var levels = user.FindAll("lvl").ToList();
+        return levels.Count switch
+        {
+            0 => true,
+            1 => LevelExtensions.Parse(levels[0].Value) is { } level && level.Includes(required),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Whether the request is authenticated by a valid agent token in its <c>Authorization</c>
+    /// header, verified with the service's key cache. False for every other request, and in a
+    /// service that registered no <see cref="KeyCache"/>.
+    /// </summary>
+    internal static async Task<bool> CarriesAnAgentTokenAsync(HttpContext context)
+    {
+        var services = context.RequestServices;
+        if (services?.GetService<KeyCache>() is not { } keys)
+        {
+            return false;
+        }
+
+        var now = (services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds();
+        try
+        {
+            var verified = await VerifyRequestAsync(context.Request, keys, now, context.RequestAborted).ConfigureAwait(false);
+            return verified is { FromHeader: true, Claims.IsAgent: true };
+        }
+        catch (Refused)
+        {
+            return false;
+        }
     }
 
     /// <summary>
