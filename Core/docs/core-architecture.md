@@ -210,44 +210,6 @@ them: none names a level, and `src/session.rs`, the one check behind every core 
 only a user's token from the access cookie, so an agent token is answered as no token, in the
 cookie or in an `Authorization` header, which no page or API of the core reads.
 
-**An agent key is exchanged at `POST /auth/agent-token`, and only while it lives.** The key is
-`pak_` and thirty two random bytes from the source refresh tokens come from, `src/secret_token.rs`,
-handed to the owner once when it is made and stored only as its hash, like the core's other
-secrets, see the core's data below; the prefix says what a key is when one turns up in a log or a
-paste, as Dev flow's `dfw_` worker keys do. The agent sends it in `Authorization: Bearer` with
-nothing in the body, and gets `{"access_token": "...", "expires_in": 300}`, a token from
-`Issuer::issue_agent` whose `sub` is the key's account, `akid` the key's id and `lvl` its level.
-The key is read from that header and nowhere else: a key in the body, the query or a cookie is no
-key, so it is never written into a URL a log keeps. It exchanges while it is not taken away, its
-account is active, it was used within ninety days, or made within ninety days if it never was, and
-it was made less than a year ago, 365 days, however often it is used; each limit is the first
-instant it no longer works, `agent_keys::exchangeable` in `src/agent_keys.rs`. So a key forgotten
-somewhere dies by itself, and none lives forever. A disabled account's keys stop with it, as its
-sessions do at their next refresh. Every refusal is the same 401, `WWW-Authenticate: Bearer` and
-no body, so whoever holds a guess cannot tell a key taken away, or expired, from one that never
-existed. An exchange writes the key's last use, which the owner's page shows; with a five minute
-token that is at most a write every five minutes per agent. The write is a conditional update
-that changes nothing once the key has been taken away, and the token is issued only after it, so
-taking a key away takes effect at once for the exchange; a token already issued lives out its five
-minutes, the accepted window above. The route is the one route outside the `Origin` check, merged
-after it in `app` in `src/lib.rs`: it takes a key from a header no browser sends by itself and
-never reads a cookie, so a page on another origin cannot make a browser exchange anything, the
-reasoning behind Dev flow's worker routes. Nothing limits the rate of exchanges beyond what the
-core already has: a key is thirty two random bytes, which cannot be guessed however fast.
-
-**The owner makes and takes away keys on `/settings/agents`.** The page, `src/agent_keys_page.rs`
-and `templates/agent_keys.html`, reached from "Agent keys" in the nav's user menu, is built like
-`/settings/password`: it needs a user's session, so an agent token never opens it, and it changes
-state only by a `POST` behind the `Origin` check. It lists the account's keys that were not taken
-away, each with its name, level, when it was made and when it was last used, "never used" until
-then. Making a key takes a name, a level and the current password, verified as changing the
-password verifies it, and a refused form comes back empty. The key is shown on the answer to the
-making and never again, since only its hash is kept: that answer is a `200` with
-`Cache-Control: no-store`, not a redirect, as there is nowhere to redirect the key to. Taking a key
-away asks for no password and posts to `/settings/agents/{id}/take-away`, scoped by the account.
-The page says that `everything` is only for a chat the owner sits in himself, that a copied key
-works until it is taken away, and that a token already exchanged lives at most five more minutes.
-
 **The clock leeway on verification is chosen, not inherited, and it is five seconds everywhere.**
 JWT libraries accept a token slightly past its expiry to absorb clock skew, and their defaults
 differ: Rust's `jsonwebtoken` allows sixty seconds unless told otherwise, PyJWT none. Left at the
@@ -310,6 +272,46 @@ the query parameter `return_to`, in the core and in every feature, and is checke
 decoding. A backslash, a control character or whitespace anywhere refuses it too, and so does more
 than 2048 bytes, since browsers read `\` as `/` and drop tabs and newlines, which turns `/\evil`
 and `/<tab>/evil` into `//evil`.
+
+### Agent keys
+
+**An agent key is exchanged at `POST /auth/agent-token`, and only while it lives.** The key is
+`pak_` and thirty two random bytes from the source refresh tokens come from, `src/secret_token.rs`,
+handed to the owner once when it is made and stored only as its hash, like the core's other
+secrets, see the core's data below; the prefix says what a key is when one turns up in a log or a
+paste, as Dev flow's `dfw_` worker keys do. The agent sends it in `Authorization: Bearer` with
+nothing in the body, and gets `{"access_token": "...", "expires_in": 300}`, a token from
+`Issuer::issue_agent` whose `sub` is the key's account, `akid` the key's id and `lvl` its level.
+The key is read from that header and nowhere else: a key in the body, the query or a cookie is no
+key, so it is never written into a URL a log keeps. It exchanges while it is not taken away, its
+account is active, it was used within ninety days, or made within ninety days if it never was, and
+it was made less than a year ago, 365 days, however often it is used; each limit is the first
+instant it no longer works, `agent_keys::exchangeable` in `src/agent_keys.rs`. So a key forgotten
+somewhere dies by itself, and none lives forever. A disabled account's keys stop with it, as its
+sessions do at their next refresh. Every refusal is the same 401, `WWW-Authenticate: Bearer` and
+no body, so whoever holds a guess cannot tell a key taken away, or expired, from one that never
+existed. An exchange writes the key's last use, which the owner's page shows; with a five minute
+token that is at most a write every five minutes per agent. The write is a conditional update
+that changes nothing once the key has been taken away, and the token is issued only after it, so
+taking a key away takes effect at once for the exchange; a token already issued lives out its five
+minutes, the accepted window above. The route is the one route outside the `Origin` check, merged
+after it in `app` in `src/lib.rs`: it takes a key from a header no browser sends by itself and
+never reads a cookie, so a page on another origin cannot make a browser exchange anything, the
+reasoning behind Dev flow's worker routes. Nothing limits the rate of exchanges beyond what the
+core already has: a key is thirty two random bytes, which cannot be guessed however fast.
+
+**The owner makes and takes away keys on `/settings/agents`.** The page, `src/agent_keys_page.rs`
+and `templates/agent_keys.html`, reached from "Agent keys" in the nav's user menu, is built like
+`/settings/password`: it needs a user's session, so an agent token never opens it, and it changes
+state only by a `POST` behind the `Origin` check. It lists the account's keys that were not taken
+away, each with its name, level, when it was made and when it was last used, "never used" until
+then. Making a key takes a name, a level and the current password, verified as changing the
+password verifies it, and a refused form comes back empty. The key is shown on the answer to the
+making and never again, since only its hash is kept: that answer is a `200` with
+`Cache-Control: no-store`, not a redirect, as there is nowhere to redirect the key to. Taking a key
+away asks for no password and posts to `/settings/agents/{id}/take-away`, scoped by the account.
+The page says that `everything` is only for a chat the owner sits in himself, that a copied key
+works until it is taken away, and that a token already exchanged lives at most five more minutes.
 
 ### The signing key
 
