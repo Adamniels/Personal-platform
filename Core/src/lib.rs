@@ -2,6 +2,7 @@
 //! calls into it, and the tests in tests/ import what they test.
 
 pub mod accounts;
+pub mod agent_keys;
 pub mod backup_status;
 pub mod cards;
 pub mod change_password;
