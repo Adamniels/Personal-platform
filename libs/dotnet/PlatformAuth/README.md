@@ -18,19 +18,23 @@ One project, `src/PlatformAuth/`, and nothing else:
   id and the time, whole seconds since the epoch, which returns the `Claims` or throws `Refused`.
   It splits exactly three base64url segments without padding, requires `alg` to be exactly
   `EdDSA` and `kid` a string, looks the key up by `kid`, and verifies the Ed25519 signature over
-  the first two segments before reading any claim. Then it requires `sub`, `sid` and `jti` as
-  lowercase hyphenated UUIDs and `iat` and `exp` as integers, and refuses when `exp + 5 < now`.
-  Nothing in it reads the clock. Why five seconds is in "The clock leeway on verification is
-  chosen, not inherited" in `Core/docs/core-architecture.md`. Every refusal looks the same to a
-  caller; its `Reason`, `Invalid` or `Expired`, is for logs and tests. The user id is always
-  `Claims.AccountId`.
+  the first two segments before reading any claim. Then it requires `sub` and `jti` as lowercase
+  hyphenated UUIDs and `iat` and `exp` as integers, and refuses when `exp + 5 < now`. A token with
+  `lvl` is an agent's: `lvl` must be `read`, `change` or `everything`, `akid` a UUID, and there
+  must be no `sid`. One without `lvl` is a user's, with `sid` a UUID and no `akid`. A claim written
+  as `null` counts as present and fails its form. Nothing in it reads the clock. Why five seconds
+  is in "The clock leeway on verification is chosen, not inherited" in
+  `Core/docs/core-architecture.md`. Every refusal looks the same to a caller; its `Reason`,
+  `Invalid` or `Expired`, is for logs and tests. The user id is always `Claims.AccountId`, an
+  agent's token included; `Claims.IsAgent`, `Level` and `AgentKeyId` say whether it is one, and
+  `FamilyId` is null for one.
 - `KeyCache`, the key set fetched from the core's `/.well-known/jwks.json` over an `HttpClient`
   and kept in memory, its time from a `TimeProvider`. A key id it does not know refetches the set
   once, at most once every thirty seconds, and a failed fetch keeps the keys it had, so a service
   keeps verifying while the core is down. `ParseKeySet` reads the Ed25519 `OKP` keys out of a JWK
   set and ignores every other entry.
 - `services.AddPlatformAuth(options => options.CoreUrl = ...)`, which registers the key cache, an
-  ASP.NET Core authentication handler, and two authorization policies a route takes with
+  ASP.NET Core authentication handler, and the authorization policies a route takes with
   `RequireAuthorization`. The handler reads the token from `Authorization: Bearer <token>` when
   that header is present, otherwise from the `__Host-access` cookie. A header that is present and
   invalid is a refusal, even beside a valid cookie, and so are two of them. It reads the time once
@@ -38,14 +42,18 @@ One project, `src/PlatformAuth/`, and nothing else:
   valid token with a `303` to `/auth/refresh?return_to=<path and query as received, URL encoded>`,
   and `PlatformAuthPolicies.Api` with `401` and an empty body. A missing token, an expired one, one
   that fails verification, and a core that cannot be reached with no key cached are all the same
-  to both. The service never decides between refreshing and logging in; the core does, see "The
-  refresh endpoint is the one place that decides between refreshing and logging in" in
+  to every policy. The service never decides between refreshing and logging in; the core does, see
+  "The refresh endpoint is the one place that decides between refreshing and logging in" in
   `Core/docs/core-architecture.md`. On success `HttpContext.User` carries the claims, `sub` among
   them, and `IPlatformToken`, a request feature, holds the `Claims` and the verified token string,
   so a service can forward it to another service on the caller's behalf.
 - `OriginCheckMiddleware`, added with `app.UsePlatformOriginCheck(publicOrigin)` before routing:
   any method other than GET, HEAD and OPTIONS needs exactly one `Origin` header equal, byte for
-  byte, to the platform's origin, or it gets `403`. It mirrors `Core/src/origin.rs`.
+  byte, to the platform's origin, or it gets `403`. It mirrors `Core/src/origin.rs`. One request
+  is outside it: one carrying a valid agent token in the `Authorization` header, which no browser
+  sends by itself, verified there with the key cache `AddPlatformAuth` registered and only when
+  the `Origin` comparison has already failed. A user's token keeps the check exactly, wherever it
+  arrives, and so does an agent token in the cookie.
 
 A service using it calls, when it starts:
 
@@ -65,6 +73,29 @@ app.MapGet("/feature/api/thing", (HttpContext context) => ...).RequireAuthorizat
 and reads who is asking with `context.Features.GetRequiredFeature<IPlatformToken>().Claims.AccountId`.
 A `KeyCache` or a `TimeProvider` registered before `AddPlatformAuth` is kept, which is how its own
 tests answer the core from memory and fix the clock.
+
+### How a route names a level
+
+An agent's token, the third way in "How a feature authenticates", carries a level, `read`,
+`change` or `everything`, each including the ones before it. **A route that names no level is
+closed to agents:** `Page` and `Api` answer every agent token exactly as a missing token, a `303`
+or a `401`, so a route someone forgets to mark is closed, never open. A route opens to agents by
+taking the policy of the lowest level it allows instead of `Api`:
+
+```csharp
+app.MapGet("/feature/api/items", ...).RequireAuthorization(PlatformAuthPolicies.ApiAtRead);
+app.MapPost("/feature/api/items", ...).RequireAuthorization(PlatformAuthPolicies.ApiAtChange);
+```
+
+`ApiAtRead`, `ApiAtChange` and `ApiAtEverything`, or `PlatformAuthPolicies.ApiAt(level)`, are
+`Api` that also takes an agent token at that level or above. A user's token is accepted on each, as
+under `Api`. An agent token is taken only from the `Authorization` header; one in the cookie is no
+token, since only a browser session puts a token there. A valid agent token below the level gets
+`403` with a plain body naming the level required, `Forbidden: this route requires an agent token
+at level change or above.`, rather than the `401` that would send a caller to refresh. There is no
+level for a page: a browser never carries an agent token. What the owner never lets an agent do,
+such as reading secrets or making agent keys, is simply never given a level. A service never reads
+`lvl` itself.
 
 ## What it must never grow into
 
@@ -97,10 +128,11 @@ the token the core actually produces, against `contracts/token/jwks.json`, found
 the test binary to the repository root, see `contracts/README.md`. They cover the ways
 verification is known to break, listed in "A feature's authentication tests are part of the
 feature template" in `High-level/docs/how-we-build.md`, and run the same `Origin` table as
-`Core/tests/origin.rs` through the middleware in front of a stub route. The key cache's tests
+`Core/tests/origin.rs` through the middleware in front of a stub route. They verify the agent
+fixture, `contracts/token/agent-token.jwt`, against the same key set too. The key cache's tests
 answer the core's requests from memory with a stub `HttpMessageHandler` that counts them, on a
-`FakeTimeProvider`, and the edge's run through `TestServer` with one stub page and one stub API
-route. Each test class names its Python twin.
+`FakeTimeProvider`, and the edge's run through `TestServer` with one stub page, stub API routes
+under `Api` and each level, and the `Origin` check in front. Each test class names its Python twin.
 
 `packages.lock.json` is committed beside each project; after changing a package, run
 `dotnet restore` without `--locked-mode` once to update it, and commit the change.
