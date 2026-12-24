@@ -39,7 +39,14 @@ Each one is the native element, so everything that element takes passes through 
 included, and each follows its entry in section 4 of `DESIGN.md`.
 
 - `Button`: `kind`, one of `primary`, `secondary` (the default), `ghost` and `destructive`.
-  `type` defaults to `button`, so it never submits a form unasked.
+  `type` defaults to `button`, so it never submits a form unasked. `busy`, while what it started
+  is under way, shows a 16px spinner, hidden from a screen reader and still under reduced motion,
+  keeps the kind's colours and makes it `aria-disabled` and `aria-busy` rather than `disabled`, so
+  it keeps the focus; a press, or the click Enter makes on a submit button, then does nothing and
+  calls no `onClick`. `busyLabel`, optional, is the text shown in place of the children while busy,
+  and its name then, over an `aria-label`; without it the children and any `aria-label` stay. An
+  `aria-disabled` button that is not busy looks disabled, and its `onClick` is the caller's to
+  refuse.
 - `TextField`, `TextArea` and `Select`: `label`, required and always shown above the field, as
   its accessible name; `help`, a line under it read as its description; and `error`, what is
   wrong, as text. With `error` set, the field shows it as "Error: <error>", without doubling a
@@ -172,13 +179,18 @@ included, and each follows its entry in section 4 of `DESIGN.md`.
   backdrop, Escape and an inert page behind it. It takes `open`, which **the caller owns**;
   `title`, the h2 that labels it and states the action as a question, which the caller writes;
   its body as children; `confirmLabel`, the confirming button, which repeats the title's verb;
-  `kind`, that button's kind, `primary` (the default) or `destructive`; `onConfirm`; and
-  `onCancel`. Cancel comes first and the confirming button last, right aligned. `onCancel` is
+  `busyLabel`, optional, what that button says while the action is under way, such as
+  "Deleting…"; `kind`, that button's kind, `primary` (the default) or `destructive`; `onConfirm`;
+  and `onCancel`. Cancel comes first and the confirming button last, right aligned. `onCancel` is
   called on Cancel, Escape, a click on the backdrop and a close the browser makes by itself, and
   the dialog stays open until the caller passes `open={false}`. `onConfirm` may return a promise,
-  and while it is pending the confirming button is disabled, so a second press does nothing; a
-  rejection is the caller's to handle. Tab wraps at the dialog's ends, since a browser would
-  otherwise let it leave for its own interface, and focus returns to what had it when the dialog
+  and while it is pending the action is under way: the confirming button is a busy `Button`,
+  showing `busyLabel`, or `confirmLabel` without one, with the spinner, Cancel is `aria-disabled`,
+  and Cancel, Escape, the backdrop and a second press do nothing, in every frontend, since closing
+  the dialog never stopped what it started. A close the browser makes by itself all the same still
+  reports `onCancel`. Once the promise resolves or rejects both buttons work again; the dialog
+  does not raise a rejection, which is the caller's to show. Tab wraps at the dialog's ends, since
+  a browser would otherwise let it leave for its own interface, and focus returns to what had it when the dialog
   opened. Below 640px it is a sheet at the bottom, the full width of the screen.
   Without `confirmLabel` and `onConfirm`, and so without `kind`, it only shows something, such as
   an image: its `title` names what it shows, and its one button is a secondary "Close", which

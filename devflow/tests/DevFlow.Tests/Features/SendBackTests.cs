@@ -335,7 +335,7 @@ public sealed class SendBackTests
     private static Task<HttpContext> SendBack(Jobs.Jobs jobs, int card, string comment)
     {
         Fixed.Later(jobs);
-        return jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/cards/{card}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment }));
+        return jobs.Routes.App.AndRead(jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/cards/{card}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment })), jobs.Project);
     }
 
     /// <summary>The owner's send back of the decision at <paramref name="position"/> of the report of
@@ -343,7 +343,7 @@ public sealed class SendBackTests
     private static Task<HttpContext> SendBackDecision(Jobs.Jobs jobs, Guid run, int position, string comment)
     {
         Fixed.Later(jobs);
-        return jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/features/{Ending.Parent}/decisions/{run}/{position}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment }));
+        return jobs.Routes.App.AndRead(jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/features/{Ending.Parent}/decisions/{run}/{position}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment })), jobs.Project);
     }
 
     /// <summary>The feature's story, as its page reads it.</summary>

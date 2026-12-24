@@ -7,16 +7,18 @@
 // commit shown, the one the run built and the check passed on, travels with the merge, so a pull
 // request that moved on is refused, never merged. Every text came from the code host or the agent
 // and is shown as text. See "The pages" and "What waits" in devflow/README.md.
-import { Button, Dialog, Status, TextArea, useToast } from "@platform/ui";
-import { type FormEvent, useId, useState } from "react";
+import { Button, Dialog, Status } from "@platform/ui";
+import { useId, useState } from "react";
 import {
-	type ActionsApi,
-	describe,
-	EXPIRED,
-	type LinkState,
-	UNLINKED,
-} from "./actions";
+	type Acting,
+	MERGING,
+	pressed,
+	SaidLine,
+	SENDING_BACK,
+} from "./acting";
+import { type ActionsApi, EXPIRED, type LinkState, UNLINKED } from "./actions";
 import { WhyCiFailed } from "./ci-failure";
+import { CommentBox } from "./comment-box";
 import {
 	ActionNote,
 	count,
@@ -28,9 +30,13 @@ import {
 	Tiles,
 } from "./detail";
 import { Inline } from "./format";
-import { askNavAgain } from "./nav-attention";
 import { cardScreenshot, Screenshots } from "./screenshots";
-import { type CardItem, Decisions, linkable } from "./waiting";
+import {
+	type CardItem,
+	Decisions,
+	linkable,
+	type WaitingList,
+} from "./waiting";
 import styles from "./waiting.module.css";
 
 export const STOPPED_PROJECT =
@@ -42,9 +48,19 @@ export type WaitingCardProps = {
 	primary: boolean;
 	link: LinkState;
 	api: ActionsApi;
-	/** Reads the list again. */
-	reload: () => Promise<unknown>;
+	/** How the list acts, which keeps what is under way on the card while
+	 * it goes from the list. */
+	acting: Acting<WaitingList>;
 };
+
+/** The card's key on the list, its item's own. */
+export const cardKey = (card: { project_id: string; number: number }) =>
+	`card/${card.project_id}/${card.number}`;
+
+/** Whether the list, as read, no longer holds the card: merged, or sent
+ * back to be fixed. */
+const gone = (key: string) => (list: WaitingList) =>
+	!list.cards.some((each) => cardKey(each) === key);
 
 /** The card's tiles: the check Dev flow ran, CI on the commit merging names,
  * the review of the commit, and the decisions. CI is Passed when Merge is
@@ -82,6 +98,7 @@ export function CardMergeDialog({
 	title,
 	headCommit,
 	decisions,
+	busyLabel,
 	onConfirm,
 	onCancel,
 }: {
@@ -89,6 +106,8 @@ export function CardMergeDialog({
 	title: string;
 	headCommit: string;
 	decisions?: number;
+	/** What Merge says while onConfirm is pending, such as "Merging…". */
+	busyLabel?: string;
 	onConfirm: () => Promise<void>;
 	onCancel: () => void;
 }) {
@@ -97,6 +116,7 @@ export function CardMergeDialog({
 			open
 			title={question}
 			confirmLabel="Merge"
+			busyLabel={busyLabel}
 			onConfirm={onConfirm}
 			onCancel={onCancel}
 		>
@@ -123,15 +143,17 @@ export function WaitingCard({
 	primary,
 	link,
 	api,
-	reload,
+	acting,
 }: WaitingCardProps) {
-	const toast = useToast();
 	const lineId = useId();
+	const on = cardKey(card);
 	const [confirming, setConfirming] = useState(false);
 	const [writing, setWriting] = useState(false);
-	const [text, setText] = useState("");
-	const [sending, setSending] = useState(false);
-	const [refusal, setRefusal] = useState<string | null>(null);
+	// While one of its actions is under way, the button pressed says so and
+	// the other is locked.
+	const doing = acting.doing(on);
+	const merging = pressed(doing, "merge");
+	const sendingBack = pressed(doing, "send-back");
 	const linkLine =
 		link === "none" ? UNLINKED : link === "needs_relink" ? EXPIRED : null;
 	// Merge is shown while it is offered, and, disabled with its line, while only
@@ -139,42 +161,37 @@ export function WaitingCard({
 	const mergeShown = card.can_merge || card.ci_passed;
 	const line = card.can_merge || !mergeShown ? linkLine : STOPPED_PROJECT;
 
+	/** Merges the card: the dialog stays, saying "Merging…", until the
+	 * request answers, then closes; Merge says "Updating…" until the list no
+	 * longer holds the card. */
 	async function merge() {
-		try {
-			await api.mergeCard(card.project_id, card.number, card.head_commit);
-			setRefusal(null);
-			toast.success(`Merged #${card.pull_request_number}`);
-		} catch (error) {
-			setRefusal(describe(error));
-		}
+		acting.forget(on, "send-back");
+		await acting.act(on, {
+			what: "merge",
+			number: card.number,
+			words: MERGING,
+			request: () =>
+				api.mergeCard(card.project_id, card.number, card.head_commit),
+			shows: gone(on),
+			toast: `Merged #${card.pull_request_number}`,
+		});
 		setConfirming(false);
-		await reload();
-		// Whatever it answered, a merge may change what needs the owner.
-		askNavAgain();
 	}
 
-	async function send(event: FormEvent) {
-		event.preventDefault();
-		if (text.trim() === "") return;
-		setSending(true);
-		try {
-			await api.sendBackCard(card.project_id, card.number, text);
-			setRefusal(null);
-			setWriting(false);
-			setText("");
-			toast.success(`Sent back #${card.pull_request_number}`);
-		} catch (error) {
-			setRefusal(describe(error));
-		} finally {
-			setSending(false);
-		}
-		await reload();
-		askNavAgain();
-	}
-
-	function cancel() {
-		setWriting(false);
-		setText("");
+	/** Sends the card back with the owner's words: the box stays, locked,
+	 * until the request answers, and closes on a success. */
+	async function send(comment: string): Promise<boolean> {
+		acting.forget(on, "merge");
+		const sent = await acting.act(on, {
+			what: "send-back",
+			number: card.number,
+			words: SENDING_BACK,
+			request: () => api.sendBackCard(card.project_id, card.number, comment),
+			shows: gone(on),
+			toast: `Sent back #${card.pull_request_number}`,
+		});
+		if (sent) setWriting(false);
+		return sent;
 	}
 
 	return (
@@ -190,34 +207,24 @@ export function WaitingCard({
 			lede={card.summary === "" ? null : <Inline text={card.summary} />}
 			actions={
 				<>
-					{refusal === null ? null : (
-						<p className={styles.refusal} role="alert">
-							{refusal}
-						</p>
-					)}
+					<SaidLine said={acting.said(on, "merge")} />
+					<SaidLine said={acting.said(on, "send-back")} />
 					{writing ? (
-						<form className={styles.comment} onSubmit={send}>
-							<TextArea
-								label="What should the developer change?"
-								value={text}
-								rows={4}
-								onChange={(event) => setText(event.target.value)}
-							/>
-							<div className={styles.actions}>
-								<Button type="submit" disabled={sending || text.trim() === ""}>
-									Send
-								</Button>
-								<Button kind="ghost" onClick={cancel}>
-									Cancel
-								</Button>
-							</div>
-						</form>
+						<CommentBox
+							label="What should the developer change?"
+							send={send}
+							busyLabel={SENDING_BACK}
+							locked={sendingBack.locked}
+							cancel={() => setWriting(false)}
+						/>
 					) : null}
 					<div className={styles.actions}>
 						{mergeShown ? (
 							<Button
 								kind={primary ? "primary" : "secondary"}
-								disabled={line !== null || link !== "linked"}
+								busy={merging.busy}
+								busyLabel={merging.busyLabel}
+								disabled={line !== null || link !== "linked" || merging.locked}
 								aria-describedby={line === null ? undefined : lineId}
 								onClick={() => setConfirming(true)}
 							>
@@ -226,7 +233,9 @@ export function WaitingCard({
 						) : null}
 						{writing ? null : (
 							<Button
-								disabled={link !== "linked"}
+								busy={sendingBack.busy}
+								busyLabel={sendingBack.busyLabel}
+								disabled={link !== "linked" || sendingBack.locked}
 								aria-describedby={linkLine === null ? undefined : lineId}
 								onClick={() => setWriting(true)}
 							>
@@ -259,6 +268,7 @@ export function WaitingCard({
 							title={card.title}
 							headCommit={card.head_commit}
 							decisions={card.decisions.length}
+							busyLabel={MERGING}
 							onConfirm={merge}
 							onCancel={() => setConfirming(false)}
 						/>

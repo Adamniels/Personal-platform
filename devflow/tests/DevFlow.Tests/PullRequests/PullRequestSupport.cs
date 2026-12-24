@@ -185,7 +185,7 @@ internal static class Built
     /// <summary>Asks to merge the card from the list, as the page does, naming the commit it
     /// showed.</summary>
     public static Task<HttpContext> Merge(Jobs.Jobs jobs, int card, string? headCommit, Guid? project = null) =>
-        jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{project ?? jobs.Project}/cards/{card}/merge", Contract.Token, JsonSerializer.Serialize(new { head_commit = headCommit }));
+        jobs.Routes.App.AndRead(jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{project ?? jobs.Project}/cards/{card}/merge", Contract.Token, JsonSerializer.Serialize(new { head_commit = headCommit })), project ?? jobs.Project);
 
     internal sealed class CardPull
     {

@@ -160,6 +160,40 @@ def test_the_button_kinds_differ(page: Page):
     assert len(set(looks.values())) == len(KINDS), looks
 
 
+SPINNER = """element => {
+    const spinner = element.querySelector("span[aria-hidden='true']");
+    const style = getComputedStyle(spinner);
+    return {
+        width: style.width,
+        height: style.height,
+        border: style.borderRightColor,
+        animation: style.animationName,
+        cursor: getComputedStyle(element).cursor,
+    };
+}"""
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a_busy_button_keeps_its_kind_and_turns_a_spinner(page: Page, theme: str):
+    open_gallery(page, theme)
+    busy = button(page, "Merging…")
+
+    # A busy primary is still a primary, not a disabled button.
+    expect(busy).to_have_attribute("aria-busy", "true")
+    style = busy.evaluate(STYLE)
+    assert style["background"] == resolve(page, "--accent", "background-color")
+    assert style["color"] == resolve(page, "--on-accent", "color")
+    spinner = busy.evaluate(SPINNER)
+    assert spinner["width"] == spinner["height"] == "16px"
+    assert spinner["border"] == style["color"]
+    assert spinner["animation"] != "none"
+    assert spinner["cursor"] == "default"
+
+    # With reduced motion the ring stands still, and the words say it.
+    page.emulate_media(reduced_motion="reduce")
+    assert busy.evaluate(SPINNER)["animation"] == "none"
+
+
 def test_a_focused_button_shows_the_ring(page: Page):
     open_gallery(page, "light")
     primary = button(page, "Primary")
@@ -1871,11 +1905,22 @@ def test_a_dialog_cancels_and_confirms_in_the_browser(page: Page):
     page.mouse.click(4, 4)
     expect(dialog).to_be_hidden()
 
-    # The confirming button is disabled while the work runs, then it closes.
+    # While the work runs the confirming button says so and keeps the focus,
+    # and neither Escape, the backdrop, Cancel nor a second press close the
+    # dialog or confirm again; then it closes.
     dialog = open_dialog(page, "Archive the project…")
-    confirm = dialog.get_by_role("button", name="Archive project", exact=True)
-    confirm.click()
-    expect(confirm).to_be_disabled()
+    dialog.get_by_role("button", name="Archive project", exact=True).click()
+    busy = dialog.get_by_role("button", name="Archiving…", exact=True)
+    expect(busy).to_have_attribute("aria-busy", "true")
+    expect(busy).to_be_focused()
+    cancel = dialog.get_by_role("button", name="Cancel", exact=True)
+    expect(cancel).to_have_attribute("aria-disabled", "true")
+    page.keyboard.press("Escape")
+    page.mouse.click(4, 4)
+    cancel.click(force=True)
+    busy.click(force=True)
+    expect(dialog).to_be_visible()
+    expect(busy).to_be_visible()
     expect(dialog).to_be_hidden()
     expect(opener).to_be_focused()
     expect(dialog_section(page).get_by_text("Archived.")).to_be_visible()

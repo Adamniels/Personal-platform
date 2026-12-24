@@ -2719,6 +2719,137 @@ def test_board_starts_a_card_at_once_while_github_is_slow(
     assert labels == [(14, "devflow", "octo-owner")], labels
 
 
+def test_board_marks_a_step_done_while_github_is_slow(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    # The board's world, with a step of mine that nothing blocks.
+    world = _board_world()
+    add_issue(world, 91, "Change the branch protection", labels=["owner-task"])
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    registered(page, base_url, project)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+
+    # Closing #91 is held until the test lets it through, as an answer that
+    # takes as long as GitHub likes; every post on the board is counted.
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route(f"**/devflow/api/projects/{project}/board/91/done", hold)
+    posted = []
+    page.on(
+        "request",
+        lambda request: (
+            posted.append(request.url)
+            if request.method == "POST" and "/board/" in request.url
+            else None
+        ),
+    )
+    page.reload()
+    board = page.get_by_role("region", name="Board", exact=True)
+    step = _board_card(page, 91)
+    _board_column(page, "Needs you")
+    done = step.get_by_role("button", name="Done #91", exact=True)
+    expect(done).to_be_visible()
+    page.evaluate("document.fonts.ready.then(() => null)")
+
+    # Pressed, while the answer is held: "Closing…" on its line and on the
+    # button, which cannot be pressed, and said to a screen reader.
+    done.click()
+    busy = step.locator("button[aria-busy='true']")
+    expect(busy).to_have_text("Closing…")
+    expect(busy).to_have_attribute("aria-disabled", "true")
+    expect(step.locator("p").first).to_have_text("Closing…")
+    expect(board.get_by_role("status")).to_have_text("Closing #91")
+    expect(
+        board.get_by_role("button", name="Actions for #91", exact=True)
+    ).to_have_attribute("aria-disabled", "true")
+    # It has not moved: only a read moves it.
+    expect(_board_cell(page, "On their own", "Needs you")).to_contain_text("#91")
+    for check in (assert_headings_are_capitals, assert_nothing_scrolls_sideways):
+        check(page)
+    capture(page, "devflow-board-closing")
+
+    # A second press does nothing and shows no error. Playwright counts
+    # aria-disabled as disabled, so the press is forced.
+    busy.click(force=True)
+    assert len(held) == 1
+    assert len(posted) == 1, posted
+    expect(board.get_by_role("alert")).to_have_count(0)
+
+    # Let through, the issue is closed once, as me, and the board read again
+    # shows it in Done, with the toast.
+    held[0].continue_()
+    expect(_board_cell(page, "On their own", "Done")).to_contain_text("#91")
+    expect(page.get_by_role("status").filter(has_text="#91 is done")).to_be_visible()
+    expect(board.get_by_role("alert")).to_have_count(0)
+    closed = [
+        (write["number"], write["by"])
+        for write in _writes(page)
+        if write["kind"] == "issue_closed"
+    ]
+    assert closed == [(91, "octo-owner")], closed
+
+
+def test_board_shows_done_and_merge_as_buttons(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    # A card waiting for my merge, and beside it a step of mine.
+    project, _ = _built_card(page, base_url, devflow_world)
+    staged = page.request.get("/devflow/api/fake/world").json()
+    add_issue(staged, 91, "Change the branch protection", labels=["owner-task"])
+    devflow_world(staged)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+
+    page.goto(f"/devflow/projects/{project}")
+    _board_column(page, "Needs you")
+    needs_you = _board_cell(page, "On their own", "Needs you")
+    expect(needs_you).to_contain_text(f"#{CARD}")
+    expect(needs_you).to_contain_text("#91")
+    card = _board_card(page, CARD)
+    step = _board_card(page, 91)
+    merge = card.get_by_role("button", name=f"Merge #{CARD}", exact=True)
+    done = step.get_by_role("button", name="Done #91", exact=True)
+    # Buttons at both sizes, each beside Open, Merge the page's one primary.
+    for button in (
+        merge,
+        done,
+        card.get_by_role("button", name=f"Open #{CARD}", exact=True),
+        step.get_by_role("button", name="Open #91", exact=True),
+    ):
+        expect(button).to_be_visible()
+    assert "primary" in (merge.get_attribute("class") or "")
+    assert "primary" not in (done.get_attribute("class") or "")
+    # Within the card, whose column it wraps in.
+    for item, button in ((card, merge), (step, done)):
+        box = item.bounding_box()
+        inner = button.bounding_box()
+        assert box is not None and inner is not None
+        assert inner["x"] >= box["x"] and (
+            inner["x"] + inner["width"] <= box["x"] + box["width"] + 0.5
+        ), (box, inner)
+    page.evaluate("document.fonts.ready.then(() => null)")
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_active_is_inverted,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    assert _axe_violations(page) == []
+    capture(page, "devflow-board-needs-you")
+
+
 def test_board_on_the_phone(page: Page, invite_code: str, base_url: str, devflow_world):
     page.set_viewport_size(VIEWPORTS["phone"])
     register_and_log_in(page, invite_code, base_url)
@@ -7030,6 +7161,74 @@ def test_i_merge_a_feature_into_main(
     expect(feature).to_contain_text("Merged")
     expect(page.get_by_role("button", name="Merge into main")).to_have_count(0)
     _look(page, "devflow-feature-merged")
+
+
+def test_a_feature_merge_says_what_it_does_while_github_is_slow(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project, _pull, _head = _reviewed_feature(
+        page, base_url, devflow_world, _verdict("approve")
+    )
+
+    # The merge is held until the test lets it through, as an answer that
+    # takes as long as GitHub likes; the dialog's own read is not.
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method == "POST":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(f"**/devflow/api/projects/{project}/features/60/merge", hold)
+    page.goto(f"/devflow/projects/{project}/features/60")
+    merging = page.get_by_role("article", name="Merging into main")
+    merging.get_by_role("button", name="Merge into main").click()
+    dialog = page.get_by_role("dialog", name="Merge feature #60 into main?")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Merge").click()
+
+    # While held: "Merging…" in the dialog, which Escape does not close.
+    busy = dialog.get_by_role("button", name="Merging…")
+    expect(busy).to_have_attribute("aria-busy", "true")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_visible()
+    expect(busy).to_be_visible()
+    assert len(held) == 1
+    page.evaluate("document.fonts.ready.then(() => null)")
+    capture(page, "feature-merging")
+
+    # Let through, GitHub merges and the route answers at once. The page's
+    # reads of the feature are held now, so it shows "Updating…" on the
+    # button, which cannot be pressed, until the result shows.
+    reads: list[Route] = []
+    page.route(
+        f"**/devflow/api/projects/{project}/features/60",
+        lambda route: reads.append(route),
+    )
+    with page.expect_response(
+        lambda answer: (
+            answer.url.endswith("/features/60/merge")
+            and answer.request.method == "POST"
+        )
+    ) as answered:
+        held[0].continue_()
+    assert answered.value.status == 204
+    expect(dialog).to_have_count(0)
+    updating = merging.get_by_role("button", name="Updating…")
+    expect(updating).to_have_attribute("aria-disabled", "true")
+    expect(page.get_by_text("Merged feature #60")).to_have_count(0)
+    _look(page, "feature-updating")
+
+    # The reads let through, the page ends as merged, with its toast.
+    page.unroute(f"**/devflow/api/projects/{project}/features/60")
+    for route in reads:
+        route.continue_()
+    expect(page.get_by_text("Merged feature #60")).to_be_visible()
+    expect(_feature_header(page)).to_contain_text("Merged")
+    expect(page.get_by_role("button", name="Merge into main")).to_have_count(0)
+    expect(page.get_by_role("alert")).to_have_count(0)
 
 
 def test_project_board_shows_its_lanes(

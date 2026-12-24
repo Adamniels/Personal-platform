@@ -66,7 +66,8 @@ Height `--control-h`, padding 0 18px (ghost 0 14px), `--radius-full`, 14px label
 * Secondary: transparent fill, `--text`, 1px `--border-strong`, weight 500.
 * Ghost: transparent fill and border, `--text-2`, weight 500.
 * Destructive: `--danger-soft` fill, `--danger` text and 1px `--danger` border, weight 600.
-* Hover on secondary and ghost: `--surface-2` fill. Disabled: no fill, `--text-3`, 1px `--border`.
+* Hover on secondary and ghost: `--surface-2` fill. Disabled: no fill, `--text-3`, 1px `--border`, and the same for a button that is `aria-disabled` and not busy.
+* Busy, while what it started is under way: it keeps its kind's colours, so it does not look merely unavailable, and says what it is doing, such as "Merging…", in place of its label, with a 16px spinner before the text in the text's colour: a 2px ring, a quarter of it clear, that turns, hidden from a screen reader, and still under `prefers-reduced-motion: reduce`, where the words say it. `cursor: default`, no hover fill, and a press does nothing. It is `aria-disabled` and `aria-busy` rather than disabled, so it keeps the focus, and the words it shows are its name.
 
 ### Icon button and arrow link
 * Icon button: a 44px circle with an 18px or 20px stroke icon and an `aria-label`. For a tool: `--surface` fill, 1px `--border`, icon in `--text-2`. Inverted, `--text` fill and `--bg` icon, for the main media action, as for the active nav item.
@@ -127,7 +128,7 @@ In a card of its own: `--surface` fill, 1px `--border`, `--radius-lg`, no inner 
 * Paging sits under the table: "Rows 1 to 7 of 214" on the left in `--text-2`, Previous and Next as secondary buttons on the right.
 
 ### Dialog
-Max width 480px, `--surface` fill, 1px `--border`, `--radius-xl`, `--shadow-2`, padding `--space-6`. Backdrop: `--bg` at 70% opacity. The title is an h2 in the heading font that states the action as a question. Actions are right aligned, cancel first; the confirming verb repeats the title ("Delete entries"). A dialog that only shows something, such as an image, asks nothing: its title names what it shows, and its one action is a secondary Close. On phone it becomes a full width sheet fixed to the bottom, with `--radius-xl` on its top corners only.
+Max width 480px, `--surface` fill, 1px `--border`, `--radius-xl`, `--shadow-2`, padding `--space-6`. Backdrop: `--bg` at 70% opacity. The title is an h2 in the heading font that states the action as a question. Actions are right aligned, cancel first; the confirming verb repeats the title ("Delete entries"). A dialog that only shows something, such as an image, asks nothing: its title names what it shows, and its one action is a secondary Close. While its action is under way the confirming button is busy, saying what it is doing ("Deleting…") or its verb, and Cancel is unavailable: Cancel, Escape and the backdrop do nothing until the action has ended, since closing the dialog would not stop it, and then both buttons work again. On phone it becomes a full width sheet fixed to the bottom, with `--radius-xl` on its top corners only.
 
 ### Toast
 `--surface` fill, 1px `--border-strong`, `--radius-full`, `--shadow-1`, padding 6px 6px 6px 16px, an 8px status dot, its text and one text action in `--info`, weight 600. Bottom right on desktop, above the tab bar on phone, max width 420px. Success leaves after 5 seconds. Errors stay until dismissed and start with the word "Error".
