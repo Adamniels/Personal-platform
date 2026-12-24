@@ -1,13 +1,14 @@
 //! The agent keys store, as the app role: a key is made, listed, taken away
 //! and found by its hash, stored only as that hash, and every function that
-//! names a key by its id is scoped to the account asking. See "Agent keys"
+//! names a key by its id is scoped to the account asking. That no column
+//! holds the key is in agent_token.rs, with the exchange. See "Agent keys"
 //! in docs/core-architecture.md.
 
 mod common;
 
 use platform_core::agent_keys;
 use platform_core::claims::Level;
-use sqlx::{Connection, PgPool};
+use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
@@ -168,39 +169,4 @@ async fn the_store_scopes_listing_and_taking_away_by_account() {
     assert_eq!(listed[0].revoked_at, None);
 
     db.close().await;
-}
-
-// The key a maker gets back is the only copy: the row holds its hash and
-// nothing a key could be rebuilt from.
-#[tokio::test]
-async fn no_column_of_the_store_holds_the_key() {
-    let db = common::TestDb::new().await;
-    let owner = account(&db.pool).await;
-    let made = agent_keys::create(&db.pool, owner, "Claude", Level::Change, now())
-        .await
-        .unwrap();
-
-    let mut admin = db.admin().await;
-    let row: String = sqlx::query_scalar("SELECT to_jsonb(k)::text FROM agent_keys k")
-        .fetch_one(&mut admin)
-        .await
-        .unwrap();
-    admin.close().await.ok();
-    assert_no_key_in(&row, &made.key);
-
-    db.close().await;
-}
-
-/// Panics if `stored` holds `key`, its secret without the prefix, or the
-/// secret's bytes in hex, the form `to_jsonb` gives a bytea.
-pub fn assert_no_key_in(stored: &str, key: &str) {
-    use base64::Engine;
-    let secret = &key[4..];
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(secret)
-        .unwrap();
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    for needle in [key, secret, &hex] {
-        assert!(!stored.contains(needle), "{stored} holds {needle}");
-    }
 }

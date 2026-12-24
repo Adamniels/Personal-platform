@@ -12,12 +12,20 @@
 use crate::claims::Level;
 use crate::secret_token;
 use sqlx::PgExecutor;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 /// What every key starts with, so one is recognised for what it is when it
 /// turns up in a log or a paste, as Dev flow's `dfw_` worker keys are.
 pub const PREFIX: &str = "pak_";
+
+/// How long a key lives unused: from its last exchange, or from when it was
+/// made if it never was. A key that sits forgotten dies by itself.
+pub const IDLE_LIMIT: Duration = Duration::days(90);
+
+/// How long a key lives at most, however often it is used: a year, counted
+/// as 365 days. The owner then makes a new one.
+pub const AGE_LIMIT: Duration = Duration::days(365);
 
 /// A key just made: its id and the key itself, which exists nowhere else
 /// once it is handed to the maker. Not `Debug`, so the key cannot end up in a
@@ -172,4 +180,113 @@ pub async fn find(
 fn level(text: &str) -> Result<Level, sqlx::Error> {
     Level::parse(text)
         .ok_or_else(|| sqlx::Error::Decode(format!("agent key with level {text:?}").into()))
+}
+
+/// Whether the key `row` exchanges at `now`: not taken away, its account
+/// active, used within `IDLE_LIMIT` (or made within it if never used), and
+/// made less than `AGE_LIMIT` ago. Each limit is the first instant the key no
+/// longer works, as a refresh token's expiry is. One check per line, each
+/// refusing; every refusal is the same to the agent, see src/agent_token.rs.
+pub fn exchangeable(row: &Row, now: OffsetDateTime) -> bool {
+    if row.revoked_at.is_some() {
+        return false;
+    }
+    if now >= row.created_at + AGE_LIMIT {
+        return false;
+    }
+    if now >= row.last_used_at.unwrap_or(row.created_at) + IDLE_LIMIT {
+        return false;
+    }
+    row.account_active
+}
+
+/// Marks the key `id` used at `now`, if it has not been taken away, and says
+/// whether it did. One conditional update after `exchangeable` decided on the
+/// row, so a key taken away between the two is not exchanged: taking a key
+/// away takes effect at once.
+pub async fn mark_used(
+    executor: impl PgExecutor<'_>,
+    id: Uuid,
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query!(
+        "UPDATE agent_keys SET last_used_at = $2 WHERE id = $1 AND revoked_at IS NULL",
+        id,
+        now,
+    )
+    .execute(executor)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(days: i64) -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap() + Duration::days(days)
+    }
+
+    // Made at day 0, never used, not taken away, its account active.
+    fn live() -> Row {
+        Row {
+            id: Uuid::now_v7(),
+            account_id: Uuid::now_v7(),
+            level: Level::Read,
+            created_at: at(0),
+            last_used_at: None,
+            revoked_at: None,
+            account_active: true,
+        }
+    }
+
+    const SECOND: Duration = Duration::seconds(1);
+
+    #[test]
+    fn a_live_key_exchanges() {
+        assert!(exchangeable(&live(), at(1)));
+    }
+
+    #[test]
+    fn a_taken_away_key_or_one_of_a_disabled_account_does_not() {
+        let taken = Row {
+            revoked_at: Some(at(1)),
+            ..live()
+        };
+        let disabled = Row {
+            account_active: false,
+            ..live()
+        };
+        assert!(!exchangeable(&taken, at(2)));
+        assert!(!exchangeable(&disabled, at(2)));
+    }
+
+    // Never used, the ninety days count from when it was made.
+    #[test]
+    fn ninety_days_unused_is_exact_from_when_it_was_made() {
+        let row = live();
+        assert!(exchangeable(&row, at(90) - SECOND));
+        assert!(!exchangeable(&row, at(90)));
+    }
+
+    #[test]
+    fn ninety_days_unused_is_exact_from_its_last_use() {
+        let row = Row {
+            last_used_at: Some(at(100)),
+            ..live()
+        };
+        assert!(exchangeable(&row, at(190) - SECOND));
+        assert!(!exchangeable(&row, at(190)));
+    }
+
+    // However recently used, a year after it was made it is dead.
+    #[test]
+    fn a_year_is_exact_even_used_a_moment_ago() {
+        let row = Row {
+            last_used_at: Some(at(365) - SECOND),
+            ..live()
+        };
+        assert!(exchangeable(&row, at(365) - SECOND));
+        assert!(!exchangeable(&row, at(365)));
+    }
 }

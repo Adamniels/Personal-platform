@@ -3,6 +3,7 @@
 
 pub mod accounts;
 pub mod agent_keys;
+pub mod agent_token;
 pub mod backup_status;
 pub mod cards;
 pub mod change_password;
@@ -173,8 +174,9 @@ fn listen_addr() -> Result<SocketAddr, Box<dyn Error>> {
     Ok(addr)
 }
 
-/// Every route the core serves, behind the Origin check. Public so the tests
-/// can serve the real router against a test database.
+/// Every route the core serves, behind the Origin check but the agent token
+/// exchange. Public so the tests can serve the real router against a test
+/// database.
 pub fn app(state: AppState, origin: PublicOrigin) -> Router {
     let routes = Router::new()
         .route("/", get(root))
@@ -187,7 +189,12 @@ pub fn app(state: AppState, origin: PublicOrigin) -> Router {
         .merge(login::routes())
         .merge(refresh::routes())
         .merge(logout::routes());
-    origin::protect(routes, origin).with_state(state)
+    // Merged after the check, so its layer does not wrap it: the exchange
+    // takes a key from `Authorization` and never a cookie, which no browser
+    // sends on its own, see src/agent_token.rs. Every other route goes above.
+    origin::protect(routes, origin)
+        .merge(agent_token::routes())
+        .with_state(state)
 }
 
 // help function for serve: the key from the environment, never one generated

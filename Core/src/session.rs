@@ -97,8 +97,9 @@ where
 //
 // An agent's token is answered as no token at all, closed by default: no
 // route of the core names a level an agent token needs, and an agent token
-// is never taken from a cookie, which only a browser session sets. The core
-// reads no `Authorization` header, so one sent there is no token either. See
+// is never taken from a cookie, which only a browser session sets. No page or
+// API of the core reads an `Authorization` header, so one sent there is no
+// token either; only the exchange, src/agent_token.rs, reads it, for a key. See
 // "A third way, an agent's token" in High-level/docs/feature-contract.md.
 fn verified_claims<S>(parts: &Parts, state: &S) -> Option<(Uuid, Uuid, String)>
 where
