@@ -7163,6 +7163,74 @@ def test_i_merge_a_feature_into_main(
     _look(page, "devflow-feature-merged")
 
 
+def test_a_feature_merge_says_what_it_does_while_github_is_slow(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project, _pull, _head = _reviewed_feature(
+        page, base_url, devflow_world, _verdict("approve")
+    )
+
+    # The merge is held until the test lets it through, as an answer that
+    # takes as long as GitHub likes; the dialog's own read is not.
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method == "POST":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(f"**/devflow/api/projects/{project}/features/60/merge", hold)
+    page.goto(f"/devflow/projects/{project}/features/60")
+    merging = page.get_by_role("article", name="Merging into main")
+    merging.get_by_role("button", name="Merge into main").click()
+    dialog = page.get_by_role("dialog", name="Merge feature #60 into main?")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Merge").click()
+
+    # While held: "Merging…" in the dialog, which Escape does not close.
+    busy = dialog.get_by_role("button", name="Merging…")
+    expect(busy).to_have_attribute("aria-busy", "true")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_visible()
+    expect(busy).to_be_visible()
+    assert len(held) == 1
+    page.evaluate("document.fonts.ready.then(() => null)")
+    capture(page, "feature-merging")
+
+    # Let through, GitHub merges and the route answers at once. The page's
+    # reads of the feature are held now, so it shows "Updating…" on the
+    # button, which cannot be pressed, until the result shows.
+    reads: list[Route] = []
+    page.route(
+        f"**/devflow/api/projects/{project}/features/60",
+        lambda route: reads.append(route),
+    )
+    with page.expect_response(
+        lambda answer: (
+            answer.url.endswith("/features/60/merge")
+            and answer.request.method == "POST"
+        )
+    ) as answered:
+        held[0].continue_()
+    assert answered.value.status == 204
+    expect(dialog).to_have_count(0)
+    updating = merging.get_by_role("button", name="Updating…")
+    expect(updating).to_have_attribute("aria-disabled", "true")
+    expect(page.get_by_text("Merged feature #60")).to_have_count(0)
+    _look(page, "feature-updating")
+
+    # The reads let through, the page ends as merged, with its toast.
+    page.unroute(f"**/devflow/api/projects/{project}/features/60")
+    for route in reads:
+        route.continue_()
+    expect(page.get_by_text("Merged feature #60")).to_be_visible()
+    expect(_feature_header(page)).to_contain_text("Merged")
+    expect(page.get_by_role("button", name="Merge into main")).to_have_count(0)
+    expect(page.get_by_role("alert")).to_have_count(0)
+
+
 def test_project_board_shows_its_lanes(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):

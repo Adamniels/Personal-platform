@@ -674,7 +674,7 @@ public sealed class FixTests
 
     /// <summary>The owner sends the card back from the list, as the page does.</summary>
     private static Task<HttpContext> SendBack(Jobs.Jobs jobs, int card, string comment) =>
-        jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/cards/{card}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment }));
+        jobs.Routes.App.AndRead(jobs.Routes.App.SendJson("POST", $"/devflow/api/projects/{jobs.Project}/cards/{card}/send-back", Contract.Token, JsonSerializer.Serialize(new { comment })), jobs.Project);
 
     /// <summary>A commit on <paramref name="branch"/> in the fake's git, on top of its head, as a
     /// worker's push would leave it; its id.</summary>

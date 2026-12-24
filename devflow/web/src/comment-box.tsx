@@ -19,6 +19,9 @@ export type CommentBoxProps = {
 	cancel: () => void;
 	/** What Send says while a send is under way, such as "Sending back…". */
 	busyLabel?: string;
+	/** Whether something else is under way on what it sends back, such as
+	 * its merge, so Send cannot be pressed; the words can still be written. */
+	locked?: boolean;
 };
 
 /** The form: the text area, then Send and Cancel. */
@@ -27,13 +30,14 @@ export function CommentBox({
 	send,
 	cancel,
 	busyLabel,
+	locked = false,
 }: CommentBoxProps) {
 	const [text, setText] = useState("");
 	const [sending, setSending] = useState(false);
 
 	async function submit(event: FormEvent) {
 		event.preventDefault();
-		if (sending || text.trim() === "") return;
+		if (sending || locked || text.trim() === "") return;
 		setSending(true);
 		try {
 			if (await send(text)) setText("");
@@ -56,7 +60,7 @@ export function CommentBox({
 					type="submit"
 					busy={sending}
 					busyLabel={busyLabel}
-					disabled={!sending && text.trim() === ""}
+					disabled={!sending && (locked || text.trim() === "")}
 				>
 					Send
 				</Button>

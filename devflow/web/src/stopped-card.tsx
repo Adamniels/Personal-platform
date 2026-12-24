@@ -9,6 +9,7 @@
 // devflow/README.md.
 import { Button, Dialog, Status, TextArea, useToast } from "@platform/ui";
 import { type FormEvent, useId, useState } from "react";
+import { type Acting, pressed, SaidLine } from "./acting";
 import {
 	type ActionsApi,
 	describe,
@@ -25,6 +26,7 @@ import type {
 	FailingProjectItem,
 	StoppedCardItem,
 	StoppedFeatureItem,
+	WaitingList,
 } from "./waiting";
 import styles from "./waiting.module.css";
 
@@ -43,6 +45,9 @@ export type StoppedCardProps = {
 	reload: () => Promise<unknown>;
 	/** Whether a link is safe to make of the code host's address. */
 	linkable: (address: string) => boolean;
+	/** How the list acts, which follows a comment that runs the card again
+	 * until the list no longer holds it. */
+	acting: Acting<WaitingList>;
 };
 
 /** One stopped card: one the owner stopped, with Run again and Drop, or one
@@ -192,15 +197,15 @@ function StoppedByDevFlowCard({
 	card,
 	link,
 	api,
-	reload,
 	linkable,
+	acting,
 }: StoppedCardProps) {
-	const toast = useToast();
 	const lineId = useId();
 	const [writing, setWriting] = useState(false);
 	const [text, setText] = useState("");
 	const [sending, setSending] = useState(false);
-	const [refusal, setRefusal] = useState<string | null>(null);
+	const on = `card/${card.project_id}/${card.number}`;
+	const mine = pressed(acting.doing(on), "comment");
 	const linked = link === "linked";
 	// Nothing to say while the link's state is still being read.
 	const line =
@@ -210,19 +215,24 @@ function StoppedByDevFlowCard({
 		event.preventDefault();
 		if (text.trim() === "") return;
 		setSending(true);
-		try {
-			await api.sendBackCard(card.project_id, card.number, text);
-			setRefusal(null);
+		// Followed until the list no longer holds the card, which says it then.
+		const sent = await acting.act(on, {
+			what: "comment",
+			number: card.number,
+			words: "Sending…",
+			request: () => api.sendBackCard(card.project_id, card.number, text),
+			shows: (list) =>
+				!list.stopped_cards.some(
+					(each) =>
+						each.project_id === card.project_id && each.number === card.number,
+				),
+			toast: `Commented on #${card.number}; it runs again`,
+		});
+		setSending(false);
+		if (sent) {
 			setWriting(false);
 			setText("");
-			toast.success(`Commented on #${card.number}; it runs again`);
-		} catch (error) {
-			setRefusal(describe(error));
-		} finally {
-			setSending(false);
 		}
-		await reload();
-		askNavAgain();
 	}
 
 	function cancel() {
@@ -247,28 +257,33 @@ function StoppedByDevFlowCard({
 			}
 			actions={
 				<>
-					{refusal === null ? null : (
-						<p className={styles.refusal} role="alert">
-							{refusal}
-						</p>
-					)}
+					<SaidLine said={acting.said(on, "comment")} />
 					{writing ? (
 						<form className={styles.comment} onSubmit={send}>
 							<TextArea
 								label="A comment runs it again."
 								value={text}
 								rows={4}
+								readOnly={sending}
 								onChange={(event) => setText(event.target.value)}
 							/>
 							<div className={styles.actions}>
 								<Button
 									type="submit"
 									kind="primary"
-									disabled={sending || text.trim() === ""}
+									busy={sending}
+									busyLabel="Sending…"
+									disabled={!sending && text.trim() === ""}
 								>
 									Send
 								</Button>
-								<Button kind="ghost" onClick={cancel}>
+								<Button
+									kind="ghost"
+									aria-disabled={sending || undefined}
+									onClick={() => {
+										if (!sending) cancel();
+									}}
+								>
 									Cancel
 								</Button>
 							</div>
@@ -278,6 +293,8 @@ function StoppedByDevFlowCard({
 						{writing ? null : (
 							<Button
 								kind="primary"
+								busy={mine.busy}
+								busyLabel={mine.busyLabel}
 								disabled={!linked}
 								aria-describedby={line === null ? undefined : lineId}
 								onClick={() => setWriting(true)}

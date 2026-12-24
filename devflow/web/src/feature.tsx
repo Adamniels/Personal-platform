@@ -19,10 +19,16 @@ import {
 	Card as Panel,
 	Status,
 	type StatusTone,
-	useToast,
 } from "@platform/ui";
 import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
-import { describe, EXPIRED, type LinkState, UNLINKED } from "./actions";
+import {
+	type Acting,
+	pressed,
+	SaidLine,
+	SENDING_BACK,
+	useActing,
+} from "./acting";
+import { EXPIRED, type LinkState, UNLINKED } from "./actions";
 import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import {
@@ -52,7 +58,6 @@ import { short, type Tile, Tiles } from "./detail";
 import own from "./feature.module.css";
 import { confirms, type FeatureMergeApi, MergeFeature } from "./feature-merge";
 import { Inline } from "./format";
-import { askNavAgain } from "./nav-attention";
 import { Command } from "./project";
 import { type RunAgainApi, RunFeatureAgain, STOPPED_BY_YOU } from "./run-again";
 import type { LoadRunLog } from "./run-log";
@@ -185,6 +190,9 @@ export function FeaturePage({
 			),
 		[project, number, loadFeature],
 	);
+	// Every merge and send back on the page, followed until a read of the
+	// feature shows its result; see src/acting.tsx.
+	const acting = useActing(story, load);
 
 	useEffect(() => {
 		let current = true;
@@ -262,7 +270,11 @@ export function FeaturePage({
 			number={number}
 			link={link}
 			send={sendBack}
-			reload={load}
+			acting={acting}
+			on={FEATURE}
+			sentBack={(read: FeatureStory) =>
+				!canSendBack(read.state, read.pull_request?.number ?? null)
+			}
 			lineShownAt={story.merge === null ? undefined : linkLineId}
 		/>
 	) : null;
@@ -338,6 +350,9 @@ export function FeaturePage({
 							link={link}
 							api={{ loadFeatureMerge, mergeFeature }}
 							reload={load}
+							acting={acting}
+							on={FEATURE}
+							merged={(read: FeatureStory) => read.state === "merged"}
 							primary
 							lineId={linkLineId}
 							after={
@@ -385,7 +400,7 @@ export function FeaturePage({
 														)
 												: null
 										}
-										reload={load}
+										acting={acting}
 										answer={async () => {
 											try {
 												const kept = await answerFine(
@@ -410,7 +425,7 @@ export function FeaturePage({
 						cards={story.cards}
 						link={link}
 						sendBack={(card, comment) => sendBackCard(project, card, comment)}
-						reload={load}
+						acting={acting}
 					/>
 					{pictured.length === 0 ? null : (
 						<Panel
@@ -463,6 +478,14 @@ export function FeaturePage({
 		</>
 	);
 }
+
+/** The feature's own key among what is under way on its page; each card's
+ * is cardKey's. */
+const FEATURE = "feature";
+
+/** A card's key among what is under way on the feature's page, which its
+ * decisions' send backs share. */
+const cardKey = (number: number) => `card/${number}`;
 
 /** The states in which the feature is the owner's turn, its merge card in
  * attention. */
@@ -566,6 +589,18 @@ function answered(
 			),
 		})),
 	};
+}
+
+/** Whether the feature, as read, shows the decision answered. */
+function answeredIn(story: FeatureStory, decision: Decision): boolean {
+	return story.cards.some((card) =>
+		card.decisions.some(
+			(each) =>
+				each.run_id === decision.run_id &&
+				each.position === decision.position &&
+				each.answer !== null,
+		),
+	);
 }
 
 /** The branch: its name in mono, when it is watched and the command that
@@ -921,7 +956,7 @@ function DecisionRow({
 	answer,
 	sendBack,
 	link,
-	reload,
+	acting,
 }: {
 	card: FeatureCard;
 	decision: Decision;
@@ -930,15 +965,19 @@ function DecisionRow({
 	 * cannot be sent back. */
 	sendBack: ((comment: string) => Promise<void>) | null;
 	link: LinkState;
-	/** Reads the feature again. */
-	reload: () => Promise<unknown>;
+	/** How the page acts, which follows the send back until the decision
+	 * shows its answer. */
+	acting: Acting<FeatureStory>;
 }) {
-	const toast = useToast();
 	const lineId = useId();
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const [writing, setWriting] = useState(false);
-	const [refusal, setRefusal] = useState<string | null>(null);
+	// Its send back shares its card's key, so a send back of the card, from
+	// here or its row, locks the other.
+	const on = cardKey(card.number);
+	const what = `decision/${decision.run_id}/${decision.position}`;
+	const mine = pressed(acting.doing(on), what);
 	const line = linkLine(link);
 	const of = `#${card.number} · ${card.title}`;
 	if (decision.answer) {
@@ -995,28 +1034,23 @@ function DecisionRow({
 					{NOT_ANSWERED}
 				</p>
 			) : null}
-			{refusal === null ? null : (
-				<p className={styles.error} role="alert">
-					{refusal}
-				</p>
-			)}
+			<SaidLine said={acting.said(on, what)} />
 			{writing && sendBack !== null ? (
 				<CommentBox
 					label={`What should the developer change in #${card.number}?`}
+					busyLabel={SENDING_BACK}
+					locked={mine.locked}
 					cancel={() => setWriting(false)}
 					send={async (comment) => {
-						let sent = false;
-						try {
-							await sendBack(comment);
-							setRefusal(null);
-							setWriting(false);
-							toast.success(`Sent back #${card.number}`);
-							sent = true;
-						} catch (error) {
-							setRefusal(describe(error));
-						}
-						await reload();
-						askNavAgain();
+						const sent = await acting.act(on, {
+							what,
+							number: card.number,
+							words: SENDING_BACK,
+							request: () => sendBack(comment),
+							shows: (read) => answeredIn(read, decision),
+							toast: `Sent back #${card.number}`,
+						});
+						if (sent) setWriting(false);
 						return sent;
 					}}
 				/>
@@ -1024,7 +1058,9 @@ function DecisionRow({
 				<div className={own.actions}>
 					<Button
 						kind="secondary"
-						disabled={busy}
+						busy={busy}
+						busyLabel="Saving…"
+						disabled={mine.busy}
 						aria-label={`Fine as it is: #${card.number}, ${decision.chosen}`}
 						onClick={async () => {
 							setBusy(true);
@@ -1043,7 +1079,9 @@ function DecisionRow({
 					{sendBack === null ? null : (
 						<Button
 							kind="secondary"
-							disabled={busy || link !== "linked"}
+							busy={mine.busy}
+							busyLabel={mine.busyLabel}
+							disabled={busy || link !== "linked" || mine.locked}
 							aria-label={`Send back #${card.number}: ${decision.chosen}`}
 							aria-describedby={line === null ? undefined : lineId}
 							onClick={() => setWriting(true)}
@@ -1080,19 +1118,18 @@ function CardsPanel({
 	cards,
 	link,
 	sendBack,
-	reload,
+	acting,
 }: {
 	project: string;
 	cards: FeatureCard[];
 	link: LinkState;
 	sendBack: (card: number, comment: string) => Promise<void>;
-	/** Reads the feature again. */
-	reload: () => Promise<unknown>;
+	/** How the page acts, which follows a send back until the card can no
+	 * longer be sent back. */
+	acting: Acting<FeatureStory>;
 }) {
-	const toast = useToast();
 	const lineId = useId();
 	const [writing, setWriting] = useState<number | null>(null);
-	const [refusal, setRefusal] = useState<string | null>(null);
 	const line = linkLine(link);
 	const counted = cards.filter(countsTowardItsFeature);
 	const landed = counted.filter((card) => card.state === "done").length;
@@ -1124,46 +1161,56 @@ function CardsPanel({
 					</p>
 				) : null}
 				<ol className={own.rows} aria-label="Cards of the feature">
-					{cards.map((card) => (
-						<CardRow
-							key={card.number}
-							project={project}
-							card={card}
-							canPress={link === "linked" && writing !== card.number}
-							lineId={line === null ? undefined : lineId}
-							open={() => {
-								setRefusal(null);
-								setWriting(card.number);
-							}}
-						>
-							{refusal === null || writing !== card.number ? null : (
-								<p className={styles.error} role="alert">
-									{refusal}
-								</p>
-							)}
-							{writing !== card.number ? null : (
-								<CommentBox
-									label={`What should the developer change in #${card.number}?`}
-									cancel={() => setWriting(null)}
-									send={async (comment) => {
-										let sent = false;
-										try {
-											await sendBack(card.number, comment);
-											setRefusal(null);
-											setWriting(null);
-											toast.success(`Sent back #${card.number}`);
-											sent = true;
-										} catch (error) {
-											setRefusal(describe(error));
-										}
-										await reload();
-										askNavAgain();
-										return sent;
-									}}
-								/>
-							)}
-						</CardRow>
-					))}
+					{cards.map((card) => {
+						const on = cardKey(card.number);
+						const mine = pressed(acting.doing(on), "send-back");
+						return (
+							<CardRow
+								key={card.number}
+								project={project}
+								card={card}
+								canPress={
+									link === "linked" && writing !== card.number && !mine.locked
+								}
+								busyLabel={
+									mine.busy && writing !== card.number
+										? mine.busyLabel
+										: undefined
+								}
+								lineId={line === null ? undefined : lineId}
+								open={() => {
+									acting.forget(on, "send-back");
+									setWriting(card.number);
+								}}
+							>
+								<SaidLine said={acting.said(on, "send-back")} />
+								{writing !== card.number ? null : (
+									<CommentBox
+										label={`What should the developer change in #${card.number}?`}
+										busyLabel={SENDING_BACK}
+										locked={mine.locked}
+										cancel={() => setWriting(null)}
+										send={async (comment) => {
+											const sent = await acting.act(on, {
+												what: "send-back",
+												number: card.number,
+												words: SENDING_BACK,
+												request: () => sendBack(card.number, comment),
+												shows: (read) =>
+													!read.cards.some(
+														(each) =>
+															each.number === card.number && each.can_send_back,
+													),
+												toast: `Sent back #${card.number}`,
+											});
+											if (sent) setWriting(null);
+											return sent;
+										}}
+									/>
+								)}
+							</CardRow>
+						);
+					})}
 				</ol>
 			</div>
 		</Panel>
@@ -1179,6 +1226,7 @@ function CardRow({
 	project,
 	card,
 	canPress,
+	busyLabel,
 	lineId,
 	open,
 	children,
@@ -1187,6 +1235,9 @@ function CardRow({
 	card: FeatureCard;
 	/** Whether Send back can be pressed now. */
 	canPress: boolean;
+	/** What Send back says while its send back is under way, such as
+	 * "Updating…"; nothing otherwise. */
+	busyLabel?: string;
 	/** The line saying why Send back cannot be pressed, when there is one. */
 	lineId?: string;
 	/** Opens the comment box under the row. */
@@ -1214,7 +1265,9 @@ function CardRow({
 					{card.can_send_back ? (
 						<Button
 							kind="ghost"
-							disabled={!canPress}
+							busy={busyLabel !== undefined}
+							busyLabel={busyLabel}
+							disabled={busyLabel === undefined && !canPress}
 							aria-label={`Send back #${card.number}`}
 							aria-describedby={lineId}
 							onClick={open}

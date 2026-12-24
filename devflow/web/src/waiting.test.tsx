@@ -1187,3 +1187,240 @@ describe("the inbox", () => {
 		expect(panel().getAllByRole("article")).toHaveLength(1);
 	});
 });
+
+describe("merging and sending back from the list", () => {
+	// jsdom has HTMLDialogElement but neither showModal nor close.
+	HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+		this.open = true;
+	};
+	HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+		this.open = false;
+	};
+
+	/** A request held until the test answers or refuses it. */
+	function held() {
+		let answer = () => {};
+		let refuse: (error: unknown) => void = () => {};
+		const promise = new Promise<void>((resolve, reject) => {
+			answer = resolve;
+			refuse = reject;
+		});
+		return { promise, answer, refuse };
+	}
+
+	/** A feature ready for the owner, offered for merging. */
+	function ready(): WaitingList["features"][number] {
+		return {
+			project_id: PROJECT,
+			project_name: "Personal-platform",
+			owner: "Adamniels",
+			number: 8,
+			title: "The vault",
+			web_url: "https://github.com/Adamniels/Personal-platform/issues/8",
+			state: "ready",
+			reason: null,
+			pull_request_number: 51,
+			pull_request_url:
+				"https://github.com/Adamniels/Personal-platform/pull/51",
+			review: null,
+			unanswered: 0,
+			changed_at: minutesAgo(1),
+			merge: { into: "main", head_commit: "9".repeat(40) },
+			ci_failure: null,
+		};
+	}
+
+	/** The tab with `first` listed, linked, the list read again answering
+	 * what `show` was last given. */
+	function openActing(first: WaitingList, acting: Partial<ActionsApi>) {
+		window.history.pushState(null, "", "/devflow");
+		let answer = first;
+		const loadWaiting = vi.fn(() => Promise.resolve(answer));
+		render(
+			<App
+				loadStatus={() =>
+					Promise.resolve({
+						code_host: "fake",
+						github: { state: "linked", login: "octo-owner" },
+					})
+				}
+				projects={{
+					loadProjects: () => Promise.resolve([]),
+					loadRepositories: () => new Promise(() => {}),
+					connect: () => Promise.resolve(),
+				}}
+				waiting={{ loadWaiting, refresh: () => Promise.resolve() }}
+				actions={{
+					resume: () => Promise.resolve(),
+					runCardAgain: () => Promise.resolve(),
+					dropCard: () => Promise.resolve(),
+					runFeatureAgain: () => Promise.resolve(),
+					mergeCard: () => Promise.resolve(),
+					sendBackCard: () => Promise.resolve(),
+					loadFeatureMerge: () =>
+						Promise.resolve({
+							number: 8,
+							title: "The vault",
+							into: "main",
+							pull_request: {
+								number: 51,
+								url: "https://github.com/Adamniels/Personal-platform/pull/51",
+							},
+							head_commit: "9".repeat(40),
+							review: "approved",
+							open_findings: [],
+							unanswered: 0,
+						}),
+					mergeFeature: () => Promise.resolve(),
+					sendBackFeature: () => Promise.resolve(),
+					answerCard: () => Promise.resolve(),
+					...acting,
+				}}
+				now={() => NOW}
+			/>,
+		);
+		return {
+			loadWaiting,
+			show: (next: WaitingList) => {
+				answer = next;
+			},
+		};
+	}
+
+	const READ = { timeout: 3_000 };
+
+	test("a merge on waiting for you is locked until its item is gone", async () => {
+		const card = held();
+		const feature = held();
+		const mergeCard = vi.fn(() => card.promise);
+		const mergeFeature = vi.fn(() => feature.promise);
+		const { show } = openActing(
+			list({ cards: [pullCard()], features: [ready()] }),
+			{
+				mergeCard,
+				mergeFeature,
+			},
+		);
+
+		// A card: the dialog says "Merging…" and stays, Cancel or not, and its
+		// Send back is locked.
+		let detail = within(await choose("Card 21"));
+		fireEvent.click(detail.getByRole("button", { name: "Merge" }));
+		let dialog = screen.getByRole("dialog", { name: "Merge #321 into main?" });
+		fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+		await within(dialog).findByRole("button", { name: "Merging…" });
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		expect(screen.getByRole("dialog")).toBe(dialog);
+		expect(
+			(detail.getByRole("button", { name: "Send back" }) as HTMLButtonElement)
+				.disabled,
+		).toBe(true);
+		expect(mergeCard).toHaveBeenCalledTimes(1);
+
+		// Answered: the dialog closes, and Merge says "Updating…" and cannot
+		// be pressed while the list still holds the card.
+		card.answer();
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		const updating = detail.getByRole("button", { name: "Updating…" });
+		expect(updating.getAttribute("aria-disabled")).toBe("true");
+		fireEvent.click(updating);
+		expect(screen.queryByRole("dialog")).toBeNull();
+
+		// Another item can be used meanwhile; coming back still shows it.
+		detail = within(await choose("The vault"));
+		fireEvent.click(detail.getByRole("button", { name: "Merge into main" }));
+		dialog = await screen.findByRole("dialog", {
+			name: "Merge feature #8 into main?",
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+		await within(dialog).findByRole("button", { name: "Merging…" });
+		expect(
+			(
+				detail.getByRole("button", {
+					name: "Send the whole feature back",
+				}) as HTMLButtonElement
+			).disabled,
+		).toBe(true);
+		feature.answer();
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(
+			detail
+				.getByRole("button", { name: "Updating…" })
+				.getAttribute("aria-disabled"),
+		).toBe("true");
+		detail = within(await choose("Card 21"));
+		expect(detail.getByRole("button", { name: "Updating…" })).toBeTruthy();
+		expect(screen.queryByText("Merged #321")).toBeNull();
+
+		// Gone from the list: each toast is said, though its item is gone.
+		show(list({ features: [ready()] }));
+		expect(await screen.findByText("Merged #321", {}, READ)).toBeTruthy();
+		expect(screen.queryByText("Merged feature #8")).toBeNull();
+		show(list());
+		expect(await screen.findByText("Merged feature #8", {}, READ)).toBeTruthy();
+		expect(mergeCard).toHaveBeenCalledTimes(1);
+		expect(mergeFeature).toHaveBeenCalledTimes(1);
+	});
+
+	test("sending back says so until it shows", async () => {
+		const sent = held();
+		const sendBackCard = vi
+			.fn<ActionsApi["sendBackCard"]>()
+			.mockRejectedValueOnce(
+				new ApiError({
+					status: 409,
+					title: "GitHub refused the comment",
+					detail: "GitHub answered 403.",
+				}),
+			)
+			.mockReturnValue(sent.promise);
+		const { show } = openActing(list({ cards: [pullCard()] }), {
+			sendBackCard,
+		});
+
+		const detail = within(await choose("Card 21"));
+		fireEvent.click(detail.getByRole("button", { name: "Send back" }));
+		const box = detail.getByLabelText(
+			"What should the developer change?",
+		) as HTMLTextAreaElement;
+		fireEvent.change(box, { target: { value: "Name it EmptyList." } });
+		fireEvent.click(detail.getByRole("button", { name: "Send" }));
+
+		// Refused: said, the box open with the words, which can be sent again.
+		expect((await detail.findByRole("alert")).textContent).toBe(
+			"GitHub refused the comment. GitHub answered 403.",
+		);
+		expect(box.value).toBe("Name it EmptyList.");
+		expect(box.readOnly).toBe(false);
+		fireEvent.click(detail.getByRole("button", { name: "Send" }));
+		expect(detail.queryByRole("alert")).toBeNull();
+
+		// "Sending back…" with the words locked, and Merge locked.
+		expect(
+			detail
+				.getByRole("button", { name: "Sending back…" })
+				.getAttribute("aria-busy"),
+		).toBe("true");
+		expect(box.readOnly).toBe(true);
+		expect(
+			(detail.getByRole("button", { name: "Merge" }) as HTMLButtonElement)
+				.disabled,
+		).toBe(true);
+
+		// Answered: the box closes and Send back says "Updating…".
+		sent.answer();
+		await waitFor(() =>
+			expect(
+				detail.queryByLabelText("What should the developer change?"),
+			).toBeNull(),
+		);
+		expect(
+			detail
+				.getByRole("button", { name: "Updating…" })
+				.getAttribute("aria-disabled"),
+		).toBe("true");
+
+		show(list());
+		expect(await screen.findByText("Sent back #321", {}, READ)).toBeTruthy();
+	});
+});

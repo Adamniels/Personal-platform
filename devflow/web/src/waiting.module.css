@@ -302,6 +302,16 @@
 	overflow-wrap: anywhere;
 }
 
+/* What an action ends with when GitHub did it and no read showed it within a
+ * minute: no error, so in the muted text and no alert. */
+.note {
+	margin: 0;
+	color: var(--text-2);
+	font-size: var(--text-small-size);
+	line-height: var(--text-small-line);
+	overflow-wrap: anywhere;
+}
+
 /* The comment box over its Send and Cancel. */
 .comment {
 	display: flex;

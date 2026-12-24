@@ -3,15 +3,17 @@
 // feature's head, asks first. The dialog reads what merging confirms, the pull request and its
 // commit, whether the review approved it, its open findings when it did not, and how many decisions
 // he has not answered, and the merge names the commit it showed, so a branch that moved on is
-// refused, never merged. A refusal is shown in words where the button is, and what it is on is read
-// again, and the nav bar asked to ask again. Every text came from the code host or the reviewer and
-// is shown as text. See "Merging a feature" in devflow/README.md.
-import { Button, Dialog, useToast } from "@platform/ui";
+// refused, never merged. The button says "Reading…" while the dialog is read; the dialog says
+// "Merging…" until the request answers, then closes, and the button "Updating…" until the page or
+// the list shows the feature merged, by src/acting.tsx, whose toast says it then. A refusal is shown
+// in words where the button is, and what it is on is read again. Every text came from the code host
+// or the reviewer and is shown as text. See "Merging a feature" in devflow/README.md.
+import { Button, Dialog } from "@platform/ui";
 import { type ReactNode, useId, useState } from "react";
+import { type Acting, MERGING, pressed, SaidLine } from "./acting";
 import { describe, EXPIRED, type LinkState, UNLINKED } from "./actions";
 import type { components } from "./api/schema";
 import { Inline } from "./format";
-import { askNavAgain } from "./nav-attention";
 import styles from "./waiting.module.css";
 
 export type FeatureMergeOffer = components["schemas"]["FeatureMergeOffer"];
@@ -34,7 +36,7 @@ export type FeatureMergeApi = {
 	) => Promise<void>;
 };
 
-export type MergeFeatureProps = {
+export type MergeFeatureProps<D> = {
 	project: string;
 	number: number;
 	offer: FeatureMergeOffer;
@@ -42,6 +44,12 @@ export type MergeFeatureProps = {
 	api: FeatureMergeApi;
 	/** Reads again what the button is on, the page or the list. */
 	reload: () => Promise<unknown>;
+	/** How the page acts, which follows the merge until it shows. */
+	acting: Acting<D>;
+	/** The feature's key in `acting`, which its send back shares. */
+	on: string;
+	/** Whether the page's data, as read, shows the feature merged. */
+	merged: (data: D) => boolean;
 	/** Whether the button is its view's one primary button. */
 	primary: boolean;
 	/** What follows the button in its row, such as Open on GitHub. */
@@ -74,18 +82,20 @@ export function reviewLine(confirmation: FeatureMergeConfirmation): string {
  * The button, why it cannot be pressed when the link is not usable, the
  * refusal of the last try, and, once pressed and read, the dialog.
  */
-export function MergeFeature({
+export function MergeFeature<D>({
 	project,
 	number,
 	offer,
 	link,
 	api,
 	reload,
+	acting,
+	on,
+	merged,
 	primary,
 	after,
 	lineId: givenLineId,
-}: MergeFeatureProps) {
-	const toast = useToast();
+}: MergeFeatureProps<D>) {
 	const ownLineId = useId();
 	const lineId = givenLineId ?? ownLineId;
 	const [reading, setReading] = useState(false);
@@ -94,9 +104,13 @@ export function MergeFeature({
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const line =
 		link === "none" ? UNLINKED : link === "needs_relink" ? EXPIRED : null;
+	// While it merges, or its send back is under way, the button says so or is
+	// locked.
+	const mine = pressed(acting.doing(on), "merge");
 
 	async function open() {
 		setReading(true);
+		acting.forget(on, "merge");
 		try {
 			setConfirmation(await api.loadFeatureMerge(project, number));
 			setRefusal(null);
@@ -109,31 +123,37 @@ export function MergeFeature({
 		}
 	}
 
+	/** Merges what the dialog showed: the dialog stays, saying "Merging…",
+	 * until the request answers, then closes; the button says "Updating…"
+	 * until the page shows the feature merged. */
 	async function merge(shown: FeatureMergeConfirmation) {
-		try {
-			await api.mergeFeature(project, number, shown.head_commit);
-			setRefusal(null);
-			toast.success(`Merged feature #${number}`);
-		} catch (error) {
-			setRefusal(describe(error));
-		}
+		setRefusal(null);
+		await acting.act(on, {
+			what: "merge",
+			number,
+			words: MERGING,
+			request: () => api.mergeFeature(project, number, shown.head_commit),
+			shows: merged,
+			toast: `Merged feature #${number}`,
+		});
 		setConfirmation(null);
-		await reload();
-		// Whatever it answered, a merge may change what needs the owner.
-		askNavAgain();
 	}
 
 	return (
 		<div className={styles.footer}>
-			{refusal === null ? null : (
-				<p className={styles.refusal} role="alert">
-					{refusal}
-				</p>
-			)}
+			<SaidLine
+				said={
+					refusal === null
+						? acting.said(on, "merge")
+						: { words: refusal, alert: true }
+				}
+			/>
 			<div className={styles.actions}>
 				<Button
 					kind={primary ? "primary" : "secondary"}
-					disabled={reading || link !== "linked"}
+					busy={reading || mine.busy}
+					busyLabel={reading ? "Reading…" : mine.busyLabel}
+					disabled={link !== "linked" || mine.locked}
 					aria-describedby={line === null ? undefined : lineId}
 					onClick={open}
 				>
@@ -152,6 +172,7 @@ export function MergeFeature({
 					open
 					title={`Merge feature #${number} into ${confirmation.into}?`}
 					confirmLabel="Merge"
+					busyLabel={MERGING}
 					onConfirm={() => merge(confirmation)}
 					onCancel={() => setConfirmation(null)}
 				>

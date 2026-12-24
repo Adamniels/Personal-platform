@@ -48,7 +48,7 @@ public static class BoardActing
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .WithName("actOnBoard")
             .WithSummary("Act on a card or a lane of the board, as the caller")
-            .WithDescription("Writes action on GitHub as the caller's linked GitHub account and never as the app, on number, a lane's parent or a card: start puts the pick-up label on, back_to_backlog takes it off, hold and release put the hold label on and take it off, review and unreview the review label, priority, with priority high, normal or low, puts priority: high or priority: low on and takes the other off, normal both off, and done closes the issue as completed. In order: 404 for a project or issue the caller does not have on the board, or an action that is none of these; 422 when priority is missing or none of the three; 409 when the board, on what is stored now, does not offer the action for number; 409 when GitHub is not linked or the link has expired, and 503 when its renewal got no answer; then GitHub is asked. A label already on, or already off, is success. 204 once written and the project read again. 409 when GitHub refuses, with its status and words; 503 when GitHub did not answer, after the project is read again. Without a valid token, 401 with an empty body; a change from another origin, 403.")
+            .WithDescription("Writes action on GitHub as the caller's linked GitHub account and never as the app, on number, a lane's parent or a card: start puts the pick-up label on, back_to_backlog takes it off, hold and release put the hold label on and take it off, review and unreview the review label, priority, with priority high, normal or low, puts priority: high or priority: low on and takes the other off, normal both off, and done closes the issue as completed. In order: 404 for a project or issue the caller does not have on the board, or an action that is none of these; 422 when priority is missing or none of the three; 409 when the board, on what is stored now, does not offer the action for number; 409 when GitHub is not linked or the link has expired, and 503 when its renewal got no answer; then GitHub is asked. A label already on, or already off, is success. 204 once written, as soon as GitHub has: the project read that shows it is asked for and not waited for, so it may not be stored yet. 409 when GitHub refuses, with its status and words; 503 when GitHub did not answer, after the project is read again. Without a valid token, 401 with an empty body; a change from another origin, 403.")
             .Produces(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -126,7 +126,8 @@ public static class BoardActing
             }
         }
 
-        await ActionEndpoints.ReadAgain(refresher, target.ProjectId, userId, time, cancellationToken);
+        // Done on GitHub: the read is asked for and goes on without this answer.
+        ActionEndpoints.ReadSoon(refresher, target.ProjectId, userId);
         return TypedResults.NoContent();
     }
 
