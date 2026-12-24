@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+
+{% block title %}Agent keys{% endblock %}
+
+{#- No `current`: the page is neither home nor a feature, so it names its own
+    crumb in the top bar, as /settings/password does. #}
+{% block nav %}<platform-nav crumb="Settings / Agents"></platform-nav>{% endblock %}
+
+{#- Next to `everything`, in the list and on the form. #}
+{%- macro everything_hint(id) -%}
+<span class="hint"{% if !id.is_empty() %} id="{{ id }}"{% endif %}>Only for a chat you sit in yourself. Agents that run on their own get read or change.</span>
+{%- endmacro %}
+
+{% block content %}
+<h1>Agent keys</h1>
+
+{#- The one answer that shows a key: to the making of it. Nothing else can,
+    since only its hash is kept. #}
+{%- if let Some(shown) = shown %}
+<section class="card new-key" aria-labelledby="new-key-title">
+  <h2 id="new-key-title">Your new key</h2>
+  <p class="notice" role="status">Key made for {{ shown.name }}.</p>
+  <p><code class="key">{{ shown.key }}</code></p>
+  <p class="muted">Copy it now and give it to the agent. It is not shown again. If you lose it, take it away and make a new one.</p>
+</section>
+{%- endif %}
+
+{%- if taken %}
+<p class="notice" role="status">Key taken away. It is no longer exchanged; a token it was already given works at most five more minutes.</p>
+{%- endif %}
+
+<div class="agent-keys">
+<section class="card keys" aria-labelledby="keys-title">
+  <h2 id="keys-title">Your keys</h2>
+  <p class="muted">Each key lets one agent use the platform as you, at its level. Taking a key away stops it at once; a token it was already given works at most five more minutes.</p>
+  <p class="muted">Someone who copies a key from a computer can use it until you take it away. The list shows when each key was last used, so a use you do not expect is a key to take away.</p>
+  {%- if keys.is_empty() %}
+  <p class="muted">No agent keys yet.</p>
+  {%- else %}
+  <ul class="key-rows">
+    {%- for key in keys %}
+    <li class="key-row">
+      <div class="key-what">
+        <p class="key-name">{{ key.name }} <span class="badge">{{ key.level }}</span>
+          {%- if key.expired %} <span class="status idle">Expired</span>{% endif %}</p>
+        <p class="key-meta"><time datetime="{{ key.made_at }}">{{ key.made }}</time> · {% if let Some(at) = key.used_at %}<time datetime="{{ at }}">{{ key.used }}</time>{% else %}{{ key.used }}{% endif %}</p>
+        {%- if key.everything %}
+        <p>{% call everything_hint("") %}{% endcall %}</p>
+        {%- endif %}
+      </div>
+      {#- No type, so the submit button's primary look stays the page's one: this is a destructive button. #}
+      <form method="post" action="/settings/agents/{{ key.id }}/take-away">
+        <button class="destructive" aria-label="Take away {{ key.name }}">Take away</button>
+      </form>
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+</section>
+
+{#- No field is ever filled in again: a refused form comes back empty, as on
+    /settings/password. #}
+<section class="card make-key" aria-labelledby="make-key-title">
+  <h2 id="make-key-title">Make a key</h2>
+  <form method="post" action="/settings/agents">
+    <div class="field">
+      <label>
+        Name
+        <input name="name" type="text" required maxlength="100" autocomplete="off"
+          {%- if self.error_on("name").is_some() %} aria-invalid="true" aria-describedby="name-error"{% endif %}>
+        <span class="hint">Which agent, and where, such as Claude on the laptop</span>
+      </label>
+      {%- if let Some(message) = self.error_on("name") %}
+      <p class="error" id="name-error" role="alert">Error: {{ message }}</p>
+      {%- endif %}
+    </div>
+    <fieldset class="field levels" role="radiogroup"
+      {%- if self.error_on("level").is_some() %} aria-invalid="true" aria-describedby="level-error"{% endif %}>
+      <legend>Level</legend>
+      <label class="level"><input name="level" type="radio" value="read" required> <span><span class="level-name">read</span> <span class="hint">Reads what you can read</span></span></label>
+      <label class="level"><input name="level" type="radio" value="change"> <span><span class="level-name">change</span> <span class="hint">Reads, and changes what you can change</span></span></label>
+      <label class="level"><input name="level" type="radio" value="everything" aria-describedby="hint-everything"> <span><span class="level-name">everything</span> {% call everything_hint("hint-everything") %}{% endcall %}</span></label>
+      {%- if let Some(message) = self.error_on("level") %}
+      <p class="error" id="level-error" role="alert">Error: {{ message }}</p>
+      {%- endif %}
+    </fieldset>
+    <div class="field">
+      <label>
+        Current password
+        <input name="current_password" type="password" required autocomplete="current-password"
+          {%- if self.error_on("current_password").is_some() %} aria-invalid="true" aria-describedby="current_password-error"{% endif %}>
+      </label>
+      {%- if let Some(message) = self.error_on("current_password") %}
+      <p class="error" id="current_password-error" role="alert">Error: {{ message }}</p>
+      {%- endif %}
+    </div>
+    <button type="submit">Make key</button>
+  </form>
+</section>
+</div>
+{% endblock %}

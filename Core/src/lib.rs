@@ -3,6 +3,7 @@
 
 pub mod accounts;
 pub mod agent_keys;
+pub mod agent_keys_page;
 pub mod agent_token;
 pub mod backup_status;
 pub mod cards;
@@ -186,6 +187,7 @@ pub fn app(state: AppState, origin: PublicOrigin) -> Router {
         .merge(registration::routes())
         .merge(reset::routes())
         .merge(change_password::routes())
+        .merge(agent_keys_page::routes())
         .merge(login::routes())
         .merge(refresh::routes())
         .merge(logout::routes());

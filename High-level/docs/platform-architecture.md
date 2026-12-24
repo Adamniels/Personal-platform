@@ -315,7 +315,7 @@ a feature and has no registry entry, so the link is fixed in `nav.js`, as Home a
 change a password are, rather than coming from `/api/nav`. The element itself is the top bar above
 the page: the crumb on the left, and on the right the account pill, the first letter of the email
 and the email, opening a menu with "Change password", to the core's `/settings/password`, and "Log
-out", to its logout page `/auth/logout`: links rather than forms, so the bar still only renders and
+out", to its logout page `/auth/logout`, with "Agent keys" between them, to `/settings/agents`: links rather than forms, so the bar still only renders and
 links, and both work from every feature's page without any of them changing. On phone the rail
 goes: the top bar gains the mark, the pill shows the letter alone, the theme toggle moves into its
 menu, and the links move to a tab bar at the bottom, where past five the first four show and More
