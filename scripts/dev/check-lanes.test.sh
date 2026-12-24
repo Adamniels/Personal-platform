@@ -162,5 +162,80 @@ check "a check that is stopped leaves nothing running" $([ "$started" = 4 ] && [
   "started $started, left $left"$'\n'"$(cat "$tmp/out")"
 pkill -f "sleep ${mark}" 2> /dev/null
 
+# --- An area queued first ------------------------------------------------------------------------
+# first: an area that takes a while, its start and end marked; after_first <me> <other>: an area
+# that fails when the first has not ended, then meets the other.
+cat >> "$tmp/areas.sh" << 'EOF'
+first() { touch "$T/first.start"; sleep 0.5; touch "$T/first.end"; echo first >> "$T/order"; }
+after_first() {
+  [ -e "$T/first.end" ] || { echo "$1 started before first ended"; return 1; }
+  meet "$@"
+}
+EOF
+memory $((8 * GiB))
+fresh
+lanes ". '$tmp/areas.sh'; lane_area 0 first first; lane_area 1 one after_first one two; lane_area 2 two after_first two one; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+check "an area queued first ends before any lane starts" \
+  $(grep -q '^rc=0$' "$tmp/out" && grep -q '^one met two$' "$tmp/out" && grep -q '^two met one$' "$tmp/out" \
+    && grep -q 'run at once' "$tmp/out" && [ "$(grep '^ok ' "$tmp/out" | cut -d' ' -f2 | tr '\n' ' ')" = "first one two " ] \
+    && [ "$(grep -n -m 1 "^end first: ok" "$tmp/out" | cut -d: -f1)" -lt "$(grep -n -m 1 '^start one$' "$tmp/out" | cut -d: -f1)" ]; echo $?) "$(cat "$tmp/out")"
+
+memory $((8 * GiB))
+fresh
+lanes ". '$tmp/areas.sh'; lane_area 0 bad fails bad; lane_area 1 one meet one two; lane_area 2 two meet two one; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+last_heading="$(grep '^=== ' "$tmp/out" | tail -n 1)"
+check "an area queued first that fails stops no other" \
+  $(grep -q '^rc=1$' "$tmp/out" && grep -q '^one met two$' "$tmp/out" && grep -q '^two met one$' "$tmp/out" \
+    && grep -q '^FAIL bad (' "$tmp/out" && grep -q '^ok one (' "$tmp/out" && grep -q '^ok two (' "$tmp/out" \
+    && [ "$last_heading" = "=== bad, failed" ] && [ "$(line_of "bad ran")" -gt "$(line_of "=== bad, failed")" ] \
+    && [ "$(line_of "bad ran")" -gt "$(grep -n '^end ' "$tmp/out" | tail -n 1 | cut -d: -f1)" ]; echo $?) "$(cat "$tmp/out")"
+
+memory $((6 * GiB - 1))
+fresh
+lanes ". '$tmp/areas.sh'; lane_area 1 a1 alone a1; lane_area 2 b1 alone b1; lane_area 0 zero alone zero; lane_area 1 a2 alone a2; lanes_run; echo \"rc=\$?\""
+check "little memory runs the first area, then the lanes in turn" \
+  $(grep -q '^rc=0$' "$tmp/out" && [ "$(tr '\n' ' ' < "$T/order")" = "zero a1 a2 b1 " ] && grep -q 'run in turn' "$tmp/out"; echo $?) \
+  "$(cat "$tmp/out"; cat "$T/order" 2> /dev/null)"
+
+memory $((8 * GiB))
+fresh
+mark="$((RANDOM + 40000))"
+cat > "$tmp/stopped-first.sh" << EOF
+set -uo pipefail
+. '$here/check-lanes.sh'
+. '$tmp/areas.sh'
+trap lanes_stop EXIT
+trap 'exit 1' INT TERM
+hang() { sleep ${mark}1 & setsid sleep ${mark}2 & touch "\$T/\$1"; wait; }
+lane_area 0 zero hang zero
+lane_area 1 one passes one
+lane_area 2 two passes two
+lanes_run
+EOF
+bash "$tmp/stopped-first.sh" > "$tmp/out" 2>&1 &
+check_pid=$!
+for _ in $(seq 1 100); do [ -e "$T/zero" ] && break; sleep 0.1; done
+started="$(pgrep -f "sleep ${mark}" | wc -l)"
+kill -TERM "$check_pid"
+wait "$check_pid"
+sleep 0.5
+left="$(ps -e -o stat= -o args= | grep -v '^Z' | grep -c "[s]leep ${mark}")"
+check "a check stopped during the first area leaves nothing running" \
+  $([ "$started" = 2 ] && [ "$left" = 0 ] && [ ! -e "$T/ran" ] && ! grep -q '^start one$\|^start two$' "$tmp/out"; echo $?) \
+  "started $started, left $left"$'\n'"$(cat "$tmp/out"; cat "$T/ran" 2> /dev/null)"
+pkill -f "sleep ${mark}" 2> /dev/null
+
+# The lines of check.sh that queue the core, run with fake areas: lane 0 when e2e runs, lane 1
+# before every other area of it when e2e does not.
+queues="$(sed -n '/^core_lane=/,/^done$/p' "$repo/.devflow/check.sh")"
+queued() { # <whether e2e runs>: the lane and name of each area queued, in order
+  bash -c "area() { case \"\$1\" in core | canary | brain | libs) echo true ;; e2e) echo $1 ;; esac; }
+    lane_area() { echo \"\$1 \$2\"; }
+    $queues" 2>&1 | tr '\n' ',' | sed 's/,$//'
+}
+check "the check queues the core first when e2e runs" \
+  $([ "$(queued true)" = "0 core,1 canary,1 brain,1 libs" ] && [ "$(queued false)" = "1 core,1 canary,1 brain,1 libs" ]; echo $?) \
+  "with e2e: $(queued true)"$'\n'"without: $(queued false)"$'\n'"$queues"
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

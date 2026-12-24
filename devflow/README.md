@@ -850,8 +850,10 @@ The Running now tab, `src/running.tsx`, shows a panel for each run under way of 
 projects, oldest first, from `GET /devflow/api/running`, see "What it serves". Its tab carries the
 number of busy workers, "Running now 2", the package's `Tabs` count as Waiting for you's, and none
 when no worker is busy; the list is read as the page loads and every minute for that count, and
-while the tab shows, its stream, `GET /devflow/api/running/events`, keeps it current. A panel is an
-`article` named by what it runs, `#51 Share a plan by link`, in the Card rule of `design/DESIGN.md`:
+while the tab shows, its stream, `GET /devflow/api/running/events`, keeps it current. The stream's
+list wins over a read that was under way when it came: the read is cancelled and its older answer
+never shown. A panel is an `article` named by what it runs, `#51 Share a plan by link`, in the Card
+rule of `design/DESIGN.md`:
 
 - the project's name as a `Badge`, the card's or the feature's number in the mono font and its
   title, or "Setting up" for a setup's run and "Checking the recipe" for a check, and a status label

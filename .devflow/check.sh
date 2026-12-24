@@ -18,14 +18,17 @@
 # How it runs. First the setup, what two areas would both do, done once: every frontend built,
 # every C# solution an area or e2e needs restored and built, and every service's migrations an area
 # or e2e needs run, so nothing is built twice at once into the same folder and no database migrated
-# by two at once; the areas then leave those steps out. Then the areas, in two lanes, by
-# scripts/dev/check-lanes.sh: the core, canary, the brain, the libraries and the C# services in one,
-# the scripts, the frontends and e2e in the other, each lane in this order, both on the one Postgres.
+# by two at once; the areas then leave those steps out. When e2e runs, the core then runs alone, in
+# lane 0, since e2e's `cargo run` shares the core's CARGO_TARGET_DIR: beside the core's build, in
+# the check of #657 on 2026-12-20, e2e's first tests failed twice, the core's area taking 679 s.
+# Then the areas, in two lanes, by scripts/dev/check-lanes.sh: the core when e2e does not run,
+# canary, the brain, the libraries and the C# services in one, the scripts, the frontends and e2e in
+# the other, each lane in this order, both on the one Postgres.
 # The lanes run at once when the worker's own memory limit is at least 6 GiB, and in turn otherwise,
 # so a worker with Dev flow's default of 2 GB runs as before; they also run in turn after a failed
-# setup, when each area does its own setup again. A line is printed as each area starts and ends,
-# an area's output when it passes, and the failed areas' output last, then a line per area. The
-# pictures in e2e/screenshots/ are emptied once, before the lanes part.
+# setup, when each area does its own setup again. A failed core stops no lane. A line is printed as
+# each area starts and ends, an area's output when it passes, and the failed areas' output last,
+# then a line per area. The pictures in e2e/screenshots/ are emptied once, before the lanes part.
 #
 # What it takes. A full check on 2026-12-14, on a worker with 6 GiB and 8 processors, took 754 s
 # with the lanes at once and 923 s in turn. The processors limit it: while Dev flow's C# tests and
@@ -33,7 +36,10 @@
 # 20 to 37, and the same work cost 4,640 processor seconds against 3,722 in turn, so each took
 # about half again as long, 513 s against 341 s and 581 s against 334 s. The memory peaked at the
 # 6 GiB limit, about 5.2 GiB of it the two areas', with up to 800 MiB swapped, as in turn, where
-# the core's build does the same; hence the 6 GiB at which the lanes run at once.
+# the core's build does the same; hence the 6 GiB at which the lanes run at once. On 2026-12-20, on
+# such a worker, with the core compiled anew, a full check took 832 s with the core beside the
+# lanes and 820 s with it alone first: the core took 87 s and 77 s, and lane 1, with Dev flow's
+# 556 s, is the longer either way, so the core first cost no time that could be measured.
 #
 #   bash .devflow/check.sh
 #
@@ -318,8 +324,13 @@ else
 fi
 
 # The lanes: the languages' tests in one, the scripts, the frontends and e2e in the other, both on
-# the one Postgres, at once when the worker has the memory; see scripts/dev/check-lanes.sh.
-for a in core canary brain libs; do
+# the one Postgres, at once when the worker has the memory; see scripts/dev/check-lanes.sh. When
+# e2e runs, the core runs alone before them, in lane 0, since e2e runs `cargo run` in the same
+# CARGO_TARGET_DIR the core's area compiles in, and beside it e2e's first tests failed.
+core_lane=1
+[ "$(area e2e)" = true ] && core_lane=0
+[ "$(area core)" = true ] && lane_area "$core_lane" core run_area core core_area
+for a in canary brain libs; do
   [ "$(area "$a")" = true ] && lane_area 1 "$a" run_area "$a" "${a}_area"
 done
 # Which of its tests each C# service runs, picked by scripts/ci/dotnet-tests.sh from the same paths:
