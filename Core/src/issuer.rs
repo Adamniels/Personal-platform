@@ -3,7 +3,7 @@
 //! verification, see "An escape hatch, kept deliberately" in
 //! docs/core-architecture.md.
 
-use crate::claims::{Claims, Wire};
+use crate::claims::{Claims, Holder, Wire};
 use crate::signing_key::SigningKey;
 use jsonwebtoken::{Algorithm, Header};
 use time::{Duration, OffsetDateTime};
@@ -35,16 +35,23 @@ impl Issuer {
         now: OffsetDateTime,
     ) -> String {
         let issued_at = now.unix_timestamp();
-        let claims = Claims {
+        self.sign(&Claims {
             account_id,
-            family_id,
             token_id: jti,
             issued_at,
             expires_at: issued_at + self.lifetime.whole_seconds(),
-        };
+            holder: Holder::User { family_id },
+        })
+    }
+
+    /// A token with exactly `claims`, a user's or an agent's, its expiry
+    /// included. The one place a token is signed; `issue` is a user's token
+    /// with the configured lifetime. Nothing in the core issues an agent's
+    /// token yet: the contract test signs the agent fixture with this.
+    pub fn sign(&self, claims: &Claims) -> String {
         let mut header = Header::new(Algorithm::EdDSA);
         header.kid = Some(self.key.key_id().to_owned());
-        jsonwebtoken::encode(&header, &Wire::from(&claims), self.key.encoding_key())
+        jsonwebtoken::encode(&header, &Wire::from(claims), self.key.encoding_key())
             .expect("the signing key was checked when it was loaded")
     }
 }
@@ -95,10 +102,10 @@ mod tests {
             claims,
             Claims {
                 account_id: account,
-                family_id: family,
                 token_id: jti,
                 issued_at: 1_800_000_000,
                 expires_at: 1_800_000_000 + 30 * 60,
+                holder: Holder::User { family_id: family },
             }
         );
     }

@@ -524,9 +524,10 @@ each one. `design/ui/README.md` says how a frontend uses it and what may go in i
 languages is tested by both sides against the same bytes, and those bytes belong to neither side's
 directory. The first is the token: the core's tests assert that it still produces the committed
 token exactly, and each feature's tests verify that token against the committed public keys. It
-holds public material only. It lives in `contracts/token/` as three files: `token.jwt`, the token
+holds public material only. It lives in `contracts/token/`: `token.jwt`, the token
 minted from fixed inputs and the RFC 8037 test seed; `jwks.json`, the key set as the core serves
-it for that key; and `claims.json`, the claims and key id a verifier should expect. Ed25519
+it for that key; `claims.json`, the claims and key id a verifier should expect; and
+`agent-token.jwt` and `agent-claims.json`, the same for an agent's token. Ed25519
 signatures are deterministic, so a change to the bytes fails the core's test, and the files are
 regenerated on purpose, with `UPDATE_CONTRACTS=1 cargo test --test token_contract` from `Core/`,
 and the diff reviewed; `contracts/README.md` says more. Continuous integration's change detection,
