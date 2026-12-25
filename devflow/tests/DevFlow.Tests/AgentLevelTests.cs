@@ -50,6 +50,36 @@ public sealed class AgentLevelTests
         "GET /devflow/api/waiting",
     ];
 
+    /// <summary>Every route open to an agent token at <c>change</c>, by method and pattern: the
+    /// board's actions the owner's table puts in its middle column, each a literal route of its own,
+    /// pausing and continuing, and reading a project again.</summary>
+    public static readonly IReadOnlyList<string> ChangeRoutes =
+    [
+        "POST /devflow/api/projects/{id:guid}/board/{number:int}/hold",
+        "POST /devflow/api/projects/{id:guid}/board/{number:int}/priority",
+        "POST /devflow/api/projects/{id:guid}/board/{number:int}/release",
+        "POST /devflow/api/projects/{id:guid}/board/{number:int}/review",
+        "POST /devflow/api/projects/{id:guid}/board/{number:int}/unreview",
+        "POST /devflow/api/projects/{id:guid}/refresh",
+        "PUT /devflow/api/paused",
+        "PUT /devflow/api/projects/{id:guid}/paused",
+    ];
+
+    /// <summary>Every route that names <c>everything</c>: the board's actions of the owner's last
+    /// column, which still refuse every agent token until the next card of #656 opens them.</summary>
+    public static readonly IReadOnlyList<string> EverythingRoutes =
+    [
+        "POST /devflow/api/projects/{id:guid}/board/{number:int}/back_to_backlog",
+        "POST /devflow/api/projects/{id:guid}/board/{number:int}/done",
+        "POST /devflow/api/projects/{id:guid}/board/{number:int}/start",
+    ];
+
+    /// <summary>Every route that names an agent policy, with the policy it names.</summary>
+    private static IEnumerable<(string Route, string? Policy)> Opened =>
+        ReadRoutes.Select(route => (route, (string?)PlatformAuthPolicies.ApiAtRead))
+            .Concat(ChangeRoutes.Select(route => (route, (string?)PlatformAuthPolicies.ApiAtChange)))
+            .Concat(EverythingRoutes.Select(route => (route, (string?)PlatformAuthPolicies.ApiAtEverything)));
+
     private static readonly string[] AgentPolicies = [PlatformAuthPolicies.ApiAtRead, PlatformAuthPolicies.ApiAtChange, PlatformAuthPolicies.ApiAtEverything];
 
     private static FakeIssue Issue(int number, IReadOnlyList<string>? labels = null, IReadOnlyList<int>? subIssues = null) => new(
@@ -108,10 +138,12 @@ public sealed class AgentLevelTests
         await using var routes = await Routes.Start();
         var project = await Staged(routes);
 
-        // Each route the read tools call names read, and no route names another level.
+        // Each route the read tools call names read, the change and everything routes name theirs,
+        // and no other route names a level.
         var endpoints = Endpoints(routes.App);
-        Assert.Equal(ReadRoutes, endpoints.Where(e => e.Policy is not null).Select(e => e.Route).Order(StringComparer.Ordinal));
-        Assert.All(endpoints.Where(e => e.Policy is not null), e => Assert.Equal(PlatformAuthPolicies.ApiAtRead, e.Policy));
+        Assert.Equal(
+            Opened.OrderBy(e => e.Route, StringComparer.Ordinal),
+            endpoints.Where(e => e.Policy is not null).OrderBy(e => e.Route, StringComparer.Ordinal));
 
         // Each answers a read token in the header as it answers the owner in the browser.
         var run = Guid.CreateVersion7();
@@ -199,9 +231,11 @@ public sealed class AgentLevelTests
             "GET /devflow/api/running/events",
             $"GET /devflow/api/projects/{project}/runs/{someId}/log/events",
             $"PUT /devflow/api/projects/{project}/schedules",
+            $"POST /devflow/api/projects/{project}/stop-now",
+            $"POST /devflow/api/projects/{project}/resume",
+            $"POST /devflow/api/projects/{project}/board/50/merge",
+            $"POST /devflow/api/projects/{project}/board/50/no_such_action",
             "PUT /devflow/api/time-zone",
-            "PUT /devflow/api/paused",
-            $"POST /devflow/api/projects/{project}/refresh",
         ];
         foreach (var level in new[] { Level.Read, Level.Change, Level.Everything })
         {
@@ -213,10 +247,10 @@ public sealed class AgentLevelTests
             }
         }
 
-        // And by what every route names: none outside the read routes names a level, so a route
+        // And by what every route names: none outside the opened routes names a level, so a route
         // added later is closed until a card opens it.
         var opened = Endpoints(routes.App).Where(e => e.Policy is not null).Select(e => e.Route).ToHashSet(StringComparer.Ordinal);
-        Assert.Subset(ReadRoutes.ToHashSet(StringComparer.Ordinal), opened);
+        Assert.Subset(Opened.Select(e => e.Route).ToHashSet(StringComparer.Ordinal), opened);
         foreach (var prefix in new[] { "/values", "/setup", "/github", "/machine", "/worker/", "/fake", "/display", "/attention", "/claude-login", "/api-key", "/placements", "/events" })
         {
             Assert.DoesNotContain(opened, route => route.Contains(prefix, StringComparison.Ordinal));
@@ -258,5 +292,142 @@ public sealed class AgentLevelTests
             ],
             settings.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.All(settings["trusted_logins"]!.AsArray(), login => Assert.Equal(["login", "mine"], login!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal)));
+    }
+
+    /// <summary>An agent at <paramref name="level"/> acts on the card or lane, as the MCP service's
+    /// Dev flow tools do, and the project's read it asks for is waited for.</summary>
+    private static Task<HttpContext> AgentActs(Jobs.Jobs jobs, int number, string action, Level level, string json = "{}") =>
+        jobs.Routes.App.AndRead(jobs.Routes.App.AsAgent("POST", $"/devflow/api/projects/{jobs.Project}/board/{number}/{action}", Contract.Agent(level), json), jobs.Project);
+
+    private static IReadOnlyList<FakeWrite> WritesSince(Jobs.Jobs jobs, int before) => [.. jobs.Fake.Writes(Jobs.Jobs.User).Skip(before)];
+
+    [Fact]
+    public async Task Board_change_actions_take_change_and_refuse_read()
+    {
+        // 20 is a card on its own, queued, by Boards.BoardActTests.World.
+        await using var jobs = await Jobs.Jobs.Start(Boards.BoardActTests.World(), signIn: true);
+        var table = new (string Action, string Body, string Label)[]
+        {
+            ("hold", "{}", "devflow-hold"),
+            ("release", "{}", "devflow-hold"),
+            ("review", "{}", "devflow-review"),
+            ("unreview", "{}", "devflow-review"),
+            ("priority", """{"priority": "high"}""", "priority: high"),
+        };
+        foreach (var (action, body, label) in table)
+        {
+            // A read token is refused by the route's level, with nothing written.
+            var before = jobs.Fake.Writes(Jobs.Jobs.User).Count;
+            var refused = await AgentActs(jobs, 20, action, Level.Read, body);
+            Assert.True(refused.Response.StatusCode == StatusCodes.Status403Forbidden, $"{action} answered a read token {refused.Response.StatusCode}");
+            Assert.Contains("change", await Harness.Body(refused), StringComparison.Ordinal);
+            Assert.Empty(WritesSince(jobs, before));
+
+            // A change token is answered as the owner is from the page.
+            var answer = await AgentActs(jobs, 20, action, Level.Change, body);
+            Assert.True(answer.Response.StatusCode == StatusCodes.Status204NoContent, $"{action} answered a change token {answer.Response.StatusCode} {await Harness.Body(answer)}");
+            Assert.Single(WritesSince(jobs, before), write => write.Label == label);
+        }
+
+        // An everything token holds too, each level taking the ones before it.
+        Assert.Equal(StatusCodes.Status204NoContent, (await AgentActs(jobs, 20, "hold", Level.Everything)).Response.StatusCode);
+
+        // What the board does not offer, or a priority that is none of the three, is refused as the
+        // owner's is.
+        Assert.Equal(StatusCodes.Status409Conflict, (await AgentActs(jobs, 20, "hold", Level.Change)).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, (await AgentActs(jobs, 20, "priority", Level.Change, """{"priority": "urgent"}""")).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Board_everything_actions_refuse_change()
+    {
+        // 30 is an open issue on its own, 20 a card on its own, 40 the owner's step, by
+        // Boards.BoardActTests.World: each offers the action below.
+        await using var jobs = await Jobs.Jobs.Start(Boards.BoardActTests.World(), signIn: true);
+        var before = jobs.Fake.Writes(Jobs.Jobs.User).Count;
+        foreach (var (number, action) in new[] { (30, "start"), (20, "back_to_backlog"), (40, "done") })
+        {
+            foreach (var level in new[] { Level.Read, Level.Change, Level.Everything })
+            {
+                var answer = await AgentActs(jobs, number, action, level);
+                Assert.True(answer.Response.StatusCode == StatusCodes.Status403Forbidden, $"{action} answered a {level.Name()} token {answer.Response.StatusCode}");
+            }
+        }
+
+        Assert.Empty(WritesSince(jobs, before));
+
+        // The owner, from the page, still does each.
+        foreach (var (number, action) in new[] { (30, "start"), (20, "back_to_backlog"), (40, "done") })
+        {
+            Assert.Equal(StatusCodes.Status204NoContent, (await Boards.BoardActTests.Act(jobs, number, action)).Response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Pause_resume_and_refresh_take_change()
+    {
+        await using var routes = await Routes.Start();
+        var project = await Staged(routes);
+        var bobs = await routes.Project(Routes.Bob, repository: 9002, name: "bobs");
+
+        async Task<JsonObject> Paused(string path) =>
+            JsonNode.Parse(await Harness.Body(await routes.App.Get(path, Contract.Token)))!.AsObject();
+
+        // Pausing everything, and continuing it.
+        Assert.Equal(StatusCodes.Status403Forbidden, (await routes.App.AsAgent("PUT", "/devflow/api/paused", Contract.Agent(Level.Read), """{"paused": true}""")).Response.StatusCode);
+        Assert.False((bool)(await Paused("/devflow/api/paused"))["paused"]!);
+        Assert.Equal(StatusCodes.Status204NoContent, (await routes.App.AsAgent("PUT", "/devflow/api/paused", Contract.Agent(Level.Change), """{"paused": true}""")).Response.StatusCode);
+        Assert.True((bool)(await Paused("/devflow/api/paused"))["paused"]!);
+        Assert.Equal(StatusCodes.Status204NoContent, (await routes.App.AsAgent("PUT", "/devflow/api/paused", Contract.Agent(Level.Change), """{"paused": false}""")).Response.StatusCode);
+        Assert.False((bool)(await Paused("/devflow/api/paused"))["paused"]!);
+
+        // Pausing one project, and continuing it; another user's is as missing as to the owner.
+        string Of(Guid id) => $"/devflow/api/projects/{id}/paused";
+        JsonNode? PausedAt(JsonObject list) => list["projects"]!.AsArray().Single(each => (Guid)each!["id"]! == project)!["paused_at"];
+        Assert.Equal(StatusCodes.Status403Forbidden, (await routes.App.AsAgent("PUT", Of(project), Contract.Agent(Level.Read), """{"paused": true}""")).Response.StatusCode);
+        Assert.Null(PausedAt(await Paused("/devflow/api/projects")));
+        Assert.Equal(StatusCodes.Status204NoContent, (await routes.App.AsAgent("PUT", Of(project), Contract.Agent(Level.Change), """{"paused": true}""")).Response.StatusCode);
+        Assert.NotNull(PausedAt(await Paused("/devflow/api/projects")));
+        Assert.Equal(StatusCodes.Status204NoContent, (await routes.App.AsAgent("PUT", Of(project), Contract.Agent(Level.Change), """{"paused": false}""")).Response.StatusCode);
+        Assert.Null(PausedAt(await Paused("/devflow/api/projects")));
+        Assert.Equal(StatusCodes.Status404NotFound, (await routes.App.AsAgent("PUT", Of(bobs), Contract.Agent(Level.Change), """{"paused": true}""")).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, (await routes.App.AsAgent("PUT", Of(project), Contract.Agent(Level.Change))).Response.StatusCode);
+
+        // Reading a project again.
+        var refresh = $"/devflow/api/projects/{project}/refresh";
+        Assert.Equal(StatusCodes.Status403Forbidden, (await routes.App.AsAgent("POST", refresh, Contract.Agent(Level.Read))).Response.StatusCode);
+        Assert.Contains((await routes.App.AsAgent("POST", refresh, Contract.Agent(Level.Change))).Response.StatusCode, new[] { StatusCodes.Status204NoContent, StatusCodes.Status202Accepted });
+        Assert.Equal(StatusCodes.Status404NotFound, (await routes.App.AsAgent("POST", $"/devflow/api/projects/{bobs}/refresh", Contract.Agent(Level.Change))).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_label_through_an_agent_is_written_as_the_owners_account()
+    {
+        await using var jobs = await Jobs.Jobs.Start(Boards.BoardActTests.World(), signIn: true);
+
+        // The owner holds 20 from the page, and releases it; an agent of his does the same.
+        var before = jobs.Fake.Writes(Jobs.Jobs.User).Count;
+        Assert.Equal(StatusCodes.Status204NoContent, (await Boards.BoardActTests.Act(jobs, 20, "hold")).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status204NoContent, (await Boards.BoardActTests.Act(jobs, 20, "release")).Response.StatusCode);
+        var fromThePage = WritesSince(jobs, before);
+
+        before = jobs.Fake.Writes(Jobs.Jobs.User).Count;
+        Assert.Equal(StatusCodes.Status204NoContent, (await AgentActs(jobs, 20, "hold", Level.Change)).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status204NoContent, (await AgentActs(jobs, 20, "release", Level.Change)).Response.StatusCode);
+        var throughAnAgent = WritesSince(jobs, before);
+
+        // The same writes, each with the owner's linked account and none as the app.
+        Assert.Equal(
+            [("label_added", 20, "devflow-hold", Jobs.Jobs.Owner, (string?)null), ("label_removed", 20, "devflow-hold", Jobs.Jobs.Owner, (string?)null)],
+            throughAnAgent.Select(write => (write.Kind, write.Number, write.Label, write.By, write.Purpose)));
+        Assert.Equal(
+            fromThePage.Select(write => (write.Kind, write.Number, write.Label, write.By, write.Purpose)),
+            throughAnAgent.Select(write => (write.Kind, write.Number, write.Label, write.By, write.Purpose)));
+
+        // So the hold label an agent put on is a trusted account's: the card is held, and the board
+        // offers releasing it rather than holding it again.
+        Assert.Equal(StatusCodes.Status204NoContent, (await AgentActs(jobs, 20, "hold", Level.Change)).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status409Conflict, (await AgentActs(jobs, 20, "hold", Level.Change)).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status204NoContent, (await AgentActs(jobs, 20, "release", Level.Change)).Response.StatusCode);
     }
 }

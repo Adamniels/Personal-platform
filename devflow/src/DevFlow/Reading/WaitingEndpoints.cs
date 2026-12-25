@@ -9,7 +9,8 @@ namespace DevFlow.Reading;
 
 /// <summary>
 /// What waits, over HTTP, under the <c>Api</c> policy and the origin check: the list as stored, and
-/// asking for a project to be read now. See "What waits" in devflow/README.md.
+/// asking for a project to be read now, which take an agent token at <c>read</c> and <c>change</c>
+/// too. See "What waits" and "Agents" in devflow/README.md.
 /// </summary>
 public static class WaitingEndpoints
 {
@@ -29,7 +30,7 @@ public static class WaitingEndpoints
             .Produces(StatusCodes.Status401Unauthorized);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/refresh", Refresh)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtChange)
             .WithName("refreshProject")
             .WithSummary("Read a project from GitHub now")
             .WithDescription("204 once it has been read, whether or not GitHub answered, which the list then says; 202 when the read is still under way after 10 seconds, and it goes on. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.")

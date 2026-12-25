@@ -2670,7 +2670,11 @@ changes is Dev flow's own, and is shown at once.
 
 **`POST /devflow/api/projects/{id}/board/{number}/{action}`** takes every action the board offers
 but merging and sending back, which keep their routes above, on `number`, a lane's parent or a
-card. It is `BoardActing`, in `src/DevFlow/Boards/`, under the same policy and origin check. Each
+card. It is `BoardActing`, in `src/DevFlow/Boards/`, under the same origin check. Each action is
+also mapped as a literal route of its own, `…/board/{number}/hold` and so on, which routing
+prefers, so each names the level an agent token needs for it by "Agents" below; the route with
+`{action}`, the one in the schema, is then reached only by a word that is no action, and answers
+`404`, and the owner's page is answered the same either way. Each
 action is a label put on or taken off, or the issue closed, as the caller with his linked token,
 through `ICodeHost.Label`, `Unlabel` and `Close`, and never as the app; a label he puts on is by his
 login, so it counts as a trusted account's by the rule in "Trusted accounts", and nothing else is
@@ -2690,6 +2694,7 @@ normal priority, never carrying both. It checks, in this order, and answers the 
 
 | Answer | Title | When |
 |---|---|---|
+| `403` | Not open to agents yet | `start`, `back_to_backlog` or `done` from an agent token, whatever its level, until the next card of #656 opens them; a token below the action's level gets the level's plain `403` before this. |
 | `404` | No such action | `action` is none of the eight, `merge` and `send_back` among them. |
 | `404` | No such issue | The caller has no such project, or no lane or card with that number on its board, another user's included. |
 | `422` | The request breaks a rule | `priority` without `priority` being `high`, `normal` or `low`. |
@@ -7772,6 +7777,8 @@ exchanged for, in the `Authorization` header and with no `Origin`, see `agents/R
 route names the lowest level it takes, by "How a route names a level" in
 `libs/dotnet/PlatformAuth/README.md`: `PlatformAuthPolicies.ApiAtRead` instead of `Api`, or
 `ReadRoute` instead of `Route` in `Projects/ProjectEndpoints.cs` and `Workers/WorkerEndpoints.cs`.
+The board's one action route names a level per action by mapping each action as a literal route
+of its own with its own policy, `BoardActing.LevelOf`, never by reading the level in the handler.
 The levels are the columns of the owner's table in the feature "Access for Claude and other
 agents", #656, row Development flow. A route answers an agent token exactly as it answers the
 owner, for the owner's own projects alone:
@@ -7779,10 +7786,13 @@ owner, for the owner's own projects alone:
 | Level  | Routes                                                                                          |
 | ------ | ----------------------------------------------------------------------------------------------- |
 | `read` | `GET /devflow/api/projects`, and under `/devflow/api/projects/{id}`: `/board`, `/cards`, `/cards/{number}`, `/features/{number}`, `/features/{number}/merge` (the merge's confirmation, not the merge), `/runs/{run}/log` (not `/log/events`), `/schedules`, `/workers` and `/settings`; `GET /devflow/api/waiting`, `/running` (not `/running/events`), `/usage`, `/status`, `/paused` and `/time-zone` |
+| `change` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/hold`, `/release`, `/review`, `/unreview` and `/priority`, each written on GitHub as the owner's linked account as from the page, and `POST /refresh`; `PUT /devflow/api/paused` and `PUT /devflow/api/projects/{id}/paused`, pausing and continuing |
+| `everything` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/start`, `/back_to_backlog` and `/done`, which still answer every agent token `403` "Not open to agents yet" until the next card of #656 opens them |
 
 Every other route names no level, so an agent token is no token there and gets `401`, as without
-one: every change, the live streams, and what the owner never lets an agent near, the project's
-values, its setup, the GitHub link and the repositories to connect, connecting and disconnecting a
+one: every other change, stopping a project now and `POST …/resume`, which accepts commits on the
+default branch rather than continuing a pause, among them; the live streams; and what the owner
+never lets an agent near, the project's values, its setup, the GitHub link and the repositories to connect, connecting and disconnecting a
 project, the machines and their enrollment, placements, worker memory, the Claude login and the
 API key, the fake worker and the fake's addresses, the front page's display and the nav bar's
 attention. The worker and machine routes take only their own keys. A project's settings hold no
@@ -7791,7 +7801,8 @@ leave it out of the answer to an agent token, rather than the tool hiding it. A 
 stays closed to agents until a card names its level, and an agent token in the cookie is no token
 anywhere. `tests/DevFlow.Tests/AgentLevelTests.cs` signs agent tokens at each level with a key of
 the tests' own, which the stub core serves beside the committed key set, and checks every route
-the app maps against the list above.
+the app maps against the list above, and that a label put on through an agent is written as the
+owner's linked account, the same writes as from the page.
 
 ## Libraries Dev flow is built on
 
