@@ -206,7 +206,8 @@ internal sealed class Harness : IAsyncDisposable
     /// <param name="review">Review, answered from memory, when a test gives one.</param>
     /// <param name="brain">The brain, answered from memory, when a test gives one.</param>
     /// <param name="devflow">Dev flow, answered from memory, when a test gives one.</param>
-    public static async Task<Harness> Start(IReadOnlyList<Type>? tools = null, Uri? reviewUrl = null, FakeReview? review = null, FakeBrain? brain = null, FakeDevflow? devflow = null)
+    /// <param name="waits">How long the services have to answer, the service's own when null.</param>
+    public static async Task<Harness> Start(IReadOnlyList<Type>? tools = null, Uri? reviewUrl = null, FakeReview? review = null, FakeBrain? brain = null, FakeDevflow? devflow = null, Calls.ServiceWaits? waits = null)
     {
         var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(1_800_000_000));
         var core = new FakeCore(clock);
@@ -221,6 +222,11 @@ internal sealed class Harness : IAsyncDisposable
             builder.Services.AddSingleton<TimeProvider>(clock);
             builder.Services.AddSingleton(new KeyCache(new HttpClient(core, disposeHandler: false), settings.CoreUrl, clock));
             builder.Services.AddHttpClient(Keys.KeyExchange.ClientName).ConfigurePrimaryHttpMessageHandler(() => core);
+            if (waits is not null)
+            {
+                builder.Services.AddSingleton(waits);
+            }
+
             if (review is not null)
             {
                 builder.Services.AddHttpClient(Calls.PlatformServices.ClientName(Calls.PlatformService.Review)).ConfigurePrimaryHttpMessageHandler(() => review);

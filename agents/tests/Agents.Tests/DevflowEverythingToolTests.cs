@@ -183,6 +183,27 @@ public sealed class DevflowEverythingToolTests
     }
 
     [Fact]
+    public async Task Devflow_merge_waits_for_a_slow_github_and_never_says_a_merge_it_did_not_see_failed()
+    {
+        // Dev flow's merge waits on GitHub before it answers. The tool waits for it longer than a
+        // read is given, so a slow GitHub is a merge done, not Dev flow down.
+        var devflow = Accepting();
+        devflow.Delay = sent => sent.Method == "POST" ? TimeSpan.FromMilliseconds(600) : TimeSpan.Zero;
+        await using var agents = await Harness.Start(devflow: devflow, waits: new(Read: TimeSpan.FromMilliseconds(300), Change: TimeSpan.FromSeconds(2)));
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Everything));
+
+        Assert.Contains("Merged card #20", await Text(client, "devflow_merge", new() { ["number"] = 20, ["head_commit"] = Head }), StringComparison.Ordinal);
+
+        // When even that wait runs out, the answer says the merge may have gone through and has
+        // it read before anything is tried again, so the owner is not asked to approve it twice.
+        devflow.Delay = sent => sent.Method == "POST" ? TimeSpan.FromSeconds(6) : TimeSpan.Zero;
+        var unknown = await Error(client, "devflow_merge", new() { ["number"] = 20, ["head_commit"] = Head });
+        Assert.Contains("Dev flow did not answer in time", unknown, StringComparison.Ordinal);
+        Assert.Contains("may still have happened", unknown, StringComparison.Ordinal);
+        Assert.DoesNotContain("try this one again later", unknown, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Devflow_card_shows_the_commit_a_card_merges_at()
     {
         var devflow = Accepting();

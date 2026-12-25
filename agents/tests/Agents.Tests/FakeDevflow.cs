@@ -27,6 +27,10 @@ internal sealed class FakeDevflow : HttpMessageHandler
     /// they say.</summary>
     public Func<FakeReview.Sent, HttpResponseMessage?> Answer { get; set; } = _ => null;
 
+    /// <summary>How long Dev flow takes to answer a request, as a route that waits by design does:
+    /// none unless a test says.</summary>
+    public Func<FakeReview.Sent, TimeSpan> Delay { get; set; } = _ => TimeSpan.Zero;
+
     /// <summary>What a GET of each path and query answers, with 200.</summary>
     public ConcurrentDictionary<string, JsonNode> Routes { get; } = new(StringComparer.Ordinal);
 
@@ -42,6 +46,11 @@ internal sealed class FakeDevflow : HttpMessageHandler
         var json = request.Content is null ? null : JsonNode.Parse(await request.Content.ReadAsStringAsync(cancellationToken));
         var sent = new FakeReview.Sent(request.Method.Method, path, request.Headers.Authorization?.Parameter, request.Headers.Contains("Origin"), json);
         _sent.Enqueue(sent);
+        if (Delay(sent) is var delay && delay > TimeSpan.Zero)
+        {
+            await Task.Delay(delay, cancellationToken);
+        }
+
         if (Answer(sent) is { } answer)
         {
             return answer;

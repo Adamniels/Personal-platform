@@ -176,4 +176,23 @@ public sealed class DevflowChangeToolTests
 
         Assert.Equal([("POST", FakeDevflow.Project("/refresh"), null), ("POST", FakeDevflow.Project("/refresh"), null)], Changes(devflow));
     }
+
+    [Fact]
+    public async Task Devflow_refresh_waits_for_dev_flow_longer_than_a_read_is_given()
+    {
+        // Dev flow's refresh waits for the read before it answers, by design, and answers 202 when
+        // the read takes longer than its own wait. The tool waits for that answer, though it comes
+        // later than a read's would have to, and says the read goes on, not that Dev flow is down.
+        var devflow = Accepting();
+        devflow.Answer = sent => sent.Method == "POST" ? new HttpResponseMessage(HttpStatusCode.Accepted) : null;
+        devflow.Delay = sent => sent.Method == "POST" ? TimeSpan.FromMilliseconds(600) : TimeSpan.Zero;
+        await using var agents = await Harness.Start(devflow: devflow, waits: new(Read: TimeSpan.FromMilliseconds(300), Change: TimeSpan.FromSeconds(10)));
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Change));
+
+        Assert.Contains("still reading", await Text(client, "devflow_refresh", new()), StringComparison.Ordinal);
+
+        // A read that takes longer than a read is given is Dev flow not answering in time.
+        devflow.Delay = sent => sent.Method == "GET" ? TimeSpan.FromSeconds(3) : TimeSpan.Zero;
+        Assert.Contains("Dev flow did not answer in time", await Error(client, "devflow_board", new()), StringComparison.Ordinal);
+    }
 }

@@ -349,10 +349,17 @@ at each service's own address, never the proxy's, with the request's agent token
 token in the header. These are the service's declared calls, "Declared calls" in
 `High-level/docs/feature-contract.md`; nothing calls the MCP service.
 
-A service that does not answer within 10 seconds, or answers 5xx, throws `ServiceDownException`,
-which the SDK makes that tool's error answer, naming the service: "Review did not answer, so this
-tool could not run." The service itself and every other tool keep working. Any other answer, a
-refusal included, is the tool's to read and explain.
+A service that does not answer in time, or answers 5xx, throws `ServiceDownException`, which the
+SDK makes that tool's error answer, naming the service: "Review did not answer, so this tool could
+not run." The service itself and every other tool keep working. Any other answer, a refusal
+included, is the tool's to read and explain.
+
+In time is `ServiceWaits`: 10 seconds for a read, a GET, and 2 minutes for a change, any other
+method. A change gets longer because some wait on purpose: Dev flow's refresh waits up to its own
+10 seconds for the read before it answers 202, and its merge waits for GitHub to merge and then
+reads the project again. A change that gets no answer in time may still have happened, so its
+answer says that, and says to read it again before trying it again. It never says the change
+failed, so the owner is not asked to approve a merge twice.
 
 ## Settings
 
