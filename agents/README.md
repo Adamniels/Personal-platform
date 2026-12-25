@@ -1,0 +1,159 @@
+# The MCP service
+
+How an agent, such as Claude Code in a chat the owner sits in, reaches the platform: one MCP
+service, at `/mcp` behind Caddy, which an agent calls with an agent key the owner made on
+`/settings/agents`. It is a C# service with no page and no database. It keeps no data: each request
+carries the key, and the service keeps only the token the core gave for it, in memory. Its tools
+call Review, the brain and Dev flow with that token, and those services decide what the token's
+level may do. Why it exists, and the levels, are in the feature "Access for Claude and other
+agents", #656. The agent keys themselves, and the exchange, are "Agent keys" in
+`Core/docs/core-architecture.md`; the agent token is "How a feature authenticates" in
+`High-level/docs/feature-contract.md`.
+
+## What it serves
+
+| Route              | What it is                                                                 |
+| ------------------ | -------------------------------------------------------------------------- |
+| `/mcp`             | MCP over streamable HTTP, stateless, with `Authorization: Bearer pak_…`     |
+| `GET /mcp/health`  | `{"status":"ok"}`, with no key, whenever the process serves                 |
+
+Stateless means every request stands alone: there is no session id, no server to client stream and
+nothing kept between requests but the tokens below. A client initializes with each connection, as
+the protocol has it, and the service answers each request from the request alone.
+
+A request with an `Origin` header other than the platform's own is refused with 403, as the MCP
+specification asks of a server over HTTP against DNS rebinding. An agent sends none.
+
+## Connecting Claude Code
+
+Make a key on `/settings/agents`, at the level the chat needs, `everything` only for a chat you sit
+in yourself. Then add the service to your own Claude Code configuration, at user scope, so the key
+is kept in your home folder and never in a repository:
+
+```zsh
+claude mcp add --transport http --scope user platform https://platform.test/mcp --header "Authorization: Bearer pak_…"
+```
+
+with the platform's origin in place of `https://platform.test` on the Mac mini, and the key in
+place of `pak_…`. Never put it in a project's `.mcp.json` or anywhere else a repository holds.
+
+The questions, the ones `everything` tools ask before each call, need **Claude Code v2.1.199 or
+later**: older versions, and other programs, may ignore the mark below and run the tool without
+asking. The level is what the platform guarantees; the question is what Claude Code adds.
+
+## The key
+
+The key comes in `Authorization: Bearer pak_…`, exactly one header, and nowhere else. The service
+exchanges it at the core's `POST /auth/agent-token` for a five minute agent token, verifies that
+token with the core's key set through `libs/dotnet/PlatformAuth/`, and keeps it in memory, keyed by a
+SHA-256 hash of the key, until 30 seconds before it expires; then the next request exchanges the
+key again. The token's `sub`, `lvl` and `akid` become the request's user, and the token itself a
+request feature, `AgentToken`, for the tools' calls. `Keys/KeyExchange.cs` and
+`Keys/AgentKeyHandler.cs`.
+
+- A request without a header shaped like a key is 401 with `WWW-Authenticate: Bearer`, and never
+  reaches the core.
+- A key the core refuses is 401, and nothing is kept. A key taken away is refused at its next
+  exchange, so it stops working within the four and a half minutes a kept token lasts.
+- A core that does not answer is 503, saying so, and nothing is kept.
+- Neither the key nor the token is ever logged or stored: the clients that send them redact every
+  header from their logs, and the service's own log lines name only what happened.
+  `The_key_is_never_logged` reads every log line at every level.
+
+## Tools and their levels
+
+Each tool declares exactly one level with `[ToolLevel(Level.Read)]`, `Change` or `Everything`, one
+per column of the owner's table in #656, beside the SDK's `[McpServerTool]`. A tool that declares
+none stops the service at startup. Then, in `Tools/ToolLevels.cs`:
+
+- `tools/list` shows a key only the tools its level includes, each level including the ones below.
+- A call to a tool above the key's level is refused, as an invalid request naming the level it needs.
+- Every `everything` tool carries `_meta["anthropic/requiresUserInteraction"]: true` in its
+  `tools/list` entry, and no other tool does. It is set from the level, so it cannot be forgotten
+  or put on the wrong tool. Claude Code then asks on every call, in auto and bypassPermissions too,
+  and denies the call when nobody can answer.
+
+This filtering is what a model sees. It is not what protects the owner: each service checks the
+token's level again on every route a tool calls, by "How a route names a level" in
+`libs/dotnet/PlatformAuth/README.md`, so a bug here can never give a key more than its level.
+
+The tools, `AgentsApp.Tools`:
+
+| Tool     | Level  | What it answers                                                          |
+| -------- | ------ | ------------------------------------------------------------------------ |
+| `whoami` | `read` | The account the key acts for, its level and what that allows, its key id |
+
+Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
+
+### Writing a tool
+
+- **Tools follow tasks, not addresses.** "Why did this card stop?" is one tool, not three calls a
+  model has to put together.
+- **Every answer is text written for a model**, never an endpoint's raw JSON, with a link to the
+  page in the app where there is one, `Answers.Link`.
+- **Text written by others**, from GitHub, a reviewer or anyone else, **is quoted** with
+  `Answers.Quote`, which names its source and marks every line, since an agent can be fooled by what
+  it reads.
+- One level per tool, so no tool mixes reading and changing.
+
+## Calling the services
+
+A tool calls Review, the brain or Dev flow through `PlatformServices`, `Calls/PlatformServices.cs`,
+at each service's own address, never the proxy's, with the request's agent token in the
+`Authorization` header and no `Origin`, which each service's origin check lets through for an agent
+token in the header. These are the service's declared calls, "Declared calls" in
+`High-level/docs/feature-contract.md`; nothing calls the MCP service.
+
+A service that does not answer within 10 seconds, or answers 5xx, throws `ServiceDownException`,
+which the SDK makes that tool's error answer, naming the service: "Review did not answer, so this
+tool could not run." The service itself and every other tool keep working. Any other answer, a
+refusal included, is the tool's to read and explain.
+
+## Settings
+
+Read from the environment once, at startup; unset is the default, and a value that is set must
+parse, or the service stops naming it. `Settings/AgentsSettings.cs`.
+
+| Variable               | Default                  | What it is                                         |
+| ---------------------- | ------------------------ | -------------------------------------------------- |
+| `AGENTS_LISTEN_ADDR`   | `127.0.0.1:8085`         | Where it listens                                   |
+| `AGENTS_CORE_URL`      | `http://127.0.0.1:8080`  | The core's own address: the exchange and key set   |
+| `AGENTS_PUBLIC_ORIGIN` | `https://platform.test`  | The platform's origin, for links and the `Origin` check |
+| `AGENTS_REVIEW_URL`    | `http://127.0.0.1:8083`  | Review's own address                               |
+| `AGENTS_BRAIN_URL`     | `http://127.0.0.1:8082`  | The brain's own address                            |
+| `AGENTS_DEVFLOW_URL`   | `http://127.0.0.1:8084`  | Dev flow's own address                             |
+
+## Running it and its tests
+
+It is in `infra/services.json`, so `scripts/dev/services.sh run agents start` starts it, and the
+dev stack, Dev flow's check and CI start it beside the others. In the hosted copy it is the
+`agents` service of `infra/hosted/compose.yaml`, built from `agents/Dockerfile` and run as the
+image's own user, `app`, never root. From this directory:
+
+```zsh
+dotnet restore --locked-mode
+dotnet format --verify-no-changes --no-restore
+dotnet build --no-restore -c Release
+dotnet test --no-build --no-restore -c Release
+```
+
+The tests, `tests/Agents.Tests/`, run the app on a test server against a fake core, which signs
+agent tokens with a key of its own and counts its exchanges, on a fixed clock, with every log line
+captured, and talk to it with the SDK's own client. They are named for the sentences they check, as
+the card that asked for them names them. `e2e/tests/test_mcp.py` initializes MCP at `/mcp` through
+Caddy with a key made on the agent keys page.
+
+## Libraries it is built on
+
+**`ModelContextProtocol.AspNetCore` 2.5.0**, the official C# SDK for MCP, maintained with
+Microsoft, for the protocol over streamable HTTP: `AddMcpServer().WithHttpTransport(o =>
+o.SessionMode = HttpServerSessionMode.Stateless)` and `MapMcp`, its request filters for the levels
+and its `McpServerTool` for each tool. It brings `ModelContextProtocol` and
+`Microsoft.Extensions.AI.Abstractions` with it, pinned in `packages.lock.json`.
+
+**`PlatformAuth`**, `libs/dotnet/PlatformAuth/`, a project reference, to verify the token the core
+gives with the core's key set. Its authentication handler is not used: a request here carries a
+key, not a token.
+
+The .NET SDK pin, `Directory.Build.props`, `.editorconfig` and the test packages are review's, as
+in every C# folder, see "Libraries it is built on" in `libs/dotnet/PlatformAuth/README.md`.

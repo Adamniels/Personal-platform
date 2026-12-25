@@ -39,6 +39,13 @@ platform.test {
 		reverse_proxy host.docker.internal:8082
 	}
 
+	# The MCP service, the way an agent reaches the platform with its key. It
+	# is a service, not a feature, and has no entry in features.toml.
+	@mcp path /mcp /mcp/*
+	handle @mcp {
+		reverse_proxy host.docker.internal:8085
+	}
+
 	# The design folder, mounted at /srv/design, serves exactly these paths
 	# and nothing else under /design/: not DESIGN.md, not reference/. A slice
 	# that needs another path adds it here. no-cache so a browser revalidates

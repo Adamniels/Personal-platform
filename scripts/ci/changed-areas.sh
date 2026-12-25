@@ -11,8 +11,8 @@
 # until it has a rule of its own; changed-areas.test.sh fails for any tracked file no rule names.
 #
 #   documentation nothing reads  nothing: docs/, High-level/, desk/, a service's docs/, and the
-#                                README of devflow/, review/, e2e/, contracts/, infra/, infra/hosted/
-#                                and libs/dotnet/. The READMEs of canary/, Brain/ and
+#                                README of devflow/, review/, agents/, e2e/, contracts/, infra/,
+#                                infra/hosted/ and libs/dotnet/. The READMEs of canary/, Brain/ and
 #                                libs/python/platform-auth/ are read by their pyproject.toml, so
 #                                they run as their folder does.
 #   a service's folder           its area and e2e, the folders and areas read from the manifest
@@ -150,7 +150,7 @@ place() {
   # Documentation nothing reads.
   case "$path" in
     docs/* | High-level/* | desk/* | \
-      devflow/README.md | review/README.md | e2e/README.md | contracts/README.md | \
+      devflow/README.md | review/README.md | agents/README.md | e2e/README.md | contracts/README.md | \
       infra/README.md | infra/hosted/README.md | libs/dotnet/README.md) doc=true ;;
   esac
   while read -r dir area; do
