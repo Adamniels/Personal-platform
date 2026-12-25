@@ -231,8 +231,10 @@ carries the agent key's id, `agent_key_id`, written by the brain from the verifi
 taken from a body, so an agent can neither leave the mark off nor forge another's. An item's new
 version carries it over from the one it supersedes, so an entry first made through an agent still
 says so after the owner corrects it in the app, and an edit through another key marks the new
-version with that key. Nothing changes or removes the mark. Why: an agent reads text it did not
-write, a web page, a card, a review, and can be fooled by it into proposing something, and the
+version with that key. Listing by a key finds every version made through it and every later
+version of its entry, whatever key or app made that one, so a key's entry stays findable by it
+after another agent edits it. Nothing changes or removes the mark. Why: an agent reads text it did
+not write, a web page, a card, a review, and can be fooled by it into proposing something, and the
 owner can approve a call without reading it closely. If that happens, he finds everything that came
 through that key, `agent_key=<id>` on the item list and the timeline, and retires it, as he would
 any entry: nothing is destroyed, see "Nothing is destroyed, and only the owner retires". The

@@ -578,13 +578,19 @@ async def listing(
     alias is about its target, and asking for an alias asks for the target.
     Only the topic itself matches, not those under it. A name matches
     without letter case. A subject the user does not have matches nothing.
-    With `agent_key`, only the items marked with that agent key: made
-    through it, or a later version of one that was."""
+    With `agent_key`, only the versions that came through that agent key:
+    each made through it, and every later version of its entry, whoever
+    made that one. A later version marked with another key is still found
+    by the first, so all that came through one key is found while its entry
+    lasts, see "Through an agent" in docs/trust-model.md."""
     cursor = await conn.execute(
         f"SELECT {COLUMNS} FROM items i"
         " WHERE (%(kind)s::text IS NULL OR i.kind = %(kind)s)"
         " AND (%(status)s::text IS NULL OR i.status = %(status)s)"
-        " AND (%(agent_key)s::uuid IS NULL OR i.agent_key_id = %(agent_key)s::uuid)"
+        " AND (%(agent_key)s::uuid IS NULL OR EXISTS ("
+        "  SELECT FROM items a WHERE a.lineage_id = i.lineage_id"
+        "  AND a.agent_key_id = %(agent_key)s::uuid"
+        "  AND (a.created_at, a.id) <= (i.created_at, i.id)))"
         f" AND {SUBJECT_FILTERS}"
         " ORDER BY i.created_at DESC, i.id DESC",
         {
@@ -1024,7 +1030,6 @@ async def mark_contradicting(
     other: UUID,
     *,
     now: datetime,
-    through: UUID | None = None,
 ) -> Relation:
     """Marks the current user's claims `item_id` and `other` as contradicting
     each other at `now`, and returns the relation, a `contradicts` from the
@@ -1071,7 +1076,6 @@ async def mark_contradicting(
             f' and "{_cut(against.content, EDIT_QUOTE_MAX)}"',
             f"contradicted:{uuid7()}",
             {"item": str(item_id), "contradicts": str(other)},
-            through,
         ),
         now=now,
     )

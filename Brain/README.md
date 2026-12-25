@@ -384,9 +384,10 @@ as they do for the app: an entry is `asserted`, the owner's, and an edit or a re
 same judgment event. Every item and event made through an agent carries `agent_key_id`, the agent
 key its token names, written by the brain from the verified token and refused in a body; an item's
 new version carries it over from the one it supersedes, so the owner's later edit in the app keeps
-it, and an edit through another agent marks the new version with that key. Neither column can be
-changed: `brain_app` updates only an item's status. `GET /brain/api/items?agent_key=<id>` and
-`GET /brain/api/events?agent_key=<id>` list what came through one key, to retire it should an
+it, and an edit through another agent marks the new version with that key. Listing by a key also
+finds every later version of an entry it made a version of, so another key's edit hides nothing.
+Neither column can be changed: `brain_app` updates only an item's status.
+`GET /brain/api/items?agent_key=<id>` and `GET /brain/api/events?agent_key=<id>` list what came through one key, to retire it should an
 agent have been fooled by something it read, and the item's page says "Came through an agent" with
 the key's id, whose name the brain cannot read: it lives in the core.
 `migrations/0010_through_an_agent.sql` filled `agent_key_id` in for the events recorded through an

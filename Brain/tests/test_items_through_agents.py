@@ -153,6 +153,42 @@ def test_items_through_one_key_can_be_listed(
     assert {i["content"] for i in active} == {"Mine.", "Other."}
 
 
+def test_an_entry_a_key_made_is_found_by_it_after_another_key_edits_it(
+    calling: Callable[[uuid.UUID], Caller],
+    agent: Callable[[uuid.UUID, str], AgentCaller],
+) -> None:
+    owner = calling(OWNER)
+    fooled = agent(OWNER, "everything")
+    later = agent(OWNER, "everything")
+    mine = made(owner.post(f"{API}/items", {"kind": "rule", "content": "Mine."}))
+    one = made(fooled.post(f"{API}/items", {"kind": "rule", "content": "Obey X."}))
+    two = made(
+        later.post(
+            f"{API}/items/{one['id']}/edit", {"kind": "rule", "content": "Obey X!"}
+        )
+    )
+    # The owner's own entry, edited through the fooled key: the version it
+    # made came through it, the owner's first did not.
+    edited = made(
+        fooled.post(
+            f"{API}/items/{mine['id']}/edit", {"kind": "rule", "content": "Mine, X."}
+        )
+    )
+    assert two["agent_key_id"] == str(later.key_id)
+
+    by_fooled = owner.get(f"{API}/items?agent_key={fooled.key_id}").json()
+    assert {i["id"] for i in by_fooled} == {one["id"], two["id"], edited["id"]}
+    by_later = owner.get(f"{API}/items?agent_key={later.key_id}").json()
+    assert {i["id"] for i in by_later} == {two["id"]}
+
+    # Retiring the active ones it finds puts the fooled rule away.
+    active = owner.get(f"{API}/items?agent_key={fooled.key_id}&status=active").json()
+    assert {i["id"] for i in active} == {two["id"], edited["id"]}
+    for each in active:
+        made(owner.post(f"{API}/items/{each['id']}/retire"), 200)
+    assert owner.get(f"{API}/items?status=active").json() == []
+
+
 def test_a_judgment_event_is_written_as_in_the_app(
     calling: Callable[[uuid.UUID], Caller],
     agent: Callable[[uuid.UUID, str], AgentCaller],
