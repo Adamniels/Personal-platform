@@ -19,9 +19,9 @@ public sealed record StopNowAnswer(int Stopped);
 
 /// <summary>
 /// Pausing a project, and every project of the caller, and stopping a project now, from the page,
-/// as the owner. Under the
-/// <c>Api</c> policy and the origin check, through the door as the caller, so another user's
-/// project is none. See "Jobs" in devflow/README.md.
+/// as the owner. Under the <c>Api</c> policy and the origin check, through the door as the caller,
+/// so another user's project is none; pausing and continuing take an agent token at <c>change</c>
+/// too, and reading the pause one at <c>read</c>. See "Jobs" and "Agents" in devflow/README.md.
 /// </summary>
 public static class PauseEndpoints
 {
@@ -32,7 +32,7 @@ public static class PauseEndpoints
         ArgumentNullException.ThrowIfNull(routes);
 
         routes.MapPut("/devflow/api/projects/{id:guid}/paused", PauseProject)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtChange)
             .WithName("pauseProject")
             .WithSummary("Pause a project, or continue it, as the caller")
             .WithDescription("paused true pauses the project: no job of it is handed out, of any kind, a setup's and a check among them, until it is continued; a run under way finishes and its result is recorded as always, and reading GitHub goes on. false continues it. Pausing what is paused, or continuing what runs, changes nothing, the time it was paused kept. 204. In order: 422 when paused is missing; 404 for a project the caller does not have." + Rest)
@@ -42,7 +42,7 @@ public static class PauseEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         routes.MapPut("/devflow/api/paused", PauseAll)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtChange)
             .WithName("pauseEverything")
             .WithSummary("Pause every project of the caller, or continue them")
             .WithDescription("paused true pauses every project of the caller, laid over each project's own pause: nothing new starts in any of them, as a project's pause holds it. false continues them, and a project paused on its own stays paused. Pausing what is paused, or continuing what runs, changes nothing, the time it was paused kept. 204; 422 when paused is missing." + Rest)

@@ -277,9 +277,9 @@ internal sealed class Harness : IAsyncDisposable
     public Task<HttpContext> Get(string pathAndQuery, string? token = null) => Send("GET", pathAndQuery, token);
 
     /// <summary>A request as the MCP service sends one: <paramref name="token"/> in the
-    /// <c>Authorization</c> header, no cookie and no <c>Origin</c>, with an empty JSON body for a
-    /// method that has one.</summary>
-    public Task<HttpContext> AsAgent(string method, string pathAndQuery, string token) =>
+    /// <c>Authorization</c> header, no cookie and no <c>Origin</c>, with <paramref name="json"/> as
+    /// the body of a method that has one, an empty JSON object when not given.</summary>
+    public Task<HttpContext> AsAgent(string method, string pathAndQuery, string token, string json = "{}") =>
         Server.SendAsync(context =>
         {
             context.Request.Method = method;
@@ -289,9 +289,10 @@ internal sealed class Harness : IAsyncDisposable
             context.Request.Headers.Authorization = $"Bearer {token}";
             if (method is not ("GET" or "DELETE"))
             {
+                var body = Encoding.UTF8.GetBytes(json);
                 context.Request.ContentType = "application/json";
-                context.Request.ContentLength = 2;
-                context.Request.Body = new MemoryStream("{}"u8.ToArray());
+                context.Request.ContentLength = body.Length;
+                context.Request.Body = new MemoryStream(body);
                 context.Features.Set<IHttpRequestBodyDetectionFeature>(HasBody.Instance);
             }
         }, TestContext.Current.CancellationToken);
