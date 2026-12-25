@@ -203,7 +203,8 @@ internal sealed class Harness : IAsyncDisposable
         "127.0.0.1", 8085, new Uri("http://core.test"), "https://platform.test", reviewUrl ?? Nowhere, Nowhere, Nowhere);
 
     /// <param name="tools">The tool types to serve, the service's own when null.</param>
-    public static async Task<Harness> Start(IReadOnlyList<Type>? tools = null, Uri? reviewUrl = null)
+    /// <param name="review">Review, answered from memory, when a test gives one.</param>
+    public static async Task<Harness> Start(IReadOnlyList<Type>? tools = null, Uri? reviewUrl = null, FakeReview? review = null)
     {
         var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(1_800_000_000));
         var core = new FakeCore(clock);
@@ -218,6 +219,10 @@ internal sealed class Harness : IAsyncDisposable
             builder.Services.AddSingleton<TimeProvider>(clock);
             builder.Services.AddSingleton(new KeyCache(new HttpClient(core, disposeHandler: false), settings.CoreUrl, clock));
             builder.Services.AddHttpClient(Keys.KeyExchange.ClientName).ConfigurePrimaryHttpMessageHandler(() => core);
+            if (review is not null)
+            {
+                builder.Services.AddHttpClient(Calls.PlatformServices.ClientName(Calls.PlatformService.Review)).ConfigurePrimaryHttpMessageHandler(() => review);
+            }
         });
         await app.StartAsync();
         return new Harness(app, core, clock, logs);

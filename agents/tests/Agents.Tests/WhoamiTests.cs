@@ -18,8 +18,7 @@ public sealed class WhoamiTests
         var keyId = Guid.NewGuid();
         await using var client = await agents.Connect(agents.Core.NewKey(Level.Change, account, keyId));
 
-        var whoami = Assert.Single(await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken));
-        Assert.Equal("whoami", whoami.Name);
+        var whoami = Assert.Single(await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken), tool => tool.Name == "whoami");
         var result = await client.CallToolAsync("whoami", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotEqual(true, result.IsError);

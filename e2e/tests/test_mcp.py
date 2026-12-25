@@ -72,10 +72,25 @@ def test_mcp_answers_behind_caddy(page: Page, invite_code: str, base_url: str):
     assert result["serverInfo"]["name"] == "platform"
     assert "tools" in result["capabilities"]
 
-    # The one tool of a read key, answered from the token the core gave.
+    # The tools of a read key, and none above it.
     listed = answer(rpc(page, key, "tools/list", {}))["result"]["tools"]
-    assert [tool["name"] for tool in listed] == ["whoami"]
+    assert [tool["name"] for tool in listed] == [
+        "whoami",
+        "review_queue",
+        "review_find",
+    ]
+
+    # whoami, answered from the token the core gave.
     called = answer(rpc(page, key, "tools/call", {"name": "whoami", "arguments": {}}))
     text = called["result"]["content"][0]["text"]
     assert "at level read" in text
     assert f"{base_url}/settings/agents" in text
+
+    # review_queue, through Review itself, which takes the read token on its queue.
+    queue = answer(
+        rpc(page, key, "tools/call", {"name": "review_queue", "arguments": {}})
+    )["result"]
+    assert queue.get("isError") is not True, queue
+    text = queue["content"][0]["text"]
+    assert "No card is due now" in text
+    assert f"{base_url}/review/study" in text

@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 
 using Npgsql;
 
+using PlatformAuth;
+
 using PlatformData;
 
 using Review.Api;
@@ -42,18 +44,18 @@ public static class DeckEndpoints
         var decks = routes.MapGroup("/review/api/decks");
 
         decks.MapGet("", List)
-            .UserRoute("listDecks", "Every deck", "By name, without letter case, each with how many cards it holds.");
+            .AgentRoute(Level.Read, "listDecks", "Every deck", "By name, without letter case, each with how many cards it holds.");
 
         decks.MapPost("", Create)
-            .UserRoute("createDeck", "Make a deck", "201 with the deck. 409 when the user has a deck of that name in any letter case, 422 for a name that breaks the rule.",
+            .AgentRoute(Level.Change, "createDeck", "Make a deck", "201 with the deck. 409 when the user has a deck of that name in any letter case, 422 for a name that breaks the rule.",
                 StatusCodes.Status409Conflict, StatusCodes.Status422UnprocessableEntity);
 
         decks.MapPatch("/{id:guid}", Rename)
-            .UserRoute("renameDeck", "Rename a deck", "The deck renamed. 404 for a deck the user does not have, 409 when another of theirs has the name, 422 for a name that breaks the rule.",
+            .AgentRoute(Level.Change, "renameDeck", "Rename a deck", "The deck renamed. 404 for a deck the user does not have, 409 when another of theirs has the name, 422 for a name that breaks the rule.",
                 StatusCodes.Status404NotFound, StatusCodes.Status409Conflict, StatusCodes.Status422UnprocessableEntity);
 
         decks.MapDelete("/{id:guid}", Delete)
-            .UserRoute("deleteDeck", "Delete an empty deck", "204. 404 for a deck the user does not have, 409 while it holds cards.",
+            .AgentRoute(Level.Everything, "deleteDeck", "Delete an empty deck", "204. 404 for a deck the user does not have, 409 while it holds cards.",
                 StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
 
         return routes;
