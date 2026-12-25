@@ -45,7 +45,7 @@ public static class ScheduleEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         routes.MapPut("/devflow/api/projects/{id:guid}/schedules", Replace)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("replaceSchedules")
             .WithSummary("Replace when a project runs, as the caller")
             .WithDescription("Takes runs_by and schedules, the whole list, and replaces both in one transaction, answering what it left as getSchedules does. A window without an id gets a new one, and one with an id keeps it. The rules: runs_by is always or schedule; schedules is a list, empty for none, of at most 20 windows; a name is 1 to 60 characters once trimmed, unique in the project whatever its case; days is a non-empty set of mon, tue, wed, thu, fri, sat and sun, kept once each in the week's order; from and to are HH:MM in 24 hours, different; active is true or false; an id is given at most once. In order: 404 for a project the caller does not have; 422 naming each field that breaks a rule, runs_by, schedules or schedules[i].<field>, and nothing is saved." + Rest)

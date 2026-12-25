@@ -68,6 +68,11 @@ public static class ProjectEndpoints
                 "Takes all twenty-six, never a preset, ci_grant or actions_grant, and answers them as saved with the preset they match and ci_grant and actions_grant as getProjectSettings reads them. A label is written, at most 50 characters, with no space at either end and no comma, and the four are different names whatever their case; waits_for_owner is never, sometimes or always, and sometimes has at least one of wait_when_marked, wait_when_paths and wait_when_decision; wait_paths is at most 100 glob patterns of at most 200 characters, none starting with ! or /, and a pattern given twice is kept once; trusted_logins is a list of GitHub logins that holds the caller's linked login, and a login given twice whatever its case is kept once; each model is opus, sonnet or haiku, and each limit within its range, run_budget_usd a whole number of US dollars from 1 to 100; questions is true or false; daily_token_budget is null for off or a whole number of millions of tokens from 1 000 000 to 10 000 000 000, and is never left out, which is refused with 400 rather than read as off; runs_on is subscription, subscription_then_api_key or api_key, and either of the last two only while the caller has given an API key, else 422 naming runs_on, \"Give an API key on the Projects tab first\"; api_daily_usd is null on subscription and on either of the other two a whole number of US dollars from 1 to 1000, else 422 naming it; agents_change_ci is true or false, anything else 422 naming it, and is never left out, which is refused with 400 rather than read as off; check_minutes, the longest the project's check may take, is a whole number of minutes from 5 to 120, and is never left out, which is refused with 400; rerun_failed_ci is true or false, anything else 422 naming it, and is never left out, which is refused with 400 rather than read as either. worker_memory_gb is not among them: it is left as it is, whatever the body holds, and answered as stored. The first save also does the project's setup step settings, as accepting a setup run's proposal does. 422 naming each field that breaks a rule, 404 for a project the caller does not have.",
                 StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity);
 
+        projects.MapPut("/{id:guid}/run-settings", SaveRunSettings)
+            .EverythingRoute("saveRunSettings", "Change a project's models and budgets alone",
+                "Takes model_reading, model_building and model_reviewing, run_budget_usd, daily_token_budget and api_daily_usd, checked by saveProjectSettings's rules, and leaves every other setting as stored: the labels, what waits for the caller and its paths, the trusted accounts, runs_on, agents_change_ci, rerun_failed_ci, the other limits and worker_memory_gb. Each model is opus, sonnet or haiku; run_budget_usd a whole number of US dollars from 1 to 100; daily_token_budget null for off or a whole number of millions of tokens from 1 000 000 to 10 000 000 000; api_daily_usd null on subscription and on either of the other two a whole number of US dollars from 1 to 1000, by the project's stored runs_on, else 422 naming it. daily_token_budget and api_daily_usd are never left out, which is refused with 400 rather than read as off. Answers the settings as getProjectSettings does. Does not do the project's setup step settings. 422 naming each field that breaks a rule, 404 for a project the caller does not have.",
+                StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity);
+
         projects.MapPut("/{id:guid}/worker-memory", SaveMemory)
             .Route("saveWorkerMemory", "Change a project's memory per worker",
                 "Takes worker_memory_gb, the memory each of the project's workers is given, its setup worker's too, a whole number of gigabytes from 1 to 16, else 422 naming it, and answers it as saved. A new project's is 2. getProjectSettings answers it, and saveProjectSettings never changes it. Does not do the project's setup step settings. 404 for a project the caller does not have.",
@@ -131,6 +136,39 @@ public static class ProjectEndpoints
             }),
             _ => NoSuchProject(),
         };
+    }
+
+    /// <summary>The models and budgets alone, the one change of a project's settings an agent token
+    /// may make, at <c>everything</c>: never the trusted accounts, the paths that wait for the owner,
+    /// the labels or any other setting, which only <see cref="SaveSettings"/> takes. See "Agents" in
+    /// devflow/README.md.</summary>
+    private static async Task<Results<Ok<ProjectSettings>, ProblemHttpResult>> SaveRunSettings(Guid id, RunSettingsRequest request, HttpContext context, [FromServices] ProjectSettingsStore store, [FromServices] ICodeHost host)
+    {
+        var (change, errors) = request.Check();
+        if (change is not null)
+        {
+            var (saved, capProblem) = await store.SaveRun(context.UserId(), id, change, context.RequestAborted);
+            if (saved)
+            {
+                return await store.Get(context.UserId(), id, context.RequestAborted) is { } settings
+                    ? TypedResults.Ok(await WithGrant(settings, id, context, store, host))
+                    : NoSuchProject();
+            }
+
+            if (capProblem is null)
+            {
+                return NoSuchProject();
+            }
+
+            errors["api_daily_usd"] = [capProblem];
+        }
+
+        return TypedResults.Problem(new HttpValidationProblemDetails(errors)
+        {
+            Status = StatusCodes.Status422UnprocessableEntity,
+            Title = "The settings break a rule",
+            Detail = string.Join("; ", errors.Select(pair => $"{pair.Key} {pair.Value[0]}")),
+        });
     }
 
     private static ProblemHttpResult NoSuchProject() =>
@@ -207,6 +245,13 @@ public static class ProjectEndpoints
     /// <c>Authorization</c> header. See "Agents" in devflow/README.md.</summary>
     private static RouteHandlerBuilder ReadRoute(this RouteHandlerBuilder route, string name, string summary, string description, params int[] problems) =>
         Route(route, PlatformAuthPolicies.ApiAtRead, name, summary, description, problems);
+
+    /// <summary>A route as <see cref="Route(RouteHandlerBuilder, string, string, string, int[])"/>
+    /// makes one, that an agent token at <c>everything</c> may call too, in the <c>Authorization</c>
+    /// header: only the owner's models and budgets, never what protects him. See "Agents" in
+    /// devflow/README.md.</summary>
+    private static RouteHandlerBuilder EverythingRoute(this RouteHandlerBuilder route, string name, string summary, string description, params int[] problems) =>
+        Route(route, PlatformAuthPolicies.ApiAtEverything, name, summary, description, problems);
 
     private static RouteHandlerBuilder Route(RouteHandlerBuilder route, string policy, string name, string summary, string description, int[] problems)
     {

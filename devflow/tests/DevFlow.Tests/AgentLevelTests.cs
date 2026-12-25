@@ -65,13 +65,33 @@ public sealed class AgentLevelTests
         "PUT /devflow/api/projects/{id:guid}/paused",
     ];
 
-    /// <summary>Every route that names <c>everything</c>: the board's actions of the owner's last
-    /// column, which still refuse every agent token until the next card of #656 opens them.</summary>
+    /// <summary>Every route that names <c>everything</c>, by method and pattern: what the owner's
+    /// table puts in its last column, starting, running now, running again, stopping, sending back,
+    /// answering, marking done, dropping, merging, the schedules, and the models and budgets alone,
+    /// never the full settings.</summary>
     public static readonly IReadOnlyList<string> EverythingRoutes =
     [
+        "DELETE /devflow/api/projects/{id:guid}/cards/{number:int}/run-now",
+        "DELETE /devflow/api/projects/{id:guid}/features/{number:int}/run-now",
+        "POST /devflow/api/cards/{id:guid}/answers",
         "POST /devflow/api/projects/{id:guid}/board/{number:int}/back_to_backlog",
         "POST /devflow/api/projects/{id:guid}/board/{number:int}/done",
         "POST /devflow/api/projects/{id:guid}/board/{number:int}/start",
+        "POST /devflow/api/projects/{id:guid}/cards/{number:int}/drop",
+        "POST /devflow/api/projects/{id:guid}/cards/{number:int}/merge",
+        "POST /devflow/api/projects/{id:guid}/cards/{number:int}/run-again",
+        "POST /devflow/api/projects/{id:guid}/cards/{number:int}/run-now",
+        "POST /devflow/api/projects/{id:guid}/cards/{number:int}/send-back",
+        "POST /devflow/api/projects/{id:guid}/features/{number:int}/decisions/{run:guid}/{position:int}/fine",
+        "POST /devflow/api/projects/{id:guid}/features/{number:int}/decisions/{run:guid}/{position:int}/send-back",
+        "POST /devflow/api/projects/{id:guid}/features/{number:int}/merge",
+        "POST /devflow/api/projects/{id:guid}/features/{number:int}/run-again",
+        "POST /devflow/api/projects/{id:guid}/features/{number:int}/run-now",
+        "POST /devflow/api/projects/{id:guid}/features/{number:int}/send-back",
+        "POST /devflow/api/projects/{id:guid}/runs/{run:guid}/stop",
+        "POST /devflow/api/projects/{id:guid}/stop-now",
+        "PUT /devflow/api/projects/{id:guid}/run-settings",
+        "PUT /devflow/api/projects/{id:guid}/schedules",
     ];
 
     /// <summary>Every route that names an agent policy, with the policy it names.</summary>
@@ -89,7 +109,7 @@ public sealed class AgentLevelTests
         subIssues is null ? null : [.. subIssues.Select(sub => new FakeSubIssue(sub, null))]);
 
     /// <summary>A project read with a feature of one card, 10 and 11, and a card on its own, 50.</summary>
-    private static async Task<Guid> Staged(Routes routes)
+    internal static async Task<Guid> Staged(Routes routes)
     {
         var project = await routes.Project(Routes.User);
         await Reading.Reading.Link(routes.Door, Routes.User, "octo-owner");
@@ -106,7 +126,7 @@ public sealed class AgentLevelTests
 
     /// <summary>An answer's body without the problem document's <c>trace_id</c>, which differs
     /// from one request to the next.</summary>
-    private static string WithoutTrace(string body)
+    internal static string WithoutTrace(string body)
     {
         if (body.Length == 0 || body[0] != '{')
         {
@@ -230,8 +250,6 @@ public sealed class AgentLevelTests
             "GET /devflow/api/api-key",
             "GET /devflow/api/running/events",
             $"GET /devflow/api/projects/{project}/runs/{someId}/log/events",
-            $"PUT /devflow/api/projects/{project}/schedules",
-            $"POST /devflow/api/projects/{project}/stop-now",
             $"POST /devflow/api/projects/{project}/resume",
             $"POST /devflow/api/projects/{project}/board/50/merge",
             $"POST /devflow/api/projects/{project}/board/50/no_such_action",
@@ -296,10 +314,10 @@ public sealed class AgentLevelTests
 
     /// <summary>An agent at <paramref name="level"/> acts on the card or lane, as the MCP service's
     /// Dev flow tools do, and the project's read it asks for is waited for.</summary>
-    private static Task<HttpContext> AgentActs(Jobs.Jobs jobs, int number, string action, Level level, string json = "{}") =>
+    internal static Task<HttpContext> AgentActs(Jobs.Jobs jobs, int number, string action, Level level, string json = "{}") =>
         jobs.Routes.App.AndRead(jobs.Routes.App.AsAgent("POST", $"/devflow/api/projects/{jobs.Project}/board/{number}/{action}", Contract.Agent(level), json), jobs.Project);
 
-    private static IReadOnlyList<FakeWrite> WritesSince(Jobs.Jobs jobs, int before) => [.. jobs.Fake.Writes(Jobs.Jobs.User).Skip(before)];
+    internal static IReadOnlyList<FakeWrite> WritesSince(Jobs.Jobs jobs, int before) => [.. jobs.Fake.Writes(Jobs.Jobs.User).Skip(before)];
 
     [Fact]
     public async Task Board_change_actions_take_change_and_refuse_read()
@@ -344,22 +362,24 @@ public sealed class AgentLevelTests
         // 30 is an open issue on its own, 20 a card on its own, 40 the owner's step, by
         // Boards.BoardActTests.World: each offers the action below.
         await using var jobs = await Jobs.Jobs.Start(Boards.BoardActTests.World(), signIn: true);
-        var before = jobs.Fake.Writes(Jobs.Jobs.User).Count;
         foreach (var (number, action) in new[] { (30, "start"), (20, "back_to_backlog"), (40, "done") })
         {
-            foreach (var level in new[] { Level.Read, Level.Change, Level.Everything })
+            // A read or a change token is refused by the route's level, with nothing written.
+            var before = jobs.Fake.Writes(Jobs.Jobs.User).Count;
+            foreach (var level in new[] { Level.Read, Level.Change })
             {
-                var answer = await AgentActs(jobs, number, action, level);
-                Assert.True(answer.Response.StatusCode == StatusCodes.Status403Forbidden, $"{action} answered a {level.Name()} token {answer.Response.StatusCode}");
+                var refused = await AgentActs(jobs, number, action, level);
+                Assert.True(refused.Response.StatusCode == StatusCodes.Status403Forbidden, $"{action} answered a {level.Name()} token {refused.Response.StatusCode}");
+                Assert.Contains("everything", await Harness.Body(refused), StringComparison.Ordinal);
             }
-        }
 
-        Assert.Empty(WritesSince(jobs, before));
+            Assert.Empty(WritesSince(jobs, before));
 
-        // The owner, from the page, still does each.
-        foreach (var (number, action) in new[] { (30, "start"), (20, "back_to_backlog"), (40, "done") })
-        {
-            Assert.Equal(StatusCodes.Status204NoContent, (await Boards.BoardActTests.Act(jobs, number, action)).Response.StatusCode);
+            // An everything token is answered as the owner is from the page, written as his account.
+            var answer = await AgentActs(jobs, number, action, Level.Everything);
+            Assert.True(answer.Response.StatusCode == StatusCodes.Status204NoContent, $"{action} answered an everything token {answer.Response.StatusCode} {await Harness.Body(answer)}");
+            var write = Assert.Single(WritesSince(jobs, before));
+            Assert.Equal((number, Jobs.Jobs.Owner, (string?)null), (write.Number, write.By, write.Purpose));
         }
     }
 

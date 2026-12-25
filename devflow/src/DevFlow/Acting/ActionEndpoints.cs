@@ -50,7 +50,7 @@ public static class ActionEndpoints
         ArgumentNullException.ThrowIfNull(routes);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/cards/{number:int}/merge", MergeCard)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("mergeCard")
             .WithSummary("Merge a card's pull request that waits, as the caller")
             .WithDescription("Merges a card of Dev flow's own, from Waiting for you, with a merge commit, as the caller's linked GitHub account and never as the app, only while Merge is offered for it and its pull request's head is head_commit, the commit everything that must pass held on, its CI among them, and the page showed. In order: 404 for a project or card the caller does not have; 422 without head_commit; 409 when the card is not waiting for the caller with a pull request; 409 when the project is stopped, since something landed on its default branch that Dev flow did not put there; 409 This card cannot be merged yet, its detail the card's reason, when Merge is not offered for it: its merge check is due, its recheck waits or runs, its conflict is being resolved, or something that must pass, CI among it, has not passed on its head; 409 when head_commit is not the commit that passed, after the project is read again; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once merged, as soon as GitHub has: the project read that makes the card done is asked for and not waited for, so it may not be stored yet. 409 when GitHub says the head moved, after the project is read again, and when GitHub will not merge it or refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.")
@@ -61,7 +61,7 @@ public static class ActionEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/cards/{number:int}/send-back", SendBackCard)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("sendBackCard")
             .WithSummary("Send a card of Dev flow's own back, with a comment as the caller")
             .WithDescription("Posts comment, trimmed and with nothing added, as the caller's linked GitHub account and never as the app: on the card's pull request for a card that waits for the caller, which the read of the project that follows takes, as any comment of his past the newest already taken, and starts a fix run with, which is not a review round; on the card's issue for a card that has stopped, which that read takes as a comment newer than the stop and runs the card again with; and on the card's issue for a card of a feature that has landed in the feature's branch, of a feature neither merged nor closed, which that read takes as a comment newer than the card's last run and sends the card back with, to be built again on a new branch. In order: 404 for a project or card the caller does not have; 422 when comment is missing, empty once trimmed, or longer than 10,000 characters; 409 when the card neither waits for the caller with its pull request, nor has stopped, nor has landed in an open feature; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once posted, as soon as GitHub has: the project read that takes it is asked for and not waited for, so it may not be stored yet. 409 when GitHub refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.")
@@ -72,7 +72,7 @@ public static class ActionEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/features/{number:int}/send-back", SendBackFeature)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("sendBackFeature")
             .WithSummary("Send a whole feature of Dev flow's own back, with a comment as the caller")
             .WithDescription("Posts comment, trimmed and with nothing added, as the caller's linked GitHub account and never as the app, on the feature's pull request to the default branch, which the read of the project that follows takes, as any comment of his past the newest already taken, and starts a fix of the whole feature with, which is not one of its review's rounds. In order: 404 for a project or feature the caller does not have; 422 when comment is missing, empty once trimmed, or longer than 10,000 characters; 409 when the feature is neither ready nor waiting for the caller with its pull request; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once posted, as soon as GitHub has: the project read that takes it is asked for and not waited for, so it may not be stored yet. 409 when GitHub refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.")
@@ -83,7 +83,7 @@ public static class ActionEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/features/{number:int}/decisions/{run:guid}/{position:int}/send-back", SendBackDecision)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("sendBackDecision")
             .WithSummary("Send a feature's card back from one of its decisions, with a comment as the caller")
             .WithDescription("Posts a comment as the caller's linked GitHub account and never as the app, on the issue of the card whose report holds the decision at position of the report of run: the decision quoted, what was chosen and the alternative, then comment, trimmed. The read of the project that follows takes it as a comment newer than the card's last run and sends the card back with all of it, to be built again on a new branch, and the decision is kept answered sent_back. In order: 404 for a project, feature, run or decision the caller does not have, or one not marked for the owner; 422 when comment is missing, empty once trimmed, or longer than 10,000 characters; 409 when the card has a newer report than that run's; 409 when the decision is already answered; 409 when its card has not landed in the feature's branch, or the feature is merged or closed; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once posted and the answer kept, as soon as GitHub has: the project read that takes it is asked for and not waited for. 409 when GitHub refuses, with its reason; 503 when GitHub did not answer, with no answer kept. Without a valid token, 401 with an empty body; a change from another origin, 403.")
@@ -103,7 +103,7 @@ public static class ActionEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/features/{number:int}/merge", MergeFeature)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("mergeFeature")
             .WithSummary("Merge a feature into the default branch, as the caller")
             .WithDescription("Merges the feature's pull request into the default branch with a merge commit, as the caller's linked GitHub account and never as the app, only while its head is head_commit, the commit the page showed. In order: 404 for a project or feature the caller does not have; 422 without head_commit; 409 when the feature is not ready or waiting for the caller with its pull request; 409 when the project is stopped; 409 when CI has not passed on the feature's head, as the minute last read it; 409 when head_commit is not that head, after the project is read again; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once merged, as soon as GitHub has: the project read that makes the feature merged is asked for and not waited for, so it may not be stored yet. 409 when GitHub says the head moved, after the project is read again, and when GitHub will not merge it or refuses, with its reason; 503 when GitHub did not answer. The review's verdict is not among the refusals: the confirmation says it. Without a valid token, 401 with an empty body; a change from another origin, 403.")

@@ -148,6 +148,31 @@ internal static class DevflowCalls
     public static string Plural(long n, string one, string? many = null) =>
         $"{Count(n)} {(n == 1 ? one : many ?? one + "s")}";
 
+    /// <summary>A change on Dev flow, its status and its JSON, null with none, when it answers 2xx.</summary>
+    /// <exception cref="McpException">Dev flow refused it; the message says why.</exception>
+    public static async Task<(HttpStatusCode Status, JsonNode? Body)> Change(PlatformServices services, HttpMethod method, string path, JsonNode? body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        if (body is not null)
+        {
+            request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        }
+
+        using var response = await services.Send(PlatformService.DevFlow, request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new McpException(await Why(response, cancellationToken));
+        }
+
+        var text = await response.Content.ReadAsStringAsync(cancellationToken);
+        return (response.StatusCode, text.Length == 0 ? null : JsonNode.Parse(text));
+    }
+
+    /// <summary>A change on Dev flow, its status when it answers 2xx.</summary>
+    /// <exception cref="McpException">Dev flow refused it; the message says why.</exception>
+    public static async Task<HttpStatusCode> Write(PlatformServices services, HttpMethod method, string path, JsonNode? body, CancellationToken cancellationToken) =>
+        (await Change(services, method, path, body, cancellationToken)).Status;
+
     /// <summary>A GET of <paramref name="path"/> on Dev flow, its JSON when it answers 200.</summary>
     /// <exception cref="McpException">Dev flow answered anything else; the message says why.</exception>
     public static async Task<JsonNode> Read(PlatformServices services, string path, CancellationToken cancellationToken)

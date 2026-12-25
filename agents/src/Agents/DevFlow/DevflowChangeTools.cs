@@ -159,23 +159,4 @@ public sealed class DevflowChangeTools
         return string.Create(CultureInfo.InvariantCulture,
             $"{done} #{number} of {found.FullName}, on GitHub as the owner's account. {after} Dev flow reads the project again, so the board shows it within moments. In the app: {Answers.Link(settings.PublicOrigin, ProjectPath(found.Id))}");
     }
-
-    /// <summary>A change on Dev flow, its status when it answers 2xx.</summary>
-    /// <exception cref="McpException">Dev flow refused it; the message says why.</exception>
-    private static async Task<HttpStatusCode> Write(PlatformServices services, HttpMethod method, string path, JsonNode? body, CancellationToken cancellationToken)
-    {
-        var request = new HttpRequestMessage(method, path);
-        if (body is not null)
-        {
-            request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
-        }
-
-        using var response = await services.Send(PlatformService.DevFlow, request, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new McpException(await Why(response, cancellationToken));
-        }
-
-        return response.StatusCode;
-    }
 }
