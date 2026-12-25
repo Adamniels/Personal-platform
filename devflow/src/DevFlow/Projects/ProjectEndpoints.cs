@@ -39,7 +39,7 @@ public static class ProjectEndpoints
 
         projects.MapGet("", async (HttpContext context, [FromServices] ProjectStore store) =>
                 TypedResults.Ok(new ProjectList(await store.List(context.UserId(), context.RequestAborted))))
-            .Route("listProjects", "The caller's projects",
+            .ReadRoute("listProjects", "The caller's projects",
                 "Each connected repository, by owner and name, with last_read_at, when its last read that succeeded was, null before any; paused_at, when the caller paused it, null while it is not paused on its own, a pause of everything being in held; and its summary, computed from what Dev flow stored: cards, its cards counted by group, needs_you (needs_answers, waiting_for_owner, stopped and refused), in_progress (reading, building, checking, reviewing and fixing), queued (queued and held) and done, an ignored card in none; workers, how many have said hello, last_seen_at, when the one seen last was seen, null with none, and held and cannot_run, the values listWorkers answers; setting_up, its setup steps done of total, six, while its state is setting_up, null once it is registered; and feature, its open feature, neither merged, closed nor ignored, with the most cards landed, the lowest number among equals, its number, title, landed, its cards in done, and total, its cards but an ignored one, null with none open.");
 
         projects.MapPost("", Connect)
@@ -59,7 +59,7 @@ public static class ProjectEndpoints
                 await store.Get(context.UserId(), id, context.RequestAborted) is { } settings
                     ? TypedResults.Ok(await WithGrant(settings, id, context, store, host))
                     : NoSuchProject())
-            .Route("getProjectSettings", "A project's settings",
+            .ReadRoute("getProjectSettings", "A project's settings",
                 "The labels that pick and hold its cards, mark what needs the caller and mark a card for their review; whether a card's pull request waits for them, never, sometimes or always, with the three conditions of sometimes and the paths it watches; its trusted accounts, the GitHub logins whose cards, edits and comments count, the caller's linked login first and marked as theirs; the model that reads, builds and reviews its cards and the limits of its runs, run_budget_usd among them, the most a run may cost in whole US dollars; and questions, whether a card its reading found questions in waits for the caller's answers rather than going on the reader's recommendations; daily_token_budget, the tokens its runs may use in a day in the caller's time zone before it starts nothing new until midnight, null for off; runs_on, what its runs log in with, subscription, the default, subscription_then_api_key, the subscription and the caller's API key while their subscription is at its usage limit, or api_key, the caller's API key alone; api_daily_usd, its daily cap on the API key in whole US dollars, the cost of its runs on the key that finished today in the caller's time zone by Claude Code's estimate before it starts nothing new on the key, null on the subscription alone; worker_memory_gb, the memory each of its workers is given in whole gigabytes, 2 by default, which saveWorkerMemory changes; agents_change_ci, whether agents may push changes to its .github/workflows/, false by default and outside every preset; ci_grant, whether its installation has granted the app Workflows, which agents_change_ci needs, granted for workflows write, not_granted for read, nothing or an installation GitHub does not have, or unread when GitHub did not answer, read from GitHub as the app each time and kept there for five minutes, never stored; rerun_failed_ci, whether CI that failed on the head of a card's or a feature's pull request is run again once before it waits for the caller, true by default and outside every preset; actions_grant, whether its installation has granted the app Actions, which rerun_failed_ci needs, in the three words of ci_grant, granted for actions write, read as ci_grant is and never stored; and preset, the preset the settings match, fully_automatic, guided or only_i_merge, or custom, computed and never stored. 404 for a project the caller does not have.",
                 StatusCodes.Status404NotFound);
 
@@ -199,9 +199,18 @@ public static class ProjectEndpoints
 
     /// <summary>A route under the <c>Api</c> policy, named in the schema with the problems it may
     /// answer, as review's routes are.</summary>
-    private static RouteHandlerBuilder Route(this RouteHandlerBuilder route, string name, string summary, string description, params int[] problems)
+    private static RouteHandlerBuilder Route(this RouteHandlerBuilder route, string name, string summary, string description, params int[] problems) =>
+        Route(route, PlatformAuthPolicies.Api, name, summary, description, problems);
+
+    /// <summary>A route as <see cref="Route(RouteHandlerBuilder, string, string, string, int[])"/>
+    /// makes one, that an agent token at <c>read</c> or above may call too, in the
+    /// <c>Authorization</c> header. See "Agents" in devflow/README.md.</summary>
+    private static RouteHandlerBuilder ReadRoute(this RouteHandlerBuilder route, string name, string summary, string description, params int[] problems) =>
+        Route(route, PlatformAuthPolicies.ApiAtRead, name, summary, description, problems);
+
+    private static RouteHandlerBuilder Route(RouteHandlerBuilder route, string policy, string name, string summary, string description, int[] problems)
     {
-        route.RequireAuthorization(PlatformAuthPolicies.Api)
+        route.RequireAuthorization(policy)
             .WithName(name)
             .WithSummary(summary)
             .WithDescription(description + " Without a valid token, 401 with an empty body; a change from another origin, 403.")

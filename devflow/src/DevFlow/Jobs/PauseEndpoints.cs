@@ -61,7 +61,7 @@ public static class PauseEndpoints
 
         routes.MapGet("/devflow/api/paused", async (HttpContext context, [FromServices] UserDb database) =>
                 TypedResults.Ok(await Pauses.All(database, context.UserId(), context.RequestAborted)))
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtRead)
             .WithName("getPaused")
             .WithSummary("Whether every project of the caller is paused")
             .WithDescription("paused, whether the caller paused everything, and paused_at, when, null while not. Without a valid token, 401 with an empty body.")

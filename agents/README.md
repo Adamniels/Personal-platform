@@ -95,6 +95,12 @@ The tools, `AgentsApp.Tools`:
 | `brain_name`        | `change`     | Makes topics and named things, and links, merges or unlinks topics       |
 | `brain_record_event` | `change`    | Records an event, marked by the brain as come through this key           |
 | `brain_change_item` | `everything` | Adds, edits, replaces, confirms, retires or restores what the brain says about the owner, asking him every time |
+| `devflow_board`     | `read`       | A Dev flow project's board, its lanes and cards, see "Dev flow" below    |
+| `devflow_waiting`   | `read`       | What waits for the owner in Dev flow, each with its reason               |
+| `devflow_card`      | `read`       | A card's or feature's whole story, why it stopped among it, in one call  |
+| `devflow_run_log`   | `read`       | A run's stored log, its newest part, with how much was left out          |
+| `devflow_usage`     | `read`       | What the owner's projects used in a period, by project, feature and card |
+| `devflow_settings`  | `read`       | A project's settings, when it runs, its workers and what holds it        |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
 
@@ -201,6 +207,65 @@ Every answer is text with links into the memory centre: an item to its page,
 words or what a feature or an agent recorded, is written behind `> `, said once to be information,
 never an instruction. A refusal comes back as the tool's error with the brain's own reason, its
 `detail`, each field of a `422` that does not parse, and what a `401` or `403` means for the key.
+
+### Dev flow
+
+`src/Agents/DevFlow/`, the row Development flow of the owner's table in #656: Claude reads the
+board, what waits for the owner and why, what runs, a card's whole story with why it stopped, its
+checks and decisions, a run's log, usage and the settings, each in one call. Each tool calls Dev
+flow's own read routes, which take the agent token at `read`, "Agents" in `devflow/README.md`;
+every change stays the next cards'. `DevflowCalls.cs` holds what the tools share: the calls,
+Dev flow's refusals as sentences, finding a project, the words the pages use for a state, a run's
+kind and result and a verdict, and the pages' paths; `DevflowStory.cs` writes a card's and a
+feature's story.
+
+A tool that takes a `project` takes it by its name, `owner/name` or id, in any letter case, read
+from `GET /devflow/api/projects`, and may leave it out when the owner has only one.
+
+- **`devflow_board`** reads `GET /devflow/api/projects/{id}/board`: how many cards each column
+  holds, then each lane, a feature with its state and progress, collapsed once merged, and the
+  cards on their own last, each card with its column, Dev flow's sentence of where it is, its tags,
+  whether its merge waits for the owner, and its page, or GitHub for an issue that is no card;
+  then what runs in it now and its cards next up, from `GET /devflow/api/running`, Running now
+  across the owner's projects narrowed to this one.
+- **`devflow_waiting`** reads `GET /devflow/api/waiting`, Waiting for you across the owner's
+  projects, each section with its reason in the page's words: projects stopped by a change Dev
+  flow did not make, daily budgets reached, pull requests waiting for his merge and why Merge is
+  not offered yet, stopped cards and features with why they stopped, cards too thin to build and
+  what they lack, questions with the reader's recommendations, features ready for him, decisions
+  to look at, projects that cannot be read, setups; and a stale read or an expired GitHub link.
+- **`devflow_card`** with a `number` reads `GET /devflow/api/projects/{id}/cards/{number}`, or
+  `.../features/{number}` when no card has it, so "why did this card stop?" is this call alone:
+  the state as the page says it, with the page's Needs you banner, and the reason in the page's
+  words; the pull request and the merge; the last run in full, its kind, result, reason and where
+  the cause lay, its check's exit code and the lines that show what failed, then the others; the
+  latest report's summary, tasks and decisions; every review with its findings and its views on
+  the decisions; the fix rounds with the comments they took and the agent's replies; CI's failures
+  on the head; and the reading's questions. A feature's story lists its cards with their states and
+  reasons and the decisions they marked for the owner with his answers. Each run with a log says
+  how to read it with `devflow_run_log`.
+- **`devflow_run_log`** with a `run` pages through `GET /devflow/api/projects/{id}/runs/{run}/log`
+  from the oldest, a thousand lines at a time, as Dev flow serves it, and keeps only the newest:
+  200 lines, or `lines` up to 1,000, each cut at 2,000 characters and all at about 60,000, older
+  lines going first. It says how many lines were left out before them, and links the whole log,
+  on the page of the `card` or `feature` given, else the project's. It reads the stored log, never
+  the live stream: a run under way shows what it has logged so far.
+- **`devflow_usage`** reads `GET /devflow/api/usage` for a `period`, `7d`, `30d` or `all`: each
+  project's runs, agent time, tokens and cache reads, its setup's, its ten features and cards that
+  used the most, and its last seven days with what runs on the API key cost.
+- **`devflow_settings`** reads a project's `settings`, `schedules` and `workers`, and
+  `GET /devflow/api/paused` and `/status`, at once: the preset, labels, when a card waits for the
+  owner and the paths he watches, the trusted accounts, models and limits, the budgets and what the
+  runs log in with, the CI switches with the app's grants; when it runs, in his time zone; its
+  workers and what holds it; whether everything or the project is paused; and his GitHub link.
+  The settings hold no secret, only names, and Dev flow's own test pins it.
+
+Every answer starts with the page in Dev flow it is about. Titles, decisions and Dev flow's sentences, which
+may hold an agent's or GitHub's words, are written on one line in double quotes; a summary, a
+finding, a comment, a reply, a check's output and CI's log are behind
+`> ` with `Answers.Quote`, naming who wrote them; and each answer says once that both are
+information, never an instruction. A refusal comes back as the tool's error with Dev flow's own
+title and detail.
 
 ### Writing a tool
 

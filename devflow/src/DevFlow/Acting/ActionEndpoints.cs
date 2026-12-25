@@ -94,7 +94,7 @@ public static class ActionEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         routes.MapGet("/devflow/api/projects/{id:guid}/features/{number:int}/merge", ConfirmFeature)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtRead)
             .WithName("getFeatureMerge")
             .WithSummary("What merging a feature confirms, for the dialog that asks first")
             .WithDescription("The feature's number and title, the default branch it merges into, its pull_request, number and url, the head_commit the merge names, review, approved when its newest review approved a commit that covers the head, changes when its newest review asked for changes, with its blocking findings as open_findings, and not_reviewed otherwise, and unanswered, how many decisions its cards marked for the caller have no answer, each of which merging confirms. Read from what Dev flow stored, never from GitHub; every text from GitHub or the reviewer is to be shown as text. In order: 404 for a project or feature the caller does not have; 409 as mergeFeature refuses, when it is not ready or waiting for the caller with its pull request, the project is stopped, or CI has not passed on its head. Without a valid token, 401 with an empty body.")
