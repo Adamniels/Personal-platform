@@ -189,7 +189,7 @@ public sealed class DevflowBoardTools
             text.Append(CultureInfo.InvariantCulture, $"- {Name(item)}: its runs used {Count((long)item["used"]!)} of its {Count((long)item["budget"]!)} tokens today, so it starts nothing new until {Time(item["lifts_at"])} ({S(item, "time_zone")}).\n"));
         Section("Pull requests that wait for the owner's merge", Each(waiting, "cards"), item =>
         {
-            text.Append(CultureInfo.InvariantCulture, $"- {Name(item)} #{(int)item["number"]!} {Said(S(item, "title"))}: pull request #{(int)item["pull_request_number"]!}, {S(item, "pull_request_url")}, head {S(item, "head_commit")?[..7]} into {S(item, "base")}. ");
+            text.Append(CultureInfo.InvariantCulture, $"- {Name(item)} #{(int)item["number"]!} {Said(S(item, "title"))}: pull request #{(int)item["pull_request_number"]!}, {S(item, "pull_request_url")}, head {S(item, "head_commit")} into {S(item, "base")}. ");
             text.Append((bool)item["can_merge"]! ? "Merge is offered." : $"Merge is not offered yet: {Said(S(item, "reason"))}.");
             if (!(bool)item["ci_passed"]!)
             {
@@ -280,7 +280,10 @@ public sealed class DevflowBoardTools
         var path = string.Create(CultureInfo.InvariantCulture, $"/devflow/api/projects/{found.Id}");
         if (await ReadOrNone(services, string.Create(CultureInfo.InvariantCulture, $"{path}/cards/{number}"), cancellationToken) is { } card)
         {
-            return DevflowStory.Card(card, found, settings.PublicOrigin);
+            var story = DevflowStory.Card(card, found, settings.PublicOrigin);
+            return (string?)card["state"] == "waiting_for_owner"
+                ? story + await MergeOffer(services, found, number, cancellationToken)
+                : story;
         }
 
         if (await ReadOrNone(services, string.Create(CultureInfo.InvariantCulture, $"{path}/features/{number}"), cancellationToken) is { } feature)
@@ -290,5 +293,28 @@ public sealed class DevflowBoardTools
 
         throw new McpException(string.Create(CultureInfo.InvariantCulture,
             $"{found.FullName} has no card or feature #{number} in Dev flow. devflow_board lists them: {Answers.Link(settings.PublicOrigin, ProjectPath(found.Id))}"));
+    }
+
+    /// <summary>
+    /// What merging a card that waits for the owner would merge, from the waiting list, with the
+    /// whole head commit <c>devflow_merge</c> takes as <c>head_commit</c>: the card's story does not
+    /// hold it.
+    /// </summary>
+    private static async Task<string> MergeOffer(PlatformServices services, Project project, int number, CancellationToken cancellationToken)
+    {
+        var item = Each(await Read(services, "/devflow/api/waiting", cancellationToken), "cards")
+            .FirstOrDefault(each => S(each, "project_id") == project.Id && (int?)each["number"] == number);
+        if (item is null)
+        {
+            return "\n\nIts merge: not on Waiting for you as last read, so there is nothing to merge yet.";
+        }
+
+        var text = new StringBuilder();
+        text.Append(CultureInfo.InvariantCulture,
+            $"\n\nIts merge: pull request #{(int)item["pull_request_number"]!}, {S(item, "pull_request_url")}, into {S(item, "base")}, head_commit {S(item, "head_commit")}. ");
+        text.Append((bool)item["can_merge"]!
+            ? "Merge is offered: show the owner this, ask him, and on his yes call devflow_merge with this head_commit."
+            : $"Merge is not offered yet: {Said(S(item, "reason"))}.");
+        return text.ToString();
     }
 }

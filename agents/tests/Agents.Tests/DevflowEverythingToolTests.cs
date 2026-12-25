@@ -24,7 +24,9 @@ public sealed class DevflowEverythingToolTests
 {
     private const string Origin = "https://platform.test";
 
-    private static readonly string[] EverythingTools = ["devflow_run", "devflow_send_back", "devflow_answer", "devflow_mark_done"];
+    private static readonly string[] EverythingTools = ["devflow_run", "devflow_send_back", "devflow_answer", "devflow_mark_done", "devflow_merge", "devflow_change_settings"];
+
+    private const string Head = "0123456789abcdef0123456789abcdef01234567";
 
     private static readonly Guid Run = Guid.Parse("0190a8f0-0000-7000-8000-0000000000a1");
 
@@ -138,8 +140,79 @@ public sealed class DevflowEverythingToolTests
             await using var below = await agents.Connect(agents.Core.NewKey(level));
             var seen = (await below.ListToolsAsync(cancellationToken: Ct)).Select(tool => tool.Name).ToList();
             Assert.All(EverythingTools, name => Assert.DoesNotContain(name, seen));
-            await Assert.ThrowsAnyAsync<Exception>(async () => await below.CallToolAsync("devflow_mark_done", new Dictionary<string, object?> { ["number"] = 40 }, cancellationToken: Ct));
+            await Assert.ThrowsAnyAsync<Exception>(async () => await below.CallToolAsync("devflow_merge", new Dictionary<string, object?> { ["number"] = 20, ["head_commit"] = Head }, cancellationToken: Ct));
         }
+    }
+
+    [Fact]
+    public async Task Devflow_merge_shows_the_commit_and_what_it_merges()
+    {
+        var devflow = Accepting();
+        await using var agents = await Harness.Start(devflow: devflow);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Everything));
+
+        // head_commit is a parameter it needs, and the description has Claude show the owner the
+        // confirmation, and the commit, before it calls it.
+        var merge = (await client.ListToolsAsync(cancellationToken: Ct)).Single(tool => tool.Name == "devflow_merge").ProtocolTool;
+        var schema = merge.InputSchema;
+        Assert.True(schema.GetProperty("properties").TryGetProperty("head_commit", out _));
+        Assert.Contains("head_commit", schema.GetProperty("required").EnumerateArray().Select(each => each.GetString()));
+        Assert.Contains("Before calling it, show the owner what it merges and ask him", merge.Description, StringComparison.Ordinal);
+        Assert.Contains("merge confirmation", merge.Description, StringComparison.Ordinal);
+        Assert.Contains("Pass the head_commit he was shown", merge.Description, StringComparison.Ordinal);
+
+        // A card's merge and a feature's each go to Dev flow's own merge with the commit given.
+        var card = await Text(client, "devflow_merge", new() { ["number"] = 20, ["head_commit"] = Head });
+        Assert.Contains($"Merged card #20 into its base at {Head}, through Dev flow as the owner's GitHub account.", card, StringComparison.Ordinal);
+        Assert.Contains($"{Origin}/devflow/projects/{FakeDevflow.ProjectId}/cards/20", card, StringComparison.Ordinal);
+        var feature = await Text(client, "devflow_merge", new() { ["number"] = 56, ["head_commit"] = Head });
+        Assert.Contains("Merged feature #56 into its default branch", feature, StringComparison.Ordinal);
+        Assert.Equal(
+            [
+                ("POST", FakeDevflow.Project("/cards/20/merge"), $$"""{"head_commit":"{{Head}}"}"""),
+                ("POST", FakeDevflow.Project("/features/56/merge"), $$"""{"head_commit":"{{Head}}"}"""),
+            ],
+            Changes(devflow));
+
+        // Dev flow's own checks decide: its refusal, the head having moved, is the tool's answer.
+        devflow.Answer = sent => sent.Method == "POST"
+            ? FakeReview.Json(HttpStatusCode.Conflict, new JsonObject { ["status"] = 409, ["title"] = "The pull request has changed since this was shown", ["detail"] = "Its head is now 89abcde." })
+            : null;
+        var moved = await Error(client, "devflow_merge", new() { ["number"] = 20, ["head_commit"] = Head });
+        Assert.Contains("Dev flow refused it (409): The pull request has changed since this was shown", moved, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Devflow_card_shows_the_commit_a_card_merges_at()
+    {
+        var devflow = Accepting();
+        devflow.Routes[FakeDevflow.Project("/cards/20")] = new JsonObject
+        {
+            ["number"] = 20,
+            ["title"] = "Merge me",
+            ["state"] = "waiting_for_owner",
+            ["web_url"] = "https://github.com/Adamniels/Personal-platform/issues/20",
+            ["pull_request"] = new JsonObject { ["number"] = 801, ["url"] = "https://github.com/p/801" },
+        };
+        devflow.Routes["/devflow/api/waiting"] = new JsonObject
+        {
+            ["cards"] = new JsonArray(new JsonObject
+            {
+                ["project_id"] = FakeDevflow.ProjectId.ToString(),
+                ["number"] = 20,
+                ["pull_request_number"] = 801,
+                ["pull_request_url"] = "https://github.com/p/801",
+                ["head_commit"] = Head,
+                ["base"] = "feature-656",
+                ["can_merge"] = true,
+            }),
+        };
+        await using var agents = await Harness.Start(devflow: devflow);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Read));
+
+        var story = await Text(client, "devflow_card", new() { ["number"] = 20 });
+        Assert.Contains($"Its merge: pull request #801, https://github.com/p/801, into feature-656, head_commit {Head}. Merge is offered", story, StringComparison.Ordinal);
+        Assert.Contains("call devflow_merge with this head_commit", story, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -242,5 +315,37 @@ public sealed class DevflowEverythingToolTests
         // A card with no questions waiting is said so, and nothing is sent.
         Assert.Contains("has no questions waiting", await Error(client, "devflow_answer", new() { ["number"] = 21, ["answers"] = new object[] { new Dictionary<string, object> { ["accept"] = true } } }), StringComparison.Ordinal);
         Assert.Equal(2, Changes(devflow).Count);
+    }
+
+    [Fact]
+    public async Task Devflow_change_settings_sends_the_schedule_models_and_budgets_alone()
+    {
+        var devflow = Accepting();
+        await using var agents = await Harness.Start(devflow: devflow);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Everything));
+
+        // A model and the daily budget switched off: the run settings route gets the six, the rest
+        // as stored, and nothing else of the settings.
+        var changed = await Text(client, "devflow_change_settings", new() { ["building"] = "sonnet", ["tokens"] = 0 });
+        Assert.Contains("- model_building: opus to sonnet.", changed, StringComparison.Ordinal);
+        Assert.Contains("- daily_token_budget: 5000000 to off.", changed, StringComparison.Ordinal);
+        Assert.Contains($"{Origin}/devflow/projects/{FakeDevflow.ProjectId}/settings", changed, StringComparison.Ordinal);
+
+        // Running always keeps the windows; a list given replaces them.
+        Assert.Contains("It runs always, with 1 window", await Text(client, "devflow_change_settings", new() { ["when"] = "always" }), StringComparison.Ordinal);
+        var windows = new object[] { new Dictionary<string, object> { ["name"] = "Days", ["days"] = new[] { "sat" }, ["from"] = "09:00", ["to"] = "17:00" } };
+        Assert.Contains("\"Days\" sat 09:00 to 17:00", await Text(client, "devflow_change_settings", new() { ["schedules"] = windows }), StringComparison.Ordinal);
+
+        var sent = Changes(devflow);
+        Assert.Equal(
+            [
+                ("PUT", FakeDevflow.Project("/run-settings"), """{"model_reading":"opus","model_building":"sonnet","model_reviewing":"opus","run_budget_usd":25,"daily_token_budget":null,"api_daily_usd":null}"""),
+                ("PUT", FakeDevflow.Project("/schedules"), """{"runs_by":"always","schedules":[{"id":"0190a8f0-0000-7000-8000-0000000000e1","name":"Nights","days":["mon","tue"],"from":"22:00","to":"06:00","active":true}]}"""),
+                ("PUT", FakeDevflow.Project("/schedules"), """{"runs_by":"schedule","schedules":[{"name":"Days","days":["sat"],"from":"09:00","to":"17:00","active":true}]}"""),
+            ],
+            sent);
+        Assert.DoesNotContain(devflow.Requests, request => request.Method != "GET" && request.PathAndQuery.EndsWith("/settings", StringComparison.Ordinal));
+
+        Assert.Contains("Nothing to change", await Error(client, "devflow_change_settings", new()), StringComparison.Ordinal);
     }
 }
