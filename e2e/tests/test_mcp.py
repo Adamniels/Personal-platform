@@ -83,6 +83,9 @@ def test_mcp_answers_behind_caddy(page: Page, invite_code: str, base_url: str):
         "brain_item",
         "brain_now",
         "brain_history",
+        "devflow_board",
+        "devflow_waiting",
+        "devflow_card",
     ]
 
     # whoami, answered from the token the core gave.
@@ -109,6 +112,16 @@ def test_mcp_answers_behind_caddy(page: Page, invite_code: str, base_url: str):
     text = now["content"][0]["text"]
     assert "identity: nothing" in text
     assert f"{base_url}/brain/now" in text
+
+    # devflow_waiting, through Dev flow itself, which takes the read token on
+    # what waits.
+    waiting = answer(
+        rpc(page, key, "tools/call", {"name": "devflow_waiting", "arguments": {}})
+    )["result"]
+    assert waiting.get("isError") is not True, waiting
+    text = waiting["content"][0]["text"]
+    assert "Nothing waits for the owner in Dev flow" in text
+    assert f"{base_url}/devflow" in text
 
 
 def test_an_item_through_an_agent_says_so(
