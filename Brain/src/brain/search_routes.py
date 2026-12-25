@@ -11,12 +11,12 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
-from platform_auth.verify import Claims
+from platform_auth.verify import Claims, Level
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from brain import db, retrieval
 from brain.ask_routes import AnswerItem
-from brain.edge import REFUSED, UNAUTHORIZED, authenticated, documented, query_as
+from brain.edge import REFUSED, UNAUTHORIZED, documented, open_to_agents_at, query_as
 
 router = APIRouter(prefix="/brain/api")
 
@@ -73,7 +73,7 @@ class SearchItem(AnswerItem):
     responses={**UNAUTHORIZED, **REFUSED},
     openapi_extra=documented(query=SearchQuery),
 )
-@authenticated
+@open_to_agents_at(Level.READ)
 async def search(request: Request, claims: Claims) -> Response:
     """The user's items holding every word of q, in what an item says, its
     content, value, category and the text in its details, or in the evidence

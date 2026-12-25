@@ -6,13 +6,14 @@ for the account it names, through `brain.db.transaction`. The rules are in
 routes are listed in "What it serves" in Brain/README.md."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
-from platform_auth.verify import Claims
+from platform_auth.verify import Claims, Level
 from pydantic import (
     AwareDatetime,
     BaseModel,
@@ -25,13 +26,15 @@ from pydantic import (
 
 from brain import db, events, topics
 from brain.edge import (
+    FORBIDDEN,
     REFUSED,
     UNAUTHORIZED,
-    authenticated,
     body_as,
     documented,
+    open_to_agents_at,
     query_as,
 )
+from brain.errors import Refused
 from brain.subjects import Name, Slug
 
 router = APIRouter(prefix="/brain/api")
@@ -204,24 +207,61 @@ ALREADY_RECORDED: dict[int | str, dict[str, Any]] = {
     "/events",
     status_code=201,
     response_model=Event,
-    responses={**UNAUTHORIZED, **ALREADY_RECORDED, **REFUSED},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **ALREADY_RECORDED, **REFUSED},
     openapi_extra=documented(body=NewEvent),
 )
-@authenticated
+@open_to_agents_at(Level.CHANGE)
 async def record_event(request: Request, claims: Claims) -> Response:
     """Records what happened, 201. The same origin and idempotency key again
     is 200, with the event already recorded. 422 for an unknown verb, an
     origin of brain, evidence that is missing or blank, a topic and a named
     thing together, a malformed slug, or a payload that is not a JSON object
     of at most 16 KiB. An unknown topic is created provisional, an unknown
-    named thing is created too."""
+    named thing is created too. Recorded through an agent, its source is
+    `agent:<the key's id>`, from the token, whatever the body says, and an
+    event about an item, or with a verb of the owner's own, is 422."""
     body = await body_as(request, NewEvent)
+    new = recorded(body)
+    if claims.is_agent:
+        new = through_an_agent(new, claims)
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
-        event, created = await events.record(conn, recorded(body), now=now)
+        event, created = await events.record(conn, new, now=now)
     return JSONResponse(
         Event.of(event).model_dump(mode="json"), status_code=201 if created else 200
     )
+
+
+# What an event recorded through an agent carries as its source, then the
+# agent key's id: the mark that tells it from one the owner's app recorded.
+AGENT_SOURCE = "agent:"
+
+# The verbs that say what the owner asserted or decided, or did to an item:
+# the brain's own and the hand made entry's, never an agent's to record.
+OWNERS_VERBS = frozenset(
+    {
+        "asserted",
+        "decided",
+        "edited",
+        "retired",
+        "restored",
+        "confirmed",
+        "contradicted",
+    }
+)
+
+
+def through_an_agent(new: events.NewEvent, claims: Claims) -> events.NewEvent:
+    """`new` as an agent records it: its source the key the token names,
+    written here from the verified token, so an agent can neither leave the
+    mark off nor forge another; never about an item, nor with a verb that
+    says what the owner asserted, decided or did to one, since what the brain
+    says about the owner is not an agent's to support or contradict."""
+    if new.item is not None:
+        raise Refused("an event recorded through an agent names no item")
+    if new.verb in OWNERS_VERBS:
+        raise Refused(f"the verb {new.verb} is the owner's, never an agent's to record")
+    return replace(new, source=f"{AGENT_SOURCE}{claims.agent_key_id}")
 
 
 def recorded(body: NewEvent) -> events.NewEvent:
@@ -271,7 +311,7 @@ class TimelineQuery(BaseModel):
     responses={**UNAUTHORIZED, **REFUSED},
     openapi_extra=documented(query=TimelineQuery),
 )
-@authenticated
+@open_to_agents_at(Level.READ)
 async def list_events(request: Request, claims: Claims) -> Response:
     """The timeline: the user's events, newest recorded first, 50 at a time
     unless limit says otherwise, at most 200. The next page is the one after
