@@ -199,7 +199,10 @@ function Evidence({ detail }: { detail: ItemDetail }) {
 					detail={
 						<>
 							<span className={page.evidence}>{event.evidence}</span>
-							<span className={page.origin}>{originWords(event.origin)}</span>
+							<span className={page.origin}>
+								{originWords(event.origin)}
+								{event.agent_key_id ? ", through an agent" : ""}
+							</span>
 						</>
 					}
 				>
