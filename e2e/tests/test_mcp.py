@@ -78,6 +78,10 @@ def test_mcp_answers_behind_caddy(page: Page, invite_code: str, base_url: str):
         "whoami",
         "review_queue",
         "review_find",
+        "brain_search",
+        "brain_item",
+        "brain_now",
+        "brain_history",
     ]
 
     # whoami, answered from the token the core gave.
@@ -94,3 +98,13 @@ def test_mcp_answers_behind_caddy(page: Page, invite_code: str, base_url: str):
     text = queue["content"][0]["text"]
     assert "No card is due now" in text
     assert f"{base_url}/review/study" in text
+
+    # brain_now, through the brain itself, which takes the read token on the
+    # profile and the now view.
+    now = answer(rpc(page, key, "tools/call", {"name": "brain_now", "arguments": {}}))[
+        "result"
+    ]
+    assert now.get("isError") is not True, now
+    text = now["content"][0]["text"]
+    assert "identity: nothing" in text
+    assert f"{base_url}/brain/now" in text
