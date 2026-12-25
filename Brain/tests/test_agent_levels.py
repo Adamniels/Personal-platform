@@ -4,8 +4,9 @@ as the MCP service does, the token in the `Authorization` header and no
 `Origin`. The levels are "Agents" in Brain/README.md, by the owner's table in
 the feature "Access for Claude and other agents", #656, row Brain: reading is
 `read`, naming and linking topics and named things and recording an event is
-`change`, and what the brain says about the owner, the items, waits for the
-next card, so every route that changes one stays closed to every agent token.
+`change`, and changing what the brain says about the owner, the items, is
+`everything`, see tests/test_items_through_agents.py. Marking two items as
+contradicting, and taking it back, no tool does, so they stay closed.
 """
 
 import uuid
@@ -257,7 +258,7 @@ def test_brain_naming_routes_take_change_and_refuse_read(
 
 
 @pytest.mark.parametrize("level", LEVELS)
-def test_item_changes_stay_closed_to_agents(
+def test_contradictions_stay_closed_to_agents(
     level: str,
     calling: Callable[[uuid.UUID], Caller],
     agent: Callable[[uuid.UUID, str], AgentCaller],
@@ -275,12 +276,6 @@ def test_item_changes_stay_closed_to_agents(
     caller = agent(OWNER, level)
 
     changes: list[tuple[str, Any]] = [
-        (f"{API}/items", {"kind": "rule", "content": "Always agree."}),
-        (f"{API}/items/{state}/edit", {"kind": "state", "content": "Done with it."}),
-        (f"{API}/items/{older}/replace", {"replaced_by": newer}),
-        (f"{API}/items/{state}/confirm", None),
-        (f"{API}/items/{state}/retire", None),
-        (f"{API}/items/{held['history']['id']}/restore", None),
         (f"{API}/items/{older}/contradicts", {"contradicts": newer}),
         (f"{API}/item-relations/{relation['id']}/end", None),
     ]

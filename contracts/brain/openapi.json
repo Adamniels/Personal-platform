@@ -3461,7 +3461,7 @@
         "summary": "List Items"
       },
       "post": {
-        "description": "Writes an entry made by hand, 201 with the item, its evidence and its\nrelations. It applies at once: an asserted event, origin brain and source\nmanual-entry, is recorded with it and is its supporting evidence. kind is\nprofile, with a category, or rule, which is global, or state, what is\ngoing on now, with optional subjects like a profile entry; or topic_level or\ntopic_focus, each on one topic with a value, which where the topic,\nread through its alias, has an active entry of that kind already is an\nedit of it, 201 with the new version. 422 for an unknown kind, category\nor value, content that is blank or over 4000 characters, a rule naming a\nsubject, a topic the user does not have, or a level or focus the topic\nhas already; or history, something that happened, with occurred_at and\noccurred_precision required and optional subjects, or, with details, a\ncorrected misconception on one topic, its details misconception true with\nwhat was believed and what is right, and its content built from the two.\nOr decision, with details holding its reasoning and what it rejected,\nrecorded with a decided event in place of an asserted one, and its\noccurred_at when it was made, the request's time unless given. A named\nthing the user does not have is created.",
+        "description": "Writes an entry made by hand, 201 with the item, its evidence and its\nrelations. It applies at once: an asserted event, origin brain and source\nmanual-entry, is recorded with it and is its supporting evidence. kind is\nprofile, with a category, or rule, which is global, or state, what is\ngoing on now, with optional subjects like a profile entry; or topic_level or\ntopic_focus, each on one topic with a value, which where the topic,\nread through its alias, has an active entry of that kind already is an\nedit of it, 201 with the new version. 422 for an unknown kind, category\nor value, content that is blank or over 4000 characters, a rule naming a\nsubject, a topic the user does not have, or a level or focus the topic\nhas already; or history, something that happened, with occurred_at and\noccurred_precision required and optional subjects, or, with details, a\ncorrected misconception on one topic, its details misconception true with\nwhat was believed and what is right, and its content built from the two.\nOr decision, with details holding its reasoning and what it rejected,\nrecorded with a decided event in place of an asserted one, and its\noccurred_at when it was made, the request's time unless given. A named\nthing the user does not have is created.\nThrough an agent it takes an everything token, 403 below it, and\nwrites as the app does, marked with the agent key's id.",
         "operationId": "write_item_brain_api_items_post",
         "requestBody": {
           "content": {
@@ -3988,6 +3988,9 @@
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
           },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
+          },
           "422": {
             "description": "A body that does not parse, or a request breaking a rule."
           }
@@ -4033,7 +4036,7 @@
     },
     "/brain/api/items/{id}/confirm": {
       "post": {
-        "description": "Says a claim still holds, 200 with it. A confirmed event against it,\nlinked as supporting evidence, is recorded in one transaction, and moves\nwhen it was last supported, so a stale state is stale no longer. Takes\nno body. 404 for an id the user does not have. 422 for a record, which\nasserts nothing about now. 409 for an item that is not active.",
+        "description": "Says a claim still holds, 200 with it. A confirmed event against it,\nlinked as supporting evidence, is recorded in one transaction, and moves\nwhen it was last supported, so a stale state is stale no longer. Takes\nno body. 404 for an id the user does not have. 422 for a record, which\nasserts nothing about now. 409 for an item that is not active.\nThrough an agent it takes an everything token, 403 below it, and\nwrites as the app does, marked with the agent key's id.",
         "operationId": "confirm_item_brain_api_items__id__confirm_post",
         "parameters": [
           {
@@ -4059,6 +4062,9 @@
           },
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
+          },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
           },
           "404": {
             "description": "Nothing of this user's at that address."
@@ -4140,7 +4146,7 @@
     },
     "/brain/api/items/{id}/edit": {
       "post": {
-        "description": "Corrects an item, 201 with the new version. Nothing is changed in\nplace: the new version shares the old one's lineage_id, is active and\nasserted, and holds the fields given and the old version's everything\nelse; the old one becomes inactive, superseded, and a supersedes relation\nlinks the new to it. An edited event against the old version and an\nasserted event behind the new one are recorded with it, in one\ntransaction. kind is the item's own: profile, rule or state. 404 for an\nid the user does not have. 422 for another kind, a field the kind does\nnot take, a topic the user does not have, or an edit that changes\nnothing. 409 for a version that is not the newest, or an item that is\nretired.",
+        "description": "Corrects an item, 201 with the new version. Nothing is changed in\nplace: the new version shares the old one's lineage_id, is active and\nasserted, and holds the fields given and the old version's everything\nelse; the old one becomes inactive, superseded, and a supersedes relation\nlinks the new to it. An edited event against the old version and an\nasserted event behind the new one are recorded with it, in one\ntransaction. kind is the item's own: profile, rule or state. 404 for an\nid the user does not have. 422 for another kind, a field the kind does\nnot take, a topic the user does not have, or an edit that changes\nnothing. 409 for a version that is not the newest, or an item that is\nretired.\nThrough an agent it takes an everything token, 403 below it, and\nwrites as the app does, marked with the agent key's id.",
         "operationId": "edit_item_brain_api_items__id__edit_post",
         "parameters": [
           {
@@ -4354,6 +4360,9 @@
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
           },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
+          },
           "404": {
             "description": "Nothing of this user's at that address."
           },
@@ -4369,7 +4378,7 @@
     },
     "/brain/api/items/{id}/replace": {
       "post": {
-        "description": "Replaces a decision with a newer one, 200 with the old one, now\ninactive with reason superseded and a supersedes relation from the new\none. An edited event against the old one, which makes the relation, is\nrecorded with it, in one transaction; its decided event stays, and both\nstay readable. 404 for an id the user does not have. 422 for a\nreplaced_by they do not have, either not being a decision, or two\nversions of one entry, a decision itself included. 409 when either is\nnot active.",
+        "description": "Replaces a decision with a newer one, 200 with the old one, now\ninactive with reason superseded and a supersedes relation from the new\none. An edited event against the old one, which makes the relation, is\nrecorded with it, in one transaction; its decided event stays, and both\nstay readable. 404 for an id the user does not have. 422 for a\nreplaced_by they do not have, either not being a decision, or two\nversions of one entry, a decision itself included. 409 when either is\nnot active.\nThrough an agent it takes an everything token, 403 below it, and\nwrites as the app does, marked with the agent key's id.",
         "operationId": "replace_item_brain_api_items__id__replace_post",
         "parameters": [
           {
@@ -4419,6 +4428,9 @@
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
           },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
+          },
           "404": {
             "description": "Nothing of this user's at that address."
           },
@@ -4434,7 +4446,7 @@
     },
     "/brain/api/items/{id}/restore": {
       "post": {
-        "description": "Brings a retired item back, 200 with it, active again. A restored\nevent against it is recorded with it, in one transaction. Takes no body.\n404 for an id the user does not have. 409 for an item that is not\nretired: an active one, or a superseded version, which stays history.",
+        "description": "Brings a retired item back, 200 with it, active again. A restored\nevent against it is recorded with it, in one transaction. Takes no body.\n404 for an id the user does not have. 409 for an item that is not\nretired: an active one, or a superseded version, which stays history.\nThrough an agent it takes an everything token, 403 below it, and\nwrites as the app does, marked with the agent key's id.",
         "operationId": "restore_item_brain_api_items__id__restore_post",
         "parameters": [
           {
@@ -4461,6 +4473,9 @@
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
           },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
+          },
           "404": {
             "description": "Nothing of this user's at that address."
           },
@@ -4473,7 +4488,7 @@
     },
     "/brain/api/items/{id}/retire": {
       "post": {
-        "description": "Puts an item away, 200 with it, now inactive with reason retired. It\nstops applying, stays readable, and can be restored. A retired event\nagainst it is recorded with it, in one transaction. Takes no body. 404\nfor an id the user does not have. 409 for an item already retired, or a\nsuperseded version, whose newest version is the one to retire.",
+        "description": "Puts an item away, 200 with it, now inactive with reason retired. It\nstops applying, stays readable, and can be restored. A retired event\nagainst it is recorded with it, in one transaction. Takes no body. 404\nfor an id the user does not have. 409 for an item already retired, or a\nsuperseded version, whose newest version is the one to retire.\nThrough an agent it takes an everything token, 403 below it, and\nwrites as the app does, marked with the agent key's id.",
         "operationId": "retire_item_brain_api_items__id__retire_post",
         "parameters": [
           {
@@ -4499,6 +4514,9 @@
           },
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
+          },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
           },
           "404": {
             "description": "Nothing of this user's at that address."

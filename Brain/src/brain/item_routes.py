@@ -29,6 +29,7 @@ from pydantic import (
 
 from brain import db, items, knowledge, now_and_history
 from brain.edge import (
+    FORBIDDEN,
     NOT_FOUND,
     REFUSED,
     UNAUTHORIZED,
@@ -550,10 +551,10 @@ class ItemDetail(Item):
     "/items",
     status_code=201,
     response_model=ItemDetail,
-    responses={**UNAUTHORIZED, **REFUSED},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **REFUSED},
     openapi_extra=documented(body=NewEntry),
 )
-@authenticated
+@open_to_agents_at(Level.EVERYTHING)
 async def write_item(request: Request, claims: Claims) -> Response:
     """Writes an entry made by hand, 201 with the item, its evidence and its
     relations. It applies at once: an asserted event, origin brain and source
@@ -572,7 +573,9 @@ async def write_item(request: Request, claims: Claims) -> Response:
     Or decision, with details holding its reasoning and what it rejected,
     recorded with a decided event in place of an asserted one, and its
     occurred_at when it was made, the request's time unless given. A named
-    thing the user does not have is created."""
+    thing the user does not have is created.
+    Through an agent it takes an everything token, 403 below it, and
+    writes as the app does, marked with the agent key's id."""
     entry = (await body_as(request, NewEntry)).root
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
@@ -737,10 +740,10 @@ async def read_item(request: Request, claims: Claims) -> Response:
     "/items/{id}/edit",
     status_code=201,
     response_model=ItemDetail,
-    responses={**UNAUTHORIZED, **NOT_FOUND, **REFUSED, **NOT_CURRENT},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **REFUSED, **NOT_CURRENT},
     openapi_extra=documented(body=EntryEdit, path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.EVERYTHING)
 async def edit_item(request: Request, claims: Claims) -> Response:
     """Corrects an item, 201 with the new version. Nothing is changed in
     place: the new version shares the old one's lineage_id, is active and
@@ -752,7 +755,9 @@ async def edit_item(request: Request, claims: Claims) -> Response:
     id the user does not have. 422 for another kind, a field the kind does
     not take, a topic the user does not have, or an edit that changes
     nothing. 409 for a version that is not the newest, or an item that is
-    retired."""
+    retired.
+    Through an agent it takes an everything token, 403 below it, and
+    writes as the app does, marked with the agent key's id."""
     item_id = path_id(request)
     change = (await body_as(request, EntryEdit)).root
     now = datetime.now(UTC)
@@ -787,16 +792,18 @@ def correction(change: ProfileEdit | RuleEdit | StateEdit) -> items.Edit:
 @router.post(
     "/items/{id}/retire",
     response_model=ItemDetail,
-    responses={**UNAUTHORIZED, **NOT_FOUND, **NOT_CURRENT},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **NOT_CURRENT},
     openapi_extra=documented(path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.EVERYTHING)
 async def retire_item(request: Request, claims: Claims) -> Response:
     """Puts an item away, 200 with it, now inactive with reason retired. It
     stops applying, stays readable, and can be restored. A retired event
     against it is recorded with it, in one transaction. Takes no body. 404
     for an id the user does not have. 409 for an item already retired, or a
-    superseded version, whose newest version is the one to retire."""
+    superseded version, whose newest version is the one to retire.
+    Through an agent it takes an everything token, 403 below it, and
+    writes as the app does, marked with the agent key's id."""
     item_id = path_id(request)
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
@@ -809,15 +816,17 @@ async def retire_item(request: Request, claims: Claims) -> Response:
 @router.post(
     "/items/{id}/restore",
     response_model=ItemDetail,
-    responses={**UNAUTHORIZED, **NOT_FOUND, **NOT_CURRENT},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **NOT_CURRENT},
     openapi_extra=documented(path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.EVERYTHING)
 async def restore_item(request: Request, claims: Claims) -> Response:
     """Brings a retired item back, 200 with it, active again. A restored
     event against it is recorded with it, in one transaction. Takes no body.
     404 for an id the user does not have. 409 for an item that is not
-    retired: an active one, or a superseded version, which stays history."""
+    retired: an active one, or a superseded version, which stays history.
+    Through an agent it takes an everything token, 403 below it, and
+    writes as the app does, marked with the agent key's id."""
     item_id = path_id(request)
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
@@ -830,16 +839,18 @@ async def restore_item(request: Request, claims: Claims) -> Response:
 @router.post(
     "/items/{id}/confirm",
     response_model=ItemDetail,
-    responses={**UNAUTHORIZED, **NOT_FOUND, **REFUSED, **NOT_CURRENT},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **REFUSED, **NOT_CURRENT},
     openapi_extra=documented(path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.EVERYTHING)
 async def confirm_item(request: Request, claims: Claims) -> Response:
     """Says a claim still holds, 200 with it. A confirmed event against it,
     linked as supporting evidence, is recorded in one transaction, and moves
     when it was last supported, so a stale state is stale no longer. Takes
     no body. 404 for an id the user does not have. 422 for a record, which
-    asserts nothing about now. 409 for an item that is not active."""
+    asserts nothing about now. 409 for an item that is not active.
+    Through an agent it takes an everything token, 403 below it, and
+    writes as the app does, marked with the agent key's id."""
     item_id = path_id(request)
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
@@ -860,10 +871,10 @@ class Replacement(BaseModel):
 @router.post(
     "/items/{id}/replace",
     response_model=ItemDetail,
-    responses={**UNAUTHORIZED, **NOT_FOUND, **REFUSED, **NOT_CURRENT},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **REFUSED, **NOT_CURRENT},
     openapi_extra=documented(body=Replacement, path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.EVERYTHING)
 async def replace_item(request: Request, claims: Claims) -> Response:
     """Replaces a decision with a newer one, 200 with the old one, now
     inactive with reason superseded and a supersedes relation from the new
@@ -872,7 +883,9 @@ async def replace_item(request: Request, claims: Claims) -> Response:
     stay readable. 404 for an id the user does not have. 422 for a
     replaced_by they do not have, either not being a decision, or two
     versions of one entry, a decision itself included. 409 when either is
-    not active."""
+    not active.
+    Through an agent it takes an everything token, 403 below it, and
+    writes as the app does, marked with the agent key's id."""
     item_id = path_id(request)
     replacement = await body_as(request, Replacement)
     now = datetime.now(UTC)

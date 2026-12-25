@@ -268,6 +268,8 @@ export interface paths {
          *     recorded with a decided event in place of an asserted one, and its
          *     occurred_at when it was made, the request's time unless given. A named
          *     thing the user does not have is created.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["write_item_brain_api_items_post"];
         delete?: never;
@@ -313,6 +315,8 @@ export interface paths {
          *     when it was last supported, so a stale state is stale no longer. Takes
          *     no body. 404 for an id the user does not have. 422 for a record, which
          *     asserts nothing about now. 409 for an item that is not active.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["confirm_item_brain_api_items__id__confirm_post"];
         delete?: never;
@@ -370,6 +374,8 @@ export interface paths {
          *     not take, a topic the user does not have, or an edit that changes
          *     nothing. 409 for a version that is not the newest, or an item that is
          *     retired.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["edit_item_brain_api_items__id__edit_post"];
         delete?: never;
@@ -397,6 +403,8 @@ export interface paths {
          *     replaced_by they do not have, either not being a decision, or two
          *     versions of one entry, a decision itself included. 409 when either is
          *     not active.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["replace_item_brain_api_items__id__replace_post"];
         delete?: never;
@@ -420,6 +428,8 @@ export interface paths {
          *     event against it is recorded with it, in one transaction. Takes no body.
          *     404 for an id the user does not have. 409 for an item that is not
          *     retired: an active one, or a superseded version, which stays history.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["restore_item_brain_api_items__id__restore_post"];
         delete?: never;
@@ -444,6 +454,8 @@ export interface paths {
          *     against it is recorded with it, in one transaction. Takes no body. 404
          *     for an id the user does not have. 409 for an item already retired, or a
          *     superseded version, whose newest version is the one to retire.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["retire_item_brain_api_items__id__retire_post"];
         delete?: never;
@@ -2537,6 +2549,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description A body that does not parse, or a request breaking a rule. */
             422: {
                 headers: {
@@ -2604,6 +2623,13 @@ export interface operations {
             };
             /** @description No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2757,6 +2783,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Nothing of this user's at that address. */
             404: {
                 headers: {
@@ -2817,6 +2850,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Nothing of this user's at that address. */
             404: {
                 headers: {
@@ -2867,6 +2907,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Nothing of this user's at that address. */
             404: {
                 headers: {
@@ -2905,6 +2952,13 @@ export interface operations {
             };
             /** @description No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
