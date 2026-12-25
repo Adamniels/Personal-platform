@@ -76,9 +76,61 @@ internal static class Contract
         var signature = SignatureAlgorithm.Ed25519.Sign(key, Encoding.ASCII.GetBytes(signingInput));
         return $"{signingInput}.{Base64Url.EncodeToString(signature)}";
     }
+
+    /// <summary>The key id of <see cref="AgentKey"/>, which <see cref="StubCore"/> serves beside
+    /// the committed key set.</summary>
+    public const string AgentKid = "devflow-test-agent";
+
+    /// <summary>The agent key id the tests' agent tokens carry, one the owner, <see cref="Sub"/>,
+    /// would have made.</summary>
+    public const string AgentKeyId = "01900000-0000-7000-8000-0000000000d1";
+
+    /// <summary>A signing key of the tests' own, for agent tokens at every level: the committed
+    /// fixture is a user's token, and the core's private key is not committed.</summary>
+    public static Key AgentKey { get; } = Key.Create(SignatureAlgorithm.Ed25519);
+
+    /// <summary>An agent token for <see cref="Sub"/> at <paramref name="level"/>, shaped as the
+    /// core's exchange gives one: <c>lvl</c> and <c>akid</c> and no <c>sid</c>, living five minutes
+    /// from the fixture's <c>iat</c>, signed with <see cref="AgentKey"/>.</summary>
+    public static string Agent(Level level)
+    {
+        static string Segment(JsonNode value) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(value.ToJsonString()));
+
+        var header = new JsonObject { ["typ"] = "JWT", ["alg"] = "EdDSA", ["kid"] = AgentKid };
+        var payload = new JsonObject
+        {
+            ["sub"] = Sub,
+            ["akid"] = AgentKeyId,
+            ["lvl"] = level.Name(),
+            ["jti"] = Guid.NewGuid().ToString(),
+            ["iat"] = IssuedAt,
+            ["exp"] = IssuedAt + 300,
+        };
+        var signingInput = $"{Segment(header)}.{Segment(payload)}";
+        var signature = SignatureAlgorithm.Ed25519.Sign(AgentKey, Encoding.ASCII.GetBytes(signingInput));
+        return $"{signingInput}.{Base64Url.EncodeToString(signature)}";
+    }
+
+    /// <summary>contracts/token/jwks.json with <see cref="AgentKey"/> added under
+    /// <see cref="AgentKid"/>.</summary>
+    public static string JwksWithAgentKey()
+    {
+        var set = JsonNode.Parse(Jwks)!.AsObject();
+        set["keys"]!.AsArray().Add(new JsonObject
+        {
+            ["kty"] = "OKP",
+            ["crv"] = "Ed25519",
+            ["alg"] = "EdDSA",
+            ["use"] = "sig",
+            ["kid"] = AgentKid,
+            ["x"] = Base64Url.EncodeToString(AgentKey.PublicKey.Export(KeyBlobFormat.RawPublicKey)),
+        });
+        return set.ToJsonString();
+    }
 }
 
-/// <summary>The core's key set endpoint, answered from memory with contracts/token/jwks.json.</summary>
+/// <summary>The core's key set endpoint, answered from memory with contracts/token/jwks.json and
+/// the tests' own agent key, <see cref="Contract.AgentKey"/>.</summary>
 internal sealed class StubCore : HttpMessageHandler
 {
     public const string Url = "http://127.0.0.1:8080";
@@ -86,7 +138,7 @@ internal sealed class StubCore : HttpMessageHandler
     public KeyCache Cache(TimeProvider time) => new(new HttpClient(this), new Uri(Url), time);
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Contract.Jwks) });
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Contract.JwksWithAgentKey()) });
 }
 
 /// <summary>
@@ -223,6 +275,26 @@ internal sealed class Harness : IAsyncDisposable
         }, TestContext.Current.CancellationToken);
 
     public Task<HttpContext> Get(string pathAndQuery, string? token = null) => Send("GET", pathAndQuery, token);
+
+    /// <summary>A request as the MCP service sends one: <paramref name="token"/> in the
+    /// <c>Authorization</c> header, no cookie and no <c>Origin</c>, with an empty JSON body for a
+    /// method that has one.</summary>
+    public Task<HttpContext> AsAgent(string method, string pathAndQuery, string token) =>
+        Server.SendAsync(context =>
+        {
+            context.Request.Method = method;
+            var query = pathAndQuery.IndexOf('?', StringComparison.Ordinal);
+            context.Request.Path = query < 0 ? pathAndQuery : pathAndQuery[..query];
+            context.Request.QueryString = new QueryString(query < 0 ? "" : pathAndQuery[query..]);
+            context.Request.Headers.Authorization = $"Bearer {token}";
+            if (method is not ("GET" or "DELETE"))
+            {
+                context.Request.ContentType = "application/json";
+                context.Request.ContentLength = 2;
+                context.Request.Body = new MemoryStream("{}"u8.ToArray());
+                context.Features.Set<IHttpRequestBodyDetectionFeature>(HasBody.Instance);
+            }
+        }, TestContext.Current.CancellationToken);
 
     /// <summary>A request with <paramref name="json"/> as its body, from the platform's own
     /// origin, as the page sends a change.</summary>

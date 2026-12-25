@@ -7764,6 +7764,35 @@ feature's authentication tests are part of the feature template" in
 header, a missing, expired, wrongly signed or unknown key id token gets `401` from the API, and a
 page without a token answers `303` to the refresh endpoint with the way back.
 
+### Agents
+
+An agent, such as Claude Code in a chat the owner sits in, reaches Dev flow only through the MCP
+service, `agents/`, whose Dev flow tools call the routes below with the agent token its key was
+exchanged for, in the `Authorization` header and with no `Origin`, see `agents/README.md`. Each
+route names the lowest level it takes, by "How a route names a level" in
+`libs/dotnet/PlatformAuth/README.md`: `PlatformAuthPolicies.ApiAtRead` instead of `Api`, or
+`ReadRoute` instead of `Route` in `Projects/ProjectEndpoints.cs` and `Workers/WorkerEndpoints.cs`.
+The levels are the columns of the owner's table in the feature "Access for Claude and other
+agents", #656, row Development flow. A route answers an agent token exactly as it answers the
+owner, for the owner's own projects alone:
+
+| Level  | Routes                                                                                          |
+| ------ | ----------------------------------------------------------------------------------------------- |
+| `read` | `GET /devflow/api/projects`, and under `/devflow/api/projects/{id}`: `/board`, `/cards`, `/cards/{number}`, `/features/{number}`, `/features/{number}/merge` (the merge's confirmation, not the merge), `/runs/{run}/log` (not `/log/events`), `/schedules`, `/workers` and `/settings`; `GET /devflow/api/waiting`, `/running` (not `/running/events`), `/usage`, `/status`, `/paused` and `/time-zone` |
+
+Every other route names no level, so an agent token is no token there and gets `401`, as without
+one: every change, the live streams, and what the owner never lets an agent near, the project's
+values, its setup, the GitHub link and the repositories to connect, connecting and disconnecting a
+project, the machines and their enrollment, placements, worker memory, the Claude login and the
+API key, the fake worker and the fake's addresses, the front page's display and the nav bar's
+attention. The worker and machine routes take only their own keys. A project's settings hold no
+secret: labels, logins, models, limits and switches, by name; a setting that ever held one would
+leave it out of the answer to an agent token, rather than the tool hiding it. A route added later
+stays closed to agents until a card names its level, and an agent token in the cookie is no token
+anywhere. `tests/DevFlow.Tests/AgentLevelTests.cs` signs agent tokens at each level with a key of
+the tests' own, which the stub core serves beside the committed key set, and checks every route
+the app maps against the list above.
+
 ## Libraries Dev flow is built on
 
 **The .NET 10 SDK, pinned in `global.json`**, with `Directory.Build.props`,

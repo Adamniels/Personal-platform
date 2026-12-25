@@ -30,7 +30,7 @@ public static class StatusEndpoints
 
         routes.MapGet("/devflow/api/status", async (HttpContext context, [FromServices] GitHubLink github) =>
                 TypedResults.Ok(new DevFlowStatus(codeHost, await github.Status(context.UserId(), context.RequestAborted))))
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtRead)
             .WithName("status")
             .WithSummary("Which code host Dev flow talks to, and the caller's GitHub link")
             .WithDescription("code_host is fake when GitHub is faked, which every Dev flow page then says in a banner, and github otherwise. github.state is none, linked or needs_relink, with the login it was linked as, null with none. Without a valid token, 401 with an empty body.")

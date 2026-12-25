@@ -37,7 +37,7 @@ public static class ScheduleEndpoints
                 await ScheduleStore.Read(database, context.UserId(), id, time.GetUtcNow(), context.RequestAborted) is { } schedules
                     ? TypedResults.Ok(schedules)
                     : NoSuchProject())
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtRead)
             .WithName("getSchedules")
             .WithSummary("When a project runs")
             .WithDescription("runs_by, always or schedule; time_zone, the caller's, which every window is wall clock in; and schedules, its windows in their order, each with id, name, days, the days it starts on, mon to sun in the week's order, from and to, HH:MM, a to earlier than from ending the next day, and active, whether it is on; next_start, when a window that is on next starts, after the one it runs in ends, looked for over the next 8 days, null with none and for a project that runs always; and running_until, when it runs by schedule and is inside a window that is on, when that ends, windows that meet or overlap taken as one, null otherwise. Both are instants with the zone's own offset. 404 for a project the caller does not have. Without a valid token, 401 with an empty body.")
@@ -55,7 +55,7 @@ public static class ScheduleEndpoints
 
         routes.MapGet("/devflow/api/time-zone", async (HttpContext context, [FromServices] UserDb database) =>
                 TypedResults.Ok(new TimeZoneAnswer((await DevFlowTime.ZoneOf(database, context.UserId(), context.RequestAborted)).Id)))
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtRead)
             .WithName("getTimeZone")
             .WithSummary("The caller's time zone")
             .WithDescription("time_zone, the IANA id every schedule of the caller's and every day Dev flow counts for them is read in; Europe/Stockholm until they set another. Without a valid token, 401 with an empty body.")
