@@ -2,7 +2,8 @@
 // brain holds it, the events behind it as evidence, its versions and what it is related to. The
 // way back keeps the list's filters, which the address carries. "Editing changes provenance, and
 // every edit records a judgment" in Brain/docs/trust-model.md is why each correction and
-// retirement shows here as an event.
+// retirement shows here as an event. What came through an agent, as "Through an agent" in the
+// same document has it, says so with the agent key's id.
 import {
 	Badge,
 	EmptyState,
@@ -127,6 +128,12 @@ function ItemView({
 					</time>
 				</li>
 			</ul>
+			{listed.agent_key_id ? (
+				<p className={page.through}>
+					Came through an agent, with the key{" "}
+					<span className={page.key}>{listed.agent_key_id}</span>
+				</p>
+			) : null}
 			{listed.topics.length > 0 || listed.entities.length > 0 ? (
 				<ul className={page.about} aria-label="About">
 					{[...listed.topics, ...listed.entities].map((subject) => (

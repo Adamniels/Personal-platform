@@ -409,6 +409,7 @@ def test_reading_an_item_returns_its_evidence(
         "occurred_at": event["occurred_at"],
         "occurred_precision": "instant",
         "recorded_at": event["recorded_at"],
+        "agent_key_id": None,
     }
     assert read["relations"] == []
 

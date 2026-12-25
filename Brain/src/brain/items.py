@@ -236,17 +236,19 @@ async def _insert(
     entity_ids: list[UUID],
     event_id: UUID,
     now: datetime,
+    agent_key_id: UUID | None,
 ) -> None:
     """Inserts one item, active and asserted, made by `event_id`, and what it
-    is about. Its store and nature follow from its kind."""
+    is about, marked with `agent_key_id` when an agent's token made it or a
+    version it supersedes. Its store and nature follow from its kind."""
     store, nature = PLACES[kind]
     await conn.execute(
         "INSERT INTO items (id, user_id, lineage_id, kind, store, nature,"
         " provenance, content, value, category, details, occurred_at,"
         " occurred_precision, status, inactive_reason, created_at,"
-        " created_by_event)"
+        " created_by_event, agent_key_id)"
         f" VALUES (%s, {CURRENT_USER_SQL}, %s, %s, %s, %s, 'asserted', %s, %s,"
-        " %s, %s, %s, %s, 'active', NULL, %s, %s)",
+        " %s, %s, %s, %s, 'active', NULL, %s, %s, %s)",
         (
             item_id,
             lineage_id,
@@ -261,6 +263,7 @@ async def _insert(
             occurred_precision,
             now,
             event_id,
+            agent_key_id,
         ),
     )
     for topic_id in topic_ids:
@@ -277,7 +280,9 @@ async def _insert(
         )
 
 
-async def write(conn: Connection, new: NewItem, *, now: datetime) -> UUID:
+async def write(
+    conn: Connection, new: NewItem, *, now: datetime, through: UUID | None = None
+) -> UUID:
     """Writes `new` for the current user at `now`, with the `asserted` event
     that proves it was said, or for a decision the `decided` event, and returns the item's id. The event goes first,
     through the same path as the events endpoint, with origin brain; then the
@@ -288,13 +293,17 @@ async def write(conn: Connection, new: NewItem, *, now: datetime) -> UUID:
     A new item is active, asserted, and the first of its lineage. Refused
     when a global kind names a subject, or a topic the user does not have
     is named. A level or a focus is set with `set_on_topic`, which keeps one
-    active per topic, and never written here."""
+    active per topic, and never written here. `through` is the agent key whose
+    token asks, which marks the item and its event, see "Through an agent"
+    in docs/trust-model.md; None for the owner's app."""
     if new.kind in VALUES:
         raise ValueError(f"a {new.kind} is set with set_on_topic")
-    return await _write(conn, new, now=now)
+    return await _write(conn, new, now=now, through=through)
 
 
-async def _write(conn: Connection, new: NewItem, *, now: datetime) -> UUID:
+async def _write(
+    conn: Connection, new: NewItem, *, now: datetime, through: UUID | None = None
+) -> UUID:
     if new.kind not in PLACES:
         raise Refused(f"{new.kind} is not a kind of item")
     if new.kind in GLOBAL_KINDS and (new.topics or new.entities):
@@ -324,6 +333,7 @@ async def _write(conn: Connection, new: NewItem, *, now: datetime) -> UUID:
             payload=_payload(item_id, new.kind, new.category),
             payload_version=1,
             idempotency_key=f"item:{item_id}",
+            agent_key_id=through,
         ),
         now=now,
     )
@@ -345,6 +355,7 @@ async def _write(conn: Connection, new: NewItem, *, now: datetime) -> UUID:
         entity_ids=entity_ids,
         event_id=event.id,
         now=now,
+        agent_key_id=through,
     )
     await _link_evidence(conn, item_id, event.id, now=now)
     return item_id
@@ -377,6 +388,10 @@ class Item:
     inactive_reason: Literal["superseded", "retired"] | None
     created_at: datetime
     created_by_event: UUID
+    # The agent key whose token made it, or the version it supersedes, kept
+    # for good; None for what only the owner's app made. See "Through an
+    # agent" in docs/trust-model.md.
+    agent_key_id: UUID | None
     # What it is about, each topic read through its alias, by slug; and each
     # named thing, by name. Both empty for a global item.
     topics: tuple[events.TopicRef, ...] = ()
@@ -393,6 +408,7 @@ class EvidenceEvent:
     occurred_at: datetime
     occurred_precision: events.Precision
     recorded_at: datetime
+    agent_key_id: UUID | None
 
 
 @dataclass(frozen=True)
@@ -449,6 +465,7 @@ FIELDS = (
     "inactive_reason",
     "created_at",
     "created_by_event",
+    "agent_key_id",
 )
 COLUMNS = ", ".join(FIELDS)
 
@@ -509,7 +526,7 @@ async def get(conn: Connection, item_id: UUID) -> Detail | None:
         return None
     cursor = await conn.execute(
         "SELECT ev.id, ev.kind, ev.created_at, e.id, e.verb, e.origin, e.source,"
-        " e.evidence, e.occurred_at, e.occurred_precision, e.recorded_at"
+        " e.evidence, e.occurred_at, e.occurred_precision, e.recorded_at, e.agent_key_id"
         " FROM item_evidence ev JOIN events e ON e.id = ev.event_id"
         " WHERE ev.item_id = %s ORDER BY e.recorded_at, ev.id",
         (item_id,),
@@ -553,20 +570,30 @@ async def listing(
     status: str | None,
     topic: str | None,
     entity: str | None,
+    agent_key: UUID | None = None,
 ) -> list[Item]:
     """The current user's items, newest first, narrowed by each filter that
     is given: the kind, the status, a topic by slug and a named thing by
     name. A topic matches through aliases, on either side: an item about an
     alias is about its target, and asking for an alias asks for the target.
     Only the topic itself matches, not those under it. A name matches
-    without letter case. A subject the user does not have matches nothing."""
+    without letter case. A subject the user does not have matches nothing.
+    With `agent_key`, only the items marked with that agent key: made
+    through it, or a later version of one that was."""
     cursor = await conn.execute(
         f"SELECT {COLUMNS} FROM items i"
         " WHERE (%(kind)s::text IS NULL OR i.kind = %(kind)s)"
         " AND (%(status)s::text IS NULL OR i.status = %(status)s)"
+        " AND (%(agent_key)s::uuid IS NULL OR i.agent_key_id = %(agent_key)s::uuid)"
         f" AND {SUBJECT_FILTERS}"
         " ORDER BY i.created_at DESC, i.id DESC",
-        {"kind": kind, "status": status, "topic": topic, "entity": entity},
+        {
+            "kind": kind,
+            "status": status,
+            "topic": topic,
+            "entity": entity,
+            "agent_key": agent_key,
+        },
     )
     return await from_rows(conn, await cursor.fetchall())
 
@@ -603,9 +630,15 @@ async def _set_status(
 
 
 def _judgment(
-    verb: str, item_id: UUID, evidence: str, key: str, payload: dict[str, Any]
+    verb: str,
+    item_id: UUID,
+    evidence: str,
+    key: str,
+    payload: dict[str, Any],
+    through: UUID | None = None,
 ) -> events.NewEvent:
-    """What the owner did to an item, as an event against it."""
+    """What the owner did to an item, as an event against it, the same
+    through an agent as in the app but for the agent key `through`."""
     return events.NewEvent(
         verb=verb,
         topic=None,
@@ -620,6 +653,7 @@ def _judgment(
         payload=payload,
         payload_version=1,
         idempotency_key=key,
+        agent_key_id=through,
     )
 
 
@@ -662,7 +696,14 @@ async def _named_subjects(
     )
 
 
-async def edit(conn: Connection, item_id: UUID, change: Edit, *, now: datetime) -> UUID:
+async def edit(
+    conn: Connection,
+    item_id: UUID,
+    change: Edit,
+    *,
+    now: datetime,
+    through: UUID | None = None,
+) -> UUID:
     """Corrects the current user's item `item_id` at `now`, and returns the
     new version's id. Nothing is changed in place, see "Versions" in
     docs/data-model.md: the new version is inserted with the same lineage,
@@ -733,6 +774,7 @@ async def edit(conn: Connection, item_id: UUID, change: Edit, *, now: datetime) 
             edit_evidence(old.content, content),
             f"edited:{new_id}",
             {"item": str(item_id), "version": str(new_id)},
+            through,
         ),
         now=now,
     )
@@ -755,6 +797,7 @@ async def edit(conn: Connection, item_id: UUID, change: Edit, *, now: datetime) 
             },
             payload_version=1,
             idempotency_key=f"item:{new_id}",
+            agent_key_id=through,
         ),
         now=now,
     )
@@ -773,6 +816,11 @@ async def edit(conn: Connection, item_id: UUID, change: Edit, *, now: datetime) 
         entity_ids=list(dict.fromkeys(entity_ids)),
         event_id=asserted.id,
         now=now,
+        # The mark is kept for good: an edit through an agent marks the new
+        # version with its own key, and one in the app carries over the key
+        # of the version it supersedes, so a version once made through an
+        # agent says so in every later one.
+        agent_key_id=through if through is not None else old.agent_key_id,
     )
     await _link_evidence(conn, new_id, asserted.id, now=now)
     await _link_judgment(conn, item_id, edited, now=now)
@@ -780,7 +828,9 @@ async def edit(conn: Connection, item_id: UUID, change: Edit, *, now: datetime) 
     return new_id
 
 
-async def retire(conn: Connection, item_id: UUID, *, now: datetime) -> None:
+async def retire(
+    conn: Connection, item_id: UUID, *, now: datetime, through: UUID | None = None
+) -> None:
     """Puts the current user's item away at `now`: it becomes inactive,
     retired, and a `retired` event against it records the judgment and is
     evidence against it. It stays readable and can be restored. Only the
@@ -808,13 +858,16 @@ async def retire(conn: Connection, item_id: UUID, *, now: datetime) -> None:
             _quoted("Retired by hand", item.content),
             f"retired:{uuid7()}",
             {"item": str(item_id)},
+            through,
         ),
         now=now,
     )
     await _link_judgment(conn, item_id, event, now=now)
 
 
-async def restore(conn: Connection, item_id: UUID, *, now: datetime) -> None:
+async def restore(
+    conn: Connection, item_id: UUID, *, now: datetime, through: UUID | None = None
+) -> None:
     """Brings the current user's retired item back at `now`: it is active
     again, and a `restored` event against it records the judgment and
     supports it.
@@ -848,6 +901,7 @@ async def restore(conn: Connection, item_id: UUID, *, now: datetime) -> None:
             _quoted("Restored by hand", item.content),
             f"restored:{uuid7()}",
             {"item": str(item_id)},
+            through,
         ),
         now=now,
     )
@@ -869,7 +923,9 @@ async def _hold_active(conn: Connection, item_ids: list[UUID]) -> bool:
     return len(found) == len(set(item_ids)) and all(s == "active" for s in found)
 
 
-async def confirm(conn: Connection, item_id: UUID, *, now: datetime) -> None:
+async def confirm(
+    conn: Connection, item_id: UUID, *, now: datetime, through: UUID | None = None
+) -> None:
     """Records at `now` that the owner says the current user's claim
     `item_id` still holds: a `confirmed` event against it, linked as
     evidence supporting it, which is what moves when it was last supported,
@@ -899,6 +955,7 @@ async def confirm(conn: Connection, item_id: UUID, *, now: datetime) -> None:
             _quoted("Confirmed by hand", item.content),
             f"confirmed:{uuid7()}",
             {"item": str(item_id)},
+            through,
         ),
         now=now,
     )
@@ -906,7 +963,12 @@ async def confirm(conn: Connection, item_id: UUID, *, now: datetime) -> None:
 
 
 async def replace_decision(
-    conn: Connection, item_id: UUID, by: UUID, *, now: datetime
+    conn: Connection,
+    item_id: UUID,
+    by: UUID,
+    *,
+    now: datetime,
+    through: UUID | None = None,
 ) -> None:
     """Replaces the current user's decision `item_id` with their newer
     decision `by` at `now`: the old one becomes inactive, superseded, and a
@@ -948,6 +1010,7 @@ async def replace_decision(
             f' by "{_cut(new.content, EDIT_QUOTE_MAX)}"',
             f"replaced:{uuid7()}",
             {"item": str(item_id), "replaced_by": str(by)},
+            through,
         ),
         now=now,
     )
@@ -956,7 +1019,12 @@ async def replace_decision(
 
 
 async def mark_contradicting(
-    conn: Connection, item_id: UUID, other: UUID, *, now: datetime
+    conn: Connection,
+    item_id: UUID,
+    other: UUID,
+    *,
+    now: datetime,
+    through: UUID | None = None,
 ) -> Relation:
     """Marks the current user's claims `item_id` and `other` as contradicting
     each other at `now`, and returns the relation, a `contradicts` from the
@@ -1003,6 +1071,7 @@ async def mark_contradicting(
             f' and "{_cut(against.content, EDIT_QUOTE_MAX)}"',
             f"contradicted:{uuid7()}",
             {"item": str(item_id), "contradicts": str(other)},
+            through,
         ),
         now=now,
     )
@@ -1119,7 +1188,13 @@ async def _canonical_topic(conn: Connection, slug: str) -> topics.Topic:
 
 
 async def set_on_topic(
-    conn: Connection, kind: str, slug: str, value: str, *, now: datetime
+    conn: Connection,
+    kind: str,
+    slug: str,
+    value: str,
+    *,
+    now: datetime,
+    through: UUID | None = None,
 ) -> UUID:
     """Sets the current user's level or focus on the topic `slug` stands for
     to `value` at `now`, and returns the entry's id: a new one when the topic
@@ -1148,7 +1223,7 @@ async def set_on_topic(
             entities=None,
             value=value,
         )
-        return await edit(conn, current, change, now=now)
+        return await edit(conn, current, change, now=now, through=through)
     return await _write(
         conn,
         NewItem(
@@ -1162,6 +1237,7 @@ async def set_on_topic(
             value=value,
         ),
         now=now,
+        through=through,
     )
 
 
@@ -1174,6 +1250,7 @@ async def write_misconception(
     occurred_at: datetime | None,
     occurred_precision: events.Precision,
     now: datetime,
+    through: UUID | None = None,
 ) -> UUID:
     """Records, for the current user at `now`, that they believed something
     about the topic `slug` that is not so, and returns the entry's id. A
@@ -1202,4 +1279,5 @@ async def write_misconception(
             details={"misconception": True, "believed": believed, "correct": correct},
         ),
         now=now,
+        through=through,
     )

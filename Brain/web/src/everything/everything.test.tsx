@@ -161,3 +161,28 @@ describe("the filters are kept in the address", () => {
 		expect(crumb.getAttribute("href")).toBe("/brain/everything?kind=rule");
 	});
 });
+
+describe("what came through an agent", () => {
+	const key = "0190a8f0-0000-7000-8000-00000000a6e1";
+
+	test("an item's page says it came through an agent, with the key's id", async () => {
+		const brain = fakeBrain();
+		const item = brain.add("rule", "Be concise");
+		item.agent_key_id = key;
+		const everything = open(brain, `/brain/everything/${item.id}`);
+
+		const through = await everything.findByText(/Came through an agent/);
+		expect(through.textContent).toBe(
+			`Came through an agent, with the key ${key}`,
+		);
+	});
+
+	test("an item the owner made says nothing of an agent", async () => {
+		const brain = fakeBrain();
+		const item = brain.add("rule", "Be concise");
+		const everything = open(brain, `/brain/everything/${item.id}`);
+
+		await everything.findByRole("heading", { name: "Be concise" });
+		expect(everything.queryByText(/through an agent/)).toBeNull();
+	});
+});

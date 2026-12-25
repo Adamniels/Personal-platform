@@ -258,6 +258,18 @@
       },
       "Event": {
         "properties": {
+          "agent_key_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Key Id"
+          },
           "entity": {
             "anyOf": [
               {
@@ -404,7 +416,8 @@
           "payload",
           "payload_version",
           "idempotency_key",
-          "made_item"
+          "made_item",
+          "agent_key_id"
         ],
         "title": "Event",
         "type": "object"
@@ -488,6 +501,18 @@
       "EvidenceEvent": {
         "description": "The event behind a piece of evidence, as much of it as says why.",
         "properties": {
+          "agent_key_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Key Id"
+          },
           "evidence": {
             "title": "Evidence",
             "type": "string"
@@ -545,7 +570,8 @@
           "evidence",
           "occurred_at",
           "occurred_precision",
-          "recorded_at"
+          "recorded_at",
+          "agent_key_id"
         ],
         "title": "EvidenceEvent",
         "type": "object"
@@ -648,6 +674,18 @@
       "HistoryRow": {
         "description": "A history entry or a decision as the history view reads it.",
         "properties": {
+          "agent_key_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Key Id"
+          },
           "category": {
             "anyOf": [
               {
@@ -835,6 +873,7 @@
           "inactive_reason",
           "created_at",
           "created_by_event",
+          "agent_key_id",
           "topics",
           "entities",
           "replaced_by"
@@ -844,6 +883,18 @@
       },
       "Item": {
         "properties": {
+          "agent_key_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Key Id"
+          },
           "category": {
             "anyOf": [
               {
@@ -1019,6 +1070,7 @@
           "inactive_reason",
           "created_at",
           "created_by_event",
+          "agent_key_id",
           "topics",
           "entities"
         ],
@@ -1028,6 +1080,18 @@
       "ItemDetail": {
         "description": "One item with the events behind it, oldest first, and every relation\nit is on either end of.",
         "properties": {
+          "agent_key_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Key Id"
+          },
           "category": {
             "anyOf": [
               {
@@ -1217,6 +1281,7 @@
           "inactive_reason",
           "created_at",
           "created_by_event",
+          "agent_key_id",
           "topics",
           "entities",
           "evidence",
@@ -1345,6 +1410,18 @@
       "ListedItem": {
         "description": "An item as a list of them reads it, with its currency.",
         "properties": {
+          "agent_key_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Key Id"
+          },
           "category": {
             "anyOf": [
               {
@@ -1529,6 +1606,7 @@
           "inactive_reason",
           "created_at",
           "created_by_event",
+          "agent_key_id",
           "topics",
           "entities",
           "last_supported_at",
@@ -1661,6 +1739,18 @@
       "NowRow": {
         "description": "A state as the now view reads it.",
         "properties": {
+          "agent_key_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Key Id"
+          },
           "category": {
             "anyOf": [
               {
@@ -1845,6 +1935,7 @@
           "inactive_reason",
           "created_at",
           "created_by_event",
+          "agent_key_id",
           "topics",
           "entities",
           "last_supported_at",
@@ -2843,7 +2934,7 @@
     },
     "/brain/api/events": {
       "get": {
-        "description": "The timeline: the user's events, newest recorded first, 50 at a time\nunless limit says otherwise, at most 200. The next page is the one after\nthe last event: before its recorded_at, and before_id its id, since\nevents recorded together share a time. Each names the item it made.",
+        "description": "The timeline: the user's events, newest recorded first, 50 at a time\nunless limit says otherwise, at most 200. The next page is the one after\nthe last event: before its recorded_at, and before_id its id, since\nevents recorded together share a time. Each names the item it made. With\nagent_key, only those recorded through that agent key, each event\ncarrying the key it came through as agent_key_id.",
         "operationId": "list_events_brain_api_events_get",
         "parameters": [
           {
@@ -2890,6 +2981,23 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Key"
             }
           }
         ],
@@ -3226,7 +3334,7 @@
     },
     "/brain/api/items": {
       "get": {
-        "description": "The user's items, newest first, each with its subjects,\nlast_supported_at, when the newest event supporting it happened, and\nstale, true for an active state when that is more than 60 days before\nthe request, as the now view has them. Narrowed by kind, status, topic\nand entity when they are given. A topic matches through aliases, and\nonly itself, not the topics under it. 422 for an unknown kind or status,\nor a malformed slug.",
+        "description": "The user's items, newest first, each with its subjects,\nlast_supported_at, when the newest event supporting it happened, and\nstale, true for an active state when that is more than 60 days before\nthe request, as the now view has them. Narrowed by kind, status, topic\nand entity when they are given, and by agent_key to what came through\nthat agent key. A topic matches through aliases, and\nonly itself, not the topics under it. 422 for an unknown kind or status,\nor a malformed slug.",
         "operationId": "list_items_brain_api_items_get",
         "parameters": [
           {
@@ -3308,6 +3416,23 @@
                 }
               ],
               "title": "Entity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Key"
             }
           }
         ],

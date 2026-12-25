@@ -424,6 +424,10 @@ class Item(BaseModel):
     created_at: datetime
     # The event that made it.
     created_by_event: UUID
+    # The agent key whose token made it, or made a version it supersedes:
+    # the mark of what came through an agent, kept for good. Null for what
+    # only the owner's app made. The key's name is the core's.
+    agent_key_id: UUID | None
     # What it is about, each topic read through its alias. Both empty for a
     # global item.
     topics: list[EventTopic]
@@ -448,6 +452,7 @@ class Item(BaseModel):
             "inactive_reason": item.inactive_reason,
             "created_at": item.created_at,
             "created_by_event": item.created_by_event,
+            "agent_key_id": item.agent_key_id,
             "topics": [
                 EventTopic(id=topic.id, slug=topic.slug, name=topic.name)
                 for topic in item.topics
@@ -473,6 +478,8 @@ class EvidenceEvent(BaseModel):
     occurred_at: datetime
     occurred_precision: Precision
     recorded_at: datetime
+    # The agent key whose token recorded it, or null.
+    agent_key_id: UUID | None
 
 
 class Evidence(BaseModel):
@@ -530,6 +537,7 @@ class ItemDetail(Item):
                         occurred_at=each.event.occurred_at,
                         occurred_precision=each.event.occurred_precision,
                         recorded_at=each.event.recorded_at,
+                        agent_key_id=each.event.agent_key_id,
                     ),
                 )
                 for each in detail.evidence
@@ -568,7 +576,7 @@ async def write_item(request: Request, claims: Claims) -> Response:
     entry = (await body_as(request, NewEntry)).root
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
-        item_id = await write_entry(conn, entry, now=now)
+        item_id = await write_entry(conn, entry, now=now, through=claims.agent_key_id)
         detail = await items.get(conn, item_id)
     assert detail is not None
     return JSONResponse(
@@ -588,13 +596,19 @@ type Entry = (
 )
 
 
-async def write_entry(conn: items.Connection, entry: Entry, *, now: datetime) -> UUID:
+async def write_entry(
+    conn: items.Connection,
+    entry: Entry,
+    *,
+    now: datetime,
+    through: UUID | None = None,
+) -> UUID:
     """Writes `entry` at `now` and returns the item's id, a level's or a
     focus's new version where the topic had one: what the route does inside
     its transaction, and what the evaluation's seed is loaded through."""
     if isinstance(entry, LevelEntry | FocusEntry):
         return await items.set_on_topic(
-            conn, entry.kind, entry.topic, entry.value, now=now
+            conn, entry.kind, entry.topic, entry.value, now=now, through=through
         )
     if isinstance(entry, MisconceptionEntry):
         return await items.write_misconception(
@@ -605,6 +619,7 @@ async def write_entry(conn: items.Connection, entry: Entry, *, now: datetime) ->
             occurred_at=entry.occurred_at,
             occurred_precision=entry.occurred_precision,
             now=now,
+            through=through,
         )
     named = (
         entry
@@ -621,7 +636,7 @@ async def write_entry(conn: items.Connection, entry: Entry, *, now: datetime) ->
         occurred_precision=entry.occurred_precision,
         details=entry.details.model_dump() if isinstance(entry, DecisionEntry) else {},
     )
-    return await items.write(conn, new, now=now)
+    return await items.write(conn, new, now=now, through=through)
 
 
 class ItemQuery(BaseModel):
@@ -643,6 +658,8 @@ class ItemQuery(BaseModel):
     topic: Slug | None = None
     # A named thing by name, without letter case.
     entity: Name | None = None
+    # An agent key by id: only what came through it.
+    agent_key: UUID | None = None
 
 
 class ListedItem(Item):
@@ -668,7 +685,8 @@ async def list_items(request: Request, claims: Claims) -> Response:
     last_supported_at, when the newest event supporting it happened, and
     stale, true for an active state when that is more than 60 days before
     the request, as the now view has them. Narrowed by kind, status, topic
-    and entity when they are given. A topic matches through aliases, and
+    and entity when they are given, and by agent_key to what came through
+    that agent key. A topic matches through aliases, and
     only itself, not the topics under it. 422 for an unknown kind or status,
     or a malformed slug."""
     query = query_as(request, ItemQuery)
@@ -680,6 +698,7 @@ async def list_items(request: Request, claims: Claims) -> Response:
             status=query.status,
             topic=query.topic,
             entity=query.entity,
+            agent_key=query.agent_key,
         )
         currency = await now_and_history.currency(
             conn, [item.id for item in found], now=now
@@ -738,7 +757,9 @@ async def edit_item(request: Request, claims: Claims) -> Response:
     change = (await body_as(request, EntryEdit)).root
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
-        new_id = await items.edit(conn, item_id, correction(change), now=now)
+        new_id = await items.edit(
+            conn, item_id, correction(change), now=now, through=claims.agent_key_id
+        )
         detail = await items.get(conn, new_id)
     assert detail is not None
     return JSONResponse(
@@ -779,7 +800,7 @@ async def retire_item(request: Request, claims: Claims) -> Response:
     item_id = path_id(request)
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
-        await items.retire(conn, item_id, now=now)
+        await items.retire(conn, item_id, now=now, through=claims.agent_key_id)
         detail = await items.get(conn, item_id)
     assert detail is not None
     return JSONResponse(ItemDetail.of_detail(detail).model_dump(mode="json"))
@@ -800,7 +821,7 @@ async def restore_item(request: Request, claims: Claims) -> Response:
     item_id = path_id(request)
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
-        await items.restore(conn, item_id, now=now)
+        await items.restore(conn, item_id, now=now, through=claims.agent_key_id)
         detail = await items.get(conn, item_id)
     assert detail is not None
     return JSONResponse(ItemDetail.of_detail(detail).model_dump(mode="json"))
@@ -822,7 +843,7 @@ async def confirm_item(request: Request, claims: Claims) -> Response:
     item_id = path_id(request)
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
-        await items.confirm(conn, item_id, now=now)
+        await items.confirm(conn, item_id, now=now, through=claims.agent_key_id)
         detail = await items.get(conn, item_id)
     assert detail is not None
     return JSONResponse(ItemDetail.of_detail(detail).model_dump(mode="json"))
@@ -856,7 +877,13 @@ async def replace_item(request: Request, claims: Claims) -> Response:
     replacement = await body_as(request, Replacement)
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
-        await items.replace_decision(conn, item_id, replacement.replaced_by, now=now)
+        await items.replace_decision(
+            conn,
+            item_id,
+            replacement.replaced_by,
+            now=now,
+            through=claims.agent_key_id,
+        )
         detail = await items.get(conn, item_id)
     assert detail is not None
     return JSONResponse(ItemDetail.of_detail(detail).model_dump(mode="json"))
@@ -892,7 +919,7 @@ async def mark_contradicting(request: Request, claims: Claims) -> Response:
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
         relation = await items.mark_contradicting(
-            conn, item_id, body.contradicts, now=now
+            conn, item_id, body.contradicts, now=now, through=claims.agent_key_id
         )
     return JSONResponse(
         ItemRelation.of(relation).model_dump(mode="json"), status_code=201

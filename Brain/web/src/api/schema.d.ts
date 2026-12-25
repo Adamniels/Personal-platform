@@ -136,7 +136,9 @@ export interface paths {
          * @description The timeline: the user's events, newest recorded first, 50 at a time
          *     unless limit says otherwise, at most 200. The next page is the one after
          *     the last event: before its recorded_at, and before_id its id, since
-         *     events recorded together share a time. Each names the item it made.
+         *     events recorded together share a time. Each names the item it made. With
+         *     agent_key, only those recorded through that agent key, each event
+         *     carrying the key it came through as agent_key_id.
          */
         get: operations["list_events_brain_api_events_get"];
         put?: never;
@@ -239,7 +241,8 @@ export interface paths {
          *     last_supported_at, when the newest event supporting it happened, and
          *     stale, true for an active state when that is more than 60 days before
          *     the request, as the now view has them. Narrowed by kind, status, topic
-         *     and entity when they are given. A topic matches through aliases, and
+         *     and entity when they are given, and by agent_key to what came through
+         *     that agent key. A topic matches through aliases, and
          *     only itself, not the topics under it. 422 for an unknown kind or status,
          *     or a malformed slug.
          */
@@ -853,6 +856,8 @@ export interface components {
         };
         /** Event */
         Event: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             entity: components["schemas"]["EventEntity"] | null;
             /** Evidence */
             evidence: string;
@@ -946,6 +951,8 @@ export interface components {
          * @description The event behind a piece of evidence, as much of it as says why.
          */
         EvidenceEvent: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Evidence */
             evidence: string;
             /**
@@ -1010,6 +1017,8 @@ export interface components {
          * @description A history entry or a decision as the history view reads it.
          */
         HistoryRow: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
@@ -1080,6 +1089,8 @@ export interface components {
         };
         /** Item */
         Item: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
@@ -1152,6 +1163,8 @@ export interface components {
          *     it is on either end of.
          */
         ItemDetail: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
@@ -1283,6 +1296,8 @@ export interface components {
          * @description An item as a list of them reads it, with its currency.
          */
         ListedItem: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
@@ -1399,6 +1414,8 @@ export interface components {
          * @description A state as the now view reads it.
          */
         NowRow: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
@@ -2033,6 +2050,7 @@ export interface operations {
                 before?: string | null;
                 before_id?: string | null;
                 limit?: number;
+                agent_key?: string | null;
             };
             header?: never;
             path?: never;
@@ -2259,6 +2277,7 @@ export interface operations {
                 status?: ("active" | "inactive") | null;
                 topic?: string | null;
                 entity?: string | null;
+                agent_key?: string | null;
             };
             header?: never;
             path?: never;
