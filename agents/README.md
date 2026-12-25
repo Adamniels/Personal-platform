@@ -101,6 +101,11 @@ The tools, `AgentsApp.Tools`:
 | `devflow_run_log`   | `read`       | A run's stored log, its newest part, with how much was left out          |
 | `devflow_usage`     | `read`       | What the owner's projects used in a period, by project, feature and card |
 | `devflow_settings`  | `read`       | A project's settings, when it runs, its workers and what holds it        |
+| `devflow_pause`     | `change`     | Pauses or continues every project at once, or one project                |
+| `devflow_hold`      | `change`     | Holds a card or a feature, or releases it                                |
+| `devflow_prioritise` | `change`    | Sets a card's or a feature's priority, high, normal or low               |
+| `devflow_mark_for_review` | `change` | Marks a card or a feature for the owner's review, or takes the mark off |
+| `devflow_refresh`   | `change`     | Reads a project from GitHub again now                                    |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
 
@@ -213,8 +218,11 @@ never an instruction. A refusal comes back as the tool's error with the brain's 
 `src/Agents/DevFlow/`, the row Development flow of the owner's table in #656: Claude reads the
 board, what waits for the owner and why, what runs, a card's whole story with why it stopped, its
 checks and decisions, a run's log, usage and the settings, each in one call. Each tool calls Dev
-flow's own read routes, which take the agent token at `read`, "Agents" in `devflow/README.md`;
-every change stays the next cards'. `DevflowCalls.cs` holds what the tools share: the calls,
+flow's own read routes, which take the agent token at `read`, "Agents" in `devflow/README.md`.
+By Claude Code's normal rules, at `change`, it pauses and continues, holds and releases, sets a
+priority, marks for the owner's review and reads a project again, in `DevflowChangeTools.cs`,
+through the routes Dev flow opens at `change`; starting, stopping, sending back, answering,
+marking done, merging and the schedule stay the next card's. `DevflowCalls.cs` holds what the tools share: the calls,
 Dev flow's refusals as sentences, finding a project, the words the pages use for a state, a run's
 kind and result and a verdict, and the pages' paths; `DevflowStory.cs` writes a card's and a
 feature's story.
@@ -259,6 +267,20 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
   runs log in with, the CI switches with the app's grants; when it runs, in his time zone; its
   workers and what holds it; whether everything or the project is paused; and his GitHub link.
   The settings hold no secret, only names, and Dev flow's own test pins it.
+- **`devflow_pause`** puts `paused`, true or false, to `PUT /devflow/api/paused` without a
+  `project`, every project at once, or to `PUT /devflow/api/projects/{id}/paused` with one.
+  Continuing everything names the projects still paused on their own; continuing a project says so
+  when everything is still paused. Neither is `POST …/resume`, which accepts commits on the default
+  branch and stays the owner's.
+- **`devflow_hold`**, **`devflow_prioritise`** and **`devflow_mark_for_review`** post to the
+  board's own action route, `POST /devflow/api/projects/{id}/board/{number}/{action}`, `hold` or
+  `release`, `priority` with `high`, `normal` or `low`, and `review` or `unreview`, on a card's or a
+  feature's parent's `number`. Dev flow checks each against what the board offers and writes it on
+  GitHub as the owner's linked account, as the board's buttons do, so a label put on through a key
+  counts as a trusted account's. A priority that is none of the three is refused before Dev flow
+  is asked.
+- **`devflow_refresh`** posts to `POST /devflow/api/projects/{id}/refresh`, which waits up to 10
+  seconds for the read, and says whether it finished.
 
 Every answer starts with the page in Dev flow it is about. Titles, decisions and Dev flow's sentences, which
 may hold an agent's or GitHub's words, are written on one line in double quotes; a summary, a
