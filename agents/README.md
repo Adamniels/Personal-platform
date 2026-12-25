@@ -92,6 +92,8 @@ The tools, `AgentsApp.Tools`:
 | `brain_item`        | `read`       | One item whole: what it says, its evidence and every version             |
 | `brain_now`         | `read`       | Who the owner is, his rules, and what is going on now, see "The brain"   |
 | `brain_history`     | `read`       | His history entries and decisions, or the timeline of events, by page    |
+| `brain_name`        | `change`     | Makes topics and named things, and links, merges or unlinks topics       |
+| `brain_record_event` | `change`    | Records an event, marked by the brain as come through this key           |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
 
@@ -134,7 +136,8 @@ Review's reason; a `401` or `403` says what it means for the key.
 ### The brain
 
 `src/Agents/Brain/`, the row Brain of the owner's table in #656: Claude searches and reads
-everything in the brain, its history too. Each tool calls the brain's own routes, and the brain
+everything in the brain, its history too, and makes topics and named things, links them and records
+events. Each tool calls the brain's own routes, and the brain
 takes the agent token on each at the tool's level, "Agents" in `Brain/README.md`; what the brain
 says about the owner, adding, editing, replacing, confirming, retiring or restoring an item, is
 not a tool here and stays closed to agents at the brain. `BrainCalls.cs` holds what the tools
@@ -162,6 +165,19 @@ share: the calls, the brain's refusals as sentences, and the item, event and top
   events newest recorded first, `limit` at a time, the answer giving the next `page` as
   `<recorded_at>|<id>`, the brain's `before` and `before_id`. An event that came through an agent
   says so, and names the key.
+- **`brain_name`**, at `change`, names and links: one `action` per call. `topic` makes a topic,
+  `POST /brain/api/topics`, and `entity` a named thing, `POST /brain/api/entities`; `promote`,
+  `same`, `separate`, `broader` and `related` call the topic routes of the same names, the topics
+  given by slug or id and found through `GET /brain/api/topics`; `unlink` ends every relation that
+  holds between two topics, either way round and read through their other names, with
+  `POST /brain/api/topic-relations/{id}/end`. Topics only: a contradiction between items, and
+  ending one, stay the owner's.
+- **`brain_record_event`**, at `change`, records an event with `POST /brain/api/events`: a verb,
+  readable evidence, at most one topic or named thing, and when it happened and how precisely. It
+  sends origin `agents`, an empty payload and a new idempotency key unless given one, and no
+  source: the brain writes `agent:<akid>`, the key's id, from the token, and refuses an event
+  about an item and the verbs that say what the owner asserted, decided or did to one. The answer
+  says the event came through this agent key, from the source the brain recorded.
 
 Every answer is text with links into the memory centre: an item to its page,
 `/brain/everything/<id>`, a decision to `/brain/history/<id>` too, a topic to
