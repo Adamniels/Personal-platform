@@ -34,7 +34,7 @@ public sealed class WhoamiTool
             $"""
             This key acts for the account {claims.AccountId}, at level {level.Name()}: {allows}.
             Its key id is {claims.AgentKeyId}.
-            The owner makes and takes away agent keys at {settings.PublicOrigin}/settings/agents.
+            The owner makes and takes away agent keys at {Answers.Link(settings.PublicOrigin, "/settings/agents")}.
             """);
     }
 }

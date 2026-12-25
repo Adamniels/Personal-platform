@@ -62,6 +62,7 @@ features" in `High-level/docs/platform-architecture.md`.
 | `canary/`           | Canary, the Python feature proving another language can verify the token     |
 | `review/`           | Review, the C# feature of cards that come back, with its page in `review/web/` |
 | `devflow/`          | Dev flow, the C# feature for automating development on connected repositories, with its page in `devflow/web/` |
+| `agents/`           | The MCP service, in C#, which an agent reaches at `/mcp` with its agent key  |
 | `desk/docs/`        | Desk, the feature for working through the day, described but not yet built   |
 | `infra/`            | The Caddyfile, the compose file and the feature registry, and `hosted/`, the platform in containers |
 | `contracts/`        | Contract fixtures, the bytes services in two languages test against          |
@@ -205,6 +206,13 @@ features" in `High-level/docs/platform-architecture.md`.
 - `docs/superpowers/specs/2026-11-14-development-flow-design.md` — the design of the whole
   development flow, frozen on 2026 11 15 when the slices of its first part were cut; the
   architecture document above is the living description from then on
+
+**The MCP service**
+
+- `agents/README.md` — what the MCP service serves at `/mcp`, connecting Claude Code with a key, how
+  a key is exchanged and its token kept, how a tool declares its level and how the levels filter the
+  tools, writing a tool, calling the services, its settings, how to run it and its tests, and the
+  libraries it is built on
 
 **Libs**
 
