@@ -29,7 +29,7 @@ public static class AgentsApp
 
     /// <summary>The tool types the service serves. Each tool in them names its level with
     /// <see cref="ToolLevelAttribute"/>.</summary>
-    public static IReadOnlyList<Type> Tools { get; } = [typeof(WhoamiTool), typeof(ReviewReadTools)];
+    public static IReadOnlyList<Type> Tools { get; } = [typeof(WhoamiTool), typeof(ReviewReadTools), typeof(ReviewChangeTools)];
 
     /// <param name="settings">Read once at startup, see <see cref="AgentsSettings.Load"/>.</param>
     /// <param name="tools">The tool types to serve, <see cref="Tools"/> when null; tests serve

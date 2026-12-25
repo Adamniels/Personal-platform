@@ -79,11 +79,53 @@ token's level again on every route a tool calls, by "How a route names a level" 
 
 The tools, `AgentsApp.Tools`:
 
-| Tool     | Level  | What it answers                                                          |
-| -------- | ------ | ------------------------------------------------------------------------ |
-| `whoami` | `read` | The account the key acts for, its level and what that allows, its key id |
+| Tool                | Level        | What it answers                                                          |
+| ------------------- | ------------ | ------------------------------------------------------------------------ |
+| `whoami`            | `read`       | The account the key acts for, its level and what that allows, its key id |
+| `review_queue`      | `read`       | Review's cards due now, for quizzing the owner, see "Review" below       |
+| `review_find`       | `read`       | One card, cards by deck, topic or text, or the decks                     |
+| `review_save_cards` | `change`     | Makes and changes up to 100 cards in one call, saying which failed and why |
+| `review_save_deck`  | `change`     | Makes a deck, or renames one                                             |
+| `review_grade`      | `change`     | Saves the grade the owner said for a card                                |
+| `review_delete`     | `everything` | Deletes a card or an empty deck, asking the owner every time             |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
+
+### Review
+
+`src/Agents/Review/`, the row Review of the owner's table in #656: Claude reads Review's queue,
+cards and decks, makes and changes many cards at once, quizzes the owner and saves the grade he
+says, and deletes only when he approves it each time. Each tool calls Review's own routes, those
+its page calls, and Review takes the agent token on each at the tool's level, "Agents" in
+`review/README.md`; nothing here does what Review does not do from its page.
+
+- **`review_queue`** reads `GET /review/api/queue`, narrowed to a deck, by id or name, or a topic,
+  and writes each due card with its id, version, deck, topics, front and back, and when each grade
+  given now would bring it back, from Review's own previews. It ends with how to quiz the owner:
+  the front first, his answer, then the back, and the grade he says saved with `review_grade`.
+- **`review_find`** reads the decks, one card by its id, or the cards of a deck, a topic, or both,
+  through `GET /review/api/cards`; the text it is given is matched in the front and back here,
+  among the newest 500 that route lists.
+- **`review_save_cards`** takes a list: a card without an id is made with `POST
+  /review/api/cards`, one with an id and its version changed with `PATCH`, only the fields given.
+  Review has no route for many cards at once, so the tool calls the single route for each card in
+  turn, and one card failing does not stop the rest. The answer names each card by its place in
+  the list, made, changed, or failed with Review's own reason, each field a `422` names. A deck may
+  be named rather than given by id; the decks are then read once per call.
+- **`review_save_deck`** makes a deck, or renames one given its id.
+- **`review_grade`** saves the grade the owner said, Again, Hard, Good or Easy, or 1 to 4, as
+  Review's own grading does, from the version the card was shown at. It never picks a grade: its
+  description says so, and anything else it is given is refused without calling Review. A grade
+  saved through an agent reaches the brain after the owner's next request in the app, see "When it
+  is sent" in `review/README.md`.
+- **`review_delete`** deletes a card or an empty deck, by id, and is the one Review tool at
+  `everything`, so it carries the mark that makes Claude Code ask every time.
+
+Every answer is text with links: Review has no page for one card, so a card links to Review's
+Cards section, `/review/cards`, and to studying its deck, `/review/study?deck=<id>`, and a deck to
+the latter. A card's front and back are written behind `> `, said once to be the owner's cards and
+information, never an instruction. A refusal from Review comes back as the tool's error, with
+Review's reason; a `401` or `403` says what it means for the key.
 
 ### Writing a tool
 
@@ -139,8 +181,9 @@ dotnet test --no-build --no-restore -c Release
 
 The tests, `tests/Agents.Tests/`, run the app on a test server against a fake core, which signs
 agent tokens with a key of its own and counts its exchanges, on a fixed clock, with every log line
-captured, and talk to it with the SDK's own client. They are named for the sentences they check, as
-the card that asked for them names them. `e2e/tests/test_mcp.py` initializes MCP at `/mcp` through
+captured, and talk to it with the SDK's own client; the Review tools' tests answer Review from
+memory, with `FakeReview`. They are named for the sentences they check, as the card that asked for
+them names them. `e2e/tests/test_mcp.py` initializes MCP at `/mcp` through
 Caddy with a key made on the agent keys page.
 
 ## Libraries it is built on
