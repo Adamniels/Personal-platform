@@ -181,7 +181,7 @@ internal static class DevflowStory
             text.Append(Quoted("the worker's last lines of error output", Tail(stderr, OutputLines))).Append('\n');
         }
 
-        LogHint(text, last, project, number, origin);
+        LogHint(text, last, of, project, number);
         if (runs.Count > 1)
         {
             text.Append(CultureInfo.InvariantCulture, $"Earlier runs, newest first:\n");
@@ -189,7 +189,7 @@ internal static class DevflowStory
             {
                 text.Append("- ");
                 Run(text, run, of);
-                LogHint(text, run, project, number, origin);
+                LogHint(text, run, of, project, number);
             }
         }
     }
@@ -227,11 +227,11 @@ internal static class DevflowStory
         }
     }
 
-    private static void LogHint(StringBuilder text, JsonNode run, Project project, int number, string origin)
+    private static void LogHint(StringBuilder text, JsonNode run, string of, Project project, int number)
     {
         if (B(run, "has_log"))
         {
-            text.Append(CultureInfo.InvariantCulture, $"   Its log: devflow_run_log with project {project.Id}, run {S(run, "id")} and number {number}.\n");
+            text.Append(CultureInfo.InvariantCulture, $"   Its log: devflow_run_log with project {project.Id}, run {S(run, "id")} and {of} {number}.\n");
         }
         else if (B(run, "log_pruned"))
         {

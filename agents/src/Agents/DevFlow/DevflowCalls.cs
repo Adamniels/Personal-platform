@@ -223,7 +223,7 @@ internal static class DevflowCalls
 
     /// <summary>A project of the owner's, by its id, its name or <c>owner/name</c> in any letter
     /// case, or the only one when <paramref name="project"/> is left out.</summary>
-    public sealed record Project(string Id, string Owner, string Name)
+    public sealed record Project(string Id, string Owner, string Name, JsonNode? PausedAt = null)
     {
         public string FullName => $"{Owner}/{Name}";
     }
@@ -233,7 +233,7 @@ internal static class DevflowCalls
     public static async Task<Project> FindProject(PlatformServices services, string? project, CancellationToken cancellationToken)
     {
         var listed = (await Read(services, "/devflow/api/projects", cancellationToken))["projects"]!.AsArray()
-            .Select(p => new Project((string)p!["id"]!, (string)p["owner"]!, (string)p["name"]!))
+            .Select(p => new Project((string)p!["id"]!, (string)p["owner"]!, (string)p["name"]!, p["paused_at"]?.DeepClone()))
             .ToList();
         if (listed.Count == 0)
         {

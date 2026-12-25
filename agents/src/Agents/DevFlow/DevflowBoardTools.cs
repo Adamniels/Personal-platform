@@ -30,6 +30,8 @@ public sealed class DevflowBoardTools
 
     private static IEnumerable<JsonNode> Each(JsonNode? node, string key) => (node?[key] as JsonArray ?? []).OfType<JsonNode>();
 
+    private static bool B(JsonNode? node, string key) => node?[key] is JsonValue value && (bool)value;
+
     private static string Column(string? key) => key switch
     {
         "backlog" => "Backlog",
@@ -106,6 +108,26 @@ public sealed class DevflowBoardTools
                 }
 
                 text.Append(". ").Append(link).Append('\n');
+            }
+        }
+
+        // What runs in it now, and what comes next, from Running now across the owner's projects.
+        var running = await Read(services, "/devflow/api/running", cancellationToken);
+        var runs = Each(running, "runs").Where(r => S(r, "project_id") == found.Id).ToList();
+        text.Append(CultureInfo.InvariantCulture, $"\nRunning now in it: {(runs.Count == 0 ? "nothing" : Plural(runs.Count, "run"))}. Running now: {Answers.Link(origin, RunningPath)}\n");
+        foreach (var run in runs)
+        {
+            var of = run["card_number"] is JsonValue card ? $"card #{(int)card}" : run["feature_number"] is JsonValue feature ? $"feature #{(int)feature}" : "its setup";
+            text.Append(CultureInfo.InvariantCulture, $"- {Kind(S(run, "kind"))} of {of} {Said(S(run, "title"))}, {(B(run, "stopping") ? "stopping" : S(run, "state"))}{(run["fix_round"] is JsonValue round ? $", round {(int)round}" : "")}, run {S(run, "run_id")} on {S(run, "worker_name")}{(S(run, "model") is { } model ? $" with {model}" : "")}, started {Time(run["started_at"])}, {Count((long)run["tokens"]!)} tokens so far.\n");
+        }
+
+        var next = Each(running, "next").Where(c => S(c, "project_id") == found.Id).ToList();
+        if (next.Count > 0)
+        {
+            text.Append("Next up in it:\n");
+            foreach (var card in next)
+            {
+                text.Append(CultureInfo.InvariantCulture, $"- #{(int)card["number"]!} {Said(S(card, "title"))}: {State(S(card, "state"))}{(S(card, "job") is { } job ? $", its {job} due" : "")}{(S(card, "reason") is { } reason ? $", why it waits: {Said(reason)}" : ", runs as soon as a worker asks")}.\n");
             }
         }
 

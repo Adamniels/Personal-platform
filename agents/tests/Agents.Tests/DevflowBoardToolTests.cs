@@ -134,7 +134,7 @@ public sealed class DevflowBoardToolTests
         Assert.Contains("Changes asked for on abcdef1, the head", text, StringComparison.Ordinal);
         // The page in the app, and where the log is read.
         Assert.Contains(CardPage, text, StringComparison.Ordinal);
-        Assert.Contains($"devflow_run_log with project {FakeDevflow.ProjectId}, run 0190a8f0-0000-7000-8000-000000000002 and number 667", text, StringComparison.Ordinal);
+        Assert.Contains($"devflow_run_log with project {FakeDevflow.ProjectId}, run 0190a8f0-0000-7000-8000-000000000002 and card 667", text, StringComparison.Ordinal);
 
         // One call: the projects to find it, then the card's story, with the agent token and no Origin.
         Assert.Equal(["/devflow/api/projects", FakeDevflow.Project("/cards/667")], devflow.Requests.Select(r => r.PathAndQuery));
@@ -317,10 +317,26 @@ public sealed class DevflowBoardToolTests
                     ["cards"] = new JsonArray(new JsonObject { ["number"] = 12, ["title"] = "Idea", ["web_url"] = "https://github.com/i/12", ["card"] = false, ["column"] = "backlog", ["line"] = "Not a card", ["tags"] = new JsonArray(), ["merge"] = null }),
                 }),
         };
+        var other = Guid.NewGuid().ToString();
+        devflow.Routes["/devflow/api/running"] = new JsonObject
+        {
+            ["runs"] = new JsonArray(
+                new JsonObject { ["run_id"] = "0190a8f0-0000-7000-8000-000000000003", ["project_id"] = FakeDevflow.ProjectId.ToString(), ["project_name"] = "Personal-platform", ["worker_name"] = "mini-2", ["kind"] = "build", ["state"] = "checking", ["stopping"] = false, ["card_number"] = 667, ["feature_number"] = 656, ["title"] = "Board", ["fix_round"] = null, ["model"] = "opus", ["started_at"] = "2026-12-24T09:00:00Z", ["tokens"] = 4_200, ["cache_reads"] = 1 },
+                new JsonObject { ["run_id"] = "0190a8f0-0000-7000-8000-000000000004", ["project_id"] = other, ["project_name"] = "habits", ["worker_name"] = "mini-3", ["kind"] = "build", ["state"] = "running", ["stopping"] = false, ["card_number"] = 3, ["feature_number"] = null, ["title"] = "Elsewhere", ["fix_round"] = null, ["model"] = "opus", ["started_at"] = "2026-12-24T09:00:00Z", ["tokens"] = 1, ["cache_reads"] = 1 }),
+            ["busy_workers"] = 2,
+            ["next"] = new JsonArray(new JsonObject { ["project_id"] = FakeDevflow.ProjectId.ToString(), ["project_name"] = "Personal-platform", ["number"] = 669, ["title"] = "Start", ["state"] = "queued", ["job"] = "build", ["reason"] = "Outside its schedules until 18:00", ["link"] = "schedules", ["link_card"] = null, ["feature"] = 656, ["run_now"] = false }),
+            ["next_more"] = 0,
+        };
         await using var agents = await Harness.Start(devflow: devflow);
         await using var client = await agents.Connect(agents.Core.NewKey(Level.Read));
 
         var text = await Text(client, "devflow_board", new() { ["project"] = FakeDevflow.ProjectId.ToString() });
+
+        // What runs in it, and not in another project, and what comes next.
+        Assert.Contains($"Running now in it: 1 run. Running now: {Origin}/devflow/running", text, StringComparison.Ordinal);
+        Assert.Contains("- Build of card #667 \"Board\", checking, run 0190a8f0-0000-7000-8000-000000000003 on mini-2 with opus, started 2026-12-24 09:00 UTC, 4,200 tokens so far.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Elsewhere", text, StringComparison.Ordinal);
+        Assert.Contains("- #669 \"Start\": Queued, its build due, why it waits: \"Outside its schedules until 18:00\".", text, StringComparison.Ordinal);
 
         Assert.StartsWith($"The board of Adamniels/Personal-platform in Dev flow, project {FakeDevflow.ProjectId}. In the app: {Origin}/devflow/projects/{FakeDevflow.ProjectId}", text, StringComparison.Ordinal);
         Assert.Contains("Columns: Backlog 1, Queued 0, In progress 1, Needs you 1, Done 0.", text, StringComparison.Ordinal);

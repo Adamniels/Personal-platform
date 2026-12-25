@@ -98,6 +98,9 @@ The tools, `AgentsApp.Tools`:
 | `devflow_board`     | `read`       | A Dev flow project's board, its lanes and cards, see "Dev flow" below    |
 | `devflow_waiting`   | `read`       | What waits for the owner in Dev flow, each with its reason               |
 | `devflow_card`      | `read`       | A card's or feature's whole story, why it stopped among it, in one call  |
+| `devflow_run_log`   | `read`       | A run's stored log, its newest part, with how much was left out          |
+| `devflow_usage`     | `read`       | What the owner's projects used in a period, by project, feature and card |
+| `devflow_settings`  | `read`       | A project's settings, when it runs, its workers and what holds it        |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
 
@@ -222,7 +225,9 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
 - **`devflow_board`** reads `GET /devflow/api/projects/{id}/board`: how many cards each column
   holds, then each lane, a feature with its state and progress, collapsed once merged, and the
   cards on their own last, each card with its column, Dev flow's sentence of where it is, its tags,
-  whether its merge waits for the owner, and its page, or GitHub for an issue that is no card.
+  whether its merge waits for the owner, and its page, or GitHub for an issue that is no card;
+  then what runs in it now and its cards next up, from `GET /devflow/api/running`, Running now
+  across the owner's projects narrowed to this one.
 - **`devflow_waiting`** reads `GET /devflow/api/waiting`, Waiting for you across the owner's
   projects, each section with its reason in the page's words: projects stopped by a change Dev
   flow did not make, daily budgets reached, pull requests waiting for his merge and why Merge is
@@ -239,6 +244,21 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
   on the head; and the reading's questions. A feature's story lists its cards with their states and
   reasons and the decisions they marked for the owner with his answers. Each run with a log says
   how to read it with `devflow_run_log`.
+- **`devflow_run_log`** with a `run` pages through `GET /devflow/api/projects/{id}/runs/{run}/log`
+  from the oldest, a thousand lines at a time, as Dev flow serves it, and keeps only the newest:
+  200 lines, or `lines` up to 1,000, each cut at 2,000 characters and all at about 60,000, older
+  lines going first. It says how many lines were left out before them, and links the whole log,
+  on the page of the `card` or `feature` given, else the project's. It reads the stored log, never
+  the live stream: a run under way shows what it has logged so far.
+- **`devflow_usage`** reads `GET /devflow/api/usage` for a `period`, `7d`, `30d` or `all`: each
+  project's runs, agent time, tokens and cache reads, its setup's, its ten features and cards that
+  used the most, and its last seven days with what runs on the API key cost.
+- **`devflow_settings`** reads a project's `settings`, `schedules` and `workers`, and
+  `GET /devflow/api/paused` and `/status`, at once: the preset, labels, when a card waits for the
+  owner and the paths he watches, the trusted accounts, models and limits, the budgets and what the
+  runs log in with, the CI switches with the app's grants; when it runs, in his time zone; its
+  workers and what holds it; whether everything or the project is paused; and his GitHub link.
+  The settings hold no secret, only names, and Dev flow's own test pins it.
 
 Every answer starts with the page in Dev flow it is about. Titles, decisions and Dev flow's sentences, which
 may hold an agent's or GitHub's words, are written on one line in double quotes; a summary, a

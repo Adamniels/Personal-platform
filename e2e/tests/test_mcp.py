@@ -86,6 +86,9 @@ def test_mcp_answers_behind_caddy(page: Page, invite_code: str, base_url: str):
         "devflow_board",
         "devflow_waiting",
         "devflow_card",
+        "devflow_run_log",
+        "devflow_usage",
+        "devflow_settings",
     ]
 
     # whoami, answered from the token the core gave.
