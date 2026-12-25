@@ -106,6 +106,10 @@ The tools, `AgentsApp.Tools`:
 | `devflow_prioritise` | `change`    | Sets a card's or a feature's priority, high, normal or low               |
 | `devflow_mark_for_review` | `change` | Marks a card or a feature for the owner's review, or takes the mark off |
 | `devflow_refresh`   | `change`     | Reads a project from GitHub again now                                    |
+| `devflow_run`       | `everything` | Starts, runs now or by schedule, runs again, stops a run, or stops a project now |
+| `devflow_send_back` | `everything` | Sends a card, a feature or a decision back with the owner's comment     |
+| `devflow_answer`    | `everything` | Answers a card's questions, or a decision fine as it is                  |
+| `devflow_mark_done` | `everything` | Marks an issue done, closing it as completed                            |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
 
@@ -281,6 +285,25 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
   is asked.
 - **`devflow_refresh`** posts to `POST /devflow/api/projects/{id}/refresh`, which waits up to 10
   seconds for the read, and says whether it finished.
+
+The four below are at `everything`, each marked so Claude Code asks the owner on every call, and
+each calls only the routes Dev flow opens at `everything`, which check it as from the page and
+write on GitHub as the owner's linked account, never as the app. A `number` names a card, or a
+feature's parent when no card has it, read first as `devflow_card` reads it.
+
+- **`devflow_run`** takes an `action`: `start`, the board's `start`, putting the pick-up label on;
+  `now` and `by_schedule`, `POST` and `DELETE …/cards/{number}/run-now` or
+  `…/features/{number}/run-now`; `again`, `…/run-again`; `stop` with a `run`,
+  `POST …/runs/{run}/stop`; and `stop_now`, `POST …/stop-now`, pausing the project and stopping
+  every run of it under way.
+- **`devflow_send_back`** posts the `comment`, exactly as given, to `…/cards/{number}/send-back` or
+  `…/features/{number}/send-back`; with a `run` and a `position`, to the feature's
+  `…/decisions/{run}/{position}/send-back`.
+- **`devflow_answer`** finds the card among `question_cards` in `GET /devflow/api/waiting`, for its
+  id and the reading whose questions are shown, and posts `answers`, one per question in their
+  order, each `{"accept": true}` or `{"text": "…"}`, to `POST /devflow/api/cards/{id}/answers`;
+  with a `run` and a `position`, it answers that decision fine, `…/decisions/{run}/{position}/fine`.
+- **`devflow_mark_done`** posts the board's `done`, closing the issue as completed.
 
 Every answer starts with the page in Dev flow it is about. Titles, decisions and Dev flow's sentences, which
 may hold an agent's or GitHub's words, are written on one line in double quotes; a summary, a
