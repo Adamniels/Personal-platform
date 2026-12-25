@@ -61,12 +61,29 @@ internal sealed class Api : IAsyncDisposable
 
     /// <summary>A call as the token's user, with the platform's origin, through the test server's
     /// own client, which sends a body as a browser does.</summary>
-    public async Task<Answer> Call(string method, string pathAndQuery, JsonNode? body = null)
+    public Task<Answer> Call(string method, string pathAndQuery, JsonNode? body = null) =>
+        Send(method, pathAndQuery, body, agentToken: null);
+
+    /// <summary>A call as an agent makes it through the MCP service: <paramref name="token"/>, an
+    /// agent token, in the <c>Authorization</c> header, with no cookie and no <c>Origin</c>. A body
+    /// that is not JSON, such as a refusal's plain text, is in <see cref="Answer.Text"/>.</summary>
+    public Task<Answer> CallAsAgent(string token, string method, string pathAndQuery, JsonNode? body = null) =>
+        Send(method, pathAndQuery, body, token);
+
+    private async Task<Answer> Send(string method, string pathAndQuery, JsonNode? body, string? agentToken)
     {
         using var client = Review.Server.CreateClient();
         using var request = new HttpRequestMessage(new HttpMethod(method), pathAndQuery);
-        request.Headers.Add("Cookie", $"__Host-access={Contract.Token}");
-        request.Headers.Add("Origin", Origin);
+        if (agentToken is null)
+        {
+            request.Headers.Add("Cookie", $"__Host-access={Contract.Token}");
+            request.Headers.Add("Origin", Origin);
+        }
+        else
+        {
+            request.Headers.Add("Authorization", $"Bearer {agentToken}");
+        }
+
         if (body is not null)
         {
             request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
@@ -78,7 +95,8 @@ internal sealed class Api : IAsyncDisposable
             (int)response.StatusCode,
             response.Content.Headers.ContentType?.ToString(),
             response.Headers.Location?.ToString() ?? "",
-            text.Length == 0 ? null : JsonNode.Parse(text));
+            text.Length == 0 || response.Content.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.Ordinal) != true ? null : JsonNode.Parse(text),
+            text);
     }
 
     public Task<Answer> Get(string pathAndQuery) => Call("GET", pathAndQuery);
@@ -171,8 +189,9 @@ internal sealed class Api : IAsyncDisposable
     }
 }
 
-/// <summary>A response: its status, content type, Location and JSON body, if any.</summary>
-internal sealed record Answer(int Status, string? ContentType, string Location, JsonNode? Body)
+/// <summary>A response: its status, content type, Location, JSON body, if any, and its body as
+/// text.</summary>
+internal sealed record Answer(int Status, string? ContentType, string Location, JsonNode? Body, string Text = "")
 {
     public Guid Id => Guid.Parse((string)Body!["id"]!);
 

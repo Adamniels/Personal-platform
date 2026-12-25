@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 
 using Npgsql;
 
+using PlatformAuth;
+
 using PlatformData;
 
 using Review.Api;
@@ -23,7 +25,7 @@ public static class GradeEndpoints
     {
         ArgumentNullException.ThrowIfNull(routes);
         routes.MapPost("/review/api/cards/{id:guid}/grades", Grade)
-            .UserRoute("gradeCard", "Grade a card", "Again 1, Hard 2, Good 3 or Easy 4, from the card's version: schedules when it comes back, logs the grade, and answers 201 with the card as it now is and its new previews. 404 for a card the user does not have, 409 for a version that is not the card's, 422 naming the field for a rule it breaks.",
+            .AgentRoute(Level.Change, "gradeCard", "Grade a card", "Again 1, Hard 2, Good 3 or Easy 4, from the card's version: schedules when it comes back, logs the grade, and answers 201 with the card as it now is and its new previews. 404 for a card the user does not have, 409 for a version that is not the card's, 422 naming the field for a rule it breaks.",
                 StatusCodes.Status404NotFound, StatusCodes.Status409Conflict, StatusCodes.Status422UnprocessableEntity);
         return routes;
     }

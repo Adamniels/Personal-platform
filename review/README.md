@@ -221,8 +221,12 @@ for a grade sent at once is the card as it was graded.
 response goes first. Then, with `HttpContext.Response.OnCompleted`, Review sends the user's unsent
 grades in the background, with the token the request was verified with, from `IPlatformToken`,
 since the brain accepts only a user's token and a job of Review's own has none. The same happens
-after any authenticated request under `/review/api/`, so the grades left unsent while the brain
-was down go after the owner's next request, the core's call for the front page included. Each send
+after any request under `/review/api/` made with a user's token, so the grades left unsent while
+the brain was down go after the owner's next request, the core's call for the front page included.
+A request made with an agent's token, through the MCP service, sends nothing, see "Agents" below:
+its level may be below what the brain asks, which would mark the grades refused for good, and a
+grade the owner made in the app would otherwise go to the brain under the agent's key. A grade made
+through an agent goes after the owner's next request. Each send
 takes the user's oldest unsent grades, at most 50, each with its own events, and runs through the
 door as that user, so another user's grades are never sent with this one's token. One send per
 user runs at a time; a request during one asks for another after it, with the newer token. The
@@ -608,8 +612,9 @@ it holds and how its tests cover the ways verification breaks. Review references
 and does three things with it, in `src/Review/ReviewApp.cs`:
 
 - `AddPlatformAuth` with `REVIEW_CORE_URL`, which registers the key cache, the handler and the two
-  policies. The pages take `PlatformAuthPolicies.Page` and `whoami` takes
-  `PlatformAuthPolicies.Api`; health and the built files take neither.
+  policies. The pages take `PlatformAuthPolicies.Page`, `whoami` and the display take
+  `PlatformAuthPolicies.Api`, and the decks', cards', queue's and grades' routes the level each
+  names for an agent, see "Agents" below; health and the built files take none.
 - `UsePlatformOriginCheck` with `REVIEW_PUBLIC_ORIGIN`, before routing, so every route, one added
   later included, is covered: the decks' and cards' `POST`, `PATCH` and `DELETE` among them.
 - `ReviewApp.Build(settings, webRoot, configure)` builds the app; `configure` runs before it is
@@ -623,6 +628,30 @@ feature's authentication tests are part of the feature template" in
 header, a missing, expired, wrongly signed or unknown key id token gets `401` from the API, and a
 page without a token answers `303` to the refresh endpoint with the way back. That every kind of
 invalid token is the same to a page is `PlatformAuth`'s own test.
+
+### Agents
+
+An agent, such as Claude Code in a chat the owner sits in, reaches Review only through the MCP
+service, `agents/`, whose Review tools call the routes below with the agent token its key was
+exchanged for, in the `Authorization` header and with no `Origin`, see `agents/README.md`. Each
+route names the lowest level it takes, by "How a route names a level" in
+`libs/dotnet/PlatformAuth/README.md`, with `AgentRoute(level, ...)` in `src/Review/Api/Problems.cs`
+instead of `UserRoute`; a token below it gets `403` naming the level. The levels are the columns of
+the owner's table in the feature "Access for Claude and other agents", #656, row Review:
+
+| Level        | Routes                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------------- |
+| `read`       | `GET /review/api/queue`, `GET /review/api/cards`, `GET /review/api/cards/{id}`, `GET /review/api/decks` |
+| `change`     | `POST /review/api/cards`, `PATCH /review/api/cards/{id}`, `POST /review/api/decks`, `PATCH /review/api/decks/{id}`, `POST /review/api/cards/{id}/grades` |
+| `everything` | `DELETE /review/api/cards/{id}`, `DELETE /review/api/decks/{id}`                                |
+
+Every other route names no level, so an agent token is no token there: `GET /review/api/display`,
+the front page's, which the core calls with the owner's token, and `whoami` answer it `401`, and
+the pages `303`, as without a token. A route added later stays closed to agents until a card names
+its level. An agent token in the cookie is no token anywhere, since only a browser puts one there.
+A grade saved through an agent is the owner's grade, the one he said: the tool never picks one.
+`tests/Review.Tests/AgentLevelTests.cs` signs agent tokens at each level with a key of the tests'
+own, which the stub core serves beside the committed key set.
 
 ## Libraries review is built on
 
