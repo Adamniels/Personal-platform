@@ -29,7 +29,7 @@ public static class FeatureEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/features/{number:int}/decisions/{run:guid}/{position:int}/fine", Fine)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("answerDecisionFine")
             .WithSummary("Answers a decision of a feature's card \"Fine as it is\", in Dev flow alone")
             .WithDescription("Keeps the answer fine to the decision at position among the decisions of the report of run, a build or fix of a card of the feature, when that decision is marked for the owner and that report is still the card's latest, the one getFeature shows. Kept once, as first given: answering again changes nothing and answers the answer kept, with its answered_at. Never written to GitHub. 404 for a project, feature, run or decision the caller does not have, or one not marked for the owner; 409 when the card has a newer report than that run's, so the page is to be read again. Without a valid token, 401 with an empty body.")

@@ -2694,7 +2694,6 @@ normal priority, never carrying both. It checks, in this order, and answers the 
 
 | Answer | Title | When |
 |---|---|---|
-| `403` | Not open to agents yet | `start`, `back_to_backlog` or `done` from an agent token, whatever its level, until the next card of #656 opens them; a token below the action's level gets the level's plain `403` before this. |
 | `404` | No such action | `action` is none of the eight, `merge` and `send_back` among them. |
 | `404` | No such issue | The caller has no such project, or no lane or card with that number on its board, another user's included. |
 | `422` | The request breaks a rule | `priority` without `priority` being `high`, `normal` or `low`. |
@@ -7787,10 +7786,10 @@ owner, for the owner's own projects alone:
 | ------ | ----------------------------------------------------------------------------------------------- |
 | `read` | `GET /devflow/api/projects`, and under `/devflow/api/projects/{id}`: `/board`, `/cards`, `/cards/{number}`, `/features/{number}`, `/features/{number}/merge` (the merge's confirmation, not the merge), `/runs/{run}/log` (not `/log/events`), `/schedules`, `/workers` and `/settings`; `GET /devflow/api/waiting`, `/running` (not `/running/events`), `/usage`, `/status`, `/paused` and `/time-zone` |
 | `change` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/hold`, `/release`, `/review`, `/unreview` and `/priority`, each written on GitHub as the owner's linked account as from the page, and `POST /refresh`; `PUT /devflow/api/paused` and `PUT /devflow/api/projects/{id}/paused`, pausing and continuing |
-| `everything` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/start`, `/back_to_backlog` and `/done`, which still answer every agent token `403` "Not open to agents yet" until the next card of #656 opens them |
+| `everything` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/start`, `/back_to_backlog` and `/done`; `POST` and `DELETE /cards/{number}/run-now` and `/features/{number}/run-now`; `POST /cards/{number}/run-again` and `/features/{number}/run-again`; `POST /cards/{number}/send-back`, `/features/{number}/send-back` and `/features/{number}/decisions/{run}/{position}/send-back`; `POST /features/{number}/decisions/{run}/{position}/fine`; `POST /cards/{number}/drop`; `POST /cards/{number}/merge` and `/features/{number}/merge`, each taking `head_commit`, the commit the owner was shown, and refused as from the page when the head has moved or what must pass has not; `POST /runs/{run}/stop` and `POST /stop-now`; and `PUT /schedules`. And `POST /devflow/api/cards/{id}/answers`. Each writes on GitHub, where it writes, as the owner's linked account, never as the app |
 
 Every other route names no level, so an agent token is no token there and gets `401`, as without
-one: every other change, stopping a project now and `POST …/resume`, which accepts commits on the
+one: every other change, `PUT /devflow/api/projects/{id}/settings`, the time zone and `POST …/resume`, which accepts commits on the
 default branch rather than continuing a pause, among them; the live streams; and what the owner
 never lets an agent near, the project's values, its setup, the GitHub link and the repositories to connect, connecting and disconnecting a
 project, the machines and their enrollment, placements, worker memory, the Claude login and the
@@ -7802,7 +7801,9 @@ stays closed to agents until a card names its level, and an agent token in the c
 anywhere. `tests/DevFlow.Tests/AgentLevelTests.cs` signs agent tokens at each level with a key of
 the tests' own, which the stub core serves beside the committed key set, and checks every route
 the app maps against the list above, and that a label put on through an agent is written as the
-owner's linked account, the same writes as from the page.
+owner's linked account, the same writes as from the page. `AgentEverythingTests.cs` calls each
+`everything` route with a read, a change and an everything token beside the owner's, merges a card
+and a feature through an agent, and checks the run settings route below.
 
 ## Libraries Dev flow is built on
 

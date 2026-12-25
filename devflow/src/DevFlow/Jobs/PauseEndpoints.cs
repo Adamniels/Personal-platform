@@ -51,7 +51,7 @@ public static class PauseEndpoints
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/stop-now", StopNow)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("stopProjectNow")
             .WithSummary("Pause a project and stop every run of it under way, as the caller")
             .WithDescription("Pauses the project, as pauseProject does, and then, in the same transaction, marks every run of it under way to stop, as stopRun marks one: each worker's next post to its run's log, at most 15 seconds later, is answered stop, it keeps what a pushing job did on its branch, and the run is recorded stopped_by_owner, its card \"Stopped by you\". Nothing of another project is stopped. stopped, how many runs were marked, a run marked before among them; 0 with none under way, and the project is paused all the same. 404 for a project the caller does not have." + Rest)

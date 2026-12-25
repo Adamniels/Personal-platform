@@ -84,30 +84,11 @@ public static class BoardActing
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, "not one of the board's actions here"),
     };
 
-    /// <summary>
-    /// The actions at <c>everything</c> an agent token is still refused, with <c>403</c>, whatever
-    /// its level: they are opened by the next card of #656, which empties this.
-    /// </summary>
-    public static IReadOnlySet<string> NotYetForAgents { get; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        BoardActions.Start, BoardActions.BackToBacklog, BoardActions.Done,
-    };
-
     private static Func<Guid, int, BoardActionRequest?, HttpContext, UserDb, UserTokens, ICodeHost, ProjectRefresher, TimeProvider, Task<Results<NoContent, ProblemHttpResult>>> ActAs(string action) =>
         (Guid id, int number, BoardActionRequest? request, HttpContext context,
             [FromServices] UserDb database, [FromServices] UserTokens tokens, [FromServices] ICodeHost host,
             [FromServices] ProjectRefresher refresher, [FromServices] TimeProvider time) =>
-        {
-            if (NotYetForAgents.Contains(action) && context.Features.Get<IPlatformToken>() is { Claims.IsAgent: true })
-            {
-                return Task.FromResult<Results<NoContent, ProblemHttpResult>>(TypedResults.Problem(
-                    statusCode: StatusCodes.Status403Forbidden,
-                    title: "Not open to agents yet",
-                    detail: $"An agent's key cannot {action} a card yet; the owner does it from the board."));
-            }
-
-            return Act(id, number, action, request, context, database, tokens, host, refresher, time);
-        };
+            Act(id, number, action, request, context, database, tokens, host, refresher, time);
 
     /// <summary>The title of the answer when the board does not offer the action.</summary>
     public static string NotOffered(int number) =>
