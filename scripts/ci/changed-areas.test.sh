@@ -110,7 +110,7 @@ dotnet() { # dotnet <name> <expected names> <changed-areas.sh> <paths> [args...]
 }
 
 real="$here/changed-areas.sh"
-dotnet "the C# library sets the manifest's C# services" "review devflow" "$real" "libs/dotnet/PlatformAuth/x"
+dotnet "the C# library sets the manifest's C# services" "review devflow agents" "$real" "libs/dotnet/PlatformAuth/x"
 line="$(printf 'docs/README.md' | bash "$real" | grep '^dotnet_services=')"
 if [ "$line" = "dotnet_services=[]" ]; then
   echo "ok   the empty list is written []"; pass=$((pass + 1))
@@ -259,7 +259,7 @@ areas() {
   case " $* " in *" hosted "*) out="${out}hosted=true" ;; *) out="${out}hosted=false" ;; esac
   printf '%s' "$out"
 }
-everything="$(areas core canary brain libs scripts web e2e hosted dotnet=review,devflow)"
+everything="$(areas core canary brain libs scripts web e2e hosted dotnet=review,devflow,agents)"
 nothing="$(areas)"
 
 # docs run nothing
@@ -297,8 +297,8 @@ reach "the protocol the service reads still sets e2e" "$(areas e2e dotnet=devflo
 reach "a folder named like the worker's is the service's" "$(areas e2e dotnet=devflow)" "devflow/src/DevFlow.WorkerX/x.cs"
 
 # a contract reaches who reads it
-reach "a contract reaches who reads it: token" "$(areas core canary brain libs e2e dotnet=review,devflow)" "contracts/token/token.jwt"
-reach "a contract reaches who reads it: display" "$(areas core canary e2e dotnet=review,devflow)" "contracts/display/x.json"
+reach "a contract reaches who reads it: token" "$(areas core canary brain libs e2e dotnet=review,devflow,agents)" "contracts/token/token.jwt"
+reach "a contract reaches who reads it: display" "$(areas core canary e2e dotnet=review,devflow,agents)" "contracts/display/x.json"
 reach "a contract reaches who reads it: brain" "$(areas brain web e2e dotnet=review)" "contracts/brain/openapi.json"
 reach "a contract reaches who reads it: review" "$(areas web e2e dotnet=review)" "contracts/review/openapi.json"
 reach "a contract reaches who reads it: devflow" "$(areas web e2e dotnet=devflow)" "contracts/devflow/openapi.json"
@@ -323,7 +323,7 @@ reach "a workflow reaches its own area: brain.yml" "$(areas brain scripts)" ".gi
 reach "a workflow reaches its own area: libs.yml" "$(areas libs scripts)" ".github/workflows/libs.yml"
 reach "a workflow reaches its own area: web.yml" "$(areas web scripts)" ".github/workflows/web.yml"
 reach "a workflow reaches its own area: e2e.yml" "$(areas e2e scripts)" ".github/workflows/e2e.yml"
-reach "a workflow reaches its own area: dotnet.yml, every C# service" "$(areas scripts dotnet=review,devflow)" ".github/workflows/dotnet.yml"
+reach "a workflow reaches its own area: dotnet.yml, every C# service" "$(areas scripts dotnet=review,devflow,agents)" ".github/workflows/dotnet.yml"
 reach "a workflow reaches its own area: hosted.yml" "$(areas scripts hosted)" ".github/workflows/hosted.yml"
 reach "a workflow reaches its own area: nightly.yml, scripts alone" "$(areas scripts)" ".github/workflows/nightly.yml"
 reach "a workflow reaches its own area: ci.yml, everything" "$everything" ".github/workflows/ci.yml"

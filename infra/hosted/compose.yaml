@@ -217,6 +217,22 @@ services:
     environment:
       DEVFLOW_OWNER_DATABASE_URL: postgres://devflow_owner:${DEVFLOW_OWNER_PASSWORD:?set DEVFLOW_OWNER_PASSWORD, see .env.example}@postgres:5432/devflow
 
+  # The MCP service, which an agent reaches at /mcp with its key. It keeps no data and has no
+  # database, so it needs no migrate; it calls the others by their compose names.
+  agents:
+    image: platform-hosted/agents:${PLATFORM_RELEASE:-dev}
+    build:
+      context: ../..
+      dockerfile: agents/Dockerfile
+    restart: unless-stopped
+    environment:
+      AGENTS_LISTEN_ADDR: 0.0.0.0:8085
+      AGENTS_CORE_URL: http://core:8080
+      AGENTS_BRAIN_URL: http://brain:8082
+      AGENTS_REVIEW_URL: http://review:8083
+      AGENTS_DEVFLOW_URL: http://devflow:8084
+      AGENTS_PUBLIC_ORIGIN: ${PLATFORM_PUBLIC_ORIGIN:?set PLATFORM_PUBLIC_ORIGIN, see .env.example}
+
   proxy:
     image: platform-hosted/proxy:${PLATFORM_RELEASE:-dev}
     build:

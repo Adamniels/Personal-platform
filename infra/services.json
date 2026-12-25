@@ -97,6 +97,17 @@
       "ci": {
         "init_script": "infra/postgres/initdb/devflow.sh"
       }
+    },
+    {
+      "name": "agents",
+      "dir": "agents",
+      "port": 8085,
+      "health": "/mcp/health",
+      "language": "dotnet",
+      "area": "dotnet",
+      "e2e": ["tests/test_mcp*.py"],
+      "start": "AGENTS_LISTEN_ADDR=\"$HOST:$PORT\" dotnet run --project src/Agents -c Release --no-launch-profile",
+      "public_origin": "AGENTS_PUBLIC_ORIGIN"
     }
   ]
 }

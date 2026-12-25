@@ -82,6 +82,9 @@ rules() {
     review)
       echo "tests/Review.Tests tests/Review.Tests"
       ;;
+    agents)
+      echo "tests/Agents.Tests tests/Agents.Tests"
+      ;;
   esac
 }
 

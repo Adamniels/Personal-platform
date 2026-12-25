@@ -38,6 +38,13 @@
 		reverse_proxy brain:8082
 	}
 
+	# The MCP service, the way an agent reaches the platform with its key. It
+	# is a service, not a feature, and has no entry in features.toml.
+	@mcp path /mcp /mcp/*
+	handle @mcp {
+		reverse_proxy agents:8085
+	}
+
 	# The design folder's served files, copied into this image at /srv/design
 	# by proxy/Dockerfile, exactly these paths and nothing else under
 	# /design/. no-cache so a browser revalidates. See infra/README.md.
