@@ -357,6 +357,58 @@ public sealed record SettingsRequest(
     };
 }
 
+/// <summary>
+/// What <c>PUT /devflow/api/projects/{id}/run-settings</c> takes: the three models and the three
+/// budgets alone, every time, checked by the same rules as <see cref="SettingsRequest"/>, so an agent
+/// token at <c>everything</c> can change what a run costs and never what protects the owner, the
+/// trusted accounts, the paths that wait for him, the labels and every other setting. The daily
+/// budget and the API key's cap may be null, for off, but are never left out, which is refused as the
+/// request's shape, so a client that does not know one never switches it off. See "Agents" in
+/// devflow/README.md.
+/// </summary>
+public sealed record RunSettingsRequest(
+    string? ModelReading,
+    string? ModelBuilding,
+    string? ModelReviewing,
+    decimal? RunBudgetUsd,
+    [property: JsonRequired] long? DailyTokenBudget,
+    [property: JsonRequired] decimal? ApiDailyUsd)
+{
+    /// <summary>The change, or what is wrong with each field, by its name on the wire, by
+    /// <see cref="SettingsRequest.Check(string?)"/>'s rules for these fields. <c>api_daily_usd</c>
+    /// is checked against the project's stored <c>runs_on</c> by the store, under the row's lock,
+    /// see <see cref="ProjectSettingsStore.SaveRun"/>.</summary>
+    public (RunSettingsChange? Change, Dictionary<string, string[]> Errors) Check()
+    {
+        var errors = new Dictionary<string, string[]>();
+        foreach (var (field, value) in new (string, string?)[] { ("model_reading", ModelReading), ("model_building", ModelBuilding), ("model_reviewing", ModelReviewing) })
+        {
+            if (value is null || !RunSettings.Models.Contains(value, StringComparer.Ordinal))
+            {
+                errors[field] = [$"must be {string.Join(", ", RunSettings.Models.SkipLast(1))} or {RunSettings.Models[^1]}"];
+            }
+        }
+
+        if (RunSettings.BudgetUsdRange.ProblemOf(RunBudgetUsd) is { } wrongSpend)
+        {
+            errors["run_budget_usd"] = [wrongSpend];
+        }
+
+        if (!Usage.DailyBudget.Holds(DailyTokenBudget))
+        {
+            errors["daily_token_budget"] = [Usage.DailyBudget.Problem];
+        }
+
+        return errors.Count > 0
+            ? (null, errors)
+            : (new RunSettingsChange(ModelReading!, ModelBuilding!, ModelReviewing!, (int)RunBudgetUsd!.Value, DailyTokenBudget, ApiDailyUsd), errors);
+    }
+}
+
+/// <summary>The models and budgets <see cref="RunSettingsRequest"/> checked; the API key's cap still
+/// to be checked against the stored <c>runs_on</c>.</summary>
+public sealed record RunSettingsChange(string ModelReading, string ModelBuilding, string ModelReviewing, int RunBudgetUsd, long? DailyTokenBudget, decimal? ApiDailyUsd);
+
 /// <summary>What saving a project's settings came to.</summary>
 public enum SaveOutcome
 {
@@ -471,6 +523,58 @@ public sealed class ProjectSettingsStore(UserDb database)
             }
 
             return await Update(transaction, projectId, settings, trusted, now, cancellationToken) is { } memory ? (SaveOutcome.Saved, memory) : (SaveOutcome.NoProject, 0);
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sets the project's three models and three budgets to <paramref name="change"/>, and nothing
+    /// else: the trusted accounts, the paths, the labels and every other setting stay as stored, and
+    /// it does not do the setup's settings step. The API key's cap is checked against the project's
+    /// <c>runs_on</c> as stored, read with the row locked for update, so a full save that moves the
+    /// project between the subscription and the key is never passed. Saved with no problem; not
+    /// saved with none when the user has no such project; not saved with what is wrong with
+    /// <c>api_daily_usd</c> otherwise.
+    /// </summary>
+    public async Task<(bool Saved, string? CapProblem)> SaveRun(Guid userId, Guid projectId, RunSettingsChange change, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        return await database.InUserTransaction(userId, async transaction =>
+        {
+            var runsOn = await transaction.Connection!.QuerySingleOrDefaultAsync<string?>(new CommandDefinition(
+                "SELECT runs_on FROM project_settings WHERE project_id = @projectId FOR UPDATE",
+                new { projectId },
+                transaction,
+                cancellationToken: cancellationToken));
+            if (runsOn is null)
+            {
+                return (false, (string?)null);
+            }
+
+            if (Usage.ApiCap.ProblemOf(runsOn, change.ApiDailyUsd) is { } wrong)
+            {
+                return (false, wrong);
+            }
+
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE project_settings
+                SET model_reading = @ModelReading, model_building = @ModelBuilding, model_reviewing = @ModelReviewing,
+                    run_budget_usd = @RunBudgetUsd, daily_token_budget = @DailyTokenBudget, api_daily_usd = @apiDailyUsd
+                WHERE project_id = @projectId
+                """,
+                new
+                {
+                    projectId,
+                    change.ModelReading,
+                    change.ModelBuilding,
+                    change.ModelReviewing,
+                    change.RunBudgetUsd,
+                    change.DailyTokenBudget,
+                    apiDailyUsd = change.ApiDailyUsd is { } cap ? (int?)cap : null,
+                },
+                transaction,
+                cancellationToken: cancellationToken));
+            return (true, (string?)null);
         }, cancellationToken);
     }
 

@@ -7786,7 +7786,7 @@ owner, for the owner's own projects alone:
 | ------ | ----------------------------------------------------------------------------------------------- |
 | `read` | `GET /devflow/api/projects`, and under `/devflow/api/projects/{id}`: `/board`, `/cards`, `/cards/{number}`, `/features/{number}`, `/features/{number}/merge` (the merge's confirmation, not the merge), `/runs/{run}/log` (not `/log/events`), `/schedules`, `/workers` and `/settings`; `GET /devflow/api/waiting`, `/running` (not `/running/events`), `/usage`, `/status`, `/paused` and `/time-zone` |
 | `change` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/hold`, `/release`, `/review`, `/unreview` and `/priority`, each written on GitHub as the owner's linked account as from the page, and `POST /refresh`; `PUT /devflow/api/paused` and `PUT /devflow/api/projects/{id}/paused`, pausing and continuing |
-| `everything` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/start`, `/back_to_backlog` and `/done`; `POST` and `DELETE /cards/{number}/run-now` and `/features/{number}/run-now`; `POST /cards/{number}/run-again` and `/features/{number}/run-again`; `POST /cards/{number}/send-back`, `/features/{number}/send-back` and `/features/{number}/decisions/{run}/{position}/send-back`; `POST /features/{number}/decisions/{run}/{position}/fine`; `POST /cards/{number}/drop`; `POST /cards/{number}/merge` and `/features/{number}/merge`, each taking `head_commit`, the commit the owner was shown, and refused as from the page when the head has moved or what must pass has not; `POST /runs/{run}/stop` and `POST /stop-now`; and `PUT /schedules`. And `POST /devflow/api/cards/{id}/answers`. Each writes on GitHub, where it writes, as the owner's linked account, never as the app |
+| `everything` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/start`, `/back_to_backlog` and `/done`; `POST` and `DELETE /cards/{number}/run-now` and `/features/{number}/run-now`; `POST /cards/{number}/run-again` and `/features/{number}/run-again`; `POST /cards/{number}/send-back`, `/features/{number}/send-back` and `/features/{number}/decisions/{run}/{position}/send-back`; `POST /features/{number}/decisions/{run}/{position}/fine`; `POST /cards/{number}/drop`; `POST /cards/{number}/merge` and `/features/{number}/merge`, each taking `head_commit`, the commit the owner was shown, and refused as from the page when the head has moved or what must pass has not; `POST /runs/{run}/stop` and `POST /stop-now`; `PUT /schedules`; and `PUT /run-settings`, the models and budgets alone, below. And `POST /devflow/api/cards/{id}/answers`. Each writes on GitHub, where it writes, as the owner's linked account, never as the app |
 
 Every other route names no level, so an agent token is no token there and gets `401`, as without
 one: every other change, `PUT /devflow/api/projects/{id}/settings`, the time zone and `POST …/resume`, which accepts commits on the
@@ -7804,6 +7804,20 @@ the app maps against the list above, and that a label put on through an agent is
 owner's linked account, the same writes as from the page. `AgentEverythingTests.cs` calls each
 `everything` route with a read, a change and an everything token beside the owner's, merges a card
 and a feature through an agent, and checks the run settings route below.
+
+**What protects the owner never takes an agent token.** `PUT /devflow/api/projects/{id}/settings`
+takes all twenty-six settings at once, the trusted accounts, the paths that wait for the owner,
+the labels and `agents_change_ci` among them, so it never names a level. The models and budgets an
+agent may change at `everything` have a route of their own, `PUT
+/devflow/api/projects/{id}/run-settings`, `saveRunSettings`: it takes `model_reading`,
+`model_building`, `model_reviewing`, `run_budget_usd`, `daily_token_budget` and `api_daily_usd`,
+every time, `RunSettingsRequest`, checked by the full route's rules for them, the last two never
+left out, which is refused with `400` rather than read as off, and `api_daily_usd` against the
+project's stored `runs_on`, read with its row locked. Whatever else the body holds is read past,
+and every other setting stays as stored, `ProjectSettingsStore.SaveRun`; it does not do the setup's
+settings step. It answers the settings as `getProjectSettings` does, and takes the owner's own
+token too. `runs_on` is not among them: moving a project onto the API key spends the owner's money
+on a key only he gives, so it stays on the settings page.
 
 ## Libraries Dev flow is built on
 

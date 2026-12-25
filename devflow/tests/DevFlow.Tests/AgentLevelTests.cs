@@ -90,6 +90,7 @@ public sealed class AgentLevelTests
         "POST /devflow/api/projects/{id:guid}/features/{number:int}/send-back",
         "POST /devflow/api/projects/{id:guid}/runs/{run:guid}/stop",
         "POST /devflow/api/projects/{id:guid}/stop-now",
+        "PUT /devflow/api/projects/{id:guid}/run-settings",
         "PUT /devflow/api/projects/{id:guid}/schedules",
     ];
 

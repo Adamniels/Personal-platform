@@ -886,6 +886,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/projects/{id}/run-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a project's models and budgets alone
+         * @description Takes model_reading, model_building and model_reviewing, run_budget_usd, daily_token_budget and api_daily_usd, checked by saveProjectSettings's rules, and leaves every other setting as stored: the labels, what waits for the caller and its paths, the trusted accounts, runs_on, agents_change_ci, rerun_failed_ci, the other limits and worker_memory_gb. Each model is opus, sonnet or haiku; run_budget_usd a whole number of US dollars from 1 to 100; daily_token_budget null for off or a whole number of millions of tokens from 1 000 000 to 10 000 000 000; api_daily_usd null on subscription and on either of the other two a whole number of US dollars from 1 to 1000, by the project's stored runs_on, else 422 naming it. daily_token_budget and api_daily_usd are never left out, which is refused with 400 rather than read as off. Answers the settings as getProjectSettings does. Does not do the project's setup step settings. 422 naming each field that breaks a rule, 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         */
+        put: operations["saveRunSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/projects/{id}/runs/{run}/log": {
         parameters: {
             query?: never;
@@ -2762,6 +2782,17 @@ export interface components {
             on: boolean;
             outside_schedule: boolean;
             something_to_run: boolean;
+        };
+        RunSettingsRequest: {
+            /** Format: double */
+            api_daily_usd: null | number;
+            /** Format: int64 */
+            daily_token_budget: null | number;
+            model_building: null | string;
+            model_reading: null | string;
+            model_reviewing: null | string;
+            /** Format: double */
+            run_budget_usd: null | number;
         };
         RunningList: {
             /** Format: int32 */
@@ -5511,6 +5542,57 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
+    saveRunSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSettings"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -6,6 +6,8 @@ using DevFlow.Tests.PullRequests;
 using DevFlow.Tests.Reading;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+
 using PlatformAuth;
 
 using Merged = DevFlow.Tests.Merging.Merged;
@@ -25,6 +27,19 @@ namespace DevFlow.Tests;
 /// </summary>
 public sealed class AgentEverythingTests
 {
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>The models and budgets a project's run settings route takes, as a body.</summary>
+    private static JsonObject RunSettings(string reading = "sonnet", string building = "opus", string reviewing = "haiku", JsonNode? budget = null, JsonNode? daily = null, JsonNode? cap = null) => new()
+    {
+        ["model_reading"] = reading,
+        ["model_building"] = building,
+        ["model_reviewing"] = reviewing,
+        ["run_budget_usd"] = budget ?? 10,
+        ["daily_token_budget"] = daily ?? 2_000_000,
+        ["api_daily_usd"] = cap,
+    };
+
     /// <summary>Every one of the full settings route's twenty-six, none at a new project's value
     /// where it has a choice, the owner's linked login among the trusted accounts.</summary>
     private static JsonObject FullSettings() => new()
@@ -58,6 +73,8 @@ public sealed class AgentEverythingTests
     };
 
     private static string SettingsPath(Guid project) => $"/devflow/api/projects/{project}/settings";
+
+    private static string RunSettingsPath(Guid project) => $"/devflow/api/projects/{project}/run-settings";
 
     private static async Task<JsonObject> Settings(Routes routes, Guid project)
     {
@@ -98,6 +115,7 @@ public sealed class AgentEverythingTests
             ("POST", P($"/features/10/decisions/{some}/0/fine"), "{}"),
             ("POST", P($"/features/10/decisions/{some}/0/send-back"), """{"comment": "Not this way."}"""),
             ("PUT", P("/schedules"), """{"runs_by": "always", "schedules": []}"""),
+            ("PUT", P("/run-settings"), RunSettings().ToJsonString()),
             ("POST", P("/stop-now"), "{}"),
         };
         foreach (var (method, path, body) in calls)
@@ -123,6 +141,7 @@ public sealed class AgentEverythingTests
         // Another user's project is as missing to an agent of the owner's as to the owner.
         var bobs = await routes.Project(Routes.Bob, repository: 9002, name: "bobs");
         Assert.Equal(StatusCodes.Status404NotFound, (await routes.App.AsAgent("POST", $"/devflow/api/projects/{bobs}/stop-now", Contract.Agent(Level.Everything))).Response.StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, (await routes.App.AsAgent("PUT", RunSettingsPath(bobs), Contract.Agent(Level.Everything), RunSettings().ToJsonString())).Response.StatusCode);
     }
 
     [Fact]
@@ -179,6 +198,92 @@ public sealed class AgentEverythingTests
         Assert.Equal(StatusCodes.Status204NoContent, (await Merge(Level.Everything, head)).Response.StatusCode);
         var merge = Assert.Single(FeatureMerging.Merges(jobs));
         Assert.Equal((Jobs.Jobs.Owner, head), (merge.By, merge.Commit));
+    }
+
+    [Fact]
+    public async Task Run_settings_change_only_models_and_budgets()
+    {
+        await using var routes = await Routes.Start();
+        var project = await AgentLevelTests.Staged(routes);
+        var full = FullSettings();
+        Assert.Equal(StatusCodes.Status200OK, (await routes.App.SendJson("PUT", SettingsPath(project), Contract.Token, full.ToJsonString())).Response.StatusCode);
+        var before = await Settings(routes, project);
+
+        // A body that also holds what protects the owner, and every other setting, changes only the
+        // six: the rest is read past, as if it were not there.
+        var body = RunSettings();
+        body["trusted_logins"] = new JsonArray("octo-owner", "octo-stranger");
+        body["wait_paths"] = new JsonArray();
+        body["waits_for_owner"] = "never";
+        body["pickup_label"] = "anything";
+        body["agents_change_ci"] = false;
+        body["runs_on"] = "api_key";
+        body["worker_memory_gb"] = 8;
+        var answer = await routes.App.AsAgent("PUT", RunSettingsPath(project), Contract.Agent(Level.Everything), body.ToJsonString());
+        var answered = await Harness.Body(answer);
+        Assert.True(answer.Response.StatusCode == StatusCodes.Status200OK, answered);
+
+        var after = await Settings(routes, project);
+        Assert.Equal(after.ToJsonString(), JsonNode.Parse(answered)!.ToJsonString());
+        var expected = before.DeepClone().AsObject();
+        foreach (var (field, value) in RunSettings())
+        {
+            expected[field] = value?.DeepClone();
+        }
+
+        expected["preset"] = after["preset"]?.DeepClone();
+        Assert.Equal(expected.ToJsonString(), after.ToJsonString());
+
+        // Checked by the full route's rules, each refusal naming its field and leaving all as stored.
+        var refusals = new (JsonObject Body, string Field)[]
+        {
+            (RunSettings(reading: "gpt"), "model_reading"),
+            (RunSettings(building: "Opus"), "model_building"),
+            (RunSettings(reviewing: ""), "model_reviewing"),
+            (RunSettings(budget: 0), "run_budget_usd"),
+            (RunSettings(budget: 2.5), "run_budget_usd"),
+            (RunSettings(daily: 1_500_000), "daily_token_budget"),
+            // On the subscription alone, as the project stays, the key's cap is null.
+            (RunSettings(cap: 5), "api_daily_usd"),
+        };
+        foreach (var (wrong, field) in refusals)
+        {
+            var refused = await routes.App.AsAgent("PUT", RunSettingsPath(project), Contract.Agent(Level.Everything), wrong.ToJsonString());
+            var problem = await Acting.Acting.Problem(refused, StatusCodes.Status422UnprocessableEntity);
+            Assert.True(problem["errors"]!.AsObject().ContainsKey(field), $"{field}: {problem.ToJsonString()}");
+        }
+
+        // The daily budget and the cap are never left out, which would read as off.
+        foreach (var field in new[] { "daily_token_budget", "api_daily_usd" })
+        {
+            var leftOut = RunSettings();
+            leftOut.Remove(field);
+            Assert.Equal(StatusCodes.Status400BadRequest, (await routes.App.AsAgent("PUT", RunSettingsPath(project), Contract.Agent(Level.Everything), leftOut.ToJsonString())).Response.StatusCode);
+        }
+
+        // A read or a change token is refused by the level.
+        foreach (var level in new[] { Level.Read, Level.Change })
+        {
+            Assert.Equal(StatusCodes.Status403Forbidden, (await routes.App.AsAgent("PUT", RunSettingsPath(project), Contract.Agent(level), RunSettings(reading: "opus").ToJsonString())).Response.StatusCode);
+        }
+
+        Assert.Equal(after.ToJsonString(), (await Settings(routes, project)).ToJsonString());
+
+        // On the API key, the cap is a whole number of dollars, checked against what is stored.
+        await routes.App.Services.GetRequiredService<DevFlow.ClaudeLogin.ApiKeys>().Set(Routes.User, "sk-ant-api03-run-settings-test-key", Ct);
+        full["runs_on"] = "api_key";
+        full["api_daily_usd"] = 20;
+        Assert.Equal(StatusCodes.Status200OK, (await routes.App.SendJson("PUT", SettingsPath(project), Contract.Token, full.ToJsonString())).Response.StatusCode);
+        var onTheKey = await Acting.Acting.Problem(await routes.App.AsAgent("PUT", RunSettingsPath(project), Contract.Agent(Level.Everything), RunSettings().ToJsonString()), StatusCodes.Status422UnprocessableEntity);
+        Assert.True(onTheKey["errors"]!.AsObject().ContainsKey("api_daily_usd"));
+        Assert.Equal(StatusCodes.Status200OK, (await routes.App.AsAgent("PUT", RunSettingsPath(project), Contract.Agent(Level.Everything), RunSettings(cap: 7).ToJsonString())).Response.StatusCode);
+        var capped = await Settings(routes, project);
+        Assert.Equal(7, (int)capped["api_daily_usd"]!);
+        Assert.Equal("api_key", (string)capped["runs_on"]!);
+
+        // The owner's own token takes it too, from the page.
+        Assert.Equal(StatusCodes.Status200OK, (await routes.App.SendJson("PUT", RunSettingsPath(project), Contract.Token, RunSettings(reading: "opus", cap: 9).ToJsonString())).Response.StatusCode);
+        Assert.Equal("opus", (string)(await Settings(routes, project))["model_reading"]!);
     }
 
     [Fact]
