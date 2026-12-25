@@ -94,6 +94,7 @@ The tools, `AgentsApp.Tools`:
 | `brain_history`     | `read`       | His history entries and decisions, or the timeline of events, by page    |
 | `brain_name`        | `change`     | Makes topics and named things, and links, merges or unlinks topics       |
 | `brain_record_event` | `change`    | Records an event, marked by the brain as come through this key           |
+| `brain_change_item` | `everything` | Adds, edits, replaces, confirms, retires or restores what the brain says about the owner, asking him every time |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
 
@@ -136,11 +137,10 @@ Review's reason; a `401` or `403` says what it means for the key.
 ### The brain
 
 `src/Agents/Brain/`, the row Brain of the owner's table in #656: Claude searches and reads
-everything in the brain, its history too, and makes topics and named things, links them and records
-events. Each tool calls the brain's own routes, and the brain
-takes the agent token on each at the tool's level, "Agents" in `Brain/README.md`; what the brain
-says about the owner, adding, editing, replacing, confirming, retiring or restoring an item, is
-not a tool here and stays closed to agents at the brain. `BrainCalls.cs` holds what the tools
+everything in the brain, its history too, makes topics and named things, links them and records
+events, and, asking the owner every time, changes what the brain says about him. Each tool calls
+the brain's own routes, and the brain takes the agent token on each at the tool's level, "Agents"
+in `Brain/README.md`. `BrainCalls.cs` holds what the tools
 share: the calls, the brain's refusals as sentences, and the item, event and topic writers.
 
 - **`brain_search`** with `text` calls `GET /brain/api/search`, every word required, narrowed by
@@ -156,7 +156,8 @@ share: the calls, the brain's refusals as sentences, and the item, event and top
   what the item says, its store, nature and provenance, a decision's reasoning or a
   misconception's halves, every event behind it with the evidence's kind, the event's verb,
   origin and source, its relations to other items, and every version, oldest first, naming this
-  one.
+  one. An item made through an agent, or a later version of one, says so with the key's id,
+  wherever an item is written.
 - **`brain_now`** asks `POST /brain/api/ask/profile`, every profile category with its entries and
   the rules, and reads `GET /brain/api/now`, the current states, a stale one flagged as worth
   asking the owner about.
@@ -178,6 +179,21 @@ share: the calls, the brain's refusals as sentences, and the item, event and top
   source: the brain writes `agent:<akid>`, the key's id, from the token, and refuses an event
   about an item and the verbs that say what the owner asserted, decided or did to one. The answer
   says the event came through this agent key, from the source the brain recorded.
+- **`brain_change_item`**, at `everything`, in `BrainItemTools.cs`, changes what the brain says
+  about the owner: one `action` per call. `add` stores `text` as a new entry,
+  `POST /brain/api/items`, of a `kind`, `profile` with a `category`, `rule`, `state`, `history`
+  with `when`, or `decision` with its `reasoning`, and optional `topics` and `entities`; `edit`
+  reads the entry's kind with `GET /brain/api/items/{id}` and sends `text` as its new content to
+  `.../edit`; `replace` replaces a decision `by` a newer one; `confirm`, `retire` and `restore`
+  call the routes of the same names. The text stored is a parameter of the call, sent exactly as
+  given and never composed, trimmed or summarised by the tool, so the question Claude Code asks,
+  which shows the call's parameters, shows what will be stored. It carries
+  `_meta["anthropic/requiresUserInteraction"]`, so the owner approves every call, and what he
+  approves is his own: the brain stores it `asserted`, writes the same judgment event as the app,
+  and marks the entry and its events for good with the key's id, which the answer names. Only an
+  explicit call makes something standing: an instruction said in the chat stays for the chat, see
+  "Through an agent" in `Brain/docs/trust-model.md`. A level or a focus, whose text the brain
+  writes, and marking a contradiction stay in the app.
 
 Every answer is text with links into the memory centre: an item to its page,
 `/brain/everything/<id>`, a decision to `/brain/history/<id>` too, a topic to

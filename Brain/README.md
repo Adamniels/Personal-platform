@@ -363,11 +363,10 @@ it gets `403` naming the level. The levels are the columns of the owner's table 
 | -------- | ------------------------------------------------------------------------------------------ |
 | `read`   | `GET /brain/api/search`, `GET /brain/api/items`, `GET /brain/api/items/{id}`, `GET /brain/api/items/{id}/versions`, `GET /brain/api/history`, `GET /brain/api/now`, `GET /brain/api/knowledge`, `POST /brain/api/ask/profile`, `GET /brain/api/topics`, `GET /brain/api/topic-relations`, `GET /brain/api/entities`, `GET /brain/api/events` |
 | `change` | `POST /brain/api/topics`, `POST /brain/api/topics/{id}/promote`, `.../same-as`, `.../separate`, `.../broader`, `.../related`, `POST /brain/api/topic-relations/{id}/end`, `POST /brain/api/entities`, `POST /brain/api/events` |
+| `everything` | `POST /brain/api/items`, `POST /brain/api/items/{id}/edit`, `.../replace`, `.../confirm`, `.../retire`, `.../restore` |
 
-Every other route names no level, so an agent token is no token there, at every level: every route
-that changes what the brain says about the owner, `POST /brain/api/items` and an item's `edit`,
-`replace`, `confirm`, `retire`, `restore` and `contradicts`, and
-`POST /brain/api/item-relations/{id}/end`, answer it `401`, as do `whoami` and the questions the
+Every other route names no level, so an agent token is no token there, at every level: an item's
+`contradicts` and `POST /brain/api/item-relations/{id}/end`, which no tool calls, answer it `401`, as do `whoami` and the questions the
 tools do not ask, `ask/topics`, `ask/history` and `ask/now`; the memory centre's pages answer it
 `303`, as without a token. A route added later stays closed to agents until a card names its level.
 An agent token in the cookie is no token anywhere, since only a browser puts one there.
@@ -377,9 +376,25 @@ token names, written by the brain from the verified token whatever source the bo
 told from one the owner's app recorded and can be neither left off nor forged. Such an event names
 no `item`, and none of the verbs that say what the owner asserted, decided or did to an item,
 `asserted`, `decided`, `edited`, `retired`, `restored`, `confirmed` and `contradicted`: each is
-`422`. Nothing else the brain
-holds says it came through an agent yet. `tests/test_agent_levels.py` signs agent tokens at each
-level with the tests' own key and calls each route as the MCP service does.
+`422`. What an agent does to an item goes through the item routes, at `everything`.
+
+What the brain says about the owner changes through an agent only at `everything`, the level
+Claude Code asks the owner at on every call, and only through the item routes, which write exactly
+as they do for the app: an entry is `asserted`, the owner's, and an edit or a retirement records the
+same judgment event. Every item and event made through an agent carries `agent_key_id`, the agent
+key its token names, written by the brain from the verified token and refused in a body; an item's
+new version carries it over from the one it supersedes, so the owner's later edit in the app keeps
+it, and an edit through another agent marks the new version with that key. Listing by a key also
+finds every later version of an entry it made a version of, so another key's edit hides nothing.
+Neither column can be changed: `brain_app` updates only an item's status.
+`GET /brain/api/items?agent_key=<id>` and `GET /brain/api/events?agent_key=<id>` list what came through one key, to retire it should an
+agent have been fooled by something it read, and the item's page says "Came through an agent" with
+the key's id, whose name the brain cannot read: it lives in the core.
+`migrations/0010_through_an_agent.sql` filled `agent_key_id` in for the events recorded through an
+agent before it, from their source. Why is "Through an agent" in `docs/trust-model.md`.
+
+`tests/test_agent_levels.py` and `tests/test_items_through_agents.py` sign agent tokens at each
+level with the tests' own key and call each route as the MCP service does.
 
 Every route sits under `/brain`, which the Caddyfile sends here with the prefix kept, so the
 brain's routes are written with it: the API under `/brain/api/`, the memory centre beside it.

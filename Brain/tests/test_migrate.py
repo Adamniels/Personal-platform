@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from uuid import uuid7
 
 import psycopg
 import pytest
@@ -267,3 +268,49 @@ def test_the_command_refuses_without_the_owners_string_and_never_prints_it(
     assert refused.returncode != 0
     assert "could not connect" in refused.stderr
     assert "not-the-password-a1b2c3" not in refused.stdout + refused.stderr
+
+
+def test_through_an_agent_marks_the_events_recorded_through_one_before_it(
+    empty_database: str, tmp_path: Path
+) -> None:
+    # Every migration before 0010, then events as the earlier card recorded
+    # them, the mark only in their source, then 0010 itself, run as the
+    # command runs it: the owner, acting for no user, under forced row
+    # security.
+    every = sorted(migrate.MIGRATIONS.glob("*.sql"))
+    [through] = [m for m in every if m.name == "0010_through_an_agent.sql"]
+    before = {m.name: m.read_text() for m in every if m.name < through.name}
+    directory = write(tmp_path / "migrations", before)
+    with owner_connection(empty_database) as conn:
+        migrate.run(conn, directory)
+
+    user, key = uuid7(), uuid7()
+    sources = {
+        "agent": f"agent:{key}",
+        "manual": "manual-entry",
+        "not-a-key": "agent:not-a-key",
+    }
+    with admin_connection(empty_database) as conn:
+        for name, source in sources.items():
+            conn.execute(
+                "INSERT INTO events (id, user_id, verb, origin, source,"
+                " occurred_at, occurred_precision, recorded_at, evidence,"
+                " payload, payload_version, idempotency_key)"
+                " VALUES (%s, %s, 'opened', 'agents', %s, now(), 'instant',"
+                " now(), 'Something.', '{}', 1, %s)",
+                (uuid7(), user, source, name),
+            )
+
+    write(directory, {through.name: through.read_text()})
+    with owner_connection(empty_database) as conn:
+        assert [m.name for m in migrate.run(conn, directory)] == ["through_an_agent"]
+
+    with admin_connection(empty_database) as conn:
+        rows = conn.execute("SELECT idempotency_key, agent_key_id FROM events")
+        marks = {name: mark for name, mark in rows.fetchall()}
+        forced = conn.execute(
+            "SELECT relforcerowsecurity FROM pg_class WHERE oid = 'events'::regclass"
+        ).fetchone()
+    assert marks == {"agent": key, "manual": None, "not-a-key": None}
+    # Lifted for the one statement only.
+    assert forced == (True,)

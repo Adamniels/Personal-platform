@@ -136,7 +136,9 @@ export interface paths {
          * @description The timeline: the user's events, newest recorded first, 50 at a time
          *     unless limit says otherwise, at most 200. The next page is the one after
          *     the last event: before its recorded_at, and before_id its id, since
-         *     events recorded together share a time. Each names the item it made.
+         *     events recorded together share a time. Each names the item it made. With
+         *     agent_key, only those recorded through that agent key, each event
+         *     carrying the key it came through as agent_key_id.
          */
         get: operations["list_events_brain_api_events_get"];
         put?: never;
@@ -239,7 +241,8 @@ export interface paths {
          *     last_supported_at, when the newest event supporting it happened, and
          *     stale, true for an active state when that is more than 60 days before
          *     the request, as the now view has them. Narrowed by kind, status, topic
-         *     and entity when they are given. A topic matches through aliases, and
+         *     and entity when they are given, and by agent_key to what came through
+         *     that agent key. A topic matches through aliases, and
          *     only itself, not the topics under it. 422 for an unknown kind or status,
          *     or a malformed slug.
          */
@@ -265,6 +268,8 @@ export interface paths {
          *     recorded with a decided event in place of an asserted one, and its
          *     occurred_at when it was made, the request's time unless given. A named
          *     thing the user does not have is created.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["write_item_brain_api_items_post"];
         delete?: never;
@@ -310,6 +315,8 @@ export interface paths {
          *     when it was last supported, so a stale state is stale no longer. Takes
          *     no body. 404 for an id the user does not have. 422 for a record, which
          *     asserts nothing about now. 409 for an item that is not active.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["confirm_item_brain_api_items__id__confirm_post"];
         delete?: never;
@@ -367,6 +374,8 @@ export interface paths {
          *     not take, a topic the user does not have, or an edit that changes
          *     nothing. 409 for a version that is not the newest, or an item that is
          *     retired.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["edit_item_brain_api_items__id__edit_post"];
         delete?: never;
@@ -394,6 +403,8 @@ export interface paths {
          *     replaced_by they do not have, either not being a decision, or two
          *     versions of one entry, a decision itself included. 409 when either is
          *     not active.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["replace_item_brain_api_items__id__replace_post"];
         delete?: never;
@@ -417,6 +428,8 @@ export interface paths {
          *     event against it is recorded with it, in one transaction. Takes no body.
          *     404 for an id the user does not have. 409 for an item that is not
          *     retired: an active one, or a superseded version, which stays history.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["restore_item_brain_api_items__id__restore_post"];
         delete?: never;
@@ -441,6 +454,8 @@ export interface paths {
          *     against it is recorded with it, in one transaction. Takes no body. 404
          *     for an id the user does not have. 409 for an item already retired, or a
          *     superseded version, whose newest version is the one to retire.
+         *     Through an agent it takes an everything token, 403 below it, and
+         *     writes as the app does, marked with the agent key's id.
          */
         post: operations["retire_item_brain_api_items__id__retire_post"];
         delete?: never;
@@ -853,6 +868,8 @@ export interface components {
         };
         /** Event */
         Event: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             entity: components["schemas"]["EventEntity"] | null;
             /** Evidence */
             evidence: string;
@@ -946,6 +963,8 @@ export interface components {
          * @description The event behind a piece of evidence, as much of it as says why.
          */
         EvidenceEvent: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Evidence */
             evidence: string;
             /**
@@ -1010,6 +1029,8 @@ export interface components {
          * @description A history entry or a decision as the history view reads it.
          */
         HistoryRow: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
@@ -1080,6 +1101,8 @@ export interface components {
         };
         /** Item */
         Item: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
@@ -1152,6 +1175,8 @@ export interface components {
          *     it is on either end of.
          */
         ItemDetail: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
@@ -1283,6 +1308,8 @@ export interface components {
          * @description An item as a list of them reads it, with its currency.
          */
         ListedItem: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
@@ -1399,6 +1426,8 @@ export interface components {
          * @description A state as the now view reads it.
          */
         NowRow: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
@@ -2033,6 +2062,7 @@ export interface operations {
                 before?: string | null;
                 before_id?: string | null;
                 limit?: number;
+                agent_key?: string | null;
             };
             header?: never;
             path?: never;
@@ -2259,6 +2289,7 @@ export interface operations {
                 status?: ("active" | "inactive") | null;
                 topic?: string | null;
                 entity?: string | null;
+                agent_key?: string | null;
             };
             header?: never;
             path?: never;
@@ -2518,6 +2549,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description A body that does not parse, or a request breaking a rule. */
             422: {
                 headers: {
@@ -2585,6 +2623,13 @@ export interface operations {
             };
             /** @description No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2738,6 +2783,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Nothing of this user's at that address. */
             404: {
                 headers: {
@@ -2798,6 +2850,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Nothing of this user's at that address. */
             404: {
                 headers: {
@@ -2848,6 +2907,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Nothing of this user's at that address. */
             404: {
                 headers: {
@@ -2886,6 +2952,13 @@ export interface operations {
             };
             /** @description No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

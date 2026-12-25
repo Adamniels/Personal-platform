@@ -235,6 +235,11 @@ internal static partial class BrainCalls
 
         text.Append(Quoted((string?)item["content"])).Append('\n');
         Details(item, text);
+        if ((string?)item["agent_key_id"] is { } key)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"   Came through an agent, the key {key}: this version or an earlier one was made through it.\n");
+        }
+
         if (item["excerpt"] is JsonValue excerpt && ((string?)excerpt)?.Length > 0)
         {
             text.Append("   Where the words are:\n").Append(Quoted(Excerpt((string)excerpt!), "     ")).Append('\n');

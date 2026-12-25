@@ -3,10 +3,11 @@ made on /settings/agents in `Authorization: Bearer`, and the service exchanges
 it at the core and answers MCP over streamable HTTP. See agents/README.md."""
 
 import json
+import re
 
 from playwright.sync_api import APIResponse, Page, expect
 
-from conftest import log_in, register
+from conftest import capture, log_in, register
 
 HEADERS = {
     "Content-Type": "application/json",
@@ -108,3 +109,52 @@ def test_mcp_answers_behind_caddy(page: Page, invite_code: str, base_url: str):
     text = now["content"][0]["text"]
     assert "identity: nothing" in text
     assert f"{base_url}/brain/now" in text
+
+
+def test_an_item_through_an_agent_says_so(
+    page: Page, invite_code: str, base_url: str, viewport: str
+):
+    """brain_change_item, at everything, adds a rule with the text it was given,
+    and the item's page says it came through an agent, with the key's id."""
+    email, password = register(page, invite_code)
+    log_in(page, email, password)
+    expect(page).to_have_url(f"{base_url}/")
+    key = make_key(page, "everything", password)
+    assert rpc(page, key, "initialize", INITIALIZE).status == 200
+
+    listed = answer(rpc(page, key, "tools/list", {}))["result"]["tools"]
+    tool = next(tool for tool in listed if tool["name"] == "brain_change_item")
+    assert tool["_meta"]["anthropic/requiresUserInteraction"] is True
+
+    text = "Answer in plain prose, and say when unsure."
+    added = answer(
+        rpc(
+            page,
+            key,
+            "tools/call",
+            {
+                "name": "brain_change_item",
+                "arguments": {"action": "add", "kind": "rule", "text": text},
+            },
+        )
+    )["result"]
+    assert added.get("isError") is not True, added
+    said = added["content"][0]["text"]
+    assert "through an agent" in said
+    found = re.search(
+        rf"{re.escape(base_url)}/brain/everything/([0-9a-f-]{{36}})", said
+    )
+    assert found is not None, said
+
+    page.goto(f"/brain/everything/{found.group(1)}")
+    entry = page.get_by_role("tabpanel", name="Everything")
+    expect(entry.get_by_role("heading", name=text, level=2)).to_be_visible()
+    through = entry.get_by_text("Came through an agent, with the key")
+    expect(through).to_be_visible()
+    expect(through).to_contain_text(re.compile(r"[0-9a-f-]{36}"))
+    expect(entry.get_by_text("Entered by hand", exact=True)).to_be_visible()
+    # Its event, the same as the app's, says it came through an agent too.
+    expect(
+        entry.get_by_text("From the memory centre, through an agent")
+    ).to_be_visible()
+    capture(page, "brain-item-through-agent")

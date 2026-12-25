@@ -4,7 +4,7 @@ Status: decided for the first version. The stores exist, in `items`: profile and
 the entries the owner makes by hand, and the knowledge model, semantic memory and reported history
 wait for the slices that write them.
 
-Last updated: 2026 11 13
+Last updated: 2026 12 25
 
 Who is allowed to change what, when a written thing takes effect, and how belief is scored and
 corrected. This is the densest part of the design and the pieces below only make sense together.
@@ -202,6 +202,47 @@ witness. No new rule needed.
 Being able to edit anything is what makes the memory centre a general item browser rather than a
 profile page plus a rules list. Architecturally free, but a meaningful share of the real build
 work sits there, and it is larger than what the first milestone scopes.
+
+## Through an agent
+
+An agent reaches the brain only through the MCP service, `agents/`, with an agent key's token, and
+in a chat the owner sits in, Claude can change what the brain says about him: add, edit, replace,
+confirm, retire and restore an item, with one tool, `brain_change_item`, at the level
+`everything`. Claude Code asks him before every such call and shows him the call, the text to store
+among its parameters. The owner's words in the feature "Access for Claude and other agents", #656:
+a chat he sits in is him, using a tool, and what he asks for there and approves counts as done by
+him. Two rules follow, and each closes a way the rest of this document could be undone from a
+chat.
+
+**What the owner approves in a chat is his, and only an explicit tool call makes it standing.**
+The text he approved is stored exactly as he would have typed it in the app: provenance
+`asserted`, the same events, the same judgment event for an edit or a retirement, so "Authority
+follows the store, not the source" and "Editing changes provenance" apply unchanged. The store's
+rules about who may change what do not move: an agent token at `everything`, in a chat he sits in,
+counts as him, and an agent token below it changes no item at all. The text is a parameter of the call and
+never composed by the tool, so the question he answers shows exactly what will be stored; what he
+approves is the words, not a description of them. And "be more concise", said in the chat, stays
+temporary, as "Standing rules are created deliberately" says: the channel still decides. It becomes
+a rule only when Claude calls the tool to add that rule and he approves its text, which is the
+deliberate act the rules list stands for, done from the chat instead of the page.
+
+**What came through an agent is marked for good.** Every item and event made through an agent
+carries the agent key's id, `agent_key_id`, written by the brain from the verified token and never
+taken from a body, so an agent can neither leave the mark off nor forge another's. An item's new
+version carries it over from the one it supersedes, so an entry first made through an agent still
+says so after the owner corrects it in the app, and an edit through another key marks the new
+version with that key. Listing by a key finds every version made through it and every later
+version of its entry, whatever key or app made that one, so a key's entry stays findable by it
+after another agent edits it. Nothing changes or removes the mark. Why: an agent reads text it did
+not write, a web page, a card, a review, and can be fooled by it into proposing something, and the
+owner can approve a call without reading it closely. If that happens, he finds everything that came
+through that key, `agent_key=<id>` on the item list and the timeline, and retires it, as he would
+any entry: nothing is destroyed, see "Nothing is destroyed, and only the owner retires". The
+item's page says it came through an agent, with the key's id; the key's name lives in the core,
+which the brain does not read.
+
+What an agent does on its own, without the owner in the chat, is not this: a key for such an agent
+is undecided in #656, and the brain's rules here are written for the chat.
 
 ---
 

@@ -82,6 +82,21 @@
 	color: var(--text-3);
 }
 
+/* What came through an agent says so, with the key's id: the brain cannot
+ * read the key's name, which the core keeps. See "Through an agent" in
+ * Brain/docs/trust-model.md. */
+.through {
+	margin: 0;
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+.key {
+	color: var(--text);
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+}
+
 .about {
 	display: flex;
 	flex-wrap: wrap;

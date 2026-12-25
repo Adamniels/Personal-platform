@@ -104,6 +104,7 @@ export function fakeBrain() {
 			inactive_reason: null,
 			created_at: now(),
 			created_by_event: crypto.randomUUID(),
+			agent_key_id: null,
 			topics: setting
 				? [
 						{
@@ -654,6 +655,7 @@ export function fakeBrain() {
 				payload_version: 1,
 				idempotency_key: crypto.randomUUID(),
 				made_item: null,
+				agent_key_id: null,
 				...overrides,
 			};
 			events.push(event);

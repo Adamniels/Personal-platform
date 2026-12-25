@@ -38,7 +38,15 @@ type Connection = AsyncConnection[TupleRow]
 # what it holds may not fit this brain's tables; a change to the tables or
 # their columns is a new version, which `TABLES` makes hard to miss, since a
 # test compares it with the schema.
-FORMAT = 1
+FORMAT = 2
+
+# The columns each format added, by version: a file of an older format has
+# none of them, and reads each as null, which is what the migration that
+# added it left on every row it already had. Format 2 is the agent key's
+# mark, migrations/0010_through_an_agent.sql.
+ADDED: dict[int, dict[str, tuple[str, ...]]] = {
+    2: {"events": ("agent_key_id",), "items": ("agent_key_id",)},
+}
 
 # The tables the file holds, in the order the import inserts them, and each
 # one's columns, in the table's own order: every stored column, and none of
@@ -74,6 +82,7 @@ TABLES: dict[str, tuple[str, ...]] = {
         "payload",
         "payload_version",
         "idempotency_key",
+        "agent_key_id",
     ),
     "items": (
         "id",
@@ -93,6 +102,7 @@ TABLES: dict[str, tuple[str, ...]] = {
         "inactive_reason",
         "created_at",
         "created_by_event",
+        "agent_key_id",
     ),
     "item_subjects": ("item_id", "user_id", "topic_id", "entity_id"),
     "item_relations": (
@@ -203,7 +213,7 @@ def parse(text: str) -> Memory:
         raise FileRefused(f"not JSON: {err}") from None
     if not isinstance(document, dict):
         raise FileRefused("not a JSON object at the top, the memory file is one")
-    _check_format(document)
+    version = _check_format(document)
     missing = [key for key in KEYS if key not in document]
     if missing:
         raise FileRefused(f"missing {', '.join(missing)}")
@@ -213,7 +223,9 @@ def parse(text: str) -> Memory:
     exported_at = _time(document["exported_at"])
     account_id = _account(document["account_id"], "account_id")
     tables = {
-        table: _rows(document[table], table, columns, account_id)
+        table: _rows(
+            document[table], table, columns, account_id, _later(version, table)
+        )
         for table, columns in TABLES.items()
     }
     return Memory(account_id, exported_at, tables)
@@ -230,7 +242,7 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return found
 
 
-def _check_format(document: dict[str, Any]) -> None:
+def _check_format(document: dict[str, Any]) -> int:
     if "format" not in document:
         raise FileRefused("no format, the version of the file")
     version = document["format"]
@@ -242,6 +254,18 @@ def _check_format(document: dict[str, Any]) -> None:
             f"the file is format {version}, and this brain reads format {FORMAT}:"
             " import it into a brain at least as new as the one that exported it"
         )
+    return version
+
+
+def _later(version: int, table: str) -> tuple[str, ...]:
+    """The columns of `table` added by a format newer than `version`, which a
+    file of that version does not have."""
+    return tuple(
+        column
+        for added, tables in ADDED.items()
+        if added > version
+        for column in tables.get(table, ())
+    )
 
 
 def _time(value: Any) -> datetime:
@@ -264,7 +288,11 @@ def _account(value: Any, where: str) -> UUID:
 
 
 def _rows(
-    value: Any, table: str, columns: Sequence[str], account_id: UUID
+    value: Any,
+    table: str,
+    columns: Sequence[str],
+    account_id: UUID,
+    later: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
     if not isinstance(value, list):
         raise FileRefused(f"{table} is not a list of rows")
@@ -272,6 +300,9 @@ def _rows(
         where = f"{table} row {number}"
         if not isinstance(row, dict):
             raise FileRefused(f"{where} is not an object")
+        # A file of an older format: its rows have none of the later columns.
+        for column in later:
+            row.setdefault(column, None)
         missing = [column for column in columns if column not in row]
         if missing:
             raise FileRefused(f"{where}: missing {', '.join(missing)}")

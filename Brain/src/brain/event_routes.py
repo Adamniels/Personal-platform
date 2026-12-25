@@ -163,6 +163,9 @@ class Event(BaseModel):
     # The item this event made, which it cannot name as its subject since it
     # comes first; null for every other event.
     made_item: UUID | None
+    # The agent key whose token recorded it, from the verified token: the
+    # mark of what came through an agent. Null for what the app recorded.
+    agent_key_id: UUID | None
 
     @classmethod
     def of(cls, event: events.Event) -> Event:
@@ -189,6 +192,7 @@ class Event(BaseModel):
             payload_version=event.payload_version,
             idempotency_key=event.idempotency_key,
             made_item=event.made_item,
+            agent_key_id=event.agent_key_id,
         )
 
 
@@ -261,7 +265,11 @@ def through_an_agent(new: events.NewEvent, claims: Claims) -> events.NewEvent:
         raise Refused("an event recorded through an agent names no item")
     if new.verb in OWNERS_VERBS:
         raise Refused(f"the verb {new.verb} is the owner's, never an agent's to record")
-    return replace(new, source=f"{AGENT_SOURCE}{claims.agent_key_id}")
+    return replace(
+        new,
+        source=f"{AGENT_SOURCE}{claims.agent_key_id}",
+        agent_key_id=claims.agent_key_id,
+    )
 
 
 def recorded(body: NewEvent) -> events.NewEvent:
@@ -297,6 +305,8 @@ class TimelineQuery(BaseModel):
     # same time that come after it are on the next page too.
     before_id: UUID | None = None
     limit: Annotated[int, Field(ge=1, le=PAGE_MAX)] = PAGE
+    # An agent key by id: only the events recorded through it.
+    agent_key: UUID | None = None
 
     @model_validator(mode="after")
     def place(self) -> Self:
@@ -316,10 +326,16 @@ async def list_events(request: Request, claims: Claims) -> Response:
     """The timeline: the user's events, newest recorded first, 50 at a time
     unless limit says otherwise, at most 200. The next page is the one after
     the last event: before its recorded_at, and before_id its id, since
-    events recorded together share a time. Each names the item it made."""
+    events recorded together share a time. Each names the item it made. With
+    agent_key, only those recorded through that agent key, each event
+    carrying the key it came through as agent_key_id."""
     query = query_as(request, TimelineQuery)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
         found = await events.timeline(
-            conn, before=query.before, before_id=query.before_id, limit=query.limit
+            conn,
+            before=query.before,
+            before_id=query.before_id,
+            limit=query.limit,
+            agent_key=query.agent_key,
         )
     return JSONResponse([Event.of(event).model_dump(mode="json") for event in found])
