@@ -932,7 +932,7 @@ async def mark_contradicting(request: Request, claims: Claims) -> Response:
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
         relation = await items.mark_contradicting(
-            conn, item_id, body.contradicts, now=now, through=claims.agent_key_id
+            conn, item_id, body.contradicts, now=now
         )
     return JSONResponse(
         ItemRelation.of(relation).model_dump(mode="json"), status_code=201
