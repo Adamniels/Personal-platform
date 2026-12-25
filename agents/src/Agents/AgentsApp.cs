@@ -71,9 +71,21 @@ public static class AgentsApp
             })
             .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
             // As the enumerable of types: the overload taking a target instance would take the list itself.
-            .WithTools((IEnumerable<Type>)(tools ?? Tools));
+            .WithTools((IEnumerable<Type>)(tools ?? Tools))
+            .WithRequestFilters(filters =>
+            {
+                filters.AddListToolsFilter(ToolLevels.ListFilter);
+                filters.AddCallToolFilter(ToolLevels.CallFilter);
+            });
+        // After the SDK has put every tool in the collection: each tool's level checked, and the
+        // mark that makes Claude Code ask set on every everything tool and on no other.
+        services.PostConfigure<McpServerOptions>(ToolLevels.Mark);
 
         var app = builder.Build();
+        // Every tool's level is read now, so a tool that names none stops the service at startup
+        // rather than at its first tools/list.
+        _ = app.Services.GetRequiredService<IOptions<McpServerOptions>>().Value;
+
         app.UseOriginCheck(settings.PublicOrigin);
         app.UseRouting();
         app.UseAuthentication();
