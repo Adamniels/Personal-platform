@@ -147,7 +147,9 @@ export interface paths {
          *     origin of brain, evidence that is missing or blank, a topic and a named
          *     thing together, a malformed slug, or a payload that is not a JSON object
          *     of at most 16 KiB. An unknown topic is created provisional, an unknown
-         *     named thing is created too.
+         *     named thing is created too. Recorded through an agent, its source is
+         *     `agent:<the key's id>`, from the token, whatever the body says, and an
+         *     event about an item, or with a verb of the owner's own, is 422.
          */
         post: operations["record_event_brain_api_events_post"];
         delete?: never;
@@ -2002,6 +2004,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description It would be the user's second of something unique. */
             409: {
                 headers: {
@@ -2122,6 +2131,13 @@ export interface operations {
             };
             /** @description No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3085,6 +3101,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Nothing of this user's at that address. */
             404: {
                 headers: {
@@ -3155,6 +3178,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description It would be the user's second of something unique. */
             409: {
                 headers: {
@@ -3203,6 +3233,13 @@ export interface operations {
             };
             /** @description No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3258,6 +3295,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Nothing of this user's at that address. */
             404: {
                 headers: {
@@ -3306,6 +3350,13 @@ export interface operations {
             };
             /** @description No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3371,6 +3422,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Nothing of this user's at that address. */
             404: {
                 headers: {
@@ -3409,6 +3467,13 @@ export interface operations {
             };
             /** @description No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
