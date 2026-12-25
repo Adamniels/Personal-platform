@@ -204,7 +204,8 @@ internal sealed class Harness : IAsyncDisposable
 
     /// <param name="tools">The tool types to serve, the service's own when null.</param>
     /// <param name="review">Review, answered from memory, when a test gives one.</param>
-    public static async Task<Harness> Start(IReadOnlyList<Type>? tools = null, Uri? reviewUrl = null, FakeReview? review = null)
+    /// <param name="brain">The brain, answered from memory, when a test gives one.</param>
+    public static async Task<Harness> Start(IReadOnlyList<Type>? tools = null, Uri? reviewUrl = null, FakeReview? review = null, FakeBrain? brain = null)
     {
         var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(1_800_000_000));
         var core = new FakeCore(clock);
@@ -222,6 +223,11 @@ internal sealed class Harness : IAsyncDisposable
             if (review is not null)
             {
                 builder.Services.AddHttpClient(Calls.PlatformServices.ClientName(Calls.PlatformService.Review)).ConfigurePrimaryHttpMessageHandler(() => review);
+            }
+
+            if (brain is not null)
+            {
+                builder.Services.AddHttpClient(Calls.PlatformServices.ClientName(Calls.PlatformService.Brain)).ConfigurePrimaryHttpMessageHandler(() => brain);
             }
         });
         await app.StartAsync();

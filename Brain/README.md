@@ -70,7 +70,7 @@ against a fictional person's memory on every change, see "Evaluating".
     seeded from "The verb list" in `docs/data-model.md`; at most one of `topic`, a slug, and
     `entity`, a name; optionally `item`, the id of one of the user's memory items, for
     what the owner did to it, `422` when they have none by it; `origin`, the sending feature's name, by the slug's rule, never `brain`, which
-    is the brain's own; optional `source` and `run`; `occurred_at`, with a zone, and
+    is the brain's own; optional `source`, `agent:<akid>` whatever is sent when the token is an agent's, see "Agents" below, and `run`; `occurred_at`, with a zone, and
     `occurred_precision`, `instant` (the default), `day`, `month` or `year`, both standing for
     the time it was recorded when left out; `evidence`, readable text, not blank, at most 4000
     characters; `payload`, a JSON object of at most 16 KiB as compact JSON, opaque to the brain;
@@ -349,6 +349,37 @@ checked, so a request without a valid one is `401` whatever its body; `documente
 reads in the schema. In front of the whole app, routing
 included, the library's `OriginCheck` refuses with `403` any request other than GET, HEAD and
 OPTIONS whose `Origin` is not exactly `BRAIN_PUBLIC_ORIGIN`.
+
+**Agents.** An agent, such as Claude Code in a chat the owner sits in, reaches the brain only
+through the MCP service, `agents/`, whose brain tools call the routes below with the agent token
+its key was exchanged for, in the `Authorization` header and with no `Origin`, which the origin
+check lets through for an agent token in the header, see `agents/README.md`. Each route names the
+lowest level it takes, by "How a route names a level" in `libs/python/platform-auth/README.md`,
+with `open_to_agents_at(level)` in `src/brain/edge.py` in place of `authenticated`; a token below
+it gets `403` naming the level. The levels are the columns of the owner's table in the feature
+"Access for Claude and other agents", #656, row Brain:
+
+| Level    | Routes                                                                                     |
+| -------- | ------------------------------------------------------------------------------------------ |
+| `read`   | `GET /brain/api/search`, `GET /brain/api/items`, `GET /brain/api/items/{id}`, `GET /brain/api/items/{id}/versions`, `GET /brain/api/history`, `GET /brain/api/now`, `GET /brain/api/knowledge`, `POST /brain/api/ask/profile`, `GET /brain/api/topics`, `GET /brain/api/topic-relations`, `GET /brain/api/entities`, `GET /brain/api/events` |
+| `change` | `POST /brain/api/topics`, `POST /brain/api/topics/{id}/promote`, `.../same-as`, `.../separate`, `.../broader`, `.../related`, `POST /brain/api/topic-relations/{id}/end`, `POST /brain/api/entities`, `POST /brain/api/events` |
+
+Every other route names no level, so an agent token is no token there, at every level: every route
+that changes what the brain says about the owner, `POST /brain/api/items` and an item's `edit`,
+`replace`, `confirm`, `retire`, `restore` and `contradicts`, and
+`POST /brain/api/item-relations/{id}/end`, answer it `401`, as do `whoami` and the questions the
+tools do not ask, `ask/topics`, `ask/history` and `ask/now`; the memory centre's pages answer it
+`303`, as without a token. A route added later stays closed to agents until a card names its level.
+An agent token in the cookie is no token anywhere, since only a browser puts one there.
+
+An event recorded through an agent carries the source `agent:<akid>`, the id of the agent key its
+token names, written by the brain from the verified token whatever source the body sends, so it is
+told from one the owner's app recorded and can be neither left off nor forged. Such an event names
+no `item`, and none of the verbs that say what the owner asserted, decided or did to an item,
+`asserted`, `decided`, `edited`, `retired`, `restored`, `confirmed` and `contradicted`: each is
+`422`. Nothing else the brain
+holds says it came through an agent yet. `tests/test_agent_levels.py` signs agent tokens at each
+level with the tests' own key and calls each route as the MCP service does.
 
 Every route sits under `/brain`, which the Caddyfile sends here with the prefix kept, so the
 brain's routes are written with it: the API under `/brain/api/`, the memory centre beside it.

@@ -208,6 +208,44 @@ def mint(account_id: UUID) -> str:
     )
 
 
+def mint_agent(account_id: UUID, level: str, key_id: UUID) -> str:
+    """An agent's token for `account_id`, as the core's exchange gives one for
+    an agent key: `lvl` and `akid` and no `sid`, signed with the same key as
+    `mint`."""
+    now = int(time.time())
+    claims = {
+        "sub": str(account_id),
+        "akid": str(key_id),
+        "lvl": level,
+        "jti": str(uuid.uuid7()),
+        "iat": now,
+        "exp": now + 300,
+    }
+    return jwt.encode(
+        claims, SIGNING_KEY, algorithm="EdDSA", headers={"kid": SIGNING_KID}
+    )
+
+
+class AgentCaller:
+    """An agent calling the running brain for a user, as the MCP service does:
+    the agent token in the `Authorization` header and no `Origin`, on every
+    request, with a key id of its own."""
+
+    def __init__(self, client: TestClient, user: UUID, level: str) -> None:
+        self.client = client
+        self.user = user
+        self.key_id = uuid.uuid7()
+        self.headers = bearer(mint_agent(user, level, self.key_id))
+
+    def get(self, path: str) -> httpx2.Response:
+        return self.client.get(path, headers=self.headers, follow_redirects=False)
+
+    def post(self, path: str, body: object = None) -> httpx2.Response:
+        if body is None:
+            return self.client.post(path, headers=self.headers)
+        return self.client.post(path, headers=self.headers, json=body)
+
+
 class Caller:
     """One user calling the running brain: their token on every request, and
     the platform's origin on every one that changes state."""
@@ -250,3 +288,10 @@ def serving(database: str, web_dir: Path) -> Iterator[TestClient]:
 def calling(serving: TestClient) -> Callable[[UUID], Caller]:
     """`calling(user)`, the running brain as that user."""
     return lambda user: Caller(serving, user)
+
+
+@pytest.fixture
+def agent(serving: TestClient) -> Callable[[UUID, str], AgentCaller]:
+    """`agent(user, level)`, the running brain as an agent of that user at
+    that level."""
+    return lambda user, level: AgentCaller(serving, user, level)

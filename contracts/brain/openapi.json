@@ -2828,6 +2828,9 @@
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
           },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
+          },
           "409": {
             "description": "It would be the user's second of something unique."
           },
@@ -2915,7 +2918,7 @@
         "summary": "List Events"
       },
       "post": {
-        "description": "Records what happened, 201. The same origin and idempotency key again\nis 200, with the event already recorded. 422 for an unknown verb, an\norigin of brain, evidence that is missing or blank, a topic and a named\nthing together, a malformed slug, or a payload that is not a JSON object\nof at most 16 KiB. An unknown topic is created provisional, an unknown\nnamed thing is created too.",
+        "description": "Records what happened, 201. The same origin and idempotency key again\nis 200, with the event already recorded. 422 for an unknown verb, an\norigin of brain, evidence that is missing or blank, a topic and a named\nthing together, a malformed slug, or a payload that is not a JSON object\nof at most 16 KiB. An unknown topic is created provisional, an unknown\nnamed thing is created too. Recorded through an agent, its source is\n`agent:<the key's id>`, from the token, whatever the body says, and an\nevent about an item, or with a verb of the owner's own, is 422.",
         "operationId": "record_event_brain_api_events_post",
         "requestBody": {
           "content": {
@@ -3085,6 +3088,9 @@
           },
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
+          },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
           },
           "422": {
             "description": "A body that does not parse, or a request breaking a rule."
@@ -4679,6 +4685,9 @@
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
           },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
+          },
           "404": {
             "description": "Nothing of this user's at that address."
           }
@@ -4763,6 +4772,9 @@
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
           },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
+          },
           "409": {
             "description": "It would be the user's second of something unique."
           },
@@ -4823,6 +4835,9 @@
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
           },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
+          },
           "404": {
             "description": "Nothing of this user's at that address."
           },
@@ -4864,6 +4879,9 @@
           },
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
+          },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
           },
           "404": {
             "description": "Nothing of this user's at that address."
@@ -4924,6 +4942,9 @@
           },
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
+          },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
           },
           "404": {
             "description": "Nothing of this user's at that address."
@@ -4988,6 +5009,9 @@
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
           },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
+          },
           "404": {
             "description": "Nothing of this user's at that address."
           },
@@ -5026,6 +5050,9 @@
           },
           "401": {
             "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
+          },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
           },
           "404": {
             "description": "Nothing of this user's at that address."

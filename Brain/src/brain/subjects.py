@@ -12,18 +12,19 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
-from platform_auth.verify import Claims
+from platform_auth.verify import Claims, Level
 from pydantic import BaseModel, StringConstraints
 
 from brain import db, entities, topics
 from brain.edge import (
     CONFLICT,
+    FORBIDDEN,
     NOT_FOUND,
     REFUSED,
     UNAUTHORIZED,
-    authenticated,
     body_as,
     documented,
+    open_to_agents_at,
     path_id,
 )
 from brain.errors import Refused
@@ -112,7 +113,7 @@ def answer(
 
 
 @router.get("/topics", response_model=list[Topic], responses=UNAUTHORIZED)
-@authenticated
+@open_to_agents_at(Level.READ)
 async def list_topics(request: Request, claims: Claims) -> Response:
     """Every topic the user has, aliases included, by slug."""
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
@@ -124,10 +125,10 @@ async def list_topics(request: Request, claims: Claims) -> Response:
     "/topics",
     status_code=201,
     response_model=Topic,
-    responses={**UNAUTHORIZED, **REFUSED, **CONFLICT},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **REFUSED, **CONFLICT},
     openapi_extra=documented(body=NewTopic),
 )
-@authenticated
+@open_to_agents_at(Level.CHANGE)
 async def create_topic(request: Request, claims: Claims) -> Response:
     """A new canonical topic. A slug that is not given is made from the name;
     one the user already has is 409."""
@@ -153,10 +154,10 @@ async def create(
 @router.post(
     "/topics/{id}/promote",
     response_model=Topic,
-    responses={**UNAUTHORIZED, **NOT_FOUND, **REFUSED},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **REFUSED},
     openapi_extra=documented(path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.CHANGE)
 async def promote_topic(request: Request, claims: Claims) -> Response:
     """Makes a provisional topic canonical. An alias is 422."""
     topic_id = path_id(request)
@@ -168,10 +169,10 @@ async def promote_topic(request: Request, claims: Claims) -> Response:
 @router.post(
     "/topics/{id}/same-as",
     response_model=Topic,
-    responses={**UNAUTHORIZED, **NOT_FOUND, **REFUSED},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **REFUSED},
     openapi_extra=documented(body=SameAs, path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.CHANGE)
 async def same_as_topic(request: Request, claims: Claims) -> Response:
     """Marks the topic the same as the target, making it an alias that is
     read as the target. Nothing that names it changes. 422 when the target
@@ -187,10 +188,10 @@ async def same_as_topic(request: Request, claims: Claims) -> Response:
 @router.post(
     "/topics/{id}/separate",
     response_model=Topic,
-    responses={**UNAUTHORIZED, **NOT_FOUND},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND},
     openapi_extra=documented(path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.CHANGE)
 async def separate_topic(request: Request, claims: Claims) -> Response:
     """Makes an alias its own topic again. A topic that is not an alias is
     answered as it is."""
@@ -230,10 +231,10 @@ class TopicRelation(BaseModel):
     "/topics/{id}/broader",
     status_code=201,
     response_model=TopicRelation,
-    responses={**UNAUTHORIZED, **NOT_FOUND, **REFUSED, **CONFLICT},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **REFUSED, **CONFLICT},
     openapi_extra=documented(body=Broader, path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.CHANGE)
 async def add_broader(request: Request, claims: Claims) -> Response:
     """Places the topic under a broader one, a broader_than relation from the
     broader topic to this one. 422 when the broader topic is not there or the
@@ -255,10 +256,10 @@ class Related(BaseModel):
     "/topics/{id}/related",
     status_code=201,
     response_model=TopicRelation,
-    responses={**UNAUTHORIZED, **NOT_FOUND, **REFUSED, **CONFLICT},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **REFUSED, **CONFLICT},
     openapi_extra=documented(body=Related, path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.CHANGE)
 async def add_related(request: Request, claims: Claims) -> Response:
     """Relates the topic to another, a related_to relation from this topic
     to it, read either way round. Asking about one lists the other by slug,
@@ -276,7 +277,7 @@ async def add_related(request: Request, claims: Claims) -> Response:
 @router.get(
     "/topic-relations", response_model=list[TopicRelation], responses=UNAUTHORIZED
 )
-@authenticated
+@open_to_agents_at(Level.READ)
 async def list_relations(request: Request, claims: Claims) -> Response:
     """Every relation between the user's topics that holds, of every kind,
     in the order they were made. Each end is the topic as it was given, an
@@ -290,10 +291,10 @@ async def list_relations(request: Request, claims: Claims) -> Response:
 @router.post(
     "/topic-relations/{id}/end",
     response_model=TopicRelation,
-    responses={**UNAUTHORIZED, **NOT_FOUND},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND},
     openapi_extra=documented(path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.CHANGE)
 async def end_relation(request: Request, claims: Claims) -> Response:
     """Ends a relation, which stays, with the time it ended. One already
     ended is answered as it is."""
@@ -305,7 +306,7 @@ async def end_relation(request: Request, claims: Claims) -> Response:
 
 
 @router.get("/entities", response_model=list[Entity], responses=UNAUTHORIZED)
-@authenticated
+@open_to_agents_at(Level.READ)
 async def list_entities(request: Request, claims: Claims) -> Response:
     """Every named thing the user has, by name."""
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
@@ -317,10 +318,10 @@ async def list_entities(request: Request, claims: Claims) -> Response:
     "/entities",
     status_code=201,
     response_model=Entity,
-    responses={**UNAUTHORIZED, **REFUSED, **CONFLICT},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **REFUSED, **CONFLICT},
     openapi_extra=documented(body=NewEntity),
 )
-@authenticated
+@open_to_agents_at(Level.CHANGE)
 async def create_entity(request: Request, claims: Claims) -> Response:
     """A new named thing, with an optional label such as project. A name the
     user already has, in any letter case, is 409."""

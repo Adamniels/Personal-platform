@@ -14,7 +14,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
-from platform_auth.verify import Claims
+from platform_auth.verify import Claims, Level
 from pydantic import (
     AwareDatetime,
     BaseModel,
@@ -35,6 +35,7 @@ from brain.edge import (
     authenticated,
     body_as,
     documented,
+    open_to_agents_at,
     path_id,
     query_as,
 )
@@ -661,7 +662,7 @@ class ListedItem(Item):
     responses={**UNAUTHORIZED, **REFUSED},
     openapi_extra=documented(query=ItemQuery),
 )
-@authenticated
+@open_to_agents_at(Level.READ)
 async def list_items(request: Request, claims: Claims) -> Response:
     """The user's items, newest first, each with its subjects,
     last_supported_at, when the newest event supporting it happened, and
@@ -701,7 +702,7 @@ async def list_items(request: Request, claims: Claims) -> Response:
     responses={**UNAUTHORIZED, **NOT_FOUND},
     openapi_extra=documented(path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.READ)
 async def read_item(request: Request, claims: Claims) -> Response:
     """One item with its subjects, the events behind it and its relations.
     404 for an id the user does not have."""
@@ -924,7 +925,7 @@ async def end_contradiction(request: Request, claims: Claims) -> Response:
     responses={**UNAUTHORIZED, **NOT_FOUND},
     openapi_extra=documented(path=("id",)),
 )
-@authenticated
+@open_to_agents_at(Level.READ)
 async def list_versions(request: Request, claims: Claims) -> Response:
     """Every version of the entry the item is one of, oldest first, each
     with its subjects, whichever version is asked for. An entry never edited
@@ -980,7 +981,7 @@ def _setting(setting: knowledge.Setting | None) -> TopicSetting | None:
     responses={**UNAUTHORIZED, **REFUSED},
     openapi_extra=documented(query=KnowledgeQuery),
 )
-@authenticated
+@open_to_agents_at(Level.READ)
 async def list_knowledge(request: Request, claims: Claims) -> Response:
     """What the user knows: one row per topic that is not an alias, by slug,
     each alias folded into its target, with its active level and focus, each
@@ -1018,7 +1019,7 @@ class NowRow(ListedItem):
     response_model=list[NowRow],
     responses={**UNAUTHORIZED},
 )
-@authenticated
+@open_to_agents_at(Level.READ)
 async def list_now(request: Request, claims: Claims) -> Response:
     """What is going on now: the user's active state entries, newest support
     first, each with its subjects, last_supported_at, when the newest event
@@ -1060,7 +1061,7 @@ class HistoryQuery(BaseModel):
     responses={**UNAUTHORIZED, **REFUSED},
     openapi_extra=documented(query=HistoryQuery),
 )
-@authenticated
+@open_to_agents_at(Level.READ)
 async def list_history(request: Request, claims: Claims) -> Response:
     """What has happened: the user's history entries and decisions by
     occurred_at, oldest first, each with its subjects. Active ones, and each

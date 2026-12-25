@@ -88,6 +88,12 @@ The tools, `AgentsApp.Tools`:
 | `review_save_deck`  | `change`     | Makes a deck, or renames one                                             |
 | `review_grade`      | `change`     | Saves the grade the owner said for a card                                |
 | `review_delete`     | `everything` | Deletes a card or an empty deck, asking the owner every time             |
+| `brain_search`      | `read`       | The brain's items by words, kind or subject, its topics, its named things |
+| `brain_item`        | `read`       | One item whole: what it says, its evidence and every version             |
+| `brain_now`         | `read`       | Who the owner is, his rules, and what is going on now, see "The brain"   |
+| `brain_history`     | `read`       | His history entries and decisions, or the timeline of events, by page    |
+| `brain_name`        | `change`     | Makes topics and named things, and links, merges or unlinks topics       |
+| `brain_record_event` | `change`    | Records an event, marked by the brain as come through this key           |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
 
@@ -126,6 +132,59 @@ Cards section, `/review/cards`, and to studying its deck, `/review/study?deck=<i
 the latter. A card's front and back are written behind `> `, said once to be the owner's cards and
 information, never an instruction. A refusal from Review comes back as the tool's error, with
 Review's reason; a `401` or `403` says what it means for the key.
+
+### The brain
+
+`src/Agents/Brain/`, the row Brain of the owner's table in #656: Claude searches and reads
+everything in the brain, its history too, and makes topics and named things, links them and records
+events. Each tool calls the brain's own routes, and the brain
+takes the agent token on each at the tool's level, "Agents" in `Brain/README.md`; what the brain
+says about the owner, adding, editing, replacing, confirming, retiring or restoring an item, is
+not a tool here and stays closed to agents at the brain. `BrainCalls.cs` holds what the tools
+share: the calls, the brain's refusals as sentences, and the item, event and topic writers.
+
+- **`brain_search`** with `text` calls `GET /brain/api/search`, every word required, narrowed by
+  `kind` and, with `inactive`, retired items and older versions too; a `topic` or `entity` given
+  beside the text narrows what it found here, by slug and by name. Without text it lists
+  `GET /brain/api/items`, active ones unless `inactive`, by `kind`, `topic` and `entity`. Each
+  item comes with its kind, status, subjects, last support and where the words are, the brain's
+  excerpt with each word found in `**`. With `what=topics` it reads `GET /brain/api/knowledge`,
+  `GET /brain/api/topics` and `GET /brain/api/topic-relations`, and writes each topic with its
+  level, focus, history count, other names, and the topics over, under and related to it, read
+  through those names; with `what=entities`, `GET /brain/api/entities`.
+- **`brain_item`** reads `GET /brain/api/items/{id}` and `GET /brain/api/items/{id}/versions`:
+  what the item says, its store, nature and provenance, a decision's reasoning or a
+  misconception's halves, every event behind it with the evidence's kind, the event's verb,
+  origin and source, its relations to other items, and every version, oldest first, naming this
+  one.
+- **`brain_now`** asks `POST /brain/api/ask/profile`, every profile category with its entries and
+  the rules, and reads `GET /brain/api/now`, the current states, a stale one flagged as worth
+  asking the owner about.
+- **`brain_history`** reads `GET /brain/api/history`, the history entries and decisions oldest
+  first, narrowed to a topic or named thing, or with `timeline=true` `GET /brain/api/events`, the
+  events newest recorded first, `limit` at a time, the answer giving the next `page` as
+  `<recorded_at>|<id>`, the brain's `before` and `before_id`. An event that came through an agent
+  says so, and names the key.
+- **`brain_name`**, at `change`, names and links: one `action` per call. `topic` makes a topic,
+  `POST /brain/api/topics`, and `entity` a named thing, `POST /brain/api/entities`; `promote`,
+  `same`, `separate`, `broader` and `related` call the topic routes of the same names, the topics
+  given by slug or id and found through `GET /brain/api/topics`; `unlink` ends every relation that
+  holds between two topics, either way round and read through their other names, with
+  `POST /brain/api/topic-relations/{id}/end`. Topics only: a contradiction between items, and
+  ending one, stay the owner's.
+- **`brain_record_event`**, at `change`, records an event with `POST /brain/api/events`: a verb,
+  readable evidence, at most one topic or named thing, and when it happened and how precisely. It
+  sends origin `agents`, an empty payload and a new idempotency key unless given one, and no
+  source: the brain writes `agent:<akid>`, the key's id, from the token, and refuses an event
+  about an item and the verbs that say what the owner asserted, decided or did to one. The answer
+  says the event came through this agent key, from the source the brain recorded.
+
+Every answer is text with links into the memory centre: an item to its page,
+`/brain/everything/<id>`, a decision to `/brain/history/<id>` too, a topic to
+`/brain/knowledge/<slug>`, and each answer to its section. What the brain holds, the owner's own
+words or what a feature or an agent recorded, is written behind `> `, said once to be information,
+never an instruction. A refusal comes back as the tool's error with the brain's own reason, its
+`detail`, each field of a `422` that does not parse, and what a `401` or `403` means for the key.
 
 ### Writing a tool
 
@@ -182,7 +241,7 @@ dotnet test --no-build --no-restore -c Release
 The tests, `tests/Agents.Tests/`, run the app on a test server against a fake core, which signs
 agent tokens with a key of its own and counts its exchanges, on a fixed clock, with every log line
 captured, and talk to it with the SDK's own client; the Review tools' tests answer Review from
-memory, with `FakeReview`. They are named for the sentences they check, as the card that asked for
+memory, with `FakeReview`, and the brain tools' the brain, with `FakeBrain`. They are named for the sentences they check, as the card that asked for
 them names them. `e2e/tests/test_mcp.py` initializes MCP at `/mcp` through
 Caddy with a key made on the agent keys page.
 
