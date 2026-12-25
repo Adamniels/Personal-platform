@@ -227,8 +227,7 @@ checks and decisions, a run's log, usage and the settings, each in one call. Eac
 flow's own read routes, which take the agent token at `read`, "Agents" in `devflow/README.md`.
 By Claude Code's normal rules, at `change`, it pauses and continues, holds and releases, sets a
 priority, marks for the owner's review and reads a project again, in `DevflowChangeTools.cs`,
-through the routes Dev flow opens at `change`; starting, stopping, sending back, answering,
-marking done, merging and the schedule stay the next card's. `DevflowCalls.cs` holds what the tools share: the calls,
+through the routes Dev flow opens at `change`. `DevflowCalls.cs` holds what the tools share: the calls,
 Dev flow's refusals as sentences, finding a project, the words the pages use for a state, a run's
 kind and result and a verdict, and the pages' paths; `DevflowStory.cs` writes a card's and a
 feature's story.
