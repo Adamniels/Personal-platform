@@ -143,6 +143,26 @@ public sealed class DevflowBoardToolTests
     }
 
     [Fact]
+    public async Task Devflow_card_says_the_question()
+    {
+        // A decision is written as a question: the card says it first, and a decision from a
+        // report stored before decisions had one is told by what was chosen, as before.
+        var story = Stopped();
+        story["report"]!["decisions"] = new JsonArray(
+            new JsonObject { ["question"] = "Should Claude read the whole log at once?", ["chosen"] = "Page through the stored log", ["alternative"] = "A new route", ["why"] = "No route change is needed", ["for_owner"] = true },
+            new JsonObject { ["question"] = null, ["chosen"] = "Keep the old name", ["alternative"] = "Rename it", ["why"] = "Nothing else calls it", ["for_owner"] = false });
+        var devflow = new FakeDevflow();
+        devflow.Routes[FakeDevflow.Project("/cards/667")] = story;
+        await using var agents = await Harness.Start(devflow: devflow);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Read));
+
+        var text = await Text(client, "devflow_card", new() { ["number"] = 667 });
+
+        Assert.Contains("A decision marked for the owner, asked as \"Should Claude read the whole log at once?\": chose \"Page through the stored log\" over \"A new route\", because \"No route change is needed\".", text, StringComparison.Ordinal);
+        Assert.Contains("A decision: chose \"Keep the old name\" over \"Rename it\", because \"Nothing else calls it\".", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Devflow_card_tells_a_feature_when_no_card_has_the_number()
     {
         var devflow = new FakeDevflow();

@@ -17,6 +17,7 @@ import { navigate, plainClick, useSearch } from "./address";
 import type { GetAnswer } from "./api/client";
 import type { components } from "./api/schema";
 import { BudgetReached, budgetTitle, usedOf } from "./budget";
+import { asked, headingOf } from "./decision";
 import { DecisionIssue } from "./decision-issue";
 import { Inline } from "./format";
 import { QuestionCard } from "./question-card";
@@ -333,7 +334,7 @@ function groups(list: WaitingList) {
 			label: "Decisions to look at",
 			entries: list.decisions.map((decision) => ({
 				key: `decision/${decision.id}`,
-				title: decision.chosen,
+				title: headingOf(decision),
 				meta: [
 					decision.project_name,
 					`issue #${decision.issue_number}`,
@@ -685,8 +686,9 @@ export function linkable(address: string): boolean {
 	}
 }
 
-/** The decisions the agent marked for the owner, each what was chosen, what
- * else was possible and why, and a count of the others, which are on the
+/** The decisions the agent marked for the owner, each headed by its question,
+ * or by what was chosen without one, then what was chosen, what else was
+ * possible and why, and a count of the others, which are on the
  * code host. */
 export function Decisions({
 	decisions,
@@ -708,8 +710,14 @@ export function Decisions({
 					// biome-ignore lint/suspicious/noArrayIndexKey: see above
 					<li key={index} className={styles.decision}>
 						<p className={styles.chosen}>
-							<Inline text={decision.chosen} />
+							<Inline text={headingOf(decision)} />
 						</p>
+						{asked(decision) ? (
+							<p className={styles.text}>
+								<span className={styles.prefix}>Chosen</span>{" "}
+								<Inline text={decision.chosen} />
+							</p>
+						) : null}
 						{decision.alternative === null ? null : (
 							<p className={styles.text}>
 								<span className={styles.prefix}>Instead of</span>{" "}

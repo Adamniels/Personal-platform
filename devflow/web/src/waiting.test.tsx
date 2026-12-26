@@ -705,6 +705,7 @@ describe("text from the code host is text", () => {
 							summary: `Summary ${hostile}`,
 							decisions: [
 								{
+									question: null,
 									chosen: `Chosen ${hostile}`,
 									alternative: `Alternative ${hostile}`,
 									why: `Why ${hostile}`,
@@ -1045,8 +1046,18 @@ describe("the inbox", () => {
 			base: "main",
 			summary: "Added the empty state.",
 			decisions: [
-				{ chosen: "A plain sentence", alternative: null, why: null },
-				{ chosen: "On every list", alternative: null, why: null },
+				{
+					question: null,
+					chosen: "A plain sentence",
+					alternative: null,
+					why: null,
+				},
+				{
+					question: null,
+					chosen: "On every list",
+					alternative: null,
+					why: null,
+				},
 			],
 			other_decisions: 0,
 			review: null,

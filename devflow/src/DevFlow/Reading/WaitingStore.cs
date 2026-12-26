@@ -16,10 +16,12 @@ namespace DevFlow.Reading;
 /// <summary>
 /// A decision the agent marked for the owner, as a card's report or its decision issue gives it.
 /// </summary>
+/// <param name="Question">The decision asked as a question, which heads it; null where its report
+/// wrote none, as one stored before decisions had one.</param>
 /// <param name="Chosen">What was decided.</param>
 /// <param name="Alternative">What else was possible, or null when the agent did not say.</param>
 /// <param name="Why">The reason, or null when the agent did not say.</param>
-public sealed record OwnerDecision(string Chosen, string? Alternative, string? Why);
+public sealed record OwnerDecision(string? Question, string Chosen, string? Alternative, string? Why);
 
 /// <summary>How old a project's picture is.</summary>
 /// <param name="LastSuccessAt">When a read of it last succeeded, null when none has.</param>
@@ -160,6 +162,8 @@ public sealed record CardItem(
 /// <param name="PullRequestUrl">Where it is on the code host.</param>
 /// <param name="IssueNumber">The decision's issue's number.</param>
 /// <param name="IssueUrl">Where the decision's issue is on the code host.</param>
+/// <param name="Question">The decision asked as a question, which heads it; null for one recorded
+/// before decisions had one.</param>
 /// <param name="Chosen">What the agent chose.</param>
 /// <param name="Alternative">The alternative, null when it wrote none.</param>
 /// <param name="Why">Why, null when it wrote nothing.</param>
@@ -177,6 +181,7 @@ public sealed record DecisionItem(
     Uri PullRequestUrl,
     int IssueNumber,
     Uri IssueUrl,
+    string? Question,
     string Chosen,
     string? Alternative,
     string? Why,
@@ -429,7 +434,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             // shows it whichever report marked it.
             var marked = await transaction.Connection!.QueryAsync<CardDecisionRow>(new CommandDefinition(
                 $"""
-                SELECT c.project_id AS ProjectId, c.number AS Number, o.chosen AS Chosen, o.alternative AS Alternative, o.why AS Why
+                SELECT c.project_id AS ProjectId, c.number AS Number, o.question AS Question, o.chosen AS Chosen, o.alternative AS Alternative, o.why AS Why
                 FROM cards c
                 CROSS JOIN LATERAL ({Decisions.DecisionStore.ForOwnerSql("c.project_id", "c.number")}) o
                 WHERE c.state = 'waiting_for_owner' AND c.pull_request_number IS NOT NULL
@@ -541,7 +546,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
                 SELECT d.id AS Id, d.project_id AS ProjectId, p.name AS ProjectName, p.owner AS Owner, d.card_number AS CardNumber,
                        d.card_title AS CardTitle, d.card_url AS CardUrl, d.pull_request_number AS PullRequestNumber,
                        d.pull_request_url AS PullRequestUrl, d.issue_number AS IssueNumber, d.issue_url AS IssueUrl,
-                       d.chosen AS Chosen, d.alternative AS Alternative, d.why AS Why, d.reviewer_view AS ReviewerView,
+                       d.question AS Question, d.chosen AS Chosen, d.alternative AS Alternative, d.why AS Why, d.reviewer_view AS ReviewerView,
                        d.opened_at AS OpenedAt
                 FROM decision_issues d JOIN projects p ON p.id = d.project_id
                 WHERE d.issue_number IS NOT NULL AND d.closed_at IS NULL
@@ -624,6 +629,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             new Uri(row.PullRequestUrl),
             row.IssueNumber,
             new Uri(row.IssueUrl),
+            row.Question,
             row.Chosen,
             Said(row.Alternative),
             Said(row.Why),
@@ -760,7 +766,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             row.MergeHead,
             row.Base,
             report?.Summary.Trim() ?? "",
-            [.. marked.Select(decision => new OwnerDecision(decision.Chosen, Said(decision.Alternative), Said(decision.Why)))],
+            [.. marked.Select(decision => new OwnerDecision(decision.Question, decision.Chosen, Said(decision.Alternative), Said(decision.Why)))],
             decisions.Count(decision => !decision.ForOwner),
             new CardCheck(row.CheckCommand, row.CheckExitCode ?? 0, row.HeadCommit),
             row.CanMerge,
@@ -791,7 +797,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
 
     /// <summary>One decision for the owner of a waiting card, as <see cref="Decisions.DecisionStore.ForOwnerSql"/>
     /// reads it.</summary>
-    private sealed record CardDecisionRow(Guid ProjectId, int Number, string Chosen, string Alternative, string Why);
+    private sealed record CardDecisionRow(Guid ProjectId, int Number, string? Question, string Chosen, string Alternative, string Why);
 
     private sealed record ProjectRow(Guid Id, string Owner, string Name, DateTime? LastSuccessAt, bool Failing);
 
@@ -846,6 +852,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
         string PullRequestUrl,
         int IssueNumber,
         string IssueUrl,
+        string? Question,
         string Chosen,
         string Alternative,
         string Why,

@@ -27,6 +27,7 @@ import {
 	WhyCiFailed,
 } from "./ci-failure";
 import { CiRerunLine } from "./ci-rerun";
+import { asked, headingOf } from "./decision";
 import { Inline } from "./format";
 import { DevflowHeader, nameOf, projectSteps, ToProject } from "./page-header";
 import { FinishedLog, KEPT_90_DAYS, type LoadRunLog } from "./run-log";
@@ -483,7 +484,8 @@ function WhatItDid({ report }: { report: Report }) {
 }
 
 /** The report's decisions: those marked for the owner first, each on an inset
- * marked "For you", and the others behind "Show the n it did not need you
+ * marked "For you", each headed by its question, or by what was chosen in a
+ * report stored before decisions had one, and the others behind "Show the n it did not need you
  * for". */
 function Decisions({ decisions }: { decisions: Report["decisions"] }) {
 	const [all, setAll] = useState(false);
@@ -512,8 +514,13 @@ function Decisions({ decisions }: { decisions: Report["decisions"] }) {
 								<span className={styles.forYou}>For you</span>
 							) : null}{" "}
 							<span className={styles.chosen}>
-								<Inline text={decision.chosen} />
+								<Inline text={headingOf(decision)} />
 							</span>
+							{asked(decision) ? (
+								<span className={styles.sub}>
+									Chosen: <Inline text={decision.chosen} />
+								</span>
+							) : null}
 							{decision.alternative.trim() === "" ? null : (
 								<span className={styles.sub}>
 									Instead of <Inline text={decision.alternative} />

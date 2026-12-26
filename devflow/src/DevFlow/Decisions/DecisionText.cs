@@ -13,17 +13,18 @@ namespace DevFlow.Decisions;
 /// </summary>
 public static class DecisionText
 {
-    /// <summary>The most characters of what was chosen the title holds.</summary>
+    /// <summary>The most characters of the question, or what was chosen, the title holds.</summary>
     public const int MostInTitle = 80;
 
-    /// <summary>"Decision in #&lt;pull request&gt;: &lt;chosen&gt;", what was chosen made one line
-    /// and cut to <see cref="MostInTitle"/> characters, one fewer where the cut would split a
-    /// surrogate pair. GitHub reads no mention or closing keyword in a title.</summary>
-    public static string Title(int pullRequest, string chosen)
+    /// <summary>"Decision in #&lt;pull request&gt;: &lt;heading&gt;", the heading, the decision's
+    /// question or what was chosen, see <see cref="Heading"/>, made one line and cut to
+    /// <see cref="MostInTitle"/> characters, one fewer where the cut would split a surrogate pair.
+    /// GitHub reads no mention or closing keyword in a title.</summary>
+    public static string Title(int pullRequest, string heading)
     {
-        ArgumentNullException.ThrowIfNull(chosen);
-        var line = new StringBuilder(chosen.Length);
-        foreach (var c in chosen)
+        ArgumentNullException.ThrowIfNull(heading);
+        var line = new StringBuilder(heading.Length);
+        foreach (var c in heading)
         {
             line.Append(char.IsControl(c) || c is '\u2028' or '\u2029' or '\u0085' ? ' ' : c);
         }
@@ -37,7 +38,16 @@ public static class DecisionText
         return string.Create(CultureInfo.InvariantCulture, $"Decision in #{pullRequest}: {said}");
     }
 
-    /// <summary>The body: what Dev flow did, the decision with its alternative, why and the
+    /// <summary>What heads a decision: its question, or what was chosen where it has none, as a
+    /// decision recorded before decisions had one.</summary>
+    public static string Heading(UnopenedDecision decision)
+    {
+        ArgumentNullException.ThrowIfNull(decision);
+        return string.IsNullOrWhiteSpace(decision.Question) ? decision.Chosen : decision.Question;
+    }
+
+    /// <summary>The body: what Dev flow did, the decision's question in bold where it has one, the
+    /// decision with its alternative, why and the
     /// reviewer's view, links to the card and the merged pull request, what is left to the owner,
     /// and a last line naming the decision, which finds an issue already opened for it.</summary>
     public static string Body(UnopenedDecision decision)
@@ -45,6 +55,11 @@ public static class DecisionText
         ArgumentNullException.ThrowIfNull(decision);
         var body = new StringBuilder();
         body.Append(CultureInfo.InvariantCulture, $"Dev flow merged #{decision.PullRequestNumber} for card #{decision.CardNumber}. The agent made this decision and marked it for you.\n\n");
+        if (decision.Question is { } question && PullRequestText.Text(question) is { Length: > 0 } asked)
+        {
+            body.Append(CultureInfo.InvariantCulture, $"**{asked}**\n\n");
+        }
+
         body.Append(CultureInfo.InvariantCulture, $"- **Chosen.** {Said(decision.Chosen)}\n");
         body.Append(CultureInfo.InvariantCulture, $"- **Alternative.** {Said(decision.Alternative)}\n");
         body.Append(CultureInfo.InvariantCulture, $"- **Why.** {Said(decision.Why)}\n");

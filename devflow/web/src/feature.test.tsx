@@ -63,6 +63,7 @@ function story(overrides: Partial<FeatureStory> = {}): FeatureStory {
 					{
 						run_id: RUN,
 						position: 1,
+						question: null,
 						chosen: "Round amounts to `0.5 kg`",
 						alternative: "0.1 kg, as the old plan showed",
 						why: "A scale in a stable is not finer than that",
@@ -1604,6 +1605,7 @@ describe("the page puts merging and the decisions first", () => {
 				{
 					run_id: "01a3185c-5000-7000-8000-000000000041",
 					position: 0,
+					question: null,
 					chosen: "Refuse the merge when the head moved",
 					alternative: "Merge the newer head",
 					why: "Nothing unseen is merged",
@@ -1661,6 +1663,82 @@ describe("the page puts merging and the decisions first", () => {
 		expect(answered.textContent).not.toContain("Instead of");
 		expect(within(answered).getByText("Fine as it is")).toBeTruthy();
 		expect(within(answered).getByText(/^answered/)).toBeTruthy();
+	});
+
+	/** The decision of the first card, open, and a second, answered. */
+	function twoDecisions(question: string | null): FeatureStory {
+		const both = story();
+		const first = both.cards[0]?.decisions[0];
+		if (!first) throw new Error("a decision");
+		first.question = question;
+		first.answer = null;
+		both.cards[0]?.decisions.push({
+			...first,
+			position: 2,
+			answer: { answer: "fine", answered_at: "2026-11-21T10:12:00+00:00" },
+		});
+		return both;
+	}
+
+	async function decisionItems(): Promise<[HTMLElement, HTMLElement]> {
+		const wants = await screen.findByRole("article", {
+			name: "What the agents want you to know",
+		});
+		return within(
+			within(wants).getByRole("list", { name: "Decisions for you" }),
+		).getAllByRole("listitem") as [HTMLElement, HTMLElement];
+	}
+
+	test("a decision is headed by its question", async () => {
+		open({
+			loadFeature: () =>
+				Promise.resolve(
+					twoDecisions("How finely should a plan round its amounts?"),
+				),
+		});
+		const [waiting, answered] = await decisionItems();
+
+		// The question in body large where what was chosen stood, then what was
+		// chosen, the alternative and why.
+		const heading = within(waiting).getByText(
+			"How finely should a plan round its amounts?",
+		);
+		expect(heading.classList.contains(own.chosen as string)).toBe(true);
+		const lines = [...waiting.querySelectorAll("p")].map((p) => p.textContent);
+		expect(lines.slice(0, 4)).toEqual([
+			"How finely should a plan round its amounts?",
+			"Chosen: Round amounts to 0.5 kg",
+			"Instead of 0.1 kg, as the old plan showed",
+			"Because A scale in a stable is not finer than that",
+		]);
+		// The answers name it by its question.
+		expect(
+			within(waiting).getByRole("button", {
+				name: "Fine as it is: #39, How finely should a plan round its amounts?",
+			}),
+		).toBeTruthy();
+		// An answered one is one line, headed by the question too.
+		expect(answered.textContent).toContain(
+			"How finely should a plan round its amounts?",
+		);
+		expect(answered.textContent).not.toContain("Round amounts to");
+	});
+
+	test("a decision without a question is headed by what was chosen", async () => {
+		open({ loadFeature: () => Promise.resolve(twoDecisions(null)) });
+		const [waiting, answered] = await decisionItems();
+
+		// From a report stored before decisions had a question: what was chosen
+		// heads it, as before, and is not said twice.
+		const heading = within(waiting).getByText(/^Round amounts to/);
+		expect(heading.classList.contains(own.chosen as string)).toBe(true);
+		expect(waiting.textContent).not.toContain("Chosen:");
+		expect(
+			within(waiting).getByRole("button", {
+				name: "Fine as it is: #39, Round amounts to `0.5 kg`",
+			}),
+		).toBeTruthy();
+		expect(answered.textContent).toContain("Round amounts to 0.5 kg");
 	});
 
 	test("the cards are in order with a steps bar, Landed and Send back on each that can be sent back", async () => {

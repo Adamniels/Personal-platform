@@ -2126,6 +2126,11 @@ def _fake_read(page: Page, base_url: str, project: str, cards: list[dict]) -> di
     return ran.json()
 
 
+# The question `_report()` asks of its decision for the owner, which heads it
+# wherever it is shown.
+ASKED = "Should every list say when it is empty?"
+
+
 def _report() -> dict:
     """A report in its form, as an agent hands one back, with a decision for
     the owner beside one that is not."""
@@ -2139,12 +2144,14 @@ def _report() -> dict:
         ],
         "decisions": [
             {
+                "question": "Should the empty list say so in words?",
                 "chosen": "A plain sentence",
                 "alternative": "An illustration",
                 "why": "Nothing else on the page is drawn",
                 "for_owner": False,
             },
             {
+                "question": ASKED,
                 "chosen": "Show it on every list",
                 "alternative": "Only on habits",
                 "why": "The lists look the same",
@@ -2348,7 +2355,7 @@ def test_a_built_card_waits_for_me_with_its_pull_request(
         "## Follow ups",
     ]
     assert f"Closes #{CARD}" in pull["body"]
-    assert "- **For you.** Show it on every list." in pull["body"]
+    assert f"- **For you.** **{ASKED}** Chosen: Show it on every list." in pull["body"]
 
     page.goto("/devflow")
     card = _waiting_card(page)
@@ -5664,14 +5671,15 @@ def test_a_decision_for_me_becomes_an_issue(
     ]
     assert len(issues) == 1, issues
     issue = issues[0]
-    assert issue["title"] == f"Decision in #{pull['number']}: Show it on every list"
+    assert issue["title"] == f"Decision in #{pull['number']}: {ASKED}"
     assert issue["labels"] == ["devflow-attention"]
 
     # Under Decisions to look at on Waiting for you, with what was decided,
     # the alternative, why and the reviewer's view.
     page.goto("/devflow")
     decisions = page.get_by_role("region", name=re.compile("Decisions to look at"))
-    decision = _item(page, "Show it on every list", re.compile("Decisions to look at"))
+    decision = _item(page, ASKED, re.compile("Decisions to look at"))
+    expect(decision).to_contain_text("Chosen Show it on every list")
     expect(decision).to_be_visible()
     expect(decision).to_contain_text("Only on habits")
     expect(decision).to_contain_text("The lists look the same")
@@ -6034,6 +6042,72 @@ def test_a_features_page_shows_its_cards_and_decisions(
     _path(page).get_by_role("link", name="The feature's branch", exact=True).click()
     expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/features/60")
     expect(page.get_by_role("heading", name="The feature's branch")).to_be_visible()
+
+
+def test_a_decision_is_headed_by_its_question(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """A decision is written as a question the owner can answer without having
+    read the code, and the feature's page heads it with that question. One
+    from a report without a question, as one stored before decisions had one,
+    is headed by what was chosen, as before."""
+    register_and_log_in(page, invite_code, base_url)
+    project = _landed_feature(page, base_url, devflow_world, next_running=False)
+
+    # 62's build hands back a report whose decision has no question. The form
+    # refuses it, so the card stops, and its report is kept as it came, as a
+    # report from before questions is.
+    before = {
+        **_report(),
+        "decisions": [
+            {
+                "chosen": "Keep the cards in the order they were planned",
+                "alternative": "Sort them by number",
+                "why": "The owner orders them himself",
+                "for_owner": True,
+            }
+        ],
+    }
+    built = _fake_run(
+        page,
+        base_url,
+        project,
+        {
+            "outcome": "succeeded",
+            "report": before,
+            "failure": None,
+            "check": {"exit_code": 0, "output": "Tests: 12 passed"},
+            "auth_method": "oauth_token",
+            "usage": {"usage": {"input_tokens": 41, "output_tokens": 6113}},
+            "duration_ms": 184213,
+            "stderr": "",
+        },
+    )
+    assert built["card"] == 62, built
+
+    page.goto(f"/devflow/projects/{project}/features/60")
+    wants = page.get_by_role("article", name="What the agents want you to know")
+    decisions = wants.get_by_role("list", name="Decisions for you").get_by_role(
+        "listitem"
+    )
+    expect(decisions).to_have_count(2)
+    # 61's, headed by its question, then what was chosen, instead and why.
+    asked = decisions.nth(0)
+    expect(asked).to_contain_text("#61 · Read the sub-issues")
+    expect(asked.locator("p").first).to_have_text(ASKED)
+    expect(asked).to_contain_text("Chosen: Show it on every list")
+    expect(asked).to_contain_text("Instead of Only on habits")
+    expect(
+        asked.get_by_role("button", name=f"Fine as it is: #61, {ASKED}")
+    ).to_be_visible()
+    # 62's, headed by what was chosen, and not said twice.
+    chosen = decisions.nth(1)
+    expect(chosen).to_contain_text("#62 · Show each feature")
+    expect(chosen.locator("p").first).to_have_text(
+        "Keep the cards in the order they were planned"
+    )
+    expect(chosen).not_to_contain_text("Chosen:")
+    _look(page, "devflow-decision-question")
 
 
 def test_i_answer_a_decision_fine_as_it_is(
@@ -8641,7 +8715,7 @@ def _a_stopped_project(page: Page, base_url: str, devflow_world) -> str:
 
 def _a_decision(page: Page, base_url: str, devflow_world) -> str:
     _built_card(page, base_url, devflow_world, green=True)
-    return "Show it on every list"
+    return ASKED
 
 
 def _a_refused_card(page: Page, base_url: str, devflow_world) -> str:

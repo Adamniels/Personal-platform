@@ -2012,8 +2012,8 @@ action, first in its row. Each kind:
   `on <commit> · <n> blocking` or Not reviewed, and "Decisions", `<n> for you` or None for you with `+<n> it did not need you for`;
   then "Why it waits" with its reason, and under it, while CI has not passed on the head and Dev
   flow read why it failed there, its `ci_failure`, "Why CI failed", the same `WhyCiFailed` as "A
-  card's page" shows, the first job open; then "The agent decided", each decision on an inset, the chosen
-  at weight 500, "Instead of" and "Because" with their prefixes in `--text-3`, and "and <n> more
+  card's page" shows, the first job open; then "The agent decided", each decision on an inset, its question, or what was chosen for
+  one without, at weight 500, "Chosen" under a question, "Instead of" and "Because" with their prefixes in `--text-3`, and "and <n> more
   it did not need you for" under them, "The reviewer" with the review's summary, and its
   screenshots. Its actions are Merge, Send back and Open on GitHub, with "Merging confirms the
   <n> decisions" in the mono font on the right of the row, while the merge dialog keeps its own
@@ -2051,8 +2051,9 @@ action, first in its row. Each kind:
   again; "The last reason"; no button.
 - A refused card, `src/refused-card.tsx`: `card #<n>`; when it was read as too thin; "What is
   missing", each line on an inset; and Open on GitHub to its issue, where an edit reads it again.
-- A decision to look at, `src/decision-issue.tsx`: `issue #<n>`; where it was merged and for
-  which card; "The agent decided", one inset with "Instead of" and "Because"; "The reviewer"; and
+- A decision to look at, `src/decision-issue.tsx`, titled by its question, or what was chosen
+  for one recorded without: `issue #<n>`; where it was merged and for which card; "The agent
+  decided", one inset with "Chosen" under a question, "Instead of" and "Because"; "The reviewer"; and
   only a link, "Open the issue on GitHub".
 - A failed check of a setup, `setup-check/<project>`, and a setup run that waits or stopped,
   `setup-run/<project>`, `src/setup.tsx`: a tile, "The check" Failed with its version, exit code
@@ -5668,8 +5669,10 @@ decisions' issues, in that order, see "Review" and "The merge check".
 
 **The body**, `PullRequestText.Body`, in this order: `## Summary`, the report's `summary`, then a
 blank line and `Closes #<card>`; `## Tasks`, the report's tasks as a checklist, `- [x]` or `- [ ]`;
-`## Decisions the agent made`, each "<chosen>. Alternative: <alternative>. Why: <why>.", a part
-left out when the agent wrote nothing for it and one marked `for_owner` beginning `**For you.**`;
+`## Decisions the agent made`, each "**<question>** Chosen: <chosen>. Alternative: <alternative>.
+Why: <why>.", or "<chosen>. Alternative: <alternative>. Why: <why>." for one stored without a
+question, a part left out when the agent wrote nothing for it and one marked `for_owner` beginning
+`**For you.**`; the setup's pull request says its decisions the same;
 `## Verification`, "Dev flow ran `<check>` on <commit, seven characters>: exit <code>.", with
 "Checked on its own recipe" and why when a trial ran it, then the
 report's tests, each "<what>: <result>", then, when the report names pages, "The pages the change
@@ -6066,12 +6069,13 @@ column stacking under the main one on phone. The main column:
 
 - **"What the agents want you to know"**, only when a card has a decision for the owner, "<open>
   open · <answered> answered" in mono on its right, in attention while any is open: the list
-  "Decisions for you". An open one is an inset: "#<card> · <title>" in mono, what was chosen in body
-  large at weight 500, "Instead of <alternative>", "Because <why>" and "Reviewer: <view>", or
+  "Decisions for you". An open one is an inset: "#<card> · <title>" in mono, its question in body
+  large at weight 500, or what was chosen for a decision from a report stored before decisions had
+  one, then "Chosen: <chosen>" under a question, "Instead of <alternative>", "Because <why>" and "Reviewer: <view>", or
   "Reviewer: gave no view on it.", then a secondary "Fine as it is", which posts the answer, `busy` saying "Saving…" while it is
   kept, and shows it in place, and, while its card can be sent back, a secondary "Send back #<card>", which
   opens a comment box "What should the developer change in #<card>?" with Send and Cancel. An
-  answered one is one plain line under its card: what was chosen, the `done` status "Fine as it
+  answered one is one plain line under its card: its question, or what was chosen, the `done` status "Fine as it
   is", "Sent back", or "Confirmed by merging" for one merging confirmed, and "answered <when>". A
   refused answer reads the story again and shows an alert under the decision.
 - **"Cards"**, "<landed> of <all> landed" in mono on its right, an ignored card and the owner's
@@ -6860,11 +6864,14 @@ approved the merged commit, matched by the decision's name, and the project's at
 Every run's, since a fix's report need not repeat what the build decided. Read in SQL from the
 reports as stored, so the merge's code names no type of the agent's. `DecisionIssues.OpenPending`
 then opens one issue for each as the app with a `Post` key, on the minute and right after the
-merge: titled "Decision in #<pull request>: <chosen>", what was chosen made one line and cut to
-80 characters, labelled with the attention label, its body
+merge: titled "Decision in #<pull request>: <heading>", its question, kept in
+`decision_issues.question` by `migrations/0095_decision_question.sql`, or what was chosen for one
+without, made one line and cut to 80 characters, labelled with the attention label, its body
 
 ```text
 Dev flow merged #<pull request> for card #<card>. The agent made this decision and marked it for you.
+
+**<question>**, when it has one
 
 - **Chosen.** <chosen>
 - **Alternative.** <alternative>
@@ -6910,7 +6917,8 @@ request due again, but those whose conflict is an agent's, with a run under way,
 recheck; and `decision_issues`, one row per decision: `id`, `project_id`,
 `user_id`, `card_number`, `card_title`, `card_url`, `pull_request_number`, `pull_request_url`,
 `position`, its place among the card's, unique per pull request, `chosen`, `alternative`, `why`,
-`reviewer_view`, `label`, `recorded_at`, then `issue_number`, `issue_url` and `opened_at`, all
+`question`, from `migrations/0095_decision_question.sql`, null for one recorded before decisions
+had one, `reviewer_view`, `label`, `recorded_at`, then `issue_number`, `issue_url` and `opened_at`, all
 three or none, and `closed_at`, with row level security as every table.
 
 ## The end of a feature

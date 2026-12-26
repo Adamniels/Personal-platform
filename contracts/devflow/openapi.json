@@ -1538,6 +1538,12 @@
             "format": "uri",
             "type": "string"
           },
+          "question": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "reviewer_view": {
             "type": [
               "null",
@@ -1563,6 +1569,7 @@
           "pull_request_url",
           "issue_number",
           "issue_url",
+          "question",
           "chosen",
           "alternative",
           "why",
@@ -1833,6 +1840,12 @@
             "format": "int32",
             "type": "integer"
           },
+          "question": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "reviewer_view": {
             "type": [
               "null",
@@ -1850,6 +1863,7 @@
         "required": [
           "run_id",
           "position",
+          "question",
           "chosen",
           "alternative",
           "why",
@@ -3847,6 +3861,12 @@
           "chosen": {
             "type": "string"
           },
+          "question": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "why": {
             "type": [
               "null",
@@ -3855,6 +3875,7 @@
           }
         },
         "required": [
+          "question",
           "chosen",
           "alternative",
           "why"

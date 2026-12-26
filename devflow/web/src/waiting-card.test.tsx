@@ -34,6 +34,7 @@ function card(overrides: Partial<CardItem> = {}): CardItem {
 		summary: "Added the `empty state` to the habits list.",
 		decisions: [
 			{
+				question: null,
 				chosen: "Show it on every list",
 				alternative: "Only on habits",
 				why: "The lists look the same",
@@ -354,7 +355,12 @@ describe("a card of Dev flow's that waits", () => {
 			card({
 				summary: '<img src=x onerror="alert(1)"> **done**',
 				decisions: [
-					{ chosen: "<script>x</script>", alternative: null, why: null },
+					{
+						question: null,
+						chosen: "<script>x</script>",
+						alternative: null,
+						why: null,
+					},
 				],
 			}),
 		]);

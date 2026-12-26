@@ -30,6 +30,8 @@ public sealed record DecisionAnswer(string Answer, DateTimeOffset AnsweredAt);
 /// <param name="RunId">The run whose report it is, among the card's runs.</param>
 /// <param name="Position">Its place among that report's decisions, from 0, the one marked or
 /// not.</param>
+/// <param name="Question">The decision asked as a question, which heads it; null in a report stored
+/// before decisions had one, where what was chosen heads it.</param>
 /// <param name="Chosen">What the agent chose.</param>
 /// <param name="Alternative">What it chose against.</param>
 /// <param name="Why">Why.</param>
@@ -39,6 +41,7 @@ public sealed record DecisionAnswer(string Answer, DateTimeOffset AnsweredAt);
 public sealed record FeatureDecision(
     Guid RunId,
     int Position,
+    string? Question,
     string Chosen,
     string Alternative,
     string Why,
@@ -337,6 +340,7 @@ public static class FeatureStory
             .Select(each => new FeatureDecision(
                 latest.Run.Id,
                 each.Position,
+                each.Decision.Question,
                 each.Decision.Chosen,
                 each.Decision.Alternative,
                 each.Decision.Why,

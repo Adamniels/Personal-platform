@@ -105,7 +105,7 @@ public sealed class SometimesTests
         Assert.Equal("done", (await Built.Card(jobs, Merged.Card)).State);
         Assert.Single(Merged.AppMerges(jobs));
         var issue = Assert.Single(Merged.IssuesOpened(jobs));
-        Assert.Equal($"Decision in #{await Merged.PullNumber(jobs)}: Show it on every list", issue.Title);
+        Assert.Equal($"Decision in #{await Merged.PullNumber(jobs)}: Should every list say when it is empty?", issue.Title);
     }
 
     /// <summary>A card that waits for a decision shows it on "Waiting for you", whichever report

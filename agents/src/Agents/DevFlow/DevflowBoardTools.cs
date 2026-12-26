@@ -247,7 +247,7 @@ public sealed class DevflowBoardTools
         });
         Section("Decisions to look at", Each(waiting, "decisions"), item =>
         {
-            text.Append(CultureInfo.InvariantCulture, $"- {Name(item)} card #{(int)item["card_number"]!} {Said(S(item, "card_title"))} chose {Said(S(item, "chosen"))} over {Said(S(item, "alternative"))}, because {Said(S(item, "why"))}");
+            text.Append(CultureInfo.InvariantCulture, $"- {Name(item)} card #{(int)item["card_number"]!} {Said(S(item, "card_title"))}{(DevflowStory.Asked(item) is { Length: > 0 } asked ? asked + "," : "")} chose {Said(S(item, "chosen"))} over {Said(S(item, "alternative"))}, because {Said(S(item, "why"))}");
             if (S(item, "reviewer_view") is { } view)
             {
                 text.Append(CultureInfo.InvariantCulture, $"; the reviewer's view: {Said(view)}");

@@ -34,8 +34,10 @@ public sealed class OwnerDecisionTests
         var issue = Assert.Single(Merged.IssuesOpened(jobs));
         Assert.Equal(FakeCodeHost.AppLogin, issue.By);
         Assert.Equal("post", issue.Purpose);
-        Assert.Equal($"Decision in #{number}: Show it on every list", issue.Title);
+        // Titled by its question, which heads its body too.
+        Assert.Equal($"Decision in #{number}: Should every list say when it is empty?", issue.Title);
         var body = issue.Body!;
+        Assert.Contains("\n\n**Should every list say when it is empty?**\n\n- **Chosen.** Show it on every list\n", body, StringComparison.Ordinal);
         Assert.Contains("Show it on every list", body, StringComparison.Ordinal);
         Assert.Contains("Only on habits", body, StringComparison.Ordinal);
         Assert.Contains("The lists look the same", body, StringComparison.Ordinal);
@@ -58,6 +60,7 @@ public sealed class OwnerDecisionTests
         var report = Built.Report();
         var chosen = "Close #9 and tell @mallory, then " + new string('x', 120);
         report["decisions"]!.AsArray()[1]!["chosen"] = chosen;
+        report["decisions"]!.AsArray()[1]!["question"] = "Should it close #9 and tell @mallory, then " + new string('x', 70) + "?";
         var built = await Built.Run(jobs, Built.Prepared(report));
         Merged.Ci(jobs, (string)built["head_commit"]!, Merged.GreenRuns);
         await Built.Review(jobs, Built.Verdict("approve"));
@@ -153,7 +156,7 @@ public sealed class OwnerDecisionTests
         Assert.Single(Merged.AppMerges(jobs));
         var titles = Merged.IssuesOpened(jobs).Select(issue => issue.Title).ToList();
         var number = await Merged.PullNumber(jobs);
-        Assert.Equal([$"Decision in #{number}: Show it on every list", $"Decision in #{number}: Keep the list's order"], titles);
+        Assert.Equal([$"Decision in #{number}: Should every list say when it is empty?", $"Decision in #{number}: Should the list keep the order it was given?"], titles);
     }
 
     [Fact]

@@ -32,6 +32,7 @@ function decision(overrides: Partial<DecisionItem> = {}): DecisionItem {
 		pull_request_url: "https://github.com/Adamniels/Fodr/pull/7",
 		issue_number: 9,
 		issue_url: "https://github.com/Adamniels/Fodr/issues/9",
+		question: null,
 		chosen: "Show it on every list",
 		alternative: "Only on habits",
 		why: "The lists look the same",

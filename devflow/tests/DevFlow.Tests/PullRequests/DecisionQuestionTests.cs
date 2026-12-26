@@ -2,7 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using DevFlow.Briefs;
+using DevFlow.Decisions;
 using DevFlow.Protocol;
+using DevFlow.PullRequests;
 
 namespace DevFlow.Tests.PullRequests;
 
@@ -152,6 +154,29 @@ public sealed class DecisionQuestionTests
                 Assert.True(System.Text.RegularExpressions.Regex.Replace(brief, @"\s+", " ").Contains(said, StringComparison.Ordinal), $"the {name} brief does not say {said}");
             }
         }
+    }
+
+    /// <summary>Wherever Dev flow writes a decision, the pull request's body and the decision's
+    /// issue, its question heads it, and what was chosen heads one without, as before.</summary>
+    [Fact]
+    public void ADecisionIsHeadedByItsQuestionInWhatDevFlowWrites()
+    {
+        Assert.Equal(
+            "**For you.** **Should the list keep its order?** Chosen: Keep it. Alternative: Sort it. Why: The owner orders it.",
+            PullRequestText.Decision(new ReportDecision("Should the list keep its order?", "Keep it", "Sort it", "The owner orders it", true)));
+        Assert.Equal(
+            "**For you.** Keep it. Alternative: Sort it. Why: The owner orders it.",
+            PullRequestText.Decision(new ReportDecision(null, "Keep it", "Sort it", "The owner orders it", true)));
+
+        var asked = new UnopenedDecision(
+            Guid.NewGuid(), 4, "https://github.com/o/r/issues/4", 7, "https://github.com/o/r/pull/7", 0,
+            "Should the list keep its order?", "Keep it", "Sort it", "The owner orders it", null, "devflow-attention");
+        Assert.Equal("Decision in #7: Should the list keep its order?", DecisionText.Title(7, DecisionText.Heading(asked)));
+        Assert.Contains("you.\n\n**Should the list keep its order?**\n\n- **Chosen.** Keep it\n", DecisionText.Body(asked), StringComparison.Ordinal);
+
+        var before = asked with { Question = null };
+        Assert.Equal("Decision in #7: Keep it", DecisionText.Title(7, DecisionText.Heading(before)));
+        Assert.Contains("you.\n\n- **Chosen.** Keep it\n", DecisionText.Body(before), StringComparison.Ordinal);
     }
 
     private static JsonObject Decision(JsonObject report) => report["decisions"]![0]!.AsObject();
