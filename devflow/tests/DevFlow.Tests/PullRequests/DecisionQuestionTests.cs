@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+using DevFlow.Briefs;
 using DevFlow.Protocol;
 
 namespace DevFlow.Tests.PullRequests;
@@ -113,6 +114,44 @@ public sealed class DecisionQuestionTests
         Assert.True(SetupReport.TryReadStored(JsonSerializer.SerializeToElement(setup), out var setupStored));
         Assert.Null(Assert.Single(setupStored.Decisions).Question);
         Assert.Equal("Node 26 from NodeSource", setupStored.Decisions[0].Chosen);
+    }
+
+    [Fact]
+    public void Every_brief_with_decisions_asks_for_a_plain_question()
+    {
+        var card = new BriefCard(12, "Show the habits empty state", "When there are no habits, say so.");
+        var facts = new BriefFacts("npm ci && npm test", "devflow/12-show-the-habits-empty-state", "main", Guid.NewGuid(), "npm run dev", "http://localhost:5173");
+        var feature = new BriefFeature(361, "Dev flow: features", "Cards of a feature.", []);
+        var fix = new FixInput(null, null, null, ["Name it EmptyList."], 3);
+        var conflict = new ConflictFacts("npm test", "devflow/feature-361", "main", ["src/list.tsx"]);
+        var briefs = new Dictionary<string, string>
+        {
+            ["developer"] = Brief.Developer(card, facts),
+            ["fixer"] = Brief.Fixer(card, facts, fix),
+            ["feature fixer"] = Brief.FeatureFixer(feature, facts, fix),
+            ["conflict"] = Brief.Conflict(feature, conflict),
+            ["card conflict"] = Brief.CardConflict(card, feature, conflict),
+            ["setup"] = Brief.Setup(new SetupFacts("devflow/setup", "main")),
+        };
+
+        foreach (var (name, brief) in briefs)
+        {
+            Assert.Contains("`decisions`", brief, StringComparison.Ordinal);
+            foreach (var said in new[]
+            {
+                "`question`",
+                "at most 120 characters",
+                "ends with a question mark",
+                "\"Should Claude be able to drop a card?\"",
+                "no file names, no names from the code and no numbers of issues",
+                "someone who has not read the card",
+                "those not for the owner too",
+                "start with a plain sentence",
+            })
+            {
+                Assert.True(System.Text.RegularExpressions.Regex.Replace(brief, @"\s+", " ").Contains(said, StringComparison.Ordinal), $"the {name} brief does not say {said}");
+            }
+        }
     }
 
     private static JsonObject Decision(JsonObject report) => report["decisions"]![0]!.AsObject();
