@@ -120,8 +120,8 @@ internal static class Built
             new JsonObject { ["text"] = "Add the empty state", ["done"] = true },
             new JsonObject { ["text"] = "Count the habits", ["done"] = false });
         report["decisions"] = new JsonArray(
-            new JsonObject { ["chosen"] = "A plain sentence", ["alternative"] = "An illustration", ["why"] = "Nothing else on the page is drawn", ["for_owner"] = false },
-            new JsonObject { ["chosen"] = "Show it on every list", ["alternative"] = "Only on habits", ["why"] = "The lists look the same", ["for_owner"] = true });
+            new JsonObject { ["question"] = "Should the empty list say so in words?", ["chosen"] = "A plain sentence", ["alternative"] = "An illustration", ["why"] = "Nothing else on the page is drawn", ["for_owner"] = false },
+            new JsonObject { ["question"] = "Should every list say when it is empty?", ["chosen"] = "Show it on every list", ["alternative"] = "Only on habits", ["why"] = "The lists look the same", ["for_owner"] = true });
         return report;
     }
 

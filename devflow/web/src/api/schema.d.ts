@@ -2691,6 +2691,7 @@ export interface components {
             alternative: string;
             chosen: string;
             for_owner: boolean;
+            question: null | string;
             why: string;
         };
         /** @enum {unknown} */

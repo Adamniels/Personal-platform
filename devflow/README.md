@@ -5519,7 +5519,7 @@ change the work needs is said in the report instead of made, in `follow_ups`, or
 settings you propose". `BriefTests.TheBriefSaysWhetherCiMayChange` holds the three briefs.
 
 **The report** is `DevFlow.Protocol`'s `Report`: `outcome`, `done` or `stopped`; `stopped_reason`,
-empty when done; `summary`; `tasks`, each `text` and `done`; `decisions`, each `chosen`,
+empty when done; `summary`; `tasks`, each `text` and `done`; `decisions`, each `question`, `chosen`,
 `alternative`, `why` and `for_owner`; `tests`, each `what` and `result`; `pages`, each `path`, `why`
 and `looked`; `installed`; `follow_ups`; `replies`, each `to` and `answer`, empty on a build;
 and `handover`. Every field is required, and lists may be empty. `Report.Schema()` writes its JSON
@@ -5531,6 +5531,21 @@ so the schema alone gives it the pattern `^[^<>{}\s]*$`, `ReportPage.PathPattern
 `{`, `}` or whitespace, and the agent corrects a placeholder for an id while it still runs.
 Reading does not hold a path to it, so a stored report still reads, and a path that slips through
 is named by the worker's own check, under "Screenshots".
+
+**A decision is a question.** Every decision has a `question`, those not for the owner too, so there
+is one form: the decision asked as the owner would answer it without having read the code, one
+line of at most 120 characters, `ReportDecision.MostQuestionLength`, that ends with a question
+mark, such as "Should Claude be able to drop a card?". The schema gives it the pattern
+`^\S[^\r\n]*\?$`, `ReportDecision.QuestionPattern`, and the `maxLength`, though the type's
+`Question` is nullable, and `Report.TryRead` and `SetupReport.TryRead`, which judge a run, refuse a
+decision without one or with one not in that form. A report stored before decisions had one is not
+migrated: `Report.TryReadStored` and `SetupReport.TryReadStored` read it with each `question` null,
+nothing else lost, and wherever a decision is shown, what was chosen heads it then. The briefs say
+how a question is written: about what the owner notices or decides, with no file names, no names
+from the code and no numbers of issues, understood by someone who has not read the card; and for a
+decision marked `for_owner`, `chosen`, `alternative` and `why` each start with a plain sentence,
+the technical detail after it. A reviewer's view and an answer still find their decision by
+`chosen` and by its place in the report, never by its question.
 
 **A reply names a label.** `to` is one label the brief gave, matching `^[BNC][1-9][0-9]*$`, and
 `answer` is what was changed or why not. `Fixing/FindingLabels.cs` makes the labels, the one

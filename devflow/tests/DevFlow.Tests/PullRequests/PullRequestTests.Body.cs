@@ -75,6 +75,7 @@ public sealed partial class PullRequestTests
         report["tasks"] = new JsonArray(new JsonObject { ["text"] = "# Not a heading, fixes #98", ["done"] = true });
         report["decisions"] = new JsonArray(new JsonObject
         {
+            ["question"] = "Should it say fixes #95 and tell @someone?",
             ["chosen"] = "Fixes Adamniels/other#3",
             ["alternative"] = "Resolved: https://github.com/Adamniels/other/issues/4",
             ["why"] = "<script>alert(1)</script> `code` and @someone, `@another` and a@b.example, see \\` @octocat, **Fixes** #96",

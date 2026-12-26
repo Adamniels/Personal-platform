@@ -119,6 +119,7 @@ public sealed class SometimesTests
         var report = Fixing.Fixed.Report();
         report["decisions"] = new JsonArray(new JsonObject
         {
+            ["question"] = "Should the list keep the order it was given?",
             ["chosen"] = "Keep the list's order",
             ["alternative"] = "Sort it by name",
             ["why"] = "The owner orders them himself",

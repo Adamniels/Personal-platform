@@ -155,7 +155,9 @@ flow is C#, so this is the same pin as `review/`.
 - `report.schema.json`: the JSON Schema of a developer agent's report, which every job hands the
   agent, written by `DevFlow.Protocol`'s `Report.Schema()` from the type that reads a report, with a
   two space indent and a trailing newline, its fields in the type's order. Since the type writes it,
-  the two hold the same fields. See "Jobs" in `devflow/README.md`.
+  the two hold the same fields. A decision's `question` is nullable in the type, for a report stored
+  before it, and the schema has it as a string with the pattern and `maxLength` of a question,
+  `ReportDecision.AskQuestion`, as `setup.schema.json` has it too. See "Jobs" in `devflow/README.md`.
 - `verdict.schema.json`: the JSON Schema of a reviewer agent's verdict, which every review job hands
   the agent, written by `DevFlow.Protocol`'s `ReviewVerdict.Schema()` the same way. It has no field
   for a commit, since a verdict is for the commit the worker reviewed. See "Review" in

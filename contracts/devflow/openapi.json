@@ -4722,11 +4722,18 @@
           "for_owner": {
             "type": "boolean"
           },
+          "question": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "why": {
             "type": "string"
           }
         },
         "required": [
+          "question",
           "chosen",
           "alternative",
           "why",
