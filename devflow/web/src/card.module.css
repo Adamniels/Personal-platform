@@ -499,3 +499,9 @@
 	gap: var(--space-4);
 	margin-top: var(--space-3);
 }
+
+/* A stopped card's first row, why it stopped beside what now, a section gap
+ * above the columns under it. */
+.firstRow {
+	margin-bottom: var(--space-4);
+}

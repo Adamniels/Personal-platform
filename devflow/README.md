@@ -683,8 +683,8 @@ from the page", and the card is read again after it. Top to bottom:
     card last succeeded, or since it started when none did, the runs before the newest that
     succeeded, oldest first: its kind in words, "Built it", "Fixed what the review found",
     "Reviewed it" or "Read the card", how it ended as a status, as its line says it, when it
-    started, and its reason when it failed. It says nothing the runs do not hold. Beside it, at the
-    top of the side column, "What now?", the stopped card's actions, `StoppedCardActions`, see
+    started, and its reason when it failed. It says nothing the runs do not hold. Beside it, in a
+    row of their own above the columns, which stacks right under it on phone, "What now?", the stopped card's actions, `StoppedCardActions`, see
     "Stops": for a card Dev flow stopped, "A hint for the agent, if you have one" and "Run again",
     which posts the hint as his comment and waits for it, saying so; for one he stopped, "Run
     again" and, for a card on its own, "Drop the card" with its confirmation.
@@ -793,8 +793,7 @@ from the page", and the card is read again after it. Top to bottom:
     not `current`, ends with "Show why CI failed", which opens its "Why CI failed" under it,
     "Hide why CI failed" closing it again; the head's own stands at the top of the main column
     instead.
-- **The side column**, "What now?" for a stopped card, above, and its pictures, which stacks under
-  the main column on phone:
+- **The side column**, its pictures, which stacks under the main column on phone:
   - "Screenshots", with `screenshots`: "Taken by the worker of <commit>, after its check passed.",
     the worker's note when it has one, and the pairs as part 1's, through `src/screenshots.tsx`,
     each read from the card's own route; a card's item on "Needs you" shows the same row

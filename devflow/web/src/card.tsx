@@ -351,6 +351,20 @@ export function CardPage({
 			/>
 		);
 	const built = BUILT.has(story.state) && story.report !== null;
+	const stopped = story.state === "stopped";
+	const whatNow = (
+		<Panel title="What now?">
+			<div className={styles.body}>
+				{actions ?? (
+					<p className={styles.muted}>
+						{needsYou?.list === undefined
+							? "Reading what you can do…"
+							: "Nothing is offered on it now."}
+					</p>
+				)}
+			</div>
+		</Panel>
+	);
 	const did =
 		story.report === null ? null : (
 			<WhatItDid report={story.report} pageOf={decisionPages(project, story)} />
@@ -369,11 +383,26 @@ export function CardPage({
 					reload={load}
 				/>
 			</div>
+			{/* A stopped card's first row: why it stopped beside what now, which
+			    stacks right under it on phone, so the owner reads what he can do
+			    before the story. */}
+			{stopped ? (
+				<div className={`${styles.columns} ${styles.firstRow}`}>
+					<div className={styles.main}>
+						<First story={story} log={log} actions={actions} />
+					</div>
+					<div className={styles.side}>{whatNow}</div>
+				</div>
+			) : null}
 			{/* The main column, then the side column, which stacks under it on
 			    phone. */}
 			<div className={styles.columns}>
 				<div className={styles.main}>
-					{built ? did : <First story={story} log={log} actions={actions} />}
+					{built ? (
+						did
+					) : stopped ? null : (
+						<First story={story} log={log} actions={actions} />
+					)}
 					{failing === undefined ? null : (
 						<Panel title="Why CI failed">
 							<div className={styles.body}>
@@ -385,19 +414,6 @@ export function CardPage({
 					<HowItGotHere story={story} log={log} />
 				</div>
 				<div className={styles.side}>
-					{story.state === "stopped" ? (
-						<Panel title="What now?">
-							<div className={styles.body}>
-								{actions ?? (
-									<p className={styles.muted}>
-										{needsYou?.list === undefined
-											? "Reading what you can do…"
-											: "Nothing is offered on it now."}
-									</p>
-								)}
-							</div>
-						</Panel>
-					) : null}
 					{story.screenshots === null ? null : (
 						<Panel title="Screenshots">
 							<div className={styles.body}>

@@ -435,12 +435,12 @@ describe("a card's page starts with what matters", () => {
 		fireEvent.change(hint, { target: { value: "Leave the sorting out." } });
 		expect((again as HTMLButtonElement).disabled).toBe(false);
 		expect(within(now).queryByText(HINT_NEEDED)).toBeNull();
-		// The order: why first, what now beside it, then how it got here.
+		// The order: why first, what now beside it, so on a phone right under
+		// it, then how it got here.
 		const order = await panels();
 		expect(order.indexOf("Why it stopped")).toBe(0);
-		expect(order.indexOf("What now?")).toBeGreaterThan(
-			order.indexOf("How it got here"),
-		);
+		expect(order.indexOf("What now?")).toBe(1);
+		expect(order.indexOf("How it got here")).toBeGreaterThan(1);
 	});
 
 	test("what was tried is one row per run, in words", async () => {
