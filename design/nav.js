@@ -36,9 +36,14 @@
 // "Log out". On phone the menu goes: the top bar gains the mark, Home, the
 // features, Memory and Settings become a tab bar fixed to the bottom, in
 // the menu's order, past five the last ones fold under More, and the theme
-// toggle moves into the account menu. It renders and links and does nothing
-// else: when /api/nav fails it shows the mark, Home and Memory alone, with
-// Settings on phone, and it never redirects or refreshes
+// toggle moves into the account menu. Under the top bar, where the part the
+// page is in has pages, a native select labelled "Page" lists them, the
+// current one chosen, and choosing one goes there as a press in the menu
+// does, `platform-nav-go` first. A page of a part with pages carries the
+// attribute `sections`, a flag, so page.css holds the select's room before
+// the script runs and nothing moves when it draws. It renders and links
+// and does nothing else: when /api/nav fails it shows the mark, Home and
+// Memory alone, with Settings on phone, and it never redirects or refreshes
 // the session.
 //
 // It also defines <platform-theme>, the theme button on its own, which a
@@ -242,7 +247,7 @@
       font: inherit;
       cursor: pointer;
     }
-    :is(a, button):focus-visible {
+    :is(a, button, select):focus-visible {
       outline: var(--focus-ring);
       outline-offset: var(--focus-offset);
     }
@@ -423,6 +428,48 @@
     }
     @media (min-width: 640px) {
       .links {
+        display: none;
+      }
+    }
+
+    /* The phone's select of the part's pages, under the top bar, by the
+       field rule of section 4 of DESIGN.md: the label "Page" above it in
+       caption style, the native select full width at --control-h. Its room
+       is held by page.css before the script runs, on a page that carries
+       the attribute sections, and it is exactly that high: the label's line,
+       --space-1 and --control-h. */
+    .pick {
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+      padding: 0 var(--page-pad);
+    }
+    .pick label {
+      display: block;
+      color: var(--text-2);
+      font-size: var(--text-caption-size);
+      line-height: var(--text-caption-line);
+      font-weight: 500;
+    }
+    .pick select {
+      box-sizing: border-box;
+      display: block;
+      width: 100%;
+      height: var(--control-h);
+      margin: 0;
+      padding: 0 16px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-full);
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: var(--input-font-size);
+      line-height: var(--text-body-line);
+      cursor: pointer;
+    }
+    @media (min-width: 640px) {
+      .pick {
         display: none;
       }
     }
@@ -1389,6 +1436,43 @@
       }
     }
 
+    // The phone's select of the pages of the part the page is in, or null
+    // where that part has none. The page the menu marks is chosen; a page
+    // under one of them, with no `section` set, chooses the one it is under,
+    // and else the first. Choosing goes as a press on the page's link in the
+    // menu does: `platform-nav-go` first, and the page loads only if no
+    // application took it.
+    #pick(entries) {
+      const part = entries.find((entry) => entry.here && entry.sections.length > 0);
+      if (!part) {
+        return null;
+      }
+      const marked = this.#marked();
+      const under = (path) => marked === path || marked.startsWith(`${path}/`);
+      const chosen =
+        part.sections.find((section) => section.path === marked) ??
+        part.sections
+          .filter((section) => under(section.path))
+          .sort((a, b) => b.path.length - a.path.length)[0] ??
+        part.sections[0];
+      const select = element("select", { id: "page-select", "data-key": "page-select" });
+      for (const section of part.sections) {
+        const option = text("option", "", section.name);
+        option.value = section.path;
+        option.selected = section === chosen;
+        select.append(option);
+      }
+      select.addEventListener("change", () => {
+        const path = select.value;
+        if (!taken(path)) {
+          window.location.assign(path);
+        }
+      });
+      const label = text("label", "", "Page");
+      label.htmlFor = "page-select";
+      return element("div", { class: "pick" }, label, select);
+    }
+
     // The menu, desktop: the mark and "Platform", the parts, Home, the
     // features and Memory, and at the bottom Settings and the theme.
     #side(entries, signal) {
@@ -1470,6 +1554,10 @@
         this.#links(this.#tabs(entries), signal),
         top,
       );
+      const pick = this.#pick(entries);
+      if (pick) {
+        nav.append(pick);
+      }
       const style = element("style");
       style.textContent = STYLE;
       this.shadowRoot.replaceChildren(style, nav);
