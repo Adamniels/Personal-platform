@@ -14,7 +14,7 @@
 
   /* Colour: surfaces */
   --bg: #F1F2F4;            /* app ground behind everything */
-  --surface: #FFFFFF;       /* cards, rail, top bar, dialogs, fields */
+  --surface: #FFFFFF;       /* cards, menu, top bar, dialogs, fields */
   --surface-2: #F3F4F6;     /* inset blocks inside cards, hover rows */
   --surface-3: #E6E8EC;     /* badges, meter tracks, sprite tiles */
   --border: #E2E4E9;        /* card outlines and dividers */
@@ -41,7 +41,7 @@
   --danger-soft: #FBE4E1;   /* error pill and destructive button fill */
   --focus: #2B55C7;         /* focus ring */
 
-  /* Elevation. Cards, the rail and the top bar use a 1px border and no shadow. */
+  /* Elevation. Cards, the menu and the top bar use a 1px border and no shadow. */
   --shadow-1: 0 2px 8px rgba(17, 19, 23, 0.10);   /* menus, toasts */
   --shadow-2: 0 16px 40px rgba(17, 19, 23, 0.18); /* dialogs, sheets */
 
@@ -89,7 +89,7 @@
   /* Sizes */
   --control-h: 40px;     /* buttons, fields, selects, segments */
   --row-h: 44px;         /* table and list rows */
-  --rail-w: 76px;        /* the nav rail on desktop */
+  --menu-w: 240px;       /* the menu on desktop, from the top of the window to its bottom */
   --top-bar-h: 56px;     /* the top bar */
   --tab-bar-h: 72px;     /* the bottom tab bar on phone */
   --content-max: 1232px; /* the content column, centred */
