@@ -106,7 +106,7 @@ included, and each follows its entry in section 4 of `DESIGN.md`.
   `onNavigate` is called with a link's address on a plain press, its default prevented, so the
   path goes within the application; a modifier or the middle button is left to the browser.
   `site`, such as "Memory · Platform", names the browser tab after the title, "Rules · Memory ·
-  Platform". `titleId` is the h1's id, for a `main` named by it, and `level`, 1 by default, is 2
+  Platform". `titleId` is the h1's id, for a `main` named by it, `titleRef` its element, and `level`, 1 by default, is 2
   only where the header is shown inside another page, as the gallery does. The h1 takes the focus
   without a ring: `usePageArrival(pathname)`, called once in an application's frame, scrolls to
   the top and moves the focus to `main h1` whenever the path changes after the first render, so a

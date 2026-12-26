@@ -1,7 +1,6 @@
-/* An item's page: the breadcrumb, its text and state, its facts and
- * subjects, then its parts, each a heading and a list, a section apart, as
- * section 2 of design/DESIGN.md spaces a page. The breadcrumb and the head
- * read as a decision's page does. */
+/* An item's page under its header: its facts and subjects, then its parts,
+ * each a heading and a list, a section apart, as section 2 of
+ * design/DESIGN.md spaces a page. */
 
 .note {
 	margin: 0;
@@ -14,50 +13,6 @@
 	font-weight: 600;
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
-}
-
-/* "Everything / Entry": the way back, then where the page is. */
-.breadcrumb {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--space-2);
-	margin: 0;
-	padding: 0;
-	list-style: none;
-	color: var(--text-2);
-}
-
-.breadcrumb li + li::before {
-	content: "/";
-	margin-right: var(--space-2);
-	color: var(--text-3);
-}
-
-.breadcrumb [aria-current] {
-	color: var(--text);
-}
-
-.head {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--space-3);
-}
-
-/* Two classes, to outrank page.css's heading margins. The heading takes
- * focus when the page's entry changes under it, so it shows the ring. */
-.head .title {
-	min-width: 0;
-	margin: 0;
-	overflow-wrap: anywhere;
-	white-space: pre-wrap;
-}
-
-.title:focus-visible {
-	border-radius: var(--radius-sm);
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-offset);
 }
 
 /* The facts as one line in the mono font, hard rule 8, each apart by a

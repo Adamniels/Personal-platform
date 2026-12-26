@@ -21,7 +21,7 @@ function openKnowledge(brain: ReturnType<typeof fakeBrain>) {
 			<App />
 		</Providers>,
 	);
-	return within(screen.getByRole("tabpanel", { name: "Knowledge" }));
+	return within(screen.getByRole("main"));
 }
 
 /** The table's body rows, each as its topic, its level and its focus. The

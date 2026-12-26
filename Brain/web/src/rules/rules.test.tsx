@@ -21,7 +21,7 @@ function openRules(brain: ReturnType<typeof fakeBrain>) {
 			<App />
 		</Providers>,
 	);
-	return within(screen.getByRole("tabpanel", { name: "Rules" }));
+	return within(screen.getByRole("main"));
 }
 
 function texts(items: HTMLElement[]) {

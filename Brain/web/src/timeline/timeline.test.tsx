@@ -23,7 +23,7 @@ function openTimeline(brain: ReturnType<typeof fakeBrain>) {
 			<App />
 		</Providers>,
 	);
-	return within(screen.getByRole("tabpanel", { name: "Timeline" }));
+	return within(screen.getByRole("main"));
 }
 
 function clock(iso: string): string {

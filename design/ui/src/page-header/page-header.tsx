@@ -2,6 +2,7 @@ import {
 	type ComponentProps,
 	type MouseEvent,
 	type ReactNode,
+	type Ref,
 	useEffect,
 	useRef,
 } from "react";
@@ -46,6 +47,8 @@ export type PageHeaderProps = Omit<
 	site?: string;
 	/** The title's id, for a `main` named by it. */
 	titleId?: string;
+	/** The title's element, for a page that moves the focus to it. */
+	titleRef?: Ref<HTMLHeadingElement>;
 	/** The title's level: 1, the page's one h1, everywhere but where the
 	 * header is shown inside another page, as the gallery shows it, at 2. */
 	level?: 1 | 2;
@@ -87,6 +90,7 @@ export function PageHeader({
 	onNavigate,
 	site,
 	titleId,
+	titleRef,
 	level = 1,
 	className,
 	...rest
@@ -131,6 +135,7 @@ export function PageHeader({
 				<div className={styles.heading}>
 					<Title
 						id={titleId}
+						ref={titleRef}
 						tabIndex={-1}
 						className={`${styles.title} ${kind === "item" ? styles.item : styles.page}`}
 					>

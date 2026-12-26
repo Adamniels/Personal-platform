@@ -99,6 +99,8 @@
 	letter-spacing: normal;
 	text-transform: none;
 	overflow-wrap: anywhere;
+	/* Its lines as they were written. */
+	white-space: pre-wrap;
 }
 
 .status {
