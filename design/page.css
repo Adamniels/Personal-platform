@@ -40,6 +40,17 @@ body:has(> platform-nav) {
   body:has(> platform-nav) {
     padding: 0 0 calc(var(--tab-bar-h) + env(safe-area-inset-bottom, 0px));
   }
+
+  /* A page of a part with pages, Dev flow, Review and Memory, carries the
+     flag sections: under the top bar nav.js draws the select of the part's
+     pages, its label's line and --space-1 above a field --control-h high,
+     and that room is held here before the script runs. */
+  platform-nav[sections] {
+    min-height: calc(
+      var(--top-bar-h) + var(--text-caption-line) + var(--space-1) +
+        var(--control-h)
+    );
+  }
 }
 
 /* The page container from section 2, opt in by class so a frontend with

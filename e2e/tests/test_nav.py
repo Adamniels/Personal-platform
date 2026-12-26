@@ -191,11 +191,12 @@ def items(page: Page) -> Locator:
 
 
 def in_order(page: Page, features: list[str]) -> list[str]:
-    """The names `items` shows with these features: the menu puts Memory
-    last, the tab bar second."""
+    """The names `items` shows with these features, in the menu's order:
+    Memory after them, and on phone, where the tab bar holds the menu's
+    bottom too, Settings last."""
     if wide(page):
         return ["Home", *features, "Memory"]
-    return ["Home", "Memory", *features]
+    return ["Home", *features, "Memory", "Settings"]
 
 
 def item(page: Page, name: str) -> Locator:
@@ -646,15 +647,15 @@ def test_more_than_five_links_fold_into_more(
     page.reload()
 
     bar = links_bar(page)
-    # Home, Memory and six features: the first four show, and More holds the
-    # rest.
+    # Home, six features, Memory and Settings: the first four show, and More
+    # holds the rest, Settings last.
     expect(bar.get_by_role("link")).to_have_text(
-        ["Home", "Memory", "Feature 1", "Feature 2"]
+        ["Home", "Feature 1", "Feature 2", "Feature 3"]
     )
     more = bar.get_by_role("button", name="More", exact=True)
     expect(more).to_be_visible()
     expect(more).to_have_attribute("aria-expanded", "false")
-    for i in range(3, 7):
+    for i in range(4, 7):
         expect(page.get_by_role("link", name=f"Feature {i}", exact=True)).to_be_hidden()
 
     more.click()
@@ -662,9 +663,10 @@ def test_more_than_five_links_fold_into_more(
     expect(more).to_have_attribute("aria-expanded", "true")
     sheet = page.locator("platform-nav .sheet")
     expect(sheet.get_by_role("link")).to_have_text(
-        ["Feature 3", "Feature 4", "Feature 5", "Feature 6"]
+        ["Feature 4", "Feature 5", "Feature 6", "Memory", "Settings"]
     )
-    expect(sheet.get_by_role("link").first).to_have_attribute("href", "/feature3")
+    expect(sheet.get_by_role("link").first).to_have_attribute("href", "/feature4")
+    expect(sheet.get_by_role("link").last).to_have_attribute("href", "/settings")
     # Above the tab bar, so it covers none of it.
     sheet_box, bar_box = sheet.bounding_box(), bar.bounding_box()
     assert sheet_box is not None and bar_box is not None
@@ -685,14 +687,218 @@ def test_more_than_five_links_fold_into_more(
 def test_five_links_need_no_more(page: Page, invite_code: str, base_url: str):
     page.set_viewport_size(VIEWPORTS["phone"])
     register_and_log_in(page, invite_code, base_url)
-    # Home, Memory and three features.
-    features = [{"name": f"Feature {i}", "path": f"/feature{i}"} for i in range(1, 4)]
+    # Home, two features, Memory and Settings.
+    features = [{"name": f"Feature {i}", "path": f"/feature{i}"} for i in range(1, 3)]
     page.route("**/api/nav", lambda route: route.fulfill(json=nav_answer(features)))
     page.reload()
 
     bar = links_bar(page)
     expect(bar.get_by_role("link")).to_have_count(5)
     expect(bar.get_by_role("button", name="More", exact=True)).to_be_hidden()
+
+
+# The parts with pages, each its first page, the names of its pages as the
+# registry and Brain/web/src/sections.ts give them, and one to choose.
+PARTS_WITH_PAGES = [
+    (
+        "Dev flow",
+        "/devflow",
+        [
+            "Waiting for you",
+            "Running now",
+            "Projects",
+            "Usage and history",
+            "Machines",
+        ],
+        ("Running now", "/devflow/running"),
+    ),
+    ("Review", "/review", ["Study", "Cards", "Decks"], ("Cards", "/review/cards")),
+    (
+        "Memory",
+        "/brain",
+        [
+            "Profile",
+            "Rules",
+            "Knowledge",
+            "Now",
+            "History",
+            "Everything",
+            "Timeline",
+            "Ask",
+        ],
+        ("Rules", "/brain/rules"),
+    ),
+]
+
+
+def page_select(page: Page) -> Locator:
+    """The phone's select of the part's pages, labelled "Page"."""
+    return nav(page).get_by_label("Page", exact=True)
+
+
+def test_the_phone_has_five_tabs(page: Page, invite_code: str, base_url: str):
+    page.set_viewport_size(VIEWPORTS["phone"])
+    email = register_and_log_in(page, invite_code, base_url)
+    drawn(page, email)
+
+    # The menu's parts in its order, its bottom's Settings last, and no More.
+    bar = links_bar(page)
+    tabs = bar.get_by_role("link")
+    expect(tabs).to_have_text(["Home", "Dev flow", "Review", "Memory", "Settings"])
+    for name, href in [
+        ("Home", "/"),
+        ("Dev flow", "/devflow"),
+        ("Review", "/review"),
+        ("Memory", "/brain"),
+        ("Settings", "/settings"),
+    ]:
+        expect(bar.get_by_role("link", name=name, exact=True)).to_have_attribute(
+            "href", href
+        )
+    expect(bar.get_by_role("button", name="More", exact=True)).to_have_count(0)
+    # Each named in full: no label is cut, and they share the bar equally.
+    widths = []
+    for tab in tabs.all():
+        label = tab.locator(".label")
+        assert label.evaluate("el => el.scrollWidth <= el.clientWidth"), (
+            tab.text_content()
+        )
+        widths.append(tab.bounding_box()["width"])
+    assert max(widths) - min(widths) < 1
+    assert shapes_of(bar.get_by_role("link", name="Settings")) == LUCIDE["settings"]
+    expect(bar.get_by_role("link", name="Home")).to_have_attribute(
+        "aria-current", "page"
+    )
+    capture(page, "menu-phone-home")
+
+    # On Settings, its tab is the one the page is in.
+    bar.get_by_role("link", name="Settings", exact=True).click()
+    expect(page).to_have_url(f"{base_url}/settings")
+    settings = links_bar(page).get_by_role("link", name="Settings", exact=True)
+    expect(settings).to_have_attribute("aria-current", "page")
+    assert settings.evaluate(STYLE)["background"] == resolve(
+        page, "--text", "background-color"
+    )
+
+
+def test_the_page_select_goes_to_every_page(
+    page: Page, invite_code: str, base_url: str
+):
+    page.set_viewport_size(VIEWPORTS["phone"])
+    email = register_and_log_in(page, invite_code, base_url)
+    pad = size(page, "--page-pad")
+    width = VIEWPORTS["phone"]["width"]
+
+    for name, path, names, (chosen, chosen_path) in PARTS_WITH_PAGES:
+        page.goto(path)
+        drawn(page, email)
+        select = page_select(page)
+        expect(select).to_be_visible()
+        # The part's pages, in order, the page that is open chosen.
+        expect(select.locator("option")).to_have_text(names)
+        expect(select).to_have_value(path)
+        assert select.evaluate("el => el.selectedOptions[0].textContent") == names[0]
+
+        # At the top of the page, under the top bar, full width with the
+        # shell's pad, by the field rule, its label above it.
+        top = top_bar(page).bounding_box()
+        box = select.bounding_box()
+        label = nav(page).locator(".pick label").bounding_box()
+        assert top is not None and box is not None and label is not None
+        assert label["y"] >= top["y"] + top["height"], name
+        assert box["y"] >= label["y"] + label["height"], name
+        assert box["x"] == pad and box["width"] == width - 2 * pad, name
+        assert box["height"] == size(page, "--control-h"), name
+        style = select.evaluate(STYLE)
+        assert style["fontSize"] == "16px", name
+        assert style["radius"] == resolve(
+            page, "--radius-full", "border-top-left-radius"
+        )
+        assert style["borders"][0] == resolve(page, "--border-strong", "color")
+        assert style["background"] == resolve(page, "--surface", "background-color")
+        label_style = nav(page).locator(".pick label").evaluate(STYLE)
+        assert label_style["fontSize"] == "12px" and label_style["fontWeight"] == "500"
+        main = page.locator("#root").bounding_box()
+        assert main is not None and main["y"] >= box["y"] + box["height"], name
+        if name == "Dev flow":
+            capture(page, "menu-phone-dev-flow")
+        if name == "Memory":
+            capture(page, "menu-phone-memory")
+
+        # Choosing goes as a press in the menu: platform-nav-go first, which
+        # the application takes, so the page does not load again.
+        page.evaluate(
+            """() => {
+                window.e2eStayed = true;
+                window.e2eWent = [];
+                window.addEventListener("platform-nav-go",
+                    (event) => window.e2eWent.push(event.detail.path));
+            }"""
+        )
+        select.select_option(label=chosen)
+        expect(page).to_have_url(f"{base_url}{chosen_path}")
+        assert page.evaluate("window.e2eWent") == [chosen_path], name
+        assert page.evaluate("window.e2eStayed") is True, name
+        expect(page_select(page)).to_have_value(chosen_path)
+
+
+def test_no_page_select_where_a_part_has_no_pages(
+    page: Page, invite_code: str, base_url: str
+):
+    page.set_viewport_size(VIEWPORTS["phone"])
+    email = register_and_log_in(page, invite_code, base_url)
+
+    for path in ["/", "/settings"]:
+        page.goto(path)
+        drawn(page, email)
+        expect(page_select(page)).to_have_count(0)
+        assert page.locator("platform-nav").bounding_box()["height"] == size(
+            page, "--top-bar-h"
+        ), path
+
+    # Nor on desktop, where the menu holds the pages.
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    page.goto("/devflow")
+    drawn(page, email)
+    expect(page_select(page)).to_be_hidden()
+
+
+def position(page: Page) -> tuple[float, float]:
+    """Where the page's content starts, its height aside, which grows as the
+    application loads."""
+    box = page.locator("#root").bounding_box()
+    assert box is not None
+    return box["x"], box["y"]
+
+
+def test_the_page_does_not_move_when_the_select_is_drawn(
+    page: Page, invite_code: str, base_url: str
+):
+    page.set_viewport_size(VIEWPORTS["phone"])
+    email = register_and_log_in(page, invite_code, base_url)
+
+    for _, path, _, _ in PARTS_WITH_PAGES:
+        page.goto(path)
+        drawn(page, email)
+        expect(page_select(page)).to_be_visible()
+        drawn_at = position(page)
+
+        # Without the script, the room page.css holds for the select alone.
+        page.route("**/design/nav.js", lambda route: route.abort())
+        page.reload()
+        expect(page.locator("#root")).to_be_attached()
+        assert position(page) == drawn_at, path
+        page.unroute("**/design/nav.js")
+
+        # And before /api/nav answers, when a feature's pages are not known
+        # yet, the room is held too.
+        # A handler that answers nothing holds the request.
+        page.route("**/api/nav", lambda route: None)
+        page.reload()
+        expect(page.locator("platform-nav .top")).to_be_attached()
+        assert position(page) == drawn_at, path
+        # Unrouting lets the held request go on.
+        page.unroute("**/api/nav")
 
 
 def test_the_page_content_is_not_covered_by_the_menu_or_either_bar(
@@ -876,9 +1082,9 @@ def test_the_bar_shows_home_and_memory_alone_when_the_nav_endpoint_fails(
             nav(page).get_by_role("link", name="Platform", exact=True)
         ).to_be_visible()
         expect(items(page)).to_have_text(in_order(page, []))
-        # The mark, Home and Memory on phone; the mark, Home and Settings on
-        # desktop, where Memory, a part with pages, is a button.
-        expect(nav(page).get_by_role("link")).to_have_count(3)
+        # The mark, Home, Memory and Settings on phone; the mark, Home and
+        # Settings on desktop, where Memory, a part with pages, is a button.
+        expect(nav(page).get_by_role("link")).to_have_count(3 if wide(page) else 4)
         expect(nav(page).get_by_role("button", name=re.compile("@"))).to_have_count(0)
         # Never sent anywhere: the bar fails quietly where the page is.
         expect(page).to_have_url(f"{base_url}/")

@@ -292,7 +292,7 @@ A feature includes these lines and nothing else, in whatever it is written in:
 <script src="/design/theme.js"></script>
 <script src="/design/nav.js" defer></script>
 ...
-<platform-nav current="wiki" section="/wiki/recent"></platform-nav>
+<platform-nav current="wiki" section="/wiki/recent" sections></platform-nav>
 ```
 
 The bar's styles live in its shadow root and use the tokens, which the page's root defines and the
@@ -346,9 +346,18 @@ account pill, the first letter of the email and the email, opening a menu with "
 out", to its logout page `/auth/logout`: links rather than forms, so the bar still only renders and
 links, and both work from every feature's page without any of them changing. On phone the menu
 goes: the top bar gains the mark, the pill shows the letter alone, the theme toggle moves into its
-menu, and Home, Memory and the features move to a tab bar at the bottom, where past five the first
-four show and More holds the rest. Settings leads to the account's pages, `/settings/password` and
-`/settings/agents`, shows the platform's own state, and links to Canary, which is not in the menu;
+menu, and the menu's parts move to a tab bar at the bottom in the menu's order, Home, the features,
+Memory and Settings, which with Dev flow and Review are five tabs, each named in full; past five
+the first four show and More holds the rest, Settings last. A part's pages are a native select
+under the top bar, labelled "Page", full width by the field rule, shown only below 640px and only
+where the part the page is in has pages. It lists them with the page `section` marks chosen, or,
+without it, the page the address is under, and choosing one goes as a press on the page's link in
+the menu does, `platform-nav-go` first. A page of a part with pages carries the attribute
+`sections`, a flag, on its `<platform-nav>` in its HTML, as Dev flow's, Review's and Memory's
+`index.html` do, so `page.css` holds the select's room before the script runs and the content does
+not move when it draws; `section`, the path the menu marks, is a different attribute. Settings
+leads to the account's pages, `/settings/password` and `/settings/agents`, shows the platform's
+own state, and links to Canary, which is not in the menu;
 its theme button is `<platform-theme>`, which `nav.js` defines from the code of the bar's own, so
 a page can hold the button without the bar. How each of these looks is section 3 of
 `design/DESIGN.md`.
