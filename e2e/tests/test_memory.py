@@ -13,6 +13,7 @@ from conftest import (
     VIEWPORTS,
     capture,
     expect_current_part,
+    expect_menu_drawn,
     go_to_page,
     nav_part,
     press_part,
@@ -160,7 +161,7 @@ def test_the_memory_centre_passes_the_accessibility_check(
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
     expect(page.get_by_role("main", name="Profile")).to_be_visible()
     # The bar has drawn once more with the account, so it is checked whole.
-    expect(page.get_by_role("button", name=re.compile("@"))).to_be_visible()
+    expect_menu_drawn(page)
     page.evaluate("document.fonts.ready.then(() => null)")
     page.add_script_tag(path=str(AXE))
 

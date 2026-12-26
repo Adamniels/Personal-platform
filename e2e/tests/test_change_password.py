@@ -12,7 +12,7 @@ import uuid
 
 from playwright.sync_api import Browser, Page, expect
 
-from conftest import capture, log_in, register
+from conftest import capture, log_in, open_settings, register
 
 ACCESS = "__Host-access"
 
@@ -30,11 +30,7 @@ def test_change_password_keeps_this_session_and_ends_the_other(
     log_in(elsewhere, email, old_password)
     expect(elsewhere).to_have_url(f"{base_url}/")
 
-    nav = page.get_by_role("navigation")
-    nav.get_by_role("button", name=email, exact=True).click()
-    # The account menu's; the menu at the side holds Settings too.
-    nav.locator("#user-menu").get_by_role("link", name="Settings", exact=True).click()
-    expect(page).to_have_url(f"{base_url}/settings")
+    open_settings(page, base_url)
     page.get_by_role("main").get_by_role("link", name="Change password").click()
 
     expect(page).to_have_url(f"{base_url}/settings/password")

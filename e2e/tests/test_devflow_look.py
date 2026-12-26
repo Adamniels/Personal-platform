@@ -1,4 +1,4 @@
-"""Dev flow's pages in the platform's look: the crumb in the top bar, the page
+"""Dev flow's pages in the platform's look: the page marked in the menu, the page
 header, the item as a card and the rows inside it as inset rows, the
 screenshots' row, the Projects tab, a project's page with its cards first, a
 project setting up, and the three look checks of look.py.
@@ -20,6 +20,7 @@ from conftest import (
     VIEWPORTS,
     WIDE,
     capture,
+    expect_menu_drawn,
     go_to_page,
     link_github,
     register_and_log_in,
@@ -272,20 +273,25 @@ def assert_inset_rows(page: Page, entries: Locator, count: int, where: str) -> N
         assert abs(between - gap) < 0.5, f"{where}: {between}px between rows"
 
 
-def test_the_top_bar_names_the_page(page: Page, invite_code: str, base_url: str):
+def test_the_page_names_itself_and_the_menu_marks_it(
+    page: Page, invite_code: str, base_url: str
+):
     open_devflow(page, invite_code, base_url)
-    crumb = page.locator("platform-nav .crumb")
-    expect(crumb).to_have_text("Dev flow / Waiting for you")
+    nav = page.locator("platform-nav")
+    # The title says where the page is, and the menu marks it: no crumb.
+    expect(page.get_by_role("heading", level=1)).to_have_text("Waiting for you")
+    expect(nav).to_have_attribute("section", "/devflow")
 
-    # Going to another page from the menu moves the crumb with it, without a
+    # Going to another page from the menu moves the mark with it, without a
     # reload: the mark set on the window survives.
     page.evaluate("window.notReloaded = true")
     go_to_page(page, "Projects")
     expect(page).to_have_url(f"{base_url}/devflow/projects")
-    expect(crumb).to_have_text("Dev flow / Projects")
+    expect(nav).to_have_attribute("section", "/devflow/projects")
     go_to_page(page, "Waiting for you")
-    expect(crumb).to_have_text("Dev flow / Waiting for you")
+    expect(nav).to_have_attribute("section", "/devflow")
     assert page.evaluate("window.notReloaded === true")
+    assert nav.get_attribute("crumb") is None
 
 
 def test_the_page_header_follows_the_layout(
@@ -983,9 +989,9 @@ def test_the_settings_page_follows_the_look(
     ).to_be_visible()
     summary = page.get_by_role("article", name="These settings")
     expect(summary.get_by_text("Guided", exact=True)).to_be_visible()
-    # The crumb is Projects'.
+    # The menu marks Projects, the section the project is under.
     expect(page.locator("platform-nav")).to_have_attribute(
-        "crumb", "Dev flow / Projects"
+        "section", "/devflow/projects"
     )
 
     # The selected preset is inverted, as a selected segment is (hard rule
@@ -1014,8 +1020,8 @@ def test_the_settings_page_follows_the_look(
 
 
 def assert_the_look(page: Page, where: str) -> None:
-    # The bar has drawn with the account.
-    expect(page.get_by_role("button", name=re.compile("@"))).to_be_visible()
+    # The menu has drawn with /api/nav's answer.
+    expect_menu_drawn(page)
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (
         assert_headings_are_capitals,

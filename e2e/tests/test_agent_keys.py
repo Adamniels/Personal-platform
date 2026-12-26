@@ -7,7 +7,7 @@ import re
 
 from playwright.sync_api import Page, expect
 
-from conftest import capture, log_in, register
+from conftest import capture, log_in, open_settings, register
 
 EVERYTHING_HINT = "Only for a chat you sit in yourself."
 
@@ -35,11 +35,7 @@ def test_owner_makes_a_key_and_takes_it_away(
     log_in(page, email, password)
     expect(page).to_have_url(f"{base_url}/")
 
-    nav = page.get_by_role("navigation")
-    nav.get_by_role("button", name=email, exact=True).click()
-    # The account menu's; the menu at the side holds Settings too.
-    nav.locator("#user-menu").get_by_role("link", name="Settings", exact=True).click()
-    expect(page).to_have_url(f"{base_url}/settings")
+    open_settings(page, base_url)
     page.get_by_role("main").get_by_role("link", name="Agent keys").click()
     expect(page).to_have_url(f"{base_url}/settings/agents")
     expect(page.get_by_role("heading", name="Agent keys")).to_be_visible()

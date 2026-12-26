@@ -14,7 +14,7 @@ from pathlib import Path
 
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import VIEWPORTS, capture, register_and_log_in
+from conftest import VIEWPORTS, capture, expect_menu_drawn, register_and_log_in
 
 OPEN_KEY = "platform-nav-open"
 # The parts in the menu's order, and Settings at the bottom.
@@ -101,7 +101,6 @@ def page_link(page: Page, part_name: str, name: str) -> Locator:
 def drawn(page: Page) -> None:
     """Waits for the drawing after /api/nav has answered, with every part."""
     expect(rows(page)).to_have_count(len(PARTS))
-    expect(page.locator("platform-nav .pill")).to_be_visible()
 
 
 def y_of(locator: Locator) -> float:
@@ -197,10 +196,11 @@ def test_the_menu_names_every_part_from_top_to_bottom(
     assert theme_box["y"] > y_of(settings)
     assert height - (theme_box["y"] + theme_box["height"]) <= size(page, "--space-4")
 
-    # The top bar and the page start beside the menu.
-    top = page.locator("platform-nav .top").bounding_box()
-    assert top is not None
-    assert top["x"] >= box["width"]
+    # The page starts beside the menu, at the top of the window.
+    title = page.get_by_role("heading", level=1).bounding_box()
+    assert title is not None
+    assert title["x"] >= box["width"]
+    assert title["y"] <= 40
     capture(page, "menu-home")
 
 
@@ -547,7 +547,7 @@ def test_nothing_animates_when_the_menu_is_drawn(
 def test_the_phone_keeps_its_bar(page: Page, invite_code: str, base_url: str):
     page.set_viewport_size(VIEWPORTS["phone"])
     register_and_log_in(page, invite_code, base_url)
-    expect(page.locator("platform-nav .pill")).to_be_visible()
+    expect_menu_drawn(page)
 
     expect(menu(page)).to_be_hidden()
     bar = page.locator("platform-nav .links")
@@ -577,7 +577,6 @@ def test_a_page_from_the_endpoint_must_be_under_its_feature(
     ]
     answer = {
         "features": [{"name": "Desk", "path": "/desk", "sections": sections}],
-        "user": {"email": "someone@example.com"},
     }
     page.route("**/api/nav", lambda route: route.fulfill(json=answer))
     page.reload()

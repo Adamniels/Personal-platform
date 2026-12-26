@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Browser, Locator, Page, expect
 
-from conftest import capture, go_to_page, register_and_log_in
+from conftest import capture, expect_menu_drawn, go_to_page, register_and_log_in
 
 THEMES = ["light", "dark"]
 AXE = Path(__file__).parents[2] / "design/ui/node_modules/axe-core/axe.min.js"
@@ -241,7 +241,7 @@ def test_profile_and_rules_pass_the_accessibility_check(
         "button", name="Earlier versions", exact=True
     ).click()
     # The bar has drawn once more with the account, so it is checked whole.
-    expect(page.get_by_role("button", name=re.compile("@"))).to_be_visible()
+    expect_menu_drawn(page)
     # The saved toasts have left, so the page is captured as it rests.
     expect(page.get_by_role("status").filter(has_text="Entry saved")).to_have_count(
         0, timeout=10_000

@@ -282,9 +282,9 @@ address. A page starts with the package's `PageHeader`, `src/page-header.tsx`: i
 section's name, which names the page's `main` and the browser tab, "Cards · Review · Platform",
 and Study alone carries the line "Cards that come back to you, so what you mark as worth
 remembering sticks." under it. Going to another page scrolls to the top and moves the focus to its
-title, `usePageArrival`. The page names its section in the top bar's crumb, "Review / Cards", setting
-the `crumb` attribute of its `<platform-nav>` from `src/app.tsx`, a study session's being "Review /
-Study":
+title, `usePageArrival`. The menu marks the page's section by the `section`
+attribute of its `<platform-nav>`, which `src/app.tsx` sets, a study session marking Study; the menu
+is told no name for the page, which names itself:
 
 | Section | Address         |
 | ------- | --------------- |

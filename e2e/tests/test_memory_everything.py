@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import capture, register_and_log_in
+from conftest import capture, expect_menu_drawn, register_and_log_in
 
 THEMES = ["light", "dark"]
 AXE = Path(__file__).parents[2] / "design/ui/node_modules/axe-core/axe.min.js"
@@ -483,7 +483,7 @@ def violations(page: Page) -> list[dict]:
 def rested(page: Page) -> None:
     """Waits for the bar to draw with the account and the toasts to leave,
     so the page is checked and captured as it rests."""
-    expect(page.get_by_role("button", name=re.compile("@"))).to_be_visible()
+    expect_menu_drawn(page)
     expect(page.get_by_role("status").filter(has_text=re.compile("."))).to_have_count(
         0, timeout=10_000
     )
