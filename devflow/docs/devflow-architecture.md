@@ -3213,6 +3213,23 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   link only when it parses as an `https` URL, so no other scheme, `javascript:` among them, can
   run in the page, and it opens with `rel="noreferrer"`, so the page it opens can neither reach
   back into Dev flow's window nor learn its address.
+
+  One text gets more: what one of the owner's own steps says, on its page, since he reads it to do
+  it, see "Your step" in `devflow/README.md`. It is `devflow/web/src/rich-text.tsx`, this
+  repository's own renderer beside `format.tsx`, which makes React elements only, as the formatter
+  does: paragraphs, headings, bullet, numbered and task lists of one level, fenced code, inline
+  code, bold, and links written `[words](address)` whose address parses as `https`, opened in a new
+  tab with `rel="noreferrer"`. Anything else stays as the text it was: HTML, an image, a deeper
+  list, a table, and a link to any other address, `javascript:` and `http:` among them. Still no
+  Markdown library and no inserted HTML, for the same reasons; `src/rich-text.test.tsx` feeds it a
+  `<script>`, an image and a `javascript:` link and checks they come out as text. A step's text is
+  shown only while its author and every account that edited it are trusted accounts of the
+  project, judged when the page asks as a card's are judged when it is picked, see "Cards" below,
+  so a login the owner takes off the list stops counting at once, not at the next read; otherwise
+  the page names who it was and links to the issue. The reason is that the owner runs the commands
+  he reads there: the text is an instruction to him, so it must come from someone whose cards would
+  be instructions to Dev flow. The text is kept in `cards.step_text`, for a step alone, with who
+  wrote it in `cards.step_writers`, both from `migrations/0096_step_text.sql`.
 - **A code host's bytes handed to the browser.** A card's screenshots are the one place Dev flow
   hands the browser bytes that came from a code host, rather than text it shows as text. The
   addresses the pull request body embeds need a GitHub session, so the page cannot show them, and

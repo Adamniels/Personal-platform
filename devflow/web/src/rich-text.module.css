@@ -1,0 +1,124 @@
+/* The text of one of the owner's steps, src/rich-text.tsx. Tokens only,
+ * design/DESIGN.md. A reading line wide, its blocks --space-3 apart. */
+.text {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	max-width: var(--reading-max);
+	min-width: 0;
+	color: var(--text);
+	font-size: var(--text-body-lg-size);
+	line-height: var(--text-body-lg-line);
+	overflow-wrap: anywhere;
+}
+
+/* A heading somebody wrote: the interface font at 600, as written, never the
+ * heading font's capitals. */
+.text .heading {
+	margin: var(--space-2) 0 0;
+	color: var(--text);
+	font-family: var(--font-ui);
+	font-size: var(--text-label-size);
+	line-height: var(--text-label-line);
+	font-weight: 600;
+	letter-spacing: normal;
+	text-transform: none;
+}
+
+.text .heading:first-child {
+	margin-top: 0;
+}
+
+.paragraph {
+	margin: 0;
+}
+
+.text a {
+	color: var(--info);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.text code {
+	padding: 0 var(--space-1);
+	border-radius: var(--radius-xs);
+	background: var(--surface-2);
+	font-family: var(--font-mono);
+	font-size: 0.875em;
+}
+
+.list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	margin: 0;
+	padding-left: var(--space-6);
+}
+
+/* A task list's box stands where its bullet would. */
+.tasks {
+	padding-left: 0;
+	list-style: none;
+}
+
+.item {
+	min-width: 0;
+}
+
+/* An item with a box: the whole row is its label, so it is one target. */
+.tick {
+	display: inline-flex;
+	align-items: flex-start;
+	gap: 10px;
+	min-height: var(--text-body-lg-line);
+	cursor: pointer;
+}
+
+.box {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	margin: 3px 0 0;
+	accent-color: var(--info);
+	cursor: inherit;
+}
+
+/* Ticked: the completed to do look of "Checkbox". */
+.ticked > span {
+	color: var(--text-3);
+	text-decoration: line-through;
+}
+
+/* A fenced block: an inset block, its code wrapped rather than scrolled, and
+ * Copy on its right. */
+.code {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-3);
+	min-width: 0;
+	padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+}
+
+.pre {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0;
+	padding: var(--space-2) 0;
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	line-height: var(--text-mono-line);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.pre code {
+	padding: 0;
+	background: none;
+	font-size: inherit;
+}
+
+.copy {
+	flex: none;
+}
