@@ -13,6 +13,11 @@ import styles from "./step-list.module.css";
 /** Where a step is: done, the one being worked on, or still to come. */
 export type StepState = "done" | "current" | "to-come";
 
+/** Who has the current step: the user, the default, in the needs you
+ * colours; an agent, in the running colours; or no one, since it stopped, in
+ * the danger colours. */
+export type StepHolder = "you" | "agent" | "stopped";
+
 /** A step's number, from one, by its place in the list. */
 const NumberContext = createContext(0);
 
@@ -51,6 +56,9 @@ export type StepListItemProps = Omit<
 	"children" | "title"
 > & {
 	state: StepState;
+	/** Who has the step while it is current, "you" by default; read only for
+	 * the current step. */
+	holder?: StepHolder;
 	/** The step's title. */
 	title: ReactNode;
 	/** A status label beside the title, such as "Needs you" on the current
@@ -76,6 +84,7 @@ const SAID: Record<StepState, string | null> = {
  * aside and its content. */
 export function StepListItem({
 	state,
+	holder = "you",
 	title,
 	aside,
 	className,
@@ -88,6 +97,7 @@ export function StepListItem({
 		<li
 			className={[styles.step, className].filter(Boolean).join(" ")}
 			data-state={state}
+			data-holder={state === "current" ? holder : undefined}
 			aria-current={state === "current" ? "step" : undefined}
 			{...rest}
 		>

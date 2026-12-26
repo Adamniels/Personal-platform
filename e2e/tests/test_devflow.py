@@ -1737,6 +1737,18 @@ def test_a_features_cards_are_built_in_order(
         check(page)
     capture(page, "devflow-feature-building")
 
+    # Its page: "Built" is current, an agent's, and nothing to press.
+    page.goto(f"/devflow/projects/{project}/features/60")
+    current = _current_step(page)
+    expect(current).to_contain_text("Built")
+    expect(current).to_contain_text("0 of 3 cards are in")
+    expect(current).to_have_attribute("data-holder", "agent")
+    expect(_feature_header(page)).to_contain_text("Being built.")
+    expect(
+        page.get_by_role("list", name="The way to done").get_by_role("button")
+    ).to_have_count(0)
+    _look(page, "feature-building")
+
 
 def test_a_feature_is_read_before_it_is_built(
     page: Page,
@@ -5964,10 +5976,34 @@ def _feature_header(page: Page) -> Locator:
     return page.locator("header").filter(has=page.locator("h1"))
 
 
+def _way(page: Page) -> Locator:
+    """The steps of a feature's way to done, in their order."""
+    return page.get_by_role("list", name="The way to done").locator(":scope > li")
+
+
+def _current_step(page: Page) -> Locator:
+    """The current step of a feature's way to done."""
+    return page.get_by_role("list", name="The way to done").locator(
+        ':scope > li[aria-current="step"]'
+    )
+
+
+def _technical(page: Page) -> Locator:
+    """A feature's "Technical details", opened if it is closed: its links, its
+    head, the branch with its command, the reviews and rounds and its own
+    runs."""
+    fold = page.locator("details").filter(
+        has=page.get_by_text("Technical details", exact=True)
+    )
+    if fold.get_attribute("open") is None:
+        fold.locator("summary").click()
+    return fold
+
+
 def _every_review_and_round(page: Page) -> Locator:
     """Every review and round of a feature, opened in place in its side
     column, newest first."""
-    panel = page.get_by_role("article", name="Reviews and rounds")
+    panel = _technical(page).get_by_role("article", name="Reviews and rounds")
     panel.get_by_role("button", name="Read every review and round").click()
     return panel.get_by_role("list", name="Every review and round")
 
@@ -6026,7 +6062,7 @@ def test_a_features_page_shows_its_cards_and_decisions(
 
     # The branch and the command to check it out, copied with one tap.
     command = f"git fetch origin {FEATURE_BRANCH} && git switch {FEATURE_BRANCH}"
-    checkout = page.get_by_role("region", name="Check out the branch")
+    checkout = _technical(page).get_by_role("region", name="Check out the branch")
     expect(checkout).to_contain_text(command)
     checkout.get_by_role("button", name="Copy the command").click()
     expect(checkout.get_by_role("button", name="Copied")).to_be_visible()
@@ -6347,12 +6383,13 @@ def test_a_finished_feature_gets_its_pull_request(
     assert workers.status == 200, workers.text()
     assert workers.json()["held"] is None
 
-    # The feature's page links to its pull request and says it is reviewed as a
-    # whole next.
+    # The feature's page says it is reviewed as a whole next, and links to its
+    # pull request under its technical details.
     page.goto(f"/devflow/projects/{project}/features/60")
     feature = _feature_header(page)
     expect(feature).to_contain_text("Reviewing")
-    link = feature.get_by_role("link", name=f"Pull request #{pull['number']}")
+    expect(_current_step(page)).to_contain_text("Checked and reviewed")
+    link = _technical(page).get_by_role("link", name=f"Pull request #{pull['number']}")
     expect(link).to_have_attribute("href", pull["url"])
     _look(page, "devflow-feature-pull-request")
 
@@ -6490,7 +6527,7 @@ def test_a_conflict_is_resolved_by_an_agent(
     page.goto(f"/devflow/projects/{project}/features/60")
     feature = _feature_header(page)
     expect(feature).to_contain_text("Reviewing")
-    runs = page.get_by_role("article", name="Its own runs")
+    runs = _technical(page).get_by_role("article", name="Its own runs")
     expect(runs.locator("dt")).to_have_text(["Conflict", "Reading"])
     expect(runs.locator("dd").first).to_contain_text("Succeeded · ")
     _look(page, "devflow-feature-conflict-resolved")
@@ -6787,9 +6824,9 @@ def test_a_feature_is_fixed_after_its_review(
     page.reload()
     expect(_feature_header(page)).to_contain_text("Ready for you")
     expect(
-        page.get_by_role("article", name="Reviews and rounds").get_by_role(
-            "img", name="Fix rounds: 1 of 3 used"
-        )
+        _technical(page)
+        .get_by_role("article", name="Reviews and rounds")
+        .get_by_role("img", name="Fix rounds: 1 of 3 used")
     ).to_be_visible()
     round_one = _every_review_and_round(page).get_by_role(
         "listitem", name="Round 1 of 3"
@@ -6811,7 +6848,7 @@ def test_i_send_the_whole_feature_back(
     page.goto(f"/devflow/projects/{project}/features/60")
     feature = _feature_header(page)
     expect(feature).to_contain_text("Waiting for you")
-    merging = page.get_by_role("article", name="Merging into main")
+    merging = page.get_by_role("main")
     merging.get_by_role("button", name="Send the whole feature back").click()
     said = "Read the branch's head in one place for the card and the end."
     merging.get_by_role(
@@ -6857,9 +6894,10 @@ def _reviewed_feature(
     devflow_world,
     whole: dict,
     titles: tuple[str, ...] = ("Merge the feature",),
+    steps: tuple[str, ...] = (),
 ) -> tuple[str, int, str]:
     """A labelled feature of a card for each of `titles`, 61 onwards, one
-    unless given, carried to its end: each card built and landed in turn,
+    unless given, and after them one of my own steps for each of `steps`, carried to its end: each card built and landed in turn,
     only the first marking a decision for me, main brought in and the
     feature's pull request opened, its whole review answered `whole`, and CI
     green on its head, decided on the next minute. A verdict other than
@@ -6869,9 +6907,18 @@ def _reviewed_feature(
     its head."""
     numbers = [61 + at for at in range(len(titles))]
     world = one_repository()
-    add_issue(world, 60, "The feature's branch", labels=["devflow"], sub_issues=numbers)
+    mine = [61 + len(titles) + at for at in range(len(steps))]
+    add_issue(
+        world,
+        60,
+        "The feature's branch",
+        labels=["devflow"],
+        sub_issues=numbers + mine,
+    )
     for number, title in zip(numbers, titles, strict=True):
         add_issue(world, number, title)
+    for number, title in zip(mine, steps, strict=True):
+        add_issue(world, number, title, labels=["owner-task"])
     add_file(
         world,
         ".devflow/project.json",
@@ -7063,7 +7110,7 @@ def test_a_features_flaky_ci_is_run_again(
     )
     _minute(page, base_url, project)
     page.goto(f"/devflow/projects/{project}/features/60")
-    runs = page.get_by_role("article", name="Its own runs")
+    runs = _technical(page).get_by_role("article", name="Its own runs")
     expect(runs).to_contain_text(
         f"CI failed on ci-ok at {head[:7]} and passed when Dev flow ran its failed"
         " jobs again: a check that fails only sometimes."
@@ -7112,11 +7159,13 @@ def test_a_feature_shows_why_its_ci_failed(
     _fails_for_good(page, base_url, devflow_world, project, head)
 
     page.goto(f"/devflow/projects/{project}/features/60")
-    merging = page.get_by_role("article", name=re.compile("^Merging into"))
+    merging = page.get_by_role("list", name="The way to done")
     section = merging.get_by_role("region", name="Why CI failed")
     expect(section).to_be_visible()
     _assert_why_ci_failed(section)
-    expect(page.get_by_role("article", name="Its own runs")).to_contain_text(
+    expect(
+        _technical(page).get_by_role("article", name="Its own runs")
+    ).to_contain_text(
         f"CI failed on ci-ok at {head[:7]}, and failed again when Dev flow ran its"
         " failed jobs again."
     )
@@ -7183,7 +7232,7 @@ def test_a_feature_shows_what_its_developer_said_about_ci(
     expect(
         page.get_by_text("CI failed: ci-ok; the developer changed nothing")
     ).to_be_visible()
-    merging = page.get_by_role("article", name=re.compile("^Merging into"))
+    merging = page.get_by_role("list", name="The way to done")
     section = merging.get_by_role("region", name="Why CI failed")
     jobs = section.get_by_role("listitem")
     expect(jobs).to_have_count(1)
@@ -7325,6 +7374,102 @@ def test_i_merge_a_feature_into_main(
     _look(page, "devflow-feature-merged")
 
 
+def test_a_feature_is_followed_to_done(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """A feature's page says how far it is from done, and its one button is on
+    the current step: I answer its last decision, merge it, and do my step
+    after it, each from the step that is current, until every step is done."""
+    register_and_log_in(page, invite_code, base_url)
+    project, pull, head = _reviewed_feature(
+        page, base_url, devflow_world, _verdict("approve"), steps=("Tell the family",)
+    )
+    feature_page = f"/devflow/projects/{project}/features/60"
+
+    # Built and approved, with one decision left: "Your decisions" is current,
+    # with Answer the next one, and the merge beside it as a secondary.
+    page.goto(feature_page)
+    expect(_feature_header(page)).to_contain_text(
+        "Built and approved. 1 decision is left before you can merge it."
+    )
+    steps = _way(page)
+    expect(steps).to_have_count(5)
+    expect(steps.nth(4)).to_contain_text("Tell the family")
+    expect(steps.nth(4)).to_contain_text("Can start when the feature is merged")
+    current = _current_step(page)
+    expect(current).to_contain_text("Your decisions")
+    expect(current).to_have_attribute("data-holder", "you")
+    _look(page, "feature-decisions")
+    current.get_by_role("button", name="Answer the next one").click()
+
+    # The decision's page, where it is answered.
+    expect(page.get_by_role("heading", name=ASKED, level=1)).to_be_visible()
+    page.get_by_role("button", name="Keep the agent's choice").click()
+    expect(page.get_by_role("article", name="Your answer")).to_contain_text(
+        "You kept the agent's choice."
+    )
+
+    # Back on the feature, merging is the current step and its one button.
+    page.goto(feature_page)
+    current = _current_step(page)
+    expect(current).to_contain_text("Merge into main")
+    expect(_feature_header(page)).to_contain_text(
+        "Built and approved. It is ready for you to merge into main."
+    )
+    primaries = [
+        button.inner_text()
+        for button in page.get_by_role("button").all()
+        if button.is_visible()
+        and re.search(r"(^|\s)_?primary", button.get_attribute("class") or "")
+    ]
+    assert primaries == ["Merge into main"], primaries
+    _look(page, "feature-ready")
+    current.get_by_role("button", name="Merge into main").click()
+    dialog = page.get_by_role("dialog", name="Merge feature #60 into main?")
+    expect(dialog).to_contain_text(f"Pull request #{pull}")
+    expect(dialog.locator("code")).to_have_text(head[:7])
+    dialog.get_by_role("button", name="Merge").click()
+    expect(page.get_by_text("Merged feature #60")).to_be_visible()
+
+    # Merged, my step after it is current, with Show me how.
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+    page.goto(feature_page)
+    current = _current_step(page)
+    expect(current).to_contain_text("Tell the family")
+    expect(steps.nth(3)).to_have_attribute("data-state", "done")
+    expect(_feature_header(page)).to_contain_text(
+        "Merged into main. One step is left for you: Tell the family."
+    )
+    _look(page, "feature-merged")
+    current.get_by_role("button", name="Show me how").click()
+
+    # The step's page, where it is marked done.
+    expect(page.get_by_role("heading", name="Tell the family", level=1)).to_be_visible()
+    page.get_by_role("article", name="Tell the family").get_by_role(
+        "button", name="Mark as done"
+    ).click()
+    expect(page.get_by_text("This no longer needs you.")).to_be_visible(timeout=15_000)
+
+    # Every step done, and nothing current.
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+    page.goto(feature_page)
+    expect(_feature_header(page)).to_contain_text(
+        "Merged into main, and every step is done."
+    )
+    expect(
+        page.get_by_role("list", name="The way to done").locator(
+            ':scope > li[data-state="done"]'
+        )
+    ).to_have_count(5)
+    expect(_current_step(page)).to_have_count(0)
+
+
 def test_a_feature_merge_says_what_it_does_while_github_is_slow(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
@@ -7345,7 +7490,7 @@ def test_a_feature_merge_says_what_it_does_while_github_is_slow(
 
     page.route(f"**/devflow/api/projects/{project}/features/60/merge", hold)
     page.goto(f"/devflow/projects/{project}/features/60")
-    merging = page.get_by_role("article", name="Merging into main")
+    merging = page.get_by_role("article", name="The way to done")
     merging.get_by_role("button", name="Merge into main").click()
     dialog = page.get_by_role("dialog", name="Merge feature #60 into main?")
     expect(dialog).to_be_visible()
@@ -7614,7 +7759,7 @@ ELEVEN_CARDS = (
 )
 
 
-def test_a_feature_page_puts_merging_first(
+def test_a_feature_page_puts_its_way_to_done_first(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
     register_and_log_in(page, invite_code, base_url)
@@ -7622,7 +7767,8 @@ def test_a_feature_page_puts_merging_first(
         page, base_url, devflow_world, _verdict("approve"), titles=ELEVEN_CARDS
     )
 
-    # The header: its path, the title with its state, its links.
+    # The header: its path, the title with its state, and its line, what the
+    # current step is about.
     page.goto(f"/devflow/projects/{project}/features/60")
     expect(
         page.get_by_role("heading", name="The feature's branch", exact=True, level=1)
@@ -7630,33 +7776,42 @@ def test_a_feature_page_puts_merging_first(
     expect(_path(page).get_by_role("listitem")).to_have_text(
         ["Projects", f"/{NAME}", "/The feature's branch"]
     )
-    expect(page.get_by_role("link", name=f"Pull request #{pull}")).to_be_visible()
+    expect(_feature_header(page)).to_contain_text(
+        "Built and approved. 1 decision is left before you can merge it."
+    )
 
-    # The merge card, before the decisions and the cards: CI, the review and
-    # the decisions as tiles, with the head it merges.
-    merging = page.get_by_role("article", name="Merging into main")
+    # The way to done first, the cards and the decisions beside it, under it
+    # on phone.
+    way = page.get_by_role("article", name="The way to done")
     wants = page.get_by_role("article", name="What the agents want you to know")
     cards = page.get_by_role("article", name="Cards")
-    expect(merging).to_contain_text(f"head {head[:7]}")
-    tiles = merging.get_by_role("list", name="At a glance").get_by_role("listitem")
-    expect(tiles).to_have_count(3)
-    expect(tiles.nth(0)).to_contain_text("Passed")
-    expect(tiles.nth(1)).to_contain_text("Approved")
-    expect(tiles.nth(2)).to_contain_text("0 of 1 answered")
-    expect(merging).to_contain_text(
+    steps = _way(page)
+    expect(steps).to_have_count(4)
+    expect(steps.nth(0)).to_contain_text("11 of 11 cards are in")
+    expect(steps.nth(1)).to_contain_text("CI passed, and the review approved it.")
+    expect(steps.nth(2)).to_contain_text("1 of 1 is left")
+    expect(_current_step(page)).to_contain_text("Your decisions")
+    expect(steps.nth(3)).to_contain_text(
         "Merging confirms 1 decision you have not answered."
     )
-    tops = [box.bounding_box()["y"] for box in (merging, wants, cards)]
-    assert tops == sorted(tops), tops
+    boxes = [box.bounding_box() for box in (way, cards, wants)]
+    if viewport == "phone":
+        tops = [box["y"] for box in boxes]
+        assert tops == sorted(tops), tops
+    else:
+        assert boxes[1]["x"] > boxes[0]["x"] + boxes[0]["width"] - 1, boxes
+        assert boxes[2]["y"] > boxes[1]["y"], boxes
 
-    # Exactly one primary on the page: Merge into main.
+    # Exactly one primary on the page: Answer the next one, with the merge
+    # beside it as a secondary.
     primaries = [
         button.inner_text()
         for button in page.get_by_role("button").all()
         if button.is_visible()
         and re.search(r"(^|\s)_?primary", button.get_attribute("class") or "")
     ]
-    assert primaries == ["Merge into main"], primaries
+    assert primaries == ["Answer the next one"], primaries
+    expect(steps.nth(3).get_by_role("button", name="Merge into main")).to_be_visible()
 
     # The one open decision, a row that opens its page, where it is answered.
     decision = wants.get_by_role("list", name="Decisions for you").get_by_role(
@@ -7668,8 +7823,8 @@ def test_a_feature_page_puts_merging_first(
     expect(decision).to_contain_text("Decide")
     expect(decision.get_by_role("button")).to_have_count(0)
 
-    # The eleven cards in order, all landed, each with Send back: beside its
-    # title on desktop, under it on phone.
+    # The eleven cards in order, all landed, each with Send back under its
+    # title, since the cards stand in the narrower column beside the way.
     expect(cards).to_contain_text("11 of 11 landed")
     expect(cards.get_by_role("img", name="Cards: 11 of 11 landed")).to_be_visible()
     rows = cards.get_by_role("list", name="Cards of the feature").get_by_role(
@@ -7680,22 +7835,20 @@ def test_a_feature_page_puts_merging_first(
         row = rows.nth(at)
         expect(row).to_contain_text(f"#{61 + at}")
         expect(row).to_contain_text("Landed")
-        named = row.get_by_role("link", name=title, exact=True).bounding_box()
-        back = row.get_by_role(
-            "button", name=f"Send back #{61 + at}", exact=True
-        ).bounding_box()
-        if viewport == "phone":
-            assert back["y"] >= named["y"] + named["height"] - 1, (title, named, back)
-        else:
-            assert back["y"] < named["y"] + named["height"], (title, named, back)
-            assert back["x"] > named["x"] + named["width"], (title, named, back)
+        expect(
+            row.get_by_role("button", name=f"Send back #{61 + at}", exact=True)
+        ).to_be_visible()
 
-    # The side column: the branch with its command, and the review.
-    expect(page.get_by_role("article", name="The branch")).to_contain_text(
+    # Folded under Technical details: the links, the head, the branch with
+    # its command, and the review.
+    technical = _technical(page)
+    expect(technical.get_by_role("link", name=f"Pull request #{pull}")).to_be_visible()
+    expect(technical).to_contain_text(head[:7])
+    expect(technical.get_by_role("article", name="The branch")).to_contain_text(
         FEATURE_BRANCH
     )
     expect(
-        page.get_by_role("article", name="Reviews and rounds").get_by_role(
+        technical.get_by_role("article", name="Reviews and rounds").get_by_role(
             "img", name="Fix rounds: 0 of 3 used"
         )
     ).to_be_visible()
@@ -7739,7 +7892,7 @@ def test_merging_warns_when_the_review_did_not_approve(
     feature = _feature_header(page)
     expect(feature).to_contain_text("Waiting for you")
     expect(page.locator("main")).to_contain_text("Review rounds used up")
-    page.get_by_role("article", name="Merging into main").get_by_role(
+    page.get_by_role("article", name="The way to done").get_by_role(
         "button", name="Merge into main"
     ).click()
 

@@ -62,6 +62,37 @@ public sealed class AfterTheMergeTests
         Assert.False(await Ending.Stopped(jobs));
     }
 
+    /// <summary>The owner's own step after every card is his to do once the feature is merged,
+    /// so the app leaves it open; the card beside it is closed as before.</summary>
+    [Fact]
+    public async Task TheOwnersStepIsLeftOpenForHim()
+    {
+        await using var jobs = await Jobs.Jobs.Start(
+        [
+            FeatureJobs.Parent(Ending.Parent, "Dev flow: features", [Ending.First, Ending.Second, 13]),
+            FeatureJobs.Sub(Ending.First, "Read the sub-issues"),
+            FeatureJobs.Sub(Ending.Second, "Show each feature"),
+            FeatureJobs.Sub(13, "Turn on the bucket", labels: ["owner-task"]),
+        ],
+        signIn: true);
+        Assert.Equal("owner_step", (await jobs.Card(13)).State);
+        var head = await FeatureMerging.Reviewed(jobs);
+
+        Assert.Equal(StatusCodes.Status204NoContent, (await FeatureMerging.Merge(jobs, head)).Response.StatusCode);
+        await FeatureMerging.Tell(jobs);
+
+        Assert.False(FeatureMerging.Issue(jobs, Ending.Second).Open);
+        Assert.True(FeatureMerging.Issue(jobs, 13).Open);
+        Assert.Empty(FeatureMerging.AppWritesTo(jobs, 13));
+
+        // Its feature's page names it, open, once the parent is closed and it is no card.
+        await Reviewing.ReadAgain(jobs);
+        var (_, story) = await Built.Get(jobs, FeaturePage.PathOf(jobs.Project));
+        Assert.Equal("merged", (string)story!["state"]!);
+        var step = Assert.Single(story["owner_steps"]!.AsArray())!;
+        Assert.Equal((13, "Turn on the bucket", false), ((int)step["number"]!, (string)step["title"]!, (bool)step["done"]!));
+    }
+
     [Fact]
     public async Task AClosedPullRequestGivesTheCardsBack()
     {

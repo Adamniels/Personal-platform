@@ -6128,8 +6128,15 @@ newest first, each as "A card's page" answers a review, see "Reviewing a feature
 answers them; `ci_failures`, why CI failed for good on each of its own heads, none of its cards',
 as "A card's page" answers them, `current` when it is the commit its branch's watch is at while the
 feature is neither `merged` nor `closed`, each job's `answer` the reply to its `F` label of the
-newest fix of the whole feature that answered that head and succeeded, see "Fixing a feature"; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now
-anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`.
+newest fix of the whole feature that answered that head and succeeded, see "Fixing a feature";
+`owner_steps`, the owner's own steps that come after every card, each `{"number", "title",
+"done"}`: the cards in `owner_step` with no card after them but another of his steps or an ignored
+one, in their order, and, once the feature is merged, the issues under it carrying the project's
+`owner_task_label` that are open, or closed since the merge, done, first, by when they were
+closed; read from `project_issues`, since merging closes the parent and a closed step that never
+started is no card, so a done step's place in the order is not kept, and one closed before the
+merge was one between the cards; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`,
+see "Run now anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`.
 
 **Answering.** `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`
 keeps the answer `fine`, "Keep the agent's choice" on the decision's page, to that decision, in one transaction with what it checks,
@@ -6150,18 +6157,23 @@ so a newer report's decisions are answered again. `migrations/0027_feature_page.
 `pull_request_number`, both or neither, as a card's are.
 
 **The page**, `src/feature.tsx`, is at `/devflow/projects/<id>/features/<number>`, under
-Projects, which the menu marks there, read from the route above as it loads, and laid out as
-`docs/redesign/feature-page.png`: what the owner acts on first, merging and the decisions, then the
-cards, with the branch, the reviews and rounds and the feature's own runs beside them. A feature
-the caller does not have is the `EmptyState` "There is no such feature", with "Go to the project",
-and one that cannot be read an alert. Top to bottom:
+Projects, which the menu marks there, read from the route above as it loads: what matters first and
+in plain words, how far the feature is from done and the one thing the owner can do now, then
+beside it what the feature is made of, and under one fold, closed, the technical details, which
+hold everything the page showed before them, out of the way but never taken away. A feature the
+caller does not have is the `EmptyState` "There is no such feature", with "Go to the project", and
+one that cannot be read an alert. Top to bottom:
 
 - **The header**, the page header, see "The pages": the path "Projects / <project> / <feature>";
   the title as the page title, an item, as it was written; beside it the state's status label, as
-  the project's cards say a state, "Merged" and "Closed" among them; and under it the links "Issue
-  #<number>" and, once there is one, "Pull request #<number>", in a new tab with
-  `rel="noreferrer"` when their address is https and plain text otherwise. Under the header, its
-  reason in body large and "Run now anyway". "Run now anyway" is
+  the project's cards say a state, "Merged" and "Closed" among them; and under it its line, what
+  the current step of the way to done is about, `headline` in `src/feature-way.tsx`: "Being
+  built. 1 of 3 cards are in. Building: #62 <title>.", "Built, and being checked. …", "Built, but
+  CI failed on its head.", "Built and approved. 2 decisions are left before you can merge it.",
+  "Built and approved. It is ready for you to merge into main.", "Merged into main. One step is
+  left for you: <title>.", "Merged into main, and every step is done.", "checked" for "approved"
+  when the newest review did not approve the head. Under the header, its reason in body large and
+  "Run now anyway". "Run now anyway" is
   `RunNowAnyway` of `src/run-now.tsx`, from the route's `run_now`, see "Run now anyway" under
   "Jobs": only while the project is outside its schedules and the feature has something left to
   run, a secondary "Run now anyway" with "Runs this outside the schedule until it has nothing left
@@ -6169,40 +6181,42 @@ and one that cannot be read an alert. Top to bottom:
   run" with a ghost "Back to the schedule"; otherwise nothing. Either reads the page again after,
   with the toast "Running #<n> outside the schedule" once on, and a refusal above in words, as an
   alert.
-- **The merge card**, the `Card` "Merging into <default>", or "Merged into <default>" once it is,
-  the default branch the route answers, "the default branch" before it is watched, with "head
-  <commit>" in mono on its right, the head the merge would name while it is offered and otherwise
-  the commit its branch is at; in attention, `--accent-border`, while the feature is `ready` or
-  `waiting_for_owner`. Three `VerdictTile`s, "At a glance": "CI", "Passed" on the head while the
-  merge is offered or once it is merged, "Not passed", "merging waits for it", otherwise; "The
-  review of the whole feature", the newest review's verdict with whether it covers the head and its
-  open, blocking, findings, or "Not reviewed"; and "Decisions for you", "<answered> of <all>
-  answered", needing the owner while one is open, or "None". Under the tiles, with the head's CI,
-  "Why CI failed" while the head is one whose failed jobs' logs Dev flow read, the route's newest
-  `ci_failures` entry that is `current`, the same `WhyCiFailed` as "A card's page" shows, headed
-  "Why CI failed" in caption style, with "The developer said" and its answer under each job a fix
-  of the whole feature answered, as on a card's page. Then, while the feature is offered for
-  merging, the primary "Merge into <default>", the page's one, see "Merging a feature"; "Send the
-  whole feature back" beside it as a secondary while the feature is `ready` or `waiting_for_owner`
-  with its pull request, which opens a comment box, see "Fixing a feature" under "Reviewing a
-  feature"; and, with a decision open, the mono line from `confirms`, "Merging confirms <n>
-  decisions you have not answered.". With both buttons shown, the line saying why neither can be
-  pressed while GitHub is not linked or its link has expired is said once, under the merge, and
-  both point at it.
+- **"The way to done"**, a `Card` holding the `StepList` of that name, "Step list" in
+  `design/DESIGN.md`, drawn from the story by `wayOf` in `src/feature-way.tsx`. The steps, in
+  order: "Built", "<n> of <m> cards are in", the cards counted as the Cards panel counts them, done
+  once every card is in, or the feature is past building, `reviewing`, `fixing`, `ready`, `merged`
+  or `closed`, or offered for merging; "Checked and reviewed", CI and the review of the whole
+  feature in one sentence, such as "CI passed, and the review approved it." or "CI has not passed
+  on its head yet, and the whole feature is not reviewed yet.", done once merging is offered or the
+  feature is merged, since the offer is Dev flow's word that checking is over, the review's verdict
+  still said; "Your decisions", "<open> of <all> are left" or "All <n> decisions answered", left
+  out when no card ever marked one, done once none is open or the feature is merged; "Merge into
+  <default>"; then each of `owner_steps` by its title, "Can start when the feature is merged"
+  until it is. The current step is the first not done; the others hold one line and no button.
+  Its circle is in the needs you colours only while it is the owner's, in the running colours with
+  what the agent does, "Building", "Reviewing", "Fixing", "Waits for CI", while an agent has it,
+  and in the danger colours when it stopped, with its status label beside its title saying which.
+  Its one button: "Answer the next one", the primary, to the first open decision's page under
+  Needs you; "Merge into <default>", the primary, with the dialog and every rule of "Merging a
+  feature"; "Show me how", the primary, to the step's page under Needs you,
+  `/devflow?item=step/<project>/<number>`, for one of the owner's steps after the cards and for
+  one between them, which holds "Built" back as "<title> is your step before the next card.". An
+  agent's step has none. Merging is offered exactly when the route offers it, with decisions open
+  too: then the merge step holds "Merge into <default>" as a secondary with "Merging confirms <n>
+  decisions you have not answered." beside it, and "Your decisions" keeps the primary. A card
+  that stopped, or was refused as too thin, stands on "Built" in the danger colours, "<title>
+  stopped: <reason>", with "Open #<n>", a link to its item under Needs you; one that waits for the
+  owner, with questions, held or to merge, in the needs you colours, with the same link; CI that
+  failed for good on the head stands on "Checked and reviewed", "CI failed", with "Why CI
+  failed", the same `WhyCiFailed` as "A card's page" shows, and "Open it under Needs you", to the
+  feature's item; a feature waiting for the owner for another reason says it there too. A feature
+  the owner stopped has its current step stopped, "Stopped by you", linking to its item, and a
+  closed one its current step "Closed", "Its pull request was closed without merging, so it is not
+  in <default>.".
 
-Under it a main column and a side column, "Main plus side panel" in `design/DESIGN.md`, the side
-column stacking under the main one on phone. The main column:
+Beside the way to done a side column, "Main plus side panel" in `design/DESIGN.md`, stacking under
+it on phone, holds what the feature is made of:
 
-- **"What the agents want you to know"**, only when a card has a decision for the owner, "<open>
-  open · <answered> answered" in mono on its right, in attention while any is open: the list
-  "Decisions for you", each decision one row, a link to its page under Needs you,
-  `/devflow?item=decision/<project>/<card>/<run>/<position>`, see "A decision's page" under "The
-  pages", the one place a decision is answered; the feature's page has no answer of its own. An
-  open one is an inset: "#<card> · <title>" in mono, its question in body large at weight 500, or
-  what was chosen for a decision from a report stored before decisions had one, and "Decide" in
-  the needs you tone. An answered one is a plain row under its card: its question, or what was
-  chosen, the `done` status "Kept", "Sent back", or "Confirmed by merging" for one merging
-  confirmed, and "answered <when>"; its page shows it as it was answered.
 - **"Cards"**, "<landed> of <all> landed" in mono on its right, an ignored card and the owner's
   step in neither, over a
   steps bar, one step per card, landed, the first not landed current, the rest to do: the list
@@ -6214,11 +6228,30 @@ column stacking under the main one on phone. The main column:
   `--accent-text`. "Send back" is disabled, with why above the list, while GitHub is not linked or
   its link has expired. On phone a row's state and Send back drop to a second line, under the title.
   A card's fix rounds and tokens are on its own page.
+- **"What the agents want you to know"**, only when a card has a decision for the owner, "<open>
+  open · <answered> answered" in mono on its right, in attention while any is open: the list
+  "Decisions for you", each decision one row, a link to its page under Needs you,
+  `/devflow?item=decision/<project>/<card>/<run>/<position>`, see "A decision's page" under "The
+  pages", the one place a decision is answered; the feature's page has no answer of its own. An
+  open one is an inset: "#<card> · <title>" in mono, its question in body large at weight 500, or
+  what was chosen for a decision from a report stored before decisions had one, and "Decide" in
+  the needs you tone. An answered one is a plain row under its card: its question, or what was
+  chosen, the `done` status "Kept", "Sent back", or "Confirmed by merging" for one merging
+  confirmed, and "answered <when>"; its page shows it as it was answered.
 - **"Screenshots"**, only when a card has any, "<n> cards with pictures" on its right: a grid of
   regions "Screenshots of #<card>", each with the card's number and title and its pictures as its
   own page shows them.
 
-The side column:
+- **"Send the whole feature back"**, last, a ghost, while the feature is `ready` or
+  `waiting_for_owner` with its pull request, which opens a comment box, see "Fixing a feature"
+  under "Reviewing a feature"; while GitHub is not linked or its link has expired, why is said
+  under it, and under the merge for the merge.
+
+Under them **"Technical details"**, a `details` closed as the page opens, with: "Issue, pull
+request and head", the links "Issue #<number>" and, once there is one, "Pull request #<number>",
+in a new tab with `rel="noreferrer"` when their address is https and plain text otherwise, the
+head, the one the merge would name while it is offered and otherwise the commit its branch is at,
+in mono, and "Tokens of its own runs", the route's `tokens` and `cache_reads`; then:
 
 - **"The branch"**: "Its branch is made when its first card starts." before it is; "The feature is
   merged, and its branch is no longer watched." once it is merged; and otherwise its name in mono,
@@ -7595,7 +7628,10 @@ it. Its branch is no longer watched, since the watch reads only the branches of 
 `FeatureOutcomes.TellPending` in `OpeningLoop`, after readiness, reads the parent's sub-issues as the
 app and closes each direct sub-issue in the repository still open, as the app with a `Post` key,
 after the comment "Its feature, #<parent>, was merged into `<default>` in #<pull>, so this card is
-closed." The branch is left to GitHub's own setting to delete.
+closed."; one of the owner's own steps, a sub-issue the read found carrying the project's
+`owner_task_label`, is left open, since it is his to do once the feature is merged, by
+`OwnerSteps`, and the feature's way to done shows it current. The branch is left to GitHub's own
+setting to delete.
 
 **A pull request closed without merging.** The read makes the feature `closed`, no reason, and its
 branch is no longer watched. On the next minute each card Dev flow keeps for the feature whose issue

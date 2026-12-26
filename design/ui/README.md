@@ -144,7 +144,9 @@ included, and each follows its entry in section 4 of `DESIGN.md`.
   "Needs you" as on the card. The rail is hidden from assistive technology.
 - `StepList`, with `StepListItem`: `StepList` is an `ol`, so give it an `aria-label` where no
   heading names it, and its items are its direct children, so each knows its number, from one.
-  Each `StepListItem` takes `state`, one of `done`, `current` and `to-come`; `title`; an optional
+  Each `StepListItem` takes `state`, one of `done`, `current` and `to-come`; `holder`, who has the
+  current step, `you` by default, `agent` or `stopped`, which draws its circle in the needs you,
+  running or danger colours; `title`; an optional
   `aside`, such as a status label beside the title; and its content as children: one line of what
   happened when done, the step's content open when current, one line of what comes there when to
   come. The circle is drawn, a check when done and the number otherwise, and hidden from assistive

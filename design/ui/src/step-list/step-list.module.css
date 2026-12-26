@@ -112,3 +112,15 @@
 [data-state="to-come"] .content {
 	color: var(--text-3);
 }
+
+/* The current step an agent has: the running colours, its number in info. */
+[data-state="current"][data-holder="agent"] .mark {
+	background: var(--info-soft);
+	color: var(--info);
+}
+
+/* The current step that stopped: the danger colours, its number in danger. */
+[data-state="current"][data-holder="stopped"] .mark {
+	background: var(--danger-soft);
+	color: var(--danger);
+}

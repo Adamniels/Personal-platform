@@ -2148,6 +2148,26 @@
         ],
         "type": "object"
       },
+      "FeatureOwnerStep": {
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "done"
+        ],
+        "type": "object"
+      },
       "FeatureProgress": {
         "properties": {
           "landed": {
@@ -2236,6 +2256,12 @@
             "format": "int32",
             "type": "integer"
           },
+          "owner_steps": {
+            "items": {
+              "$ref": "#/components/schemas/FeatureOwnerStep"
+            },
+            "type": "array"
+          },
           "pull_request": {
             "oneOf": [
               {
@@ -2321,7 +2347,8 @@
           "default_branch",
           "stopped_by_owner",
           "ci_reruns",
-          "ci_failures"
+          "ci_failures",
+          "owner_steps"
         ],
         "type": "object"
       },

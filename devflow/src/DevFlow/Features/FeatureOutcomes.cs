@@ -13,7 +13,8 @@ namespace DevFlow.Features;
 /// key, once a read found its pull request merged or closed, see <see cref="FeaturePulls"/>. Merged,
 /// the parent was closed by its <c>Closes</c> line, and each card still open, a direct sub-issue of
 /// the parent in this repository as GitHub lists them now, is closed with
-/// <see cref="MergedComment"/>: one the read has stopped keeping since the parent left the list is
+/// <see cref="MergedComment"/>, but for the owner's own steps, his to do once it is merged: one the
+/// read has stopped keeping since the parent left the list is
 /// found that way too. Closed without merging, each card Dev flow kept for the feature whose issue is
 /// closed, as landing in the feature's branch closed it, is opened again with
 /// <see cref="ClosedComment"/>; a sub-issue closed that Dev flow never built is left alone. Before
@@ -77,7 +78,10 @@ public sealed partial class FeatureOutcomes(UserDb database, ICodeHost host, Tim
                 var merged = feature.State == "merged";
                 var due = subIssues
                     .Where(sub => !sub.IsPullRequest && IsHere(repository, sub))
-                    .Where(sub => merged ? sub.Open : !sub.Open && feature.Cards.Contains(sub.Number))
+                    // The owner's own steps, the sub-issues the read found carrying the
+                    // project's owner step label, are his to do once the feature is merged,
+                    // never closed for him, see Boards.OwnerSteps.
+                    .Where(sub => merged ? sub.Open && !feature.Steps.Contains(sub.Number) : !sub.Open && feature.Cards.Contains(sub.Number))
                     .Select(sub => sub.Number)
                     .Distinct()
                     .Order()
@@ -176,7 +180,10 @@ public sealed partial class FeatureOutcomes(UserDb database, ICodeHost host, Tim
             var rows = (await transaction.Connection!.QueryAsync<DueRow>(new CommandDefinition(
                 """
                 SELECT f.id AS Id, f.number AS Number, f.state AS State, f.pull_request_number AS PullRequest, b.branch AS DefaultBranch,
-                       coalesce((SELECT array_agg(c.number ORDER BY c.number) FROM cards c WHERE c.project_id = f.project_id AND c.feature_id = f.id), '{}') AS Cards
+                       coalesce((SELECT array_agg(c.number ORDER BY c.number) FROM cards c WHERE c.project_id = f.project_id AND c.feature_id = f.id), '{}') AS Cards,
+                       coalesce((SELECT array_agg(i.number ORDER BY i.number) FROM project_issues i JOIN project_settings s ON s.project_id = i.project_id
+                                 WHERE i.project_id = f.project_id AND i.parent_number = f.number
+                                   AND EXISTS (SELECT 1 FROM unnest(i.labels) l WHERE lower(l) = lower(s.owner_task_label))), '{}') AS Steps
                 FROM features f
                 JOIN branch_watches b ON b.project_id = f.project_id AND b.feature_id IS NULL
                 WHERE f.project_id = @projectId AND f.state IN ('merged', 'closed') AND f.outcome_told_at IS NULL AND f.pull_request_number IS NOT NULL
@@ -196,7 +203,7 @@ public sealed partial class FeatureOutcomes(UserDb database, ICodeHost host, Tim
                 transaction,
                 cancellationToken: cancellationToken));
             return (project is null ? null : new Repository(project.Installation, project.RepositoryId, project.Owner, project.Name),
-                [.. rows.Select(row => new Due(row.Id, row.Number, row.State, row.PullRequest, row.DefaultBranch, row.Cards.ToHashSet()))]);
+                [.. rows.Select(row => new Due(row.Id, row.Number, row.State, row.PullRequest, row.DefaultBranch, row.Cards.ToHashSet(), row.Steps.ToHashSet()))]);
         }, cancellationToken);
 
     private static bool IsHere(Repository repository, SubIssue sub) =>
@@ -216,7 +223,7 @@ public sealed partial class FeatureOutcomes(UserDb database, ICodeHost host, Tim
     private static partial void LogFailed(ILogger logger, Guid project, int feature, Exception failed);
 
     /// <summary>A feature whose cards are to be told, as read.</summary>
-    private sealed record Due(Guid Id, int Number, string State, int PullRequest, string DefaultBranch, IReadOnlySet<int> Cards);
+    private sealed record Due(Guid Id, int Number, string State, int PullRequest, string DefaultBranch, IReadOnlySet<int> Cards, IReadOnlySet<int> Steps);
 
     /// <summary>A feature as read, set by property: Dapper reads <c>int[]</c> as an array no
     /// constructor parameter matches.</summary>
@@ -233,6 +240,8 @@ public sealed partial class FeatureOutcomes(UserDb database, ICodeHost host, Tim
         public string DefaultBranch { get; init; } = "";
 
         public int[] Cards { get; init; } = [];
+
+        public int[] Steps { get; init; } = [];
     }
 
     private sealed record ProjectRow(long Installation, long RepositoryId, string Owner, string Name);

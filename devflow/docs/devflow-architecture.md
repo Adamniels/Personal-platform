@@ -2447,10 +2447,11 @@ its attention issues.
 
 ### A feature's page
 
-A feature has a page of its own, as a card has, laid out as the mockup's feature page of the spec's
-round 7, and since the redesign as `docs/redesign/feature-page.png`: merging and what the agents
-want the owner to know first, then its cards with their state, every card's screenshots, and its
-branch to try beside them. "Trying a feature is its branch and its screenshots for now": the page
+A feature has a page of its own, as a card has. It first followed the mockup's feature page of the
+spec's round 7, then `docs/redesign/feature-page.png`; since "Find your way around" it starts with
+its way to done, how far it is from done in one look with one button for what the owner can do
+now, then its cards, decisions and screenshots beside it, and its branch, reviews and own runs
+folded under "Technical details", out of the way but never taken away. "Trying a feature is its branch and its screenshots for now": the page
 gives the command that checks the branch out and the pictures the worker took, and runs nothing. A
 card's fix rounds and tokens are on its own page; tokens are shown, not cost, as the spec's round 7
 says.

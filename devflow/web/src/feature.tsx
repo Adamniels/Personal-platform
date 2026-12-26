@@ -12,14 +12,7 @@
 // to check it out, the reviews and fix rounds of the whole feature, and its own runs. Every text
 // came from the code host or an agent and is shown as text. See "A feature's page", "Sending a card
 // back" and "Merging a feature" in devflow/README.md.
-import {
-	Badge,
-	Button,
-	EmptyState,
-	Card as Panel,
-	Status,
-	type StatusTone,
-} from "@platform/ui";
+import { Badge, Button, EmptyState, Card as Panel, Status } from "@platform/ui";
 import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import {
 	type Acting,
@@ -45,20 +38,15 @@ import {
 } from "./card";
 import styles from "./card.module.css";
 import { countsTowardItsFeature, StepsBar, stateWord } from "./cards";
-import {
-	type CiFailure,
-	CiFailureLine,
-	currentCiFailure,
-	ShowWhyCiFailed,
-	WhyCiFailed,
-} from "./ci-failure";
+import { type CiFailure, CiFailureLine, ShowWhyCiFailed } from "./ci-failure";
 import { type CiRerun, CiRerunLine } from "./ci-rerun";
 import { CommentBox } from "./comment-box";
 import { headingOf } from "./decision";
 import { decisionKey } from "./decision-page";
-import { short, type Tile, Tiles } from "./detail";
+import { short } from "./detail";
 import own from "./feature.module.css";
-import { confirms, type FeatureMergeApi, MergeFeature } from "./feature-merge";
+import { type FeatureMergeApi, MergeFeature } from "./feature-merge";
+import { headline, WayToDone, wayOf } from "./feature-way";
 import { Inline } from "./format";
 import { DevflowHeader, nameOf, projectSteps, ToProject } from "./page-header";
 import { Command } from "./project";
@@ -197,19 +185,7 @@ export function FeaturePage({
 			status={
 				state ? <Status tone={state.tone}>{state.word}</Status> : undefined
 			}
-			lede={
-				story ? (
-					<span className={styles.links}>
-						<Link url={story.web_url} label={`Issue #${story.number}`} />
-						{story.pull_request === null ? null : (
-							<Link
-								url={story.pull_request.url}
-								label={`Pull request #${story.pull_request.number}`}
-							/>
-						)}
-					</span>
-				) : undefined
-			}
+			lede={story ? headline(story, wayOf(project, story)) : undefined}
 		/>
 	);
 
@@ -245,29 +221,30 @@ export function FeaturePage({
 			card.screenshots !== null &&
 			(card.screenshots.groups.length > 0 || card.screenshots.note !== null),
 	);
-	// Why CI failed on the head, which stands with its CI in the merge card
-	// while it is the one that failed.
-	const failing = currentCiFailure(story.ci_failures);
 	const unanswered = decisions.filter(
 		({ decision }) => decision.answer === null,
 	).length;
-	const sendBackWhole = canSendBack(
-		story.state,
-		story.pull_request?.number ?? null,
-	) ? (
-		<SendBack
-			projectId={project}
-			number={number}
-			link={link}
-			send={sendBack}
-			acting={acting}
-			on={FEATURE}
-			sentBack={(read: FeatureStory) =>
-				!canSendBack(read.state, read.pull_request?.number ?? null)
-			}
-			lineShownAt={story.merge === null ? undefined : linkLineId}
-		/>
-	) : null;
+	const way = wayOf(project, story);
+	const offer = story.merge;
+	// The merge, with today's dialog and all its rules, where the way to done
+	// offers it: primary on its own step, secondary beside open decisions.
+	const merge = (primary: boolean, after?: ReactNode) =>
+		offer === null ? null : (
+			<MergeFeature
+				project={project}
+				number={number}
+				offer={offer}
+				link={link}
+				api={{ loadFeatureMerge, mergeFeature }}
+				reload={load}
+				acting={acting}
+				on={FEATURE}
+				merged={(read: FeatureStory) => read.state === "merged"}
+				primary={primary}
+				lineId={linkLineId}
+				after={after}
+			/>
+		);
 	return (
 		<>
 			{header}
@@ -299,54 +276,20 @@ export function FeaturePage({
 					reload={load}
 				/>
 			</div>
-			<Panel
-				title={`${story.state === "merged" ? "Merged" : "Merging"} into ${
-					story.merge?.into ?? story.default_branch ?? "the default branch"
-				}`}
-				aside={
-					headOf(story) === null ? undefined : (
-						<span className={styles.aside}>
-							head {short(headOf(story) ?? "")}
-						</span>
-					)
-				}
-				attention={MINE.includes(story.state)}
-				className={styles.panel}
-			>
-				<div className={styles.body}>
-					<Tiles tiles={mergeTiles(story)} />
-					{failing === undefined ? null : <WhyCiFailed failure={failing} />}
-					{story.merge === null ? (
-						sendBackWhole
-					) : (
-						<MergeFeature
-							project={project}
-							number={number}
-							offer={story.merge}
-							link={link}
-							api={{ loadFeatureMerge, mergeFeature }}
-							reload={load}
-							acting={acting}
-							on={FEATURE}
-							merged={(read: FeatureStory) => read.state === "merged"}
-							primary
-							lineId={linkLineId}
-							after={
-								<>
-									{sendBackWhole}
-									{unanswered === 0 ? null : (
-										<span className={own.confirms}>{confirms(unanswered)}</span>
-									)}
-								</>
-							}
-						/>
-					)}
-				</div>
-			</Panel>
-			{/* The main column, then the side column, which stacks under it on
-			    phone. */}
+			{/* The way to done, then beside it what it is made of, which stacks
+			    under it on phone. */}
 			<div className={styles.columns}>
 				<div className={styles.main}>
+					<WayToDone way={way} merge={merge} unanswered={unanswered} />
+				</div>
+				<div className={styles.side}>
+					<CardsPanel
+						project={project}
+						cards={story.cards}
+						link={link}
+						sendBack={(card, comment) => sendBackCard(project, card, comment)}
+						acting={acting}
+					/>
 					{decisions.length === 0 ? null : (
 						<Panel
 							title="What the agents want you to know"
@@ -369,13 +312,6 @@ export function FeaturePage({
 							</ul>
 						</Panel>
 					)}
-					<CardsPanel
-						project={project}
-						cards={story.cards}
-						link={link}
-						sendBack={(card, comment) => sendBackCard(project, card, comment)}
-						acting={acting}
-					/>
 					{pictured.length === 0 ? null : (
 						<Panel
 							title="Screenshots"
@@ -408,23 +344,108 @@ export function FeaturePage({
 							</div>
 						</Panel>
 					)}
-				</div>
-				<div className={styles.side}>
-					<TheBranch story={story} copy={copy} />
-					<ReviewsAndRounds story={story} />
-					{story.runs.length === 0 &&
-					story.ci_reruns.length === 0 &&
-					story.ci_failures.length === 0 ? null : (
-						<OwnRuns
-							runs={story.runs}
-							reruns={story.ci_reruns}
-							failures={story.ci_failures}
-							log={{ project, load: loadRunLog }}
+					{canSendBack(story.state, story.pull_request?.number ?? null) ? (
+						<SendBack
+							projectId={project}
+							number={number}
+							link={link}
+							send={sendBack}
+							acting={acting}
+							on={FEATURE}
+							kind="ghost"
+							sentBack={(read: FeatureStory) =>
+								!canSendBack(read.state, read.pull_request?.number ?? null)
+							}
 						/>
-					)}
+					) : null}
 				</div>
 			</div>
+			<TechnicalDetails
+				story={story}
+				copy={copy}
+				log={{ project, load: loadRunLog }}
+			/>
 		</>
+	);
+}
+
+/** "Technical details", folded and closed as the page opens: the issue and
+ * the pull request, the head and the feature's own tokens, then the branch
+ * with its command, the reviews and rounds, and its own runs with their logs
+ * and why CI failed on older heads. Nothing in it is taken away from the page;
+ * it is only out of the way. */
+function TechnicalDetails({
+	story,
+	copy,
+	log,
+}: {
+	story: FeatureStory;
+	copy: (text: string) => Promise<void>;
+	log: LogSource;
+}) {
+	const head = headOf(story);
+	return (
+		<details className={own.technical}>
+			<summary className={own.technicalSummary}>Technical details</summary>
+			<div className={own.technicalBody}>
+				<Panel title="Issue, pull request and head">
+					<dl className={styles.facts}>
+						<div className={styles.fact}>
+							<dt>Issue</dt>
+							<dd>
+								<Link url={story.web_url} label={`Issue #${story.number}`} />
+							</dd>
+						</div>
+						{story.pull_request === null ? null : (
+							<div className={styles.fact}>
+								<dt>Pull request</dt>
+								<dd>
+									<Link
+										url={story.pull_request.url}
+										label={`Pull request #${story.pull_request.number}`}
+									/>
+								</dd>
+							</div>
+						)}
+						{head === null ? null : (
+							<div className={styles.fact}>
+								<dt>Head</dt>
+								<dd>
+									<code className={styles.code}>{short(head)}</code>
+								</dd>
+							</div>
+						)}
+						<div className={styles.fact}>
+							<dt>Tokens of its own runs</dt>
+							<dd>
+								{tokensLine({
+									tokens: story.tokens,
+									cache_reads: story.cache_reads,
+								}) ?? "None yet"}
+							</dd>
+						</div>
+					</dl>
+				</Panel>
+				<div className={styles.columns}>
+					<div className={styles.main}>
+						<ReviewsAndRounds story={story} />
+						{story.runs.length === 0 &&
+						story.ci_reruns.length === 0 &&
+						story.ci_failures.length === 0 ? null : (
+							<OwnRuns
+								runs={story.runs}
+								reruns={story.ci_reruns}
+								failures={story.ci_failures}
+								log={log}
+							/>
+						)}
+					</div>
+					<div className={styles.side}>
+						<TheBranch story={story} copy={copy} />
+					</div>
+				</div>
+			</div>
+		</details>
 	);
 }
 
@@ -436,10 +457,6 @@ const FEATURE = "feature";
  * decisions' send backs share. */
 const cardKey = (number: number) => `card/${number}`;
 
-/** The states in which the feature is the owner's turn, its merge card in
- * attention. */
-const MINE = ["ready", "waiting_for_owner"];
-
 /** "n things", or "1 thing". */
 function count(n: number, one: string, many = `${one}s`): string {
 	return `${n} ${n === 1 ? one : many}`;
@@ -449,75 +466,6 @@ function count(n: number, one: string, many = `${one}s`): string {
  * offered, otherwise the commit its branch is at; null without either. */
 function headOf(story: FeatureStory): string | null {
 	return story.merge?.head_commit ?? story.branch?.commit ?? null;
-}
-
-/** The merge card's tiles: CI on the head, the review of the whole feature,
- * and the decisions its cards marked for the owner. Merging is offered only
- * once CI passed on the head, so an offer, or a merge made, is CI passing. */
-function mergeTiles(story: FeatureStory): Tile[] {
-	const head = headOf(story);
-	const ci: Tile =
-		story.merge !== null
-			? {
-					label: "CI",
-					tone: "done",
-					status: "Passed",
-					line: `on ${short(story.merge.head_commit)}`,
-				}
-			: story.state === "merged"
-				? {
-						label: "CI",
-						tone: "done",
-						status: "Passed",
-						line: head === null ? "before the merge" : `on ${short(head)}`,
-					}
-				: {
-						label: "CI",
-						tone: "idle",
-						status: "Not passed",
-						line: "merging waits for it",
-					};
-	const newest = story.reviews[0];
-	const review: Tile =
-		newest === undefined
-			? {
-					label: "The review of the whole feature",
-					tone: "idle",
-					status: "Not reviewed",
-					line: "not yet",
-				}
-			: {
-					label: "The review of the whole feature",
-					...toned(verdictWord(newest.verdict)),
-					line: `${newest.current ? "covers the head" : "an older commit"} · ${
-						newest.findings.filter((finding) => finding.blocking).length
-					} open`,
-				};
-	const all = story.cards.flatMap((card) => card.decisions);
-	const answered = all.filter((decision) => decision.answer !== null).length;
-	const decisions: Tile =
-		all.length === 0
-			? {
-					label: "Decisions for you",
-					tone: "done",
-					status: "None",
-					line: "none marked for you",
-				}
-			: {
-					label: "Decisions for you",
-					tone: answered < all.length ? "needs-you" : "done",
-					status: `${answered} of ${all.length} answered`,
-					line: "below",
-				};
-	return [ci, review, decisions];
-}
-
-/** A verdict's word and tone as a tile's status and tone. */
-function toned({ word, tone }: { word: string; tone: StatusTone }): {
-	status: string;
-	tone: StatusTone;
-} {
-	return { status: word, tone };
 }
 
 /** The branch: its name in mono, when it is watched and the command that

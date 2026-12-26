@@ -41,6 +41,7 @@ export { Badge, type BadgeProps } from "./status/badge";
 export { Chip, type ChipProps } from "./status/chip";
 export { Status, type StatusProps, type StatusTone } from "./status/status";
 export {
+	type StepHolder,
 	StepList,
 	StepListItem,
 	type StepListItemProps,

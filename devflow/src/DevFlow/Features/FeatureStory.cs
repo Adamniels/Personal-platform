@@ -86,6 +86,13 @@ public sealed record FeatureCard(
     bool CanSendBack,
     CardSentBack? SentBack);
 
+/// <summary>One of the owner's own steps that comes after every card of a feature, as its page's way
+/// to done names it, see <see cref="FeatureStory.StepsAfter"/>.</summary>
+/// <param name="Number">The issue's number.</param>
+/// <param name="Title">The issue's title as last read, shown as text.</param>
+/// <param name="Done">Whether it is done: its issue is closed.</param>
+public sealed record FeatureOwnerStep(int Number, string Title, bool Done);
+
 /// <summary>What <c>GET /devflow/api/projects/{id}/features/{number}</c> answers: a feature's whole
 /// story so far.</summary>
 /// <param name="Number">Its parent issue's number.</param>
@@ -126,6 +133,8 @@ public sealed record FeatureCard(
 /// <param name="RunNow">What its page says of "Run now anyway", see "Schedules" under "Jobs" in
 /// devflow/README.md; set by its page's route, <see cref="FeatureStory.ForPage"/>, and null where the
 /// story is read for something else.</param>
+/// <param name="OwnerSteps">The owner's own steps that come after every card, see
+/// <see cref="FeatureStory.StepsAfter"/>.</param>
 public sealed record FeatureStoryView(
     int Number,
     string Repository,
@@ -148,6 +157,7 @@ public sealed record FeatureStoryView(
     bool StoppedByOwner,
     IReadOnlyList<CardCiRerun> CiReruns,
     IReadOnlyList<CardCiFailure> CiFailures,
+    IReadOnlyList<FeatureOwnerStep> OwnerSteps,
     Jobs.RunNowState? RunNow = null);
 
 /// <summary>
@@ -301,7 +311,56 @@ public static class FeatureStory
             feature.DefaultBranch,
             feature.StoppedByOwner,
             await CardStory.CiReruns(transaction, projectId, Merging.CiRerunOf.Feature(feature.Number), cancellationToken),
-            await CardCiFailures.Of(transaction, projectId, Merging.CiRerunOf.Feature(feature.Number), feature.State is "merged" or "closed" ? null : feature.BranchCommit, cancellationToken));
+            await CardCiFailures.Of(transaction, projectId, Merging.CiRerunOf.Feature(feature.Number), feature.State is "merged" or "closed" ? null : feature.BranchCommit, cancellationToken),
+            await StepsAfter(transaction, projectId, feature.Id, feature.Number, cards, cancellationToken));
+    }
+
+    /// <summary>
+    /// The owner's own steps that come after every card of the feature: each card in
+    /// <c>owner_step</c> with no card after it in the feature's order but another of his steps or an
+    /// ignored one, in that order; then, once the feature is merged, each issue under it carrying the
+    /// project's owner step label: open, by its number, and before them those closed since, done, by
+    /// when they were closed. Once the parent is closed by the merge its steps are no cards any more,
+    /// and a done one never is, since a closed card that never started is left out, so their place
+    /// in the order is not kept; one closed before the merge was one between the cards, since a step
+    /// after every card can be done only once the feature is merged, see
+    /// <see cref="Boards.OwnerSteps"/>.
+    /// </summary>
+    private static async Task<IReadOnlyList<FeatureOwnerStep>> StepsAfter(
+        NpgsqlTransaction transaction, Guid projectId, Guid featureId, int number, IReadOnlyList<CardRow> cards, CancellationToken cancellationToken)
+    {
+        var open = new List<FeatureOwnerStep>();
+        foreach (var card in Enumerable.Reverse(cards))
+        {
+            if (card.State == CardStore.OwnerStep)
+            {
+                open.Insert(0, new FeatureOwnerStep(card.Number, card.Title, false));
+            }
+            else if (card.State != "ignored")
+            {
+                break;
+            }
+        }
+
+        var issues = await transaction.Connection!.QueryAsync<(int Number, string Title, bool Open)>(new CommandDefinition(
+            """
+            SELECT i.number, i.title, i.open
+            FROM project_issues i
+            JOIN features f ON f.project_id = i.project_id AND f.id = @featureId
+            JOIN project_settings s ON s.project_id = i.project_id
+            WHERE i.project_id = @projectId AND i.parent_number = @number AND f.state = 'merged'
+              AND (i.open OR i.closed_at >= f.changed_at)
+              AND EXISTS (SELECT 1 FROM unnest(i.labels) l WHERE lower(l) = lower(s.owner_task_label))
+              AND NOT EXISTS (SELECT 1 FROM cards c WHERE c.project_id = i.project_id AND c.number = i.number AND c.state <> 'owner_step')
+            ORDER BY i.open, i.closed_at, i.number
+            """,
+            new { projectId, featureId, number },
+            transaction,
+            cancellationToken: cancellationToken));
+        // An open step that is still a card between the cards stays one of those.
+        var between = cards.Select(card => card.Number).Where(card => !open.Any(step => step.Number == card)).ToHashSet();
+        var read = issues.Where(step => !step.Open || !between.Contains(step.Number)).Select(step => new FeatureOwnerStep(step.Number, step.Title, !step.Open)).ToList();
+        return [.. read.Where(step => step.Done), .. open.Where(step => !read.Any(each => each.Number == step.Number)), .. read.Where(step => !step.Done)];
     }
 
     /// <summary>Each merge of the default branch Dev flow made cleanly on the feature's branch, by its

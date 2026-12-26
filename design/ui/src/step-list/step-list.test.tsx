@@ -135,3 +135,37 @@ describe("a step list", () => {
 		expect(numbers).toEqual(["1", "2"]);
 	});
 });
+
+describe("who has the current step", () => {
+	it("is the user by default, and an agent or a stop draw it in their colours", () => {
+		render(
+			<StepList aria-label="Holders">
+				<StepListItem state="current" title="Yours" />
+				<StepListItem state="current" holder="agent" title="An agent's" />
+				<StepListItem state="current" holder="stopped" title="Stopped" />
+				<StepListItem state="to-come" holder="agent" title="Later" />
+			</StepList>,
+		);
+		const steps = within(
+			screen.getByRole("list", { name: "Holders" }),
+		).getAllByRole("listitem");
+		expect(steps.map((step) => step.dataset.holder)).toEqual([
+			"you",
+			"agent",
+			"stopped",
+			undefined,
+		]);
+		expect(rule('[data-state="current"][data-holder="agent"] .mark')).toMatch(
+			/background:\s*var\(--info-soft\)/,
+		);
+		expect(rule('[data-state="current"][data-holder="agent"] .mark')).toMatch(
+			/color:\s*var\(--info\)/,
+		);
+		expect(rule('[data-state="current"][data-holder="stopped"] .mark')).toMatch(
+			/background:\s*var\(--danger-soft\)/,
+		);
+		expect(rule('[data-state="current"][data-holder="stopped"] .mark')).toMatch(
+			/color:\s*var\(--danger\)/,
+		);
+	});
+});
