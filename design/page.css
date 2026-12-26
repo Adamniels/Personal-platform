@@ -87,12 +87,28 @@ body:has(> platform-nav) .page {
   margin: 0;
 }
 
-/* The page title, one per page. */
+/* The page title, one per page: a page of the menu's name, 40 on 40, and 34
+   on 34 on phone. */
 :where(.page) :where(h1) {
   font-size: var(--text-display-size);
   line-height: var(--text-display-line);
   letter-spacing: var(--tracking-display);
   margin-bottom: var(--space-6);
+}
+
+/* The title of a thing somebody wrote a title for, a card, a feature, a
+   topic: the interface font at 600, as it was written, since a long title in
+   capitals is hard to read, 26 on 32, and 22 on 28 on phone, at most
+   --item-title-max wide where there is room. A page opts in by class,
+   <h1 class="item-title">; PageHeader in @platform/ui draws the same. */
+:where(.page) :where(h1.item-title) {
+  max-width: var(--item-title-max);
+  font-family: var(--font-ui);
+  font-size: var(--text-item-size);
+  line-height: var(--text-item-line);
+  letter-spacing: normal;
+  text-transform: none;
+  overflow-wrap: anywhere;
 }
 
 :where(.page) :where(h2) {

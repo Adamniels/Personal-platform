@@ -519,7 +519,14 @@ def test_canary_page_uses_the_platform_values(
     heading = style(page.get_by_role("heading", name="Canary", level=1))
     assert first_family(heading["fontFamily"]) == "Barlow Condensed"
     assert heading["fontSize"] == resolve(page, "--text-display-size", "font-size")
+    # The title of a page in the menu, 40 on 40, and 34 on 34 on a phone; see
+    # "Page header" in section 2 of design/DESIGN.md.
+    assert (heading["fontSize"], heading["lineHeight"]) == ("40px", "40px")
     assert heading["fontWeight"] == "600"
+    page.set_viewport_size(VIEWPORTS["phone"])
+    small = style(page.get_by_role("heading", name="Canary", level=1))
+    assert (small["fontSize"], small["lineHeight"]) == ("34px", "34px")
+    page.set_viewport_size(VIEWPORTS["desktop"])
 
     account = style(page.get_by_role("main").locator("code"))
     assert first_family(account["fontFamily"]) == "JetBrains Mono"
