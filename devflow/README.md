@@ -81,13 +81,16 @@ program that calls it: everything else the tabs will show arrives with later sli
   user's token in the `Authorization` header; `contracts/display/devflow.json` pins its shape, see
   "What a feature exposes for the front page" in `Core/docs/core-architecture.md`. Without a valid
   token, `401` with an empty body.
-- `GET /devflow/api/attention`, `{"attention": true}` or `{"attention": false}`, Dev flow's answer
-  to the nav bar, which draws the dot on Dev flow's link while it is true: true when the caller has
-  something of Dev flow's own that waits, a stopped project among it, or a GitHub link that has
-  expired, which is
-  what the waiting list's `count` counts, or a Claude login `due_soon` or `expired`, which it does
-  not, since the login is not on that tab. It reads the same stored picture and the login, never
-  GitHub. Both
+- `GET /devflow/api/attention`, such as `{"attention": true, "counts": {"/devflow": 3,
+  "/devflow/running": 2}}`, Dev flow's answer to the nav bar. `attention` is true when the waiting
+  list's `count` is above 0, so whenever Waiting for you has something, or a Claude login is
+  `due_soon` or `expired`, which the count leaves out, since the login is not on that tab.
+  `counts` gives, by the path of the page it belongs to, that `count` on `/devflow`, the number the
+  menu draws on Dev flow's row and on "Waiting for you", and `busy_workers` of
+  `GET /devflow/api/running` on `/devflow/running`, the number beside "Running now". A page whose
+  number is 0 is left out, and `counts` with it when both are, so a due login alone is
+  `{"attention": true}`, the dot without a number, and nothing at all is `{"attention": false}`.
+  It reads the same stored picture, the runs and the login, never GitHub. Both
   registries name it as Dev flow's `attention`; the contract every feature's answers to is "The
   attention endpoint" in `High-level/docs/feature-contract.md`. Without a valid token, `401` with an
   empty body.
