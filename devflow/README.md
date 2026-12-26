@@ -176,9 +176,9 @@ The menu marks Projects on all four. An address that names nothing is the header
 the `EmptyState` "There is no such section", and marks no page. Moving to another page scrolls to
 the top and moves the focus to its title, `usePageArrival`.
 
-The page names its section in the top bar's crumb, "Dev flow / " and the section's name, Projects'
-on the four deeper pages, by setting the `crumb` attribute of its `<platform-nav>` whenever the
-address changes.
+The menu marks the page's section, Projects on the four deeper pages, by the `section` attribute
+of its `<platform-nav>`, which `src/app.tsx` sets whenever the address changes; the menu is told no
+name for the page, which names itself in its header.
 
 Above the header, in the fake mode, a strip says "Fake GitHub. Nothing here is real.", in the
 attention style of "Needs you banner" in `design/DESIGN.md`, tokens only, and is not dismissible. It
@@ -385,7 +385,7 @@ with that window changed, through `PUT .../schedules`, going back with an alert 
 ### A project's settings page
 
 `/devflow/projects/<id>/settings`, `SettingsPage` in `src/settings.tsx`, under Projects, which the
-menu marks there, with the crumb "Dev flow / Projects". Its header shows before the projects
+menu marks there. Its header shows before the projects
 answer, and a project the caller does not have is the `EmptyState` "There is no such
 project". It differs from the spec's round 7, which put every setting in one panel on the project's
 page; why is "Projects" in `docs/devflow-architecture.md`.

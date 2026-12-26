@@ -574,7 +574,7 @@ function Frame({
 	const current = deeper
 		? SECTIONS.find((section) => section.key === "projects")
 		: sectionAt(pathname);
-	useCrumb(current);
+	useMenuSection(current);
 	useMenuLinks(isSection);
 	usePageArrival(pathname);
 	const [status, reload] = useStatus(loadStatus);
@@ -695,24 +695,20 @@ function Frame({
 	);
 }
 
-/** Names the page in the top bar: the crumb of the page's `<platform-nav>`,
- * which sits outside the React root in index.html, is "Dev flow / " and the
- * section's name. Where the address names no section the attribute is removed, so the
- * bar shows the name of its link, "Dev flow". See "Navigation" in
- * High-level/docs/platform-architecture.md. Its `section` is the section's
- * path, which marks the page in the menu, a page under a section marking the
- * section, and is removed with the crumb. */
-function useCrumb(current: Section | undefined) {
-	const label = current?.label;
+/** Tells the menu which page to mark: the `section` of the page's
+ * `<platform-nav>`, which sits outside the React root in index.html, is the
+ * section's path, so a page under a section marks the section, and is removed
+ * where the address names none. The page names itself in its own header, so
+ * the menu is given no name. See "Navigation" in
+ * High-level/docs/platform-architecture.md. */
+function useMenuSection(current: Section | undefined) {
 	const path = current?.path;
 	useEffect(() => {
 		const nav = document.querySelector("platform-nav");
 		if (!nav) return;
-		if (label) nav.setAttribute("crumb", `Dev flow / ${label}`);
-		else nav.removeAttribute("crumb");
 		if (path) nav.setAttribute("section", path);
 		else nav.removeAttribute("section");
-	}, [label, path]);
+	}, [path]);
 }
 
 /** Whether a path is one of the sections, which the menu's links then open

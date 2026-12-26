@@ -464,3 +464,21 @@ def expect_page_count(page: Page, path: str, name: str, count: int) -> None:
     else:
         option = page.locator(f"platform-nav #page-select option[value='{path}']")
         expect(option).to_have_text(f"{name} ({count})" if count else name)
+
+
+def expect_menu_drawn(page: Page) -> None:
+    """Waits for the menu's second drawing, once /api/nav has answered, by a
+    feature it names, Review, which the menu holds only from the answer.
+    Nothing about the account is drawn: Settings says who is logged in."""
+    expect(nav_part(page, "Review")).to_be_visible()
+
+
+def open_settings(page: Page, base_url: str) -> None:
+    """Goes to Settings from the menu, as a person would: its row at the
+    menu's bottom on desktop, its tab on phone. Only the one shown is a link a
+    person can press, so the name finds it at either size."""
+    page.get_by_role("navigation", name="Platform").get_by_role(
+        "link", name="Settings", exact=True
+    ).click()
+    expect(page).to_have_url(f"{base_url}/settings")
+    expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()

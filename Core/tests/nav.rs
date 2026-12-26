@@ -1,5 +1,5 @@
 //! `GET /api/nav`, what the shared nav bar renders: the registered features
-//! and who is logged in, for a request with a valid access token, and 401
+//! and nothing about the account, for a request with a valid access token, and 401
 //! with nothing else for any other, since the script fetching it must never
 //! be redirected. The script that renders the bar is in design/, served by
 //! the proxy, not by the core. See "Navigation" in
@@ -105,7 +105,7 @@ async fn account(pool: &PgPool, state: &AppState, email: &str) -> String {
 }
 
 #[tokio::test]
-async fn api_nav_lists_the_features_and_the_user() {
+async fn api_nav_lists_the_features_and_no_account() {
     let db = common::TestDb::new().await;
     let (addr, state) = serve(db.pool.clone(), CANARY).await;
     let token = account(&db.pool, &state, "nav@example.com").await;
@@ -121,7 +121,6 @@ async fn api_nav_lists_the_features_and_the_user() {
         json,
         serde_json::json!({
             "features": [{"name": "Canary", "path": "/canary"}],
-            "user": {"email": "nav@example.com"},
         })
     );
 

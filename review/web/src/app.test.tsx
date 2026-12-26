@@ -122,43 +122,37 @@ describe("the address decides the section, and the page starts with its name", (
 	);
 });
 
-describe("the top bar names the section", () => {
+describe("the menu names no crumb", () => {
 	afterEach(() => {
 		for (const nav of document.querySelectorAll("platform-nav")) nav.remove();
 	});
 
-	function crumb() {
-		return document.querySelector("platform-nav")?.getAttribute("crumb");
-	}
-
-	function withNav() {
+	// The page's own path and title say where it is, so the menu is told
+	// only which page to mark, never a name for a bar that is gone.
+	test("no page sets a crumb on the menu", async () => {
 		document.body.append(document.createElement("platform-nav"));
-	}
-
-	test("the crumb is Review and the section, and follows the menu", async () => {
-		withNav();
 		openAt("/review");
+		const nav = document.querySelector("platform-nav");
 
-		expect(crumb()).toBe("Review / Study");
+		expect(nav?.getAttribute("section")).toBe("/review");
 		fromMenu("/review/cards");
-		await waitFor(() => expect(crumb()).toBe("Review / Cards"));
-	});
-
-	test("a study session is Study's", () => {
-		withNav();
-		openAt("/review/study?deck=1");
-
-		expect(crumb()).toBe("Review / Study");
-	});
-
-	test("an unknown address leaves the bar to name Review", () => {
-		withNav();
-		document.querySelector("platform-nav")?.setAttribute("crumb", "Old");
-		openAt("/review/nothing");
-
-		expect(document.querySelector("platform-nav")?.hasAttribute("crumb")).toBe(
-			false,
+		await waitFor(() =>
+			expect(nav?.getAttribute("section")).toBe("/review/cards"),
 		);
+		expect(nav?.hasAttribute("crumb")).toBe(false);
+	});
+
+	test("no code sets a crumb attribute", () => {
+		const sources = import.meta.glob(
+			["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}"],
+			{ query: "?raw", import: "default", eager: true },
+		) as Record<string, string>;
+
+		expect(Object.keys(sources).length).toBeGreaterThan(0);
+		const naming = Object.entries(sources)
+			.filter(([, source]) => /["'`]crumb["'`]/.test(source))
+			.map(([file]) => file);
+		expect(naming).toEqual([]);
 	});
 });
 

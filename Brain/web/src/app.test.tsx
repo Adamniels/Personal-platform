@@ -220,50 +220,49 @@ describe("a topic, a decision and an item have a path back", () => {
 	});
 });
 
-describe("the top bar names the section", () => {
+/** A press on a page of the menu, as <platform-nav> dispatches it. */
+function goFromMenu(path: string) {
+	act(() => {
+		window.dispatchEvent(
+			new CustomEvent("platform-nav-go", {
+				cancelable: true,
+				detail: { path },
+			}),
+		);
+	});
+}
+
+describe("the menu names no crumb", () => {
 	afterEach(() => {
 		for (const nav of document.querySelectorAll("platform-nav")) nav.remove();
 	});
 
-	function crumb() {
-		return document.querySelector("platform-nav")?.getAttribute("crumb");
-	}
-
-	function withNav() {
+	// The page's own path and title say where it is, so the menu is told
+	// only which page to mark, never a name for a bar that is gone.
+	test("no page sets a crumb on the menu", async () => {
 		document.body.append(document.createElement("platform-nav"));
-	}
-
-	test("the crumb is Memory and the section, and follows the menu", async () => {
-		withNav();
 		openAt("/brain");
+		const nav = document.querySelector("platform-nav");
 
-		expect(crumb()).toBe("Memory / Profile");
-		act(() => {
-			window.dispatchEvent(
-				new CustomEvent("platform-nav-go", {
-					cancelable: true,
-					detail: { path: "/brain/rules" },
-				}),
-			);
-		});
-		await waitFor(() => expect(crumb()).toBe("Memory / Rules"));
-	});
-
-	test("a sub page names the section it belongs to", () => {
-		withNav();
-		openAt("/brain/history/123");
-
-		expect(crumb()).toBe("Memory / History");
-	});
-
-	test("an unknown address leaves the bar to name Memory", () => {
-		withNav();
-		document.querySelector("platform-nav")?.setAttribute("crumb", "Old");
-		openAt("/brain/nothing");
-
-		expect(document.querySelector("platform-nav")?.hasAttribute("crumb")).toBe(
-			false,
+		expect(nav?.getAttribute("section")).toBe("/brain");
+		goFromMenu("/brain/rules");
+		await waitFor(() =>
+			expect(nav?.getAttribute("section")).toBe("/brain/rules"),
 		);
+		expect(nav?.hasAttribute("crumb")).toBe(false);
+	});
+
+	test("no code sets a crumb attribute", () => {
+		const sources = import.meta.glob(
+			["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}"],
+			{ query: "?raw", import: "default", eager: true },
+		) as Record<string, string>;
+
+		expect(Object.keys(sources).length).toBeGreaterThan(0);
+		const naming = Object.entries(sources)
+			.filter(([, source]) => /["'`]crumb["'`]/.test(source))
+			.map(([file]) => file);
+		expect(naming).toEqual([]);
 	});
 });
 

@@ -270,14 +270,13 @@ The proxy serves the script with the rest of `design/`, and the core serves the 
 ```
 GET /design/nav.js  ->  defines <platform-nav>, which fetches /api/nav and renders
 GET /api/nav        ->  { "features": [ {"name": "Wiki", "path": "/wiki", "icon": "book-open", "attention_url": "/wiki/api/attention",
-                            "sections": [ {"name": "Pages", "path": "/wiki"}, {"name": "Recent", "path": "/wiki/recent"} ]} ],
-                          "user": {"email": "..."} }
+                            "sections": [ {"name": "Pages", "path": "/wiki"}, {"name": "Recent", "path": "/wiki/recent"} ]} ] }
 ```
 
 `/api/nav` lists the features in the menu in registry order, each by its display name, its prefix
 and, when its registry entry names them, its `icon`, its `attention_url` and its `sections`, its
-pages in the menu's order, and the logged in account's email; the account id is not in it. A
-feature whose entry says `menu = false`, as Canary's does, is left out. It needs a valid access token and answers
+pages in the menu's order. Nothing about the account is in it: the menu shows no account, and who is
+logged in is read on Settings, which the core renders. A feature whose entry says `menu = false`, as Canary's does, is left out. It needs a valid access token and answers
 anything else with 401 and an empty body, never a redirect, since a script cannot follow one.
 `/design/nav.js`, with `theme.js` and `page.css` beside it, is a plain file the proxy serves like
 the rest of the design folder, revalidated on every load, see "The design folder" in
@@ -299,10 +298,11 @@ The bar's styles live in its shadow root and use the tokens, which the page's ro
 shadow root inherits, so a page that includes the bar links `tokens.css` and `fonts.css`.
 `page.css` holds the page shell of section 2 of `design/DESIGN.md` around the bar, for a page
 that includes `<platform-nav>` as a direct child of `body`: on desktop the whole window, with the
-room for the menu at its left edge and the top bar's height, the bar running to the window's right
-edge and the content column centred in the room beside the menu, and on phone the room for the tab
-bar at the bottom. The room is held before the script runs, so nothing moves when the bar
-draws, and no page changes its markup for it. It also holds the page container
+room for the menu at its left edge and the content column centred in the room beside it, and on
+phone the room for the tab bar at the bottom and, on a page of a part with pages, for the page
+select at the top. The element takes no other room in the page's flow, so every page starts at the
+top of the window with its own path and title. The room is held before the script runs, so nothing
+moves when the bar draws, and no page changes its markup for it. It also holds the page container
 from section 2 of `design/DESIGN.md`, with its headings and the mono font for ids, which a page
 opts into with `<main class="page">`, so a page written without a stylesheet of its own still
 has the platform's layout. `theme.js` runs in the head,
@@ -341,16 +341,19 @@ shows that path itself calls `preventDefault` and goes there through the History
 the same part opens without a reload; otherwise the link works as any link. Dev flow, Review and
 Memory each do so with `useMenuLinks` in their `address.ts`.
 
-The element itself is the top bar above the page: the crumb on the left, and on the right the
-account pill, the first letter of the email and the email, opening a menu with "Settings" and "Log
-out", to its logout page `/auth/logout`: links rather than forms, so the bar still only renders and
-links, and both work from every feature's page without any of them changing. On phone the menu
-goes: the top bar gains the mark, the pill shows the letter alone, the theme toggle moves into its
-menu, and the menu's parts move to a tab bar at the bottom in the menu's order, Home, the features,
-Memory and Settings, which with Dev flow and Review are five tabs, each named in full; past five
-the first four show and More holds the rest, Settings last. A part's pages are a native select
-under the top bar, labelled "Page", full width by the field rule, shown only below 640px and only
-where the part the page is in has pages. It lists them with the page `section` marks chosen, or,
+There is no bar above the page: the menu is the only thing the bar draws on desktop, and every page
+starts at the top of the window with its own path and title, which the page draws itself. The path
+is links, above the title, only on pages deeper than the menu reaches, such as a card's or the
+core's `/settings/agents`; a page of the menu has none, and a page the menu does not hold, as
+Canary's and the logout page, has none either. A React application draws both with `PageHeader`
+from `@platform/ui`; a page with no React, as the core's under Settings, draws the same path with
+the `page-path` class in `page.css`. Who is logged in, the password, the agent keys, the theme and
+logging out are all on Settings. On phone the menu goes: its parts move to a tab bar at the bottom
+in the menu's order, Home, the features, Memory and Settings, which with Dev flow and Review are
+five tabs, each named in full; past five the first four show and More holds the rest, Settings
+last, and the theme button is the one on Settings. A part's pages are a native select at the top
+of the page, labelled "Page", full width by the field rule, shown only below 640px and only where
+the part the page is in has pages, with the page's path and title right under it. It lists them with the page `section` marks chosen, or,
 without it, the page the address is under, and choosing one goes as a press on the page's link in
 the menu does, `platform-nav-go` first. A page of a part with pages carries the attribute
 `sections`, a flag, on its `<platform-nav>` in its HTML, as Dev flow's, Review's and Memory's
@@ -394,13 +397,12 @@ endpoint" in `High-level/docs/feature-contract.md`.
 `current` names what the page is: `home` on the core's front page, `brain` in the memory centre,
 `settings` on the settings page, otherwise the feature's prefix without the slash. Its part is
 marked, its row inverted and, for Home and Settings, the link `aria-current="page"`, and changing
-the attribute, or `section`, re-renders the bar. The optional `crumb` attribute names the page in the top bar, such as
-`crumb="Memory / Rules"`, and is observed like `current`; without it the crumb is the name of the
-link `current` names, and with neither it is empty. It writes every name, the crumb and the email
-as text, and links only to a path that
-starts with `/` and not `//`. When `/api/nav` fails, a 401 or a network error, it shows the mark,
-Home and Memory alone, the links it holds itself: it never redirects and never refreshes the
-session. The core's own pages use it
+the attribute, or `section`, re-renders the bar. The core's pages under Settings carry
+`current="settings"`, so Settings is marked on them; a page in no part, as Canary's and the logout
+page, carries no `current`, and nothing is marked. The bar is never told a name for the page: the
+page names itself. It writes every name as text, and links only to a path that starts with `/` and
+not `//`. When `/api/nav` fails, a 401 or a network error, it shows Home, Memory and Settings, the
+links it holds itself: it never redirects and never refreshes the session. The core's own pages use it
 too, see "The core's frontend" in `Core/docs/core-architecture.md`, and leave it off the login and
 registration pages, where nobody is logged in.
 

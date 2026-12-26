@@ -537,9 +537,9 @@ Profile alone carries the line "What the platform knows about you. Correct anyth
 wrong." under it. A topic's, a decision's and an item's page draw their own header, the title as it
 was written, with the path "Knowledge / <topic>", "History / <decision>" or "Everything / <item>".
 Going to another page scrolls to the top and moves the focus to its title, `usePageArrival`. The
-page names its section in the top bar's crumb, "Memory / Profile", a
-section's own page naming the section it belongs to, by setting the `crumb` attribute of the page's
-`<platform-nav>` from `src/app.tsx`:
+menu marks the page's section, a section's own page marking the section it belongs to, by the
+`section` attribute of the page's `<platform-nav>`, which `src/app.tsx` sets; the menu is told no
+name for the page, which names itself:
 
 | Section    | Address             |
 | ---------- | ------------------- |

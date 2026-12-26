@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import capture, register_and_log_in
+from conftest import capture, expect_menu_drawn, register_and_log_in
 from look import (
     assert_active_is_inverted,
     assert_headings_are_capitals,
@@ -46,11 +46,6 @@ def heading(name: str) -> Callable[[Page], Locator]:
 
 def text(words: str) -> Callable[[Page], Locator]:
     return lambda page: page.get_by_text(words, exact=True)
-
-
-def account(page: Page) -> Locator:
-    """The bar's account pill, drawn once the bar has the account."""
-    return page.get_by_role("button", name=re.compile("@"))
 
 
 # Every page of the platform. A page that needs an account is opened as a
@@ -218,7 +213,7 @@ def open_entry(page: Page, entry: Entry, theme: str) -> None:
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
     expect(entry.drawn(page).first).to_be_visible()
     if entry.signed_in:
-        expect(account(page)).to_be_visible()
+        expect_menu_drawn(page)
     page.evaluate("document.fonts.ready.then(() => null)")
 
 
@@ -375,7 +370,7 @@ def test_a_page_starts_with_its_content(
     def check(name: str, path: str, drawn: Locator, shot: str | None) -> None:
         page.goto(path)
         expect(drawn.first).to_be_visible()
-        expect(account(page)).to_be_visible()
+        expect_menu_drawn(page)
         page.evaluate("document.fonts.ready.then(() => null)")
         assert_one_h1(page)
         if viewport == "desktop":

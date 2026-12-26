@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Browser, Locator, Page, expect
 
-from conftest import capture, register_and_log_in
+from conftest import capture, expect_menu_drawn, register_and_log_in
 
 THEMES = ["light", "dark"]
 AXE = Path(__file__).parents[2] / "design/ui/node_modules/axe-core/axe.min.js"
@@ -313,7 +313,7 @@ def test_the_timeline_passes_the_accessibility_check(
     page.reload()
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
     expect(entries(page)).to_have_count(6)
-    expect(page.get_by_role("button", name=re.compile("@"))).to_be_visible()
+    expect_menu_drawn(page)
 
     assert violations(page) == []
     # On phone too, nothing makes the page scroll sideways.

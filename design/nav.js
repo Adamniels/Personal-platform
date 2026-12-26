@@ -8,16 +8,16 @@
 //   <script src="/design/theme.js"></script>
 //   <script src="/design/nav.js" defer></script>
 //   ...
-//   <platform-nav current="brain" section="/brain/rules" crumb="Memory / Rules"></platform-nav>
+//   <platform-nav current="brain" section="/brain/rules"></platform-nav>
 //
 // `current` is `home`, `brain`, `settings` or a feature's prefix without the
 // slash: the part the page is in, whose row is inverted. `section`, optional,
 // is the path of the page the menu marks with aria-current="page", which
 // each application sets, so a page under a section marks the section;
-// without it, the page whose path is the address. `crumb`, optional, names
-// the page in the top bar; without it the crumb is the name of the part
-// `current` names. Changing any of them draws the bar again, which keeps the
-// focus and the menu's scroll where they were.
+// without it, the page whose path is the address. Changing either draws the
+// menu again, which keeps the focus and the menu's scroll where they were.
+// The menu names no page: each page draws its own path and title, at the top
+// of the window.
 //
 // The bar fetches the core's /api/nav and renders, from 640px up, the menu,
 // fixed to the window's left edge from its top to its bottom: the mark and
@@ -31,24 +31,22 @@
 // coming into a part from another opens it. A plain press on a page's link
 // dispatches `platform-nav-go` on window, cancelable, with the path as
 // detail.path: an application that shows the path itself prevents the
-// default and goes there without a reload. The element itself is the top
-// bar, with the crumb and the account pill, whose menu holds "Settings" and
-// "Log out". On phone the menu goes: the top bar gains the mark, Home, the
+// default and goes there without a reload. On phone the menu goes: Home, the
 // features, Memory and Settings become a tab bar fixed to the bottom, in
-// the menu's order, past five the last ones fold under More, and the theme
-// toggle moves into the account menu. Under the top bar, where the part the
+// the menu's order, and past five the last ones fold under More; the theme
+// button is on Settings. At the top of the page, where the part the
 // page is in has pages, a native select labelled "Page" lists them, the
 // current one chosen, and choosing one goes there as a press in the menu
 // does, `platform-nav-go` first. A page of a part with pages carries the
 // attribute `sections`, a flag, so page.css holds the select's room before
 // the script runs and nothing moves when it draws. It renders and links
-// and does nothing else: when /api/nav fails it shows the mark, Home and
-// Memory alone, with Settings on phone, and it never redirects or refreshes
-// the session.
+// and does nothing else: when /api/nav fails it shows Home, Memory and
+// Settings, which it holds itself, and it never redirects or refreshes the
+// session.
 //
 // It also defines <platform-theme>, the theme button on its own, which a
-// page such as /settings puts where it likes: the same code as the bar's
-// toggles, saying "Light mode" or "Dark mode", the mode it changes to.
+// page such as /settings puts where it likes: the same code as the menu's
+// toggle, saying "Light mode" or "Dark mode", the mode it changes to.
 //
 // Once it has drawn, it asks each feature that names an attention address,
 // `attention_url` in /api/nav, whether something there needs the person, and
@@ -70,15 +68,13 @@
 // Plain JavaScript with no build step and no dependency. Its styles live in
 // its shadow root and use the tokens, which the page's root defines and the
 // shadow root inherits. Every value from the endpoint is set with
-// textContent, since names and the email are data.
+// textContent, since names are data.
 
 (() => {
   // The same key theme.js reads before the page paints.
   const THEME_KEY = "platform-theme";
   // At most this many tabs on phone; past it, the first four and More.
   const MAX_TABS = 5;
-  // The account pill shows the email cut at this many characters.
-  const EMAIL_SHOWN = 24;
   // An attention answer is remembered under this prefix and the address, in
   // sessionStorage, so it ends with the tab and another account on the same
   // browser never sees it, and is used without asking for this long.
@@ -232,7 +228,6 @@
   const STYLE = `
     :host {
       display: block;
-      min-height: var(--top-bar-h);
       font-family: var(--font-ui);
       font-size: var(--text-body-size);
       line-height: var(--text-body-line);
@@ -263,7 +258,7 @@
       height: 20px;
     }
 
-    /* The mark, linking to the front page. */
+    /* The mark, beside "Platform" at the top of the menu. */
     .mark {
       box-sizing: border-box;
       flex: none;
@@ -475,18 +470,18 @@
       }
     }
 
-    /* The phone's select of the part's pages, under the top bar, by the
-       field rule of section 4 of DESIGN.md: the label "Page" above it in
+    /* The phone's select of the part's pages, at the top of the page, by
+       the field rule of section 4 of DESIGN.md: the label "Page" above it in
        caption style, the native select full width at --control-h. Its room
        is held by page.css before the script runs, on a page that carries
-       the attribute sections, and it is exactly that high: the label's line,
-       --space-1 and --control-h. */
+       the attribute sections, and it is exactly that high: --page-pad above
+       it, the label's line, --space-1 and --control-h. */
     .pick {
       box-sizing: border-box;
       display: flex;
       flex-direction: column;
       gap: var(--space-1);
-      padding: 0 var(--page-pad);
+      padding: var(--page-pad) var(--page-pad) 0;
     }
     .pick label {
       display: block;
@@ -517,85 +512,14 @@
       }
     }
 
-    /* The top bar, the element itself in the page's flow, so it runs from
-       right of the menu to the window's right edge less the shell's pad:
-       the crumb, and the account pill on the right. It sits on the ground. */
-    .top {
-      box-sizing: border-box;
-      height: var(--top-bar-h);
-      display: flex;
-      align-items: center;
-      gap: var(--space-3);
-    }
-    .top > .mark {
-      display: none;
-    }
-    .crumb {
-      flex: 1;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-family: var(--font-mono);
-      font-size: var(--text-mono-size);
-      line-height: var(--text-mono-line);
-      text-transform: uppercase;
-      color: var(--text-3);
-    }
-    .user {
-      position: relative;
-      flex: none;
-      display: flex;
-    }
-    .pill {
-      box-sizing: border-box;
-      position: relative;
-      height: 44px;
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-2);
-      padding: 0 var(--space-4) 0 var(--space-1);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-full);
-      background: var(--surface);
-      color: var(--text);
-      font-weight: 500;
-    }
-    .pill:hover,
-    .pill[aria-expanded="true"] {
-      background: var(--surface-2);
-    }
-    .avatar {
-      flex: none;
-      width: 34px;
-      height: 34px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: var(--radius-full);
-      background: var(--surface-3);
-      font-weight: 600;
-    }
-    .email {
-      white-space: nowrap;
-    }
     /* The words for a number, read out with the name and never shown. */
     .said {
       font-size: 0;
       line-height: 0;
       vertical-align: top;
     }
-    /* Read out, never shown. */
-    .unseen {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
 
-    /* A list that opens from a button: the account menu, and More on phone. */
+    /* A list that opens from a button: More on phone. */
     .popover {
       box-sizing: border-box;
       position: absolute;
@@ -625,40 +549,11 @@
     .popover :is(a, button):hover {
       background: var(--surface-2);
     }
-    .menu {
-      top: calc(100% + var(--space-1));
-      right: 0;
-    }
-    /* The theme toggle is in the account menu on phone only. */
-    .menu > .theme-item {
-      display: none;
-    }
-
-    /* Phone: no menu. The top bar gains the mark and the pill is the
-       avatar alone; the links are a tab bar fixed to the bottom, and the
-       theme toggle moves into the account menu. */
+    /* Phone: no menu. The links are a tab bar fixed to the bottom. */
     @media (max-width: 639.98px) {
       .side {
         display: none;
       }
-      .top {
-        padding: 0 var(--page-pad);
-      }
-      .top > .mark {
-        display: flex;
-        width: 40px;
-        height: 40px;
-      }
-      .pill {
-        padding: 0 var(--space-1);
-      }
-      .email {
-        display: none;
-      }
-      .menu > .theme-item {
-        display: block;
-      }
-
       .links {
         box-sizing: border-box;
         position: fixed;
@@ -1091,7 +986,7 @@
 
   // A button that switches between light and dark: `draw` fills it for the
   // theme a press would switch to. Every theme button on the page is one of
-  // these, the menu's, the account menu's and <platform-theme>, so there is
+  // these, the menu's and <platform-theme>, so there is
   // one implementation; a press tells the others by THEME_EVENT, so each
   // shows what a press of it would do now.
   const themeButton = (className, draw, signal) => {
@@ -1115,7 +1010,7 @@
   };
 
   // An icon and the mode a press sets, "Light mode" or "Dark mode": the
-  // account menu's button on phone, and <platform-theme>.
+  // menu's button, and <platform-theme>.
   const MODE_NAMES = { light: "Light mode", dark: "Dark mode" };
   const drawWords = (button, next) => {
     button.replaceChildren(
@@ -1143,7 +1038,7 @@
   }
 
   class PlatformNav extends HTMLElement {
-    static observedAttributes = ["current", "crumb", "section"];
+    static observedAttributes = ["current", "section"];
 
     #contents = null;
     #loading = false;
@@ -1360,43 +1255,6 @@
       );
     }
 
-    // The account pill: the email's first letter in the avatar and, on
-    // desktop, the email cut at EMAIL_SHOWN characters. Its name is the
-    // whole email.
-    #userMenu(email, signal) {
-      const characters = Array.from(email);
-      const shown =
-        characters.length > EMAIL_SHOWN
-          ? `${characters.slice(0, EMAIL_SHOWN).join("")}…`
-          : email;
-      // What shows, the letter and the cut email, is hidden from a reader,
-      // who hears the whole email instead. A name from the content rather
-      // than an aria-label, which a cut word would not match.
-      const hidden = (node) => {
-        node.setAttribute("aria-hidden", "true");
-        return node;
-      };
-      const button = element(
-        "button",
-        { type: "button", class: "pill", "aria-controls": "user-menu" },
-        hidden(text("span", "avatar", (characters[0] ?? "").toUpperCase())),
-        hidden(text("span", "email", shown)),
-        text("span", "unseen", email),
-      );
-      button.title = email;
-      const link = (name, href) => element("li", {}, element("a", { href }, name));
-      const list = element(
-        "ul",
-        { id: "user-menu", class: "popover menu" },
-        link("Settings", "/settings"),
-        link("Log out", "/auth/logout"),
-        element("li", { class: "theme-item" }, themeButton("", drawWords, signal)),
-      );
-      const wrapper = element("div", { class: "user" }, button, list);
-      this.#disclosure(wrapper, button, list, signal);
-      return wrapper;
-    }
-
     // The phone's tabs, in the menu's order: Home, the features, Memory and
     // Settings.
     #tabs(entries) {
@@ -1445,15 +1303,6 @@
         links.append(item);
       }
       return links;
-    }
-
-    // The crumb: the page's own, or else the name of the link `current`
-    // names, or else nothing.
-    #crumb(entries) {
-      if (this.hasAttribute("crumb")) {
-        return this.getAttribute("crumb");
-      }
-      return entries.find((entry) => entry.here)?.name ?? "";
     }
 
     // The path of the part the page is in, by `current`, or null: "/" for
@@ -1704,31 +1553,11 @@
       const { signal } = this.#listeners;
       const entries = this.#entries();
 
-      // The mark of the top bar on phone.
-      const mark = () =>
-        element(
-          "a",
-          { class: "mark", href: "/", "aria-label": "Platform" },
-          icon("box"),
-        );
-
-      const top = element(
-        "div",
-        { class: "top" },
-        mark(),
-        text("span", "crumb", this.#crumb(entries)),
-      );
-      const email = this.#contents?.user?.email;
-      if (typeof email === "string") {
-        top.append(this.#userMenu(email, signal));
-      }
-
       const nav = element(
         "nav",
         { "aria-label": "Platform" },
         this.#side(entries, signal),
         this.#links(this.#tabs(entries), signal),
-        top,
       );
       const pick = this.#pick(entries);
       if (pick) {

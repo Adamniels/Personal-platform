@@ -1,6 +1,7 @@
 """The shared nav bar, `<platform-nav>` from /design/nav.js, on the core's
-pages: the menu and the top bar on desktop, the top bar and the tab bar on
-phone, and the page shell from /design/page.css around them. See
+pages: the menu on desktop, the tab bar and the page select on phone, and the
+page shell from /design/page.css around them, with no top bar: each page
+starts at the top of the window with its own path and title. See
 "Navigation" in High-level/docs/platform-architecture.md and sections 2 and
 3 of design/DESIGN.md.
 
@@ -16,7 +17,13 @@ import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import VIEWPORTS, WIDE, capture, register_and_log_in
+from conftest import (
+    VIEWPORTS,
+    WIDE,
+    capture,
+    expect_menu_drawn,
+    register_and_log_in,
+)
 
 THEMES = ["light", "dark"]
 TOKENS = Path(__file__).parents[2] / "design/tokens.css"
@@ -163,8 +170,8 @@ def dark_value(token: str) -> str:
     return value.group(1).strip()
 
 
-def nav_answer(features: list[dict], email: str = "someone@example.com") -> dict:
-    return {"features": features, "user": {"email": email}}
+def nav_answer(features: list[dict]) -> dict:
+    return {"features": features}
 
 
 def nav(page: Page) -> Locator:
@@ -220,22 +227,10 @@ def side(page: Page) -> Locator:
     return page.locator("platform-nav .side")
 
 
-def top_bar(page: Page) -> Locator:
-    return page.locator("platform-nav .top")
-
-
-def crumb(page: Page) -> Locator:
-    return page.locator("platform-nav .crumb")
-
-
-def pill(page: Page, email: str) -> Locator:
-    return nav(page).get_by_role("button", name=email, exact=True)
-
-
-def drawn(page: Page, email: str) -> None:
+def drawn(page: Page) -> None:
     """Waits for the bar's second drawing, once /api/nav has answered, which
     replaces whatever a box measured before it would read."""
-    expect(pill(page, email)).to_be_visible()
+    expect_menu_drawn(page)
 
 
 def color_of_icon(link: Locator) -> str:
@@ -283,8 +278,8 @@ def add_tall_content(page: Page) -> Locator:
 def test_the_bar_holds_the_mark_home_memory_and_the_features(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
-    email = register_and_log_in(page, invite_code, base_url)
-    drawn(page, email)
+    register_and_log_in(page, invite_code, base_url)
+    drawn(page)
 
     shown = items(page)
     expect(shown).to_have_text(in_order(page, FEATURES))
@@ -294,13 +289,14 @@ def test_the_bar_holds_the_mark_home_memory_and_the_features(
         expect(link).to_have_accessible_name(re.compile(rf"^{name}"))
         if link.evaluate("el => el.tagName") == "A":
             expect(link).to_have_attribute("href", hrefs[name])
-    # One mark shows, linking home: at the top of the menu on desktop, in the
-    # top bar on phone.
+    # One mark shows, linking home, at the top of the menu on desktop; on
+    # phone none, since the tab bar holds Home and the page starts at the top.
     mark = nav(page).get_by_role("link", name="Platform", exact=True)
-    expect(mark).to_have_count(1)
-    expect(mark).to_have_attribute("href", "/")
+    expect(mark).to_have_count(1 if wide(page) else 0)
+    if wide(page):
+        expect(mark).to_have_attribute("href", "/")
     expect(page.get_by_role("heading", name="Home", level=1)).to_be_visible()
-    # Never makes the page scroll sideways, however long the email.
+    # Never makes the page scroll sideways.
     scroll_width = page.evaluate("document.documentElement.scrollWidth")
     assert scroll_width <= page.viewport_size["width"]
     if viewport == "phone":
@@ -324,8 +320,8 @@ def test_the_bar_holds_the_mark_home_memory_and_the_features(
 def test_the_active_item_is_inverted(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
-    email = register_and_log_in(page, invite_code, base_url)
-    drawn(page, email)
+    register_and_log_in(page, invite_code, base_url)
+    drawn(page)
     accent = resolve(page, "--accent-border", "color")
 
     home = item(page, "Home")
@@ -354,15 +350,16 @@ def test_the_active_item_is_inverted(
         assert style["outlineStyle"] == "none" or style["outlineColor"] != accent
 
     # The mark links home too, but is not the active item.
-    mark = nav(page).get_by_role("link", name="Platform", exact=True)
-    expect(mark).not_to_have_attribute("aria-current", "page")
+    if wide(page):
+        mark = nav(page).get_by_role("link", name="Platform", exact=True)
+        expect(mark).not_to_have_attribute("aria-current", "page")
 
 
 def test_changing_current_moves_the_mark(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
-    email = register_and_log_in(page, invite_code, base_url)
-    drawn(page, email)
+    register_and_log_in(page, invite_code, base_url)
+    drawn(page)
     home = item(page, "Home")
     review = item(page, "Review")
     expect(review).to_be_visible()
@@ -374,168 +371,147 @@ def test_changing_current_moves_the_mark(
     expect(home).not_to_have_class(re.compile(r"\bhere\b"))
 
 
-def test_the_top_bar_shows_the_crumb(
+# Every page with the menu, each a frontend of its own or the core's, and the
+# pages under Settings and those the menu does not reach.
+TOP_PAGES = [
+    "/",
+    "/settings",
+    "/settings/agents",
+    "/settings/password",
+    "/auth/logout",
+    "/canary",
+    "/brain",
+    "/brain/rules",
+    "/review",
+    "/review/cards",
+    "/devflow",
+    "/devflow/projects",
+]
+# How far from the window's top, or from the page select's bottom on phone,
+# the page's path or title starts at most.
+TOP_ROOM = 40
+
+
+def page_start(page: Page) -> dict:
+    """The box of what the page starts with: its path, where it has one, or
+    else its title, its one h1, or the form card the title heads, as on the
+    logout page. In Dev flow's fake mode, which the tests run, its note
+    "Fake GitHub. Nothing here is real." stands first, with the header right
+    under it, so the page starts with the note."""
+    main = page.get_by_role("main")
+    path = main.get_by_role("navigation", name="Where you are")
+    title = page.get_by_role("heading", level=1)
+    expect(title).to_be_visible()
+    card = main.locator(".form-card").filter(has=title)
+    first = path if path.count() else card if card.count() else title
+    box = first.bounding_box()
+    assert box is not None
+    note = main.locator(":scope > [role=note]", has_text="Fake GitHub")
+    if note.count():
+        above = note.bounding_box()
+        assert above is not None
+        assert (
+            above["y"] + above["height"]
+            <= box["y"]
+            <= (above["y"] + above["height"] + TOP_ROOM)
+        )
+        return above
+    return box
+
+
+def test_the_page_starts_at_the_top(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
-    email = register_and_log_in(page, invite_code, base_url)
-    drawn(page, email)
-    bar_h = size(page, "--top-bar-h")
+    register_and_log_in(page, invite_code, base_url)
 
-    box = top_bar(page).bounding_box()
-    assert box is not None and box["height"] == bar_h
-    style = top_bar(page).evaluate(STYLE)
-    assert style["background"] == "rgba(0, 0, 0, 0)"
-    assert style["borderWidths"] == ["0px"] * 4
+    for path in TOP_PAGES:
+        page.goto(path)
+        drawn(page)
+        # Nothing above the page says where it is a second time: no top bar,
+        # no crumb, no account pill and, on phone, no mark.
+        expect(
+            page.locator(
+                "platform-nav .top, platform-nav .crumb, platform-nav .pill, "
+                "platform-nav .user, platform-nav #user-menu"
+            )
+        ).to_have_count(0)
+        assert page.locator("platform-nav").get_attribute("crumb") is None, path
+        expect(
+            nav(page).get_by_role("link", name="Platform", exact=True)
+        ).to_have_count(1 if wide(page) else 0)
+        page.evaluate("window.scrollTo(0, 0)")
+        start = page_start(page)
+        if wide(page):
+            assert 0 <= start["y"] <= TOP_ROOM, (path, start)
+            continue
+        # On phone, right under the page select where the part has pages.
+        select = page_select(page)
+        above = 0.0
+        if select.count():
+            box = select.bounding_box()
+            assert box is not None
+            above = box["y"] + box["height"]
+            assert box["y"] <= TOP_ROOM + size(page, "--text-caption-line"), path
+        assert above <= start["y"] <= above + TOP_ROOM, (path, start, above)
 
-    # No crumb attribute: the name of the link current names.
-    expect(crumb(page)).to_have_text("Home")
-    style = crumb(page).evaluate(STYLE)
-    assert style["fontFamily"] == resolve(page, "--font-mono", "font-family")
-    assert style["textTransform"] == "uppercase"
-    assert style["color"] == resolve(page, "--text-3", "color")
-    page.locator("platform-nav").evaluate("el => el.setAttribute('current', 'review')")
-    expect(crumb(page)).to_have_text("Review")
-
-    # A long crumb is cut with an ellipsis, on one line.
-    long = "A crumb far longer than the bar has room for " * 6
-    page.locator("platform-nav").evaluate(f"el => el.setAttribute('crumb', '{long}')")
-    expect(crumb(page)).to_have_text(long)
-    style = crumb(page).evaluate(STYLE)
-    assert style["textOverflow"] == "ellipsis" and style["whiteSpace"] == "nowrap"
-    assert crumb(page).evaluate("el => el.scrollWidth > el.clientWidth")
-    assert top_bar(page).bounding_box()["height"] == bar_h
-    scroll_width = page.evaluate("document.documentElement.scrollWidth")
-    assert scroll_width <= page.viewport_size["width"]
-
-    # Neither a crumb nor a current: empty.
-    page.locator("platform-nav").evaluate(
-        "el => { el.removeAttribute('crumb'); el.removeAttribute('current'); }"
-    )
-    expect(crumb(page)).to_have_text("")
+    for path, name in [
+        ("/", "home"),
+        ("/devflow", "dev-flow"),
+        ("/settings/agents", "settings-agents"),
+    ]:
+        page.goto(path)
+        drawn(page)
+        expect(page.get_by_role("heading", level=1)).to_be_visible()
+        page.evaluate("document.fonts.ready.then(() => null)")
+        capture(page, f"no-top-bar-{name}")
 
 
-def test_the_crumb_attribute_names_the_page(
+def test_the_pages_under_settings_have_a_path_back(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
-    email = register_and_log_in(page, invite_code, base_url)
-    drawn(page, email)
-    element = page.locator("platform-nav")
+    register_and_log_in(page, invite_code, base_url)
 
-    element.evaluate("el => el.setAttribute('crumb', 'Memory / Rules')")
-    expect(crumb(page)).to_have_text("Memory / Rules")
-
-    element.evaluate("el => el.setAttribute('crumb', 'Memory / Timeline')")
-    expect(crumb(page)).to_have_text("Memory / Timeline")
-    # Without a reload: the bar the page loaded is still the one showing.
-    assert page.evaluate("performance.getEntriesByType('navigation').length") == 1
-
-    element.evaluate("el => el.removeAttribute('crumb')")
-    expect(crumb(page)).to_have_text("Home")
-
-
-def test_the_account_pill_opens_the_menu(
-    page: Page, invite_code: str, base_url: str, viewport: str
-):
-    email = register_and_log_in(page, invite_code, base_url)
-    button = pill(page, email)
-    expect(button).to_be_visible()
-
-    box = button.bounding_box()
-    assert box is not None and box["height"] == 44
-    style = button.evaluate(STYLE)
-    assert style["radius"] == resolve(page, "--radius-full", "border-top-left-radius")
-    assert style["background"] == resolve(page, "--surface", "background-color")
-    assert style["borders"] == [resolve(page, "--border", "color")] * 4
-    assert style["borderWidths"] == ["1px"] * 4
-
-    avatar = button.locator(".avatar")
-    expect(avatar).to_have_text(email[0].upper())
-    avatar_box = avatar.bounding_box()
-    assert avatar_box is not None
-    assert avatar_box["width"] == 34 and avatar_box["height"] == 34
-    avatar_style = avatar.evaluate(STYLE)
-    assert avatar_style["background"] == resolve(
-        page, "--surface-3", "background-color"
-    )
-    assert avatar_style["radius"] == resolve(
-        page, "--radius-full", "border-top-left-radius"
-    )
-    shown = button.locator(".email")
-    if viewport == "desktop":
-        # The test's email is longer than 24 characters, so it is cut.
-        assert len(email) > 24
-        expect(shown).to_be_visible()
-        expect(shown).to_have_text(email[:24] + "…")
-    else:
-        expect(shown).to_be_hidden()
-
-    # Settings leads to the account's pages, so the menu holds it and Log
-    # out alone. The menu at the side holds Settings and the theme too.
-    account_menu = page.locator("platform-nav .menu")
-    settings = account_menu.get_by_role("link", name="Settings", exact=True)
-    log_out = account_menu.get_by_role("link", name="Log out", exact=True)
-    theme = account_menu.get_by_role("button", name=re.compile("^(Light|Dark) mode$"))
-    menu_links = page.locator("platform-nav .menu a")
-    expect(button).to_have_attribute("aria-expanded", "false")
-    expect(settings).to_be_hidden()
-
-    button.click()
-    expect(button).to_have_attribute("aria-expanded", "true")
-    expect(settings).to_be_visible()
-    expect(settings).to_have_attribute("href", "/settings")
-    expect(log_out).to_be_visible()
-    expect(log_out).to_have_attribute("href", "/auth/logout")
-    expect(menu_links).to_have_text(["Settings", "Log out"])
-    # On phone the theme toggle is in the menu, since there is no menu at the
-    # side, whose bottom holds it on desktop.
-    if viewport == "phone":
-        expect(theme).to_be_visible()
-    else:
-        expect(theme).to_be_hidden()
-
-    menu = page.locator("platform-nav .menu")
-    menu_style = menu.evaluate(STYLE)
-    assert menu_style["background"] == resolve(page, "--surface", "background-color")
-    assert menu_style["borders"] == [resolve(page, "--border", "color")] * 4
-    assert menu_style["radius"] == resolve(
-        page, "--radius-md", "border-top-left-radius"
-    )
-    assert menu_style["shadow"] == resolve(page, "--shadow-1", "box-shadow")
-    row_h = size(page, "--row-h")
-    for item in [settings, log_out, *([theme] if viewport == "phone" else [])]:
-        assert item.bounding_box()["height"] == row_h
-
-    # Escape closes it and gives focus back to the pill.
-    settings.focus()
-    page.keyboard.press("Escape")
-    expect(settings).to_be_hidden()
-    expect(button).to_be_focused()
-    expect(button).to_have_attribute("aria-expanded", "false")
-
-    # A click outside closes it: on the page's left edge, which the menu,
-    # opening to the left from the right edge, never covers.
-    button.click()
-    expect(settings).to_be_visible()
-    page.mouse.click(4, page.viewport_size["height"] // 2)
-    expect(settings).to_be_hidden()
-
-    # So does focus leaving it, past its last item.
-    button.click()
-    expect(settings).to_be_visible()
-    for _ in range(4 if viewport == "phone" else 3):
-        page.keyboard.press("Tab")
-    expect(settings).to_be_hidden()
+    for path, here, title in [
+        ("/settings/agents", "Agent keys", "Agent keys"),
+        ("/settings/password", "Change password", "Change your password"),
+    ]:
+        page.goto(path)
+        drawn(page)
+        where = page.get_by_role("main").get_by_role("navigation", name="Where you are")
+        expect(where).to_have_text(f"Settings/{here}")
+        back = where.get_by_role("link", name="Settings", exact=True)
+        expect(back).to_have_attribute("href", "/settings")
+        expect(where.locator("[aria-current=page]")).to_have_text(f"/{here}")
+        expect(page.get_by_role("heading", level=1)).to_have_text(title)
+        # The look PageHeader gives its path: small, the link in --info.
+        style = where.locator("ol").evaluate(STYLE)
+        assert style["fontSize"] == "13px", path
+        assert style["color"] == resolve(page, "--text-2", "color"), path
+        assert back.evaluate(STYLE)["color"] == resolve(page, "--info", "color")
+        # Settings is the part of the menu they are in.
+        settings = (
+            side(page).get_by_role("link", name="Settings", exact=True)
+            if wide(page)
+            else links_bar(page).get_by_role("link", name="Settings", exact=True)
+        )
+        expect(settings).to_have_attribute("aria-current", "page")
+        back.click()
+        expect(page).to_have_url(f"{base_url}/settings")
+        expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()
 
 
 def test_the_theme_toggle_overrides_the_system_and_is_remembered(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     page.emulate_media(color_scheme="light")
-    email = register_and_log_in(page, invite_code, base_url)
+    register_and_log_in(page, invite_code, base_url)
+    if viewport == "phone":
+        # On phone the theme button is on Settings, the menu's tab.
+        page.goto("/settings")
     root = page.locator("html")
     expect(root).not_to_have_attribute("data-theme", re.compile("."))
     # The bar draws once more when /api/nav answers; press after that.
-    drawn(page, email)
+    drawn(page)
     bg = "getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()"
 
     def press(to: str) -> None:
@@ -543,9 +519,10 @@ def test_the_theme_toggle_overrides_the_system_and_is_remembered(
             # At the bottom of the menu, saying the mode it sets.
             side(page).get_by_role("button", name=f"{to.title()} mode").click()
         else:
-            # On phone, from the account menu.
-            pill(page, email).click()
-            nav(page).get_by_role("button", name=f"{to.title()} mode").click()
+            # On phone, on Settings, in its account card.
+            page.get_by_role("main").get_by_role(
+                "button", name=f"{to.title()} mode"
+            ).click()
 
     press("dark")
     expect(root).to_have_attribute("data-theme", "dark")
@@ -554,7 +531,7 @@ def test_the_theme_toggle_overrides_the_system_and_is_remembered(
     page.reload()
     expect(root).to_have_attribute("data-theme", "dark")
     assert page.evaluate(bg).lower() == dark_value("--bg").lower()
-    drawn(page, email)
+    drawn(page)
 
     press("light")
     expect(root).to_have_attribute("data-theme", "light")
@@ -584,30 +561,18 @@ def test_on_phone_the_links_are_a_tab_bar_at_the_bottom(
     page: Page, invite_code: str, base_url: str
 ):
     page.set_viewport_size(VIEWPORTS["phone"])
-    email = register_and_log_in(page, invite_code, base_url)
-    drawn(page, email)
+    register_and_log_in(page, invite_code, base_url)
+    drawn(page)
     height = page.viewport_size["height"]
 
     # No menu at the side: neither its mark nor its toggle shows.
     expect(side(page)).to_be_hidden()
     expect(page.get_by_role("button", name=re.compile("^Switch to"))).to_have_count(0)
 
-    # The top bar holds the mark, the crumb and the avatar alone.
-    top = top_bar(page)
-    box = top.bounding_box()
-    assert box is not None and box["y"] == 0
-    expect(top.get_by_role("link")).to_have_count(1)
-    expect(top.get_by_role("link", name="Platform", exact=True)).to_be_visible()
-    expect(top.get_by_role("button")).to_have_count(1)
-    expect(top.get_by_role("button", name=email, exact=True)).to_be_visible()
-    expect(crumb(page)).to_be_visible()
-    mark = top.locator(".mark").bounding_box()
-    assert mark is not None and mark["width"] == 40 and mark["height"] == 40
-    for item in [top.locator(".mark"), crumb(page), pill(page, email)]:
-        inner = item.bounding_box()
-        assert inner is not None
-        assert inner["y"] >= box["y"]
-        assert inner["y"] + inner["height"] <= box["y"] + box["height"]
+    # No top bar: the nav holds nothing in the page's flow on a page without
+    # a part's pages, so the page starts at the top of the window.
+    assert page.locator("platform-nav").bounding_box()["height"] == 0
+    expect(nav(page).get_by_role("button")).to_have_count(0)
 
     # The links: a bar fixed to the bottom, with the safe area under it,
     # which is none in the test's browser.
@@ -741,8 +706,8 @@ def page_select(page: Page) -> Locator:
 
 def test_the_phone_has_five_tabs(page: Page, invite_code: str, base_url: str):
     page.set_viewport_size(VIEWPORTS["phone"])
-    email = register_and_log_in(page, invite_code, base_url)
-    drawn(page, email)
+    register_and_log_in(page, invite_code, base_url)
+    drawn(page)
 
     # The menu's parts in its order, its bottom's Settings last, and no More.
     bar = links_bar(page)
@@ -788,13 +753,13 @@ def test_the_page_select_goes_to_every_page(
     page: Page, invite_code: str, base_url: str
 ):
     page.set_viewport_size(VIEWPORTS["phone"])
-    email = register_and_log_in(page, invite_code, base_url)
+    register_and_log_in(page, invite_code, base_url)
     pad = size(page, "--page-pad")
     width = VIEWPORTS["phone"]["width"]
 
     for name, path, names, (chosen, chosen_path) in PARTS_WITH_PAGES:
         page.goto(path)
-        drawn(page, email)
+        drawn(page)
         select = page_select(page)
         expect(select).to_be_visible()
         # The part's pages, in order, the page that is open chosen.
@@ -802,13 +767,13 @@ def test_the_page_select_goes_to_every_page(
         expect(select).to_have_value(path)
         assert select.evaluate("el => el.selectedOptions[0].textContent") == names[0]
 
-        # At the top of the page, under the top bar, full width with the
-        # shell's pad, by the field rule, its label above it.
-        top = top_bar(page).bounding_box()
+        # At the top of the page, the shell's pad below the window's top,
+        # full width with the shell's pad, by the field rule, its label above
+        # it.
         box = select.bounding_box()
         label = nav(page).locator(".pick label").bounding_box()
-        assert top is not None and box is not None and label is not None
-        assert label["y"] >= top["y"] + top["height"], name
+        assert box is not None and label is not None
+        assert label["y"] == pad, name
         assert box["y"] >= label["y"] + label["height"], name
         assert box["x"] == pad and box["width"] == width - 2 * pad, name
         assert box["height"] == size(page, "--control-h"), name
@@ -849,20 +814,19 @@ def test_no_page_select_where_a_part_has_no_pages(
     page: Page, invite_code: str, base_url: str
 ):
     page.set_viewport_size(VIEWPORTS["phone"])
-    email = register_and_log_in(page, invite_code, base_url)
+    register_and_log_in(page, invite_code, base_url)
 
     for path in ["/", "/settings"]:
         page.goto(path)
-        drawn(page, email)
+        drawn(page)
         expect(page_select(page)).to_have_count(0)
-        assert page.locator("platform-nav").bounding_box()["height"] == size(
-            page, "--top-bar-h"
-        ), path
+        # Nothing in the page's flow, so the page starts at the top.
+        assert page.locator("platform-nav").bounding_box()["height"] == 0, path
 
     # Nor on desktop, where the menu holds the pages.
     page.set_viewport_size(VIEWPORTS["desktop"])
     page.goto("/devflow")
-    drawn(page, email)
+    drawn(page)
     expect(page_select(page)).to_be_hidden()
 
 
@@ -878,11 +842,11 @@ def test_the_page_does_not_move_when_the_select_is_drawn(
     page: Page, invite_code: str, base_url: str
 ):
     page.set_viewport_size(VIEWPORTS["phone"])
-    email = register_and_log_in(page, invite_code, base_url)
+    register_and_log_in(page, invite_code, base_url)
 
     for _, path, _, _ in PARTS_WITH_PAGES:
         page.goto(path)
-        drawn(page, email)
+        drawn(page)
         expect(page_select(page)).to_be_visible()
         drawn_at = position(page)
 
@@ -898,7 +862,7 @@ def test_the_page_does_not_move_when_the_select_is_drawn(
         # A handler that answers nothing holds the request.
         page.route("**/api/nav", lambda route: None)
         page.reload()
-        expect(page.locator("platform-nav .top")).to_be_attached()
+        expect(page.locator("platform-nav .side")).to_be_attached()
         assert position(page) == drawn_at, path
         # Unrouting lets the held request go on.
         page.unroute("**/api/nav")
@@ -907,24 +871,21 @@ def test_the_page_does_not_move_when_the_select_is_drawn(
 def test_the_page_content_is_not_covered_by_the_menu_or_either_bar(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
-    email = register_and_log_in(page, invite_code, base_url)
-    drawn(page, email)
+    register_and_log_in(page, invite_code, base_url)
+    drawn(page)
     last = add_tall_content(page)
     first = page.locator("main > :first-child")
     height = page.viewport_size["height"]
 
     page.evaluate("window.scrollTo(0, 0)")
-    top = top_bar(page).bounding_box()
     box = first.bounding_box()
-    assert top is not None and box is not None
-    assert box["y"] >= top["y"] + top["height"]
+    assert box is not None
+    assert box["y"] >= 0
     if viewport == "desktop":
         menu = side(page).bounding_box()
         content = page.locator("main").bounding_box()
         assert menu is not None and content is not None
         assert content["x"] == menu["x"] + menu["width"] + size(page, "--page-pad")
-        # The top bar sits over the content column, not over the menu.
-        assert top["x"] == content["x"]
 
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     box = last.bounding_box()
@@ -941,20 +902,20 @@ def at_width(page: Page, width: int) -> None:
     page.set_viewport_size({"width": width, "height": WIDE["height"]})
 
 
-def open_shell(page: Page, path: str, email: str) -> None:
+def open_shell(page: Page, path: str) -> None:
     page.goto(path)
-    drawn(page, email)
+    drawn(page)
 
 
 def test_the_menu_sits_at_the_window_left_edge(
     page: Page, invite_code: str, base_url: str
 ):
-    email = register_and_log_in(page, invite_code, base_url)
+    register_and_log_in(page, invite_code, base_url)
 
     for width in WIDE_WIDTHS:
         at_width(page, width)
         for path in SHELL_PAGES:
-            open_shell(page, path, email)
+            open_shell(page, path)
             menu_box = side(page).bounding_box()
             assert menu_box is not None
             # Flush with the window's top, left and bottom edges.
@@ -970,39 +931,15 @@ def test_the_menu_sits_at_the_window_left_edge(
     assert side(page).bounding_box() == menu_box
 
 
-def test_account_pill_sits_at_the_window_right_edge(
-    page: Page, invite_code: str, base_url: str
-):
-    email = register_and_log_in(page, invite_code, base_url)
-
-    for width in WIDE_WIDTHS:
-        at_width(page, width)
-        for path in SHELL_PAGES:
-            open_shell(page, path, email)
-            pad = size(page, "--page-pad")
-            menu_box = side(page).bounding_box()
-            top = top_bar(page).bounding_box()
-            account = pill(page, email).bounding_box()
-            name = crumb(page).bounding_box()
-            assert menu_box and top and account and name
-            assert account["x"] + account["width"] == width - pad, (width, path)
-            # The top bar runs from right of the menu, a gap away, to the
-            # window's right edge less the pad, and the crumb comes first.
-            menu_right = menu_box["x"] + menu_box["width"]
-            assert top["x"] == menu_right + pad, (width, path)
-            assert top["x"] + top["width"] == width - pad, (width, path)
-            assert name["x"] == top["x"], (width, path)
-
-
 def test_content_is_centred_beside_the_menu(
     page: Page, invite_code: str, base_url: str
 ):
-    email = register_and_log_in(page, invite_code, base_url)
+    register_and_log_in(page, invite_code, base_url)
 
     for width in [WIDE["width"], VIEWPORTS["desktop"]["width"]]:
         at_width(page, width)
         for path in SHELL_PAGES:
-            open_shell(page, path, email)
+            open_shell(page, path)
             pad = size(page, "--page-pad")
             menu_box = side(page).bounding_box()
             content = page.get_by_role("main").bounding_box()
@@ -1023,19 +960,16 @@ def test_content_is_centred_beside_the_menu(
 
 
 def test_phone_shell_is_unchanged(page: Page, invite_code: str, base_url: str):
-    email = register_and_log_in(page, invite_code, base_url)
+    register_and_log_in(page, invite_code, base_url)
     phone = VIEWPORTS["phone"]
     page.set_viewport_size(phone)
 
     for path in ["/", "/devflow"]:
-        open_shell(page, path, email)
+        open_shell(page, path)
         # No menu at the side: neither its mark nor its toggle shows.
         expect(side(page)).to_be_hidden()
-        # The top bar, the window's full width, with the mark on its left.
-        top = top_bar(page).bounding_box()
-        assert top is not None
-        assert top["x"] == 0 and top["width"] == phone["width"], path
-        expect(top_bar(page).locator(".mark")).to_be_visible()
+        # No top bar and no mark: the page starts at the top.
+        expect(nav(page).get_by_role("link", name="Platform")).to_have_count(0)
         # The tab bar at the bottom, across the window.
         tabs = links_bar(page).bounding_box()
         assert tabs is not None
@@ -1047,8 +981,8 @@ def test_phone_shell_is_unchanged(page: Page, invite_code: str, base_url: str):
 def test_the_page_keeps_the_menus_room_before_the_script_runs(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
-    email = register_and_log_in(page, invite_code, base_url)
-    drawn(page, email)
+    register_and_log_in(page, invite_code, base_url)
+    drawn(page)
     heading = page.get_by_role("heading", name="Home", level=1)
     drawn_at = heading.bounding_box()
 
@@ -1056,13 +990,11 @@ def test_the_page_keeps_the_menus_room_before_the_script_runs(
     page.reload()
 
     expect(heading).to_be_visible()
-    assert page.locator("platform-nav").bounding_box()["height"] == size(
-        page, "--top-bar-h"
-    )
+    assert page.locator("platform-nav").bounding_box()["height"] == 0
     assert heading.bounding_box() == drawn_at
 
 
-def test_the_bar_shows_home_and_memory_alone_when_the_nav_endpoint_fails(
+def test_the_menu_shows_home_memory_and_settings_when_the_nav_endpoint_fails(
     page: Page, invite_code: str, base_url: str
 ):
     register_and_log_in(page, invite_code, base_url)
@@ -1081,14 +1013,13 @@ def test_the_bar_shows_home_and_memory_alone_when_the_nav_endpoint_fails(
         with page.expect_event(event, lambda r: r.url.endswith("/api/nav")):
             page.reload()
 
-        expect(
-            nav(page).get_by_role("link", name="Platform", exact=True)
-        ).to_be_visible()
         expect(items(page)).to_have_text(in_order(page, []))
-        # The mark, Home, Memory and Settings on phone; the mark, Home and
-        # Settings on desktop, where Memory, a part with pages, is a button.
-        expect(nav(page).get_by_role("link")).to_have_count(3 if wide(page) else 4)
-        expect(nav(page).get_by_role("button", name=re.compile("@"))).to_have_count(0)
+        # Home, Memory and Settings on phone; the mark, Home and Settings on
+        # desktop, where Memory, a part with pages, is a button.
+        expect(nav(page).get_by_role("link")).to_have_count(3)
+        settings = nav(page).get_by_role("link", name="Settings", exact=True)
+        expect(settings).to_be_visible()
+        expect(settings).to_have_attribute("href", "/settings")
         # Never sent anywhere: the bar fails quietly where the page is.
         expect(page).to_have_url(f"{base_url}/")
 
@@ -1112,16 +1043,13 @@ def test_a_link_from_the_endpoint_must_be_a_local_path(
         expect(page.get_by_text(name, exact=True)).to_have_count(0)
 
 
-def test_names_and_the_email_are_written_as_text(
-    page: Page, invite_code: str, base_url: str
-):
+def test_names_are_written_as_text(page: Page, invite_code: str, base_url: str):
     register_and_log_in(page, invite_code, base_url)
     markup = '<img src="x" onerror="window.injected = true">'
-    email = "<b>someone</b>@example.com"
     page.route(
         "**/api/nav",
         lambda route: route.fulfill(
-            json=nav_answer([{"name": markup, "path": "/canary"}], email)
+            json=nav_answer([{"name": markup, "path": "/canary"}])
         ),
     )
     page.reload()
@@ -1130,11 +1058,7 @@ def test_names_and_the_email_are_written_as_text(
     expect(bar.get_by_role("link", name=markup, exact=True)).to_have_attribute(
         "href", "/canary"
     )
-    expect(pill(page, email)).to_be_visible()
-    page.locator("platform-nav").evaluate(f"el => el.setAttribute('crumb', '{markup}')")
-    expect(crumb(page)).to_have_text(markup)
     expect(page.locator("platform-nav img")).to_have_count(0)
-    expect(page.locator("platform-nav b")).to_have_count(0)
     assert page.evaluate("window.injected") is None
 
 
@@ -1223,8 +1147,6 @@ def test_the_nav_draws_without_waiting_for_attention(
     page: Page, invite_code: str, base_url: str
 ):
     register_and_log_in(page, invite_code, base_url)
-    # The routed /api/nav's account, which the pill shows.
-    email = nav_answer([])["user"]["email"]
     with_attention(page, [QUIET, WAITING])
     held: list = []
     page.route(ATTENTION, lambda route: held.append(route))
@@ -1235,17 +1157,19 @@ def test_the_nav_draws_without_waiting_for_attention(
     expect(page.locator("platform-nav .dot")).to_have_count(0)
     assert len(held) == 1
 
-    # A menu open when the answer arrives stays open: only the link changes.
-    pill(page, email).click()
-    menu = page.locator("platform-nav .menu").get_by_role("link", name="Settings")
-    expect(menu).to_be_visible()
+    # What has the focus when the answer arrives keeps it, and is the same
+    # element: only the link changes, nothing is drawn again.
+    settings = nav(page).get_by_role("link", name="Settings", exact=True)
+    settings.focus()
+    expect(settings).to_be_focused()
+    settings.evaluate("el => { el.dataset.e2eKept = 'yes'; }")
 
     held[0].fulfill(json={"attention": True})
 
     expect(waiting_link(page).locator(".dot")).to_have_count(1)
     expect(waiting_link(page)).to_have_accessible_name("Waiting, needs you")
-    expect(menu).to_be_visible()
-    expect(pill(page, email)).to_have_attribute("aria-expanded", "true")
+    expect(settings).to_be_focused()
+    expect(settings).to_have_attribute("data-e2e-kept", "yes")
 
 
 def test_an_attention_that_takes_too_long_has_no_dot(
@@ -1409,8 +1333,8 @@ def test_a_page_can_make_the_nav_ask_again(page: Page, invite_code: str, base_ur
 def test_each_feature_shows_its_icon(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
-    email = register_and_log_in(page, invite_code, base_url)
-    drawn(page, email)
+    register_and_log_in(page, invite_code, base_url)
+    drawn(page)
 
     # The names infra/features.toml gives, drawn in the menu on desktop and
     # the tab bar on phone.
@@ -1478,14 +1402,14 @@ def test_the_bar_files_are_served(page: Page):
 def test_the_bar_passes_the_accessibility_check(
     page: Page, invite_code: str, base_url: str, viewport: str, theme: str
 ):
-    email = register_and_log_in(page, invite_code, base_url)
+    register_and_log_in(page, invite_code, base_url)
     # With every part open, so each page's link is checked too.
     page.evaluate(
         """localStorage.setItem("platform-nav-open", JSON.stringify(
             { open: ["/devflow", "/review", "/brain"], in: "/" }))"""
     )
     remember_theme(page, theme)
-    drawn(page, email)
+    drawn(page)
     if viewport == "desktop":
         expect(side(page).locator(".pages:visible")).to_have_count(3)
     page.evaluate("document.fonts.ready.then(() => null)")
@@ -1499,8 +1423,14 @@ def test_the_bar_passes_the_accessibility_check(
     assert page.evaluate(check) == []
     capture(page, f"nav-{theme}")
 
-    pill(page, email).click()
-    account_menu = page.locator("platform-nav .menu")
-    expect(account_menu.get_by_role("link", name="Settings")).to_be_visible()
-    assert page.evaluate(check) == []
-    capture(page, f"nav-user-menu-{theme}")
+    # A page under Settings, its path in the page and Settings marked.
+    page.goto("/settings/agents")
+    drawn(page)
+    page.evaluate("document.fonts.ready.then(() => null)")
+    page.add_script_tag(path=str(AXE))
+    path_check = """() => axe.run({ include: [["platform-nav"], ["main nav"]] })
+        .then(result => result.violations.map(v => ({
+            id: v.id,
+            targets: v.nodes.map(node => node.target.join(" ")),
+        })))"""
+    assert page.evaluate(path_check) == []

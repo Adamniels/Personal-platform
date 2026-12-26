@@ -13,7 +13,14 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import VIEWPORTS, capture, log_in, register, register_and_log_in
+from conftest import (
+    VIEWPORTS,
+    capture,
+    expect_menu_drawn,
+    log_in,
+    register,
+    register_and_log_in,
+)
 from look import (
     assert_active_is_inverted,
     assert_headings_are_capitals,
@@ -310,17 +317,26 @@ def test_the_home_page_cards_follow_the_card_rule(
     assert line["color"] == resolve(page, "--text-2", "color")
 
 
-def test_core_pages_name_their_crumb(page: Page, invite_code: str, base_url: str):
+def test_core_pages_name_no_crumb(page: Page, invite_code: str, base_url: str):
+    """Each of the core's pages says where it is itself, under Settings with
+    its path; none names a crumb for the menu, which draws none."""
     register_and_log_in(page, invite_code, base_url)
-    crumb = page.locator("platform-nav .crumb")
-    for path, name in [
-        ("/settings/password", "Settings / Password"),
-        ("/settings/agents", "Settings / Agents"),
-        ("/auth/logout", "Log out"),
-        ("/", "Home"),
+    nav = page.locator("platform-nav")
+    where = page.get_by_role("main").get_by_role("navigation", name="Where you are")
+    for path, said in [
+        ("/settings/password", "Settings/Change password"),
+        ("/settings/agents", "Settings/Agent keys"),
+        ("/settings", None),
+        ("/auth/logout", None),
+        ("/", None),
     ]:
         open_page(page, path)
-        expect(crumb).to_have_text(name)
+        assert nav.get_attribute("crumb") is None, path
+        expect(page.locator("platform-nav .crumb")).to_have_count(0)
+        if said is None:
+            expect(where).to_have_count(0)
+        else:
+            expect(where).to_have_text(said)
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -623,7 +639,7 @@ def test_the_core_pages_follow_the_look(
     register_and_log_in(page, invite_code, base_url)
     for name, path in SIGNED_IN_PAGES.items():
         open_page(page, path)
-        expect(page.get_by_role("navigation").first).to_be_visible()
+        expect_menu_drawn(page)
         assert_the_look(page, name)
 
     # The front page with a card that needs the person.
@@ -655,5 +671,5 @@ def test_each_page_in_each_theme(
     expect(page).to_have_url(f"{base_url}/")
     for name, path in {**SIGNED_IN_PAGES, "canary": "/canary"}.items():
         open_page(page, path)
-        expect(page.get_by_role("navigation").first).to_be_visible()
+        expect_menu_drawn(page)
         shoot(name)

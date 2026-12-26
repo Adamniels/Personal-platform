@@ -1,5 +1,5 @@
 """The memory centre's frame and every section in the platform's look: the
-crumb in the top bar, the page header, the panel, the inset rows, the card
+page marked in the menu, the page header, the panel, the inset rows, the card
 padding, the type of the sub headings, the card row and the tables of
 design/DESIGN.md, and the three look checks of look.py. See "The memory
 centre" in Brain/README.md.
@@ -8,7 +8,6 @@ Colours and sizes are compared with the token as the page resolves it, as
 test_style.py does, so no value is written here but the row's padding, which
 DESIGN.md gives in pixels."""
 
-import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -16,7 +15,7 @@ from itertools import pairwise
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import go_to_page, register_and_log_in
+from conftest import expect_menu_drawn, go_to_page, register_and_log_in
 from look import (
     assert_active_is_inverted,
     assert_headings_are_capitals,
@@ -197,26 +196,31 @@ def stage_timeline(page: Page) -> None:
         )
 
 
-def test_the_top_bar_names_the_section(page: Page, invite_code: str, base_url: str):
+def test_the_page_names_itself_and_the_menu_marks_it(
+    page: Page, invite_code: str, base_url: str
+):
     open_memory(page, invite_code, base_url)
-    crumb = page.locator("platform-nav .crumb")
-    expect(crumb).to_have_text("Memory / Profile")
+    nav = page.locator("platform-nav")
+    # The title says where the page is, and the menu marks it: no crumb.
+    expect(page.get_by_role("heading", level=1)).to_have_text("Profile")
+    expect(nav).to_have_attribute("section", "/brain")
 
-    # Opening a section moves the crumb with it, without a reload: the mark
+    # Opening a section moves the mark with it, without a reload: the mark
     # set on the window survives.
     page.evaluate("window.notReloaded = true")
     go_to_page(page, "Rules")
     expect(page).to_have_url(f"{base_url}/brain/rules")
-    expect(crumb).to_have_text("Memory / Rules")
+    expect(nav).to_have_attribute("section", "/brain/rules")
     assert page.evaluate("window.notReloaded === true")
 
-    # A sub page names the section it belongs to.
+    # A sub page marks the section it belongs to.
     call(page, "POST", "/topics", {"name": "Postgres"})
     page.goto("/brain/knowledge/postgres")
     expect(
         panel(page, "Knowledge").get_by_role("heading", name="Postgres", level=1)
     ).to_be_visible()
-    expect(crumb).to_have_text("Memory / Knowledge")
+    expect(nav).to_have_attribute("section", "/brain/knowledge")
+    assert nav.get_attribute("crumb") is None
 
 
 def test_the_page_header_follows_the_layout(
@@ -353,8 +357,8 @@ def assert_a_wrapping_card_row(
 
 
 def assert_the_look(page: Page, where: str) -> None:
-    # The bar has drawn with the account, and the toasts have left.
-    expect(page.get_by_role("button", name=re.compile("@"))).to_be_visible()
+    # The menu has drawn with /api/nav's answer, and the toasts have left.
+    expect_menu_drawn(page)
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (
         assert_headings_are_capitals,

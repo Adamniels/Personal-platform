@@ -351,9 +351,9 @@ async fn the_form_never_echoes_a_password() {
     let page = get(addr, PATH, Some(&token)).await;
     assert_eq!(page.status, 200, "{}", page.body);
     let body = &page.body;
-    // The bar without `current`, naming the page's own crumb.
+    // Under Settings, which the menu marks.
     assert!(
-        body.contains(r#"<platform-nav crumb="Settings / Password"></platform-nav>"#),
+        body.contains(r#"<platform-nav current="settings"></platform-nav>"#),
         "{body}"
     );
     assert!(

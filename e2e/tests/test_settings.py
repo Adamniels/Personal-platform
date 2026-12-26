@@ -1,5 +1,5 @@
 """Settings, the core's /settings: the account and the platform's own state on
-one page, reached from the nav's account menu, leading to each account page
+one page, reached from the menu, leading to each account page
 and back, and the theme button, <platform-theme> from /design/nav.js. See
 "The settings page" in Core/docs/core-architecture.md."""
 
@@ -8,6 +8,7 @@ import re
 from playwright.sync_api import Locator, Page, expect
 
 from conftest import capture, register_and_log_in
+from conftest import open_settings as open_from_menu
 from look import assert_nothing_scrolls_sideways
 
 # Each row of the page that leads somewhere, in its card, and the heading of
@@ -32,14 +33,9 @@ def theme_button(page: Page) -> Locator:
     return main(page).get_by_role("button", name=re.compile("^(Light|Dark) mode$"))
 
 
-def open_settings(page: Page, email: str, base_url: str) -> None:
-    """From the account menu, as a person would."""
-    nav = page.get_by_role("navigation")
-    nav.get_by_role("button", name=email, exact=True).click()
-    # The account menu's; the menu at the side holds Settings too.
-    nav.locator("#user-menu").get_by_role("link", name="Settings", exact=True).click()
-    expect(page).to_have_url(f"{base_url}/settings")
-    expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()
+def open_settings(page: Page, base_url: str) -> None:
+    """From the menu, as a person would."""
+    open_from_menu(page, base_url)
     expect(page).to_have_title("Settings · Platform")
 
 
@@ -47,7 +43,7 @@ def test_settings_leads_to_every_account_page(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     email = register_and_log_in(page, invite_code, base_url)
-    open_settings(page, email, base_url)
+    open_settings(page, base_url)
 
     account = card(page, "Account")
     system = card(page, "System")
@@ -90,8 +86,8 @@ def test_the_theme_can_be_changed_on_settings(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     page.emulate_media(color_scheme="light")
-    email = register_and_log_in(page, invite_code, base_url)
-    open_settings(page, email, base_url)
+    register_and_log_in(page, invite_code, base_url)
+    open_settings(page, base_url)
     root = page.locator("html")
     expect(root).not_to_have_attribute("data-theme", re.compile("."))
     # It says the mode it changes to.
@@ -120,3 +116,48 @@ def test_the_theme_can_be_changed_on_settings(
     page.reload()
     expect(root).to_have_attribute("data-theme", "light")
     expect(theme_button(page)).to_have_text("Dark mode")
+
+
+def test_settings_holds_what_the_account_menu_held(
+    page: Page, invite_code: str, base_url: str, viewport: str
+):
+    """The account pill and its menu are gone: who is logged in, the
+    password, the agent keys, the theme and logging out are all reached from
+    the menu, through Settings, at either size."""
+    page.emulate_media(color_scheme="light")
+    email = register_and_log_in(page, invite_code, base_url)
+    nav = page.get_by_role("navigation", name="Platform")
+    # Nothing in the menu names the account any more.
+    expect(nav.get_by_role("button", name=re.compile("@"))).to_have_count(0)
+    expect(nav.get_by_text(email)).to_have_count(0)
+    expect(page.locator("platform-nav #user-menu")).to_have_count(0)
+    # Nor does /api/nav, which only the menu reads.
+    answer = page.request.get("/api/nav")
+    assert answer.status == 200
+    assert "user" not in answer.json() and email not in answer.text()
+
+    # Who is logged in.
+    open_settings(page, base_url)
+    expect(card(page, "Account").get_by_text(email, exact=True)).to_be_visible()
+
+    # The password and the agent keys, and back to Settings by their path.
+    for name, path, heading in ROWS[:2]:
+        card(page, "Account").get_by_role("link", name=name, exact=True).click()
+        expect(page).to_have_url(f"{base_url}{path}")
+        expect(page.get_by_role("heading", name=heading, level=1)).to_be_visible()
+        main(page).get_by_role("navigation", name="Where you are").get_by_role(
+            "link", name="Settings", exact=True
+        ).click()
+        expect(page).to_have_url(f"{base_url}/settings")
+
+    # The theme.
+    theme_button(page).click()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+    # And logging out, from the menu again.
+    page.goto("/")
+    open_settings(page, base_url)
+    card(page, "Account").get_by_role("link", name="Log out", exact=True).click()
+    expect(page).to_have_url(f"{base_url}/auth/logout")
+    main(page).get_by_role("button", name="Log out").click()
+    expect(page).to_have_url(f"{base_url}/login")
