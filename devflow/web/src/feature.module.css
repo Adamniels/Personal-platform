@@ -288,3 +288,52 @@ div > dd.runLog {
 	font-size: var(--text-body-size);
 	line-height: var(--text-body-line);
 }
+
+/* The way to done, in its card: the step list, "Step list" in section 4 of
+ * design/DESIGN.md. */
+.way {
+	min-width: 0;
+}
+
+/* A step's content: its line, why it stopped and what acts on it, then its
+ * one button, a small step apart. */
+.stepBody {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space-3);
+	min-width: 0;
+}
+
+.stepBody > * {
+	max-width: 100%;
+}
+
+/* "Technical details", folded and closed: its summary in caption style, as
+ * the project's older runs are, then what the page holds for the technical
+ * eye. */
+.technical {
+	margin: var(--space-4) 0 0;
+}
+
+.technicalSummary {
+	width: fit-content;
+	color: var(--text-2);
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.technicalSummary:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+	border-radius: var(--radius-sm);
+}
+
+.technicalBody {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	margin-top: var(--space-3);
+}

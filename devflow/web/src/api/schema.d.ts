@@ -2089,6 +2089,12 @@ export interface components {
             head_commit: string;
             into: string;
         };
+        FeatureOwnerStep: {
+            done: boolean;
+            /** Format: int32 */
+            number: number;
+            title: string;
+        };
         FeatureProgress: {
             /** Format: int32 */
             landed: number;
@@ -2113,6 +2119,7 @@ export interface components {
             most_rounds: number;
             /** Format: int32 */
             number: number;
+            owner_steps: components["schemas"]["FeatureOwnerStep"][];
             pull_request: null | components["schemas"]["CardPullRequest"];
             reason: null | string;
             repository: string;
