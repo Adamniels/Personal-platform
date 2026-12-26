@@ -1937,13 +1937,24 @@ back, his comment posted as him on its pull request, which the next read takes a
 flow reads from GitHub, see "Fixing".
 
 **A card's page is its whole story**, round 7 of the spec, read from what Dev flow stored, so it
-answers while GitHub is away. Since the redesign it tells it in order: what the agent did, from the
-latest report, then how it got here, its runs, reviews and fix rounds as one timeline, oldest first,
-so a review and the fix that answered it sit together rather than in three lists matched up by
-commit. It stays read only, and where the card needs the owner its banner links to its item on
-Needs you, the one place he acts. A failed run carries `stderr_tail` on the card's story
-route, the last 50 of the 200 lines of stderr the run keeps: enough to see why Claude Code failed
-without reading a whole log, which the page does not show. It is cut from what was stored scrubbed,
+answers while GitHub is away. It starts with what matters, in plain words, by the card's state:
+what the agent did, what is done to it now, why it stopped and what was tried, what is asked of the
+owner, or what it waits for; then how it got here, its runs, reviews and fix rounds as one
+timeline, oldest first, so a review and the fix that answered it sit together rather than in three
+lists matched up by commit, each a line that opens its details in place; and the technical parts,
+the check, commits, tokens, tests and the reading, folded under "Technical details", never taken
+away.
+
+**A card's page can act.** It was read only, its banner linking to the card's item on Needs you as
+the one place the owner acts, which sent him away from the story to do what the story had just told
+him. Now a card that needs him has its item's actions on its own page, and the banner is gone. They
+are one component, the item's own, given the item from the same read of the list, so the page and
+the item cannot offer different things, and each acts through the same routes and is followed the
+same way, so the rules of acting live in one place. Needs you stays the one list of what needs him;
+the card's page is only another place to answer one of its items.
+
+A failed run carries `stderr_tail` on the card's story route, the last 50 of the 200 lines of
+stderr the run keeps: enough to see why Claude Code failed without reading a whole log. It is cut from what was stored scrubbed,
 so it is never scrubbed again, and a run that succeeded carries none, since its stderr explains
 nothing the owner acts on.
 

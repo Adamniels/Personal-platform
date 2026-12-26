@@ -657,8 +657,13 @@ A card's page, `src/card.tsx`, is at `/devflow/projects/<id>/cards/<number>`, un
 the menu marks there, read from `GET /devflow/api/projects/{id}/cards/{number}` as it
 loads; a card the caller does not have is the `EmptyState` "There is no such card", with "Go to the
 project", and one that
-cannot be read an alert. It tells the card's story in order and holds no action: every action on a
-card is on Needs you, but for "Run now anyway" under its header. Top to bottom:
+cannot be read an alert. It starts with what matters, in plain words, by the card's state, and keeps
+the technical parts under "Technical details", folded and never taken away. A card that needs the
+owner has the actions its item under Needs you has, `CardActions` of `src/card-actions.tsx`, the
+same component the item draws, given the item the frame's read of `GET /devflow/api/waiting` holds
+for it, so the page and the item cannot differ; with no such item, while the list is read or once
+it no longer holds the card, it has none. Every action is followed as on Needs you, see "Acting
+from the page", and the card is read again after it. Top to bottom:
 
 - **The header**, the page header, see "The pages": the path "Projects / <project> / <feature> /
   Card #<n>" for a card of a feature, the feature by its title and a link to its page, or
@@ -667,15 +672,31 @@ card is on Needs you, but for "Run now anyway" under its header. Top to bottom:
   under it the links "Issue #<number>" and "Pull request #<number>", each in a new tab with
   `rel="noreferrer"` when its address is https and plain text otherwise. Under the header, "Run
   now anyway" as a feature's page has it, below, for a card on its own.
-- **The banner**, the package's `NeedsYouBanner`, only for a card that needs the owner, its one
-  primary "Decide in Needs you" linking its item by the parent's keys, `itemPath` of
-  `src/waiting.tsx`: `card/<project>/<n>` for `waiting_for_owner`, "It passed its check and its
-  review, and waits for you." with what merging confirms, the decisions the report marked for him,
-  and for `stopped`, "It stopped, and runs again on your comment." with its reason;
-  `refused/<project>/<n>`, "It is too thin to build." with what it lacks; and
-  `questions/<project>/<n>` for `needs_answers`, "It has <n> questions for you before it is
-  built." Every other state has none.
-- **The main column**, the package's `Card`s:
+- **What matters first**, the main column's first `Card`, by the card's state, each sentence the
+  card's stored reason where it has one, through `src/sentence.ts`:
+  - `done` and `merged` with a report: "What the agent did", below.
+  - Under way, `reading`, `building`, `bringing_in`, `resolving`, `checking`, `reviewing` and
+    `fixing`: "What is done now", its state in words and since when the run under way started,
+    "Building since 18 Nov 2026, 10:00.", its reason, and "Show the log", which opens that run's
+    log under it as a line's "Log" does, "Hide the log" closing it, offered before its first line.
+  - `stopped`: "Why it stopped", its reason, then "What was tried", one inset row per run since the
+    card last succeeded, or since it started when none did, the runs before the newest that
+    succeeded, oldest first: its kind in words, "Built it", "Fixed what the review found",
+    "Reviewed it" or "Read the card", how it ended as a status, as its line says it, when it
+    started, and its reason when it failed. It says nothing the runs do not hold. Beside it, at the
+    top of the side column, "What now?", the stopped card's actions, `StoppedCardActions`, see
+    "Stops": for a card Dev flow stopped, "A hint for the agent, if you have one" and "Run again",
+    which posts the hint as his comment and waits for it, saying so; for one he stopped, "Run
+    again" and, for a card on its own, "Drop the card" with its confirmation.
+  - Waiting for the owner, `waiting_for_owner`, `ready`, `needs_answers` and `refused`: "What is
+    asked of you", "It passed its check and its review, and waits for you." with what merging
+    confirms, the decisions the report marked for him; "It has <n> questions for you before it
+    is built."; or "It is too thin to build." with what it lacks; then its item's actions: Merge,
+    Send back and Open on GitHub; each question with Accept, Write another answer and Send
+    answers; or Open on GitHub.
+  - Not started, `queued` and `held`: "What it waits for", its reason.
+  - Any other state: "Where it is", its state and its reason.
+- **The main column**, the package's `Card`s, after what comes first:
   - "Why CI failed", first, only while the head merging names is one whose failed jobs' logs Dev
     flow read, the route's newest `ci_failures` entry that is `current`: so it stands with the
     head's CI while that head is the one that failed, and goes once the head moves on or the card
@@ -691,7 +712,7 @@ card is on Needs you, but for "Run now anyway" under its header. Top to bottom:
     it and what he could do beside the lines it answers; "Needs you" shows the same. A head
     whose logs were not read has no section and says what it did before,
     the card's reason alone.
-  - "The reading", once a reading came back, see "Reading a card": its outcome as a status, "Ready
+  - "The reading", under "Technical details" below, once a reading came back, see "Reading a card": its outcome as a status, "Ready
     to build" `done`, "Built on the recommendations" `idle`, "Built on your answers" or "Too thin
     to build" `failed`, with "Read on <time>" beside it; for a card with questions what they are
     to it, muted, and the list "Questions", each an inset row with "Answer <the answer it is built
@@ -701,30 +722,35 @@ card is on Needs you, but for "Run now anyway" under its header. Top to bottom:
     button "Show the <n> earlier readings" opening the list "Earlier readings", newest first, each
     an inset row named "Read on <time>" with its outcome, "Ready", "Questions", "Answered" or "Too
     thin", the list "Questions then" and the list "Missing then".
-  - "What the agent did", once a run has handed back a report, captioned "latest report": its
-    summary in body large; "Tasks", with "<done> of <n> done", each marked "Done" or "Not done",
-    beside "Tests", with "<n> passed", each with its result, and "Pages", each marked "Looked at"
-    or "The agent did not look at this page", wrapping under each other where narrow; "Decisions",
-    with "<n> for you · <m> more", those the report marked for the owner first, each on an inset
-    marked "For you", and the others behind "Show the <m> it did not need you for"; and "Follow
-    ups". A list with nothing is left out.
+  - "What the agent did", once a run has handed back a report, captioned "latest report", first for
+    a card `done` or `merged` and after what comes first otherwise: its summary in body large;
+    "Decisions", with "<n> for you · <m> more", those the report marked for the owner first, each on
+    an inset marked "For you", its heading a link to the page it is decided on, and the others behind
+    "Show the <m> it did not need you for"; and "Follow ups". A decision of a card of a feature is
+    decided on its own page under Needs you, `decision/<project>/<card>/<run>/<position>`, by the
+    route's `report_run_id` and its place in the report; one of a card on its own on the card's item
+    while it waits for him, since merging it confirms them; any other is no link. Its "Tasks" and
+    "Tests" are under "Technical details". A list with nothing is left out.
   - "How it got here", captioned "oldest first": the package's `Timeline` of every run, review and
     fix round, oldest first, by when each started or was reviewed, each a `TimelineEntry` named by
-    its title, its facts on its mono line. A run, a read run among them, is its kind, "Build",
+    its title, one line with its result and its date on the mono line, and under it "Details", a
+    `<details>` closed as the page opens, which opens in place what the line holds, its facts first
+    in the mono font. A run, a read run among them, is its kind, "Build",
     "Reading" and the others, with its outcome as a status, "Succeeded" `done`, "Running"
     `running`, and "Failed", "Check failed", "The agent stopped", "Report did not match" and "Lost"
-    `failed`; its line says when it started, its worker, how long it took, its tokens by the one
+    `failed`; its line says when it started, and its details its worker, how long it took, its tokens by the one
     definition with its cache reads beside them, "24,358 tokens · 512,870 cache reads", see
     "Running now" under "Jobs", and how it logged in; for a failure its reason and whether it lay in the card or outside it,
     and, when its worker sent any, "Show Claude Code's error output", which opens `stderr_tail`
-    in the mono font, kept as written and wrapped; and "Check exit <code> on <commit>" with "Show
+    in the mono font, kept as written and wrapped; and "Check passed on <commit>" or "Check
+    failed on <commit>", the exit code said in words outside "Technical details", with "Show
     output", which opens the check's tail the same way. For a check that failed, above the tail,
     under "What failed" and then "Its last lines", it opens `check.failures`, the lines of the
     check's whole output that show what failed, see the check under "The worker"; or, when nothing
     in it was recognised as a failure, "Nothing in the output was recognised as a failure. Its last
     lines:" before the tail alone. A check that passed, or one from before they were kept, has the
     tail alone. A review run that kept a verdict is its
-    review, "Review of <commit>" with its verdict, its line saying whether it is for the pull
+    review, "Review of <commit>" with its verdict, its details saying first whether it is for the pull
     request's head or an older commit and so does not count, and whether it is on the pull request
     yet; its findings, blocking first, each on an inset with where it is, what and why; its
     summary; and its view on each decision for the owner. A fix run is its round, "Fix, round <n>
@@ -767,7 +793,15 @@ card is on Needs you, but for "Run now anyway" under its header. Top to bottom:
     not `current`, ends with "Show why CI failed", which opens its "Why CI failed" under it,
     "Hide why CI failed" closing it again; the head's own stands at the top of the main column
     instead.
-- **The side column**, at a glance and its pictures, which stacks under the main column on phone:
+- **The side column**, "What now?" for a stopped card, above, and its pictures, which stacks under
+  the main column on phone:
+  - "Screenshots", with `screenshots`: "Taken by the worker of <commit>, after its check passed.",
+    the worker's note when it has one, and the pairs as part 1's, through `src/screenshots.tsx`,
+    each read from the card's own route; a card's item on "Needs you" shows the same row
+    after its review. The pictures stay in view.
+- **"Technical details"**, under the columns, a `<details>` closed as the page opens, as a
+  feature's page has it: what the page holds for the technical eye, out of the way and never taken
+  away.
   - "At a glance": for a card Dev flow merged as the app, "The merge" first, "Into <base>, by Dev
     flow as the app." and, muted, "Merge commit <commit> of the approved <commit>, on <time>.";
     then label and value rows, the value in the mono font: "The check", the exit code of the
@@ -776,11 +810,13 @@ card is on Needs you, but for "Run now anyway" under its header. Top to bottom:
     "Tokens", their sum over every run by the one definition, and the cache reads beside it,
     "97,432 · 2,051,480 cache reads"; and "Fix rounds", "<used> of <m> used", the highest round
     number, over the steps bar of section 4 of `design/DESIGN.md`, one pill per round, named
-    "Fix rounds: <used> of <m> used".
-  - "Screenshots", with `screenshots`: "Taken by the worker of <commit>, after its check passed.",
-    the worker's note when it has one, and the pairs as part 1's, through `src/screenshots.tsx`,
-    each read from the card's own route; a card's item on "Needs you" shows the same row
-    after its review.
+    "Fix rounds: <used> of <m> used"; and under them "Show the check's output", which opens the
+    check of that run as a line's "Show output" does.
+  - "Tasks and tests", from the latest report: "Tasks", with "<done> of <n> done", each marked
+    "Done" or "Not done", beside "Tests", with "<n> passed", each with its result, and "Pages",
+    each marked "Looked at" or "The agent did not look at this page", wrapping under each other
+    where narrow.
+  - "The reading", above.
 
 Every text came from GitHub, a worker or an agent and is shown as text, through
 `src/format.tsx`.
@@ -788,7 +824,7 @@ Every text came from GitHub, a worker or an agent and is shown as text, through
 **A step's page.** A card in `owner_step` is one of the owner's own steps, and its page is the
 step's: the same header, its path as any card's, then the step as "Your step" under "What waits"
 draws it, `StepOfCard` in `src/needs-you-item.tsx`, with what to do and "Mark as done", and none of
-a card's runs, fix rounds, tokens, banner or "Run now anyway", since no agent works on a step. Once
+a card's runs, fix rounds, tokens, actions or "Run now anyway", since no agent works on a step. Once
 the step reads as done, or gone, the page says "<title> is done." with "Go to the project".
 
 Needs you, `src/waiting.tsx`, is one list of what waits for the owner across his projects,
@@ -2077,11 +2113,12 @@ action, first in its row. Each kind:
   the right, and the line saying why when GitHub is not linked. What is sent, and the drafts kept
   until a send succeeds, are as "Reading a card" under "Jobs" says.
 - A stopped card, `src/stopped-card.tsx`: `card #<n>`; when it stopped; why, on a `--danger-soft`
-  inset; and "Comment to run again", the primary, which opens the comment box and its Send, which
-  is then the primary, and Open on GitHub. One the owner stopped is drawn otherwise, as "Stopped
-  by you" under "Stops" says: the `needs-you` status "Stopped by you", when he stopped it, no
-  inset and no comment box, "Run again", the primary, "Drop", for a card on its own, and Open on
-  GitHub.
+  inset; and the box "A hint for the agent, if you have one" with "Run again", the primary, which
+  posts the hint as his comment and waits for it, saying so, and Open on GitHub. One the owner
+  stopped is drawn otherwise, as "Stopped by you" under "Stops" says: the `needs-you` status
+  "Stopped by you", when he stopped it, no inset and no hint, "Run again", the primary, "Drop the
+  card", for a card on its own, and Open on GitHub. Its actions are `StoppedCardActions`, which
+  the card's page draws too.
 - A feature the owner stopped, `src/stopped-card.tsx`: `feature #<n>`; the `needs-you` status
   "Stopped by you"; which of its runs he stopped and when; "Open the feature", an arrow link to its
   page; and "Run again", the primary, with Open on GitHub.
@@ -6084,7 +6121,9 @@ being read or given up on is not among them, empty when there was none, see `Car
 `src/DevFlow/Cards/`; and `run_now`,
 `{"outside_schedule", "something_to_run", "on"}`, see "Run now anyway" under "Jobs", read in the
 same transaction, `something_to_run` false for a card of a feature, whose feature is run now
-instead. A project or
+instead. `report_run_id` is the run whose report `report` is, null with none, which names each of
+its decisions with its place in it, as a feature's decisions are named, see "A decision's page"
+under "The pages". A project or
 card the caller does not have is `404` "No such card". It is `CardStory` and `CardEndpoints` in
 `src/DevFlow/Cards/`. The page is "A card's page" under "The pages"; a card in `owner_step` has the
 step's page, read from `GET /devflow/api/projects/{id}/steps/{number}` beside it, see "Your step"
@@ -6615,7 +6654,7 @@ policy and the origin check, posts the comment, trimmed and with nothing added, 
 his linked token, never as the app, and asks for the project's read, which it does not wait for and
 which takes it as above: on the
 card's pull request for a card that waits for him, and on the card's issue for a stopped one, as
-"Comment to run again", see "Stops", since its issue is there whatever became of its pull request;
+"Run again" with a hint, see "Stops", since its issue is there whatever became of its pull request;
 and on the card's issue for a card landed in an open feature's branch, which sends it back, see
 "Send back" under "A feature's page". In this order: `404` "No such card"; `422` for a comment
 missing, empty once trimmed or longer than 10,000 characters; `409` "This card cannot be sent back
@@ -7748,8 +7787,9 @@ runs again next", with his comments in the build's brief under `## Run again`, e
 fix brief quotes them and each to be answered in `replies`, and, when the run that stopped it
 failed in the card, `## The earlier try` before it, see "Jobs"; and with its closed pull request let
 go, so the build that succeeds opens another. Either way its count of failures and its fix rounds
-start afresh, and the next marking takes the label off. "Comment to run again" on "Waiting for
-you" is the send back route, which posts his comment on the card's issue, see "Fixing".
+start afresh, and the next marking takes the label off. "Run again" with a hint, on the card's item
+under "Needs you" and on its page, is the send back route, which posts the hint as his comment on
+the card's issue, see "Fixing".
 
 **Outside the card.** A failure the worker says lies outside the card, `failed_outside_card`, or a
 lost run, "Its worker sent nothing for 2 minutes", whose worker went quiet, see "A lost run" under
@@ -7797,17 +7837,24 @@ the package's `Card` titled with its message, the `failed` status "Cannot run", 
 how many runs failed since when and when Dev flow tries again; then each project that reached its
 daily budget, see "The daily budget" below; then each stopped card, its `Card`
 titled with its title, the `failed` status "Stopped", its repository and number, "Why it stopped"
-with its reason, when it stopped, and in its footer "Comment to run again", which opens a box
-labelled "A comment runs it again." with Send, and "Open on GitHub", its issue, and no Merge. Without a usable link the button is disabled and says why. A card the
+with its reason, when it stopped, and in its footer a box labelled "A hint for the agent, if you have
+one", "Run again", the primary, which posts the hint as his comment, and "Open on GitHub", its
+issue, and no Merge. A comment is what runs such a card again, so Run again waits for words, and
+while the hint is empty it is disabled with the line "Dev flow runs it again on your comment, so
+Run again waits for a hint." Without a usable link the button is disabled and says why. A card the
 owner stopped, `stopped_by_owner`, says "Stopped by you" in place of "Stopped", "stopped by you" on
 its row, whose dot takes `--accent` rather than `--danger`, since it waits for his choice and
-nothing failed in it, and when he stopped it, with no reason and no comment box: "Run again", the
-primary, and, for a card on its own, a secondary "Drop", disabled without a usable link with the
+nothing failed in it, and when he stopped it, with no reason and no hint, since its route takes no
+comment and nothing went wrong in it: "Run again", the primary, and, for a card on its own, a
+secondary "Drop the card", disabled without a usable link with the
 line saying why, which opens a destructive `Dialog`, "Drop #<number>? Dev flow takes its label off
 and leaves its branch.", and drops it only once confirmed. After the stopped cards come the
 features he stopped, `stopped_features`, each "Stopped by you", which of its runs he stopped and
 when, "Open the feature" and "Run again", the primary. Each action ends in a toast, "Running #<number>
-again" or "Dropped #<number>", or its refusal in the item, and the list read again. A feature's page
+again" or "Dropped #<number>", or its refusal in the item, and the list read again. What a stopped
+card offers is one component, `StoppedCardActions` in `src/stopped-card.tsx`, which the card's page
+draws under "What now?" too, so the two cannot differ, see "A card's page" under "The pages". A
+feature's page
 shows the same line, "Stopped by you. None of its jobs is handed out until you run it again.", with
 "Run again", in its header in place of its reason, while `stopped_by_owner` is true.
 
