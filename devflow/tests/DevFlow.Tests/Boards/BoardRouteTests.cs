@@ -102,9 +102,10 @@ public sealed class BoardRouteTests
         Assert.Equal(
             ["backlog", "queued", "in_progress", "needs_you", "done"],
             board["columns"]!.AsArray().Select(column => (string)column!["key"]!));
-        // Backlog: 21, 30, 31 and the whole of 20; queued: 22, 50 and the whole of 10; in progress:
-        // 11; needs you: 12; done: 40.
-        Assert.Equal([4, 3, 1, 1, 1], board["columns"]!.AsArray().Select(column => (int)column!["count"]!));
+        // Backlog: 21, 31 and the whole of 20; queued: 22, 30, which 31 blocks, 50 and the whole of
+        // 10; in progress: 11; needs you: the project's number in the list of what needs me, 12, whose
+        // report of its own form is too thin for the feature's page to read decisions from; done: 40.
+        Assert.Equal([3, 4, 1, 1, 1], board["columns"]!.AsArray().Select(column => (int)column!["count"]!));
         var lanes = board["lanes"]!.AsArray();
         Assert.Equal([10, 20, null], lanes.Select(lane => (int?)lane!["number"]));
 
@@ -125,7 +126,7 @@ public sealed class BoardRouteTests
             ["actions", "card", "column", "line", "merge", "number", "tags", "title", "web_url", "whole_feature"],
             waiting.Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(("needs_you", "Approved. Waits for your merge"), ((string)waiting["column"]!, (string)waiting["line"]!));
-        // What merging it names and confirms, as "Waiting for you" says it: the commit, the pull
+        // What merging it names and confirms, as "Needs you" says it: the commit, the pull
         // request, its base, and the two decisions marked for the owner, not the third.
         var merge = waiting["merge"]!;
         Assert.Equal(
@@ -146,7 +147,7 @@ public sealed class BoardRouteTests
         Assert.Equal([50, 22, 30, 31, 40], own["cards"]!.AsArray().Select(card => (int)card!["number"]!));
         Assert.Equal(["For my review", "Priority high"], CardOf(board, 50)["tags"]!.AsArray().Select(tag => (string)tag!));
         Assert.Equal(["Sub-issue of #20"], CardOf(board, 22)["tags"]!.AsArray().Select(tag => (string)tag!));
-        Assert.Equal(("backlog", "Waits for #31"), ((string)CardOf(board, 30)["column"]!, (string)CardOf(board, 30)["line"]!));
+        Assert.Equal(("queued", "Waits for Issue 31"), ((string)CardOf(board, 30)["column"]!, (string)CardOf(board, 30)["line"]!));
         Assert.Equal(["Your step"], CardOf(board, 30)["tags"]!.AsArray().Select(tag => (string)tag!));
         Assert.Equal(["start", "review", "priority"], CardOf(board, 31)["actions"]!.AsArray().Select(action => (string)action!));
         var day = TimeZoneInfo.ConvertTime(closed, DevFlowTime.DefaultZone).ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture);

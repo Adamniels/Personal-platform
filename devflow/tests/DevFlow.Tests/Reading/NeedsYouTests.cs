@@ -1,9 +1,14 @@
 using System.Text.Json.Nodes;
 
+using Dapper;
+
 using DevFlow.Tests.Features;
+using DevFlow.Tests.Jobs;
 using DevFlow.Tests.PullRequests;
 
 using Microsoft.AspNetCore.Http;
+
+using Merged = DevFlow.Tests.Merging.Merged;
 
 // The tests are named as the card that asked for them names them, #710, rather than in Dev flow's
 // own PascalCase, so the card's acceptance finds them by name.
@@ -19,6 +24,10 @@ namespace DevFlow.Tests.Reading;
 /// </summary>
 public sealed class NeedsYouTests
 {
+    private const string OwnerTask = "owner-task";
+
+    private static CancellationToken Ct => Jobs.Jobs.Ct;
+
     private static async Task<JsonObject> Get(Jobs.Jobs jobs, string path)
     {
         var (status, body) = await Built.Get(jobs, path);
@@ -27,6 +36,34 @@ public sealed class NeedsYouTests
     }
 
     private static Task<JsonObject> Waiting(Jobs.Jobs jobs) => Get(jobs, "/devflow/api/waiting");
+
+    private static Task<JsonObject> Board(Jobs.Jobs jobs) => Get(jobs, $"/devflow/api/projects/{jobs.Project}/board");
+
+    /// <summary>The card with the number on the board, never the whole feature's.</summary>
+    private static JsonNode Placed(JsonObject board, int number) =>
+        board["lanes"]!.AsArray().SelectMany(lane => lane!["cards"]!.AsArray())
+            .Single(card => (int)card!["number"]! == number && !(bool)card["whole_feature"]!)!;
+
+    private static int NeedsYou(JsonObject board) =>
+        (int)board["columns"]!.AsArray().Single(column => (string)column!["key"]! == "needs_you")!["count"]!;
+
+    private static IEnumerable<int> Numbers(JsonObject list, string key) =>
+        list[key]!.AsArray().Select(item => (int)item!["number"]!);
+
+    private static async Task Sql(Jobs.Jobs jobs, string sql)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        await admin.ExecuteAsync(new CommandDefinition(sql, new { project = jobs.Project }, cancellationToken: Ct));
+    }
+
+    /// <summary>A feature, 10, of the cards given, each a sub-issue the owner wrote, those in
+    /// <paramref name="steps"/> carrying the owner step label.</summary>
+    private static Task<Jobs.Jobs> Feature(IReadOnlyList<(int Number, string Title)> cards, params int[] steps) =>
+        Jobs.Jobs.Start(
+        [
+            FeatureJobs.Parent(FeaturePage.Parent, "Dev flow: features", [.. cards.Select(card => card.Number)]),
+            .. cards.Select(card => FeatureJobs.Sub(card.Number, card.Title, labels: steps.Contains(card.Number) ? [OwnerTask] : null)),
+        ]);
 
     [Fact]
     public async Task An_open_decision_of_a_feature_waits_and_leaves_once_answered()
@@ -55,5 +92,123 @@ public sealed class NeedsYouTests
         list = await Waiting(jobs);
         Assert.Empty(list["feature_decisions"]!.AsArray());
         Assert.Equal(0, (int)list["count"]!);
+    }
+
+    [Fact]
+    public async Task A_step_waits_once_the_cards_before_it_are_done()
+    {
+        await using var jobs = await Feature([(11, "Read the sub-issues"), (12, "Order the keys"), (13, "Show each feature")], 12);
+
+        // Card 11 is not done: the step comes later, with what it waits for, and counts nowhere.
+        var list = await Waiting(jobs);
+        Assert.Empty(list["steps"]!.AsArray());
+        var later = Assert.Single(list["later"]!.AsArray())!;
+        Assert.Equal((12, "Order the keys", "Waits for Read the sub-issues"), ((int)later["number"]!, (string)later["title"]!, (string)later["waits"]!));
+        Assert.Equal(FeaturePage.Parent, (int)later["feature_number"]!);
+        Assert.Equal(0, (int)list["count"]!);
+        var board = await Board(jobs);
+        Assert.Equal(("queued", "Waits for Read the sub-issues"), ((string)Placed(board, 12)["column"]!, (string)Placed(board, 12)["line"]!));
+        Assert.Equal(0, NeedsYou(board));
+
+        // Card 11 done: the step can be done now, though card 13 is not.
+        await FeatureJobs.SetState(jobs, 11, "done");
+        list = await Waiting(jobs);
+        Assert.Equal([12], Numbers(list, "steps"));
+        Assert.Empty(list["later"]!.AsArray());
+        Assert.Equal(1, (int)list["count"]!);
+        board = await Board(jobs);
+        Assert.Equal(("needs_you", "Nothing blocks it"), ((string)Placed(board, 12)["column"]!, (string)Placed(board, 12)["line"]!));
+        Assert.Equal(1, NeedsYou(board));
+    }
+
+    [Fact]
+    public async Task A_step_after_every_card_waits_once_the_feature_is_merged()
+    {
+        await using var jobs = await Feature([(11, "Read the sub-issues"), (12, "Rotate the keys")], 12);
+
+        // Before card 11 is done, it waits for it.
+        Assert.Equal("Waits for Read the sub-issues", (string)Assert.Single((await Waiting(jobs))["later"]!.AsArray())!["waits"]!);
+
+        // Every card before it done, and none after it: it is under what comes later until the
+        // feature is merged, in Queued on the board, and in no count.
+        await FeatureJobs.SetState(jobs, 11, "done");
+        var list = await Waiting(jobs);
+        Assert.Empty(list["steps"]!.AsArray());
+        var later = Assert.Single(list["later"]!.AsArray())!;
+        Assert.Equal((12, "Can start when the feature is merged"), ((int)later["number"]!, (string)later["waits"]!));
+        Assert.Equal(0, (int)list["count"]!);
+        var board = await Board(jobs);
+        Assert.Equal(("queued", "Can start when the feature is merged"), ((string)Placed(board, 12)["column"]!, (string)Placed(board, 12)["line"]!));
+
+        // Merged, it waits for me.
+        await Sql(jobs, $"UPDATE features SET state = 'merged' WHERE project_id = @project AND number = {FeaturePage.Parent}");
+        list = await Waiting(jobs);
+        Assert.Equal([12], Numbers(list, "steps"));
+        Assert.Empty(list["later"]!.AsArray());
+        Assert.Equal(1, (int)list["count"]!);
+        Assert.Equal("needs_you", (string)Placed(await Board(jobs), 12)["column"]!);
+    }
+
+    [Fact]
+    public async Task A_step_is_still_read_after_its_feature_is_merged()
+    {
+        await using var jobs = await Feature([(11, "Read the sub-issues"), (12, "Rotate the keys")], 12);
+        await FeatureJobs.SetState(jobs, 11, "done");
+        await Sql(jobs, $"UPDATE features SET state = 'merged' WHERE project_id = @project AND number = {FeaturePage.Parent}");
+
+        // The feature's pull request closed its parent as it merged: the parent is no longer picked,
+        // and the step is still read, from the project's issues, and still waits for me.
+        Merged.Issue(jobs, FeaturePage.Parent, issue => issue with { Open = false, ClosedAt = jobs.Routes.Time.GetUtcNow() });
+        await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+        var list = await Waiting(jobs);
+        var step = Assert.Single(list["steps"]!.AsArray())!;
+        Assert.Equal((12, "Rotate the keys"), ((int)step["number"]!, (string)step["title"]!));
+        Assert.Equal(1, (int)list["count"]!);
+
+        // Until its issue is closed, which is the step done.
+        Merged.Issue(jobs, 12, issue => issue with { Open = false, ClosedAt = jobs.Routes.Time.GetUtcNow() });
+        await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+        list = await Waiting(jobs);
+        Assert.Empty(list["steps"]!.AsArray());
+        Assert.Empty(list["later"]!.AsArray());
+        Assert.Equal(0, (int)list["count"]!);
+    }
+
+    [Fact]
+    public async Task A_blocked_step_never_waits()
+    {
+        // A step that is a card on its own, and one that is only an issue, both blocked by an open
+        // issue, and a feature's step whose cards before it are done but is blocked.
+        await using var jobs = await Jobs.Jobs.Start(
+        [
+            Jobs.Jobs.Card(1, "Sign the contract", labels: ["devflow", OwnerTask]) with { BlockedBy = [2] },
+            Jobs.Jobs.Card(2, "Order the parts", labels: []),
+            Jobs.Jobs.Card(3, "Book the room", labels: [OwnerTask]) with { BlockedBy = [2] },
+            FeatureJobs.Parent(FeaturePage.Parent, "Dev flow: features", [11, 12, 13]),
+            FeatureJobs.Sub(11, "Read the sub-issues"),
+            FeatureJobs.Sub(12, "Rotate the keys", blockedBy: [2], labels: [OwnerTask]),
+            FeatureJobs.Sub(13, "Show each feature"),
+        ]);
+        await FeatureJobs.SetState(jobs, 11, "done");
+
+        var list = await Waiting(jobs);
+        Assert.Empty(list["steps"]!.AsArray());
+        Assert.Equal([1, 3, 12], Numbers(list, "later").Order());
+        Assert.All(list["later"]!.AsArray(), later => Assert.Equal("Waits for Order the parts", (string)later!["waits"]!));
+        Assert.Equal(0, (int)list["count"]!);
+        var board = await Board(jobs);
+        foreach (var number in new[] { 1, 3, 12 })
+        {
+            Assert.Equal(("queued", "Waits for Order the parts"), ((string)Placed(board, number)["column"]!, (string)Placed(board, number)["line"]!));
+        }
+
+        Assert.Equal(0, NeedsYou(board));
+
+        // Unblocked, each waits for me.
+        Merged.Issue(jobs, 2, issue => issue with { Open = false, ClosedAt = jobs.Routes.Time.GetUtcNow() });
+        await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+        list = await Waiting(jobs);
+        Assert.Equal([1, 3, 12], Numbers(list, "steps").Order());
+        Assert.Equal(3, (int)list["count"]!);
     }
 }

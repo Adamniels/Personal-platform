@@ -3,7 +3,7 @@ namespace DevFlow.Boards;
 /// <summary>A column's key and how many cards it holds across every lane.</summary>
 public sealed record BoardColumn(string Key, int Count);
 
-/// <summary>What merging a card names and confirms, as "Waiting for you" says it.</summary>
+/// <summary>What merging a card names and confirms, as "Needs you" says it.</summary>
 /// <param name="HeadCommit">The commit its newest build or fix that succeeded built and checked,
 /// which merging names.</param>
 /// <param name="PullRequestNumber">Its pull request's number.</param>
@@ -120,6 +120,8 @@ public static class BoardLanes
         ArgumentNullException.ThrowIfNull(features);
         ArgumentNullException.ThrowIfNull(entries);
         var labelled = features.Select(feature => feature.Number).ToHashSet();
+        var steps = OwnerSteps.Of(features, entries);
+        entries = [.. entries.Select(entry => steps.TryGetValue(entry.Number, out var waits) ? entry with { StepWaits = waits } : entry)];
         var cards = entries.Where(entry => entry.State is not null).ToList();
         var issues = entries.Where(entry => entry.State is null && !labelled.Contains(entry.Number)).ToList();
         var notStarted = issues.Where(issue => issue.Open && issue.SubIssues > 0 && !issue.PickupLabelled).ToList();

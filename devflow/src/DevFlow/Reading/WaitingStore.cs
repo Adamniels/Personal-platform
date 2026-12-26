@@ -374,13 +374,28 @@ public sealed record FeatureDecisionItem(
     string? ReviewerView,
     DateTimeOffset At);
 
+/// <summary>One of the owner's own steps that he can do now, by <see cref="Boards.OwnerSteps"/>: a
+/// card or an issue carrying the owner step label, until its issue is closed. Its title came from
+/// the code host and is shown as text.</summary>
+/// <param name="Number">The step's issue number.</param>
+/// <param name="Title">Its title as last read.</param>
+/// <param name="WebUrl">Where its issue is on the code host, where closing it does it.</param>
+/// <param name="FeatureNumber">The feature it is a step of, null for one on its own.</param>
+public sealed record StepItem(Guid ProjectId, string ProjectName, string Owner, int Number, string Title, Uri WebUrl, int? FeatureNumber);
+
+/// <summary>One of the owner's own steps that cannot be done yet, under "Coming up for you" and in
+/// no count, with what it waits for, by <see cref="Boards.OwnerSteps"/>.</summary>
+/// <param name="Waits">What it waits for in words, "Can start when the feature is merged" or "Waits
+/// for &lt;title&gt;".</param>
+public sealed record LaterStep(Guid ProjectId, string ProjectName, string Owner, int Number, string Title, Uri WebUrl, int? FeatureNumber, string Waits);
+
 /// <summary>What <c>GET /devflow/api/waiting</c> answers: the one list of what needs the owner, and
 /// the one number every count of it says, the menu's, Home's, the board's and the Projects page's
 /// among them. See "What waits" in devflow/README.md.</summary>
 /// <param name="Count">Dev flow's own items, cards, stopped and refused cards, stopped features,
 /// failing projects, decisions to look at, features, cards waiting for answers, setups, the
-/// features' open decisions, each one, and one more when the
-/// link needs renewing: what waits for the owner to act.</param>
+/// features' open decisions, each one, and the owner's steps he can do now, and one more when the
+/// link needs renewing: what waits for the owner to act. What comes later is never in it.</param>
 /// <param name="NeedsRelink">Whether GitHub stopped taking the owner's link.</param>
 /// <param name="OwnItems">Dev flow's own items, read from its own tables, by project.</param>
 /// <param name="Cards">Dev flow's own cards whose pull requests wait for the owner, by project and
@@ -404,7 +419,10 @@ public sealed record FeatureDecisionItem(
 /// name.</param>
 /// <param name="FeatureDecisions">The open decisions of features not merged nor closed, each one,
 /// oldest first.</param>
-public sealed record WaitingList(int Count, bool NeedsRelink, IReadOnlyList<ProjectFreshness> Projects, IReadOnlyList<OwnItem> OwnItems, IReadOnlyList<CardItem> Cards, IReadOnlyList<StoppedCard> StoppedCards, IReadOnlyList<StoppedFeature> StoppedFeatures, IReadOnlyList<RefusedCard> RefusedCards, IReadOnlyList<FailingProject> FailingProjects, IReadOnlyList<DecisionItem> Decisions, IReadOnlyList<FeatureItem> Features, IReadOnlyList<QuestionCard> QuestionCards, IReadOnlyList<SetupProject> SetupProjects, IReadOnlyList<SetupRunItem> SetupRuns, IReadOnlyList<FeatureDecisionItem> FeatureDecisions)
+/// <param name="Steps">The owner's steps he can do now, by project and number.</param>
+/// <param name="Later">The owner's steps that cannot be done yet, "Coming up for you", by project and
+/// number; counted nowhere.</param>
+public sealed record WaitingList(int Count, bool NeedsRelink, IReadOnlyList<ProjectFreshness> Projects, IReadOnlyList<OwnItem> OwnItems, IReadOnlyList<CardItem> Cards, IReadOnlyList<StoppedCard> StoppedCards, IReadOnlyList<StoppedFeature> StoppedFeatures, IReadOnlyList<RefusedCard> RefusedCards, IReadOnlyList<FailingProject> FailingProjects, IReadOnlyList<DecisionItem> Decisions, IReadOnlyList<FeatureItem> Features, IReadOnlyList<QuestionCard> QuestionCards, IReadOnlyList<SetupProject> SetupProjects, IReadOnlyList<SetupRunItem> SetupRuns, IReadOnlyList<FeatureDecisionItem> FeatureDecisions, IReadOnlyList<StepItem> Steps, IReadOnlyList<LaterStep> Later)
 {
     /// <summary>How many of <see cref="Count"/>'s items are the project's: every item but the
     /// renewed link, which is no project's. The board's Needs you and the Projects page say it.</summary>
@@ -420,7 +438,8 @@ public sealed record WaitingList(int Count, bool NeedsRelink, IReadOnlyList<Proj
         + QuestionCards.Count(item => item.ProjectId == projectId)
         + SetupProjects.Count(item => item.ProjectId == projectId)
         + SetupRuns.Count(item => item.ProjectId == projectId)
-        + FeatureDecisions.Count(item => item.ProjectId == projectId);
+        + FeatureDecisions.Count(item => item.ProjectId == projectId)
+        + Steps.Count(item => item.ProjectId == projectId);
 }
 
 /// <summary>
@@ -437,7 +456,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
     public async Task<WaitingList> For(Guid userId, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var (projects, relink, stops, budgets, cardRows, stoppedRows, stoppedFeatureRows, refusedRows, failingRows, decisionRows, features, cardDecisions, askedRows, setupRows, setupRunRows, cardsCiFailed, featureDecisions) = await database.InUserTransaction(userId, async transaction =>
+        var (projects, relink, stops, budgets, cardRows, stoppedRows, stoppedFeatureRows, refusedRows, failingRows, decisionRows, features, cardDecisions, askedRows, setupRows, setupRunRows, cardsCiFailed, featureDecisions, steps, later) = await database.InUserTransaction(userId, async transaction =>
         {
             var projects = await transaction.Connection!.QueryAsync<ProjectRow>(new CommandDefinition(
                 """
@@ -685,6 +704,32 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
                 features.Add(Feature(row, story?.Cards.Sum(card => card.Decisions.Count(decision => decision.Answer is null)) ?? 0, row.State == "waiting_for_owner" ? story?.CiFailures.LastOrDefault(failure => failure.Current) : null));
             }
 
+            // The owner's steps of each project, by the one rule the board places them by, read
+            // from what the board is built from.
+            var steps = new List<StepItem>();
+            var later = new List<LaterStep>();
+            foreach (var project in projects)
+            {
+                if (await Boards.BoardStore.Facts(transaction, project.Id, cancellationToken) is not { } facts)
+                {
+                    continue;
+                }
+
+                var waits = Boards.OwnerSteps.Of(facts.Features, facts.Entries);
+                foreach (var step in facts.Entries.Where(entry => waits.ContainsKey(entry.Number)).OrderBy(entry => entry.Number))
+                {
+                    var feature = step.Feature ?? (step.Parent is { } parent && facts.Features.Any(each => each.Number == parent) ? parent : null);
+                    if (waits[step.Number] is { } words)
+                    {
+                        later.Add(new LaterStep(project.Id, project.Name, project.Owner, step.Number, step.Title, new Uri(step.WebUrl), feature, words));
+                    }
+                    else
+                    {
+                        steps.Add(new StepItem(project.Id, project.Name, project.Owner, step.Number, step.Title, new Uri(step.WebUrl), feature));
+                    }
+                }
+            }
+
             // Why CI failed on each waiting card's head, while CI has not passed there.
             var cardList = cards.ToList();
             var ciFailed = new Dictionary<(Guid, int), Cards.CardCiFailure>();
@@ -697,7 +742,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             }
 
             var budgets = await Usage.DailyBudget.AllReachedIn(transaction, now, cancellationToken);
-            return (projects.ToList(), relink, stops.ToList(), budgets, cardList, stopped.ToList(), stoppedFeatures.ToList(), refused.ToList(), failing.ToList(), decisions.ToList(), features, marked.ToList(), asked.ToList(), setup.ToList(), setupRuns.ToList(), ciFailed, featureDecisions);
+            return (projects.ToList(), relink, stops.ToList(), budgets, cardList, stopped.ToList(), stoppedFeatures.ToList(), refused.ToList(), failing.ToList(), decisions.ToList(), features, marked.ToList(), asked.ToList(), setup.ToList(), setupRuns.ToList(), ciFailed, featureDecisions, steps, later);
         }, cancellationToken);
 
         // The stopped projects first, then those that reached their budget, each by project.
@@ -810,7 +855,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             JsonSerializer.Deserialize<List<ReadingQuestion>>(row.Questions, DevFlow.Protocol.Reading.Json) ?? [],
             GitHubLink.Utc(row.ReadAt))).ToList();
         return new WaitingList(
-            own.Count + cards.Count + stoppedCards.Count + stoppedFeatures.Count + refusedCards.Count + failingProjects.Count + decided.Count + features.Count + questionCards.Count + setupProjects.Count + setupRunItems.Count + featureDecisions.Count + (relink ? 1 : 0),
+            own.Count + cards.Count + stoppedCards.Count + stoppedFeatures.Count + refusedCards.Count + failingProjects.Count + decided.Count + features.Count + questionCards.Count + setupProjects.Count + setupRunItems.Count + featureDecisions.Count + steps.Count + (relink ? 1 : 0),
             relink,
             [.. projects.Select(project =>
             {
@@ -828,7 +873,9 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             questionCards,
             setupProjects,
             setupRunItems,
-            featureDecisions);
+            featureDecisions,
+            steps,
+            later);
     }
 
     /// <summary>A feature as the list answers it, from its row, with how many of its decisions are
