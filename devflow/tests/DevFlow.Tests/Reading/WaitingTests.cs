@@ -76,6 +76,10 @@ public sealed class WaitingTests
             // Nor has a check of its setup failed.
             ["setup_projects"] = new JsonArray(),
             ["setup_runs"] = new JsonArray(),
+            // No feature of its own has a decision open, nor is any step of mine read, now or later.
+            ["feature_decisions"] = new JsonArray(),
+            ["steps"] = new JsonArray(),
+            ["later"] = new JsonArray(),
         };
         Assert.True(JsonNode.DeepEquals(expected, waited), waited.ToJsonString());
     }

@@ -4,7 +4,7 @@ namespace DevFlow.Merging;
 
 /// <summary>
 /// When a card is offered for merging, and whose turn a waiting card is, decided from what Dev flow
-/// stored alone, so "Waiting for you", its counts, the board, the project's summary and the merge
+/// stored alone, so "Needs you", its counts, the board, the project's summary and the merge
 /// route agree and nothing asks the code host for it, as <see cref="Features.FeatureMergeOffers"/>
 /// is for a feature. A card waiting for the owner is Dev flow's while its merge check is due, its
 /// recheck is to be handed out or runs, a run of it is under way, or its conflict is an agent's; it

@@ -1,4 +1,4 @@
-// "Send the whole feature back", on a feature's page and on its item on "Waiting for you": a
+// "Send the whole feature back", on a feature's page and on its item on "Needs you": a
 // comment box whose words are posted as the owner on the feature's pull request, which the next
 // read of the project takes as his input and starts a fix of the whole feature with, one that is
 // not one of its review's rounds. Offered only for a feature that is ready or waits for him, with

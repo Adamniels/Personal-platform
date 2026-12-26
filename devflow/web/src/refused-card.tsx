@@ -1,4 +1,4 @@
-// A card of Dev flow's own refused as too thin to build, as "Waiting for you" shows it under
+// A card of Dev flow's own refused as too thin to build, as "Needs you" shows it under
 // Refused, in the detail's frame: what is missing, each on an inset of its own, and its issue on
 // GitHub, where the owner's edit of it or comment on it reads it again. Nothing is done from the
 // page. Its title and what is missing came from the code host or the reader, and are shown as

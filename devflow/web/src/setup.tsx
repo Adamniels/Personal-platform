@@ -943,7 +943,7 @@ function TrialResult({ trial }: { trial: SetupTrialInfo }) {
 	);
 }
 
-/** What "Waiting for you" says of a project whose setup run waits for the
+/** What "Needs you" says of a project whose setup run waits for the
  * owner or stopped. */
 export const setupRunTitle = (project: SetupRunItem) =>
 	project.state === "stopped"
@@ -951,7 +951,7 @@ export const setupRunTitle = (project: SetupRunItem) =>
 		: `${project.project_name}'s setup waits for you`;
 
 /** A project whose setup run waits for the owner or stopped, under "Setup"
- * on "Waiting for you", in the detail's frame: its state and its reason, and
+ * on "Needs you", in the detail's frame: its state and its reason, and
  * the way to its page, where its step, with Merge, is. It acts nowhere in
  * the inbox. */
 export function WaitingSetupRun({ project }: { project: SetupRunItem }) {
@@ -1095,14 +1095,14 @@ function CheckResult({
 	);
 }
 
-/** What "Waiting for you" says of a project whose newest check of its
+/** What "Needs you" says of a project whose newest check of its
  * setup failed, which sends the owner to its page, where its output and
  * "Check again" are. */
 export const setupFailedTitle = (project: SetupProjectItem) =>
 	`${project.project_name}'s setup failed its check`;
 
 /** A project whose newest check of its setup failed, under "Setup" on
- * "Waiting for you", in the detail's frame: the check's version, exit code
+ * "Needs you", in the detail's frame: the check's version, exit code
  * and time, and the way to its page, where its output and "Check again"
  * are. It acts nowhere in the inbox. */
 export function WaitingSetup({ project }: { project: SetupProjectItem }) {

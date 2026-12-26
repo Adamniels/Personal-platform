@@ -39,7 +39,7 @@ export interface paths {
         };
         /**
          * Whether something needs the caller, and how many, for the nav bar
-         * @description Read from what Dev flow stored and never from GitHub. attention is true when count of GET /devflow/api/waiting is above 0, what waits for the caller there, or the caller's Claude login is due for renewal within a month or past it, and false otherwise. counts, left out when it holds nothing, gives a whole number from 1 by the path of the page it belongs to: /devflow, Waiting for you, that same count, and /devflow/running, Running now, busy_workers of GET /devflow/api/running; a page with none is left out, so a Claude login that is due alone is attention true without counts. The nav bar asks it with the session's cookie. Without a valid token, 401 with an empty body.
+         * @description Read from what Dev flow stored and never from GitHub. attention is true when count of GET /devflow/api/waiting is above 0, what waits for the caller there, or the caller's Claude login is due for renewal within a month or past it, and false otherwise. counts, left out when it holds nothing, gives a whole number from 1 by the path of the page it belongs to: /devflow, Needs you, that same count, and /devflow/running, Running now, busy_workers of GET /devflow/api/running; a page with none is left out, so a Claude login that is due alone is attention true without counts. The nav bar asks it with the session's cookie. Without a valid token, 401 with an empty body.
          */
         get: operations["getAttention"];
         put?: never;
@@ -107,7 +107,7 @@ export interface paths {
         };
         /**
          * What waits, for the front page
-         * @description Read from what Dev flow stored and never from GitHub. waiting, Dev flow's own cards whose pull requests wait for the caller, with Dev flow's own cards refused as too thin, its cards waiting for the caller's answers to their questions and its features ready for review or waiting for the caller, and the decisions to look at; stopped, the caller's projects stopped because something landed on their default branch that Dev flow did not put there; projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.
+         * @description Read from what Dev flow stored and never from GitHub. waiting, everything count of GET /devflow/api/waiting counts but the stopped projects and an expired link, so waiting and stopped together are that count, less the link; stopped, the caller's projects stopped because something landed on their default branch that Dev flow did not put there; projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.
          */
         get: operations["getDisplay"];
         put?: never;
@@ -415,7 +415,7 @@ export interface paths {
         };
         /**
          * The caller's projects
-         * @description Each connected repository, by owner and name, with last_read_at, when its last read that succeeded was, null before any; paused_at, when the caller paused it, null while it is not paused on its own, a pause of everything being in held; and its summary, computed from what Dev flow stored: cards, its cards counted by group, needs_you (needs_answers, waiting_for_owner, stopped and refused), in_progress (reading, building, checking, reviewing and fixing), queued (queued and held) and done, an ignored card in none; workers, how many have said hello, last_seen_at, when the one seen last was seen, null with none, and held and cannot_run, the values listWorkers answers; setting_up, its setup steps done of total, six, while its state is setting_up, null once it is registered; and feature, its open feature, neither merged, closed nor ignored, with the most cards landed, the lowest number among equals, its number, title, landed, its cards in done, and total, its cards but an ignored one, null with none open. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Each connected repository, by owner and name, with last_read_at, when its last read that succeeded was, null before any; paused_at, when the caller paused it, null while it is not paused on its own, a pause of everything being in held; and its summary, computed from what Dev flow stored: cards, its cards counted by group, needs_you, the project's number in GET /devflow/api/waiting, every item of it that is the project's, as its board's Needs you says it, in_progress (reading, building, checking, reviewing and fixing), queued (queued and held) and done, an ignored card in none; workers, how many have said hello, last_seen_at, when the one seen last was seen, null with none, and held and cannot_run, the values listWorkers answers; setting_up, its setup steps done of total, six, while its state is setting_up, null once it is registered; and feature, its open feature, neither merged, closed nor ignored, with the most cards landed, the lowest number among equals, its number, title, landed, its cards in done, and total, its cards but an ignored one, null with none open. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         get: operations["listProjects"];
         put?: never;
@@ -459,7 +459,7 @@ export interface paths {
         };
         /**
          * The project's board
-         * @description The project's board as its last read found it: columns, each column's key, backlog, queued, in_progress, needs_you and done in that order, and count, its cards across every lane, collapsed ones included; and lanes, started features first by when they started, then features not started, newest issue first, then finished features, merged, collapsed, until 14 days after they merged, then the lane on their own, always last. A lane has its kind, feature or own, number, title and web_url, its parent's, null for own, whose title is "On their own", state, the feature's stored state, not_started for an unlabelled issue with sub-issues, null for own, progress, merged and total of a labelled feature's cards, null otherwise, collapsed, merged_on, the day a finished feature merged in the user's zone, as 2 Dec, null otherwise, actions, and cards: a feature's in sub-issue order, then its sub-issues that are no card; on their own in the order cards are handed out, high, none, low, each oldest first. A card has its number, title and web_url, card, whether Dev flow holds a card for it, false for an issue that is no card, column, its column's key, line, one sentence of where it is, tags, actions, what it offers, of start, back_to_backlog, hold, release, review, unreview, priority, merge, send_back and done, and merge, with head_commit, the commit merging it names, only while it waits for the owner's merge, null otherwise. Done holds cards and issues of the last 14 days. Read from what Dev flow stored, never from GitHub; every text from GitHub is to be shown as text. 404 for a project the caller does not have. Without a valid token, 401 with an empty body.
+         * @description The project's board as its last read found it: columns, each column's key, backlog, queued, in_progress, needs_you and done in that order, and count, its cards across every lane, collapsed ones included, except needs_you's, which is the project's number in GET /devflow/api/waiting, every item of it that is the project's, its features' decisions and the owner's steps among them, so the board says what the menu and the list say; and lanes, started features first by when they started, then features not started, newest issue first, then finished features, merged, collapsed, until 14 days after they merged, then the lane on their own, always last. A lane has its kind, feature or own, number, title and web_url, its parent's, null for own, whose title is "On their own", state, the feature's stored state, not_started for an unlabelled issue with sub-issues, null for own, progress, merged and total of a labelled feature's cards, null otherwise, collapsed, merged_on, the day a finished feature merged in the user's zone, as 2 Dec, null otherwise, actions, and cards: a feature's in sub-issue order, then its sub-issues that are no card; on their own in the order cards are handed out, high, none, low, each oldest first. A card has its number, title and web_url, card, whether Dev flow holds a card for it, false for an issue that is no card, column, its column's key, line, one sentence of where it is, tags, actions, what it offers, of start, back_to_backlog, hold, release, review, unreview, priority, merge, send_back and done, and merge, with head_commit, the commit merging it names, only while it waits for the owner's merge, null otherwise. Done holds cards and issues of the last 14 days. Read from what Dev flow stored, never from GitHub; every text from GitHub is to be shown as text. 404 for a project the caller does not have. Without a valid token, 401 with an empty body.
          */
         get: operations["getBoard"];
         put?: never;
@@ -561,7 +561,7 @@ export interface paths {
         put?: never;
         /**
          * Merge a card's pull request that waits, as the caller
-         * @description Merges a card of Dev flow's own, from Waiting for you, with a merge commit, as the caller's linked GitHub account and never as the app, only while Merge is offered for it and its pull request's head is head_commit, the commit everything that must pass held on, its CI among them, and the page showed. In order: 404 for a project or card the caller does not have; 422 without head_commit; 409 when the card is not waiting for the caller with a pull request; 409 when the project is stopped, since something landed on its default branch that Dev flow did not put there; 409 This card cannot be merged yet, its detail the card's reason, when Merge is not offered for it: its merge check is due, its recheck waits or runs, its conflict is being resolved, or something that must pass, CI among it, has not passed on its head; 409 when head_commit is not the commit that passed, after the project is read again; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once merged, as soon as GitHub has: the project read that makes the card done is asked for and not waited for, so it may not be stored yet. 409 when GitHub says the head moved, after the project is read again, and when GitHub will not merge it or refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Merges a card of Dev flow's own, from Needs you, with a merge commit, as the caller's linked GitHub account and never as the app, only while Merge is offered for it and its pull request's head is head_commit, the commit everything that must pass held on, its CI among them, and the page showed. In order: 404 for a project or card the caller does not have; 422 without head_commit; 409 when the card is not waiting for the caller with a pull request; 409 when the project is stopped, since something landed on its default branch that Dev flow did not put there; 409 This card cannot be merged yet, its detail the card's reason, when Merge is not offered for it: its merge check is due, its recheck waits or runs, its conflict is being resolved, or something that must pass, CI among it, has not passed on its head; 409 when head_commit is not the commit that passed, after the project is read again; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once merged, as soon as GitHub has: the project read that makes the card done is asked for and not waited for, so it may not be stored yet. 409 when GitHub says the head moved, after the project is read again, and when GitHub will not merge it or refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         post: operations["mergeCard"];
         delete?: never;
@@ -1998,6 +1998,29 @@ export interface components {
             run_id: string;
             why: string;
         };
+        FeatureDecisionItem: {
+            alternative: null | string;
+            /** Format: date-time */
+            at: string;
+            /** Format: int32 */
+            card_number: number;
+            card_title: string;
+            chosen: string;
+            /** Format: int32 */
+            feature_number: number;
+            feature_title: string;
+            owner: string;
+            /** Format: int32 */
+            position: number;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            question: null | string;
+            reviewer_view: null | string;
+            /** Format: uuid */
+            run_id: string;
+            why: null | string;
+        };
         FeatureItem: {
             /** Format: date-time */
             changed_at: string;
@@ -2284,6 +2307,20 @@ export interface components {
             spent: number;
             /** Format: date-time */
             until: null | string;
+        };
+        LaterStep: {
+            /** Format: int32 */
+            feature_number: null | number;
+            /** Format: int32 */
+            number: number;
+            owner: string;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            title: string;
+            waits: string;
+            /** Format: uri */
+            web_url: string;
         };
         LinkStarted: {
             /** Format: uri */
@@ -3053,6 +3090,19 @@ export interface components {
             event_type?: null | string;
             reconnection_interval?: null | string;
         };
+        StepItem: {
+            /** Format: int32 */
+            feature_number: null | number;
+            /** Format: int32 */
+            number: number;
+            owner: string;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            title: string;
+            /** Format: uri */
+            web_url: string;
+        };
         StopNowAnswer: {
             /** Format: int32 */
             stopped: number;
@@ -3191,7 +3241,9 @@ export interface components {
             count: number;
             decisions: components["schemas"]["DecisionItem"][];
             failing_projects: components["schemas"]["FailingProject"][];
+            feature_decisions: components["schemas"]["FeatureDecisionItem"][];
             features: components["schemas"]["FeatureItem"][];
+            later: components["schemas"]["LaterStep"][];
             needs_relink: boolean;
             own_items: components["schemas"]["OwnItem"][];
             projects: components["schemas"]["ProjectFreshness"][];
@@ -3199,6 +3251,7 @@ export interface components {
             refused_cards: components["schemas"]["RefusedCard"][];
             setup_projects: components["schemas"]["SetupProject"][];
             setup_runs: components["schemas"]["SetupRunItem"][];
+            steps: components["schemas"]["StepItem"][];
             stopped_cards: components["schemas"]["StoppedCard"][];
             stopped_features: components["schemas"]["StoppedFeature"][];
         };

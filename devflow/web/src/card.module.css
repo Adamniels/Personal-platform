@@ -23,7 +23,7 @@
 	margin-bottom: var(--space-4);
 }
 
-/* The banner's one link, to Waiting for you, drawn as section 4's primary
+/* The banner's one link, to Needs you, drawn as section 4's primary
  * button, since it is the view's one primary (hard rule 4). */
 .primary {
 	box-sizing: border-box;
@@ -391,7 +391,7 @@
 }
 
 /* A list's label, the small label of a card's part, as "The agent decided"
- * is on Waiting for you. */
+ * is on Needs you. */
 .label {
 	margin: 0;
 	color: var(--text-2);

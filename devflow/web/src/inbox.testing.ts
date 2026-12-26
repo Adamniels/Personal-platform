@@ -1,4 +1,4 @@
-// What the tests of "Waiting for you" share: choosing an item in the inbox's queue, as the owner
+// What the tests of "Needs you" share: choosing an item in the inbox's queue, as the owner
 // does, to see its detail. Only tests import it.
 import { fireEvent, screen, within } from "@testing-library/react";
 

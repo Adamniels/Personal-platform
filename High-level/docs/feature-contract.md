@@ -358,7 +358,7 @@ a number. The owner wants the number: a dot says only that something waits, and 
 platform every day, so how many waits, and how many workers are busy, is what tells him whether to
 open the part now, from any page. The number stays the feature's own, read from what it stores, so
 the menu and the feature's page say the same: Dev flow's is the `count` of its waiting list, the
-one Waiting for you shows.
+one Needs you shows.
 
 **Why the browser asks and not the core.** The core asking on every `/api/nav` would make every
 page load of every page wait on every feature, and one slow feature would slow the whole platform's

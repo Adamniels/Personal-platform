@@ -1,7 +1,7 @@
 // A card's page, /devflow/projects/{project}/cards/{number}, under the Projects tab, opened from the
 // project's Cards panel and from its feature's page: the card's whole story so far, read from GET
 // /devflow/api/projects/{id}/cards/{number}, what Dev flow stored and never the code host. Its
-// header, a Needs you banner linking to its item on Waiting for you when it needs the owner, what it
+// header, a Needs you banner linking to its item on Needs you when it needs the owner, what it
 // was read as, what the agent did from its latest report, how it got here, its runs, reviews and fix
 // rounds as one timeline, oldest first, and at a glance beside them. It holds no action.
 // Every text came from the code host, a worker or an agent and is shown as text. See "The pages"
@@ -141,7 +141,7 @@ export function took(ms: number): string {
 }
 
 /** The card states that need the owner, each with the key of its item on
- * Waiting for you, where every action on it is. */
+ * Needs you, where every action on it is. */
 const ITEM_KEYS: Record<string, string> = {
 	waiting_for_owner: "card",
 	stopped: "card",
@@ -153,7 +153,7 @@ const ITEM_KEYS: Record<string, string> = {
  * then the main column, what it was read as, what the agent did and how it
  * got here, beside the side column, at a glance and its screenshots, which
  * stacks under it on phone; or a not found state. Nothing before the card is
- * read. The page holds no action: all are on Waiting for you. */
+ * read. The page holds no action: all are on Needs you. */
 export function CardPage({
 	project,
 	number,
@@ -329,7 +329,7 @@ function count(n: number, one: string, many = `${one}s`): string {
 }
 
 /** The Needs you banner, for a card that needs the owner: what it needs, and
- * its one link, to its item on Waiting for you; none in any other state. */
+ * its one link, to its item on Needs you; none in any other state. */
 function Banner({ story, project }: { story: CardStory; project: string }) {
 	const kind = ITEM_KEYS[story.state];
 	if (kind === undefined) return null;
@@ -352,7 +352,7 @@ function Banner({ story, project }: { story: CardStory; project: string }) {
 						}
 					}}
 				>
-					Decide in Waiting for you
+					Decide in Needs you
 				</a>
 			}
 		/>
@@ -1602,11 +1602,11 @@ function EarlierReading({ reading }: { reading: CardReading }) {
 }
 
 /** What the questions are to the card: waiting for the owner's answers under
- * Waiting for you, answered by him, or built on the reader's recommendations
+ * Needs you, answered by him, or built on the reader's recommendations
  * that Dev flow posts on it. */
 function questionsLine(reading: CardReading, state: string): string {
 	if (state === "needs_answers")
-		return "The card leaves choices open that it does not settle. It waits for your answers under Questions before starting on Waiting for you, and nothing is posted on it until you send them.";
+		return "The card leaves choices open that it does not settle. It waits for your answers on Needs you, and nothing is posted on it until you send them.";
 	if (reading.answered)
 		return "The card leaves choices open that it does not settle, and it is built on your answers, posted on it as your comment.";
 	return `The card leaves choices open that it does not settle, so it is built on the reader's recommendations. ${

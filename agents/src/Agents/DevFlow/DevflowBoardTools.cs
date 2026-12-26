@@ -136,7 +136,7 @@ public sealed class DevflowBoardTools
 
     [McpServerTool(Name = "devflow_waiting", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [ToolLevel(Level.Read)]
-    [Description("What waits for the owner in Dev flow, across his projects, as Waiting for you lists it, each with its reason in the page's words: projects stopped by something landing on their default branch, daily budgets reached, pull requests waiting for his merge, stopped cards and features with why they stopped, cards too thin to build, questions to answer, features ready for him, decisions to look at, projects that cannot be read, and setups. Also says which projects' reads are stale, and when his GitHub link has expired.")]
+    [Description("What waits for the owner in Dev flow, across his projects, as Needs you lists it, with the one number the menu, the board and the Projects page say, each with its reason in the page's words: projects stopped by something landing on their default branch, daily budgets reached, pull requests waiting for his merge, stopped cards and features with why they stopped, cards too thin to build, questions to answer, features ready for him, each open decision of a feature, his own steps he can do now, decisions to look at, projects that cannot be read, and setups; and, counted nowhere, his steps that come later with what each waits for. Also says which projects' reads are stale, and when his GitHub link has expired.")]
     public static async Task<string> Waiting(
         PlatformServices services,
         AgentsSettings settings,
@@ -151,7 +151,7 @@ public sealed class DevflowBoardTools
         text.Append(count == 0
             ? "Nothing waits for the owner in Dev flow, as last read."
             : $"{Plural(count, "thing")} wait{(count == 1 ? "s" : "")} for the owner in Dev flow, as last read.");
-        text.Append(CultureInfo.InvariantCulture, $" Waiting for you: {Answers.Link(origin, WaitingPath)}\n");
+        text.Append(CultureInfo.InvariantCulture, $" Needs you: {Answers.Link(origin, WaitingPath)}\n");
         text.Append(OthersAreQuoted).Append('\n');
         if (waiting["needs_relink"] is JsonValue relink && (bool)relink)
         {
@@ -184,7 +184,7 @@ public sealed class DevflowBoardTools
 
         var own = Each(waiting, "own_items").ToList();
         Section("Projects stopped, because something landed on a branch it watches that Dev flow did not put there", own.Where(i => S(i, "kind") == "project_stopped"), item =>
-            text.Append(CultureInfo.InvariantCulture, $"- {Name(item)}: a {S(item, "activity_type")} by {Said(S(item, "actor"))} landed {S(item, "commit")?[..7]} on {S(item, "branch")} at {Time(item["landed_at"])}, {S(item, "commit_url")}. Dev flow starts nothing in it until the owner resumes it on Waiting for you.\n"));
+            text.Append(CultureInfo.InvariantCulture, $"- {Name(item)}: a {S(item, "activity_type")} by {Said(S(item, "actor"))} landed {S(item, "commit")?[..7]} on {S(item, "branch")} at {Time(item["landed_at"])}, {S(item, "commit_url")}. Dev flow starts nothing in it until the owner resumes it on Needs you.\n"));
         Section("Daily budgets reached", own.Where(i => S(i, "kind") == "budget_reached"), item =>
             text.Append(CultureInfo.InvariantCulture, $"- {Name(item)}: its runs used {Count((long)item["used"]!)} of its {Count((long)item["budget"]!)} tokens today, so it starts nothing new until {Time(item["lifts_at"])} ({S(item, "time_zone")}).\n"));
         Section("Pull requests that wait for the owner's merge", Each(waiting, "cards"), item =>
@@ -204,6 +204,23 @@ public sealed class DevflowBoardTools
             var decisions = Each(item, "decisions").ToList();
             text.Append(CultureInfo.InvariantCulture, $" It marked {Plural(decisions.Count, "decision")} for the owner. Its summary: {Said(S(item, "summary"))}. {Card(item)}\n");
         });
+        Section("Decisions of features that wait for the owner's answer, each one counted", Each(waiting, "feature_decisions"), item =>
+        {
+            text.Append(CultureInfo.InvariantCulture, $"- {Name(item)} feature #{(int)item["feature_number"]!} {Said(S(item, "feature_title"))}, card #{(int)item["card_number"]!} {Said(S(item, "card_title"))}{(DevflowStory.Asked(item) is { Length: > 0 } asked ? asked + "," : "")} chose {Said(S(item, "chosen"))}");
+            if (S(item, "alternative") is { } alternative)
+            {
+                text.Append(CultureInfo.InvariantCulture, $" over {Said(alternative)}");
+            }
+
+            if (S(item, "why") is { } why)
+            {
+                text.Append(CultureInfo.InvariantCulture, $", because {Said(why)}");
+            }
+
+            text.Append(CultureInfo.InvariantCulture, $"; run {S(item, "run_id")}, position {(int)item["position"]!}, answered on the feature's page: {Answers.Link(origin, FeaturePath(S(item, "project_id")!, (int)item["feature_number"]!))}\n");
+        });
+        Section("The owner's own steps he can do now", Each(waiting, "steps"), item =>
+            text.Append(CultureInfo.InvariantCulture, $"- {Name(item)} #{(int)item["number"]!} {Said(S(item, "title"))}: his step, done when he closes its issue, {S(item, "web_url")}.\n"));
         Section("Stopped cards", Each(waiting, "stopped_cards"), item =>
             text.Append(CultureInfo.InvariantCulture, $"- {Name(item)} #{(int)item["number"]!} {Said(S(item, "title"))}: {((bool)item["stopped_by_owner"]! ? "Stopped by you" : "It stopped, and runs again on your comment")}. Why it stopped: {Said(S(item, "reason"))}, at {Time(item["stopped_at"])}. {Card(item)}\n"));
         Section("Stopped features", Each(waiting, "stopped_features"), item =>
@@ -261,6 +278,8 @@ public sealed class DevflowBoardTools
             text.Append(CultureInfo.InvariantCulture, $"- {Name(item)}: its setup is {S(item, "state")}, the recipe {S(item, "version")} checked with exit {(int)item["exit_code"]!} at {Time(item["checked_at"])}. {Answers.Link(origin, ProjectPath(S(item, "project_id")!))}\n"));
         Section("Setup runs that wait for the owner", Each(waiting, "setup_runs"), item =>
             text.Append(CultureInfo.InvariantCulture, $"- {Name(item)}: {S(item, "state")}{(S(item, "reason") is { } reason ? $", why: {Said(reason)}" : "")}{(S(item, "pull_request_url") is { } url ? $", pull request {url}" : "")}. {Answers.Link(origin, ProjectPath(S(item, "project_id")!))}\n"));
+        Section("Coming up for the owner, not counted: his steps that cannot be done yet", Each(waiting, "later"), item =>
+            text.Append(CultureInfo.InvariantCulture, $"- {Name(item)} #{(int)item["number"]!} {Said(S(item, "title"))}: {Said(S(item, "waits"))}.\n"));
         return text.ToString().TrimEnd();
     }
 
@@ -306,7 +325,7 @@ public sealed class DevflowBoardTools
             .FirstOrDefault(each => S(each, "project_id") == project.Id && (int?)each["number"] == number);
         if (item is null)
         {
-            return "\n\nIts merge: not on Waiting for you as last read, so there is nothing to merge yet.";
+            return "\n\nIts merge: not on Needs you as last read, so there is nothing to merge yet.";
         }
 
         var text = new StringBuilder();

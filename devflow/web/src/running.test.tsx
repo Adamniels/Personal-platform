@@ -553,7 +553,7 @@ describe("Running now", () => {
 			}),
 		).toBeNull();
 
-		// The project's page, "Waiting for you" and the settings.
+		// The project's page, "Needs you" and the settings.
 		const noWorker = nextRow("#9 Sync conflict on wake");
 		expect(within(noWorker).getAllByText("To read").length).toBeGreaterThan(0);
 		linksTo(

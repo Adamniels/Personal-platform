@@ -453,7 +453,7 @@ public sealed class CiFailuresTests
         }
     }
 
-    /// <summary>A card and a feature that wait because CI failed hold, on "Waiting for you", why it
+    /// <summary>A card and a feature that wait because CI failed hold, on "Needs you", why it
     /// failed on their head, and no other head's. See "What waits" in
     /// devflow/README.md.</summary>
     [Fact]

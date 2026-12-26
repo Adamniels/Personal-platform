@@ -113,7 +113,7 @@ features" in `High-level/docs/platform-architecture.md`.
 **Dev flow**
 
 - `devflow/README.md` — what Dev flow serves, its pages and its tabs, usage and history among them,
-  a project's settings page, what Waiting for you
+  a project's settings page, what Needs you
   shows, the schema it pins, how to run it and its tests, its settings, its database and roles, migrating, the door, the vault that
   seals a user's secrets and its key, the code host's interface, its fake and how a test stages a
   world in it, setting up a project, with the setup run, its command, its report, its trial before review and its pull request, the check at registration, the settings step, sending a failed check back, a project's values, sealed in the vault, their step and routes, carried by the jobs that run its code and scrubbed from what is stored and posted, its steps and its routes, linking a user's GitHub account and the one way to a token that acts as them,
@@ -135,7 +135,7 @@ features" in `High-level/docs/platform-architecture.md`.
   lands, the end of a feature, with bringing the default branch in, the feature's pull request,
   keeping it current and a conflict resolved by an agent in a job of its own, reviewing a whole
   feature, with when it is reviewed, its job, the diff from the merge base and the remerge diff
-  apart, its brief, its verdict kept and posted, when it is ready and its group on Waiting for you,
+  apart, its brief, its verdict kept and posted, when it is ready and its group on Needs you,
   fixing a feature, with its rounds, its job and brief, the re-review, the owner's comment on
   its pull request and sending the whole feature back, merging a feature, with when it is offered,
   its confirmation, and what follows a merge or a pull request closed without merging,

@@ -65,6 +65,9 @@ function list(decisions: DecisionItem[]): WaitingList {
 		failing_projects: [],
 		setup_projects: [],
 		setup_runs: [],
+		feature_decisions: [],
+		steps: [],
+		later: [],
 		features: [],
 		decisions,
 	};
@@ -104,13 +107,12 @@ function open(decisions: DecisionItem[]) {
 afterEach(cleanup);
 
 describe("a decision to look at", () => {
-	test("is under Decisions to look at, counted, with what was decided and where", async () => {
+	test("is a row to look at, counted, with what was decided and where", async () => {
 		open([decision()]);
 
-		const region = await screen.findByRole("region", {
-			name: /Decisions to look at/,
-		});
+		const region = await screen.findByRole("navigation", { name: "The queue" });
 		expect(within(region).getAllByRole("link")).toHaveLength(1);
+		expect(within(region).getByText("Look")).toBeTruthy();
 		const shown = within(await choose("Show it on every list"));
 		expect(shown.getByText("To look at")).toBeTruthy();
 		expect(shown.getByText("Adamniels/Fodr")).toBeTruthy();

@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Http;
 namespace DevFlow.Tests.PullRequests;
 
 /// <summary>
-/// A card whose pull request waits for the owner is on "Waiting for you", and
+/// A card whose pull request waits for the owner is on "Needs you", and
 /// he merges it from there as himself. See "What waits" and "Acting from
 /// the page" in devflow/README.md.
 /// </summary>

@@ -408,7 +408,7 @@ describe("a card's page", () => {
 		const reading = await screen.findByRole("article", { name: "The reading" });
 		expect(within(reading).getByText("Waits for your answers")).toBeTruthy();
 		expect(reading.textContent).toContain(
-			"It waits for your answers under Questions before starting on Waiting for you",
+			"It waits for your answers on Needs you",
 		);
 		const questions = within(reading).getByRole("list", { name: "Questions" });
 		expect(questions.textContent).toContain(
@@ -1674,7 +1674,7 @@ describe("a card's page tells its story in order", () => {
 		for (const [state, key] of Object.entries(keys)) {
 			open(() => Promise.resolve(story({ state })));
 			const link = await screen.findByRole("link", {
-				name: "Decide in Waiting for you",
+				name: "Decide in Needs you",
 			});
 			expect(link.getAttribute("href")).toBe(`/devflow?item=${key}`);
 			expect(screen.getAllByText("Needs you").length).toBeGreaterThan(0);
@@ -1695,7 +1695,7 @@ describe("a card's page tells its story in order", () => {
 			open(() => Promise.resolve(story({ state })));
 			await screen.findByRole("heading", { name: "Add the empty state" });
 			expect(
-				screen.queryByRole("link", { name: "Decide in Waiting for you" }),
+				screen.queryByRole("link", { name: "Decide in Needs you" }),
 			).toBeNull();
 			expect(screen.queryByText("Needs you")).toBeNull();
 			cleanup();
@@ -1747,7 +1747,7 @@ describe("a card's page tells its story in order", () => {
 			),
 		);
 		const banner = (
-			await screen.findByRole("link", { name: "Decide in Waiting for you" })
+			await screen.findByRole("link", { name: "Decide in Needs you" })
 		).closest("[data-banner]") as HTMLElement;
 		expect(banner.textContent).toContain("The check failed with exit code 2");
 		cleanup();
@@ -1786,7 +1786,7 @@ describe("a card's page tells its story in order", () => {
 			),
 		);
 		const refused = (
-			await screen.findByRole("link", { name: "Decide in Waiting for you" })
+			await screen.findByRole("link", { name: "Decide in Needs you" })
 		).closest("[data-banner]") as HTMLElement;
 		expect(refused.textContent).toContain("Which page shows the list");
 		expect(refused.textContent).toContain("What empty means");

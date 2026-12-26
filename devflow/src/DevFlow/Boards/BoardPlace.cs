@@ -57,8 +57,11 @@ public static class BoardPlace
     {
         if (entry.IsOwnerStep)
         {
-            return entry.WaitsFor.Count > 0
-                ? (BoardColumns.Backlog, $"Waits for {CardPicker.Listed(entry.WaitsFor)}", YourStep)
+            // Only a step that can be done now needs him; any other is in Queued, with what it
+            // waits for by OwnerSteps, the words the list of what needs him says it in.
+            var waits = entry.StepWaits ?? (entry.WaitsFor.Count > 0 ? $"Waits for {CardPicker.Listed(entry.WaitsFor)}" : null);
+            return waits is not null
+                ? (BoardColumns.Queued, waits, YourStep)
                 : (BoardColumns.NeedsYou, "Nothing blocks it", YourStep);
         }
 
@@ -128,7 +131,7 @@ public static class BoardPlace
             "fixing" => (BoardColumns.InProgress, feature.FixRound is { } round ? Rounds("Fixing", round, mostRounds) : "Fixing"),
             "waiting_for_owner" when WaitsForCi(feature.Reason) => (BoardColumns.InProgress, "Waits for CI"),
             "waiting_for_owner" => (BoardColumns.NeedsYou, feature.Reason ?? "Waits for you"),
-            "ready" => (BoardColumns.NeedsYou, "Approved. Merge it from Waiting for you"),
+            "ready" => (BoardColumns.NeedsYou, "Approved. Merge it from Needs you"),
             "merged" => (BoardColumns.Done, $"Merged · {Day(feature.ChangedAt, zone)}"),
             "closed" => (BoardColumns.Done, "Closed"),
             _ => throw new ArgumentOutOfRangeException(nameof(feature), feature.State, "not a feature's state"),

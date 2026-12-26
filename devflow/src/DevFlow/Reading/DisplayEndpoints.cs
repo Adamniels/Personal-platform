@@ -29,7 +29,7 @@ public static class DisplayEndpoints
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .WithName("getDisplay")
             .WithSummary("What waits, for the front page")
-            .WithDescription("Read from what Dev flow stored and never from GitHub. waiting, Dev flow's own cards whose pull requests wait for the caller, with Dev flow's own cards refused as too thin, its cards waiting for the caller's answers to their questions and its features ready for review or waiting for the caller, and the decisions to look at; stopped, the caller's projects stopped because something landed on their default branch that Dev flow did not put there; projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.")
+            .WithDescription("Read from what Dev flow stored and never from GitHub. waiting, everything count of GET /devflow/api/waiting counts but the stopped projects and an expired link, so waiting and stopped together are that count, less the link; stopped, the caller's projects stopped because something landed on their default branch that Dev flow did not put there; projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.")
             .Produces(StatusCodes.Status401Unauthorized);
 
         return routes;
@@ -37,8 +37,9 @@ public static class DisplayEndpoints
 }
 
 /// <summary>What Dev flow offers the front page.</summary>
-/// <param name="Waiting">Dev flow's own cards whose pull requests wait, its cards refused as too thin, its cards waiting for answers, the decisions to look at, and Dev flow's own
-/// features ready for review or waiting for the caller.</param>
+/// <param name="Waiting">Everything the waiting list counts but the stopped projects, said apart in
+/// <paramref name="Stopped"/>, and a renewed link, said in <paramref name="NeedsRelink"/>: so the two
+/// numbers together are the list's count, which the menu says, less the link.</param>
 /// <param name="Stopped">Stopped projects.</param>
 /// <param name="Projects">How many projects the caller has connected.</param>
 /// <param name="Stale">Whether any project is stale or failing, by <see cref="WaitingStore"/>'s
@@ -54,11 +55,13 @@ public sealed record DisplayData(int Waiting, int Stopped, int Projects, bool St
         ArgumentNullException.ThrowIfNull(list);
         ArgumentNullException.ThrowIfNull(login);
         return new(
-            list.Cards.Count + list.RefusedCards.Count + list.QuestionCards.Count + list.Decisions.Count + list.Features.Count,
-            list.OwnItems.Count(item => item is ProjectStoppedItem),
+            list.Count - StoppedOf(list) - (list.NeedsRelink ? 1 : 0),
+            StoppedOf(list),
             list.Projects.Count,
             list.Projects.Any(project => project.Stale || project.Failing),
             list.NeedsRelink,
             login.State);
     }
+
+    private static int StoppedOf(WaitingList list) => list.OwnItems.Count(item => item is ProjectStoppedItem);
 }

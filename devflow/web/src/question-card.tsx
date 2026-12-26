@@ -1,4 +1,4 @@
-// A card of Dev flow's own whose reading found questions, as "Waiting for you" shows it under
+// A card of Dev flow's own whose reading found questions, as "Needs you" shows it under
 // "Questions before starting", in the detail's frame: one inset per question, numbered, with the
 // reader's recommendation and why, "Accept" and "Write another answer", which opens a box for his
 // own; an answered one says Accepted or Your answer, with Change, which opens it again. One "Send

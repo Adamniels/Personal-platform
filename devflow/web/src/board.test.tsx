@@ -1022,7 +1022,7 @@ describe("acting from the board", () => {
 		const api = actions();
 		renderBoard(ACTING, api);
 
-		// Merge opens the confirmation "Waiting for you" has: the pull request
+		// Merge opens the confirmation "Needs you" has: the pull request
 		// and its base, the commit the board showed, and the decisions merging
 		// confirms.
 		openMenu(543);

@@ -116,7 +116,7 @@ const projectsApi: ProjectsApi = {
 	},
 };
 
-/** Merges a card's pull request as the caller, from "Waiting for you" or
+/** Merges a card's pull request as the caller, from "Needs you" or
  * the board. */
 const mergeCard: ActionsApi["mergeCard"] = async (
 	projectId,
@@ -130,7 +130,7 @@ const mergeCard: ActionsApi["mergeCard"] = async (
 	);
 };
 
-/** Sends a card back with the caller's comment, from "Waiting for you" or
+/** Sends a card back with the caller's comment, from "Needs you" or
  * the board. */
 const sendBackCard: ActionsApi["sendBackCard"] = async (
 	projectId,
@@ -339,7 +339,7 @@ const cardApi: CardApi = {
 	},
 };
 
-/** A feature's merge, as the caller, from its page and from Waiting for you. */
+/** A feature's merge, as the caller, from its page and from Needs you. */
 const featureMergeApi: FeatureMergeApi = {
 	loadFeatureMerge: (project, number) =>
 		client.get(
@@ -735,7 +735,7 @@ function NotFound() {
 				detail="The address names no part of Dev flow."
 				action={
 					<a className={styles.link} href="/devflow">
-						Go to Waiting for you
+						Go to Needs you
 					</a>
 				}
 			/>

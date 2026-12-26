@@ -124,7 +124,7 @@ public sealed class NextUpTests
         // A card that runs has no reason not to.
         Assert.Equal(new Shown(null, null, null), cards[(jobs.Project, 2)]);
         Assert.Equal(new Shown(null, null, null), cards[(jobs.Project, 3)]);
-        // A card that waits for the owner is on "Waiting for you", not here.
+        // A card that waits for the owner is on "Needs you", not here.
         Assert.False(cards.ContainsKey((jobs.Project, 11)));
 
         // The one worker takes card 2: card 3 is next for it, and card 1 still waits for card 2.

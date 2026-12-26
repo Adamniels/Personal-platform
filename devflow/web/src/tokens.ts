@@ -1,5 +1,5 @@
 // How a count of tokens is said in short where room is tight: Running now's runs, and the daily
-// budget's item on "Waiting for you". What a token is, input plus cache writes plus output, is
+// budget's item on "Needs you". What a token is, input plus cache writes plus output, is
 // Dev flow's one definition, which the server sends; see "Usage and history" in devflow/README.md.
 
 /** A count of tokens, short: "950", "1.5 k", "120 k", "2.1 M". */

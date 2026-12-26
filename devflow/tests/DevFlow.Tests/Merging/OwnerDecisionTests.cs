@@ -12,7 +12,7 @@ namespace DevFlow.Tests.Merging;
 /// <summary>
 /// What the project's setting does with a decision the agent marked for the owner: with
 /// <c>never</c> the card merges and Dev flow opens one issue per decision, as the app, with the
-/// attention label, which "Waiting for you" lists until he closes it on GitHub; with <c>always</c>
+/// attention label, which "Needs you" lists until he closes it on GitHub; with <c>always</c>
 /// the card waits for him. See "The merge check" in devflow/README.md.
 /// </summary>
 public sealed class OwnerDecisionTests
@@ -90,7 +90,7 @@ public sealed class OwnerDecisionTests
         await Merged.OpenDecisions(jobs);
         Assert.Empty(Merged.IssuesOpened(jobs));
 
-        // On Waiting for you, with its reason in words, and Merge offered, as his own merge.
+        // On Needs you, with its reason in words, and Merge offered, as his own merge.
         var (status, body) = await Built.Get(jobs, DevFlow.Tests.Reading.Routes.WaitingPath);
         Assert.Equal(StatusCodes.Status200OK, status);
         var listed = Assert.Single(body!["cards"]!.AsArray())!;

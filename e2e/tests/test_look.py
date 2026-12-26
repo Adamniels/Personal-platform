@@ -130,7 +130,7 @@ PAGES = [
         "dev flow: waiting for you",
         "/devflow",
         True,
-        text("Connect a repository under Projects to see what waits for you."),
+        text("Connect a repository under Projects to see what needs you."),
         shot="look-devflow",
     ),
     # A fresh account runs nothing; the tab with two busy workers is held to

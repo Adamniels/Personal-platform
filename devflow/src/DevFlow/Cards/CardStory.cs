@@ -107,7 +107,7 @@ public sealed record CardReview(
     bool Current);
 
 /// <summary>The pictures the worker took of a card's head commit, as its page and its item on
-/// "Waiting for you" show them, read through
+/// "Needs you" show them, read through
 /// <c>GET /devflow/api/projects/{id}/cards/{number}/screenshots/{name}</c>.</summary>
 /// <param name="Commit">The head commit they are of, the newest build's or fix's that succeeded.</param>
 /// <param name="Groups">Paired desktop and phone, by page, in the report's order; empty when none
@@ -332,7 +332,7 @@ public static class CardStory
                 readings.Count == 0 ? null : readings[0],
                 [.. readings.Skip(1)],
                 await CiReruns(transaction, projectId, Merging.CiRerunOf.Card(number), cancellationToken),
-                // The head merging names, as "Waiting for you" names it, until the card is done.
+                // The head merging names, as "Needs you" names it, until the card is done.
                 await CardCiFailures.Of(transaction, projectId, Merging.CiRerunOf.Card(number), card.State == "done" ? null : card.MergeableCommit ?? head, cancellationToken),
                 await Jobs.RunNowStore.StateIn(transaction, projectId, Jobs.RunNowOf.Card, number, now, cancellationToken));
         }, cancellationToken);

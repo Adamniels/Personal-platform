@@ -1,4 +1,4 @@
-// One decision to look at on "Waiting for you": an issue Dev flow opened, as the app, for a decision
+// One decision to look at on "Needs you": an issue Dev flow opened, as the app, for a decision
 // the agent marked for the owner on a card it merged, in the detail's frame. It shows its question
 // as its title, or what was chosen for one recorded without; where it was merged; what was chosen,
 // what else was possible and why on one inset; and the reviewer's view, with only a link to the

@@ -897,7 +897,7 @@ export function SettingsPage({
 									<Switch
 										className={styles.rule}
 										label="Questions before starting"
-										help="On: a card with questions waits for your answers under Waiting for you. Off: it starts on the agent's recommendations, listed on the card."
+										help="On: a card with questions waits for your answers under Needs you. Off: it starts on the agent's recommendations, listed on the card."
 										checked={values.questions}
 										onChange={(event) => set("questions", event.target.checked)}
 									/>

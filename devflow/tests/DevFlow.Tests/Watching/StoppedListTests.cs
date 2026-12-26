@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Http;
 namespace DevFlow.Tests.Watching;
 
 /// <summary>
-/// A stopped project on "Waiting for you": Dev flow's own items, read from its own tables,
+/// A stopped project on "Needs you": Dev flow's own items, read from its own tables,
 /// counted in the waiting list's number, lighting the nav's dot and counted as stopped on the front
 /// page; and gone once resumed. See "Watching branches" in devflow/README.md.
 /// </summary>

@@ -371,9 +371,9 @@ path, its first page, where its answer counts one, and otherwise with the dot, a
 that is due. The number is `--accent` fill and `--on-accent` text, 22px high, in the mono font,
 "99+" past 99, before the row's chevron, and on the tab's icon's corner; a screen reader hears the
 part's name and ", 3 need you", or ", needs you" with the dot. The feature's pages in the menu each
-carry their own number after the name, plain mono text in `--text-3`, read as "Waiting for you, 3
+carry their own number after the name, plain mono text in `--text-3`, read as "Needs you, 3
 need you" on the first page and "Running now, 2 busy" on any other, and the phone's select says
-"Waiting for you (3)". The bar draws its links from `/api/nav` first, and only then, for each entry
+"Needs you (3)". The bar draws its links from `/api/nav` first, and only then, for each entry
 with an `attention_url` that is a path under the feature's own, asks it with
 `credentials: "same-origin"` and `redirect: "error"`, without waiting on one to ask another. An
 answer counts when it is `{"attention": true|false}` with, optionally, `counts`; of those counts it

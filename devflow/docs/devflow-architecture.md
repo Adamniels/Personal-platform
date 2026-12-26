@@ -22,7 +22,7 @@ each part and its slices are in the feature issue, #268, and its sub issues.
 ## What exists
 
 The service, `devflow/`, a C# minimal API app like `review/`, and its page, `devflow/web/`, with
-two tabs, "Waiting for you" at `/devflow`, the list of what waits for the owner, and "Projects" at
+two tabs, "Needs you" at `/devflow`, the list of what waits for the owner, and "Projects" at
 `/devflow/projects`.
 It answers through the proxy under `/devflow` in the dev stack and in the hosted copy, verifies the
 core's token itself through `PlatformAuth`, and has a database of its own, `devflow`, migrated by
@@ -35,12 +35,12 @@ host seam" and "GitHub" below. On the Projects tab the owner links his GitHub
 account, and Dev flow then holds a token that acts as him, sealed in the vault and renewed by
 itself; with it he connects a repository the app is installed on, which makes it a project. A
 loop reads every project about once a minute into a stored list of what waits for him, which the
-API answers without asking GitHub, see "Reading and the snapshot" below, and "Waiting for you"
+API answers without asking GitHub, see "Reading and the snapshot" below, and "Needs you"
 shows, with each decision and the reviewer's view spelled out; the platform's front page shows
 how many wait from the same picture, through the display data the core reads. What it serves, its settings, its database, the vault, the code host and how it
 authenticates are in `devflow/README.md`.
 
-Dev flow read this repository's old runner, its scripts, into "Waiting for you" until the
+Dev flow read this repository's old runner, its scripts, into "Needs you" until the
 runner retired: that reader, its items, their routes and `projects.bot_login` went with it on
 2026-12-12, and what waits is Dev flow's own since.
 
@@ -73,7 +73,7 @@ for it, see "Review" below, with the pictures the worker took of the project sta
 commit, see "The worker's pictures" below; a `changes` verdict, or the owner's comment on its pull request, sends
 it back to a fresh developer on the same branch, see "Fixing" below; and once approved, the merge
 check merges it as the app when every condition holds, opening an issue for each decision the agent
-marked for the owner, or has it wait for him on "Waiting for you" with why, where he merges it as
+marked for the owner, or has it wait for him on "Needs you" with why, where he merges it as
 himself, see "The merge check" below; each card has a page with its whole story so far, see "How a card reaches
 its pull request" below, and each feature one with its cards, its branch and the decisions its cards
 marked for the owner, answered there, see "A feature's page" below. When every card of a feature is
@@ -83,7 +83,7 @@ agent in a job of its own, and the whole feature reviewed by a fresh reviewer, f
 in up to the project's fix rounds, three by default, when that review asks for changes or on the owner's comment, and ready for the
 owner once a review approves its head and CI passed there, see "The end of a feature", "A
 conflict", "Reviewing a feature" and "Fixing a feature" below. The owner merges a feature into the
-default branch himself, from its page or from "Waiting for you", once CI passed on its head; then
+default branch himself, from its page or from "Needs you", once CI passed on its head; then
 its cards are closed, or, when its pull request is closed without merging, opened again, see
 "Merging a feature" below. A card that cannot be made to work stops, is marked on its issue and
 shows under "Stopped", and his comment runs it again; a failure outside the card makes its project
@@ -91,7 +91,7 @@ wait instead, see "Stops" below.
 
 Every read of a project also watches its default branch, and each open feature's branch: anything
 that lands on one that neither Dev flow put there nor the owner put there himself stops the
-project, which then hands out no work and merges nothing, and shows on "Waiting for you" until he
+project, which then hands out no work and merges nothing, and shows on "Needs you" until he
 has looked and resumes it, see "Watching the default branch" below, with "A feature's branch"
 under it.
 
@@ -669,7 +669,7 @@ already stored about it, its state, its reason and what it waits for, and of the
 stores, never of a board column kept on GitHub or in a table of its own. Dev flow moves a card by
 running it, so a column stored apart would be a second record of the same fact, and would go stale
 the moment a run moved the card without updating it; derived when it is asked for, it cannot
-disagree with the card's page or with "Waiting for you". The board needs every issue, not only the
+disagree with the card's page or with "Needs you". The board needs every issue, not only the
 labelled ones, for a Backlog of what is not started and a Done of what was closed by hand, so each
 read stores them, see "Reading and the snapshot" above, and the route still reads only the
 database.
@@ -685,14 +685,14 @@ does and counts in them. It is derived from the feature's stored state, like eve
 than being an issue or a row, so it adds no second record and nothing to hand out; the jobs and
 their order are as they were. It waits for the cards Dev flow builds and not for the owner's
 steps, since a feature is reviewed and landed without them, and it offers nothing: merging a
-feature stays on "Waiting for you" and its page, which show the review and CI the merge depends on.
+feature stays on "Needs you" and its page, which show the review and CI the merge depends on.
 
 **Why the actions come from one rule.** Which actions a card or lane offers is answered by the
 board, `BoardActions.For`, and the routes that act, the board's own in "Acting from the page"
 among them, call the same function before acting. The page then never offers what a route would refuse, and a rule changed in
 one place changes both. The rule is narrow on purpose: once a card has started, Dev flow owns where
 it goes, so the board offers only what does not move it, marking it for review, and the merge and
-send back a waiting card already has on "Waiting for you".
+send back a waiting card already has on "Needs you".
 
 **Why a finished feature collapses and then leaves.** A merged feature is answered folded to one
 line for 14 days, with its cards counted in Done, so what landed stays visible for as long as Done
@@ -703,7 +703,7 @@ stays the size of the work in flight.
 Needs you only while it is the owner's: while its merge check is due, its recheck is to come or
 runs, or an agent resolves its conflict, it is in progress with its reason as the line, as the
 project's summary counts it, by `CardMergeOffers.DevFlowsTurnSql`. Its `merge` is there only while
-Merge is offered, by the rule "Waiting for you" and the route read, so the board never offers a
+Merge is offered, by the rule "Needs you" and the route read, so the board never offers a
 merge the route would refuse; Send back stays while it is his.
 
 ## Acting from the page
@@ -1377,7 +1377,7 @@ values as they are when the result comes, and the worker with the values its job
 changed or removed while a job runs is still found by one of them. Posting is scrubbed in front of the
 code host, so a poster added later cannot forget it.
 
-**"Waiting for you" lists only a check that failed.** The feature has a project setting up shown
+**"Needs you" lists only a check that failed.** The feature has a project setting up shown
 there, but a project connected with nothing to set up, as the platform was while Dev flow read
 this repository's old runner, would sit there for good with nothing for the owner to do. So
 "Setup" lists a project whose newest check failed with no other asked for, where the owner is needed; the steps of
@@ -1422,7 +1422,7 @@ the rule has answered run, as before, since it is a question for GitHub and not 
 strongest thing he can say about it, so it comes before every reason that existed before it:
 everything paused, then the project's own pause, then a rebuild and the rest. Ahead of a stop, since
 a project both paused and stopped by a commit is held by his own word first, and the stop still
-waits for him under "Waiting for you"; ahead of the setup's check too, since a check is a job a
+waits for him under "Needs you"; ahead of the setup's check too, since a check is a job a
 worker runs, and a pause that let it through would not be one. Everything paused is its own table
 rather than a mark written on each project, so continuing it leaves a project he paused on its own
 paused, and a project connected while everything is paused is paused from the start. A pause is
@@ -1751,7 +1751,7 @@ when its reading comes back, as every setting is read at the next decision. On, 
 `needs_answers`, the owner's turn, and nothing about it reaches GitHub until he answers: asking him
 is the point of reading before building, the feature's "What I want", and a comment or a label on
 the card before he has answered would be noise on an issue he is about to settle from the page. It
-waits under "Questions before starting", first on "Waiting for you" as the spec's round 7 has it,
+waits under "Questions before starting", first on "Needs you" as the spec's round 7 has it,
 since answering it is what lets a night's work start. Off, the card goes on the reader's
 recommendations, which the app posts on the card so the owner sees what was chosen for him, and the
 build's brief carries them as the answers; a project that wants the agents to run without him,
@@ -1787,7 +1787,7 @@ it, as the app's comments are found by their last line.
 **A refusal is marked where the owner reads the card, as a stop is.** The spec's "A stopped or
 refused card is marked on the card itself" settles it: the attention label and one comment from the
 app listing what is missing, on the issue he will edit anyway, and the card under "Refused" on
-"Waiting for you", after "Stopped" and counted as everything that waits, so a thin card is never
+"Needs you", after "Stopped" and counted as everything that waits, so a thin card is never
 silent. Nothing is offered on the page: the answer to a refusal is a better card, which is written
 on GitHub, and a box on the page would only post a comment there. The comment is found again by its
 last line, as a stop's is, and its id is kept with the reading that refused, not on the card, since
@@ -1941,7 +1941,7 @@ answers while GitHub is away. Since the redesign it tells it in order: what the 
 latest report, then how it got here, its runs, reviews and fix rounds as one timeline, oldest first,
 so a review and the fix that answered it sit together rather than in three lists matched up by
 commit. It stays read only, and where the card needs the owner its banner links to its item on
-Waiting for you, the one place he acts. A failed run carries `stderr_tail` on the card's story
+Needs you, the one place he acts. A failed run carries `stderr_tail` on the card's story
 route, the last 50 of the 200 lines of stderr the run keeps: enough to see why Claude Code failed
 without reading a whole log, which the page does not show. It is cut from what was stored scrubbed,
 so it is never scrubbed again, and a run that succeeded carries none, since its stderr explains
@@ -2043,7 +2043,7 @@ falls between runs rather than being lost or racing it; in a quick review and fi
 only once the card waits for him or stops. "Between runs" is checked after the card's row is locked,
 the row every claim of a run locks, so a run claimed in the same moment is always seen. No time is compared, not even before his first comment: runs follow
 each other seconds apart, so a comment older than the card's last run is usually one written while
-an earlier run was under way, not one already answered. Sending a card back from "Waiting for you" posts his comment as him
+an earlier run was under way, not one already answered. Sending a card back from "Needs you" posts his comment as him
 and lets the next read take it, so the comment on GitHub is the one record and there is one way in.
 
 ## The worker's pictures
@@ -2366,7 +2366,7 @@ settings route checks a pattern against.
 running or not reported yet, a head behind its base, which Dev flow brings up to date, a read that failed, the files of a pull request among them, the watch not read lately, no key or no answer from the merge, keeps the card due, and it is
 read again on the next minute. Every other is the owner's: a check, CI or review that failed, a
 card no longer valid, a change under `.github/`, `always`, a condition of `sometimes` that held, a stopped project. It
-then waits on "Waiting for you" with the reason in words, as every card that waits does, and he
+then waits on "Needs you" with the reason in words, as every card that waits does, and he
 merges it as himself or sends it back; a stopped project's card stays his after he resumes, since
 resuming accepts what landed on the default branch, not the card.
 
@@ -2392,7 +2392,7 @@ him gets one issue, opened as the app with the attention label, round 8's "a new
 attention label is opened only for a decision the agent flagged on a card that has already
 merged". Every build's and fix's report counts, not only the newest, since a fix need not repeat
 what the build decided, and a decision for the owner that vanished would be one merged unchecked.
-"Waiting for you" lists the open ones until he closes them on GitHub; whether a decision stands is
+"Needs you" lists the open ones until he closes them on GitHub; whether a decision stands is
 his to judge, and a fix is a new card. With `always`, or `sometimes` and the condition ticked,
 nothing merges, so the decision waits on the card itself, which lists every report's.
 
@@ -2482,6 +2482,16 @@ from an older report is refused as `409`, so a page read before a newer run is r
 answering what the card no longer says. "Send back", the other answer, is below, and the
 confirmation of "Merging a feature into main" counts the decisions not answered.
 
+**Its decisions not answered also need the owner, in the one list.** A decision is shown and answered on
+the feature's page, and each one not answered is also an item of the list of what needs the owner,
+"Needs you", from the moment its card's report is in, while the feature is still being built,
+whose detail links to the page to answer it. Shown on the page alone, "Nothing waits for you"
+could stand on one page while a feature had two decisions open, and the owner learned of them only
+at the merge. The list reads them with `FeatureStory.Read`, as the page does, in the same
+transaction as its other items, so the page, the list and every count that comes from it, the
+menu's, Home's, the board's Needs you and the Projects page's, never disagree. One holds nothing up:
+answering early only means a send back comes early, and merging still confirms those not answered.
+
 #### Sending a card back
 
 A card that has landed in its feature's branch is sent back from the feature's page with a comment,
@@ -2541,7 +2551,7 @@ Deciding CI first also keeps one rule for every card, so a `.github/` change get
 any other. The head on which everything that must pass held is kept as `cards.mergeable_commit`,
 checked as a feature's `ci_passed_commit` is, and is the only commit the owner's Merge names.
 
-**Why nothing in Dev flow merges past it.** Merge is offered on "Waiting for you", on the board
+**Why nothing in Dev flow merges past it.** Merge is offered on "Needs you", on the board
 and by the route only by `CardMergeOffers`, one rule over what Dev flow stored, as
 `FeatureMergeOffers` is a feature's, and there is no confirmation or setting that overrides it. An
 override would bring back exactly the merge it exists to stop: a red pull request merged from a
@@ -3022,7 +3032,7 @@ the limit is the check that the form still holds.
 something to clear it at midnight, in each user's zone, and again whenever the budget is raised or
 switched off, and a clearing that failed would hold a project with nothing to say why. Worked out
 from the runs each time it is asked for, it lifts by itself at midnight and at once when the budget
-changes, and the page, the rule and "Waiting for you" can never disagree, since they read the same
+changes, and the page, the rule and "Needs you" can never disagree, since they read the same
 sum. The cost is one indexed range sum over the day's runs each time a worker asks, which
 `runs_finished` keeps small. A run under way counts once it finishes, since only then are its
 figures known; it is never stopped for the budget, so a day overshoots by what was already running.
@@ -3034,7 +3044,7 @@ his on the subscription would find it too, each paying a failed run and a wait t
 carried the subscription, since a run on the key that names a reset says nothing of the
 subscription; every project on the subscription reads it, through `RunDecision`, and waits with the
 usage limit's reason. The project whose run found it still counts its failure in `project_waits`, as
-before, so its count, its page and "Waiting for you" behave as they did. A project continuing on the
+before, so its count, its page and "Needs you" behave as they did. A project continuing on the
 key counts none: a usage limit is no failure of the machine for a project that has somewhere else to
 run, and counting it would hold the very next job that should go at once, on the key. The row is not
 cleared: a reset in the past holds nothing, so nothing has to run at the reset, as with the budget.
@@ -3092,7 +3102,7 @@ and it starts again once a read succeeds. A word in GitHub's answer the adapter 
 as a new type of change, makes the read fail the same way, so a change the watch cannot judge
 holds work rather than being let through.
 
-**Resuming** is the owner's alone, from "Waiting for you", where a stopped project is one of Dev
+**Resuming** is the owner's alone, from "Needs you", where a stopped project is one of Dev
 flow's own items, counted in its number. The page sends the commit it
 showed, and a project stopped since by something newer is refused, so what landed after he looked
 is never accepted unseen. Each resume is kept, with who resumed, when and which commit was

@@ -1,5 +1,5 @@
 // A card of Dev flow's own that stopped, a feature the owner stopped, and a project whose runs keep
-// failing outside their cards, as "Waiting for you" shows them under Stopped. A card Dev flow
+// failing outside their cards, as "Needs you" shows them under Stopped. A card Dev flow
 // stopped says why, with "Comment to run again", which posts the owner's comment as him on the
 // card's issue, and "Open on GitHub", and no Merge, as part 1 does for the runner's stopped items.
 // A card the owner stopped says so, with "Run again" and, for a card on its own, "Drop", behind a

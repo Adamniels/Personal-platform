@@ -271,13 +271,16 @@ public sealed class DevflowBoardToolTests
             ["question_cards"] = new JsonArray(Item(("number", 671), ("title", "Asks"), ("questions", new JsonArray(new JsonObject { ["question"] = "Which port?", ["recommendation"] = "8086", ["why"] = "free" })))),
             ["setup_projects"] = new JsonArray(),
             ["setup_runs"] = new JsonArray(),
+            ["feature_decisions"] = new JsonArray(Item(("feature_number", 656), ("feature_title", "A feature"), ("card_number", 657), ("card_title", "Its card"), ("run_id", "0190a8f0-0000-7000-8000-0000000000aa"), ("position", 1), ("question", "Should it say so?"), ("chosen", "A sentence"), ("alternative", "A picture"), ("why", "Plainer"), ("reviewer_view", null))),
+            ["steps"] = new JsonArray(Item(("number", 672), ("title", "Rotate the keys"), ("web_url", "https://github.com/i/672"), ("feature_number", null))),
+            ["later"] = new JsonArray(Item(("number", 673), ("title", "Book the room"), ("web_url", "https://github.com/i/673"), ("feature_number", 656), ("waits", "Can start when the feature is merged"))),
         };
         await using var agents = await Harness.Start(devflow: devflow);
         await using var client = await agents.Connect(agents.Core.NewKey(Level.Read));
 
         var text = await Text(client, "devflow_waiting", []);
 
-        Assert.StartsWith("9 things wait for the owner in Dev flow, as last read. Waiting for you: https://platform.test/devflow", text, StringComparison.Ordinal);
+        Assert.StartsWith("9 things wait for the owner in Dev flow, as last read. Needs you: https://platform.test/devflow", text, StringComparison.Ordinal);
         string[] reasons =
         [
             "The owner's GitHub link has expired",
@@ -292,6 +295,9 @@ public sealed class DevflowBoardToolTests
             "#660 \"Ready one\": Ready for you, why: \"Every card has landed\"; 2 decisions unanswered",
             "card #668 \"Decided\" chose \"Keep it\" over \"Drop it\", because \"Cheaper to undo\"; the reviewer's view: \"Agree\"",
             "\"Dev flow cannot read Personal-platform\", why: \"GitHub answered 502\"; 4 failures",
+            "feature #656 \"A feature\", card #657 \"Its card\", asked as \"Should it say so?\", chose \"A sentence\" over \"A picture\", because \"Plainer\"; run 0190a8f0-0000-7000-8000-0000000000aa, position 1",
+            "#672 \"Rotate the keys\": his step, done when he closes its issue, https://github.com/i/672.",
+            "Coming up for the owner, not counted: his steps that cannot be done yet:\n- Adamniels/Personal-platform #673 \"Book the room\": \"Can start when the feature is merged\".",
         ];
         foreach (var reason in reasons)
         {
