@@ -19,11 +19,18 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
-from platform_auth.verify import Claims
+from platform_auth.verify import Claims, Level
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from brain import db, entities, events, retrieval, topics
-from brain.edge import REFUSED, UNAUTHORIZED, authenticated, body_as, documented
+from brain.edge import (
+    REFUSED,
+    UNAUTHORIZED,
+    authenticated,
+    body_as,
+    documented,
+    open_to_agents_at,
+)
 from brain.event_routes import EventEntity, EventTopic, Precision
 from brain.items import Category
 from brain.subjects import Name, Slug
@@ -275,7 +282,7 @@ class ProfileAnswer(BaseModel):
     responses={**UNAUTHORIZED, **REFUSED},
     openapi_extra=documented(body=ProfileQuestion),
 )
-@authenticated
+@open_to_agents_at(Level.READ)
 async def ask_profile(request: Request, claims: Claims) -> Response:
     """Who is this person: their active profile entries, grouped by
     category, every one of the six in order, an empty one included, and then

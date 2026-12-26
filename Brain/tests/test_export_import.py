@@ -100,12 +100,14 @@ ENTITY = "0190a8f0-0002-7000-8000-000000000001"
 EVENT = "0190a8f0-0003-7000-8000-000000000001"
 ITEM = "0190a8f0-0004-7000-8000-000000000001"
 EVIDENCE = "0190a8f0-0005-7000-8000-000000000001"
+# The agent key the entry came through, the mark format 2 added.
+AGENT_KEY = "0190a8f0-0006-7000-8000-000000000001"
 
 
 def small_memory(account: uuid.UUID = ALICE) -> dict[str, Any]:
     user = str(account)
     return {
-        "format": 1,
+        "format": 2,
         "exported_at": "2024-06-01T08:00:00+00:00",
         "account_id": user,
         "topics": [
@@ -156,6 +158,7 @@ def small_memory(account: uuid.UUID = ALICE) -> dict[str, Any]:
                 "payload": {"item": ITEM, "kind": "profile", "category": "interests"},
                 "payload_version": 1,
                 "idempotency_key": f"item:{ITEM}",
+                "agent_key_id": AGENT_KEY,
             }
         ],
         "items": [
@@ -177,6 +180,7 @@ def small_memory(account: uuid.UUID = ALICE) -> dict[str, Any]:
                 "inactive_reason": None,
                 "created_at": "2024-03-03T11:00:00+00:00",
                 "created_by_event": EVENT,
+                "agent_key_id": AGENT_KEY,
             }
         ],
         "item_subjects": [
@@ -449,7 +453,7 @@ async def test_the_export_is_one_json_document_in_a_fixed_order(
         "account_id",
         *memory_file.TABLES,
     ]
-    assert document["format"] == 1
+    assert document["format"] == 2
     assert document["exported_at"] == "2026-11-13T12:00:00+00:00"
     for table, columns in memory_file.TABLES.items():
         for row in document[table]:
@@ -513,7 +517,12 @@ async def test_import_keeps_every_id_and_every_time(
         datetime(2024, 3, 3, 11, 0, tzinfo=UTC),
     )
     item = imported["items"][0]
-    assert (str(item[0]), str(item[2]), str(item[-1])) == (ITEM, ITEM, EVENT)
+    assert (str(item[0]), str(item[2]), str(item[-2]), str(item[-1])) == (
+        ITEM,
+        ITEM,
+        EVENT,
+        AGENT_KEY,
+    )
     assert str(imported["item_evidence"][0][0]) == EVIDENCE
     # Nothing was given today's date, and nothing a new id.
     today = datetime.now(UTC).date()
@@ -572,9 +581,9 @@ async def test_import_is_all_or_nothing(
 async def test_import_refuses_a_file_from_a_newer_format(
     fresh_database: str, fresh_pool: AsyncConnectionPool
 ) -> None:
-    newer = {**small_memory(), "format": 2, "something_new": []}
+    newer = {**small_memory(), "format": 3, "something_new": []}
 
-    with pytest.raises(FileRefused, match="format 2.*format 1"):
+    with pytest.raises(FileRefused, match="format 3.*format 2"):
         memory_file.parse(text(newer))
     assert total(fresh_database) == 0
 
@@ -770,3 +779,20 @@ async def test_export_then_import_gives_back_the_same_memory(
     assert {
         str(row[1]) for table in rows(fresh_database).values() for row in table
     } == {str(ALICE)}
+
+
+async def test_a_format_1_file_imports_with_no_agent_mark(
+    fresh_database: str, fresh_pool: AsyncConnectionPool
+) -> None:
+    """Format 1 was before the agent key's mark: its events and items have no
+    agent_key_id, and read as made by the owner's app, as the migration that
+    added the column left every earlier row."""
+    older = small_memory()
+    older["format"] = 1
+    for table in ("events", "items"):
+        for row in older[table]:
+            del row["agent_key_id"]
+
+    memory = memory_file.parse(text(older))
+    assert [row["agent_key_id"] for row in memory.tables["items"]] == [None]
+    assert await memory_file.load(fresh_pool, memory) > 0

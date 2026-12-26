@@ -3,6 +3,8 @@ using Dapper;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
+using PlatformAuth;
+
 using PlatformData;
 
 using Review.Api;
@@ -24,7 +26,7 @@ public static class QueueEndpoints
     {
         ArgumentNullException.ThrowIfNull(routes);
         routes.MapGet("/review/api/queue", Get)
-            .UserRoute("getQueue", "The cards due now", $"The cards due at or before now, oldest due first, at most {QueueMax}, each as a single read answers it plus when each grade would bring it back; total, how many are due in all; as_of, the now every preview is counted from; and next_due, the earliest due after it, or null. Narrowed to a deck by ?deck=<id>, to a topic by ?topic=<slug>, or both, total and next_due with them. 422 for a topic that is no slug.",
+            .AgentRoute(Level.Read, "getQueue", "The cards due now", $"The cards due at or before now, oldest due first, at most {QueueMax}, each as a single read answers it plus when each grade would bring it back; total, how many are due in all; as_of, the now every preview is counted from; and next_due, the earliest due after it, or null. Narrowed to a deck by ?deck=<id>, to a topic by ?topic=<slug>, or both, total and next_due with them. 422 for a topic that is no slug.",
                 StatusCodes.Status422UnprocessableEntity);
         return routes;
     }

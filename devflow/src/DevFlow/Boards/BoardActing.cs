@@ -25,8 +25,10 @@ public sealed record BoardActionRequest(string? Priority);
 /// feature's parent, or the owner's step closed, with his linked token, so it is recorded on GitHub
 /// as his and a label he puts on counts as a trusted account's by the existing rule. Checked against
 /// <see cref="BoardActions.For(BoardEntry, bool)"/> on what is stored, so the route never does what
-/// the board would not offer. Under the <c>Api</c> policy and the origin check. See "Acting from
-/// the page" in devflow/README.md.
+/// the board would not offer. Under the origin check, and each action at its own literal route
+/// naming the level an agent token needs for it, <see cref="LevelOf(string)"/>, so a label an agent
+/// puts on is written as the owner's too. See "Acting from the page" and "Agents" in
+/// devflow/README.md.
 /// </summary>
 public static class BoardActing
 {
@@ -55,8 +57,38 @@ public static class BoardActing
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
+        // Each action again as a literal route of its own, which routing prefers to the one above,
+        // so each names the level an agent token needs for it: the route above is then reached only
+        // by a word that is no action, and answers 404. The same route in the schema, so left out
+        // of it.
+        foreach (var action in Actions)
+        {
+            routes.MapPost($"/devflow/api/projects/{{id:guid}}/board/{{number:int}}/{action}", ActAs(action))
+                .RequireAuthorization(PlatformAuthPolicies.ApiAt(LevelOf(action)))
+                .ExcludeFromDescription();
+        }
+
         return routes;
     }
+
+    /// <summary>
+    /// The lowest level of an agent token each action takes, by the owner's table in the feature
+    /// "Access for Claude and other agents", #656: holding, releasing, marking for review and
+    /// prioritising are <c>change</c>; starting, sending back to the backlog and marking done are
+    /// <c>everything</c>. See "Agents" in devflow/README.md.
+    /// </summary>
+    public static Level LevelOf(string action) => action switch
+    {
+        BoardActions.Hold or BoardActions.Release or BoardActions.Review or BoardActions.Unreview or BoardActions.Priority => Level.Change,
+        BoardActions.Start or BoardActions.BackToBacklog or BoardActions.Done => Level.Everything,
+        _ => throw new ArgumentOutOfRangeException(nameof(action), action, "not one of the board's actions here"),
+    };
+
+    private static Func<Guid, int, BoardActionRequest?, HttpContext, UserDb, UserTokens, ICodeHost, ProjectRefresher, TimeProvider, Task<Results<NoContent, ProblemHttpResult>>> ActAs(string action) =>
+        (Guid id, int number, BoardActionRequest? request, HttpContext context,
+            [FromServices] UserDb database, [FromServices] UserTokens tokens, [FromServices] ICodeHost host,
+            [FromServices] ProjectRefresher refresher, [FromServices] TimeProvider time) =>
+            Act(id, number, action, request, context, database, tokens, host, refresher, time);
 
     /// <summary>The title of the answer when the board does not offer the action.</summary>
     public static string NotOffered(int number) =>

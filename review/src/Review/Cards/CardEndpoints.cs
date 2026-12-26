@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Mvc;
 
 using Npgsql;
 
+using PlatformAuth;
+
 using PlatformData;
 
 using Review.Api;
@@ -52,23 +54,23 @@ public static class CardEndpoints
         var cards = routes.MapGroup("/review/api/cards");
 
         cards.MapGet("", List)
-            .UserRoute("listCards", "The cards, newest first", $"At most {ListMax}, each as a single read answers it, narrowed to a deck by ?deck=<id>, to a topic by ?topic=<slug>, or both. 422 for a topic that is no slug.",
+            .AgentRoute(Level.Read, "listCards", "The cards, newest first", $"At most {ListMax}, each as a single read answers it, narrowed to a deck by ?deck=<id>, to a topic by ?topic=<slug>, or both. 422 for a topic that is no slug.",
                 StatusCodes.Status422UnprocessableEntity);
 
         cards.MapPost("", Create)
-            .UserRoute("createCard", "Make a card", "201 with the card, new and due now. 422 naming the field for a rule it breaks, a deck the user does not have included.",
+            .AgentRoute(Level.Change, "createCard", "Make a card", "201 with the card, new and due now. 422 naming the field for a rule it breaks, a deck the user does not have included.",
                 StatusCodes.Status422UnprocessableEntity);
 
         cards.MapGet("/{id:guid}", Get)
-            .UserRoute("getCard", "One card", "404 for a card the user does not have.",
+            .AgentRoute(Level.Read, "getCard", "One card", "404 for a card the user does not have.",
                 StatusCodes.Status404NotFound);
 
         cards.MapPatch("/{id:guid}", Change)
-            .UserRoute("changeCard", "Change a card", "Changes the fields given, topics replaced whole, never the schedule, and moves the version on. 404 for a card the user does not have, 409 for a version that is not the card's, 422 naming the field for a rule it breaks.",
+            .AgentRoute(Level.Change, "changeCard", "Change a card", "Changes the fields given, topics replaced whole, never the schedule, and moves the version on. 404 for a card the user does not have, 409 for a version that is not the card's, 422 naming the field for a rule it breaks.",
                 StatusCodes.Status404NotFound, StatusCodes.Status409Conflict, StatusCodes.Status422UnprocessableEntity);
 
         cards.MapDelete("/{id:guid}", Delete)
-            .UserRoute("deleteCard", "Delete a card", "204, its topics with it. 404 for a card the user does not have.",
+            .AgentRoute(Level.Everything, "deleteCard", "Delete a card", "204, its topics with it. 404 for a card the user does not have.",
                 StatusCodes.Status404NotFound);
 
         return routes;

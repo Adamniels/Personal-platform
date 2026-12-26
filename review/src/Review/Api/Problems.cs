@@ -22,11 +22,22 @@ internal static class Problems
 
     /// <summary>Every route under <c>/review/api/</c> that reads or changes a user's data: the
     /// <see cref="PlatformAuthPolicies.Api"/> policy, a 401 with an empty body without a valid
-    /// token, and the problems it may answer, named in the schema.</summary>
-    public static RouteHandlerBuilder UserRoute(this RouteHandlerBuilder route, string name, string summary, string description, params int[] problems)
+    /// token, and the problems it may answer, named in the schema. Closed to agents: an agent token
+    /// is no token here.</summary>
+    public static RouteHandlerBuilder UserRoute(this RouteHandlerBuilder route, string name, string summary, string description, params int[] problems) =>
+        Route(route, PlatformAuthPolicies.Api, name, summary, description, problems);
+
+    /// <summary>A <see cref="UserRoute"/> that also takes an agent token at
+    /// <paramref name="level"/> or above, in the <c>Authorization</c> header, and answers one below
+    /// it with 403: the routes the MCP service's Review tools call, each at the level of the tool
+    /// that calls it. See "Agents" in review/README.md.</summary>
+    public static RouteHandlerBuilder AgentRoute(this RouteHandlerBuilder route, Level level, string name, string summary, string description, params int[] problems) =>
+        Route(route, PlatformAuthPolicies.ApiAt(level), name, summary, description, problems);
+
+    private static RouteHandlerBuilder Route(RouteHandlerBuilder route, string policy, string name, string summary, string description, int[] problems)
     {
         ArgumentNullException.ThrowIfNull(route);
-        route.RequireAuthorization(PlatformAuthPolicies.Api)
+        route.RequireAuthorization(policy)
             // The app's one tag, as health and whoami have it, rather than the handler's class.
             .WithTags("Review")
             .WithName(name)

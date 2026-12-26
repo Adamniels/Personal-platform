@@ -26,10 +26,13 @@ internal static class BrainSending
     }
 
     /// <summary>
-    /// After the response to any authenticated request under <c>/review/api/</c> has gone, the
-    /// user's unsent grades are sent with the token that request was verified with. Placed after
-    /// authorization, so the token is known, and before the endpoint, so the response is not yet
-    /// started. The request never waits for the brain.
+    /// After the response to any request under <c>/review/api/</c> made with a user's token has
+    /// gone, the user's unsent grades are sent with that token. Placed after authorization, so the
+    /// token is known, and before the endpoint, so the response is not yet started. The request
+    /// never waits for the brain. A request made with an agent's token, through the MCP service,
+    /// sends nothing: its level may be below what the brain asks, which would mark the grades
+    /// refused for good, and a grade the owner made in the app would go under the agent's key. Its
+    /// grades go after the owner's next request, the core's call for the front page included.
     /// </summary>
     public static IApplicationBuilder UseBrainSending(this IApplicationBuilder app)
     {
@@ -37,7 +40,7 @@ internal static class BrainSending
         return app.Use(async (context, next) =>
         {
             if (context.Request.Path.StartsWithSegments("/review/api", StringComparison.Ordinal)
-                && context.Features.Get<IPlatformToken>() is { } token)
+                && context.Features.Get<IPlatformToken>() is { Claims.IsAgent: false } token)
             {
                 var user = token.Claims.AccountId;
                 var raw = token.Token;

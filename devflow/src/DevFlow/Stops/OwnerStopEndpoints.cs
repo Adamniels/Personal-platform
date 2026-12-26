@@ -35,7 +35,7 @@ public static class OwnerStopEndpoints
         ArgumentNullException.ThrowIfNull(routes);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/cards/{number:int}/run-again", RunCardAgain)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("runCardAgain")
             .WithSummary("Run a card the caller stopped again")
             .WithDescription("Puts a card the caller stopped back where the run they stopped started from: a build's in queued, a review's in reviewing, a fix's in fixing in the same round, with the reason that state has. Nothing counts against it: its failures in a row and its fix rounds are as they were. In order: 404 for a project or card the caller does not have; 409 when the card is not stopped by the caller, one Dev flow stopped included, which their comment runs again. 204 once it is back. Without a valid token, 401 with an empty body; a change from another origin, 403.")
@@ -45,7 +45,7 @@ public static class OwnerStopEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/features/{number:int}/run-again", RunFeatureAgain)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("runFeatureAgain")
             .WithSummary("Run a feature the caller stopped again")
             .WithDescription("Clears the hold the caller's stop of one of the feature's own runs, a review, a fix or a conflict, put on it, so its next job is handed out, and it says what its state says. In order: 404 for a project or feature the caller does not have; 409 when the feature is not held by the caller's stop. 204 once it is released. Without a valid token, 401 with an empty body; a change from another origin, 403.")
@@ -55,7 +55,7 @@ public static class OwnerStopEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/cards/{number:int}/drop", Drop)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("dropCard")
             .WithSummary("Drop a card the caller stopped, taking its pick-up label off as them")
             .WithDescription("Takes the project's pick-up label off the card's issue as the caller's linked GitHub account, never as the app, and leaves the card ignored, \"Dropped by you\", its branch, any pull request and its issue otherwise as they were. A read of the project keeps it so while the label is off; putting the label back picks it up again, as any card. In order: 404 for a project or card the caller does not have; 409 when the card is not stopped by the caller; 409 when it is a card of a feature, whose pick-up label is its feature's; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once the label is off, or GitHub says the issue does not carry it, and the card is dropped. 409 when GitHub refuses, with its reason; 503 when GitHub did not answer, with nothing changed in Dev flow. Without a valid token, 401 with an empty body; a change from another origin, 403.")

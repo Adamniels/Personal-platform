@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from platform_auth import auth
+from platform_auth.verify import Level
 from pydantic import BaseModel, ValidationError
 
 from brain.errors import Conflict, NotFound, Refused
@@ -35,6 +36,14 @@ REFUSED: dict[int | str, dict[str, Any]] = {
 }
 CONFLICT: dict[int | str, dict[str, Any]] = {
     409: {"description": "It would be the user's second of something unique."}
+}
+FORBIDDEN: dict[int | str, dict[str, Any]] = {
+    403: {
+        "description": (
+            "An agent's token below the level this route takes. The body is"
+            " plain text naming the level."
+        )
+    }
 }
 
 
@@ -68,6 +77,20 @@ def authenticated(endpoint: auth.Endpoint) -> Handler:
     """An API endpoint that needs a valid token, through the library's `api`
     wrapper: called with the claims, or answered 401 with an empty body."""
     return _guarded(auth.api, endpoint)
+
+
+def open_to_agents_at(level: Level) -> Callable[[auth.Endpoint], Handler]:
+    """An API endpoint that also takes an agent's token at `level` or above,
+    through the library's `api_at` wrapper: called with the claims, answered
+    401 without a valid token, and 403 for an agent's below `level`. Only the
+    routes the MCP service's brain tools call are opened, see "Agents" in
+    Brain/README.md; every other route stays `authenticated`, closed to
+    agents."""
+
+    def guard(endpoint: auth.Endpoint) -> Handler:
+        return _guarded(auth.api_at(level), endpoint)
+
+    return guard
 
 
 def page(endpoint: auth.Endpoint) -> Handler:

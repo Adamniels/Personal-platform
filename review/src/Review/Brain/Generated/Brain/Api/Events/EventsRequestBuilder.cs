@@ -34,7 +34,7 @@ namespace Review.Brain.Generated.Brain.Api.Events
         {
         }
         /// <summary>
-        /// Records what happened, 201. The same origin and idempotency key againis 200, with the event already recorded. 422 for an unknown verb, anorigin of brain, evidence that is missing or blank, a topic and a namedthing together, a malformed slug, or a payload that is not a JSON objectof at most 16 KiB. An unknown topic is created provisional, an unknownnamed thing is created too.
+        /// Records what happened, 201. The same origin and idempotency key againis 200, with the event already recorded. 422 for an unknown verb, anorigin of brain, evidence that is missing or blank, a topic and a namedthing together, a malformed slug, or a payload that is not a JSON objectof at most 16 KiB. An unknown topic is created provisional, an unknownnamed thing is created too. Recorded through an agent, its source is`agent:&lt;the key&apos;s id&gt;`, from the token, whatever the body says, and anevent about an item, or with a verb of the owner&apos;s own, is 422.
         /// </summary>
         /// <returns>A <see cref="global::Review.Brain.Generated.Models.Event"/></returns>
         /// <param name="body">What happened, as a feature sends it. A field it does not know isrefused, so a misspelt one is not silently lost.</param>
@@ -54,7 +54,7 @@ namespace Review.Brain.Generated.Brain.Api.Events
             return await RequestAdapter.SendAsync<global::Review.Brain.Generated.Models.Event>(requestInfo, global::Review.Brain.Generated.Models.Event.CreateFromDiscriminatorValue, default, cancellationToken).ConfigureAwait(false);
         }
         /// <summary>
-        /// Records what happened, 201. The same origin and idempotency key againis 200, with the event already recorded. 422 for an unknown verb, anorigin of brain, evidence that is missing or blank, a topic and a namedthing together, a malformed slug, or a payload that is not a JSON objectof at most 16 KiB. An unknown topic is created provisional, an unknownnamed thing is created too.
+        /// Records what happened, 201. The same origin and idempotency key againis 200, with the event already recorded. 422 for an unknown verb, anorigin of brain, evidence that is missing or blank, a topic and a namedthing together, a malformed slug, or a payload that is not a JSON objectof at most 16 KiB. An unknown topic is created provisional, an unknownnamed thing is created too. Recorded through an agent, its source is`agent:&lt;the key&apos;s id&gt;`, from the token, whatever the body says, and anevent about an item, or with a verb of the owner&apos;s own, is 422.
         /// </summary>
         /// <returns>A <see cref="RequestInformation"/></returns>
         /// <param name="body">What happened, as a feature sends it. A field it does not know isrefused, so a misspelt one is not silently lost.</param>

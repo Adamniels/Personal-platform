@@ -19,9 +19,9 @@ public sealed record StopNowAnswer(int Stopped);
 
 /// <summary>
 /// Pausing a project, and every project of the caller, and stopping a project now, from the page,
-/// as the owner. Under the
-/// <c>Api</c> policy and the origin check, through the door as the caller, so another user's
-/// project is none. See "Jobs" in devflow/README.md.
+/// as the owner. Under the <c>Api</c> policy and the origin check, through the door as the caller,
+/// so another user's project is none; pausing and continuing take an agent token at <c>change</c>
+/// too, and reading the pause one at <c>read</c>. See "Jobs" and "Agents" in devflow/README.md.
 /// </summary>
 public static class PauseEndpoints
 {
@@ -32,7 +32,7 @@ public static class PauseEndpoints
         ArgumentNullException.ThrowIfNull(routes);
 
         routes.MapPut("/devflow/api/projects/{id:guid}/paused", PauseProject)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtChange)
             .WithName("pauseProject")
             .WithSummary("Pause a project, or continue it, as the caller")
             .WithDescription("paused true pauses the project: no job of it is handed out, of any kind, a setup's and a check among them, until it is continued; a run under way finishes and its result is recorded as always, and reading GitHub goes on. false continues it. Pausing what is paused, or continuing what runs, changes nothing, the time it was paused kept. 204. In order: 422 when paused is missing; 404 for a project the caller does not have." + Rest)
@@ -42,7 +42,7 @@ public static class PauseEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         routes.MapPut("/devflow/api/paused", PauseAll)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtChange)
             .WithName("pauseEverything")
             .WithSummary("Pause every project of the caller, or continue them")
             .WithDescription("paused true pauses every project of the caller, laid over each project's own pause: nothing new starts in any of them, as a project's pause holds it. false continues them, and a project paused on its own stays paused. Pausing what is paused, or continuing what runs, changes nothing, the time it was paused kept. 204; 422 when paused is missing." + Rest)
@@ -51,7 +51,7 @@ public static class PauseEndpoints
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
 
         routes.MapPost("/devflow/api/projects/{id:guid}/stop-now", StopNow)
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("stopProjectNow")
             .WithSummary("Pause a project and stop every run of it under way, as the caller")
             .WithDescription("Pauses the project, as pauseProject does, and then, in the same transaction, marks every run of it under way to stop, as stopRun marks one: each worker's next post to its run's log, at most 15 seconds later, is answered stop, it keeps what a pushing job did on its branch, and the run is recorded stopped_by_owner, its card \"Stopped by you\". Nothing of another project is stopped. stopped, how many runs were marked, a run marked before among them; 0 with none under way, and the project is paused all the same. 404 for a project the caller does not have." + Rest)
@@ -61,7 +61,7 @@ public static class PauseEndpoints
 
         routes.MapGet("/devflow/api/paused", async (HttpContext context, [FromServices] UserDb database) =>
                 TypedResults.Ok(await Pauses.All(database, context.UserId(), context.RequestAborted)))
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtRead)
             .WithName("getPaused")
             .WithSummary("Whether every project of the caller is paused")
             .WithDescription("paused, whether the caller paused everything, and paused_at, when, null while not. Without a valid token, 401 with an empty body.")

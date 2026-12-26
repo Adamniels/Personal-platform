@@ -125,10 +125,19 @@ feature is planned.
 Review → brain: POST /brain/api/events, one assessment event per topic of a graded card,
 with the owner's token. Without an answer the grade is kept unsent and sent again after that
 owner's next request to Review; a refusal is logged and not sent again.
+
+MCP service → core: POST /auth/agent-token, the agent's key exchanged for a five minute agent
+token, kept in memory until 30 seconds before it expires. Without an answer the request is
+refused with 503 and nothing is kept; a refused key is 401.
+
+MCP service → Review, brain and Dev flow: their APIs, each a tool's call, with the agent token
+in the Authorization header and no Origin. Without an answer, or with a 5xx, that tool's answer
+names the service, and every other tool keeps working.
 ```
 
-The direction has no circle: the brain calls no feature. How Review sends it is "What Review tells
-the brain" in `review/README.md`.
+The direction has no circle: the brain calls no feature, and nothing calls the MCP service. How
+Review sends it is "What Review tells the brain" in `review/README.md`, and how the MCP service
+calls the others is "Calling the services" in `agents/README.md`.
 
 Nothing enforces any of this cryptographically today. The session is one cookie valid at every
 feature, so a feature backend receives a credential it could replay against any other one. Per

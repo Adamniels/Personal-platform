@@ -26,7 +26,7 @@ public static class RunNowEndpoints
 
         routes.MapPost("/devflow/api/projects/{id:guid}/features/{number:int}/run-now", (Guid id, int number, HttpContext context, [FromServices] UserDb database, [FromServices] TimeProvider time) =>
                 Set(RunNowOf.Feature, id, number, context, database, time))
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("runFeatureNow")
             .WithSummary("Run a feature now, outside its project's schedules, as the caller")
             .WithDescription("Every job of the feature, its cards' builds, reviews, fixes and readings, its conflicts, its review and its fix, is handed out whether or not its project is inside its schedules, and nothing else of the project is. " + Covers + " Setting it again changes nothing. 204. In order: 404 for a project or a feature the caller does not have; 409 when it has nothing left to run." + Rest)
@@ -37,7 +37,7 @@ public static class RunNowEndpoints
 
         routes.MapPost("/devflow/api/projects/{id:guid}/cards/{number:int}/run-now", (Guid id, int number, HttpContext context, [FromServices] UserDb database, [FromServices] TimeProvider time) =>
                 Set(RunNowOf.Card, id, number, context, database, time))
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("runCardNow")
             .WithSummary("Run a card on its own now, outside its project's schedules, as the caller")
             .WithDescription("Every job of the card, its build, review, fixes and readings, is handed out whether or not its project is inside its schedules, and nothing else of the project is. " + Covers + " Setting it again changes nothing. 204. In order: 404 for a project or a card the caller does not have; 409 when it is a card of a feature, which runs with its feature, so its feature is run now instead, and when it has nothing left to run." + Rest)
@@ -48,7 +48,7 @@ public static class RunNowEndpoints
 
         routes.MapDelete("/devflow/api/projects/{id:guid}/features/{number:int}/run-now", (Guid id, int number, HttpContext context, [FromServices] UserDb database) =>
                 TakeBack(RunNowOf.Feature, id, number, context, database))
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("runFeatureBySchedule")
             .WithSummary("Take back running a feature now, as the caller")
             .WithDescription("The feature keeps to its project's schedules again; once this answers, no job is handed out by the override it took back, and a run under way finishes. Taking back one not set changes nothing. 204; 404 for a project or a feature the caller does not have." + Rest)
@@ -58,7 +58,7 @@ public static class RunNowEndpoints
 
         routes.MapDelete("/devflow/api/projects/{id:guid}/cards/{number:int}/run-now", (Guid id, int number, HttpContext context, [FromServices] UserDb database) =>
                 TakeBack(RunNowOf.Card, id, number, context, database))
-            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
             .WithName("runCardBySchedule")
             .WithSummary("Take back running a card now, as the caller")
             .WithDescription("The card keeps to its project's schedules again; once this answers, no job is handed out by the override it took back, and a run under way finishes. Taking back one not set changes nothing. 204; 404 for a project or a card the caller does not have." + Rest)

@@ -35,6 +35,9 @@ in `High-level/docs/agent-workflow.md`, and Dev flow itself is `devflow/README.m
 - **Only Dev flow or the owner merges:** never `gh pr merge`, never an admin bypass, even when
   asked. Dev flow merges a card by its merge check; what that leaves, and every feature, the owner
   merges.
+  A merge through the platform's agent tools, in a chat the owner sits in and approves,
+  is the owner merging through Dev flow. An agent working on its own never calls it,
+  and a Dev flow worker never holds an agent key.
 - **Unattended runs decide and record, they do not ask.** Nobody answers a question while a worker
   runs. Where the card and the docs leave something open, decide it the way the docs lean and
   record it in the report, as the brief says, marked for the owner only where he must answer.

@@ -53,6 +53,10 @@ class NewEvent:
     payload: dict[str, Any]
     payload_version: int
     idempotency_key: str
+    # The agent key whose token recorded it, written from the verified token
+    # and never from a body; None for what the owner's app recorded. See
+    # "Through an agent" in docs/trust-model.md.
+    agent_key_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -91,6 +95,8 @@ class Event:
     # The item this event made, which names it back: it comes first, so it
     # cannot name the item as its subject. None for every other event.
     made_item: UUID | None
+    # The agent key whose token recorded it, or None: see NewEvent.
+    agent_key_id: UUID | None
 
 
 # Each event with its subject, the topic read through its alias, and the item
@@ -99,7 +105,7 @@ _SELECT = """
 SELECT e.id, e.verb, e.subject_topic, t.id, t.slug, t.name, n.id, n.name,
        e.subject_item, e.origin, e.source, e.run, e.occurred_at,
        e.occurred_precision, e.recorded_at, e.evidence, e.payload,
-       e.payload_version, e.idempotency_key, made.id
+       e.payload_version, e.idempotency_key, made.id, e.agent_key_id
 FROM events e
 LEFT JOIN topics named ON named.id = e.subject_topic
 LEFT JOIN topics t ON t.id = coalesce(named.alias_of, named.id)
@@ -182,9 +188,10 @@ async def record(
     cursor = await conn.execute(
         "INSERT INTO events (id, user_id, verb, subject_topic, subject_entity,"
         " subject_item, origin, source, run, occurred_at, occurred_precision,"
-        " recorded_at, evidence, payload, payload_version, idempotency_key)"
+        " recorded_at, evidence, payload, payload_version, idempotency_key,"
+        " agent_key_id)"
         f" VALUES (%s, {CURRENT_USER_SQL}, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-        " %s, %s, %s, %s, %s)"
+        " %s, %s, %s, %s, %s, %s)"
         " ON CONFLICT (user_id, origin, idempotency_key) DO NOTHING RETURNING id",
         (
             uuid7(),
@@ -202,6 +209,7 @@ async def record(
             Jsonb(new.payload),
             new.payload_version,
             new.idempotency_key,
+            new.agent_key_id,
         ),
     )
     inserted = await cursor.fetchone()
@@ -219,19 +227,27 @@ async def timeline(
     before: datetime | None,
     before_id: UUID | None = None,
     limit: int,
+    agent_key: UUID | None = None,
 ) -> list[Event]:
     """The current user's events, newest recorded first and the id breaking
     a tie: at most `limit`, and only those that come after the place
     `before` and `before_id` name when they are given, so the next page
     starts after the last one shown. Events recorded together share a time,
     as an edit's two do, so `before` alone is every event recorded before
-    it, and with `before_id` those recorded at it with a smaller id too."""
+    it, and with `before_id` those recorded at it with a smaller id too. With
+    `agent_key`, only those recorded through that agent key."""
     cursor = await conn.execute(
-        f"{_SELECT} WHERE %(before)s::timestamptz IS NULL"
+        f"{_SELECT} WHERE (%(before)s::timestamptz IS NULL"
         " OR e.recorded_at < %(before)s::timestamptz"
         " OR (e.recorded_at = %(before)s::timestamptz"
-        " AND e.id < %(before_id)s::uuid)"
+        " AND e.id < %(before_id)s::uuid))"
+        " AND (%(agent_key)s::uuid IS NULL OR e.agent_key_id = %(agent_key)s::uuid)"
         " ORDER BY e.recorded_at DESC, e.id DESC LIMIT %(limit)s",
-        {"before": before, "before_id": before_id, "limit": limit},
+        {
+            "before": before,
+            "before_id": before_id,
+            "limit": limit,
+            "agent_key": agent_key,
+        },
     )
     return [_event(row) for row in await cursor.fetchall()]

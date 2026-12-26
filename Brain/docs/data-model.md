@@ -65,6 +65,7 @@ events            id, user_id, verb, subject_topic, subject_entity, subject_item
                   occurred_precision ('instant' | 'day' | 'month' | 'year'),
                   recorded_at, evidence (text, not empty), payload (jsonb),
                   payload_version (int), idempotency_key,
+                  agent_key_id (uuid or null: the agent key whose token recorded it),
                   search (tsvector, generated from evidence).
                   unique (user_id, origin, idempotency_key).
                   Append only: the service may insert and read, never update.
@@ -78,7 +79,9 @@ items             id, user_id, lineage_id (shared by every version of one entry)
                   details (jsonb), occurred_at, occurred_precision (both null except for
                   history and decisions), status ('active' | 'inactive'),
                   inactive_reason (null | 'superseded' | 'retired'), created_at,
-                  created_by_event (events.id), search (tsvector, generated from
+                  created_by_event (events.id), agent_key_id (uuid or null: the agent key
+                  whose token made it or a version it supersedes, kept for good),
+                  search (tsvector, generated from
                   content, value, category and every text value in details).
                   unique (user_id, created_by_event): an event makes at most one item.
                   The service may update status and inactive_reason only.
@@ -173,10 +176,10 @@ its Again grade and `recalled` for Hard, Good and Easy, with the grade in the pa
 ## The memory file
 
 One account's whole memory as one JSON document, what `brain export` writes and `brain import`
-reads back, see "Export and import" in `Brain/README.md`. It is **format 1**, and
+reads back, see "Export and import" in `Brain/README.md`. It is **format 2**, and
 `brain.memory_file.TABLES` is its definition.
 
-- **The document:** `format`, the integer 1; `exported_at`, when it was written, with a zone;
+- **The document:** `format`, the integer 2; `exported_at`, when it was written, with a zone;
   `account_id`; then one array per table, in this order: `topics`, `topic_relations`, `entities`,
   `events`, `items`, `item_subjects`, `item_relations`, `item_evidence`. Nothing else.
 - **Each row** holds every column of its table except the generated ones, the two `search` columns,
@@ -195,7 +198,9 @@ reads back, see "Export and import" in `Brain/README.md`. It is **format 1**, an
 
 A change to a table or a column is a new format version. A test compares `TABLES` with the schema,
 so a migration that adds either fails it until the format is decided again. An import refuses a
-file of a newer format than its own.
+file of a newer format than its own. Format 2 added `agent_key_id` to `events` and `items`, the
+mark of what came through an agent, `migrations/0010_through_an_agent.sql`; a format 1 file still
+imports, each of its rows read with a null `agent_key_id`, as the migration left every earlier row.
 
 ## What is computed, never stored
 
