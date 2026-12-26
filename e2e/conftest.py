@@ -399,3 +399,33 @@ def registered(page: Page, base_url: str, project: str) -> None:
     assert refreshed.status == 204, refreshed.text()
     passed = fake_check(page, base_url, project, 0, "Tests  1 passed")
     assert passed["kind"] == "check", passed
+
+
+def nav_part(page: Page, name: str) -> Locator:
+    """A part of the platform in the nav, whether or not it has the dot: its
+    row in the menu on desktop, a link, or for a part with pages a button;
+    its tab on phone. Only the one shown matches."""
+    return page.locator(
+        "platform-nav .parts:visible > li > .row, platform-nav .links:visible > li > a"
+    ).filter(has_text=re.compile(rf"^{re.escape(name)}$"))
+
+
+def expect_current_part(page: Page, name: str) -> None:
+    """The part is the one the page is in: its row inverted on desktop, its
+    tab the current page on phone."""
+    part = nav_part(page, name)
+    if page.viewport_size["width"] >= 640:
+        expect(part).to_have_class(re.compile(r"\bhere\b"))
+    else:
+        expect(part).to_have_attribute("aria-current", "page")
+
+
+def press_part(page: Page, name: str, path: str) -> None:
+    """Goes to a part from the nav as a person would: its tab on phone, its
+    row in the menu on desktop, which opens its pages and goes to the first,
+    `path`."""
+    part = nav_part(page, name)
+    if page.viewport_size["width"] < 640:
+        expect(part).to_have_attribute("href", path)
+    part.click()
+    expect(page).to_have_url(re.compile(rf"{re.escape(path)}$"))

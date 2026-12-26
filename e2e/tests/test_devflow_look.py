@@ -17,6 +17,8 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from conftest import (
+    VIEWPORTS,
+    WIDE,
     capture,
     link_github,
     open_section,
@@ -520,16 +522,21 @@ def test_the_projects_tab_follows_the_look(
     accent = resolve(page, "--accent-border", "border-top-color")
     surface = resolve(page, "--surface", "background-color")
 
-    # Not linked: the state in words, on a plain item, one line 64px high on
-    # desktop; on phone its status and action take a line of their own.
+    # Not linked: the state in words, on a plain item, one line 64px high on a
+    # wide desktop, where the room beside the menu holds GitHub's line; on
+    # phone its status and action take a line of their own.
     expect(github.get_by_text("Not linked", exact=True)).to_be_visible()
     assert style(github)["borderColors"] == [border] * 4
+    if viewport == "desktop":
+        page.set_viewport_size(WIDE)
     for item in (github, login, key):
         look = style(item)
         assert look["background"] == surface, look
         assert look["boxShadow"] == "none", look
         if viewport == "desktop":
             assert round(item.bounding_box()["height"]) == 64
+    if viewport == "desktop":
+        page.set_viewport_size(VIEWPORTS["desktop"])
 
     stage_two_projects(page, base_url, devflow_world)
     page.goto("/devflow/projects")

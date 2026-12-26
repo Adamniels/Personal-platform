@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { ActionsApi } from "./actions";
-import { navigate, usePathname } from "./address";
+import { navigate, useMenuLinks, usePathname } from "./address";
 import { ApiError, createClient } from "./api/client";
 import type { components } from "./api/schema";
 import styles from "./app.module.css";
@@ -571,6 +571,7 @@ function Frame({
 			? SECTIONS.find((section) => section.key === "projects")
 			: sectionAt(pathname);
 	useCrumb(current);
+	useMenuLinks(isSection);
 	const [status, reload] = useStatus(loadStatus);
 	const listed = useWaiting(waiting.loadWaiting);
 	// The answer's count, on its tab once it is more than none, as the nav's
@@ -726,15 +727,26 @@ function Frame({
  * which sits outside the React root in index.html, is "Dev flow / " and the
  * tab's name. Where the address names no tab the attribute is removed, so the
  * bar shows the name of its link, "Dev flow". See "Navigation" in
- * High-level/docs/platform-architecture.md. */
+ * High-level/docs/platform-architecture.md. Its `section` is the section's
+ * path, which marks the page in the menu, a page under a section marking the
+ * section, and is removed with the crumb. */
 function useCrumb(current: Section | undefined) {
 	const label = current?.label;
+	const path = current?.path;
 	useEffect(() => {
 		const nav = document.querySelector("platform-nav");
 		if (!nav) return;
 		if (label) nav.setAttribute("crumb", `Dev flow / ${label}`);
 		else nav.removeAttribute("crumb");
-	}, [label]);
+		if (path) nav.setAttribute("section", path);
+		else nav.removeAttribute("section");
+	}, [label, path]);
+}
+
+/** Whether a path is one of the sections, which the menu's links then open
+ * without a reload. */
+function isSection(path: string): boolean {
+	return sectionAt(path) !== undefined;
 }
 
 /** Asks Dev flow to start a link, answering the code host's address. */

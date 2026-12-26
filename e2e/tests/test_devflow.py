@@ -19,8 +19,10 @@ from conftest import (
     VIEWPORTS,
     account_in_access_cookie,
     capture,
+    expect_current_part,
     fake_check,
     link_github,
+    press_part,
     register_and_log_in,
     registered,
 )
@@ -70,16 +72,11 @@ def test_devflow_is_in_the_navigation_and_opens(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     register_and_log_in(page, invite_code, base_url)
-    nav = page.get_by_role("navigation")
-    devflow = nav.get_by_role("link", name="Dev flow", exact=True)
-    expect(devflow).to_have_attribute("href", "/devflow")
 
-    devflow.click()
+    press_part(page, "Dev flow", "/devflow")
 
     expect(page).to_have_url(f"{base_url}/devflow")
-    expect(
-        page.get_by_role("navigation").get_by_role("link", name="Dev flow", exact=True)
-    ).to_have_attribute("aria-current", "page")
+    expect_current_part(page, "Dev flow")
     expect(page.get_by_role("heading", name="Dev flow", level=1)).to_be_visible()
     expect(
         page.get_by_text("What your agents built, and what waits for you.")
@@ -758,10 +755,11 @@ def _staged_pull(page: Page, number: int) -> dict:
 
 
 def _devflow_link(page: Page):
-    """Dev flow's link in the nav bar, whether or not it has the dot."""
-    return page.locator("platform-nav .links").get_by_role(
-        "link", name=re.compile("^Dev flow")
-    )
+    """Dev flow's row in the menu on desktop, its tab on phone, whether or
+    not it has the dot."""
+    return page.locator(
+        "platform-nav .parts:visible > li > .row, platform-nav .links:visible > li > a"
+    ).filter(has_text=re.compile("^Dev flow$"))
 
 
 def _forget_attention(page: Page) -> None:

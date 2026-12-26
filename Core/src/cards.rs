@@ -289,6 +289,8 @@ mod tests {
                 display: Some(format!("{prefix}/api/display")),
                 icon: None,
                 attention: None,
+                sections: Vec::new(),
+                menu: true,
             },
             data,
         }

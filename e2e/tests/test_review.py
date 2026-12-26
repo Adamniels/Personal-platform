@@ -3,7 +3,13 @@
 
 from playwright.sync_api import Browser, Locator, Page, expect
 
-from conftest import account_in_access_cookie, capture, register_and_log_in
+from conftest import (
+    account_in_access_cookie,
+    capture,
+    expect_current_part,
+    press_part,
+    register_and_log_in,
+)
 
 TABS = ["Study", "Cards", "Decks"]
 
@@ -21,16 +27,11 @@ def test_review_is_in_the_navigation_and_opens(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     register_and_log_in(page, invite_code, base_url)
-    nav = page.get_by_role("navigation")
-    review = nav.get_by_role("link", name="Review", exact=True)
-    expect(review).to_have_attribute("href", "/review")
 
-    review.click()
+    press_part(page, "Review", "/review")
 
     expect(page).to_have_url(f"{base_url}/review")
-    expect(
-        page.get_by_role("navigation").get_by_role("link", name="Review", exact=True)
-    ).to_have_attribute("aria-current", "page")
+    expect_current_part(page, "Review")
     expect(page.get_by_role("heading", name="Review", level=1)).to_be_visible()
     expect(
         page.get_by_text(

@@ -6,11 +6,11 @@
  * without the bar, such as login, gets the page container alone.
  *
  * On desktop body is the shell, the window's full width: padded --page-pad
- * on every side and, on the left, by the rail's width and a gap either side
- * of it. nav.js fixes the rail to the window in that room, --page-pad from
- * its left edge; the element, in the page's flow, is the top bar, so it runs
- * from right of the rail to --page-pad from the window's right edge. The
- * page container centres itself in the room beside the rail.
+ * on every side and, on the left, by the menu's width as well. nav.js fixes
+ * the menu to the window in that room, from its top to its bottom and flush
+ * with its left edge; the element, in the page's flow, is the top bar, so it
+ * runs from --page-pad right of the menu to --page-pad from the window's
+ * right edge. The page container centres itself in the room beside the menu.
  * On phone body keeps room for the tab bar at the bottom, and the top bar
  * and the content have --page-pad at their sides. All of it is held before
  * /design/nav.js runs, so nothing moves when the bar draws. The bar's own
@@ -26,15 +26,15 @@ platform-nav {
   min-height: var(--top-bar-h);
 }
 
-/* Desktop: the whole window, with the rail's room on the left. */
+/* Desktop: the whole window, with the menu's room on the left. */
 body:has(> platform-nav) {
   box-sizing: border-box;
   margin: 0;
   padding: var(--page-pad) var(--page-pad) var(--page-pad)
-    calc(var(--rail-w) + 2 * var(--page-pad));
+    calc(var(--menu-w) + var(--page-pad));
 }
 
-/* Phone: no rail, and the page ends that far above the bottom edge, so the
+/* Phone: no menu, and the page ends that far above the bottom edge, so the
    tab bar fixed there covers nothing. */
 @media (max-width: 639.98px) {
   body:has(> platform-nav) {
@@ -55,7 +55,7 @@ body:has(> platform-nav) {
 }
 
 /* Inside the shell the shell holds the content column's sides and the
-   container its width, centred in the room beside the rail, so on desktop
+   container its width, centred in the room beside the menu, so on desktop
    the container adds no sides of its own. */
 body:has(> platform-nav) .page {
   padding: var(--space-4) 0 var(--space-6);

@@ -153,8 +153,11 @@ Caddyfile, a new path for instance, needs Caddy recreated, as above.
 routes to it, the upstream the core calls it at directly, its display endpoint if it has one,
 the name of its icon in the nav if it has one, which `design/nav.js` must hold, see "Navigation" in
 `High-level/docs/platform-architecture.md`, and its attention endpoint if it has one, under its own
-prefix, which the nav bar asks for the dot on its link, see "The attention endpoint" in
-`High-level/docs/feature-contract.md`.
+prefix, which the nav bar asks for the dot on its row, see "The attention endpoint" in
+`High-level/docs/feature-contract.md`, its pages if it has them, which the menu lists under it, and
+whether the menu lists it at all, false for Canary, which the settings page links to. The order of
+the file is the order of the menu and of the front page's cards. `hosted/features.toml` repeats it,
+these keys included, and `hosted/tests/agree.test.sh` checks the two agree.
 The core reads it once at startup, so a change needs a restart, and refuses to start if the file
 is broken. Adding, moving or removing a feature changes `features.toml` and the Caddyfile in the
 same commit, since the two describe the same routes, and `services.json` gives the port the feature

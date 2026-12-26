@@ -1,23 +1,9 @@
 # The feature registry of the hosted copy, copied into the core's image and read through
 # CORE_FEATURE_REGISTRY. It repeats infra/features.toml, the dev registry, feature for feature and
-# in the same order, with the same name, prefix, display, icon and attention, and each upstream the feature's
+# in the same order, with the same name, prefix, display, icon, attention, sections and menu, and each upstream the feature's
 # compose service by name and its port in infra/services.json. A feature added there is added here in the same commit, with its route in
 # the Caddyfile beside this file; tests/agree.test.sh checks they agree. The fields are the dev
 # registry's, see its header and "The feature registry" in Core/docs/core-architecture.md.
-
-[[feature]]
-name = "Canary"
-prefix = "/canary"
-upstream = "http://canary:8081"
-display = "/canary/api/display"
-icon = "bird"
-
-[[feature]]
-name = "Review"
-prefix = "/review"
-upstream = "http://review:8083"
-display = "/review/api/display"
-icon = "layers"
 
 [[feature]]
 name = "Dev flow"
@@ -26,3 +12,31 @@ upstream = "http://devflow:8084"
 display = "/devflow/api/display"
 icon = "git-pull-request"
 attention = "/devflow/api/attention"
+sections = [
+  { name = "Waiting for you", path = "/devflow" },
+  { name = "Running now", path = "/devflow/running" },
+  { name = "Projects", path = "/devflow/projects" },
+  { name = "Usage and history", path = "/devflow/usage" },
+  { name = "Machines", path = "/devflow/machines" },
+]
+
+[[feature]]
+name = "Review"
+prefix = "/review"
+upstream = "http://review:8083"
+display = "/review/api/display"
+icon = "layers"
+sections = [
+  { name = "Study", path = "/review" },
+  { name = "Cards", path = "/review/cards" },
+  { name = "Decks", path = "/review/decks" },
+]
+
+# A technical check, reached from the settings page rather than the menu.
+[[feature]]
+name = "Canary"
+prefix = "/canary"
+upstream = "http://canary:8081"
+display = "/canary/api/display"
+icon = "bird"
+menu = false

@@ -1,5 +1,5 @@
 """The shared nav bar, `<platform-nav>` from /design/nav.js, on the core's
-pages: the rail and the top bar on desktop, the top bar and the tab bar on
+pages: the menu and the top bar on desktop, the top bar and the tab bar on
 phone, and the page shell from /design/page.css around them. See
 "Navigation" in High-level/docs/platform-architecture.md and sections 2 and
 3 of design/DESIGN.md.
@@ -22,13 +22,15 @@ THEMES = ["light", "dark"]
 TOKENS = Path(__file__).parents[2] / "design/tokens.css"
 AXE = Path(__file__).parents[2] / "design/ui/node_modules/axe-core/axe.min.js"
 STORAGE_KEY = "platform-theme"
-# The links of a fresh account, in registry order, which infra/features.toml
-# makes Canary, Review and Dev flow, after the two the bar holds itself.
-LINKS = ["Home", "Memory", "Canary", "Review", "Dev flow"]
+# The links of a fresh account: the two the bar holds itself and the features
+# in the menu, in registry order, which infra/features.toml makes Dev flow and
+# Review, Canary being out of the menu.
+FEATURES = ["Dev flow", "Review"]
+LINKS = ["Home", "Memory", *FEATURES]
 # The pages the shell is measured on: the core's, the brain's and two
 # features', each a frontend of its own around the same bar.
 SHELL_PAGES = ["/", "/brain", "/review", "/devflow"]
-# Desktop widths wider than the content column and the rail together.
+# Wide desktop widths, at which the shell is measured.
 WIDE_WIDTHS = [1440, 1920]
 # The icons a link may draw, as lucide-react 1.72.0's icons/<name>.mjs gives
 # them without their React keys: what nav.js must draw, written here apart
@@ -92,6 +94,16 @@ LUCIDE = {
         ["path", {"d": "M13 6h3a2 2 0 0 1 2 2v7"}],
         ["line", {"x1": "6", "x2": "6", "y1": "9", "y2": "21"}],
     ],
+    "settings": [
+        [
+            "path",
+            {
+                "d": "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"
+            },
+        ],
+        ["circle", {"cx": "12", "cy": "12", "r": "3"}],
+    ],
+    "chevron-down": [["path", {"d": "m6 9 6 6 6-6"}]],
 }
 
 # Resolves a token through a probe element in the page, so the value is the
@@ -159,14 +171,49 @@ def nav(page: Page) -> Locator:
     return page.get_by_role("navigation")
 
 
+def wide(page: Page) -> bool:
+    """Whether the window shows the menu rather than the phone's tab bar."""
+    return page.viewport_size["width"] >= 640
+
+
 def links_bar(page: Page) -> Locator:
-    """The list of Home, Memory and the features: in the rail on desktop, the
-    tab bar at the bottom on phone."""
-    return page.locator("platform-nav .links")
+    """The list of Home, Memory and the features that shows: the middle of
+    the menu on desktop, the tab bar at the bottom on phone."""
+    return page.locator("platform-nav .parts:visible, platform-nav .links:visible")
 
 
-def rail(page: Page) -> Locator:
-    return page.locator("platform-nav .rail")
+def items(page: Page) -> Locator:
+    """Each part's row in the menu on desktop, a link or, for a part with
+    pages, a button; each tab on phone. Only those shown."""
+    return page.locator(
+        "platform-nav .parts > li > .row:visible, platform-nav .links > li > a:visible"
+    )
+
+
+def in_order(page: Page, features: list[str]) -> list[str]:
+    """The names `items` shows with these features: the menu puts Memory
+    last, the tab bar second."""
+    if wide(page):
+        return ["Home", *features, "Memory"]
+    return ["Home", "Memory", *features]
+
+
+def item(page: Page, name: str) -> Locator:
+    return items(page).filter(has_text=re.compile(rf"^{re.escape(name)}$"))
+
+
+def marked(locator: Locator) -> None:
+    """The item is the part the page is in: inverted, and the current page
+    where it is a link."""
+    if locator.evaluate("el => el.tagName") == "A":
+        expect(locator).to_have_attribute("aria-current", "page")
+    else:
+        expect(locator).to_have_class(re.compile(r"\bhere\b"))
+
+
+def side(page: Page) -> Locator:
+    """The menu, desktop."""
+    return page.locator("platform-nav .side")
 
 
 def top_bar(page: Page) -> Locator:
@@ -188,13 +235,18 @@ def drawn(page: Page, email: str) -> None:
 
 
 def color_of_icon(link: Locator) -> str:
-    return link.locator("svg").evaluate("el => getComputedStyle(el).color")
+    return link.locator("svg").first.evaluate("el => getComputedStyle(el).color")
 
 
 def shapes_of(link: Locator) -> list[list]:
     """The shapes a link's icon draws, each as its tag and its attributes,
     in the form LUCIDE holds them."""
-    return link.locator("svg").evaluate(
+    svg = (
+        link
+        if link.evaluate("el => el.tagName") == "svg"
+        else link.locator("svg").first
+    )
+    return svg.evaluate(
         """svg => [...svg.children].map(shape => [
             shape.tagName,
             Object.fromEntries([...shape.attributes].map(a => [a.name, a.value])),
@@ -224,21 +276,22 @@ def add_tall_content(page: Page) -> Locator:
     return page.locator("#e2e-last")
 
 
-def test_the_rail_holds_the_mark_home_memory_and_the_features(
+def test_the_bar_holds_the_mark_home_memory_and_the_features(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     email = register_and_log_in(page, invite_code, base_url)
     drawn(page, email)
 
-    links = links_bar(page).get_by_role("link")
-    expect(links).to_have_count(len(LINKS))
-    for index, (name, href) in enumerate(
-        zip(LINKS, ["/", "/brain", "/canary", "/review", "/devflow"])
-    ):
-        expect(links.nth(index)).to_have_accessible_name(name)
-        expect(links.nth(index)).to_have_attribute("href", href)
-    # One mark shows, linking home: in the rail on desktop, in the top bar
-    # on phone.
+    shown = items(page)
+    expect(shown).to_have_text(in_order(page, FEATURES))
+    hrefs = dict(zip(LINKS, ["/", "/brain", "/devflow", "/review"]))
+    for name in LINKS:
+        link = item(page, name)
+        expect(link).to_have_accessible_name(re.compile(rf"^{name}"))
+        if link.evaluate("el => el.tagName") == "A":
+            expect(link).to_have_attribute("href", hrefs[name])
+    # One mark shows, linking home: at the top of the menu on desktop, in the
+    # top bar on phone.
     mark = nav(page).get_by_role("link", name="Platform", exact=True)
     expect(mark).to_have_count(1)
     expect(mark).to_have_attribute("href", "/")
@@ -249,52 +302,19 @@ def test_the_rail_holds_the_mark_home_memory_and_the_features(
     if viewport == "phone":
         return
 
-    height = page.viewport_size["height"]
-    pad = size(page, "--page-pad")
-    box = rail(page).bounding_box()
-    assert box is not None
-    assert box["width"] == size(page, "--rail-w")
-    assert box["y"] == pad and box["height"] == height - 2 * pad
-    style = rail(page).evaluate(STYLE)
-    assert style["background"] == resolve(page, "--surface", "background-color")
-    assert style["borders"] == [resolve(page, "--border", "color")] * 4
-    assert style["borderWidths"] == ["1px"] * 4
-    assert style["radius"] == resolve(page, "--radius-lg", "border-top-left-radius")
-
-    # The mark at the top, a square on the accent.
-    expect(rail(page).get_by_role("link", name="Platform", exact=True)).to_be_visible()
-    mark_box = rail(page).locator(".mark").bounding_box()
+    # The mark, a square on the accent, beside "Platform".
+    mark_box = side(page).locator(".mark").bounding_box()
     assert mark_box is not None
     assert mark_box["width"] == 44 and mark_box["height"] == 44
-    mark_style = rail(page).locator(".mark").evaluate(STYLE)
+    mark_style = side(page).locator(".mark").evaluate(STYLE)
     assert mark_style["background"] == resolve(page, "--accent", "background-color")
     assert mark_style["radius"] == resolve(
         page, "--radius-sm", "border-top-left-radius"
     )
-
-    # Each item a 44px circle under the mark, in a column.
-    full = resolve(page, "--radius-full", "border-top-left-radius")
-    previous = mark_box["y"] + mark_box["height"]
-    for link in links.all():
-        item = link.bounding_box()
-        assert item is not None
-        assert item["width"] == 44 and item["height"] == 44
-        assert item["y"] >= previous
-        assert link.evaluate(STYLE)["radius"] == full
-        previous = item["y"] + item["height"]
-
-    # The theme toggle at the bottom.
-    toggle = rail(page).get_by_role("button", name=re.compile("^Switch to"))
-    expect(toggle).to_be_visible()
-    toggle_box = toggle.bounding_box()
-    assert toggle_box is not None
-    assert toggle_box["y"] >= previous
-    bottom = box["y"] + box["height"]
-    assert (
-        0
-        <= bottom - (toggle_box["y"] + toggle_box["height"])
-        <= size(page, "--space-4") + 1
-    )
+    # Each part's name at weight 500, its icon 20px.
+    for row in shown.all():
+        assert row.evaluate(STYLE)["fontWeight"] == "500"
+        assert row.locator("svg").first.bounding_box()["width"] == 20
 
 
 def test_the_active_item_is_inverted(
@@ -304,30 +324,23 @@ def test_the_active_item_is_inverted(
     drawn(page, email)
     accent = resolve(page, "--accent-border", "color")
 
-    links = links_bar(page).get_by_role("link")
-    home = links_bar(page).get_by_role("link", name="Home", exact=True)
+    home = item(page, "Home")
     expect(home).to_have_attribute("aria-current", "page")
     active = home.evaluate(STYLE)
     assert active["background"] == resolve(page, "--text", "background-color")
     assert color_of_icon(home) == resolve(page, "--bg", "color")
-    if viewport == "phone":
-        assert home.locator(".label").evaluate(STYLE)["color"] == resolve(
-            page, "--bg", "color"
-        )
+    assert home.locator(".label").evaluate(STYLE)["color"] == resolve(
+        page, "--bg", "color"
+    )
 
-    for link in links.all()[1:]:
+    for link in items(page).all()[1:]:
         expect(link).not_to_have_attribute("aria-current", "page")
         style = link.evaluate(STYLE)
-        if viewport == "desktop":
-            assert style["background"] == resolve(
-                page, "--surface-2", "background-color"
-            )
-        else:
-            assert style["background"] != active["background"]
+        assert style["background"] != active["background"]
         assert color_of_icon(link) == resolve(page, "--text-2", "color")
 
     # Active is never marked with amber.
-    for link in links.all():
+    for link in items(page).all():
         style = link.evaluate(STYLE)
         assert accent not in [
             border
@@ -341,16 +354,20 @@ def test_the_active_item_is_inverted(
     expect(mark).not_to_have_attribute("aria-current", "page")
 
 
-def test_changing_current_moves_the_mark(page: Page, invite_code: str, base_url: str):
-    register_and_log_in(page, invite_code, base_url)
-    home = links_bar(page).get_by_role("link", name="Home", exact=True)
-    canary = links_bar(page).get_by_role("link", name="Canary", exact=True)
-    expect(canary).to_be_visible()
+def test_changing_current_moves_the_mark(
+    page: Page, invite_code: str, base_url: str, viewport: str
+):
+    email = register_and_log_in(page, invite_code, base_url)
+    drawn(page, email)
+    home = item(page, "Home")
+    review = item(page, "Review")
+    expect(review).to_be_visible()
 
-    page.locator("platform-nav").evaluate("el => el.setAttribute('current', 'canary')")
+    page.locator("platform-nav").evaluate("el => el.setAttribute('current', 'review')")
 
-    expect(canary).to_have_attribute("aria-current", "page")
+    marked(review)
     expect(home).not_to_have_attribute("aria-current", "page")
+    expect(home).not_to_have_class(re.compile(r"\bhere\b"))
 
 
 def test_the_top_bar_shows_the_crumb(
@@ -372,8 +389,8 @@ def test_the_top_bar_shows_the_crumb(
     assert style["fontFamily"] == resolve(page, "--font-mono", "font-family")
     assert style["textTransform"] == "uppercase"
     assert style["color"] == resolve(page, "--text-3", "color")
-    page.locator("platform-nav").evaluate("el => el.setAttribute('current', 'canary')")
-    expect(crumb(page)).to_have_text("Canary")
+    page.locator("platform-nav").evaluate("el => el.setAttribute('current', 'review')")
+    expect(crumb(page)).to_have_text("Review")
 
     # A long crumb is cut with an ellipsis, on one line.
     long = "A crumb far longer than the bar has room for " * 6
@@ -449,10 +466,11 @@ def test_the_account_pill_opens_the_menu(
         expect(shown).to_be_hidden()
 
     # Settings leads to the account's pages, so the menu holds it and Log
-    # out alone.
-    settings = nav(page).get_by_role("link", name="Settings", exact=True)
-    log_out = nav(page).get_by_role("link", name="Log out", exact=True)
-    theme = nav(page).get_by_role("button", name=re.compile("^(Light|Dark) mode$"))
+    # out alone. The menu at the side holds Settings and the theme too.
+    account_menu = page.locator("platform-nav .menu")
+    settings = account_menu.get_by_role("link", name="Settings", exact=True)
+    log_out = account_menu.get_by_role("link", name="Log out", exact=True)
+    theme = account_menu.get_by_role("button", name=re.compile("^(Light|Dark) mode$"))
     menu_links = page.locator("platform-nav .menu a")
     expect(button).to_have_attribute("aria-expanded", "false")
     expect(settings).to_be_hidden()
@@ -464,8 +482,12 @@ def test_the_account_pill_opens_the_menu(
     expect(log_out).to_be_visible()
     expect(log_out).to_have_attribute("href", "/auth/logout")
     expect(menu_links).to_have_text(["Settings", "Log out"])
-    # On phone the theme toggle is in the menu, since there is no rail.
-    expect(theme).to_have_count(1 if viewport == "phone" else 0)
+    # On phone the theme toggle is in the menu, since there is no menu at the
+    # side, whose bottom holds it on desktop.
+    if viewport == "phone":
+        expect(theme).to_be_visible()
+    else:
+        expect(theme).to_be_hidden()
 
     menu = page.locator("platform-nav .menu")
     menu_style = menu.evaluate(STYLE)
@@ -514,7 +536,8 @@ def test_the_theme_toggle_overrides_the_system_and_is_remembered(
 
     def press(to: str) -> None:
         if viewport == "desktop":
-            page.get_by_role("button", name=f"Switch to {to} mode").click()
+            # At the bottom of the menu, saying the mode it sets.
+            side(page).get_by_role("button", name=f"{to.title()} mode").click()
         else:
             # On phone, from the account menu.
             pill(page, email).click()
@@ -561,9 +584,8 @@ def test_on_phone_the_links_are_a_tab_bar_at_the_bottom(
     drawn(page, email)
     height = page.viewport_size["height"]
 
-    # No rail: it draws no box, and neither its mark nor its toggle shows.
-    assert rail(page).evaluate("el => el.getBoundingClientRect().width") == 0
-    expect(rail(page).locator(".mark")).to_be_hidden()
+    # No menu at the side: neither its mark nor its toggle shows.
+    expect(side(page)).to_be_hidden()
     expect(page.get_by_role("button", name=re.compile("^Switch to"))).to_have_count(0)
 
     # The top bar holds the mark, the crumb and the avatar alone.
@@ -652,9 +674,11 @@ def test_more_than_five_links_fold_into_more(
     expect(sheet).to_be_hidden()
     expect(more).to_be_focused()
 
-    # On desktop every link is in the rail and there is no More.
+    # On desktop every part is in the menu and there is no More.
     page.set_viewport_size(VIEWPORTS["desktop"])
-    expect(bar.get_by_role("link")).to_have_count(8)
+    expect(items(page)).to_have_text(
+        in_order(page, [f"Feature {i}" for i in range(1, 7)])
+    )
     expect(more).to_be_hidden()
 
 
@@ -671,7 +695,7 @@ def test_five_links_need_no_more(page: Page, invite_code: str, base_url: str):
     expect(bar.get_by_role("button", name="More", exact=True)).to_be_hidden()
 
 
-def test_the_page_content_is_not_covered_by_the_rail_or_either_bar(
+def test_the_page_content_is_not_covered_by_the_menu_or_either_bar(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     email = register_and_log_in(page, invite_code, base_url)
@@ -686,11 +710,11 @@ def test_the_page_content_is_not_covered_by_the_rail_or_either_bar(
     assert top is not None and box is not None
     assert box["y"] >= top["y"] + top["height"]
     if viewport == "desktop":
-        side = rail(page).bounding_box()
+        menu = side(page).bounding_box()
         content = page.locator("main").bounding_box()
-        assert side is not None and content is not None
-        assert content["x"] == side["x"] + side["width"] + size(page, "--page-pad")
-        # The top bar sits over the content column, not over the rail.
+        assert menu is not None and content is not None
+        assert content["x"] == menu["x"] + menu["width"] + size(page, "--page-pad")
+        # The top bar sits over the content column, not over the menu.
         assert top["x"] == content["x"]
 
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
@@ -713,25 +737,28 @@ def open_shell(page: Page, path: str, email: str) -> None:
     drawn(page, email)
 
 
-def test_rail_sits_at_the_window_left_edge(page: Page, invite_code: str, base_url: str):
+def test_the_menu_sits_at_the_window_left_edge(
+    page: Page, invite_code: str, base_url: str
+):
     email = register_and_log_in(page, invite_code, base_url)
 
     for width in WIDE_WIDTHS:
         at_width(page, width)
         for path in SHELL_PAGES:
             open_shell(page, path, email)
-            pad = size(page, "--page-pad")
-            side = rail(page).bounding_box()
-            assert side is not None
-            assert side["x"] == pad, (width, path)
-            assert side["y"] == pad, (width, path)
+            menu_box = side(page).bounding_box()
+            assert menu_box is not None
+            # Flush with the window's top, left and bottom edges.
+            assert menu_box["x"] == 0, (width, path)
+            assert menu_box["y"] == 0, (width, path)
+            assert menu_box["height"] == WIDE["height"], (width, path)
 
     # Fixed to the window: scrolling leaves it where it is.
     add_tall_content(page)
-    side = rail(page).bounding_box()
+    menu_box = side(page).bounding_box()
     page.mouse.wheel(0, 600)
     page.wait_for_function("window.scrollY > 0")
-    assert rail(page).bounding_box() == side
+    assert side(page).bounding_box() == menu_box
 
 
 def test_account_pill_sits_at_the_window_right_edge(
@@ -744,21 +771,21 @@ def test_account_pill_sits_at_the_window_right_edge(
         for path in SHELL_PAGES:
             open_shell(page, path, email)
             pad = size(page, "--page-pad")
-            side = rail(page).bounding_box()
+            menu_box = side(page).bounding_box()
             top = top_bar(page).bounding_box()
             account = pill(page, email).bounding_box()
             name = crumb(page).bounding_box()
-            assert side and top and account and name
+            assert menu_box and top and account and name
             assert account["x"] + account["width"] == width - pad, (width, path)
-            # The top bar runs from right of the rail, a gap away, to the
+            # The top bar runs from right of the menu, a gap away, to the
             # window's right edge less the pad, and the crumb comes first.
-            rail_right = side["x"] + side["width"]
-            assert top["x"] == rail_right + pad, (width, path)
+            menu_right = menu_box["x"] + menu_box["width"]
+            assert top["x"] == menu_right + pad, (width, path)
             assert top["x"] + top["width"] == width - pad, (width, path)
             assert name["x"] == top["x"], (width, path)
 
 
-def test_content_is_centred_beside_the_rail(
+def test_content_is_centred_beside_the_menu(
     page: Page, invite_code: str, base_url: str
 ):
     email = register_and_log_in(page, invite_code, base_url)
@@ -768,15 +795,15 @@ def test_content_is_centred_beside_the_rail(
         for path in SHELL_PAGES:
             open_shell(page, path, email)
             pad = size(page, "--page-pad")
-            side = rail(page).bounding_box()
+            menu_box = side(page).bounding_box()
             content = page.get_by_role("main").bounding_box()
-            assert side is not None and content is not None
-            rail_right = side["x"] + side["width"]
-            left = content["x"] - rail_right
+            assert menu_box is not None and content is not None
+            menu_right = menu_box["x"] + menu_box["width"]
+            left = content["x"] - menu_right
             right = width - (content["x"] + content["width"])
             if width == WIDE["width"]:
                 assert content["width"] == size(page, "--content-max"), path
-                # The same room either side, within the room right of the rail.
+                # The same room either side, within the room right of the menu.
                 assert left == right, path
                 assert left > pad, path
             else:
@@ -793,9 +820,8 @@ def test_phone_shell_is_unchanged(page: Page, invite_code: str, base_url: str):
 
     for path in ["/", "/devflow"]:
         open_shell(page, path, email)
-        # No rail: it draws no box, and neither its mark nor its toggle shows.
-        assert rail(page).evaluate("el => el.getBoundingClientRect().width") == 0
-        expect(rail(page).locator(".mark")).to_be_hidden()
+        # No menu at the side: neither its mark nor its toggle shows.
+        expect(side(page)).to_be_hidden()
         # The top bar, the window's full width, with the mark on its left.
         top = top_bar(page).bounding_box()
         assert top is not None
@@ -809,7 +835,7 @@ def test_phone_shell_is_unchanged(page: Page, invite_code: str, base_url: str):
         capture(page, "shell-home" if path == "/" else "shell-devflow")
 
 
-def test_the_page_keeps_the_rails_room_before_the_script_runs(
+def test_the_page_keeps_the_menus_room_before_the_script_runs(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     email = register_and_log_in(page, invite_code, base_url)
@@ -849,7 +875,9 @@ def test_the_bar_shows_home_and_memory_alone_when_the_nav_endpoint_fails(
         expect(
             nav(page).get_by_role("link", name="Platform", exact=True)
         ).to_be_visible()
-        expect(links_bar(page).get_by_role("link")).to_have_text(["Home", "Memory"])
+        expect(items(page)).to_have_text(in_order(page, []))
+        # The mark, Home and Memory on phone; the mark, Home and Settings on
+        # desktop, where Memory, a part with pages, is a button.
         expect(nav(page).get_by_role("link")).to_have_count(3)
         expect(nav(page).get_by_role("button", name=re.compile("@"))).to_have_count(0)
         # Never sent anywhere: the bar fails quietly where the page is.
@@ -870,9 +898,7 @@ def test_a_link_from_the_endpoint_must_be_a_local_path(
     page.route("**/api/nav", lambda route: route.fulfill(json=nav_answer(features)))
     page.reload()
 
-    expect(links_bar(page).get_by_role("link")).to_have_text(
-        ["Home", "Memory", "Local"]
-    )
+    expect(items(page)).to_have_text(in_order(page, ["Local"]))
     for name in ["Offsite", "Other origin", "Script", "Relative"]:
         expect(page.get_by_text(name, exact=True)).to_have_count(0)
 
@@ -996,15 +1022,13 @@ def test_the_nav_draws_without_waiting_for_attention(
     page.reload()
 
     # The address has not answered, and every link is already there.
-    expect(links_bar(page).get_by_role("link")).to_have_text(
-        ["Home", "Memory", "Quiet", "Waiting"]
-    )
+    expect(items(page)).to_have_text(in_order(page, ["Quiet", "Waiting"]))
     expect(page.locator("platform-nav .dot")).to_have_count(0)
     assert len(held) == 1
 
     # A menu open when the answer arrives stays open: only the link changes.
     pill(page, email).click()
-    menu = nav(page).get_by_role("link", name="Settings", exact=True)
+    menu = page.locator("platform-nav .menu").get_by_role("link", name="Settings")
     expect(menu).to_be_visible()
 
     held[0].fulfill(json={"attention": True})
@@ -1086,9 +1110,7 @@ def test_a_feature_whose_attention_fails_just_has_no_dot(
         # Long enough for an answer to have been drawn, were it drawn.
         page.wait_for_timeout(300)
 
-        expect(links_bar(page).get_by_role("link"), case).to_have_text(
-            ["Home", "Memory", "Quiet", "Waiting"]
-        )
+        expect(items(page), case).to_have_text(in_order(page, ["Quiet", "Waiting"]))
         expect(page.locator("platform-nav .dot"), case).to_have_count(0)
         expect(waiting_link(page), case).to_have_accessible_name("Waiting")
         # Nothing is shown about it: the bar holds what it held before.
@@ -1119,7 +1141,7 @@ def test_an_attention_address_outside_the_feature_is_never_asked(
     page.route("**/*attention*", lambda route: route.fulfill(json={"attention": True}))
     register_and_log_in(page, invite_code, base_url)
 
-    expect(links_bar(page).get_by_role("link")).to_have_count(2 + len(addresses))
+    expect(items(page)).to_have_count(2 + len(addresses))
     page.wait_for_timeout(300)
     assert [url for url in requests if "attention" in url] == []
     expect(page.locator("platform-nav .dot")).to_have_count(0)
@@ -1181,24 +1203,18 @@ def test_each_feature_shows_its_icon(
     email = register_and_log_in(page, invite_code, base_url)
     drawn(page, email)
 
-    # The names infra/features.toml gives, drawn in the rail on desktop and
+    # The names infra/features.toml gives, drawn in the menu on desktop and
     # the tab bar on phone.
-    bar = links_bar(page)
-    for name, icon in [
-        ("Canary", "bird"),
-        ("Review", "layers"),
-        ("Dev flow", "git-pull-request"),
-    ]:
-        link = bar.get_by_role("link", name=name, exact=True)
-        assert shapes_of(link) == LUCIDE[icon], name
+    for name, icon in [("Review", "layers"), ("Dev flow", "git-pull-request")]:
+        assert shapes_of(item(page, name)) == LUCIDE[icon], name
     # Home and Memory keep their own, since neither is a feature.
-    assert (
-        shapes_of(bar.get_by_role("link", name="Home", exact=True)) == LUCIDE["house"]
-    )
-    assert (
-        shapes_of(bar.get_by_role("link", name="Memory", exact=True))
-        == LUCIDE["database"]
-    )
+    assert shapes_of(item(page, "Home")) == LUCIDE["house"]
+    assert shapes_of(item(page, "Memory")) == LUCIDE["database"]
+    if viewport == "desktop":
+        settings = side(page).get_by_role("link", name="Settings", exact=True)
+        assert shapes_of(settings) == LUCIDE["settings"]
+        chevron = item(page, "Dev flow").locator(".chevron")
+        assert shapes_of(chevron) == LUCIDE["chevron-down"]
     capture(page, "nav-icons")
 
 
@@ -1219,8 +1235,8 @@ def test_an_unknown_icon_falls_back_to_the_box(
     page.reload()
 
     bar = links_bar(page)
-    expect(bar.get_by_role("link")).to_have_text(
-        ["Home", "Memory", "Unknown", "Plain", "Inherited", "Known"]
+    expect(items(page)).to_have_text(
+        in_order(page, ["Unknown", "Plain", "Inherited", "Known"])
     )
     for name in ["Unknown", "Plain", "Inherited"]:
         link = bar.get_by_role("link", name=name, exact=True)
@@ -1254,8 +1270,15 @@ def test_the_bar_passes_the_accessibility_check(
     page: Page, invite_code: str, base_url: str, viewport: str, theme: str
 ):
     email = register_and_log_in(page, invite_code, base_url)
+    # With every part open, so each page's link is checked too.
+    page.evaluate(
+        """localStorage.setItem("platform-nav-open", JSON.stringify(
+            { open: ["/devflow", "/review", "/brain"], in: "/" }))"""
+    )
     remember_theme(page, theme)
     drawn(page, email)
+    if viewport == "desktop":
+        expect(side(page).locator(".pages:visible")).to_have_count(3)
     page.evaluate("document.fonts.ready.then(() => null)")
     page.add_script_tag(path=str(AXE))
     check = """() => axe.run({ include: [["platform-nav"]] }).then(result =>
@@ -1268,6 +1291,7 @@ def test_the_bar_passes_the_accessibility_check(
     capture(page, f"nav-{theme}")
 
     pill(page, email).click()
-    expect(nav(page).get_by_role("link", name="Settings", exact=True)).to_be_visible()
+    account_menu = page.locator("platform-nav .menu")
+    expect(account_menu.get_by_role("link", name="Settings")).to_be_visible()
     assert page.evaluate(check) == []
     capture(page, f"nav-user-menu-{theme}")

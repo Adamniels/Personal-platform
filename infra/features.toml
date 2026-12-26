@@ -6,7 +6,8 @@
 # See "The feature registry" in Core/docs/core-architecture.md, and
 # features.toml in infra/README.md.
 #
-# One [[feature]] table per feature, in the order they should appear:
+# One [[feature]] table per feature, in the order the menu and the front page show
+# them:
 #   name      the display name, not empty
 #   prefix    / and one segment of lowercase letters, digits and hyphens,
 #             the path Caddy routes to the feature, prefix kept
@@ -25,20 +26,14 @@
 #             nav as attention_url and never calls it; the nav bar asks it
 #             and draws the dot. See "The attention endpoint" in
 #             High-level/docs/feature-contract.md
-
-[[feature]]
-name = "Canary"
-prefix = "/canary"
-upstream = "http://127.0.0.1:8081"
-display = "/canary/api/display"
-icon = "bird"
-
-[[feature]]
-name = "Review"
-prefix = "/review"
-upstream = "http://127.0.0.1:8083"
-display = "/review/api/display"
-icon = "layers"
+#   sections  optional, the feature's pages, which the menu lists under it in
+#             this order: a list of { name, path }, the name not empty and
+#             the path the prefix or a path under it. Sent to the nav in
+#             /api/nav; the feature's frontend has the same list in its
+#             sections.ts, and the two change together
+#   menu      optional, true when left out: false keeps the feature out of
+#             /api/nav and so out of the menu, as Canary's does, which the
+#             settings page links to instead
 
 [[feature]]
 name = "Dev flow"
@@ -47,3 +42,31 @@ upstream = "http://127.0.0.1:8084"
 display = "/devflow/api/display"
 icon = "git-pull-request"
 attention = "/devflow/api/attention"
+sections = [
+  { name = "Waiting for you", path = "/devflow" },
+  { name = "Running now", path = "/devflow/running" },
+  { name = "Projects", path = "/devflow/projects" },
+  { name = "Usage and history", path = "/devflow/usage" },
+  { name = "Machines", path = "/devflow/machines" },
+]
+
+[[feature]]
+name = "Review"
+prefix = "/review"
+upstream = "http://127.0.0.1:8083"
+display = "/review/api/display"
+icon = "layers"
+sections = [
+  { name = "Study", path = "/review" },
+  { name = "Cards", path = "/review/cards" },
+  { name = "Decks", path = "/review/decks" },
+]
+
+# A technical check, reached from the settings page rather than the menu.
+[[feature]]
+name = "Canary"
+prefix = "/canary"
+upstream = "http://127.0.0.1:8081"
+display = "/canary/api/display"
+icon = "bird"
+menu = false

@@ -32,7 +32,8 @@ def test_change_password_keeps_this_session_and_ends_the_other(
 
     nav = page.get_by_role("navigation")
     nav.get_by_role("button", name=email, exact=True).click()
-    nav.get_by_role("link", name="Settings", exact=True).click()
+    # The account menu's; the menu at the side holds Settings too.
+    nav.locator("#user-menu").get_by_role("link", name="Settings", exact=True).click()
     expect(page).to_have_url(f"{base_url}/settings")
     page.get_by_role("main").get_by_role("link", name="Change password").click()
 

@@ -1,4 +1,5 @@
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -165,5 +166,69 @@ describe("the top bar names the section", () => {
 		expect(document.querySelector("platform-nav")?.hasAttribute("crumb")).toBe(
 			false,
 		);
+	});
+});
+
+describe("the menu marks the section and opens it", () => {
+	afterEach(() => {
+		for (const nav of document.querySelectorAll("platform-nav")) nav.remove();
+	});
+
+	function marked() {
+		return document.querySelector("platform-nav")?.getAttribute("section");
+	}
+
+	// What <platform-nav> does when one of its links to a page is pressed:
+	// answers whether the page took it.
+	function go(path: string) {
+		const event = new CustomEvent("platform-nav-go", {
+			cancelable: true,
+			detail: { path },
+		});
+		act(() => {
+			window.dispatchEvent(event);
+		});
+		return event.defaultPrevented;
+	}
+
+	test("the section is the path of the one the address names", async () => {
+		document.body.append(document.createElement("platform-nav"));
+		openAt("/brain");
+
+		expect(marked()).toBe("/brain");
+		expect(go("/brain/rules")).toBe(true);
+		await waitFor(() => expect(marked()).toBe("/brain/rules"));
+	});
+
+	test("an unknown address takes the section away", () => {
+		document.body.append(document.createElement("platform-nav"));
+		document.querySelector("platform-nav")?.setAttribute("section", "/old");
+		openAt("/brain/nothing/here");
+
+		expect(
+			document.querySelector("platform-nav")?.hasAttribute("section"),
+		).toBe(false);
+	});
+
+	test("a link to a section opens it without a reload", async () => {
+		openAt("/brain");
+
+		expect(go("/brain/rules")).toBe(true);
+		expect(window.location.pathname).toBe("/brain/rules");
+		await waitFor(() =>
+			expect(
+				screen
+					.getByRole("tab", { name: "Rules" })
+					.getAttribute("aria-selected"),
+			).toBe("true"),
+		);
+	});
+
+	test("a link elsewhere is left to the browser", () => {
+		openAt("/brain");
+
+		expect(go("/canary")).toBe(false);
+		expect(go("/brain/nothing/here")).toBe(false);
+		expect(window.location.pathname).toBe("/brain");
 	});
 });

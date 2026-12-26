@@ -594,14 +594,16 @@ And a table quietly invites a registration endpoint, which invites features anno
 at boot, which is a distributed systems problem that does not otherwise exist here.
 
 Four fields per feature are enough to build against: display name, path prefix, upstream address,
-and the display endpoint if it has one. A fifth, optional, names the feature's icon in the nav, since
-a rail item shows only its icon, and a sixth, optional, its attention endpoint, which the nav bar
-asks for the dot on the feature's link. The fuller manifest, a read API version, the entity types
+and the display endpoint if it has one. A fifth, optional, names the feature's icon in the menu, a
+sixth, optional, its attention endpoint, which the nav bar asks for the dot on the feature's row,
+a seventh, optional, its pages, which the menu lists under it, and an eighth, optional, whether
+the menu lists it at all. The fuller manifest, a read API version, the entity types
 a feature exposes, the scopes it requests, has no consumer yet. It belongs to the brain and to a
 platform with several features, and writing it before either exists would be guessing.
 
-The file is `infra/features.toml`, one `[[feature]]` table per feature in the order they appear,
-with the keys `name`, `prefix`, `upstream` and the optional `display`, `icon` and `attention`. The comment at its top
+The file is `infra/features.toml`, one `[[feature]]` table per feature in the order the menu and
+the front page show them, Dev flow, Review and Canary today, with the keys `name`, `prefix`,
+`upstream` and the optional `display`, `icon`, `attention`, `sections` and `menu`. The comment at its top
 gives the rule for each; the core checks them, along with unique names and prefixes, and refuses
 an unknown key, so a typo cannot silently drop a setting. The core reads the file from
 `CORE_FEATURE_REGISTRY`, which is unset everywhere today and then means `../infra/features.toml`,
@@ -611,8 +613,13 @@ found. The core checks only the shape of `icon`, lowercase letters, digits and h
 in `/api/nav`: which icons exist is the design's, in `design/nav.js`, so the core never learns
 their names. `attention`, like `display`, must be a path under the feature's own prefix, and the
 core passes it in `/api/nav` as `attention_url` and never calls it: the nav bar asks it from the
-browser, see "The attention endpoint" in `High-level/docs/feature-contract.md`. The rules and the
-loading are in `src/registry.rs`.
+browser, see "The attention endpoint" in `High-level/docs/feature-contract.md`. `sections` is a
+list of `{ name, path }`, each name not empty and each path the feature's prefix or a path under
+it, which `/api/nav` passes as the feature's `sections`, left out when there are none; the
+feature's frontend keeps the same list for its own pages, in its `sections.ts`. `menu`, true when
+left out, is false for a feature reached another way, as Canary, a technical check, is from the
+settings page: `/api/nav` leaves such a feature out, and the front page still shows its card. The
+rules and the loading are in `src/registry.rs`.
 
 The cost is that adding or disabling a feature needs a restart, which is consistent with the core
 changing as features arrive being the workflow rather than a smell.
