@@ -9,7 +9,6 @@
 import { Button, Card as Panel, TextArea, useToast } from "@platform/ui";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { describe, EXPIRED, type LinkState, UNLINKED } from "./actions";
-import { asked } from "./decision";
 import styles from "./decision-page.module.css";
 import { PageLink } from "./detail";
 import { Inline } from "./format";
@@ -166,12 +165,6 @@ export function DecisionPage({
 							<Inline text={reviewer} />
 						)}
 					</Part>
-					{asked(decision) ? null : (
-						<p className={styles.none}>
-							Written before decisions were asked as questions, so what was
-							chosen heads it.
-						</p>
-					)}
 					<p className={styles.from}>
 						From card{" "}
 						<PageLink href={card} className={styles.link}>
