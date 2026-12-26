@@ -39,7 +39,6 @@ export const usedOf = (item: Pick<BudgetReachedItem, "used" | "budget">) =>
 export function BudgetReached({ item }: { item: BudgetReachedItem }) {
 	return (
 		<Detail
-			title={budgetTitle(item)}
 			where={[`${item.owner}/${item.project_name}`, usedOf(item)]}
 			status={<Status tone="needs-you">Budget reached</Status>}
 			needsYou={false}

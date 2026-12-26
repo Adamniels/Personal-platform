@@ -12,7 +12,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ActionsApi } from "./actions";
 import { ApiError } from "./api/client";
 import { App } from "./app";
-import { choose, tiles } from "./inbox.testing";
+import { backToList, choose, tiles } from "./inbox.testing";
 import { NAV_ATTENTION_EVENT } from "./nav-attention";
 import type {
 	CardItem,
@@ -278,8 +278,6 @@ describe("the list", () => {
 			]);
 			expect(within(later).queryByText("Do")).toBeNull();
 			expect(within(later).queryAllByRole("link")).toHaveLength(0);
-			// The phone's place in the list counts only the list.
-			expect(screen.getByText("1 of 1")).toBeTruthy();
 			// The menu is told the list's count, which leaves it out.
 			await waitFor(() => expect(asked).toBe(1));
 		} finally {
@@ -314,7 +312,7 @@ describe("the list", () => {
 		).toBeTruthy();
 	});
 
-	test("a feature's decision opens with the way to its feature's page", async () => {
+	test("a feature's decision opens its page, with the way to its feature", async () => {
 		openWith(
 			answering(list({ count: 1, feature_decisions: [featureDecision()] })),
 		);
@@ -322,11 +320,13 @@ describe("the list", () => {
 		const item = within(
 			await choose("Should every list say when it is empty?"),
 		);
-		expect(item.getByText("Decide", { selector: "span" })).toBeTruthy();
 		expect(item.getByText("Show it on every list")).toBeTruthy();
 		expect(
+			item.getByRole("button", { name: "Keep the agent's choice" }),
+		).toBeTruthy();
+		expect(
 			item
-				.getByRole("link", { name: "Answer it on the feature's page" })
+				.getByRole("link", { name: "Find your way around" })
 				.getAttribute("href"),
 		).toBe(`/devflow/projects/${PROJECT}/features/701`);
 	});
@@ -583,6 +583,7 @@ describe("an item's detail, by kind", () => {
 		).toBe(`/devflow/projects/${PROJECT}`);
 		expect(within(check).queryAllByRole("button")).toEqual([]);
 
+		await backToList();
 		// A setup run: its state and its reason, and its link; no button.
 		const run = await choose("habits's setup waits for you");
 		expect(tiles(run)).toEqual([
@@ -769,12 +770,12 @@ describe("the age of the picture, Refresh and the empty states", () => {
 				return Promise.resolve();
 			},
 		});
-		expect(await card("Before")).toBeTruthy();
+		expect(await panel().findByRole("link", { name: /^Before / })).toBeTruthy();
 
 		fireEvent.click(panel().getByRole("button", { name: "Refresh" }));
 
-		expect(await card("After")).toBeTruthy();
-		expect(panel().queryByRole("article", { name: "Before" })).toBeNull();
+		expect(await panel().findByRole("link", { name: /^After / })).toBeTruthy();
+		expect(panel().queryByRole("link", { name: /^Before / })).toBeNull();
 		expect(refreshed.sort()).toEqual([PROJECT, OTHER].sort());
 	});
 
@@ -869,6 +870,7 @@ describe("text from the code host is text", () => {
 				),
 			).toBeTruthy();
 		}
+		await backToList();
 		expect((await card("Second")).getByText(`Reason ${hostile}`)).toBeTruthy();
 		expect(document.querySelector("main script, main img")).toBeNull();
 	});
@@ -1223,7 +1225,7 @@ describe("the inbox", () => {
 		return within(screen.getByRole("navigation", { name: "The queue" }));
 	}
 
-	test("the queue lists every item as a row and the first item is open", async () => {
+	test("the list is every item as a row, with no item beside it", async () => {
 		openWith(answering(everything()));
 
 		await panel().findByRole("navigation", { name: "The queue" });
@@ -1238,37 +1240,18 @@ describe("the inbox", () => {
 		]);
 		const meta = queue().getByText("Personal-platform · Pull request #41");
 		expect(meta.className).toMatch(/meta/);
-		// The queue has no button; the first item's detail is beside it.
+		// The list has no button, and no item is open beside it: an item has
+		// a page of its own.
 		expect(queue().queryAllByRole("button")).toHaveLength(0);
-		expect(panel().getAllByRole("article")).toHaveLength(1);
-		expect(await card("Add the empty state")).toBeTruthy();
-		expect(
-			queue()
-				.getByRole("link", { name: /Add the empty state/ })
-				.getAttribute("aria-current"),
-		).toBe("true");
+		expect(panel().queryAllByRole("article")).toHaveLength(0);
 	});
 
-	test("choosing an item opens it and sets its address", async () => {
+	test("choosing an item opens its page at its address", async () => {
 		openWith(answering(everything()));
 		const push = vi.spyOn(window.history, "pushState");
 
 		const vault = await panel().findByRole("link", { name: /The vault/ });
-		fireEvent.click(vault);
-
-		expect(await card("The vault")).toBeTruthy();
-		expect(
-			panel().queryByRole("article", { name: "Add the empty state" }),
-		).toBeNull();
-		expect(vault.getAttribute("aria-current")).toBe("true");
-		expect(
-			queue()
-				.getByRole("link", { name: /Add the empty state/ })
-				.getAttribute("aria-current"),
-		).toBeNull();
 		const key = `card/${PROJECT}/22`;
-		expect(push).toHaveBeenCalledWith(null, "", `/devflow?item=${key}`);
-		expect(window.location.search).toBe(`?item=${key}`);
 		expect(vault.getAttribute("href")).toBe(`/devflow?item=${key}`);
 		// Each kind has its own key.
 		expect(
@@ -1281,41 +1264,43 @@ describe("the inbox", () => {
 				.getByRole("link", { name: /Count the habits/ })
 				.getAttribute("href"),
 		).toBe(`/devflow?item=refused/${PROJECT}/4`);
+		fireEvent.click(vault);
+
+		expect(await card("The vault")).toBeTruthy();
+		expect(screen.queryByRole("navigation", { name: "The queue" })).toBeNull();
+		expect(panel().getAllByRole("article")).toHaveLength(1);
+		expect(push).toHaveBeenCalledWith(null, "", `/devflow?item=${key}`);
+		expect(window.location.search).toBe(`?item=${key}`);
 		push.mockRestore();
 	});
 
-	test("an item's screen has the way back and its place in the queue", async () => {
+	test("Back and Forward follow the address between the list and an item", async () => {
 		openWith(answering(everything()), `/devflow?item=refused/${PROJECT}/4`);
 		expect(await card("Count the habits")).toBeTruthy();
 
-		// The inbox is open on the item the address names, the fourth of four.
-		const inbox = screen.getByRole("navigation", { name: "The queue" })
-			.parentElement as HTMLElement;
-		expect(inbox.hasAttribute("data-open")).toBe(true);
-		expect(panel().getByText("4 of 4")).toBeTruthy();
-		const back = panel().getByRole("link", { name: "Needs you" });
-		expect(back.getAttribute("href")).toBe("/devflow");
-
-		fireEvent.click(back);
-		expect(window.location.search).toBe("");
-		expect(inbox.hasAttribute("data-open")).toBe(false);
-		expect(panel().getByText("1 of 4")).toBeTruthy();
-	});
-
-	test("an address opens its item, an unknown one the first", async () => {
-		openWith(answering(everything()), `/devflow?item=refused/${PROJECT}/4`);
-		expect(await card("Count the habits")).toBeTruthy();
-		expect(panel().getAllByRole("article")).toHaveLength(1);
-
-		// Back and Forward come back as popstate, and the item follows.
 		window.history.pushState(null, "", `/devflow?item=card/${PROJECT}/${CARD}`);
 		window.dispatchEvent(new PopStateEvent("popstate"));
 		expect(await card("Add the empty state")).toBeTruthy();
+		expect(panel().getAllByRole("article")).toHaveLength(1);
+
+		window.history.pushState(null, "", "/devflow");
+		window.dispatchEvent(new PopStateEvent("popstate"));
+		expect(
+			await panel().findByRole("navigation", { name: "The queue" }),
+		).toBeTruthy();
+		expect(panel().queryAllByRole("article")).toHaveLength(0);
+	});
+
+	test("an address opens its item, an unknown one the list", async () => {
+		openWith(answering(everything()), `/devflow?item=refused/${PROJECT}/4`);
+		expect(await card("Count the habits")).toBeTruthy();
 		cleanup();
 
 		openWith(answering(everything()), "/devflow?item=card/nobody/1");
-		expect(await card("Add the empty state")).toBeTruthy();
-		expect(panel().getAllByRole("article")).toHaveLength(1);
+		expect(
+			await panel().findByRole("navigation", { name: "The queue" }),
+		).toBeTruthy();
+		expect(panel().queryAllByRole("article")).toHaveLength(0);
 	});
 });
 
@@ -1458,6 +1443,7 @@ describe("merging and sending back from the list", () => {
 		expect(screen.queryByRole("dialog")).toBeNull();
 
 		// Another item can be used meanwhile; coming back still shows it.
+		await backToList();
 		detail = within(await choose("The vault"));
 		fireEvent.click(detail.getByRole("button", { name: "Merge into main" }));
 		dialog = await screen.findByRole("dialog", {
@@ -1479,6 +1465,7 @@ describe("merging and sending back from the list", () => {
 				.getByRole("button", { name: "Updating…" })
 				.getAttribute("aria-disabled"),
 		).toBe("true");
+		await backToList();
 		detail = within(await choose("Card 21"));
 		expect(detail.getByRole("button", { name: "Updating…" })).toBeTruthy();
 		expect(screen.queryByText("Merged #321")).toBeNull();

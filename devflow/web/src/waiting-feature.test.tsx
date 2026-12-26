@@ -226,9 +226,7 @@ describe("features ready for your review", () => {
 			() => Promise.resolve(),
 		);
 
-		const item = await panel().findByRole("article", {
-			name: "Feeding plan, version 2",
-		});
+		const item = await choose("Feeding plan, version 2");
 		expect(tiles(item)).toEqual([
 			["CI", "Passed", "on 9999999"],
 			["The review", "Approved", "on 9999999 · 0 blocking"],
@@ -270,9 +268,7 @@ describe("features ready for your review", () => {
 			]),
 		);
 
-		const item = await panel().findByRole("article", {
-			name: "Feeding plan, version 2",
-		});
+		const item = await choose("Feeding plan, version 2");
 		expect(tiles(item)).toEqual([
 			["CI", "Not passed", "merging waits for it"],
 			["The review", "Not reviewed", "the whole feature, not yet"],
@@ -283,7 +279,10 @@ describe("features ready for your review", () => {
 	test("its page is one click away, inside the app", async () => {
 		openWith(list([feature()]));
 
-		const open = await panel().findByRole("link", { name: "Open the feature" });
+		const open = within(await choose("Feeding plan, version 2")).getByRole(
+			"link",
+			{ name: "Open the feature" },
+		);
 		expect(open.getAttribute("href")).toBe(
 			`/devflow/projects/${PROJECT}/features/38`,
 		);
@@ -314,7 +313,7 @@ describe("features ready for your review", () => {
 			name: "The queue",
 		});
 		expect(within(group).getAllByRole("link")).toHaveLength(1);
-		const item = within(panel().getByRole("article"));
+		const item = within(await choose("Feeding plan, version 2"));
 		expect(item.getByText("Waiting for you")).toBeTruthy();
 		expect(
 			item.getByText("The review of the whole feature asked for changes"),
@@ -359,9 +358,7 @@ describe("features ready for your review", () => {
 			list([feature({ title: `Plan ${hostile}`, reason: `Why ${hostile}` })]),
 		);
 
-		const item = await panel().findByRole("article", {
-			name: `Plan ${hostile}`,
-		});
+		const item = await choose(`Plan ${hostile}`);
 		expect(item.querySelector("img")).toBeNull();
 		expect(within(item).getByText(`Why ${hostile}`)).toBeTruthy();
 	});
@@ -392,9 +389,7 @@ describe("features ready for your review", () => {
 			},
 		);
 
-		const item = within(
-			await panel().findByRole("article", { name: "Feeding plan, version 2" }),
-		);
+		const item = within(await choose("Feeding plan, version 2"));
 		// Named with the default branch, beside the item's links.
 		const button = item.getByRole("button", { name: "Merge into trunk" });
 		expect(item.getByRole("link", { name: "Open the feature" })).toBeTruthy();
@@ -424,9 +419,7 @@ describe("features ready for your review", () => {
 	test("a feature not offered for merging has no Merge", async () => {
 		openWith(list([feature({ state: "waiting_for_owner", merge: null })]));
 
-		const item = within(
-			await panel().findByRole("article", { name: "Feeding plan, version 2" }),
-		);
+		const item = within(await choose("Feeding plan, version 2"));
 		expect(item.queryByRole("button", { name: /^Merge into/ })).toBeNull();
 		expect(item.getByRole("link", { name: "Open the feature" })).toBeTruthy();
 	});
@@ -445,9 +438,7 @@ describe("features ready for your review", () => {
 			sendBackFeature,
 		);
 
-		const item = within(
-			await panel().findByRole("article", { name: "Feeding plan, version 2" }),
-		);
+		const item = within(await choose("Feeding plan, version 2"));
 		fireEvent.click(
 			await item.findByRole("button", { name: "Send the whole feature back" }),
 		);
@@ -472,9 +463,7 @@ describe("features ready for your review", () => {
 	test("sending back waits for the GitHub link", async () => {
 		openWith(list([feature()]));
 
-		const item = within(
-			await panel().findByRole("article", { name: "Feeding plan, version 2" }),
-		);
+		const item = within(await choose("Feeding plan, version 2"));
 		expect(
 			(
 				item.getByRole("button", {

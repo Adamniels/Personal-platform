@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { ActionsApi } from "./actions";
-import { navigate, useMenuLinks, usePathname } from "./address";
+import { navigate, useMenuLinks, usePathname, useSearch } from "./address";
 import { ApiError, createClient } from "./api/client";
 import type { components } from "./api/schema";
 import styles from "./app.module.css";
@@ -20,6 +20,7 @@ import {
 	type ClaudeLoginApi,
 	type ClaudeLoginStatus,
 } from "./claude-login";
+import type { DecisionApi } from "./decision-page";
 import { openEvents } from "./events";
 import { type FeatureApi, FeaturePage } from "./feature";
 import type { FeatureMergeApi } from "./feature-merge";
@@ -87,6 +88,9 @@ export type AppProps = {
 	/** How a feature's page reads its feature and answers a decision, the
 	 * service's by default; a test passes its own. */
 	feature?: FeatureApi;
+	/** How a feature's decision is answered on its page under Needs you, the
+	 * service's by default; a test passes its own. */
+	decisions?: DecisionApi;
 	/** How Running now reads its list, stops a run and opens its streams,
 	 * the service's by default; a test passes its own. */
 	running?: RunningApi;
@@ -395,11 +399,6 @@ const featureApi: FeatureApi = {
 			throw error;
 		}
 	},
-	answerFine: (project, number, run, position) =>
-		client.send<components["schemas"]["DecisionAnswer"]>(
-			"POST",
-			`/projects/${encodeURIComponent(project)}/features/${number}/decisions/${encodeURIComponent(run)}/${position}/fine`,
-		),
 	sendBack: async (project, number, comment) => {
 		await client.send(
 			"POST",
@@ -414,6 +413,16 @@ const featureApi: FeatureApi = {
 			{ comment },
 		);
 	},
+};
+
+/** A feature's decision answered, through Dev flow's API, as the caller,
+ * from its page under Needs you. */
+const decisionApi: DecisionApi = {
+	answerFine: (project, number, run, position) =>
+		client.send<components["schemas"]["DecisionAnswer"]>(
+			"POST",
+			`/projects/${encodeURIComponent(project)}/features/${number}/decisions/${encodeURIComponent(run)}/${position}/fine`,
+		),
 	sendBackDecision: async (project, number, run, position, comment) => {
 		await client.send(
 			"POST",
@@ -557,6 +566,7 @@ function Frame({
 	actions = actionsApi,
 	card = cardApi,
 	feature = featureApi,
+	decisions = decisionApi,
 	running = runningApi,
 	usage = usageApi,
 	pauses = pausesApi,
@@ -576,7 +586,10 @@ function Frame({
 		: sectionAt(pathname);
 	useMenuSection(current);
 	useMenuLinks(isSection);
-	usePageArrival(pathname);
+	// An item of Needs you is a page of its own, at the list's path with
+	// ?item=, so going to one moves the focus to its title too.
+	const item = new URLSearchParams(useSearch()).get("item");
+	usePageArrival(item === null ? pathname : `${pathname}?item=${item}`);
 	const [status, reload] = useStatus(loadStatus);
 	const listed = useWaiting(waiting.loadWaiting);
 	const runs = useRunning(running.loadRunning);
@@ -627,20 +640,24 @@ function Frame({
 			/>
 		) : projectId ? (
 			<ProjectPage key={projectId} id={projectId} now={now} {...project} />
+		) : current.key === "waiting" ? (
+			// Needs you draws its own header: the list's, or an item's with its
+			// path back to the list.
+			<Waiting
+				list={listed.data}
+				failed={listed.isError}
+				refresh={waiting.refresh}
+				reload={listed.refetch}
+				now={now}
+				link={status?.github.state}
+				actions={actions}
+				decisions={decisions}
+				stories={{ loadCard: card.loadCard, loadFeature: feature.loadFeature }}
+			/>
 		) : (
 			<>
 				<DevflowHeader title={current.label} />
-				{current.key === "waiting" ? (
-					<Waiting
-						list={listed.data}
-						failed={listed.isError}
-						refresh={waiting.refresh}
-						reload={listed.refetch}
-						now={now}
-						link={status?.github.state}
-						actions={actions}
-					/>
-				) : current.key === "running" ? (
+				{current.key === "running" ? (
 					<Running
 						list={runs.data}
 						failed={runs.isError}

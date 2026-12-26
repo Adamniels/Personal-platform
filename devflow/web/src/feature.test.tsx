@@ -10,8 +10,8 @@ import {
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "./api/client";
 import { App } from "./app";
-import type { DecisionAnswer, FeatureApi, FeatureStory } from "./feature";
-import { checkout, NOT_ANSWERED } from "./feature";
+import type { FeatureApi, FeatureStory } from "./feature";
+import { checkout } from "./feature";
 import own from "./feature.module.css";
 import type { FeatureMergeConfirmation } from "./feature-merge";
 import { path } from "./menu.testing";
@@ -110,17 +110,10 @@ function open(api: Partial<FeatureApi> = {}) {
 	window.history.pushState(null, "", featurePath(PROJECT, 38));
 	const feature: FeatureApi = {
 		loadFeature: vi.fn(() => Promise.resolve(story())),
-		answerFine: vi.fn(() =>
-			Promise.resolve<DecisionAnswer>({
-				answer: "fine",
-				answered_at: "2026-11-20T09:30:00+00:00",
-			}),
-		),
 		loadFeatureMerge: vi.fn(() => Promise.reject(new Error("not offered"))),
 		mergeFeature: vi.fn(() => Promise.resolve()),
 		sendBack: vi.fn(() => Promise.resolve()),
 		sendBackCard: vi.fn(() => Promise.resolve()),
-		sendBackDecision: vi.fn(() => Promise.resolve()),
 		runFeatureAgain: vi.fn(() => Promise.resolve()),
 		runNow: vi.fn(() => Promise.resolve()),
 		backToSchedule: vi.fn(() => Promise.resolve()),
@@ -218,13 +211,11 @@ describe("a feature's page", () => {
 		expect(decision.textContent).toContain("#39 · Plan model and its rules");
 		expect(decision.textContent).toContain("Round amounts to 0.5 kg");
 		expect(within(decision).getByText("0.5 kg").tagName).toBe("CODE");
-		expect(decision.textContent).toContain(
-			"Instead of 0.1 kg, as the old plan showed",
+		// One row that opens its page under Needs you, where it is answered.
+		expect(within(decision).getByRole("link").getAttribute("href")).toBe(
+			`/devflow?item=decision/${PROJECT}/39/${RUN}/1`,
 		);
-		expect(decision.textContent).toContain(
-			"Because A scale in a stable is not finer than that",
-		);
-		expect(decision.textContent).toContain("Reviewer: Agrees.");
+		expect(within(decision).queryByRole("button")).toBeNull();
 
 		// The branch with the command to check it out.
 		const branch = screen.getByRole("region", { name: "Check out the branch" });
@@ -268,35 +259,18 @@ describe("a feature's page", () => {
 		expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
 	});
 
-	test("answers a decision fine as it is", async () => {
-		const api = open();
-		fireEvent.click(
-			await screen.findByRole("button", { name: /^Fine as it is/ }),
-		);
-
-		await waitFor(() =>
-			expect(api.answerFine).toHaveBeenCalledWith(PROJECT, 38, RUN, 1),
-		);
-		const wants = screen.getByRole("article", {
+	test("a decision opens its page under Needs you, the one place it is answered", async () => {
+		open();
+		const wants = await screen.findByRole("article", {
 			name: "What the agents want you to know",
 		});
-		await waitFor(() => expect(within(wants).queryByRole("button")).toBeNull());
-		expect(within(wants).getByText("Fine as it is")).toBeTruthy();
-		expect(within(wants).queryByText("Needs you")).toBeNull();
-	});
+		expect(within(wants).queryAllByRole("button")).toHaveLength(0);
 
-	test("an answer that fails says so and reads the page again", async () => {
-		const loadFeature = vi.fn(() => Promise.resolve(story()));
-		open({
-			loadFeature,
-			answerFine: () => Promise.reject(new Error("409")),
-		});
-		fireEvent.click(
-			await screen.findByRole("button", { name: /^Fine as it is/ }),
+		fireEvent.click(within(wants).getByRole("link", { name: /Round amounts/ }));
+		expect(window.location.pathname).toBe("/devflow");
+		expect(new URLSearchParams(window.location.search).get("item")).toBe(
+			`decision/${PROJECT}/39/${RUN}/1`,
 		);
-
-		expect((await screen.findByRole("alert")).textContent).toBe(NOT_ANSWERED);
-		expect(loadFeature).toHaveBeenCalledTimes(2);
 	});
 
 	test("an answered decision shows its answer and asks nothing", async () => {
@@ -314,7 +288,7 @@ describe("a feature's page", () => {
 		});
 		expect(within(wants).queryByRole("button")).toBeNull();
 		expect(within(wants).queryByText("Needs you")).toBeNull();
-		expect(within(wants).getByText("Fine as it is")).toBeTruthy();
+		expect(within(wants).getByText("Kept")).toBeTruthy();
 	});
 
 	test("a feature before its branch, with a pull request, and without decisions", async () => {
@@ -1062,50 +1036,6 @@ describe("sending a card back", () => {
 		).toBe("Round to 0.25 kg.");
 	});
 
-	test("sends a decision's card back with my comment", async () => {
-		const sendBackDecision = vi.fn(() => Promise.resolve());
-		open({ sendBackDecision });
-
-		const wants = await screen.findByRole("article", {
-			name: "What the agents want you to know",
-		});
-		fireEvent.click(
-			within(wants).getByRole("button", { name: /^Send back #39:/ }),
-		);
-		fireEvent.change(
-			within(wants).getByLabelText("What should the developer change in #39?"),
-			{ target: { value: "Keep 0.1 kg." } },
-		);
-		fireEvent.click(within(wants).getByRole("button", { name: "Send" }));
-
-		await waitFor(() =>
-			expect(sendBackDecision).toHaveBeenCalledWith(
-				PROJECT,
-				38,
-				RUN,
-				1,
-				"Keep 0.1 kg.",
-			),
-		);
-	});
-
-	test("a decision of a card not landed is only answered fine", async () => {
-		const building = story();
-		const first = building.cards[0];
-		if (first) first.can_send_back = false;
-		open({ loadFeature: () => Promise.resolve(building) });
-
-		const wants = await screen.findByRole("article", {
-			name: "What the agents want you to know",
-		});
-		expect(
-			within(wants).getByRole("button", { name: /^Fine as it is/ }),
-		).toBeTruthy();
-		expect(
-			within(wants).queryByRole("button", { name: /^Send back/ }),
-		).toBeNull();
-	});
-
 	test("a decision sent back says so", async () => {
 		const sent = story();
 		const first = sent.cards[0];
@@ -1363,12 +1293,10 @@ describe("merging the feature", () => {
 				}}
 				feature={{
 					loadFeature: () => Promise.resolve(ready()),
-					answerFine: () => new Promise(() => {}),
 					loadFeatureMerge: () => Promise.resolve(confirmation()),
 					mergeFeature: () => Promise.resolve(),
 					sendBack: () => new Promise(() => {}),
 					sendBackCard: () => new Promise(() => {}),
-					sendBackDecision: () => new Promise(() => {}),
 					runFeatureAgain: () => new Promise(() => {}),
 					runNow: () => Promise.resolve(),
 					backToSchedule: () => Promise.resolve(),
@@ -1589,7 +1517,7 @@ describe("the page puts merging and the decisions first", () => {
 		expect(screen.queryByText(/^Merging confirms/)).toBeNull();
 	});
 
-	test("an open decision shows its card, the chosen, instead, because and the reviewer, with Fine as it is and Send back; an answered one is one line", async () => {
+	test("an open decision is an inset row with its card, what heads it and Decide, opening its page; an answered one is a plain row with its answer", async () => {
 		const both = story();
 		both.cards.push({
 			number: 41,
@@ -1630,38 +1558,35 @@ describe("the page puts merging and the decisions first", () => {
 			within(wants).getByRole("list", { name: "Decisions for you" }),
 		).getAllByRole("listitem") as [HTMLElement, HTMLElement];
 
-		// The open one: its card in mono, the chosen, instead of, because and
-		// the reviewer's view, then the two answers.
+		// The open one: an inset row that opens its page, its card in mono,
+		// what heads it, and Decide; what was chosen against and why are on its
+		// page, with the answers.
+		const row = within(waiting).getByRole("link");
+		expect(row.classList.contains(own.decision as string)).toBe(true);
+		expect(row.getAttribute("href")).toBe(
+			`/devflow?item=decision/${PROJECT}/39/${RUN}/1`,
+		);
 		const card = within(waiting).getByText("#39 · Plan model and its rules");
 		expect(card.classList.contains(own.cardLine as string)).toBe(true);
 		const chosen = within(waiting).getByText(/^Round amounts to/);
 		expect(chosen.classList.contains(own.chosen as string)).toBe(true);
 		expect(within(chosen).getByText("0.5 kg").tagName).toBe("CODE");
-		expect(waiting.textContent).toContain(
-			"Instead of 0.1 kg, as the old plan showed",
-		);
-		expect(waiting.textContent).toContain(
-			"Because A scale in a stable is not finer than that",
-		);
-		expect(waiting.textContent).toContain("Reviewer: Agrees.");
-		const fine = within(waiting).getByRole("button", {
-			name: /^Fine as it is/,
-		});
-		const sendBack = within(waiting).getByRole("button", {
-			name: /^Send back #39/,
-		});
-		expect(sendBack.textContent).toBe("Send back #39");
-		expect(fine.className).not.toMatch(/primary/);
-		expect(sendBack.className).not.toMatch(/primary/);
+		expect(within(waiting).getByText("Decide")).toBeTruthy();
+		expect(waiting.textContent).not.toContain("Instead of");
+		expect(within(wants).queryAllByRole("button")).toHaveLength(0);
 
-		// The answered one: one line, its answer as a status label and when.
-		expect(within(answered).queryByRole("button")).toBeNull();
+		// The answered one: a plain row, its answer as a status label and
+		// when, which opens its page too.
+		const done = within(answered).getByRole("link");
+		expect(done.classList.contains(own.answered as string)).toBe(true);
+		expect(done.getAttribute("href")).toBe(
+			`/devflow?item=decision/${PROJECT}/41/01a3185c-5000-7000-8000-000000000041/0`,
+		);
 		expect(answered.textContent).toContain("#41 · Merging a plan");
 		expect(answered.textContent).toContain(
 			"Refuse the merge when the head moved",
 		);
-		expect(answered.textContent).not.toContain("Instead of");
-		expect(within(answered).getByText("Fine as it is")).toBeTruthy();
+		expect(within(answered).getByText("Kept")).toBeTruthy();
 		expect(within(answered).getByText(/^answered/)).toBeTruthy();
 	});
 
@@ -1698,23 +1623,16 @@ describe("the page puts merging and the decisions first", () => {
 		});
 		const [waiting, answered] = await decisionItems();
 
-		// The question in body large where what was chosen stood, then what was
-		// chosen, the alternative and why.
+		// The question in body large where what was chosen stood; what was
+		// chosen is on its page.
 		const heading = within(waiting).getByText(
 			"How finely should a plan round its amounts?",
 		);
 		expect(heading.classList.contains(own.chosen as string)).toBe(true);
-		const lines = [...waiting.querySelectorAll("p")].map((p) => p.textContent);
-		expect(lines.slice(0, 4)).toEqual([
-			"How finely should a plan round its amounts?",
-			"Chosen: Round amounts to 0.5 kg",
-			"Instead of 0.1 kg, as the old plan showed",
-			"Because A scale in a stable is not finer than that",
-		]);
-		// The answers name it by its question.
+		expect(waiting.textContent).not.toContain("Round amounts to");
 		expect(
-			within(waiting).getByRole("button", {
-				name: "Fine as it is: #39, How finely should a plan round its amounts?",
+			within(waiting).getByRole("link", {
+				name: /How finely should a plan round its amounts\?/,
 			}),
 		).toBeTruthy();
 		// An answered one is one line, headed by the question too.
@@ -1729,15 +1647,10 @@ describe("the page puts merging and the decisions first", () => {
 		const [waiting, answered] = await decisionItems();
 
 		// From a report stored before decisions had a question: what was chosen
-		// heads it, as before, and is not said twice.
+		// heads it, as before.
 		const heading = within(waiting).getByText(/^Round amounts to/);
 		expect(heading.classList.contains(own.chosen as string)).toBe(true);
 		expect(waiting.textContent).not.toContain("Chosen:");
-		expect(
-			within(waiting).getByRole("button", {
-				name: "Fine as it is: #39, Round amounts to `0.5 kg`",
-			}),
-		).toBeTruthy();
 		expect(answered.textContent).toContain("Round amounts to 0.5 kg");
 	});
 
@@ -2137,8 +2050,7 @@ describe("merging and sending back say what they do until the page shows it", ()
 			false,
 		);
 
-		// A card at the same time: its own words, and its decision's send
-		// back locked, since it is the same card.
+		// A card at the same time: its own words.
 		fireEvent.click(screen.getByRole("button", { name: "Send back #39" }));
 		fireEvent.change(
 			screen.getByLabelText("What should the developer change in #39?"),
@@ -2146,13 +2058,6 @@ describe("merging and sending back say what they do until the page shows it", ()
 		);
 		fireEvent.click(screen.getByRole("button", { name: "Send" }));
 		expect(screen.getByRole("button", { name: "Sending back…" })).toBeTruthy();
-		expect(
-			pressable(
-				screen.getByRole("button", {
-					name: "Send back #39: Round amounts to `0.5 kg`",
-				}),
-			),
-		).toBe(false);
 		card.answer();
 		await waitFor(() =>
 			expect(screen.getAllByRole("button", { name: "Updating…" })).toHaveLength(

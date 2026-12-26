@@ -1,14 +1,18 @@
-// The "Needs you" tab: one list of what waits for the owner across his projects, read from
-// GET /devflow/api/waiting, the stored picture Dev flow keeps, never from the code host. Grouped by
-// kind, each item a card with what he needs to judge it. Every text in an item came from the code
-// host and is shown as text. See "The pages" and "What waits" in devflow/README.md.
-import { Button, EmptyState, Status } from "@platform/ui";
+// "Needs you": one list of what waits for the owner across his projects, read from
+// GET /devflow/api/waiting, the stored picture Dev flow keeps, never from the code host, each item
+// a row; and each item on a page of its own, /devflow?item=<key>, with the path back to the list,
+// what he needs to judge it and what he can do, and, once it is done, one press to the next. Every
+// text in an item came from the code host or an agent and is shown as text. See "The pages" and
+// "Needs you" in devflow/README.md.
+import { Button, EmptyState, Card as Panel, Status } from "@platform/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
 	Fragment,
 	type MouseEvent,
 	type ReactNode,
+	useEffect,
 	useId,
+	useRef,
 	useState,
 } from "react";
 import { type Acting, useActing } from "./acting";
@@ -17,12 +21,24 @@ import { navigate, plainClick, useSearch } from "./address";
 import type { GetAnswer } from "./api/client";
 import type { components } from "./api/schema";
 import { BudgetReached, budgetTitle, usedOf } from "./budget";
+import type { CardStory } from "./card";
 import { asked, headingOf } from "./decision";
 import { DecisionIssue } from "./decision-issue";
+import {
+	type Answered,
+	type DecisionApi,
+	DecisionPage,
+	decisionAt,
+	decisionKey,
+	type ShownDecision,
+} from "./decision-page";
+import type { FeatureStory } from "./feature";
 import { Inline } from "./format";
-import { FeatureDecision, Step } from "./needs-you-item";
+import { Step } from "./needs-you-item";
+import { DevflowHeader } from "./page-header";
 import { QuestionCard } from "./question-card";
 import { RefusedCard } from "./refused-card";
+import { SECTIONS } from "./sections";
 import {
 	setupFailedTitle,
 	setupRunTitle,
@@ -89,6 +105,11 @@ type Entry = {
 	/** Names exactly this item, one pattern per kind; see "The pages" in
 	 * devflow/README.md. */
 	key: string;
+	/** Other keys that name it, which an address may still hold. */
+	aliases?: string[];
+	/** What kind of item it is, the last step of its page's path, such as
+	 * "Decision". */
+	kind: string;
 	title: string;
 	/** What it is and where, the line under its title. */
 	what: string;
@@ -110,6 +131,15 @@ type Act = {
 	/** Merges and sends back, keeping what is under way by the list, since
 	 * an item goes from it when its action succeeds. */
 	acting: Acting<WaitingList>;
+	/** Answers a feature's decision. */
+	decisions: DecisionApi;
+	/** How a decision was answered on this page, null before. */
+	answered: (key: string) => Answered | null;
+	/** Keeps a decision's answer, so its page says it and the list leaves it
+	 * out, and reads the list again. */
+	answer: (key: string, answer: "fine" | "sent_back") => void;
+	/** The button to what comes after the item, or back to the list. */
+	next: ReactNode;
 };
 
 const plural = (count: number, word: string) =>
@@ -138,6 +168,7 @@ export function entries(list: WaitingList): Entry[] {
 		...list.cards.map(
 			(card): Entry => ({
 				key: `card/${card.project_id}/${card.number}`,
+				kind: "Card",
 				title: card.title,
 				what: `${card.project_name} · Pull request #${card.pull_request_number}${
 					card.decisions.length > 0
@@ -161,6 +192,7 @@ export function entries(list: WaitingList): Entry[] {
 		...list.features.map(
 			(feature): Entry => ({
 				key: `feature/${feature.project_id}/${feature.number}`,
+				kind: "Feature",
 				title: feature.title,
 				what: `${feature.project_name} · ${
 					feature.state === "ready"
@@ -184,6 +216,7 @@ export function entries(list: WaitingList): Entry[] {
 		...list.question_cards.map(
 			(card): Entry => ({
 				key: `questions/${card.project_id}/${card.number}`,
+				kind: "Questions",
 				title: card.title,
 				what: `${card.project_name} · ${plural(card.questions.length, "question")} before it starts`,
 				word: "Answer",
@@ -200,20 +233,41 @@ export function entries(list: WaitingList): Entry[] {
 				),
 			}),
 		),
-		...list.feature_decisions.map(
-			(decision): Entry => ({
-				key: `decide/${decision.project_id}/${decision.run_id}/${decision.position}`,
+		...list.feature_decisions.map((decision): Entry => {
+			const key = decisionKey(
+				decision.project_id,
+				decision.card_number,
+				decision.run_id,
+				decision.position,
+			);
+			return {
+				key,
+				// The key the list gave it before, which links out there still name.
+				aliases: [
+					`decide/${decision.project_id}/${decision.run_id}/${decision.position}`,
+				],
+				kind: "Decision",
 				title: headingOf(decision),
 				what: `Decision · ${decision.feature_title}`,
 				word: "Decide",
 				rank: ORDER.decisions,
 				at: decision.at,
-				detail: () => <FeatureDecision decision={decision} />,
-			}),
-		),
+				detail: (act) => (
+					<DecisionPage
+						decision={decision}
+						answered={act.answered(key)}
+						onAnswered={(answer) => act.answer(key, answer)}
+						api={act.decisions}
+						link={act.link}
+						next={act.next}
+					/>
+				),
+			};
+		}),
 		...list.steps.map(
 			(step): Entry => ({
 				key: `step/${step.project_id}/${step.number}`,
+				kind: "Your step",
 				title: step.title,
 				what: `Your step · ${step.project_name}`,
 				word: "Do",
@@ -229,6 +283,7 @@ export function entries(list: WaitingList): Entry[] {
 			.map(
 				(stop): Entry => ({
 					key: `stopped/${stop.project_id}`,
+					kind: "Project stopped",
 					title: stoppedTitle(stop.branch),
 					what: `${stop.project_name} · Something landed on ${stop.branch}`,
 					word: "Stopped",
@@ -247,6 +302,7 @@ export function entries(list: WaitingList): Entry[] {
 		...list.failing_projects.map(
 			(project): Entry => ({
 				key: `failing/${project.project_id}`,
+				kind: "Project failing",
 				title: project.message,
 				what: `${project.project_name} · Cannot run its cards`,
 				word: "Stopped",
@@ -262,6 +318,7 @@ export function entries(list: WaitingList): Entry[] {
 			.map(
 				(item): Entry => ({
 					key: `budget/${item.project_id}`,
+					kind: "Budget",
 					title: budgetTitle(item),
 					what: `${item.project_name} · ${usedOf(item)}`,
 					// Nothing failed: it waits for midnight, or for him to raise it.
@@ -274,6 +331,7 @@ export function entries(list: WaitingList): Entry[] {
 		...list.stopped_cards.map(
 			(card): Entry => ({
 				key: `card/${card.project_id}/${card.number}`,
+				kind: "Card",
 				title: card.title,
 				what: `${card.project_name} · ${card.stopped_by_owner ? "Stopped by you" : `Card #${card.number} stopped`}`,
 				word: "Stopped",
@@ -294,6 +352,7 @@ export function entries(list: WaitingList): Entry[] {
 		...list.stopped_features.map(
 			(feature): Entry => ({
 				key: `stopped-feature/${feature.project_id}/${feature.number}`,
+				kind: "Feature",
 				title: feature.title,
 				what: `${feature.project_name} · Feature stopped by you`,
 				word: "Stopped",
@@ -312,6 +371,7 @@ export function entries(list: WaitingList): Entry[] {
 		...list.refused_cards.map(
 			(card): Entry => ({
 				key: `refused/${card.project_id}/${card.number}`,
+				kind: "Card",
 				title: card.title,
 				what: `${card.project_name} · Too thin to build`,
 				word: "Look",
@@ -323,6 +383,7 @@ export function entries(list: WaitingList): Entry[] {
 		...list.setup_runs.map(
 			(project): Entry => ({
 				key: `setup-run/${project.project_id}`,
+				kind: "Setup",
 				title: setupRunTitle(project),
 				what: `${project.project_name} · ${project.state === "stopped" ? "Setup stopped" : "Setup waits for you"}`,
 				word: project.state === "stopped" ? "Stopped" : "Look",
@@ -334,6 +395,7 @@ export function entries(list: WaitingList): Entry[] {
 		...list.setup_projects.map(
 			(project): Entry => ({
 				key: `setup-check/${project.project_id}`,
+				kind: "Setup",
 				title: setupFailedTitle(project),
 				what: `${project.project_name} · Setup check failed`,
 				word: "Look",
@@ -345,6 +407,7 @@ export function entries(list: WaitingList): Entry[] {
 		...list.decisions.map(
 			(decision): Entry => ({
 				key: `decision/${decision.id}`,
+				kind: "Decision",
 				title: headingOf(decision),
 				what: `${decision.project_name} · Decision of #${decision.card_number}, merged in #${decision.pull_request_number}`,
 				word: "Look",
@@ -388,69 +451,170 @@ export type WaitingProps = {
 	link: LinkState;
 	/** Merges an item and sends one back. */
 	actions: ActionsApi;
+	/** Answers a feature's decision. */
+	decisions: DecisionApi;
+	/** Reads a card and a feature, for a decision the list no longer holds. */
+	stories: StoriesApi;
 };
 
-/** The page: the expired link at the top, the age of the picture with
- * Refresh, and the one list of what needs the owner, or the empty state that
- * says why there is nothing; then what comes later, apart and counted
- * nowhere. Nothing before the answer. */
-export function Waiting({
+/** "Needs you": the list, or, when the address names one, `?item=<key>`, an
+ * item on its own page. What each merge and send back has under way is kept
+ * here, by the list, and followed until a read of the list shows it; see
+ * src/acting.tsx. So is every item seen while the page is open, so one that
+ * leaves the list after the owner acted on it keeps its page, saying what
+ * comes next, rather than going from under his eyes. */
+export function Waiting(props: WaitingProps) {
+	const { list, reload, link, actions, decisions } = props;
+	const acting = useActing(list, reload);
+	const asked = new URLSearchParams(useSearch()).get("item");
+	const seen = useRef(new Map<string, { entry: Entry; index: number }>());
+	const [answers, setAnswers] = useState<ReadonlyMap<string, Answered>>(
+		() => new Map(),
+	);
+	const all = list === undefined ? undefined : entries(list);
+	all?.forEach((entry, index) => {
+		seen.current.set(entry.key, { entry, index });
+	});
+	// A decision answered here leaves the list at once, before it is read
+	// again.
+	const waiting = all?.filter((entry) => !answers.has(entry.key));
+
+	const page = <ListPage {...props} waiting={waiting} />;
+	if (asked === null) return page;
+	if (all === undefined) {
+		// Before the list: the header the item's page will have, so the focus
+		// stays on the same title as it arrives.
+		const kind = kindOfKey(asked);
+		return (
+			<>
+				<ItemHeader kind={kind} title={kind} />
+				{props.failed ? (
+					<p className={styles.error} role="alert">
+						{NOT_READ}
+					</p>
+				) : null}
+			</>
+		);
+	}
+	const key =
+		all.find((entry) => entry.key === asked || entry.aliases?.includes(asked))
+			?.key ?? asked;
+	const here = all.find((entry) => entry.key === key);
+	const shown = here ?? seen.current.get(key)?.entry;
+
+	// What comes after this item: the one that followed it in the list,
+	// then from the top, leaving out what was answered here.
+	const at = all.findIndex((entry) => entry.key === key);
+	const start = at === -1 ? (seen.current.get(key)?.index ?? 0) : at + 1;
+	const following = [...all.slice(start), ...all.slice(0, start)].find(
+		(entry) => entry.key !== key && !answers.has(entry.key),
+	);
+	const next = <NextButton next={following} />;
+	const act: Act = {
+		link,
+		api: actions,
+		reload,
+		acting,
+		decisions,
+		answered: (of) => answers.get(of) ?? null,
+		answer: (of, answer) => {
+			setAnswers((was) => new Map(was).set(of, answer));
+			void reload();
+		},
+		next,
+	};
+
+	if (shown === undefined) {
+		const decision = decisionAt(key);
+		// A feature's decision the list does not hold, such as one already
+		// answered, opened from its feature's page: read from its feature.
+		return decision === null ? (
+			page
+		) : (
+			<StoredDecision
+				key={key}
+				at={decision}
+				stories={props.stories}
+				act={act}
+				fallback={page}
+			/>
+		);
+	}
+	return (
+		<>
+			<ItemHeader kind={shown.kind} title={shown.title} />
+			<Fragment key={shown.key}>
+				{here !== undefined || answers.has(key) ? (
+					shown.detail(act)
+				) : (
+					<Gone next={next} />
+				)}
+			</Fragment>
+		</>
+	);
+}
+
+/** The list's page: its header, the expired link at the top, the age of the
+ * picture with Refresh, and the one list of what needs the owner, or the
+ * empty state that says why there is nothing; then what comes later, apart
+ * and counted nowhere. Nothing under the header before the answer. */
+function ListPage({
 	list,
+	waiting,
 	failed,
 	refresh,
 	reload,
 	now,
-	link,
-	actions,
-}: WaitingProps) {
-	// What each merge and send back has under way, kept here, by the list,
-	// and followed until a read of the list shows it; see src/acting.tsx.
-	const acting = useActing(list, reload);
-	if (list === undefined) {
-		return failed ? (
-			<p className={styles.error} role="alert">
-				{NOT_READ}
-			</p>
-		) : null;
+}: WaitingProps & { waiting: Entry[] | undefined }) {
+	const header = <DevflowHeader title={NEEDS_YOU} />;
+	if (list === undefined || waiting === undefined) {
+		return (
+			<>
+				{header}
+				{failed ? (
+					<p className={styles.error} role="alert">
+						{NOT_READ}
+					</p>
+				) : null}
+			</>
+		);
 	}
 
-	const waiting = entries(list);
-
 	return (
-		<div className={styles.list}>
-			{list.needs_relink ? <Relink /> : null}
-			{list.projects.length === 0 ? (
-				<EmptyState
-					title="Nothing needs you"
-					detail="Connect a repository under Projects to see what needs you."
-				/>
-			) : (
-				<>
-					<Age
-						projects={list.projects}
-						now={now()}
-						refresh={async () => {
-							await Promise.allSettled(
-								list.projects.map((project) => refresh(project.id)),
-							);
-							await reload();
-						}}
+		<>
+			{header}
+			<div className={styles.list}>
+				{list.needs_relink ? <Relink /> : null}
+				{list.projects.length === 0 ? (
+					<EmptyState
+						title="Nothing needs you"
+						detail="Connect a repository under Projects to see what needs you."
 					/>
-					{waiting.length === 0 ? (
-						<EmptyState
-							title="Nothing needs you"
-							detail="Your agents have nothing for you to decide."
+				) : (
+					<>
+						<Age
+							projects={list.projects}
+							now={now()}
+							refresh={async () => {
+								await Promise.allSettled(
+									list.projects.map((project) => refresh(project.id)),
+								);
+								await reload();
+							}}
 						/>
-					) : (
-						<Inbox
-							entries={waiting}
-							act={{ link, api: actions, reload, acting }}
-						/>
-					)}
-					<Later later={list.later} />
-				</>
-			)}
-		</div>
+						{waiting.length === 0 ? (
+							<EmptyState
+								title="Nothing needs you"
+								detail="Your agents have nothing for you to decide."
+							/>
+						) : (
+							<Queue entries={waiting} />
+						)}
+						<Later later={list.later} />
+					</>
+				)}
+			</div>
+		</>
 	);
 }
 
@@ -548,69 +712,172 @@ export function duration(ms: number): string {
 	return count(Math.floor(ms / DAY), "day");
 }
 
-/** The inbox: the list of every item that needs the owner, and the chosen one
- * in full beside it. The address names the chosen item, `?item=<key>`:
- * choosing one pushes its address, and Back and Forward bring the one before
- * back. An address that names no item shows the first. The detail is keyed by
- * the item, so what was typed in one is not carried to the next. */
-function Inbox({ entries, act }: { entries: Entry[]; act: Act }) {
-	const asked = new URLSearchParams(useSearch()).get("item");
-	const chosen = entries.find((entry) => entry.key === asked) ?? entries[0];
-	if (chosen === undefined) return null;
+/** The list's own name, the first step of an item's path. */
+const NEEDS_YOU =
+	SECTIONS.find((section) => section.key === "waiting")?.label ?? "Needs you";
+
+/** An item's header: the path back to the list, "Needs you / <kind>", and
+ * the item's own title. */
+function ItemHeader({ kind, title }: { kind: string; title: string }) {
 	return (
-		// On a phone the inbox is two screens: the queue, and the item the
-		// address names on a screen of its own.
-		<div
-			className={styles.inbox}
-			data-open={chosen.key === asked ? "" : undefined}
-		>
-			<Queue
-				entries={entries}
-				chosen={chosen.key}
-				choose={(key) => navigate(itemPath(key))}
-			/>
-			<div className={styles.detail}>
-				<Back position={entries.indexOf(chosen) + 1} of={entries.length} />
-				<Fragment key={chosen.key}>{chosen.detail(act)}</Fragment>
-			</div>
-		</div>
+		<DevflowHeader
+			kind="item"
+			path={[{ label: NEEDS_YOU, href: TAB }]}
+			here={kind}
+			title={title}
+		/>
 	);
 }
 
-/** The way back to the queue from an item's screen, and where the item is
- * in it; shown on a phone only. */
-function Back({ position, of }: { position: number; of: number }) {
+/** What kind of item a key names, by its pattern, for its page's path
+ * before the list is read. */
+function kindOfKey(key: string): string {
+	const first = key.split("/")[0] ?? "";
+	const kinds: Record<string, string> = {
+		card: "Card",
+		feature: "Feature",
+		questions: "Questions",
+		decide: "Decision",
+		decision: "Decision",
+		step: "Your step",
+		stopped: "Project stopped",
+		failing: "Project failing",
+		budget: "Budget",
+		"stopped-feature": "Feature",
+		refused: "Card",
+		"setup-run": "Setup",
+		"setup-check": "Setup",
+	};
+	return kinds[first] ?? NEEDS_YOU;
+}
+
+/** The one button after an item is done: "Next: <title>", to the item that
+ * comes after it, or "Back to the list" when nothing is left. */
+function NextButton({ next }: { next: Entry | undefined }) {
+	return next === undefined ? (
+		<Button kind="primary" onClick={() => navigate(TAB)}>
+			Back to the list
+		</Button>
+	) : (
+		<Button kind="primary" onClick={() => navigate(itemPath(next.key))}>
+			Next: {next.title}
+		</Button>
+	);
+}
+
+/** An item that left the list while its page was open, after a merge, a
+ * send back, an answer or running a stopped card again: it says so and
+ * offers what comes next, in place of the item going from under the
+ * owner's eyes. */
+function Gone({ next }: { next: ReactNode }) {
 	return (
-		<p className={styles.back}>
-			<a
-				className={styles.backLink}
-				href={TAB}
-				onClick={(event) => {
-					if (plainClick(event)) {
-						event.preventDefault();
-						navigate(TAB);
-					}
-				}}
-			>
-				<svg
-					aria-hidden="true"
-					viewBox="0 0 24 24"
-					width="20"
-					height="20"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="2"
-					strokeLinecap="round"
-					strokeLinejoin="round"
-				>
-					<path d="m15 18-6-6 6-6" />
-				</svg>
-				Needs you
-			</a>{" "}
-			<span className={styles.position}>
-				{position} of {of}
-			</span>
-		</p>
+		<Panel title="Done">
+			<div className={styles.gone}>
+				<p className={styles.text} role="status">
+					This no longer needs you.
+				</p>
+				<div>{next}</div>
+			</div>
+		</Panel>
+	);
+}
+
+/** How a decision the list does not hold is read: its card, which names its
+ * feature, and the feature's story, which holds the decision and its
+ * answer. */
+export type StoriesApi = {
+	loadCard: (project: string, number: number) => Promise<CardStory | null>;
+	loadFeature: (
+		project: string,
+		number: number,
+	) => Promise<FeatureStory | null>;
+};
+
+type Found =
+	| { state: "reading" }
+	| { state: "none" }
+	| { state: "found"; decision: ShownDecision; answered: Answered | null };
+
+/** A feature's decision that is not in the list, read from its feature: in
+ * its answered state once answered, or open, as the list would show it,
+ * when the list has not caught up. One that is nowhere shows the list. */
+function StoredDecision({
+	at,
+	stories,
+	act,
+	fallback,
+}: {
+	at: { project: string; card: number; run: string; position: number };
+	stories: StoriesApi;
+	act: Act;
+	fallback: ReactNode;
+}) {
+	const [found, setFound] = useState<Found>({ state: "reading" });
+	const { project, card, run, position } = at;
+	useEffect(() => {
+		let current = true;
+		(async () => {
+			const story = await stories.loadCard(project, card);
+			if (!story?.feature) return null;
+			const feature = await stories.loadFeature(project, story.feature.number);
+			const of = feature?.cards.find((each) => each.number === card);
+			const decision = of?.decisions.find(
+				(each) => each.run_id === run && each.position === position,
+			);
+			if (!feature || !of || !decision) return null;
+			const shown: ShownDecision = {
+				project_id: project,
+				feature_number: feature.number,
+				feature_title: feature.title,
+				card_number: of.number,
+				card_title: of.title,
+				run_id: run,
+				position,
+				question: decision.question,
+				chosen: decision.chosen,
+				alternative: decision.alternative,
+				why: decision.why,
+				reviewer_view: decision.reviewer_view,
+			};
+			return { shown, answered: decision.answer?.answer ?? null };
+		})().then(
+			(read) => {
+				if (!current) return;
+				setFound(
+					read === null
+						? { state: "none" }
+						: {
+								state: "found",
+								decision: read.shown,
+								answered: read.answered as Answered | null,
+							},
+				);
+			},
+			() => {
+				if (current) setFound({ state: "none" });
+			},
+		);
+		return () => {
+			current = false;
+		};
+	}, [project, card, run, position, stories]);
+
+	if (found.state === "none") return fallback;
+	if (found.state === "reading")
+		return <ItemHeader kind="Decision" title="Decision" />;
+	const key = decisionKey(project, card, run, position);
+	return (
+		<>
+			<ItemHeader kind="Decision" title={headingOf(found.decision)} />
+			<DecisionPage
+				decision={found.decision}
+				answered={act.answered(key) ?? found.answered}
+				onAnswered={(answer) => act.answer(key, answer)}
+				api={act.decisions}
+				link={act.link}
+				next={act.next}
+			/>
+		</>
 	);
 }
 
@@ -623,17 +890,8 @@ export const itemPath = (key: string) =>
 
 /** The list: one row for every item, the title over what it is and where,
  * and its word on the right, Stopped in the danger colours and every other in
- * the needs you colours. No button: the view's one primary is in the
- * detail. */
-function Queue({
-	entries,
-	chosen,
-	choose,
-}: {
-	entries: Entry[];
-	chosen: string;
-	choose: (key: string) => void;
-}) {
+ * the needs you colours. A row opens its item's page. */
+function Queue({ entries }: { entries: Entry[] }) {
 	return (
 		<nav aria-label="The queue" className={styles.queue}>
 			<ul className={styles.rows}>
@@ -642,11 +900,10 @@ function Queue({
 						<a
 							className={styles.row}
 							href={itemPath(entry.key)}
-							aria-current={entry.key === chosen ? "true" : undefined}
 							onClick={(event) => {
 								if (plainClick(event)) {
 									event.preventDefault();
-									choose(entry.key);
+									navigate(itemPath(entry.key));
 								}
 							}}
 						>

@@ -31,8 +31,10 @@
 	min-width: 0;
 }
 
-/* Where it is, hard rule 8: the mono font. A repository's name or a branch
- * has no spaces, so it may break anywhere rather than overflow. */
+/* Where it is, the heading of the item's card, hard rule 8: the mono font,
+ * at the weight and case of body text, which the page's rule for an h2 is
+ * not. A repository's name or a branch has no spaces, so it may break
+ * anywhere rather than overflow. */
 .where {
 	flex: 1 1 240px;
 	min-width: 0;
@@ -41,22 +43,10 @@
 	font-family: var(--font-mono);
 	font-size: var(--text-mono-size);
 	line-height: var(--text-mono-line);
-	font-variant-numeric: tabular-nums;
-	overflow-wrap: anywhere;
-}
-
-/* The hero label, hard rule 12: the heading font at 600, in capitals, at
- * --text-hero-size. Set in full, so it does not depend on page.css's rule
- * for an h2. */
-.title {
-	margin: 0;
-	color: var(--text);
-	font-family: var(--font-heading);
-	font-size: var(--text-hero-size);
-	line-height: var(--text-hero-line);
-	font-weight: 600;
+	font-weight: 400;
 	letter-spacing: normal;
-	text-transform: uppercase;
+	text-transform: none;
+	font-variant-numeric: tabular-nums;
 	overflow-wrap: anywhere;
 }
 

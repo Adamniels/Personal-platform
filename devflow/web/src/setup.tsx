@@ -959,7 +959,6 @@ export function WaitingSetupRun({ project }: { project: SetupRunItem }) {
 	const stopped = project.state === "stopped";
 	return (
 		<Detail
-			title={setupRunTitle(project)}
 			where={[`${project.owner}/${project.project_name}`, "setup run"]}
 			status={
 				stopped ? (
@@ -1109,7 +1108,6 @@ export function WaitingSetup({ project }: { project: SetupProjectItem }) {
 	const page = `/devflow/projects/${encodeURIComponent(project.project_id)}`;
 	return (
 		<Detail
-			title={setupFailedTitle(project)}
 			where={[`${project.owner}/${project.project_name}`, "setup check"]}
 			status={<Status tone="failed">Check failed</Status>}
 			needsYou={false}

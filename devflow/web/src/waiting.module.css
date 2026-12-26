@@ -8,21 +8,10 @@
 	gap: var(--space-4);
 }
 
-/* The inbox: the queue and the chosen item's detail, the main and side
- * column of section 2 of design/DESIGN.md as a wrapping row, the queue card
- * first. */
-.inbox {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-start;
-	gap: var(--space-4);
-}
-
-/* The queue: a card, "Card" in section 4, holding every group. */
+/* The queue: a card, "Card" in section 4, holding every row. */
 .queue {
 	box-sizing: border-box;
 	display: flex;
-	flex: 1 1 340px;
 	flex-direction: column;
 	gap: var(--space-4);
 	min-width: 0;
@@ -32,58 +21,25 @@
 	background: var(--surface);
 }
 
-.detail {
+/* An item that left the list while its page was open: one line, and what
+ * comes next under it. */
+.gone {
 	display: flex;
-	flex: 999 1 560px;
 	flex-direction: column;
-	gap: var(--space-3);
-	min-width: 0;
+	align-items: flex-start;
+	gap: var(--space-4);
 }
 
-/* The way back to the queue and the item's place in it, on a phone only. */
-.back {
-	display: none;
-	align-items: center;
-	gap: var(--space-2);
-	margin: 0;
-}
-
-.backLink {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--space-1);
+/* The button to the next item wraps a long title rather than widening the
+ * page (hard rule 13). */
+.gone > div > button {
+	max-width: 100%;
+	height: auto;
 	min-height: var(--control-h);
-	border-radius: var(--radius-sm);
-	color: var(--text-2);
-	font-weight: 600;
-	text-decoration: none;
-}
-
-.backLink:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-offset);
-}
-
-.position {
-	color: var(--text-3);
-	font-family: var(--font-mono);
-	font-size: var(--text-mono-size);
-	line-height: var(--text-mono-line);
-	font-variant-numeric: tabular-nums;
-}
-
-/* On a phone, two screens: the queue alone, or the item the address names
- * alone, with the way back above it. Its actions are a bar above the tab
- * bar, detail.module.css. */
-@media (max-width: 639.98px) {
-	.inbox[data-open] .queue,
-	.inbox:not([data-open]) .detail {
-		display: none;
-	}
-
-	.back {
-		display: flex;
-	}
+	padding-block: var(--space-2);
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-align: start;
 }
 
 /* A group in the queue: its heading over its rows. */
