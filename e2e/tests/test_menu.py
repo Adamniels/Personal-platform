@@ -550,7 +550,7 @@ def test_the_phone_keeps_its_bar(page: Page, invite_code: str, base_url: str):
     bar = page.locator("platform-nav .links")
     expect(bar).to_be_visible()
     expect(bar.get_by_role("link")).to_have_text(
-        ["Home", "Memory", "Dev flow", "Review"]
+        ["Home", "Dev flow", "Review", "Memory", "Settings"]
     )
     box = bar.bounding_box()
     assert box is not None

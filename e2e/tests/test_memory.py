@@ -59,15 +59,15 @@ def test_memory_opens_from_the_navigation(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     register_and_log_in(page, invite_code, base_url)
-    # Memory is fixed: last of the parts in the menu on desktop, after Home on
-    # phone, in the order a reader meets them.
+    # Memory is fixed: last of the parts in the menu, and on phone before
+    # Settings, the menu's bottom, in the order a reader meets them.
     parts = page.locator(
         "platform-nav .parts:visible > li > .row, platform-nav .links:visible > li > a"
     )
     if viewport == "desktop":
         expect(parts).to_have_text(["Home", "Dev flow", "Review", "Memory"])
     else:
-        expect(parts).to_have_text(["Home", "Memory", "Dev flow", "Review"])
+        expect(parts).to_have_text(["Home", "Dev flow", "Review", "Memory", "Settings"])
     memory = nav_part(page, "Memory")
     expect(memory.locator("svg").first).to_be_visible()
     expect(memory).not_to_have_class(re.compile(r"\bhere\b"))

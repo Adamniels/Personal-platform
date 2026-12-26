@@ -33,11 +33,12 @@
 // detail.path: an application that shows the path itself prevents the
 // default and goes there without a reload. The element itself is the top
 // bar, with the crumb and the account pill, whose menu holds "Settings" and
-// "Log out". On phone the menu goes: the top bar gains the mark, Home,
-// Memory and the features become a tab bar fixed to the bottom, past five
-// the last ones fold under More, and the theme toggle moves into the account
-// menu. It renders and links and does nothing else: when /api/nav fails it
-// shows the mark, Home and Memory alone, and it never redirects or refreshes
+// "Log out". On phone the menu goes: the top bar gains the mark, Home, the
+// features, Memory and Settings become a tab bar fixed to the bottom, in
+// the menu's order, past five the last ones fold under More, and the theme
+// toggle moves into the account menu. It renders and links and does nothing
+// else: when /api/nav fails it shows the mark, Home and Memory alone, with
+// Settings on phone, and it never redirects or refreshes
 // the session.
 //
 // It also defines <platform-theme>, the theme button on its own, which a
@@ -1191,9 +1192,26 @@
       return wrapper;
     }
 
-    // On phone, past MAX_TABS links the ones after the fourth are hidden from
-    // the tab bar and listed under More instead. On desktop every link shows
-    // and More does not, which the styles decide.
+    // The phone's tabs, in the menu's order: Home, the features, Memory and
+    // Settings.
+    #tabs(entries) {
+      const [home, memory, ...features] = entries;
+      return [
+        home,
+        ...features,
+        memory,
+        {
+          name: "Settings",
+          path: "/settings",
+          icon: "settings",
+          here: this.getAttribute("current") === "settings",
+        },
+      ];
+    }
+
+    // On phone, past MAX_TABS tabs the ones after the fourth are hidden from
+    // the tab bar and listed under More instead. On desktop the tab bar is
+    // not shown, which the styles decide.
     #links(entries, signal) {
       const links = element("ul", { class: "links" });
       const folded = entries.length > MAX_TABS;
@@ -1449,7 +1467,7 @@
         "nav",
         { "aria-label": "Platform" },
         this.#side(entries, signal),
-        this.#links(entries, signal),
+        this.#links(this.#tabs(entries), signal),
         top,
       );
       const style = element("style");
