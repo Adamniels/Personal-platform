@@ -1,7 +1,7 @@
-// A project's page, /devflow/projects/<id>, opened from its row on the Projects tab, its board
-// first: a header with the way back, a mono caption with the repository, when it was read and the
-// preset its saved settings match, the name as the page title, a summary line and the stat pills,
-// both counted from the board's columns; then the board, see board.tsx, or while the project is
+// A project's page, /devflow/projects/<id>, opened from its row on Projects, its board first: a
+// header with the path, Projects / <project>, the name as the page title with the preset its saved
+// settings match beside it, a line saying when it was read and counting its cards, and on the right
+// the stat pills, counted from the board's columns, over Pause and Stop now; then the board, see board.tsx, or while the project is
 // setting up its Setup panel in its place; and under it a wrapping row of two, the Workers card,
 // and the card "When it runs", with its windows' switches and when it runs next, over the settings
 // summary, whose "Edit settings" opens the project's settings page. The Workers card shows, under "Where its workers
@@ -43,6 +43,7 @@ import {
 } from "./board";
 import { RaiseTheBudget } from "./budget";
 import { EVERY_MS, type Machine } from "./machines";
+import { DevflowHeader, projectSteps } from "./page-header";
 import styles from "./project.module.css";
 import type { Project } from "./projects";
 import { type SchedulesApi, WhenItRunsCard } from "./schedules";
@@ -212,18 +213,16 @@ export type ProjectPageProps = ProjectApi & {
 	id: string;
 	/** The time, in milliseconds since the epoch, workers are judged by. */
 	now: () => number;
-	/** Goes back to the Projects tab. */
-	back: () => void;
 };
 
 const fullName = (project: Project) => `${project.owner}/${project.name}`;
 
-/** The header's mono caption: the repository, and how long ago it was last
- * read, or that it has not been yet. */
-const caption = (project: Project, now: number): string =>
+/** The start of the header's line: how long ago the project was last read,
+ * or that it has not been yet. */
+const readLine = (project: Project, now: number): string =>
 	project.last_read_at === null
-		? `${fullName(project)} · not read yet`
-		: `${fullName(project)} · read ${duration(Math.max(0, now - Date.parse(project.last_read_at)))} ago`;
+		? "Not read yet."
+		: `Read ${duration(Math.max(0, now - Date.parse(project.last_read_at)))} ago.`;
 
 /** The stat pills, each a column of the board with its dot's tone. */
 const PILLS: { column: string; label: string; tone: string }[] = [
@@ -237,7 +236,6 @@ const PILLS: { column: string; label: string; tone: string }[] = [
 export function ProjectPage({
 	id,
 	now,
-	back,
 	loadProjects,
 	loadWorkers,
 	loadMachines,
@@ -426,45 +424,44 @@ export function ProjectPage({
 		};
 	}, [id, loadBoard, boardShown]);
 
-	const backLink = (
-		<a
-			className={styles.back}
-			href="/devflow/projects"
-			onClick={(event) => {
-				if (plainClick(event)) {
-					event.preventDefault();
-					back();
-				}
-			}}
-		>
-			<svg
-				className={styles.chevron}
-				viewBox="0 0 24 24"
-				width="16"
-				height="16"
-				aria-hidden="true"
-			>
-				<path d="m15 18-6-6 6-6" />
-			</svg>
-			Projects
-		</a>
-	);
-
 	if (failed) {
 		return (
-			<p className={styles.error} role="alert">
-				The project could not be read. Try again.
-			</p>
+			<>
+				<DevflowHeader path={projectSteps(id, undefined)} title="Project" />
+				<p className={styles.error} role="alert">
+					The project could not be read. Try again.
+				</p>
+			</>
 		);
 	}
-	if (project === undefined) return null;
+	// The header comes first in every state, so its title, where the focus
+	// goes when the page opens, stays the same element as the project loads.
+	if (project === undefined) {
+		return <DevflowHeader path={projectSteps(id, undefined)} title="Project" />;
+	}
 	if (project === null) {
 		return (
-			<EmptyState
-				title="There is no such project"
-				detail="It may have been disconnected."
-				action={backLink}
-			/>
+			<>
+				<DevflowHeader path={projectSteps(id, undefined)} title="Project" />
+				<EmptyState
+					title="There is no such project"
+					detail="It may have been disconnected."
+					action={
+						<a
+							className={styles.link}
+							href="/devflow/projects"
+							onClick={(event) => {
+								if (plainClick(event)) {
+									event.preventDefault();
+									navigate("/devflow/projects");
+								}
+							}}
+						>
+							Go to Projects
+						</a>
+					}
+				/>
+			</>
 		);
 	}
 
@@ -475,14 +472,22 @@ export function ProjectPage({
 	const progress =
 		setup?.state === "setting_up" ? setupProgress(setup) : undefined;
 	const setupShown = setup !== undefined && setup !== null && setupShows(setup);
+	const counts =
+		progress !== undefined
+			? `${settingUpLine(progress)}.`
+			: counted === undefined
+				? null
+				: boardSummary(counted);
 	return (
 		<>
-			<header className={styles.header}>
-				{backLink}
-				<div className={styles.heading}>
-					<div className={styles.titles}>
-						<div className={styles.captionRow}>
-							<p className={styles.caption}>{caption(project, now())}</p>
+			<DevflowHeader
+				path={projectSteps(id, undefined)}
+				title={project.name}
+				status={
+					progress === undefined &&
+					preset === undefined &&
+					project.paused_at === null ? undefined : (
+						<>
 							{progress === undefined ? null : (
 								<Status tone={progress.mine ? "needs-you" : "running"}>
 									Setting up
@@ -492,20 +497,22 @@ export function ProjectPage({
 								<Badge>{PRESET_NAMES[preset]}</Badge>
 							)}
 							{project.paused_at === null ? null : <Badge>Paused</Badge>}
-						</div>
-						<h2 className={styles.name}>{project.name}</h2>
-						{progress !== undefined ? (
-							<p className={styles.summary}>{settingUpLine(progress)}</p>
-						) : counted === undefined ? null : (
-							<p className={styles.summary}>{boardSummary(counted)}</p>
-						)}
+						</>
+					)
+				}
+				lede={
+					<>
+						{readLine(project, now())}
+						{counts === null ? null : ` ${counts}`}
 						{project.paused_at === null ? null : (
-							<p className={styles.pausedLine}>
+							<span className={styles.pausedLine}>
 								Paused <When at={project.paused_at} />. The run under way
 								finishes; nothing new starts.
-							</p>
+							</span>
 						)}
-					</div>
+					</>
+				}
+				actions={
 					<div className={styles.end}>
 						{counted === undefined ? null : (
 							<ul className={styles.pills} aria-label="Cards by group">
@@ -531,8 +538,8 @@ export function ProjectPage({
 							changed={reloadProject}
 						/>
 					</div>
-				</div>
-			</header>
+				}
+			/>
 			{/* The setup and the board, then under them the Workers card beside
 			    "When it runs" over the settings, a row that wraps on phone. */}
 			<div className={styles.stack}>

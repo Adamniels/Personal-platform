@@ -20,6 +20,7 @@ from conftest import (
     account_in_access_cookie,
     capture,
     expect_current_part,
+    expect_page_count,
     fake_check,
     link_github,
     press_part,
@@ -55,7 +56,6 @@ from look import (
     assert_nothing_scrolls_sideways,
 )
 
-TABS = ["Waiting for you", "Running now", "Projects", "Usage and history", "Machines"]
 BANNER = "Fake GitHub. Nothing here is real."
 
 
@@ -77,36 +77,37 @@ def test_devflow_is_in_the_navigation_and_opens(
 
     expect(page).to_have_url(f"{base_url}/devflow")
     expect_current_part(page, "Dev flow")
-    expect(page.get_by_role("heading", name="Dev flow", level=1)).to_be_visible()
+    # The page's own name, and no tabs: the menu is the way between its pages.
+    expect(page.get_by_role("heading", level=1)).to_have_text("Waiting for you")
     expect(
         page.get_by_text("What your agents built, and what waits for you.")
-    ).to_be_visible()
-    tabs = page.get_by_role("tablist", name="Dev flow sections").get_by_role("tab")
-    expect(tabs).to_have_text(TABS)
+    ).to_have_count(0)
+    expect(page.get_by_role("tablist")).to_have_count(0)
     expect(
-        page.get_by_role("tab", name="Waiting for you", exact=True)
-    ).to_have_attribute("aria-selected", "true")
-    expect(
-        page.get_by_role("tabpanel").get_by_text("Nothing waits for you")
+        page.get_by_role("main").get_by_text("Nothing waits for you")
     ).to_be_visible()
 
     capture(page, "devflow-shell")
 
 
-def test_each_devflow_tab_has_its_address(page: Page, invite_code: str, base_url: str):
+def test_each_devflow_page_has_its_address(page: Page, invite_code: str, base_url: str):
     register_and_log_in(page, invite_code, base_url)
 
-    for path, tab, empty in [
+    for path, name, empty in [
         ("/devflow/projects", "Projects", "No project connected yet"),
         ("/devflow/running", "Running now", "Nothing is running"),
         ("/devflow", "Waiting for you", "Nothing waits for you"),
+        ("/devflow/usage", "Usage and history", None),
         ("/devflow/machines", "Machines", "No machine yet"),
     ]:
         page.goto(path)
-        expect(page.get_by_role("tab", name=tab, exact=True)).to_have_attribute(
-            "aria-selected", "true"
-        )
-        expect(page.get_by_role("tabpanel").get_by_text(empty)).to_be_visible()
+        expect(page.get_by_role("heading", level=1)).to_have_text(name)
+        expect(page.get_by_role("main", name=name)).to_be_visible()
+        expect(page.get_by_role("tab")).to_have_count(0)
+        # A page of the menu has no path.
+        expect(_path(page)).to_have_count(0)
+        if empty:
+            expect(page.get_by_role("main").get_by_text(empty)).to_be_visible()
 
 
 def test_devflow_knows_who_i_am(
@@ -140,7 +141,7 @@ def test_devflow_says_when_github_is_faked(
         page.goto(path)
         expect(page.get_by_role("note")).to_have_text(BANNER)
 
-    expect(page.get_by_role("heading", name="Dev flow", level=1)).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Waiting for you")
     capture(page, "devflow-fake-banner")
 
 
@@ -424,7 +425,7 @@ def test_something_landed_on_main_and_i_resume(
     _read(page, base_url, project)
 
     page.goto("/devflow")
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 1)
     stopped = _item(
         page, "Something landed on main that Dev flow did not put there", "Stopped"
     )
@@ -457,7 +458,7 @@ def test_something_landed_on_main_and_i_resume(
 
     expect(page.get_by_text(f"Resumed {OWNER}/{NAME}")).to_be_visible()
     expect(stopped).to_have_count(0)
-    expect(page.get_by_role("tab", name="Waiting for you", exact=True)).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 0)
 
 
 FEATURE_BRANCH = "feature-60-the-feature-s-branch"
@@ -520,7 +521,7 @@ def test_a_change_on_a_features_branch_stops_the_project(
     _read(page, base_url, project)
 
     page.goto("/devflow")
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 1)
     stopped = _item(
         page,
         f"Something landed on {FEATURE_BRANCH} that Dev flow did not put there",
@@ -555,7 +556,7 @@ def test_a_change_on_a_features_branch_stops_the_project(
 
     expect(page.get_by_text(f"Resumed {OWNER}/{NAME}")).to_be_visible()
     expect(stopped).to_have_count(0)
-    expect(page.get_by_role("tab", name="Waiting for you", exact=True)).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 0)
 
     # The project hands out work again: what was accepted is not judged again,
     # and its page holds nothing back.
@@ -584,7 +585,7 @@ def test_the_waiting_list_passes_the_accessibility_check(
     expect(page.get_by_text("Import a photo")).to_have_count(0)
     expect(page.get_by_text("In the runner's words")).to_have_count(0)
     expect(page.get_by_text("Updated less than a minute ago")).to_be_visible()
-    expect(page.get_by_role("tab", name="Waiting for you 2")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 2)
     assert _axe_violations(page) == []
     capture(page, "devflow-waiting")
 
@@ -701,7 +702,7 @@ def test_the_waiting_list_when_nothing_waits(
 
     page.goto("/devflow")
 
-    panel = page.get_by_role("tabpanel")
+    panel = page.get_by_role("main")
     expect(panel.get_by_text("Nothing waits for you")).to_be_visible()
     expect(
         panel.get_by_text("Your agents have nothing for you to decide.")
@@ -760,6 +761,12 @@ def _devflow_link(page: Page):
     return page.locator(
         "platform-nav .parts:visible > li > .row, platform-nav .links:visible > li > a"
     ).filter(has=page.locator(".label", has_text=re.compile("^Dev flow(,|$)")))
+
+
+def _path(page: Page) -> Locator:
+    """The page's path, "Where you are", above its title on a page deeper than
+    the menu: a project, its settings, a feature and a card."""
+    return page.get_by_role("navigation", name="Where you are")
 
 
 def _forget_attention(page: Page) -> None:
@@ -934,9 +941,9 @@ def _edit_settings(page: Page) -> Locator:
 
 
 def _back_to_project(page: Page) -> None:
-    """Goes from a project's settings page back to its page, by the header's
-    way back."""
-    page.locator("main header a").first.click()
+    """Goes from a project's settings page back to its page, by the project
+    in its path."""
+    _path(page).get_by_role("link").nth(1).click()
     expect(page).to_have_url(re.compile(r"/devflow/projects/[0-9a-f-]{36}$"))
     expect(page.get_by_role("article", name="Workers", exact=True)).to_be_visible()
 
@@ -1325,9 +1332,7 @@ def test_i_change_a_setting_on_its_page(
     summary.get_by_role("link", name="Edit settings").click()
     expect(page).to_have_url(f"{project_url}/settings")
     expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible()
-    expect(page.get_by_role("tab", name="Projects", exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
+    expect(_path(page).get_by_role("link", name="Projects", exact=True)).to_be_visible()
 
     picked = page.get_by_role("article", name="How cards are picked")
     picked.get_by_label("Hold label").fill("agent: wait")
@@ -2367,7 +2372,7 @@ def test_a_built_card_waits_for_me_with_its_pull_request(
     expect(card.get_by_role("link", name="Open on GitHub")).to_have_attribute(
         "href", pull["url"]
     )
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 1)
 
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (
@@ -2423,7 +2428,7 @@ def test_the_menu_follows_what_the_page_counts(
     page.evaluate("window.e2eNotReloaded = true")
 
     # The page and the menu say the same: one waits for you.
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 1)
     link = _devflow_link(page)
     expect(link.locator(".count")).to_have_text("1")
     expect(link).to_have_accessible_name("Dev flow, 1 needs you")
@@ -2442,7 +2447,7 @@ def test_the_menu_follows_what_the_page_counts(
     expect(page.get_by_text(f"Merged #{pull['number']}")).to_be_visible()
 
     # Nothing waits now, on the page and in the menu, without a reload.
-    expect(page.get_by_role("tab", name="Waiting for you", exact=True)).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 0)
     expect(link.locator(".count")).to_have_count(0)
     expect(link.locator(".dot")).to_have_count(0)
     expect(link).to_have_accessible_name("Dev flow")
@@ -3085,13 +3090,13 @@ def test_a_card_page_tells_its_story(
     page.goto(f"/devflow/projects/{project}")
     _board_card(page, CARD).get_by_role("link", name=CARD_TITLE).click()
     expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/cards/{CARD}")
-    expect(page.get_by_role("tab", name="Projects", selected=True)).to_be_visible()
+    expect(_path(page).get_by_role("link", name="Projects", exact=True)).to_be_visible()
 
-    # The header: its state, the mono line, the title and its links.
-    expect(page.get_by_role("heading", name=CARD_TITLE)).to_be_visible()
-    expect(
-        page.get_by_text(f"{OWNER}/{NAME} · CARD #{CARD} · NO FEATURE".upper())
-    ).to_be_visible()
+    # The header: its path, a card on its own, the title and its links.
+    expect(page.get_by_role("heading", name=CARD_TITLE, level=1)).to_be_visible()
+    expect(_path(page).get_by_role("listitem")).to_have_text(
+        ["Projects", f"/{NAME}", f"/Card #{CARD}"]
+    )
     expect(page.get_by_role("link", name=f"Issue #{CARD}")).to_have_attribute(
         "href", f"https://github.com/{OWNER}/{NAME}/issues/{CARD}"
     )
@@ -3814,7 +3819,7 @@ def test_a_stopped_card_tells_me_why_and_i_run_it_again(
     expect(stopped.get_by_role("link", name="Open on GitHub")).to_have_attribute(
         "href", f"https://github.com/{OWNER}/{NAME}/issues/{CARD}"
     )
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 1)
 
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (
@@ -3974,7 +3979,7 @@ def test_i_stop_and_run_again(
     # Both wait under Stopped, said to be mine, and nothing is marked on the
     # card's issue.
     page.goto("/devflow")
-    expect(page.get_by_role("tab", name="Waiting for you 2")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 2)
     stopped = _stopped_region(page)
     expect(
         stopped.get_by_role("link", name=re.compile("stopped by you"))
@@ -4017,7 +4022,7 @@ def test_i_stop_and_run_again(
     # Run again queues the card where its build started.
     card.get_by_role("button", name="Run again").click()
     expect(page.get_by_text(f"Running #{ON_ITS_OWN} again")).to_be_visible()
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 1)
     cards = page.request.get(f"/devflow/api/projects/{project}/cards").json()["cards"]
     assert [each["state"] for each in cards if each["number"] == ON_ITS_OWN] == [
         "queued"
@@ -4161,9 +4166,8 @@ def test_running_now_shows_the_log(
         )
 
         page.goto("/devflow/running")
-        expect(page.get_by_role("tab", name="Running now 2")).to_have_attribute(
-            "aria-selected", "true"
-        )
+        expect(page.get_by_role("heading", level=1)).to_have_text("Running now")
+        expect_page_count(page, "/devflow/running", "Running now", 2)
         sharing = _running_panel(page, SHARING, SHARING_TITLE)
         decks = _running_panel(page, DECKS, DECKS_TITLE)
         expect(sharing.get_by_text("Building")).to_be_visible()
@@ -4219,7 +4223,7 @@ def test_running_now_shows_the_log(
     # Its panel goes, the other stays, and the card waits, stopped by me.
     expect(sharing).to_have_count(0)
     expect(decks).to_be_visible()
-    expect(page.get_by_role("tab", name="Running now 1")).to_be_visible()
+    expect_page_count(page, "/devflow/running", "Running now", 1)
     page.goto("/devflow")
     card = _item(page, SHARING_TITLE, re.compile("^Stopped"))
     expect(card.get_by_text("Stopped by you", exact=True)).to_be_visible()
@@ -4466,7 +4470,7 @@ def test_a_thin_card_is_refused_and_read_again(
         "href", f"https://github.com/{OWNER}/{NAME}/issues/{CARD}"
     )
     expect(refused.get_by_role("button")).to_have_count(0)
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 1)
     _look(page, "devflow-waiting-refused")
 
     # My edit of it on GitHub reads it again; read as ready, it is Queued, its
@@ -4631,7 +4635,7 @@ def test_a_project_that_cannot_run_its_cards_says_so(
     expect(failing).to_be_visible()
     expect(failing.get_by_text("Cannot run", exact=True)).to_be_visible()
     expect(failing).to_contain_text("6 runs in a row failed outside their cards")
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 1)
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (assert_headings_are_capitals, assert_nothing_scrolls_sideways):
         check(page)
@@ -5158,7 +5162,7 @@ def test_i_answer_a_cards_questions(
         expect(questions.nth(at)).to_contain_text(question["question"])
         expect(questions.nth(at)).to_contain_text(question["recommendation"])
         expect(questions.nth(at)).to_contain_text(question["why"])
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 1)
     send = asked.get_by_role("button", name="Send answers")
     expect(send).to_be_disabled()
 
@@ -5286,7 +5290,7 @@ def test_i_choose_a_preset(
     _waits_for_me(page, base_url, project, "always", questions=True)
 
     page.goto(f"/devflow/projects/{project}")
-    header = page.locator("header").filter(has=page.get_by_role("heading", level=2))
+    header = page.locator("header").filter(has=page.get_by_role("heading", level=1))
     expect(header).to_contain_text("Only I merge")
     settings = _edit_settings(page)
     alone = settings.get_by_role("article", name="How much happens alone")
@@ -5676,7 +5680,7 @@ def test_a_decision_for_me_becomes_an_issue(
     expect(
         decision.get_by_role("link", name="Open the issue on GitHub")
     ).to_have_attribute("href", issue["url"])
-    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
+    expect_page_count(page, "/devflow", "Waiting for you", 1)
 
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (
@@ -5922,9 +5926,10 @@ def _landed_feature(
 
 
 def _feature_header(page: Page) -> Locator:
-    """A feature's page's header: its state with its caption, its title, its
-    reason and its links. A card's label is no header, so it is the one."""
-    return page.locator("header").filter(has=page.locator("h2"))
+    """A feature's page's header: its path, its title with its state beside
+    it, and its links; its reason is straight under it. A card's label is no
+    header, so it is the one."""
+    return page.locator("header").filter(has=page.locator("h1"))
 
 
 def _every_review_and_round(page: Page) -> Locator:
@@ -5966,7 +5971,7 @@ def test_a_features_page_shows_its_cards_and_decisions(
     ).click()
     expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/features/60")
     expect(page.get_by_role("heading", name="The feature's branch")).to_be_visible()
-    expect(page.get_by_role("tab", name="Projects", selected=True)).to_be_visible()
+    expect(_path(page).get_by_role("link", name="Projects", exact=True)).to_be_visible()
     feature = _feature_header(page)
     expect(feature).to_contain_text("Building")
 
@@ -6023,10 +6028,10 @@ def test_a_features_page_shows_its_cards_and_decisions(
     expect(rows.nth(2)).to_contain_text("Queued")
     _look(page, "devflow-feature-page")
 
-    # A card's page links back to its feature.
+    # A card's path leads back to its feature.
     rows.nth(0).get_by_role("link", name="Read the sub-issues", exact=True).click()
     expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/cards/61")
-    page.get_by_role("link", name="Feature #60: The feature's branch").click()
+    _path(page).get_by_role("link", name="The feature's branch", exact=True).click()
     expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/features/60")
     expect(page.get_by_role("heading", name="The feature's branch")).to_be_visible()
 
@@ -6320,7 +6325,8 @@ def test_a_conflict_is_resolved_by_an_agent(
     page.goto(f"/devflow/projects/{project}/features/60")
     feature = _feature_header(page)
     expect(feature).to_contain_text("Resolving a conflict")
-    expect(feature).to_contain_text(
+    # The reason, straight under the header.
+    expect(page.locator("main")).to_contain_text(
         "main conflicts with the feature's branch; an agent resolves it"
     )
 
@@ -6626,7 +6632,7 @@ def test_a_feature_is_fixed_after_its_review(
     page.goto(f"/devflow/projects/{project}/features/60")
     feature = _feature_header(page)
     expect(feature).to_contain_text("Fixing")
-    expect(feature).to_contain_text(
+    expect(page.locator("main")).to_contain_text(
         "Round 1 of 3: the review of the whole feature asked for changes; a fix runs next"
     )
     latest = _every_review_and_round(page).locator(":scope > li").first
@@ -6722,7 +6728,7 @@ def test_i_send_the_whole_feature_back(
     # The read that followed took it: the feature is being fixed, and its fix
     # is the next job, with my comment in its brief.
     expect(feature).to_contain_text("Fixing")
-    expect(feature).to_contain_text(
+    expect(page.locator("main")).to_contain_text(
         "You commented on its pull request; a fix runs next"
     )
     fixed = _fake_job(
@@ -7504,14 +7510,14 @@ def test_a_feature_page_puts_merging_first(
         page, base_url, devflow_world, _verdict("approve"), titles=ELEVEN_CARDS
     )
 
-    # The header: its state with the mono caption, the title, its links.
+    # The header: its path, the title with its state, its links.
     page.goto(f"/devflow/projects/{project}/features/60")
     expect(
-        page.get_by_role("heading", name="The feature's branch", exact=True)
+        page.get_by_role("heading", name="The feature's branch", exact=True, level=1)
     ).to_be_visible()
-    expect(
-        page.get_by_text(f"{OWNER}/{NAME} · FEATURE #60 · 11 CARDS".upper())
-    ).to_be_visible()
+    expect(_path(page).get_by_role("listitem")).to_have_text(
+        ["Projects", f"/{NAME}", "/The feature's branch"]
+    )
     expect(page.get_by_role("link", name=f"Pull request #{pull}")).to_be_visible()
 
     # The merge card, before the decisions and the cards: CI, the review and
@@ -7624,7 +7630,7 @@ def test_merging_warns_when_the_review_did_not_approve(
     page.goto(f"/devflow/projects/{project}/features/60")
     feature = _feature_header(page)
     expect(feature).to_contain_text("Waiting for you")
-    expect(feature).to_contain_text("Review rounds used up")
+    expect(page.locator("main")).to_contain_text("Review rounds used up")
     page.get_by_role("article", name="Merging into main").get_by_role(
         "button", name="Merge into main"
     ).click()
@@ -8904,10 +8910,9 @@ def test_usage_and_history(
     second = build({"input_tokens": 100, "output_tokens": 900})
     assert second["card"] == 62
 
-    # The tab, selected at its own address, over the last 30 days. Where it
-    # sits among the tabs is TABS's to check.
+    # The page, at its own address, over the last 30 days.
     page.goto("/devflow/usage")
-    expect(page.get_by_role("tab", selected=True)).to_have_text("Usage and history")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Usage and history")
     expect(page.get_by_label("Period")).to_have_value("30d")
 
     # The project's table, closed, then open with its feature, which opens into
@@ -8957,7 +8962,7 @@ def test_usage_and_history(
         check(page)
     assert _axe_violations(page) == []
     # The pointer off the rows, on the page's title, so no row shows hovered.
-    page.get_by_role("heading", name="Dev flow", exact=True).hover()
+    page.get_by_role("heading", level=1).hover()
     capture(page, "devflow-usage")
 
     # The period is in the address, and the last 7 days still has them.
@@ -9107,7 +9112,7 @@ def test_tokens_per_day(
     )
 
     # From the keyboard: today's at focus, then the arrows move along the days.
-    page.get_by_role("heading", name="Dev flow", exact=True).hover()
+    page.get_by_role("heading", level=1).hover()
     day.focus()
     expect(figure).to_contain_text(f"{_chart_day(0)}: 24,358 tokens")
     for _ in range(3):
@@ -9209,7 +9214,8 @@ def test_i_pause_everything(
     expect(switch).not_to_be_checked()
     switch.click()
     expect(switch).to_be_checked()
-    strip = page.locator("main > header").get_by_text(EVERYTHING_PAUSED)
+    # Directly under the page's header.
+    strip = page.locator("main > header + [role=status]").get_by_text(EVERYTHING_PAUSED)
     expect(strip).to_be_visible()
     # Next up says why fodr's card does not run. Its row alone: whether
     # Personal-platform's card is listed too depends on how far its read has
@@ -9495,7 +9501,7 @@ def test_a_project_reaches_its_budget(
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.get_by_text("Saved.", exact=True)).to_be_visible()
     page.goto("/devflow")
-    expect(page.get_by_role("tab", name="Waiting for you")).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Waiting for you")
     expect(page.get_by_role("link", name=title)).to_have_count(0)
 
 
@@ -10331,3 +10337,116 @@ def test_a_machine_on_an_older_version_shows_why_it_could_not_update(
     ):
         check(page)
     capture(page, "devflow-machine-update")
+
+
+# A card's title of 90 characters, the longest the owner writes.
+LONG_TITLE = (
+    "Show every card of a feature with its state, its pull request and its "
+    "last run, in one row"
+)
+assert len(LONG_TITLE) == 90, len(LONG_TITLE)
+FEATURE_TITLE = "Find your way around"
+
+
+def _feature_with_cards(page: Page, base_url: str, devflow_world) -> str:
+    """Connects a repository with a labelled feature, #60, whose first card,
+    #61, has a title of 90 characters, and a card on its own, #12, and reads
+    it, so each has its page. The project's id."""
+    world = one_repository()
+    add_issue(world, 60, FEATURE_TITLE, labels=["devflow"], sub_issues=[61, 62])
+    add_issue(world, 61, LONG_TITLE)
+    add_issue(world, 62, "Close a landed card's issue")
+    add_issue(world, 12, "Add the settings panel", labels=["devflow"])
+    with_setup(world)
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    registered(page, base_url, project)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+    return project
+
+
+def test_the_path_leads_back_from_a_card_to_the_projects(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project = _feature_with_cards(page, base_url, devflow_world)
+
+    page.goto(f"/devflow/projects/{project}/cards/61")
+    expect(page.get_by_role("heading", level=1)).to_have_text(LONG_TITLE)
+    page.evaluate("window.e2eNotReloaded = true")
+    # The card of a feature: Projects, the project, the feature as it was
+    # written, and the card.
+    expect(_path(page).get_by_role("listitem")).to_have_text(
+        ["Projects", f"/{NAME}", f"/{FEATURE_TITLE}", "/Card #61"]
+    )
+    # Projects is marked in the menu.
+    expect_current_part(page, "Dev flow")
+    expect(page.locator("platform-nav")).to_have_attribute(
+        "section", "/devflow/projects"
+    )
+    capture(page, "devflow-card")
+
+    # Each step one press, and without a reload: the feature, the project,
+    # then Projects.
+    _path(page).get_by_role("link", name=FEATURE_TITLE, exact=True).click()
+    expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/features/60")
+    expect(page.get_by_role("heading", level=1)).to_have_text(FEATURE_TITLE)
+    expect(_path(page).get_by_role("listitem")).to_have_text(
+        ["Projects", f"/{NAME}", f"/{FEATURE_TITLE}"]
+    )
+
+    _path(page).get_by_role("link", name=NAME, exact=True).click()
+    expect(page).to_have_url(f"{base_url}/devflow/projects/{project}")
+    expect(page.get_by_role("heading", level=1)).to_have_text(NAME)
+    expect(_path(page).get_by_role("listitem")).to_have_text(["Projects", f"/{NAME}"])
+
+    _path(page).get_by_role("link", name="Projects", exact=True).click()
+    expect(page).to_have_url(f"{base_url}/devflow/projects")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Projects")
+    expect(_path(page)).to_have_count(0)
+    assert page.evaluate("window.e2eNotReloaded === true")
+
+    # A card on its own has only the project above it.
+    page.goto(f"/devflow/projects/{project}/cards/12")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Add the settings panel")
+    expect(_path(page).get_by_role("listitem")).to_have_text(
+        ["Projects", f"/{NAME}", "/Card #12"]
+    )
+
+
+def test_a_long_title_leaves_room_for_the_page(
+    page: Page, invite_code: str, base_url: str, devflow_world
+):
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    register_and_log_in(page, invite_code, base_url)
+    project = _feature_with_cards(page, base_url, devflow_world)
+
+    page.goto(f"/devflow/projects/{project}/cards/61")
+    title = page.get_by_role("heading", level=1)
+    expect(title).to_have_text(LONG_TITLE)
+    # Written as it was, in the interface font, not in capitals.
+    assert title.evaluate("e => getComputedStyle(e).textTransform") == "none"
+    # The start of its content, its first panel, shows in the window.
+    first = page.locator("main article").first
+    expect(first).to_be_visible()
+    top = first.bounding_box()["y"]
+    assert top < 800 - 100, top
+
+
+def test_the_board_starts_near_the_top(
+    page: Page, invite_code: str, base_url: str, devflow_world
+):
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    register_and_log_in(page, invite_code, base_url)
+    _board_project(page, base_url, devflow_world)
+
+    board = page.get_by_role("region", name="Board", exact=True)
+    expect(board).to_be_visible()
+    # The header's line, once the board is read, so what is measured is the
+    # settled page.
+    expect(page.locator("main > header")).to_contain_text("cards:")
+    top = board.bounding_box()["y"]
+    assert top < 320, top

@@ -28,14 +28,13 @@ import {
 	useId,
 	useState,
 } from "react";
-import { plainClick } from "./address";
 import { ApiError } from "./api/client";
 import type { components } from "./api/schema";
 import { USAGE_ANCHOR } from "./budget";
 import type { ApiKeyStatus } from "./claude-login";
+import { DevflowHeader, projectSteps } from "./page-header";
 import type { Project } from "./projects";
 import { type SchedulesApi, SchedulesCard } from "./schedules";
-import { projectPath } from "./sections";
 import styles from "./settings.module.css";
 import { type ValuesApi, ValuesCard } from "./values";
 
@@ -435,8 +434,6 @@ export type SettingsPageApi = SettingsApi &
 
 export type SettingsPageProps = SettingsPageApi & {
 	id: string;
-	/** Goes to the project's page. */
-	back: () => void;
 	/** Goes to the Projects tab, once the project is disconnected. */
 	disconnected: () => void;
 };
@@ -542,14 +539,13 @@ const SECTION_LINKS: { id: string; label: string }[] = [
 ];
 
 /** A project's settings page, /devflow/projects/<id>/settings: the header
- * with the way back to the project; the form, how much happens alone, how
+ * with its path, Projects / <project> / Settings; the form, how much happens alone, how
  * cards are picked, runs and usage, with the cards "When it runs" and Values
  * and one Save bar under it;
  * and the side column with the preset the form matches, links to the six
  * sections and Disconnect. Nothing before the project is read. */
 export function SettingsPage({
 	id,
-	back,
 	disconnected,
 	loadProjects,
 	loadSettings,
@@ -784,29 +780,47 @@ export function SettingsPage({
 		}
 	};
 
+	// The header comes first in every state, so its title, where the focus
+	// goes when the page opens, stays the same element as the project loads.
+	const header = (
+		<DevflowHeader
+			path={projectSteps(id, project?.name)}
+			title="Settings"
+			lede={
+				project
+					? `How much Dev flow does on its own in ${project.name}, which cards it takes, and how its runs are set.`
+					: undefined
+			}
+		/>
+	);
 	if (projectFailed) {
 		return (
-			<p className={styles.error} role="alert">
-				The project could not be read. Try again.
-			</p>
+			<>
+				{header}
+				<p className={styles.error} role="alert">
+					The project could not be read. Try again.
+				</p>
+			</>
 		);
 	}
-	if (project === undefined) return null;
+	if (project === undefined) return header;
 	if (project === null) {
 		return (
-			<EmptyState
-				title="There is no such project"
-				detail="It may have been disconnected."
-				action={
-					<a className={styles.back} href="/devflow/projects">
-						Go to Projects
-					</a>
-				}
-			/>
+			<>
+				{header}
+				<EmptyState
+					title="There is no such project"
+					detail="It may have been disconnected."
+					action={
+						<a className={styles.back} href="/devflow/projects">
+							Go to Projects
+						</a>
+					}
+				/>
+			</>
 		);
 	}
 
-	const fullName = `${project.owner}/${project.name}`;
 	const values = form?.values;
 	const preset = values === undefined ? undefined : presetOf(values);
 	const count =
@@ -822,35 +836,7 @@ export function SettingsPage({
 
 	return (
 		<>
-			<header className={styles.header}>
-				<a
-					className={styles.back}
-					href={projectPath(id)}
-					onClick={(event) => {
-						if (plainClick(event)) {
-							event.preventDefault();
-							back();
-						}
-					}}
-				>
-					<svg
-						className={styles.chevron}
-						viewBox="0 0 24 24"
-						width="16"
-						height="16"
-						aria-hidden="true"
-					>
-						<path d="m15 18-6-6 6-6" />
-					</svg>
-					{project.name}
-				</a>
-				<p className={styles.caption}>{fullName}</p>
-				<h2 className={styles.title}>Settings</h2>
-				<p className={styles.lede}>
-					How much Dev flow does on its own in {project.name}, which cards it
-					takes, and how its runs are set.
-				</p>
-			</header>
+			{header}
 			<div className={styles.columns}>
 				<div className={styles.main}>
 					{readFailed ? (
@@ -1302,7 +1288,7 @@ export function SettingsPage({
 			</div>
 			<Dialog
 				open={leaving}
-				title={`Disconnect ${fullName}?`}
+				title={`Disconnect ${project.owner}/${project.name}?`}
 				confirmLabel="Disconnect"
 				kind="destructive"
 				onConfirm={confirmDisconnect}

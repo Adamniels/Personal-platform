@@ -603,6 +603,9 @@ export function BoardPanel({
 	const chosen = picked ?? firstColumn(drawn);
 	return (
 		<section ref={element} className={styles.board} aria-label="Board">
+			{/* Its heading, for a screen reader alone, so the lanes' headings come
+			    under one, the page's title being the h1. */}
+			<h2 className={styles.hidden}>Board</h2>
 			{/* What the board says as it starts or moves a card back; a refusal
 			    is said by its own alert. */}
 			<p className={styles.hidden} role="status">

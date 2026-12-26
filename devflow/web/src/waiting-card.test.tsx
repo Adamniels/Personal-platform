@@ -151,7 +151,7 @@ function open(
 
 async function item() {
 	return within(
-		await within(screen.getByRole("tabpanel")).findByRole("article", {
+		await within(screen.getByRole("main")).findByRole("article", {
 			name: TITLE,
 		}),
 	);
@@ -180,7 +180,6 @@ describe("a card of Dev flow's that waits", () => {
 		expect(
 			within(region).getByRole("link", { name: new RegExp(`^${TITLE} `) }),
 		).toBeTruthy();
-		expect(screen.getByRole("tab", { name: "Waiting for you 1" })).toBeTruthy();
 		expect(shown.getByText("Waiting for you", { exact: true })).toBeTruthy();
 		expect(shown.getByText("Adamniels/Fodr")).toBeTruthy();
 		expect(shown.getByText("pull request #7")).toBeTruthy();
@@ -475,7 +474,7 @@ describe("a card of Dev flow's that waits", () => {
 		await waitFor(() => expect(merges).toHaveBeenCalledWith(PROJECT, 4, HEAD));
 		await waitFor(() =>
 			expect(
-				within(screen.getByRole("tabpanel")).queryByRole("article", {
+				within(screen.getByRole("main")).queryByRole("article", {
 					name: TITLE,
 				}),
 			).toBeNull(),
@@ -526,7 +525,7 @@ describe("a card of Dev flow's that waits", () => {
 		);
 		await waitFor(() =>
 			expect(
-				within(screen.getByRole("tabpanel")).queryByRole("article", {
+				within(screen.getByRole("main")).queryByRole("article", {
 					name: TITLE,
 				}),
 			).toBeNull(),

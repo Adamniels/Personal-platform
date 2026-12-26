@@ -131,11 +131,11 @@ afterEach(() => {
 });
 
 describe("Machines", () => {
-	test("is the last tab, at its own address", async () => {
+	test("has its own address, and its name as its title", async () => {
 		open("/devflow/machines", api());
-		const tabs = screen.getAllByRole("tab");
-		expect(tabs.at(-1)?.textContent).toBe("Machines");
-		expect(tabs.at(-1)?.getAttribute("aria-selected")).toBe("true");
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Machines" }),
+		).toBeTruthy();
 		expect(await screen.findByRole("list", { name: "Machines" })).toBeDefined();
 	});
 

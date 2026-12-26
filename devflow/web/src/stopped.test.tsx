@@ -124,7 +124,7 @@ function open(
 
 async function card() {
 	return within(
-		await within(screen.getByRole("tabpanel")).findByRole("article", {
+		await within(screen.getByRole("main")).findByRole("article", {
 			name: TITLE,
 		}),
 	);
@@ -151,7 +151,6 @@ describe("a stopped project", () => {
 		expect(
 			within(region).getByRole("link", { name: new RegExp(`^${TITLE} `) }),
 		).toBeTruthy();
-		expect(screen.getByRole("tab", { name: "Waiting for you 1" })).toBeTruthy();
 		expect(item.getByText("Stopped", { exact: true })).toBeTruthy();
 		expect(item.getByText("Adamniels/Personal-platform")).toBeTruthy();
 		// The where line names the commit too; what landed shows it as code.
@@ -168,7 +167,7 @@ describe("a stopped project", () => {
 		open([stop({ activity_type: "force_push", actor: null, branch: "trunk" })]);
 
 		const item = within(
-			await within(screen.getByRole("tabpanel")).findByRole("article", {
+			await within(screen.getByRole("main")).findByRole("article", {
 				name: "Something landed on trunk that Dev flow did not put there",
 			}),
 		);
@@ -182,7 +181,7 @@ describe("a stopped project", () => {
 		open([stop({ branch, actor: "octo-stranger" })]);
 
 		const item = within(
-			await within(screen.getByRole("tabpanel")).findByRole("article", {
+			await within(screen.getByRole("main")).findByRole("article", {
 				name: `Something landed on ${branch} that Dev flow did not put there`,
 			}),
 		);
@@ -204,7 +203,7 @@ describe("a stopped project", () => {
 		]);
 
 		const item = within(
-			await within(screen.getByRole("tabpanel")).findByRole("article", {
+			await within(screen.getByRole("main")).findByRole("article", {
 				name: `Something landed on ${branch} that Dev flow did not put there`,
 			}),
 		);
@@ -274,7 +273,7 @@ describe("a stopped project", () => {
 		await waitFor(() => expect(resumes).toHaveBeenCalledWith(PROJECT, LANDED));
 		await waitFor(() =>
 			expect(
-				within(screen.getByRole("tabpanel")).queryByRole("article", {
+				within(screen.getByRole("main")).queryByRole("article", {
 					name: TITLE,
 				}),
 			).toBeNull(),

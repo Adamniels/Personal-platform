@@ -58,6 +58,7 @@ import { short, type Tile, Tiles } from "./detail";
 import own from "./feature.module.css";
 import { confirms, type FeatureMergeApi, MergeFeature } from "./feature-merge";
 import { Inline } from "./format";
+import { DevflowHeader, nameOf, projectSteps, ToProject } from "./page-header";
 import { Command } from "./project";
 import { type RunAgainApi, RunFeatureAgain, STOPPED_BY_YOU } from "./run-again";
 import type { LoadRunLog } from "./run-log";
@@ -125,10 +126,6 @@ export type FeatureApi = FeatureMergeApi &
 export type FeaturePageProps = FeatureApi & {
 	project: string;
 	number: number;
-	/** Goes back to the project's page. */
-	back: () => void;
-	/** The project page's address, for the way back. */
-	backPath: string;
 	/** The caller's GitHub link, which merging and commenting as him need;
 	 * undefined until read. */
 	link?: LinkState;
@@ -158,8 +155,6 @@ export function checkout(branch: string): string {
 export function FeaturePage({
 	project,
 	number,
-	back,
-	backPath,
 	loadFeature,
 	answerFine,
 	loadFeatureMerge,
@@ -209,40 +204,57 @@ export function FeaturePage({
 		};
 	}, [project, number, loadFeature]);
 
-	const backLink = (
-		<a
-			className={styles.back}
-			href={backPath}
-			onClick={(event) => {
-				if (plainClick(event)) {
-					event.preventDefault();
-					back();
-				}
-			}}
-		>
-			Back to the project
-		</a>
+	const state = story ? stateWord(story.state) : undefined;
+	// The header comes first in every state, so its title, where the focus
+	// goes when the page opens, stays the same element as the feature loads.
+	const header = (
+		<DevflowHeader
+			kind="item"
+			path={projectSteps(project, story ? nameOf(story.repository) : undefined)}
+			title={story?.title ?? `Feature #${number}`}
+			status={
+				state ? <Status tone={state.tone}>{state.word}</Status> : undefined
+			}
+			lede={
+				story ? (
+					<span className={styles.links}>
+						<Link url={story.web_url} label={`Issue #${story.number}`} />
+						{story.pull_request === null ? null : (
+							<Link
+								url={story.pull_request.url}
+								label={`Pull request #${story.pull_request.number}`}
+							/>
+						)}
+					</span>
+				) : undefined
+			}
+		/>
 	);
 
 	if (failed && !story) {
 		return (
-			<p className={styles.error} role="alert">
-				{NOT_READ}
-			</p>
+			<>
+				{header}
+				<p className={styles.error} role="alert">
+					{NOT_READ}
+				</p>
+			</>
 		);
 	}
-	if (story === undefined) return null;
+	if (story === undefined) return header;
 	if (story === null) {
 		return (
-			<EmptyState
-				title="There is no such feature"
-				detail="Its label may have been taken off, or the project was disconnected."
-				action={backLink}
-			/>
+			<>
+				{header}
+				<EmptyState
+					title="There is no such feature"
+					detail="Its label may have been taken off, or the project was disconnected."
+					action={<ToProject project={project} className={styles.link} />}
+				/>
+			</>
 		);
 	}
 
-	const { word, tone } = stateWord(story.state);
 	const decisions = story.cards.flatMap((card) =>
 		card.decisions.map((decision) => ({ card, decision })),
 	);
@@ -251,10 +263,6 @@ export function FeaturePage({
 			card.screenshots !== null &&
 			(card.screenshots.groups.length > 0 || card.screenshots.note !== null),
 	);
-	const caption = `${story.repository} · Feature #${story.number} · ${count(
-		story.cards.length,
-		"card",
-	)}`.toUpperCase();
 	// Why CI failed on the head, which stands with its CI in the merge card
 	// while it is the one that failed.
 	const failing = currentCiFailure(story.ci_failures);
@@ -280,13 +288,8 @@ export function FeaturePage({
 	) : null;
 	return (
 		<>
-			<header className={styles.header}>
-				{backLink}
-				<div className={styles.captionRow}>
-					<Status tone={tone}>{word}</Status>
-					<p className={styles.caption}>{caption}</p>
-				</div>
-				<h2 className={`${styles.name} ${styles.title}`}>{story.title}</h2>
+			{header}
+			<div className={styles.afterHeader}>
 				{story.stopped_by_owner ? (
 					// Held by the owner's stop: his line and his button, whatever the
 					// reason says, since a read may have moved it while it was held.
@@ -313,16 +316,7 @@ export function FeaturePage({
 					api={{ runNow, backToSchedule }}
 					reload={load}
 				/>
-				<p className={styles.links}>
-					<Link url={story.web_url} label={`Issue #${story.number}`} />
-					{story.pull_request === null ? null : (
-						<Link
-							url={story.pull_request.url}
-							label={`Pull request #${story.pull_request.number}`}
-						/>
-					)}
-				</p>
-			</header>
+			</div>
 			<Panel
 				title={`${story.state === "merged" ? "Merged" : "Merging"} into ${
 					story.merge?.into ?? story.default_branch ?? "the default branch"

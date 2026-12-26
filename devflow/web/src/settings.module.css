@@ -32,61 +32,12 @@
 	flex: 1 1 16rem;
 }
 
-/* The page header of section 2 of design/DESIGN.md: the way back to the
- * project, the mono caption, the page title and one line of what the page is
- * for; --space-4 above the columns, as the content column's sections are. */
-.header {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: var(--space-2);
-	margin-bottom: var(--space-4);
-}
-
+/* The header is PageHeader's, see src/page-header.tsx. The not found state's
+ * way to Projects. */
 .back {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--space-1);
 	border-radius: var(--radius-sm);
 	color: var(--info);
 	font-weight: 600;
-}
-
-.chevron {
-	flex: none;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
-}
-
-/* The repository, hard rule 8, in capitals as the top bar's crumb is,
- * breaking anywhere rather than scrolling sideways (hard rule 13). */
-.caption {
-	margin: 0;
-	color: var(--text-3);
-	font-family: var(--font-mono);
-	font-size: var(--text-mono-size);
-	line-height: var(--text-mono-line);
-	text-transform: uppercase;
-	overflow-wrap: anywhere;
-}
-
-/* The page title, the heading font at the display size. Two classes, to
- * outrank page.css's `.page h2`. */
-.header .title {
-	margin: 0;
-	font-size: var(--text-display-size);
-	line-height: var(--text-display-line);
-	letter-spacing: var(--tracking-display);
-}
-
-.lede {
-	margin: 0;
-	color: var(--text-2);
-	font-size: var(--text-body-lg-size);
-	line-height: var(--text-body-lg-line);
 }
 
 /* "Main plus side panel" of section 2 of design/DESIGN.md: a wrapping row,

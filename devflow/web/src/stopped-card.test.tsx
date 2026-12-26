@@ -195,7 +195,7 @@ function primaries(within_: ReturnType<typeof within>) {
 /** The tab, once the Stopped group is in its queue; its first item is
  * open. */
 async function stoppedTab() {
-	const tab = within(screen.getByRole("tabpanel"));
+	const tab = within(screen.getByRole("main"));
 	await tab.findByRole("region", { name: "Stopped" });
 	return tab;
 }
