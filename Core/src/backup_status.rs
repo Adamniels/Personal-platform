@@ -115,6 +115,16 @@ async fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
     Ok(content)
 }
 
+/// The line for the status file at `path` at `now`, as the front page and the
+/// settings page show it: None when the setting is unset, so the page says
+/// nothing about backups.
+pub async fn line_of(path: Option<&Path>, now: OffsetDateTime) -> Option<BackupLine> {
+    match path {
+        Some(path) => Some(read(path, now).await.line(now)),
+        None => None,
+    }
+}
+
 /// The line the front page renders for a state: words, the time of the last
 /// success where there is one, and whether it needs the owner.
 #[derive(Debug, PartialEq, Eq)]

@@ -301,7 +301,7 @@ reasoning behind Dev flow's worker routes. Nothing limits the rate of exchanges 
 core already has: a key is thirty two random bytes, which cannot be guessed however fast.
 
 **The owner makes and takes away keys on `/settings/agents`.** The page, `src/agent_keys_page.rs`
-and `templates/agent_keys.html`, reached from "Agent keys" in the nav's user menu, is built like
+and `templates/agent_keys.html`, reached from "Agent keys" on `/settings`, is built like
 `/settings/password`: it needs a user's session, so an agent token never opens it, and it changes
 state only by a `POST` behind the `Origin` check. It lists the account's keys that were not taken
 away, each with its name, level, when it was made and when it was last used, "never used" until
@@ -387,7 +387,7 @@ one.
 
 **Changing a password while logged in is a separate flow.** It requires the current password, and
 it revokes your other sessions but not the one you are sitting in. It is also the one you will
-actually use. It is the page `/settings/password`, reached from "Change password" in the nav's user menu, and like any
+actually use. It is the page `/settings/password`, reached from "Change password" on `/settings`, and like any
 core page it needs a valid access token. The family it keeps is the one named by that token's `sid`
 claim, since the refresh cookie lives on `Path=/auth` and never reaches the page. The current
 password is verified and the new one checked and hashed before a transaction that sets the password
@@ -663,6 +663,16 @@ label style rather than a link, and on its right `a.open`, the arrow link that o
 named "Open" and the feature's name. The checks every page shares, in `e2e/look.py`, run on each
 of these pages, see "The look checks" in `e2e/README.md`.
 
+**The settings page, `/settings`,** is the account and the platform's own state on one page,
+`src/settings_page.rs` and `templates/settings.html`, reached from "Settings" in the nav's account
+menu. It is two cards in a row of cards, Account and System, that stack on a phone. Account has the
+email, then rows to `/settings/password`, to `/settings/agents` and to `/auth/logout`, each an
+inset row pressed whole. System has
+the backup line, from `templates/backup_line.html`, the one file the front page includes too, so
+both say it the same way, and "Login check (Canary)", a link to `/canary`: the page never calls
+Canary. Like every core page it needs a user's session and names no level, so an agent token never
+opens it.
+
 **Styling has no build step either**, just that stylesheet and the design files.
 
 **Where this stops being the right tool**, written down now so it is recognised rather than
@@ -771,6 +781,8 @@ amber, led by the status dot, when the backup needs the owner: the last success 
 hours old, the last attempt failed, none has succeeded yet, or the file cannot be read. The
 platform has no notifications yet, so this line is how a backup that silently stopped gets seen,
 the next time the platform is opened. An alert waits for the notifications service.
+The settings page shows the same line in its System card, see "The settings page" above; the front
+page keeps it until Home is rebuilt.
 
 **What it reads.** `CORE_BACKUP_STATUS_FILE`, an absolute path, is the file; the hosted compose file
 mounts the job's volume read only into the core and sets it to `/status/backup.json`. Unset, which
