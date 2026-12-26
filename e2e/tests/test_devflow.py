@@ -1884,7 +1884,7 @@ def test_a_feature_is_read_before_it_is_built(
     # The card's page shows its reading: built on the recommendation, the
     # question with the answer chosen and why, and the reading among its runs.
     page.goto(f"/devflow/projects/{project}/cards/62")
-    reading = page.get_by_role("article", name="The reading")
+    reading = _technical(page).get_by_role("article", name="The reading")
     expect(reading).to_contain_text("Built on the recommendations")
     questions = reading.get_by_role("list", name="Questions")
     expect(questions.get_by_role("listitem")).to_have_count(1)
@@ -3272,7 +3272,8 @@ def test_the_card_page_shows_which_pages_the_agent_looked_at(
 
     page.goto(f"/devflow/projects/{project}/cards/{CARD}")
     pages = (
-        page.get_by_role("article", name="Tasks and tests")
+        _technical(page)
+        .get_by_role("article", name="Tasks and tests")
         .get_by_role("list", name="Pages")
         .get_by_role("listitem")
     )
@@ -3354,7 +3355,7 @@ def test_a_built_card_is_reviewed(
     expect(
         page.get_by_text(
             "Round 1 of 3: the reviewer asked for changes; a fix runs next"
-        )
+        ).first
     ).to_be_visible()
     reviews = _entries(page).filter(
         has=page.get_by_role("heading", name=f"Review of {commit[:7]}")
@@ -3938,8 +3939,10 @@ def test_a_stopped_card_is_run_again_from_its_page(
     expect(page.locator("[data-banner]")).to_have_count(0)
     builds = _entries(page).filter(has=page.locator("h3", has_text="Build"))
     expect(builds).to_have_count(2)
-    expect(page.get_by_text("Error: Reached max turns (200)")).to_have_count(2)
-    expect(page.get_by_text("Error: Reached max turns (200)").first).to_be_hidden()
+    expect(page.get_by_text("Error: Reached max turns (200)")).to_have_count(0)
+    last = _line(builds.nth(1))
+    last.get_by_role("button", name="Show Claude Code's error output").click()
+    expect(last.get_by_text("Error: Reached max turns (200)")).to_be_visible()
 
     # Beside it, what now: the hint, and Run again, which waits for it.
     now = page.get_by_role("article", name="What now?")
@@ -4769,7 +4772,7 @@ def test_an_edited_card_is_read_again(
     # Its page shows both readings: the newest, and the one before it under
     # Earlier readings, and two readings among its runs.
     page.goto(f"/devflow/projects/{project}/cards/{CARD}")
-    reading = page.get_by_role("article", name="The reading")
+    reading = _technical(page).get_by_role("article", name="The reading")
     expect(reading).to_contain_text("Ready to build")
     reading.get_by_role("button", name="Show the earlier reading").click()
     earlier = reading.get_by_role("list", name="Earlier readings")
@@ -5523,7 +5526,7 @@ def test_i_choose_a_preset(
     _fake_review(page, base_url, project, _verdict("approve"))
     page.goto(f"/devflow/projects/{project}/cards/{CARD}")
     expect(page.get_by_text("Done", exact=True).first).to_be_visible()
-    expect(page.get_by_role("article", name="At a glance")).to_contain_text(
+    expect(_technical(page).get_by_role("article", name="At a glance")).to_contain_text(
         "Into main, by Dev flow as the app."
     )
     merges = [write for write in _writes(page) if write["kind"] == "merge"]
