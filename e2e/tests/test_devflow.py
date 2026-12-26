@@ -3957,6 +3957,16 @@ def test_a_stopped_card_is_run_again_from_its_page(
     _looks_right(page)
     capture(page, "card-stopped")
 
+    # Its item under Needs you draws the same actions, the one component.
+    page.goto(f"/devflow?item=card/{project}/{CARD}")
+    item = page.locator("main")
+    expect(item.get_by_label("A hint for the agent, if you have one")).to_be_visible()
+    expect(item.get_by_role("button", name="Run again")).to_be_disabled()
+    expect(item).to_contain_text("Run again waits for a hint")
+    _looks_right(page)
+    capture(page, "needs-you-stopped-card")
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+
     now.get_by_label("A hint for the agent, if you have one").fill(
         "Read the list once, and leave the sorting out."
     )
