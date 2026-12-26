@@ -1169,6 +1169,13 @@
               }
             ]
           },
+          "report_run_id": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "repository": {
             "type": "string"
           },

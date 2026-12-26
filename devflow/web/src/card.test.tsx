@@ -682,18 +682,22 @@ describe("a card's page", () => {
 			screen.getByRole("article", { name: "What the agent did" }),
 		);
 		expect(report.getByText("empty state").tagName).toBe("CODE");
-		expect(report.getByRole("list", { name: "Tasks" }).textContent).toContain(
-			"Not doneCount the habits",
+		// Its tasks, tests and pages under "Technical details".
+		const technical = within(
+			screen.getByRole("article", { name: "Tasks and tests" }),
 		);
+		expect(
+			technical.getByRole("list", { name: "Tasks" }).textContent,
+		).toContain("Not doneCount the habits");
 		const decisions = within(report.getByRole("list", { name: "Decisions" }));
 		expect(decisions.getByText("For you")).toBeTruthy();
 		expect(decisions.getByText(/Instead of\s+Only on habits/)).toBeTruthy();
-		expect(report.getByRole("list", { name: "Tests" }).textContent).toBe(
+		expect(technical.getByRole("list", { name: "Tests" }).textContent).toBe(
 			"list.test.tsxpassed",
 		);
-		expect(report.getByRole("list", { name: "Pages" }).textContent).toContain(
-			"/habits Looked at",
-		);
+		expect(
+			technical.getByRole("list", { name: "Pages" }).textContent,
+		).toContain("/habits Looked at");
 		expect(report.getByRole("list", { name: "Follow ups" }).textContent).toBe(
 			"Count the habits in the title",
 		);
@@ -709,7 +713,7 @@ describe("a card's page", () => {
 		open(() => Promise.resolve(shown));
 
 		const report = within(
-			await screen.findByRole("article", { name: "What the agent did" }),
+			await screen.findByRole("article", { name: "Tasks and tests" }),
 		);
 		const pages = within(report.getByRole("list", { name: "Pages" }))
 			.getAllByRole("listitem")
@@ -1490,7 +1494,7 @@ describe("a card's page tells its story in order", () => {
 		);
 
 		const [build] = (await entries()).map((item) => within(item));
-		expect(build?.getByText(/Check exit 0 on/).textContent).toContain(
+		expect(build?.getByText(/Check passed on/).textContent).toContain(
 			"Checked on its own recipe",
 		);
 		// At a glance, beside the check's exit code and commit.
@@ -1544,7 +1548,7 @@ describe("a card's page tells its story in order", () => {
 		// A run: its kind and result, and its check with the output behind
 		// Show output.
 		expect(build.getByText("Succeeded")).toBeTruthy();
-		expect(build.getByText(/Check exit 0 on/).textContent).toContain("abc1234");
+		expect(build.getByText(/Check passed on/).textContent).toContain("abc1234");
 		expect(build.queryByText("Tests: 12 passed")).toBeNull();
 		fireEvent.click(build.getByRole("button", { name: "Show output" }));
 		expect(build.getByText("Tests: 12 passed")).toBeTruthy();
@@ -1664,134 +1668,6 @@ describe("a card's page tells its story in order", () => {
 		expect(failed?.queryByRole("button", { name: /error output/ })).toBeNull();
 	});
 
-	test("the banner follows the state", async () => {
-		const keys: Record<string, string> = {
-			waiting_for_owner: `card/${PROJECT}/4`,
-			stopped: `card/${PROJECT}/4`,
-			refused: `refused/${PROJECT}/4`,
-			needs_answers: `questions/${PROJECT}/4`,
-		};
-		for (const [state, key] of Object.entries(keys)) {
-			open(() => Promise.resolve(story({ state })));
-			const link = await screen.findByRole("link", {
-				name: "Decide in Needs you",
-			});
-			expect(link.getAttribute("href")).toBe(`/devflow?item=${key}`);
-			expect(screen.getAllByText("Needs you").length).toBeGreaterThan(0);
-			cleanup();
-		}
-
-		for (const state of [
-			"queued",
-			"reading",
-			"building",
-			"checking",
-			"reviewing",
-			"fixing",
-			"held",
-			"done",
-			"ignored",
-		]) {
-			open(() => Promise.resolve(story({ state })));
-			await screen.findByRole("heading", { name: "Add the empty state" });
-			expect(
-				screen.queryByRole("link", { name: "Decide in Needs you" }),
-			).toBeNull();
-			expect(screen.queryByText("Needs you")).toBeNull();
-			cleanup();
-		}
-	});
-
-	test("the banner says what each state needs", async () => {
-		const shown = story();
-		if (shown.report) {
-			shown.report.decisions = [
-				{
-					question: null,
-					chosen: "One",
-					alternative: "",
-					why: "",
-					for_owner: true,
-				},
-				{
-					question: null,
-					chosen: "Two",
-					alternative: "",
-					why: "",
-					for_owner: true,
-				},
-				{
-					question: null,
-					chosen: "Three",
-					alternative: "",
-					why: "",
-					for_owner: false,
-				},
-			];
-		}
-		open(() => Promise.resolve(shown));
-		expect(
-			await screen.findByText(
-				"It passed its check and its review, and waits for you.",
-			),
-		).toBeTruthy();
-		expect(screen.getByText(/confirms the 2 decisions/)).toBeTruthy();
-		cleanup();
-
-		open(() =>
-			Promise.resolve(
-				story({
-					state: "stopped",
-					reason: "The check failed with exit code 2",
-				}),
-			),
-		);
-		const banner = (
-			await screen.findByRole("link", { name: "Decide in Needs you" })
-		).closest("[data-banner]") as HTMLElement;
-		expect(banner.textContent).toContain("The check failed with exit code 2");
-		cleanup();
-
-		const reading = {
-			outcome: "questions",
-			questions: [1, 2, 3].map((n) => ({
-				question: `Question ${n}?`,
-				recommendation: "Yes",
-				why: "",
-				answer: "Yes",
-				recommended: true,
-			})),
-			missing: [],
-			read_at: "2026-11-18T09:00:00+00:00",
-			commented: false,
-			answered: false,
-		};
-		open(() => Promise.resolve(story({ state: "needs_answers", reading })));
-		expect(
-			await screen.findByText("It has 3 questions for you before it is built."),
-		).toBeTruthy();
-		cleanup();
-
-		open(() =>
-			Promise.resolve(
-				story({
-					state: "refused",
-					reading: {
-						...reading,
-						outcome: "too_thin",
-						questions: [],
-						missing: ["Which page shows the list", "What empty means"],
-					},
-				}),
-			),
-		);
-		const refused = (
-			await screen.findByRole("link", { name: "Decide in Needs you" })
-		).closest("[data-banner]") as HTMLElement;
-		expect(refused.textContent).toContain("Which page shows the list");
-		expect(refused.textContent).toContain("What empty means");
-	});
-
 	test("what it was read as stays, and read runs are entries in the timeline", async () => {
 		const read = (at: string, outcome: string) => ({
 			outcome,
@@ -1830,10 +1706,14 @@ describe("a card's page tells its story in order", () => {
 			),
 		);
 
+		// What the agent did first; the reading under "Technical details".
 		const reading = await screen.findByRole("article", { name: "The reading" });
 		const did = screen.getByRole("article", { name: "What the agent did" });
 		expect(reading.compareDocumentPosition(did)).toBe(
-			Node.DOCUMENT_POSITION_FOLLOWING,
+			Node.DOCUMENT_POSITION_PRECEDING,
+		);
+		expect(reading.closest("details")?.textContent).toContain(
+			"Technical details",
 		);
 		expect(within(reading).getByText("Ready to build")).toBeTruthy();
 
@@ -1920,14 +1800,18 @@ describe("a card's page tells its story in order", () => {
 		expect(all[1]).toContain("Name it EmptyList");
 		expect(all[1]).not.toContain("For you");
 
-		// Tasks with their marks, Tests with their results, Pages and Follow ups.
+		// Its Follow ups in view; Tasks with their marks, Tests with their
+		// results and Pages under "Technical details".
+		const technical = within(
+			screen.getByRole("article", { name: "Tasks and tests" }),
+		);
 		expect(
-			within(did).getByRole("list", { name: "Tasks" }).textContent,
+			technical.getByRole("list", { name: "Tasks" }).textContent,
 		).toContain("Not done");
 		expect(
-			within(did).getByRole("list", { name: "Tests" }).textContent,
+			technical.getByRole("list", { name: "Tests" }).textContent,
 		).toContain("passed");
-		expect(within(did).getByRole("list", { name: "Pages" })).toBeTruthy();
+		expect(technical.getByRole("list", { name: "Pages" })).toBeTruthy();
 		expect(within(did).getByRole("list", { name: "Follow ups" })).toBeTruthy();
 	});
 

@@ -1,4 +1,4 @@
-/* A card's page under Projects: its banner, its main column and its side
+/* A card's page under Projects: its main column and its side
  * column; and the run, review and round rows a feature's page shows. Its
  * header is PageHeader's, see src/page-header.tsx. Tokens only,
  * design/DESIGN.md. */
@@ -16,37 +16,6 @@
 
 .afterHeader:empty {
 	display: none;
-}
-
-/* The banner a section gap above the columns. */
-.banner {
-	margin-bottom: var(--space-4);
-}
-
-/* The banner's one link, to Needs you, drawn as section 4's primary
- * button, since it is the view's one primary (hard rule 4). */
-.primary {
-	box-sizing: border-box;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	height: var(--control-h);
-	padding: 0 18px;
-	border: 1px solid var(--accent-border);
-	border-radius: var(--radius-full);
-	background: var(--accent);
-	color: var(--on-accent);
-	font-family: var(--font-ui);
-	font-size: var(--text-body-size);
-	line-height: var(--text-body-line);
-	font-weight: 600;
-	text-decoration: none;
-	white-space: nowrap;
-}
-
-.primary:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-offset);
 }
 
 /* "Main plus side panel" in section 2: the main column, then the side column,
@@ -428,4 +397,105 @@
 	flex-direction: column;
 	gap: var(--space-2);
 	min-width: 0;
+}
+
+/* What comes first on a card's page, in plain words, in body large. */
+.lead {
+	margin: 0;
+	color: var(--text);
+	font-size: var(--text-body-lg-size);
+	line-height: var(--text-body-lg-line);
+}
+
+/* "What was tried": one row per run, its kind and how it ended, when, and
+ * its reason, on an inset each. */
+.tried {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.triedRow {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-width: 0;
+	padding: var(--space-3);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+}
+
+.when {
+	color: var(--text-3);
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	line-height: var(--text-mono-line);
+}
+
+/* A line of "How it got here" opens its details in place: its summary a
+ * link-styled control, then what the line holds. */
+.lineDetails {
+	min-width: 0;
+}
+
+.lineSummary {
+	width: fit-content;
+	color: var(--info);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.lineSummary:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+	border-radius: var(--radius-sm);
+}
+
+.lineBody {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	min-width: 0;
+	margin-top: var(--space-2);
+}
+
+.lineFacts {
+	margin: 0;
+	color: var(--text-3);
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	line-height: var(--text-mono-line);
+	overflow-wrap: anywhere;
+}
+
+/* "Technical details", folded and closed, under the columns: its summary in
+ * body weight 600 and --text-2, as a feature's page has it. */
+.technical {
+	margin: var(--space-4) 0 0;
+}
+
+.technicalSummary {
+	width: fit-content;
+	color: var(--text-2);
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.technicalSummary:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+	border-radius: var(--radius-sm);
+}
+
+.technicalBody {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	margin-top: var(--space-3);
 }

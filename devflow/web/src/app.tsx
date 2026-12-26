@@ -658,6 +658,12 @@ function Frame({
 				project={cardOf.project}
 				number={cardOf.number}
 				steps={steps}
+				needsYou={{
+					list: listed.data,
+					reload: listed.refetch,
+					link: status?.github.state,
+					actions,
+				}}
 				{...card}
 			/>
 		) : featureOf ? (
