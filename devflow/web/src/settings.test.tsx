@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "./api/client";
+import { path } from "./menu.testing";
 import type { Project } from "./projects";
 import {
 	NOT_A_NUMBER,
@@ -1158,7 +1159,6 @@ function renderPage(
 			),
 		),
 		disconnect: vi.fn(() => Promise.resolve()),
-		back: vi.fn(),
 		disconnected: vi.fn(),
 	};
 	render(<SettingsPage id={ID} {...calls} />);
@@ -1172,6 +1172,32 @@ const shown = (element: HTMLElement) =>
 	(element as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).value;
 
 describe("the settings page", () => {
+	test("a project's settings have the project in their path", async () => {
+		renderPage();
+
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "Settings" }),
+		).toBeTruthy();
+		expect(path()).toEqual([
+			["Projects", "/devflow/projects"],
+			["Personal-platform", `/devflow/projects/${ID}`],
+			["Settings", null],
+		]);
+		// The way back to the project goes within the application.
+		const where = screen.getByRole("navigation", { name: "Where you are" });
+		fireEvent.click(
+			within(where).getByRole("link", { name: "Personal-platform" }),
+		);
+		expect(window.location.pathname).toBe(`/devflow/projects/${ID}`);
+		// The repository's caption in capitals is gone, the line stays.
+		expect(screen.queryByText("Adamniels/Personal-platform")).toBeNull();
+		expect(
+			screen.getByText(
+				"How much Dev flow does on its own in Personal-platform, which cards it takes, and how its runs are set.",
+			),
+		).toBeTruthy();
+	});
+
 	test("the page shows the four sections and saves once", async () => {
 		const { saveSettings } = renderPage({
 			loadSettings: () =>
@@ -1186,15 +1212,11 @@ describe("the settings page", () => {
 				}),
 		});
 
-		// The header: the way back to the project, its repository, the title
-		// and what the page is for.
+		// The header: the title and what the page is for; its path is tested on
+		// its own.
 		expect(
-			await screen.findByRole("heading", { name: "Settings" }),
+			await screen.findByRole("heading", { level: 1, name: "Settings" }),
 		).toBeTruthy();
-		expect(
-			screen.getByRole("link", { name: "Personal-platform" }),
-		).toBeTruthy();
-		expect(screen.getByText("Adamniels/Personal-platform")).toBeTruthy();
 
 		// The four sections, in order.
 		const names = [
@@ -1505,7 +1527,6 @@ describe("the settings page", () => {
 				removeValue={() => Promise.resolve()}
 				loadApiKey={() => Promise.resolve({ set: false, given_at: null })}
 				disconnect={() => Promise.resolve()}
-				back={() => {}}
 				disconnected={() => {}}
 			/>,
 		);

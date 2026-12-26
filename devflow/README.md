@@ -142,10 +142,11 @@ build it with the rest, see `design/ui/README.md`. It is review's stack at its v
 includes the nav's lines from "Navigation" in `High-level/docs/platform-architecture.md`, with
 `<platform-nav current="devflow">`, and its content sits in `<main class="page">`.
 
-The page is an `h1`, "Dev flow", a line under it, "What your agents built, and what waits for
-you.", then the package's `Tabs`, one per section, each with its own address:
+Dev flow has five pages, each with its own address and its own row under Dev flow in the menu,
+which is the only way between them: there are no tabs. The menu marks the page the address names,
+by the `section` attribute of `<platform-nav>`.
 
-| Section           | Address             |
+| Page              | Address             |
 | ----------------- | ------------------- |
 | Waiting for you   | `/devflow`          |
 | Running now       | `/devflow/running`  |
@@ -153,24 +154,50 @@ you.", then the package's `Tabs`, one per section, each with its own address:
 | Usage and history | `/devflow/usage`    |
 | Machines          | `/devflow/machines` |
 
-The page names its tab in the top bar's crumb, "Dev flow / " and the tab's name, by setting the
-`crumb` attribute of its `<platform-nav>` whenever the tab changes.
+Every page starts with the package's `PageHeader`, through `DevflowHeader` in
+`src/page-header.tsx`, whose title is the page's one `h1`, names the browser tab, "<title> · Dev
+flow · Platform", and names the page's `main`. A page of the menu has its name in the menu as its
+title, in the heading font at 40px, and no path. A page deeper than the menu, a project's, its
+settings, a feature's and a card's, draws its own header, first in every state of its loading, with
+its path above the title, links that open in place, a plain click going within the page:
 
-Above the heading, in the fake mode, a strip says "Fake GitHub. Nothing here is real.", in the
+| Page                  | Path                                                   |
+| --------------------- | ------------------------------------------------------ |
+| A project             | Projects / <project>                                   |
+| Its settings          | Projects / <project> / Settings                        |
+| A feature             | Projects / <project> / <feature>                       |
+| A card of a feature   | Projects / <project> / <feature> / Card #<n>           |
+| A card on its own     | Projects / <project> / Card #<n>                       |
+
+A project's name and "Settings" are places, in the heading font at 40px; a feature's and a card's
+title are items, in the interface font at 26px, as they were written, and a feature is its title in
+the path too. The path is the way back: there is no "Back to the project" and no arrow to Projects.
+The menu marks Projects on all four. An address that names nothing is the header "Not found" and
+the `EmptyState` "There is no such section", and marks no page. Moving to another page scrolls to
+the top and moves the focus to its title, `usePageArrival`.
+
+The page names its section in the top bar's crumb, "Dev flow / " and the section's name, Projects'
+on the four deeper pages, by setting the `crumb` attribute of its `<platform-nav>` whenever the
+address changes.
+
+Above the header, in the fake mode, a strip says "Fake GitHub. Nothing here is real.", in the
 attention style of "Needs you banner" in `design/DESIGN.md`, tokens only, and is not dismissible. It
 is `src/banner.tsx`, the page's own component, since no other feature needs it, and it reads
 `GET /devflow/api/status` once as the page loads; before the answer, with `github`, or when the
 status cannot be read, it shows nothing.
 
-While everything is paused, see "Pausing" under "Jobs", every tab shows a strip under the page's
-heading, inside its header so the tabs keep their gap from it, in the same attention style: "Everything
+While everything is paused, see "Pausing" under "Jobs", every page shows a strip directly under
+its header, which `DevflowHeader` draws there from what the frame gives it, in the same attention
+style: "Everything
 is paused. Nothing new starts in any project.", with a secondary "Continue everything" beside it,
 which continues every project but one paused on its own. It is `src/paused.tsx`, and reads
 `GET /devflow/api/paused` as the page loads and when the window regains focus, the one answer the
 switch on Running now reads too; before the answer, or when it cannot be read, it shows nothing.
-Paused is not an item on "Waiting for you": the owner did it himself.
+Paused is not an item on "Waiting for you": the owner did it himself. The numbers of what waits and
+of the busy workers are the menu's, on its rows for Waiting for you and Running now, which the page
+asks to count again whenever its own numbers change, `src/nav-attention.ts`.
 
-The Projects tab is a dashboard: Connections, then the projects. Connections is a region named
+Projects is a dashboard: Connections, then the projects. Connections is a region named
 "Connections", a wrapping row of three items, each `flex: 1 1 480px`, so on desktop GitHub and the
 Claude login share a line and the API key takes one of its own, since three to a line leave no item
 room for its one mono line, and on phone they stack at the full width. An item, `src/connection.tsx`, is an `article` named by its name, a `--surface` card
@@ -250,20 +277,21 @@ and "Open the project". A registered project whose setup check failed is not a b
 waits in "Waiting for you" as a setup item. The summary names no card and no worker, so the rows
 say counts; the picture's card title and worker name would need the summary to carry them.
 
-A project's page, `src/project.tsx`, is at `/devflow/projects/<id>`, under the Projects tab, which
-stays selected there, and puts the project's board first. Its header, the page header of section 2
-of `design/DESIGN.md`, is a link "Projects" with an arrow pointing back; a mono caption in capitals,
-"<owner>/<name> · read <age> ago", from the list's `last_read_at`, or "· not read yet", with beside
-it, once the settings are read, a `Badge` naming the preset they match, "Fully automatic",
-"Guided", "Only I merge" or "Custom", see "Presets" under "Settings", the settings as last read or
-saved, never the form while it is edited, and while the project is paused on its own a `Badge`
-"Paused" beside it; the repository's name as the page's title, in the heading
-font at `--text-display-size`; while paused, the line "Paused <date and time>. The run under way
-finishes; nothing new starts.", from the list's `paused_at`; and, once the board is read, one summary line in body large, such as
-"9 cards: 2 being built, 2 need you, 2 queued, 1 in backlog, 2 done.", a column with none left out, or "No cards
-yet.", with on the right the stat pills "In progress", "Needs you" and "Done", the list "Cards by
-group", not shown on phone, where the line says the same. Under the pills, on the right and aligned
-to the header's bottom, and under the titles on phone, are the page's actions: a secondary "Pause",
+A project's page, `src/project.tsx`, is at `/devflow/projects/<id>`, under Projects, which the menu
+marks there, and puts the project's board first. Its header is the page header, see "The pages":
+the path "Projects / <project>"; the repository's name as the page's title, a place, in the
+heading font at 40px; beside it, once the settings are read, a `Badge` naming the preset they
+match, "Fully automatic", "Guided", "Only I merge" or "Custom", see "Presets" under "Settings", the
+settings as last read or saved, never the form while it is edited, while the project is setting up
+the status "Setting up", and while it is paused on its own a `Badge` "Paused"; and its line in body
+large, "Read <age> ago.", from the list's `last_read_at`, or "Not read yet.", followed once the
+board is read by its count of cards, such as "9 cards: 2 being built, 2 need you, 2 queued, 1 in
+backlog, 2 done.", a column with none left out, or "No cards yet.", and while it is setting up by
+how far, see "Setting up a project"; while paused, on a line of its own, "Paused <date and time>.
+The run under way finishes; nothing new starts.", from the list's `paused_at`. On the right are the
+stat pills "In progress", "Needs you" and "Done", the list "Cards by group", not shown on phone,
+where the line says the same, and under them, aligned to the header's bottom, and under the title
+on phone, the header's actions: a secondary "Pause",
 or once paused "Continue", `PUT /devflow/api/projects/{id}/paused`, and a ghost "Stop now" in the
 danger colour, which opens a destructive `Dialog`, "Stop <owner>/<name> now?", "This pauses the
 project and ends every run under way at once. Each run's work is kept on its branch.", and only once
@@ -356,14 +384,14 @@ with that window changed, through `PUT .../schedules`, going back with an alert 
 
 ### A project's settings page
 
-`/devflow/projects/<id>/settings`, `SettingsPage` in `src/settings.tsx`, under the Projects tab,
-which stays selected there, with the crumb "Dev flow / Projects". Nothing shows before the
-projects answer, and a project the caller does not have is the `EmptyState` "There is no such
+`/devflow/projects/<id>/settings`, `SettingsPage` in `src/settings.tsx`, under Projects, which the
+menu marks there, with the crumb "Dev flow / Projects". Its header shows before the projects
+answer, and a project the caller does not have is the `EmptyState` "There is no such
 project". It differs from the spec's round 7, which put every setting in one panel on the project's
 page; why is "Projects" in `docs/devflow-architecture.md`.
 
-Its header is a link back to the project's page, named by the project's name, a plain click opening
-it in place; a mono caption with `OWNER/NAME`; "Settings" as the page title; and one line, "How much
+Its header is the page header, see "The pages": the path "Projects / <project> / Settings", the
+project a link back to its page; "Settings" as the page title, a place; and one line, "How much
 Dev flow does on its own in <name>, which cards it takes, and how its runs are set." Under it is a
 wrapping row: the form, `flex: 999 1 560px`, and the side column, `flex: 1 1 300px`, which stacks
 under the form on phone. The settings are read from `GET /devflow/api/projects/{id}/settings`; the
@@ -622,19 +650,20 @@ as it starts and does not start below 640px, where the menu makes the same moves
   once" says. Every button is `--control-h` high, 44px on phone. From 640px they are drawn the
   same, wrapping within the card's column, and the menu keeps its items.
 
-A card's page, `src/card.tsx`, is at `/devflow/projects/<id>/cards/<number>`, under the Projects
-tab, which stays selected there, read from `GET /devflow/api/projects/{id}/cards/{number}` as it
-loads; a card the caller does not have is the `EmptyState` "There is no such card", and one that
+A card's page, `src/card.tsx`, is at `/devflow/projects/<id>/cards/<number>`, under Projects, which
+the menu marks there, read from `GET /devflow/api/projects/{id}/cards/{number}` as it
+loads; a card the caller does not have is the `EmptyState` "There is no such card", with "Go to the
+project", and one that
 cannot be read an alert. It tells the card's story in order and holds no action: every action on a
-card is on Waiting for you, but for "Run now anyway" under its title. Top to bottom:
+card is on Waiting for you, but for "Run now anyway" under its header. Top to bottom:
 
-- **The header**: the link "Back to the project"; the card's state as the project's cards show it,
-  as a status, beside a mono line in capitals, `OWNER/NAME · CARD #N · FEATURE #M`, or
-  `NO FEATURE` for a card on its own; the title as the page title, at most 18ch wide; "Run now
-  anyway" as a feature's header has it, below, for a card on its own; and the
-  links "Issue #<number>" and "Pull request #<number>", each in a new tab with `rel="noreferrer"`
-  when its address is https and plain text otherwise, and for a card of a feature "Feature
-  #<number>: <title>", to the feature's page.
+- **The header**, the page header, see "The pages": the path "Projects / <project> / <feature> /
+  Card #<n>" for a card of a feature, the feature by its title and a link to its page, or
+  "Projects / <project> / Card #<n>" for a card on its own; the title as the page title, an item,
+  as it was written; beside it the card's state as the project's cards show it, as a status; and
+  under it the links "Issue #<number>" and "Pull request #<number>", each in a new tab with
+  `rel="noreferrer"` when its address is https and plain text otherwise. Under the header, "Run
+  now anyway" as a feature's page has it, below, for a card on its own.
 - **The banner**, the package's `NeedsYouBanner`, only for a card that needs the owner, its one
   primary "Decide in Waiting for you" linking its item by the parent's keys, `itemPath` of
   `src/waiting.tsx`: `card/<project>/<n>` for `waiting_for_owner`, "It passed its check and its
@@ -1017,10 +1046,10 @@ read again. See "Machines" below for the code and the commands.
 ### The address
 
 The address is the state,
-through the History API and no router library (`src/address.ts`): a tab pushes its section's
-address, an item in the inbox its own, see above, Back and Forward come back as `popstate`, and an
-address that names no section shows a not found state under the tabs; a project's name pushes its
-page's address, and its link "Projects" the tab's. The list of sections and the project page's address live in `src/sections.ts`, and the
+through the History API and no router library (`src/address.ts`): the menu's row for a page pushes
+its address, an item in the inbox its own, see above, Back and Forward come back as `popstate`, and
+an address that names no section shows a not found state; a project's name pushes its page's
+address, and each link of a path its own. The list of sections and the project page's address live in `src/sections.ts`, and the
 addresses the service answers the page for in `src/DevFlow/Pages/PageEndpoints.cs`; the two change
 together.
 
@@ -1899,7 +1928,7 @@ and the origin check:
   for any of them.
 - `GET /devflow/api/projects` answers `{"projects": [...]}`, each as above, by owner and name, with
   `last_read_at`, when its last read that succeeded was, as the waiting list's `last_success_at`
-  says it, null before any, which a project's page puts in its caption; `paused_at`, when the owner
+  says it, null before any, which a project's page puts in its header's line; `paused_at`, when the owner
   paused it, null while it is not paused on its own, which the page's header shows; and its `summary`, which
   the Projects tab draws each project's card from:
   `{"cards": {"needs_you", "in_progress", "queued", "done"}, "workers": {"count", "last_seen_at", "held", "cannot_run"}, "setting_up": {"done", "total"} | null, "feature": {"number", "title", "landed", "total"} | null}`.
@@ -3978,8 +4007,8 @@ its setup slot is wanted on, or null; and `setup`, the newest setup run with its
 - `DELETE /devflow/api/projects/{id}/values/{name}`: `204`, and jobs handed out after carry it no
   more; `404` for a project the caller does not have, or a name with no value.
 
-**On the page**: while the project is setting up, the header's caption has the status "Setting up",
-`needs-you` when the current step is mine and `running` otherwise, and its summary line says how
+**On the page**: while the project is setting up, the header has the status "Setting up" beside the title,
+`needs-you` when the current step is mine and `running` otherwise, and its line says how
 far, "No card runs until setup is done: 2 of 6 steps", with ", and the next one is yours" when the
 current step is mine. In place of its cards is the "Setting it up" card, `SetupPanel` in
 `src/setup.tsx`: a steps bar on the right of its label, `StepsBar` from `src/cards.tsx`, named
@@ -5976,18 +6005,19 @@ so a newer report's decisions are answered again. `migrations/0027_feature_page.
 `branch_watches.last_commit`, see "Watching branches", and `features.pull_request_url`, beside
 `pull_request_number`, both or neither, as a card's are.
 
-**The page**, `src/feature.tsx`, is at `/devflow/projects/<id>/features/<number>`, under the
-Projects tab, which stays selected there, read from the route above as it loads, and laid out as
+**The page**, `src/feature.tsx`, is at `/devflow/projects/<id>/features/<number>`, under
+Projects, which the menu marks there, read from the route above as it loads, and laid out as
 `docs/redesign/feature-page.png`: what the owner acts on first, merging and the decisions, then the
 cards, with the branch, the reviews and rounds and the feature's own runs beside them. A feature
-the caller does not have is the `EmptyState` "There is no such feature", and one that cannot be
-read an alert. Top to bottom:
+the caller does not have is the `EmptyState` "There is no such feature", with "Go to the project",
+and one that cannot be read an alert. Top to bottom:
 
-- **The header**: a link "Back to the project"; the state's status label, as the project's cards
-  say a state, "Merged" and "Closed" among them, beside `OWNER/NAME · FEATURE #N · N CARDS` in mono
-  capitals; the title as the page title; its reason in body large; "Run now anyway"; and the links
-  "Issue #<number>" and, once there is one, "Pull request #<number>", in a new tab with
-  `rel="noreferrer"` when their address is https and plain text otherwise. "Run now anyway" is
+- **The header**, the page header, see "The pages": the path "Projects / <project> / <feature>";
+  the title as the page title, an item, as it was written; beside it the state's status label, as
+  the project's cards say a state, "Merged" and "Closed" among them; and under it the links "Issue
+  #<number>" and, once there is one, "Pull request #<number>", in a new tab with
+  `rel="noreferrer"` when their address is https and plain text otherwise. Under the header, its
+  reason in body large and "Run now anyway". "Run now anyway" is
   `RunNowAnyway` of `src/run-now.tsx`, from the route's `run_now`, see "Run now anyway" under
   "Jobs": only while the project is outside its schedules and the feature has something left to
   run, a secondary "Run now anyway" with "Runs this outside the schedule until it has nothing left

@@ -14,6 +14,7 @@ import type { DecisionAnswer, FeatureApi, FeatureStory } from "./feature";
 import { checkout, NOT_ANSWERED } from "./feature";
 import own from "./feature.module.css";
 import type { FeatureMergeConfirmation } from "./feature-merge";
+import { path } from "./menu.testing";
 import type { RunLogPage } from "./run-log";
 import { cardPath, featureAt, featurePath } from "./sections";
 import type { Status } from "./status";
@@ -169,7 +170,7 @@ async function everyReviewAndRound(): Promise<HTMLElement> {
  * caption, its title, its reason and its links. */
 async function header(): Promise<HTMLElement> {
 	const title = await screen.findByRole("heading", {
-		level: 2,
+		level: 1,
 		name: "Feeding plan, version 2",
 	});
 	const found = title.closest("header");
@@ -690,7 +691,7 @@ describe("a feature's page", () => {
 		expect(await screen.findByText("There is no such feature")).toBeTruthy();
 		expect(
 			screen
-				.getByRole("link", { name: "Back to the project" })
+				.getByRole("link", { name: "Go to the project" })
 				.getAttribute("href"),
 		).toBe(`/devflow/projects/${PROJECT}`);
 	});
@@ -874,7 +875,12 @@ describe("running a feature outside its schedule", () => {
 					}),
 				),
 		});
-		expect(await screen.findByText("Feeding plan, version 2")).toBeTruthy();
+		expect(
+			await screen.findByRole("heading", {
+				level: 1,
+				name: "Feeding plan, version 2",
+			}),
+		).toBeTruthy();
 		expect(screen.queryByRole("button", { name: "Run now anyway" })).toBeNull();
 		cleanup();
 
@@ -890,7 +896,12 @@ describe("running a feature outside its schedule", () => {
 					}),
 				),
 		});
-		expect(await screen.findByText("Feeding plan, version 2")).toBeTruthy();
+		expect(
+			await screen.findByRole("heading", {
+				level: 1,
+				name: "Feeding plan, version 2",
+			}),
+		).toBeTruthy();
 		expect(screen.queryByRole("button", { name: "Run now anyway" })).toBeNull();
 		expect(
 			screen.queryByText(
@@ -1475,21 +1486,25 @@ describe("the page puts merging and the decisions first", () => {
 				}),
 		});
 
-		// The header: the state and the mono caption, the title as the page
-		// title, the reason, and the links.
+		// The header: the path, the title as the page title with the state
+		// beside it, and the links under it; the reason straight after it.
 		const title = await screen.findByRole("heading", {
-			level: 2,
+			level: 1,
 			name: "Feeding plan, version 2",
 		});
 		const header = title.closest("header") as HTMLElement;
 		expect(within(header).getByText("Ready for you")).toBeTruthy();
+		expect(screen.queryByText(/ADAMNIELS\/FODR/)).toBeNull();
+		expect(path()).toEqual([
+			["Projects", "/devflow/projects"],
+			["Fodr", `/devflow/projects/${PROJECT}`],
+			["Feeding plan, version 2", null],
+		]);
+		const reason = screen.getByText(
+			"Every card has landed, and the review approved it.",
+		);
 		expect(
-			within(header).getByText("ADAMNIELS/FODR · FEATURE #38 · 2 CARDS"),
-		).toBeTruthy();
-		expect(
-			within(header).getByText(
-				"Every card has landed, and the review approved it.",
-			),
+			header.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 		expect(
 			within(header)

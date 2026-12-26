@@ -11,6 +11,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "./api/client";
 import type { Board, BoardCard } from "./board";
 import { EVERY_MS, type Machine } from "./machines";
+import { path } from "./menu.testing";
 import {
 	BOARD_EVERY_MS,
 	CHOOSE_WHERE,
@@ -393,7 +394,6 @@ function renderPage(
 			return Promise.resolve(placements);
 		}),
 		saveWorkerMemory: vi.fn((_id: string, gb: number) => Promise.resolve(gb)),
-		back: vi.fn(),
 	};
 	const {
 		list: _,
@@ -957,11 +957,9 @@ describe("a project's setup", () => {
 		expect(document.querySelector("header")?.textContent).toContain(
 			"Setting up",
 		);
-		expect(
-			screen.getByText(
-				"No card runs until setup is done: 2 of 6 steps, and the next one is yours",
-			),
-		).toBeTruthy();
+		expect(document.querySelector("header")?.textContent).toContain(
+			"No card runs until setup is done: 2 of 6 steps, and the next one is yours.",
+		);
 		// One primary on the page: the current step's.
 		await screen.findByRole("article", { name: "Workers" });
 		const primaries = screen
@@ -996,11 +994,9 @@ describe("a project's setup", () => {
 			"to come",
 			"to come",
 		]);
-		expect(
-			screen.getByText(
-				"No card runs until setup is done: 3 of 6 steps, and the next one is yours",
-			),
-		).toBeTruthy();
+		expect(document.querySelector("header")?.textContent).toContain(
+			"No card runs until setup is done: 3 of 6 steps, and the next one is yours.",
+		);
 		cleanup();
 
 		// A current step that is not mine says no more than how far.
@@ -1016,9 +1012,11 @@ describe("a project's setup", () => {
 				checking: true,
 			},
 		});
-		expect(
-			await screen.findByText("No card runs until setup is done: 5 of 6 steps"),
-		).toBeTruthy();
+		await waitFor(() =>
+			expect(document.querySelector("header")?.textContent).toContain(
+				"No card runs until setup is done: 5 of 6 steps.",
+			),
+		);
 		const quiet = await screen.findByRole("article", {
 			name: "Setting it up",
 		});
@@ -1501,7 +1499,7 @@ describe("a project's page", () => {
 		expect(within(header).getByText("Paused")).toBeTruthy();
 		const said = within(header).getByText(
 			(_, element) =>
-				element?.tagName === "P" &&
+				element?.tagName === "SPAN" &&
 				(element.textContent ?? "").startsWith("Paused ") &&
 				(element.textContent ?? "").endsWith(`. ${line}`),
 		);
@@ -2694,40 +2692,32 @@ describe("a project's page, cards first", () => {
 		return css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
 	};
 
-	test("the header shows the name, the summary line and the stat pills", async () => {
-		const { back } = renderPage({ loadBoard: () => Promise.resolve(BOARD) });
+	test("the header shows the name, its line and the stat pills", async () => {
+		renderPage({ loadBoard: () => Promise.resolve(BOARD) });
 
-		// The name as the page title, in the heading font at the display size.
+		// The name as the page title, a place, in the heading font.
 		const name = await screen.findByRole("heading", {
-			level: 2,
+			level: 1,
 			name: "Personal-platform",
 		});
-		expect(name.classList.contains(styles.name as string)).toBe(true);
-		expect(rule(".header .name")).toMatch(
-			/font-size:\s*var\(--text-display-size\)/,
-		);
 		const header = within(name.closest("header") as HTMLElement);
 
-		// The way back, "Projects".
-		const link = header.getByRole("link", { name: "Projects" });
-		expect(link.getAttribute("href")).toBe("/devflow/projects");
-		fireEvent.click(link);
-		expect(back).toHaveBeenCalledOnce();
+		// The path, Projects / the project.
+		expect(path()).toEqual([
+			["Projects", "/devflow/projects"],
+			["Personal-platform", null],
+		]);
 
-		// The mono caption: the repository and how long ago it was read.
-		const caption = header.getByText(
-			"Adamniels/Personal-platform · read 2 minutes ago",
+		// The line: how long ago it was read, and its cards counted from the
+		// board's columns. The repository's caption is gone.
+		await waitFor(() =>
+			expect(name.closest("header")?.querySelector("p")?.textContent).toBe(
+				"Read 2 minutes ago. 10 cards: 2 being built, 2 need you, 2 queued, 1 in backlog, 3 done.",
+			),
 		);
-		expect(caption.classList.contains(styles.caption as string)).toBe(true);
-		expect(rule(".caption")).toMatch(/font-family:\s*var\(--font-mono\)/);
-		expect(rule(".caption")).toMatch(/text-transform:\s*uppercase/);
-
-		// One summary line, counted from the board's columns.
-		const line = await header.findByText(
-			"10 cards: 2 being built, 2 need you, 2 queued, 1 in backlog, 3 done.",
-		);
-		expect(line.classList.contains(styles.summary as string)).toBe(true);
-		expect(rule(".summary")).toMatch(/font-size:\s*var\(--text-body-lg-size\)/);
+		expect(
+			screen.queryByText(/Adamniels\/Personal-platform/, { selector: "p" }),
+		).toBeNull();
 
 		// The stat pills on the right, hidden on phone where the line says it.
 		const pills = header.getByRole("list", { name: "Cards by group" });
@@ -2741,7 +2731,7 @@ describe("a project's page, cards first", () => {
 		);
 	});
 
-	test("a project never read says so in its caption, and one card is a card", async () => {
+	test("a project never read says so in its line, and one card is a card", async () => {
 		renderPage({
 			loadProjects: vi.fn(() =>
 				Promise.resolve([{ ...PLATFORM, last_read_at: null }]),
@@ -2749,10 +2739,15 @@ describe("a project's page, cards first", () => {
 			loadBoard: () => Promise.resolve(ONE_CARD),
 		});
 
-		expect(
-			await screen.findByText("Adamniels/Personal-platform · not read yet"),
-		).toBeTruthy();
-		expect(await screen.findByText("1 card: 1 queued.")).toBeTruthy();
+		const name = await screen.findByRole("heading", {
+			level: 1,
+			name: "Personal-platform",
+		});
+		await waitFor(() =>
+			expect(name.closest("header")?.querySelector("p")?.textContent).toBe(
+				"Not read yet. 1 card: 1 queued.",
+			),
+		);
 	});
 
 	test("workers are a compact card", async () => {

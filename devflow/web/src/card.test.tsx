@@ -9,6 +9,8 @@ import {
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app";
 import { type CardStory, RoundRow, took } from "./card";
+import { stateWord } from "./cards";
+import { path } from "./menu.testing";
 import type { LoadRunLog } from "./run-log";
 import type { RunNowApi } from "./run-now";
 import { cardAt, cardPath } from "./sections";
@@ -308,20 +310,31 @@ describe("a card's page", () => {
 		}
 	});
 
-	test("links to its feature's page when it is a card of one", async () => {
+	test("a card of a feature has the project and the feature in its path", async () => {
 		open(() =>
 			Promise.resolve(
 				story({ feature: { number: 10, title: "Dev flow: features" } }),
 			),
 		);
 
-		const link = await screen.findByRole("link", {
-			name: "Feature #10: Dev flow: features",
+		await screen.findByRole("heading", {
+			level: 1,
+			name: "Add the empty state",
 		});
-		expect(link.getAttribute("href")).toBe(
+		expect(path()).toEqual([
+			["Projects", "/devflow/projects"],
+			["Fodr", `/devflow/projects/${PROJECT}`],
+			["Dev flow: features", `/devflow/projects/${PROJECT}/features/10`],
+			["Card #4", null],
+		]);
+		// The feature goes within the application.
+		const where = screen.getByRole("navigation", { name: "Where you are" });
+		fireEvent.click(
+			within(where).getByRole("link", { name: "Dev flow: features" }),
+		);
+		expect(window.location.pathname).toBe(
 			`/devflow/projects/${PROJECT}/features/10`,
 		);
-		expect(link.getAttribute("target")).toBeNull();
 	});
 
 	test("shows what the card was read as: each question with the answer it is built on", async () => {
@@ -598,9 +611,14 @@ describe("a card's page", () => {
 		expect(screen.queryByRole("article", { name: "The reading" })).toBeNull();
 	});
 
-	test("names no feature when it is a card on its own", async () => {
+	test("a card on its own has only the project", async () => {
 		open(() => Promise.resolve(story()));
 		await screen.findByRole("heading", { name: "Add the empty state" });
+		expect(path()).toEqual([
+			["Projects", "/devflow/projects"],
+			["Fodr", `/devflow/projects/${PROJECT}`],
+			["Card #4", null],
+		]);
 		expect(screen.queryByRole("link", { name: /^Feature #/ })).toBeNull();
 	});
 
@@ -1141,11 +1159,11 @@ describe("a card's page", () => {
 		).toBeNull();
 		expect(screen.queryByText(/Pull request #/)).toBeNull();
 	});
-	test("a card the caller does not have is not found, with the way back", async () => {
+	test("a card the caller does not have is not found, with the way to the project", async () => {
 		open(() => Promise.resolve(null));
 
 		expect(await screen.findByText("There is no such card")).toBeTruthy();
-		fireEvent.click(screen.getByRole("link", { name: "Back to the project" }));
+		fireEvent.click(screen.getByRole("link", { name: "Go to the project" }));
 		await waitFor(() =>
 			expect(window.location.pathname).toBe(`/devflow/projects/${PROJECT}`),
 		);
@@ -1891,21 +1909,17 @@ describe("a card's page tells its story in order", () => {
 		expect(within(did).getByRole("list", { name: "Follow ups" })).toBeTruthy();
 	});
 
-	test("the header names the card's repository, number and feature", async () => {
-		open(() =>
-			Promise.resolve(
-				story({ feature: { number: 10, title: "Dev flow: features" } }),
-			),
-		);
-		expect(
-			await screen.findByText("ADAMNIELS/FODR · CARD #4 · FEATURE #10"),
-		).toBeTruthy();
-		cleanup();
-
+	test("the header has the card's title as written, its state beside it", async () => {
 		open(() => Promise.resolve(story()));
-		expect(
-			await screen.findByText("ADAMNIELS/FODR · CARD #4 · NO FEATURE"),
-		).toBeTruthy();
+		const title = await screen.findByRole("heading", {
+			level: 1,
+			name: "Add the empty state",
+		});
+		expect(title.parentElement?.textContent).toContain(
+			stateWord(story().state).word,
+		);
+		// The caption in capitals is gone.
+		expect(screen.queryByText(/ADAMNIELS\/FODR/)).toBeNull();
 	});
 
 	test("at a glance: the landing first, then the check, review, runs, tokens and rounds", async () => {

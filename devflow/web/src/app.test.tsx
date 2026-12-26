@@ -253,6 +253,77 @@ describe("each page has its own name, and the menu is the way between them", () 
 	);
 });
 
+describe("a page deeper than the menu has its path", () => {
+	test.each([
+		PROJECT_PAGE,
+		"/devflow/projects/0190A8F0-0000-7000-8000-000000000001/",
+	])(
+		"a project's address, %s, opens its page with its path",
+		async (address) => {
+			openAt(address);
+
+			expect(
+				await screen.findByRole("heading", {
+					level: 1,
+					name: "Personal-platform",
+				}),
+			).toBeTruthy();
+			expect(path()).toEqual([
+				["Projects", "/devflow/projects"],
+				["Personal-platform", null],
+			]);
+			expect(screen.getByRole("article", { name: "Workers" })).toBeTruthy();
+			expect(screen.queryByText("No project connected yet")).toBeNull();
+			expect(screen.queryByRole("tab")).toBeNull();
+		},
+	);
+
+	test("a project's settings open with their path, and the project in it goes to the project", async () => {
+		openAt(`${PROJECT_PAGE}/settings`);
+
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "Settings" }),
+		).toBeTruthy();
+		const where = screen.getByRole("navigation", { name: "Where you are" });
+		fireEvent.click(
+			within(where).getByRole("link", { name: "Personal-platform" }),
+		);
+		expect(window.location.pathname).toBe(PROJECT_PAGE);
+		expect(
+			await screen.findByRole("article", { name: "Workers" }),
+		).toBeTruthy();
+	});
+
+	test("Projects in a project's path goes to Projects", async () => {
+		openAt(PROJECT_PAGE);
+
+		const where = await screen.findByRole("navigation", {
+			name: "Where you are",
+		});
+		fireEvent.click(within(where).getByRole("link", { name: "Projects" }));
+
+		expect(window.location.pathname).toBe("/devflow/projects");
+		expect(await screen.findByText("No project connected yet")).toBeTruthy();
+		expect(title().textContent).toBe("Projects");
+	});
+
+	test("the ways back are the path: no Back to the project and no arrow", async () => {
+		for (const address of [
+			PROJECT_PAGE,
+			`${PROJECT_PAGE}/settings`,
+			`${PROJECT_PAGE}/cards/4`,
+			`${PROJECT_PAGE}/features/2`,
+		]) {
+			openAt(address);
+			await screen.findByRole("navigation", { name: "Where you are" });
+			expect(screen.queryByText("Back to the project")).toBeNull();
+			// Projects is only in the path.
+			expect(screen.getAllByRole("link", { name: "Projects" })).toHaveLength(1);
+			cleanup();
+		}
+	});
+});
+
 describe("everything paused", () => {
 	const STRIP = "Everything is paused. Nothing new starts in any project.";
 
@@ -273,6 +344,10 @@ describe("everything paused", () => {
 			"/devflow/projects",
 			"/devflow/usage",
 			"/devflow/machines",
+			PROJECT_PAGE,
+			`${PROJECT_PAGE}/settings`,
+			`${PROJECT_PAGE}/cards/4`,
+			`${PROJECT_PAGE}/features/2`,
 			"/devflow/nothing",
 		]) {
 			openAt(address, pauses);

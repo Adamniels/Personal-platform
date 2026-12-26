@@ -28,6 +28,7 @@ import {
 } from "./ci-failure";
 import { CiRerunLine } from "./ci-rerun";
 import { Inline } from "./format";
+import { DevflowHeader, nameOf, projectSteps, ToProject } from "./page-header";
 import { FinishedLog, KEPT_90_DAYS, type LoadRunLog } from "./run-log";
 import { RunNowAnyway, type RunNowApi } from "./run-now";
 import { cardScreenshot, Screenshots } from "./screenshots";
@@ -55,10 +56,6 @@ export type CardApi = RunNowApi & {
 export type CardPageProps = CardApi & {
 	project: string;
 	number: number;
-	/** Goes back to the project's page. */
-	back: () => void;
-	/** The project page's address, for the way back. */
-	backPath: string;
 };
 
 /** A run's result as a word and a tone; one the page does not know yet is
@@ -159,8 +156,6 @@ const ITEM_KEYS: Record<string, string> = {
 export function CardPage({
 	project,
 	number,
-	back,
-	backPath,
 	loadCard,
 	loadRunLog,
 	runNow,
@@ -197,55 +192,78 @@ export function CardPage({
 		};
 	}, [project, number, loadCard]);
 
-	const backLink = (
-		<a
-			className={styles.back}
-			href={backPath}
-			onClick={(event) => {
-				if (plainClick(event)) {
-					event.preventDefault();
-					back();
-				}
-			}}
-		>
-			Back to the project
-		</a>
+	// Why CI failed on the head, which stands with it while it is the one that
+	// failed.
+	const failing =
+		story === undefined || story === null
+			? undefined
+			: currentCiFailure(story.ci_failures);
+	const state = story ? stateWord(story.state) : undefined;
+	// The header comes first in every state, so its title, where the focus
+	// goes when the page opens, stays the same element as the card loads.
+	const header = (
+		<DevflowHeader
+			kind="item"
+			path={[
+				...projectSteps(project, story ? nameOf(story.repository) : undefined),
+				...(story?.feature
+					? [
+							{
+								label: story.feature.title,
+								href: featurePath(project, story.feature.number),
+							},
+						]
+					: []),
+			]}
+			here={`Card #${number}`}
+			title={story?.title ?? `Card #${number}`}
+			status={
+				state ? <Status tone={state.tone}>{state.word}</Status> : undefined
+			}
+			lede={
+				story ? (
+					<span className={styles.links}>
+						<Link url={story.web_url} label={`Issue #${story.number}`} />
+						{story.pull_request === null ? null : (
+							<Link
+								url={story.pull_request.url}
+								label={`Pull request #${story.pull_request.number}`}
+							/>
+						)}
+					</span>
+				) : undefined
+			}
+		/>
 	);
 
 	if (failed) {
 		return (
-			<p className={styles.error} role="alert">
-				{NOT_READ}
-			</p>
+			<>
+				{header}
+				<p className={styles.error} role="alert">
+					{NOT_READ}
+				</p>
+			</>
 		);
 	}
-	if (story === undefined) return null;
+	if (story === undefined) return header;
 	if (story === null) {
 		return (
-			<EmptyState
-				title="There is no such card"
-				detail="It may have left its project, or the project was disconnected."
-				action={backLink}
-			/>
+			<>
+				{header}
+				<EmptyState
+					title="There is no such card"
+					detail="It may have left its project, or the project was disconnected."
+					action={<ToProject project={project} className={styles.link} />}
+				/>
+			</>
 		);
 	}
 
-	// Why CI failed on the head, which stands with it while it is the one that
-	// failed.
-	const failing = currentCiFailure(story.ci_failures);
-	const { word, tone } = stateWord(story.state);
-	const caption = `${story.repository} · Card #${story.number} · ${
-		story.feature === null ? "No feature" : `Feature #${story.feature.number}`
-	}`.toUpperCase();
 	return (
 		<>
-			<header className={styles.header}>
-				{backLink}
-				<div className={styles.captionRow}>
-					<Status tone={tone}>{word}</Status>
-					<p className={styles.caption}>{caption}</p>
-				</div>
-				<h2 className={`${styles.name} ${styles.title}`}>{story.title}</h2>
+			{header}
+			<div className={styles.afterHeader}>
 				<RunNowAnyway
 					projectId={project}
 					kind="cards"
@@ -254,30 +272,7 @@ export function CardPage({
 					api={{ runNow, backToSchedule }}
 					reload={load}
 				/>
-				<p className={styles.links}>
-					<Link url={story.web_url} label={`Issue #${story.number}`} />
-					{story.pull_request === null ? null : (
-						<Link
-							url={story.pull_request.url}
-							label={`Pull request #${story.pull_request.number}`}
-						/>
-					)}
-					{story.feature === null ? null : (
-						<a
-							className={styles.link}
-							href={featurePath(project, story.feature.number)}
-							onClick={(event) => {
-								if (plainClick(event) && story.feature) {
-									event.preventDefault();
-									navigate(featurePath(project, story.feature.number));
-								}
-							}}
-						>
-							Feature #{story.feature.number}: {story.feature.title}
-						</a>
-					)}
-				</p>
-			</header>
+			</div>
 			<Banner story={story} project={project} />
 			{/* The main column, then the side column, which stacks under it on
 			    phone. */}

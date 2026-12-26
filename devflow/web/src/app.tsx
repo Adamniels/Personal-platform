@@ -39,7 +39,6 @@ import {
 	cardAt,
 	featureAt,
 	projectAt,
-	projectPath,
 	SECTIONS,
 	type Section,
 	sectionAt,
@@ -608,7 +607,6 @@ function Frame({
 			<SettingsPage
 				key={settingsOf}
 				id={settingsOf}
-				back={() => navigate(projectPath(settingsOf))}
 				disconnected={() => navigate(current.path)}
 				{...settings}
 			/>
@@ -617,8 +615,6 @@ function Frame({
 				key={`${cardOf.project}/${cardOf.number}`}
 				project={cardOf.project}
 				number={cardOf.number}
-				backPath={projectPath(cardOf.project)}
-				back={() => navigate(projectPath(cardOf.project))}
 				{...card}
 			/>
 		) : featureOf ? (
@@ -626,19 +622,11 @@ function Frame({
 				key={`${featureOf.project}/${featureOf.number}`}
 				project={featureOf.project}
 				number={featureOf.number}
-				backPath={projectPath(featureOf.project)}
-				back={() => navigate(projectPath(featureOf.project))}
 				link={status?.github.state}
 				{...feature}
 			/>
 		) : projectId ? (
-			<ProjectPage
-				key={projectId}
-				id={projectId}
-				now={now}
-				back={() => navigate(current.path)}
-				{...project}
-			/>
+			<ProjectPage key={projectId} id={projectId} now={now} {...project} />
 		) : (
 			<>
 				<DevflowHeader title={current.label} />
