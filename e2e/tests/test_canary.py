@@ -42,9 +42,9 @@ def test_canary_knows_who_i_am(
     expect(page.get_by_text(account_id)).to_be_visible()
 
     nav = page.get_by_role("navigation")
-    expect(nav.get_by_role("link", name="Canary", exact=True)).to_have_attribute(
-        "aria-current", "page"
-    )
+    # Canary, a technical check, is reached from Settings, not the menu.
+    expect(nav.get_by_role("link", name="Home", exact=True)).to_be_visible()
+    expect(nav.get_by_text("Canary", exact=True)).to_have_count(0)
     expect(nav.get_by_text(email, exact=True)).to_be_visible()
 
     # The page takes the top bar's height from /design/page.css, not from the

@@ -9,7 +9,15 @@ from urllib.parse import urlparse
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import VIEWPORTS, capture, open_section, register_and_log_in
+from conftest import (
+    VIEWPORTS,
+    capture,
+    expect_current_part,
+    nav_part,
+    open_section,
+    press_part,
+    register_and_log_in,
+)
 from conftest import sections as tabs_or_select
 
 THEMES = ["light", "dark"]
@@ -28,10 +36,6 @@ SECTIONS = [
     ("Timeline", "/brain/timeline"),
     ("Ask", "/brain/ask"),
 ]
-
-
-def nav_link(page: Page, name: str) -> Locator:
-    return page.get_by_role("navigation").get_by_role("link", name=name, exact=True)
 
 
 def sections(page: Page) -> Locator:
@@ -55,29 +59,25 @@ def test_memory_opens_from_the_navigation(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     register_and_log_in(page, invite_code, base_url)
-    # Memory is fixed, after Home and before the features: the links in the
-    # order a reader meets them, leaving out the mark, which sits in the rail
-    # on desktop and in the top bar on phone.
-    expect(nav_link(page, "Dev flow")).to_be_visible()
-    names = (
-        page.get_by_role("navigation")
-        .get_by_role("link")
-        .evaluate_all("links => links.map(link => link.getAttribute('aria-label'))")
+    # Memory is fixed: last of the parts in the menu on desktop, after Home on
+    # phone, in the order a reader meets them.
+    parts = page.locator(
+        "platform-nav .parts:visible > li > .row, platform-nav .links:visible > li > a"
     )
-    links = [name for name in names if name != "Platform"]
-    assert links == ["Home", "Memory", "Canary", "Review", "Dev flow"]
-    memory = nav_link(page, "Memory")
-    expect(memory).to_have_attribute("href", "/brain")
+    if viewport == "desktop":
+        expect(parts).to_have_text(["Home", "Dev flow", "Review", "Memory"])
+    else:
+        expect(parts).to_have_text(["Home", "Memory", "Dev flow", "Review"])
+    memory = nav_part(page, "Memory")
+    expect(memory.locator("svg").first).to_be_visible()
+    expect(memory).not_to_have_class(re.compile(r"\bhere\b"))
     expect(memory).not_to_have_attribute("aria-current", "page")
-    if viewport == "phone":
-        expect(memory.locator("svg")).to_be_visible()
 
-    memory.click()
+    press_part(page, "Memory", "/brain")
 
     expect(page).to_have_url(f"{base_url}/brain")
-    memory = nav_link(page, "Memory")
-    expect(memory).to_have_attribute("aria-current", "page")
-    expect(nav_link(page, "Home")).not_to_have_attribute("aria-current", "page")
+    expect_current_part(page, "Memory")
+    expect(nav_part(page, "Home")).not_to_have_attribute("aria-current", "page")
     expect(page.get_by_role("heading", name="Memory", level=1)).to_be_visible()
     expect(
         page.get_by_text(

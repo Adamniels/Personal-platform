@@ -36,7 +36,8 @@ def open_settings(page: Page, email: str, base_url: str) -> None:
     """From the account menu, as a person would."""
     nav = page.get_by_role("navigation")
     nav.get_by_role("button", name=email, exact=True).click()
-    nav.get_by_role("link", name="Settings", exact=True).click()
+    # The account menu's; the menu at the side holds Settings too.
+    nav.locator("#user-menu").get_by_role("link", name="Settings", exact=True).click()
     expect(page).to_have_url(f"{base_url}/settings")
     expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()
     expect(page).to_have_title("Settings · Platform")
@@ -97,14 +98,15 @@ def test_the_theme_can_be_changed_on_settings(
     expect(theme_button(page)).to_have_text("Dark mode")
 
     # The page changes at once, with no reload, and the button says what a
-    # press does now; so does the rail's, the same button.
+    # press does now; so does the menu's, the same button.
     theme_button(page).click()
     expect(root).to_have_attribute("data-theme", "dark")
     expect(theme_button(page)).to_have_text("Light mode")
     assert page.evaluate("performance.getEntriesByType('navigation').length") == 1
     if viewport == "desktop":
+        side = page.locator("platform-nav .side")
         expect(
-            page.get_by_role("button", name="Switch to light mode", exact=True)
+            side.get_by_role("button", name="Light mode", exact=True)
         ).to_be_visible()
 
     # The choice holds after a reload.
