@@ -448,3 +448,19 @@ def go_to_page(page: Page, name: str) -> None:
             label=name
         )
     expect(page.get_by_role("heading", level=1)).to_have_text(name)
+
+
+def expect_page_count(page: Page, path: str, name: str, count: int) -> None:
+    """The number the menu shows on one of its pages, the page at `path` named
+    `name`, and none at 0: beside its link under the part on desktop, and in
+    its option of the page select on phone. A page with numbers carries them
+    there, never in a tab of its own."""
+    if page.viewport_size["width"] >= 640:
+        number = page.locator(f"platform-nav .side ul.pages a[href='{path}'] .num")
+        if count:
+            expect(number).to_have_text(str(count))
+        else:
+            expect(number).to_have_count(0)
+    else:
+        option = page.locator(f"platform-nav #page-select option[value='{path}']")
+        expect(option).to_have_text(f"{name} ({count})" if count else name)

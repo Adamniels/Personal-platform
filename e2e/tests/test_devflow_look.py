@@ -20,11 +20,10 @@ from conftest import (
     VIEWPORTS,
     WIDE,
     capture,
+    go_to_page,
     link_github,
-    open_section,
     register_and_log_in,
     registered,
-    sections,
 )
 from devflow_worlds import (
     CHECK,
@@ -45,7 +44,6 @@ from look import (
 )
 
 THEMES = ["light", "dark"]
-LABEL = "Dev flow sections"
 STORAGE_KEY = "platform-theme"
 SLICE = 272
 OWNER_LOGIN = "octo-owner"
@@ -245,7 +243,7 @@ def read(page: Page, base_url: str, project: str) -> None:
 def open_devflow(page: Page, invite_code: str, base_url: str) -> None:
     register_and_log_in(page, invite_code, base_url)
     page.goto("/devflow")
-    expect(sections(page, LABEL)).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Waiting for you")
     # The fake's banner comes with its own read, GET /devflow/api/status, and
     # moves the page down when it answers: wait for it, so what is measured
     # is the settled page.
@@ -274,18 +272,18 @@ def assert_inset_rows(page: Page, entries: Locator, count: int, where: str) -> N
         assert abs(between - gap) < 0.5, f"{where}: {between}px between rows"
 
 
-def test_the_top_bar_names_the_tab(page: Page, invite_code: str, base_url: str):
+def test_the_top_bar_names_the_page(page: Page, invite_code: str, base_url: str):
     open_devflow(page, invite_code, base_url)
     crumb = page.locator("platform-nav .crumb")
     expect(crumb).to_have_text("Dev flow / Waiting for you")
 
-    # Opening a tab moves the crumb with it, without a reload: the mark set on
-    # the window survives.
+    # Going to another page from the menu moves the crumb with it, without a
+    # reload: the mark set on the window survives.
     page.evaluate("window.notReloaded = true")
-    open_section(page, LABEL, "Projects")
+    go_to_page(page, "Projects")
     expect(page).to_have_url(f"{base_url}/devflow/projects")
     expect(crumb).to_have_text("Dev flow / Projects")
-    open_section(page, LABEL, "Waiting for you")
+    go_to_page(page, "Waiting for you")
     expect(crumb).to_have_text("Dev flow / Waiting for you")
     assert page.evaluate("window.notReloaded === true")
 
@@ -294,16 +292,27 @@ def test_the_page_header_follows_the_layout(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     open_devflow(page, invite_code, base_url)
-    lede = page.get_by_text("What your agents built, and what waits for you.")
-    look = style(lede)
-    assert look["fontSize"] == resolve(page, "--text-body-lg-size", "font-size")
-    assert look["lineHeight"] == resolve(page, "--text-body-lg-line", "line-height")
-    assert look["color"] == resolve(page, "--text-2", "color")
+    # The page's own name in the heading font at the page size, no line under
+    # it and no tabs.
+    title = page.get_by_role("heading", level=1)
+    look = style(title)
+    assert look["fontSize"] == resolve(page, "--text-display-size", "font-size")
+    expect(
+        page.get_by_text("What your agents built, and what waits for you.")
+    ).to_have_count(0)
+    expect(page.get_by_role("tablist")).to_have_count(0)
 
+    # The banner above the header, and the content --space-4 under it.
     header = page.locator("main > header")
+    banner = page.get_by_text("Fake GitHub. Nothing here is real.")
     header_box = header.bounding_box()
-    tabs_box = sections(page, LABEL).bounding_box()
-    gap = tabs_box["y"] - (header_box["y"] + header_box["height"])
+    banner_box = banner.bounding_box()
+    assert banner_box["y"] + banner_box["height"] <= header_box["y"], (
+        banner_box,
+        header_box,
+    )
+    content_box = page.locator("main > header + *").bounding_box()
+    gap = content_box["y"] - (header_box["y"] + header_box["height"])
     assert abs(gap - px(page, "--space-4")) < 0.5, gap
 
 
@@ -974,7 +983,7 @@ def test_the_settings_page_follows_the_look(
     ).to_be_visible()
     summary = page.get_by_role("article", name="These settings")
     expect(summary.get_by_text("Guided", exact=True)).to_be_visible()
-    # The crumb is the Projects tab's.
+    # The crumb is Projects'.
     expect(page.locator("platform-nav")).to_have_attribute(
         "crumb", "Dev flow / Projects"
     )

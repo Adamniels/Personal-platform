@@ -413,13 +413,8 @@ def test_a_page_of_the_same_part_opens_without_a_reload(
         name, path = pages[-1]
         page_link(page, part_name, name).click()
         expect(page).to_have_url(f"{base_url}{path}")
-        if part_name == "Dev flow":
-            expect(page.get_by_role("tab", name=name, exact=True)).to_have_attribute(
-                "aria-selected", "true"
-            )
-        else:
-            # Review and Memory have no tabs: the page starts with its name.
-            expect(page.get_by_role("heading", level=1)).to_have_text(name)
+        # No part has tabs: the page starts with its name.
+        expect(page.get_by_role("heading", level=1)).to_have_text(name)
         assert not_reloaded(page), part_name
         # A press that asks for a new tab is left to the browser.
         first = page_link(page, part_name, pages[0][0])
@@ -499,8 +494,10 @@ def test_the_menu_works_from_the_keyboard(page: Page, invite_code: str, base_url
     page.keyboard.press("Enter")
     expect(page).to_have_url(f"{base_url}/devflow/running")
     expect(running).to_have_attribute("aria-current", "page")
-    # The menu was drawn again and the focus did not move.
-    expect(running).to_be_focused()
+    # The page opened in place moves the focus to its title, as every page of
+    # a part does, usePageArrival in @platform/ui, so a screen reader hears
+    # where it is.
+    expect(page.get_by_role("heading", level=1, name="Running now")).to_be_focused()
     assert not_reloaded(page)
 
     # On to the bottom: Settings and the theme are reached the same way.
