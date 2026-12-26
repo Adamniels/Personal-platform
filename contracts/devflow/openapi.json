@@ -1884,6 +1884,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "can_send_back": {
+            "type": "boolean"
+          },
           "card_number": {
             "format": "int32",
             "type": "integer"
@@ -1953,6 +1956,7 @@
           "alternative",
           "why",
           "reviewer_view",
+          "can_send_back",
           "at"
         ],
         "type": "object"

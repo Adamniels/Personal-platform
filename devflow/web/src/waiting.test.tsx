@@ -114,6 +114,7 @@ function featureDecision(
 		alternative: "Only on habits",
 		why: "The lists look the same",
 		reviewer_view: null,
+		can_send_back: true,
 		at: minutesAgo(20),
 		...overrides,
 	};

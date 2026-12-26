@@ -857,14 +857,17 @@ answer's `count` as a badge once it is more than none. Its parts, top to bottom:
   outline while the decision is open: the primary "Keep the agent's choice", which posts
   `…/decisions/{run}/{position}/fine`, then "Or say what should change", a text field, and a
   secondary "Send back", which can be pressed once something is written and GitHub is linked, and
-  posts `…/decisions/{run}/{position}/send-back` with the words. A refusal is said as an alert in
-  the card. Answered, the card loses its outline and says "You kept the agent's choice." or "You
-  sent it back. An agent fixes it.", or "It was kept when you merged the feature." for one merging
-  confirmed, and has one button, "Next: <title>" or "Back to the list". It is the one place a
-  feature's decision is answered: the feature's page links its rows here. A decision the list no
-  longer holds, such as one answered before, opened from its feature's page, is read from its card,
-  which names its feature, and that feature's story, and shown as it was answered; a key that
-  matches nothing there either shows the list.
+  posts `…/decisions/{run}/{position}/send-back` with the words. Those two are offered only once
+  the decision's card can be sent back, its `can_send_back`, landed in the feature's branch, since
+  the route refuses it before; until then a muted line says "It can be sent back once its card has
+  landed in the feature's branch." A refusal is said as an alert in the card. Answered, the card
+  loses its outline and says "You kept the agent's choice." or "You sent it back. An agent fixes
+  it.", or "It was kept when you merged the feature." for one merging confirmed, and has one button,
+  "Next: <title>" or "Back to the list". It is the one place a feature's decision is answered: the
+  feature's page links its rows here. A decision the list no longer holds, such as one answered
+  before, opened from its feature's page, is read from its card, which names its feature, and that
+  feature's story, and shown as it was answered; a key that matches nothing there either shows the
+  list.
 - Every item is shown in one frame whatever its kind, `src/detail.tsx`, and what each kind
   shows in it is "An item's detail, by kind" under "What waits". Screenshots, where an item has
   them, are `src/screenshots.tsx`, "Screenshots": each pair under its name in the mono font, the
@@ -2117,12 +2120,13 @@ action, first in its row. Each kind:
   several items, from the moment its report is in, while the feature is being built too, oldest
   first by `at`, when its run ended: each with the feature's and the card's number and title, the
   `run_id` and `position` answering it names, its `question`, `chosen`, `alternative`, `why` and
-  `reviewer_view`, read by `FeatureStory.Read` as the feature's page reads them, so the two never
-  disagree. One holds nothing up: answering early only means a send back comes early, and merging
-  the feature confirms those not answered, as before; a feature ready to merge with decisions not
-  answered is in the list beside them. `steps` are the owner's steps he can do now and `later`
-  those he cannot yet, each with `waits`, what it waits for in words, by `OwnerSteps.Of`, the one
-  rule the board places them by, see "The owner's steps" under "Cards"; by project and number.
+  `reviewer_view`, and `can_send_back`, its card's, whether the decision can be sent back yet, read
+  by `FeatureStory.Read` as the feature's page reads them, so the two never disagree. One holds
+  nothing up: answering early only means a send back comes early, and merging the feature confirms
+  those not answered, as before; a feature ready to merge with decisions not answered is in the list
+  beside them. `steps` are the owner's steps he can do now and `later` those he cannot yet, each
+  with `waits`, what it waits for in words, by `OwnerSteps.Of`, the one rule the board places them
+  by, see "The owner's steps" under "Cards"; by project and number.
   `count` is the own items, the cards, the stopped and refused cards, the stopped features, the
   failing projects, the decisions, the features, the cards waiting for answers, the setups, the
   features' decisions and the steps, plus one when `needs_relink`, the caller's link needing

@@ -838,6 +838,7 @@ function StoredDecision({
 				alternative: decision.alternative,
 				why: decision.why,
 				reviewer_view: decision.reviewer_view,
+				can_send_back: of.can_send_back,
 			};
 			return { shown, answered: decision.answer?.answer ?? null };
 		})().then(

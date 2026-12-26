@@ -2002,6 +2002,7 @@ export interface components {
             alternative: null | string;
             /** Format: date-time */
             at: string;
+            can_send_back: boolean;
             /** Format: int32 */
             card_number: number;
             card_title: string;

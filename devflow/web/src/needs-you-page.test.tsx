@@ -48,6 +48,7 @@ function featureDecision(
 		alternative: "Only on habits",
 		why: "The lists look the same",
 		reviewer_view: "Agrees: every list has one.",
+		can_send_back: true,
 		at: new Date(NOW - 20 * 60_000).toISOString(),
 		...overrides,
 	};
@@ -350,6 +351,28 @@ describe("a decision's page", () => {
 		expect(send).toHaveProperty("disabled", false);
 	});
 
+	test("a decision of a card not landed is only kept", async () => {
+		open(
+			`/devflow?item=${KEY}`,
+			list({ feature_decisions: [featureDecision({ can_send_back: false })] }),
+		);
+		expect(await title(QUESTION)).toBeTruthy();
+		const answer = within(main().getByRole("article", { name: "Your answer" }));
+		expect(
+			answer.getByRole("button", { name: "Keep the agent's choice" }),
+		).toBeTruthy();
+		// Send back is not offered, since the route would refuse it; a line says when it can be.
+		expect(answer.queryByRole("button", { name: "Send back" })).toBeNull();
+		expect(
+			answer.queryByRole("textbox", { name: "Or say what should change" }),
+		).toBeNull();
+		expect(
+			answer.getByText(
+				"It can be sent back once its card has landed in the feature's branch.",
+			),
+		).toBeTruthy();
+	});
+
 	test("the list's old key for a decision still opens it", async () => {
 		open(
 			`/devflow?item=decide/${PROJECT}/${RUN}/1`,
@@ -359,6 +382,47 @@ describe("a decision's page", () => {
 		expect(
 			main().getByRole("button", { name: "Keep the agent's choice" }),
 		).toBeTruthy();
+	});
+
+	test("an open decision read from its feature is sent back only once its card landed", async () => {
+		const loadCard = vi.fn(() =>
+			Promise.resolve({
+				feature: { number: 701, title: "Find your way around" },
+			} as CardStory),
+		);
+		const loadFeature = vi.fn(() =>
+			Promise.resolve({
+				number: 701,
+				title: "Find your way around",
+				cards: [
+					{
+						number: 710,
+						title: "One list of everything that needs you",
+						can_send_back: false,
+						decisions: [
+							{
+								run_id: RUN,
+								position: 1,
+								question: QUESTION,
+								chosen: "Show it on every list",
+								alternative: null,
+								why: null,
+								reviewer_view: null,
+								answer: null,
+							},
+						],
+					},
+				],
+			} as unknown as FeatureStory),
+		);
+		open(`/devflow?item=${KEY}`, list(), { loadCard, loadFeature });
+
+		expect(await title(QUESTION)).toBeTruthy();
+		const answer = within(main().getByRole("article", { name: "Your answer" }));
+		expect(
+			answer.getByRole("button", { name: "Keep the agent's choice" }),
+		).toBeTruthy();
+		expect(answer.queryByRole("button", { name: "Send back" })).toBeNull();
 	});
 
 	test("an answered decision the list no longer holds is read from its feature", async () => {

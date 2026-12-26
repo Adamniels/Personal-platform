@@ -51,6 +51,9 @@ export type ShownDecision = {
 	alternative: string | null;
 	why: string | null;
 	reviewer_view: string | null;
+	/** Whether its card can be sent back now: it landed in the feature's
+	 * branch. Before that it can only be kept, since the route would refuse. */
+	can_send_back: boolean;
 };
 
 /** How it was answered: kept, sent back, or confirmed by merging its
@@ -101,6 +104,11 @@ export function oldDecisionAt(
 	if (!/^\d+$/.test(position)) return null;
 	return { project, run, position: Number(position) };
 }
+
+/** What the answer card says in place of "Send back" before the decision's
+ * card has landed. */
+export const NOT_LANDED =
+	"It can be sent back once its card has landed in the feature's branch.";
 
 const said = (text: string | null) =>
 	text === null || text.trim() === "" ? null : text;
@@ -213,7 +221,8 @@ function Part({ label, children }: { label: string; children: ReactNode }) {
 
 /** The answer card while the decision is open, in the needs you outline:
  * "Keep the agent's choice", the primary, then "Or say what should change",
- * and "Send back", which can be pressed once something is written. */
+ * and "Send back", which can be pressed once something is written. Before its
+ * card has landed, a line says when it can be sent back in their place. */
 function YourAnswer({
 	decision,
 	onAnswered,
@@ -282,32 +291,37 @@ function YourAnswer({
 				>
 					Keep the agent's choice
 				</Button>
-				<form className={styles.change} onSubmit={sendBack}>
-					<TextArea
-						label="Or say what should change"
-						value={text}
-						rows={4}
-						readOnly={doing === "sent_back"}
-						onChange={(event) => setText(event.target.value)}
-					/>
-					<Button
-						type="submit"
-						kind="secondary"
-						busy={doing === "sent_back"}
-						busyLabel="Sending back…"
-						disabled={
-							doing === "fine" || text.trim() === "" || link !== "linked"
-						}
-						aria-describedby={line === null ? undefined : lineId}
-					>
-						Send back
-					</Button>
-					{line === null ? null : (
-						<p id={lineId} className={styles.none}>
-							{line}
-						</p>
-					)}
-				</form>
+				{decision.can_send_back ? null : (
+					<p className={styles.none}>{NOT_LANDED}</p>
+				)}
+				{!decision.can_send_back ? null : (
+					<form className={styles.change} onSubmit={sendBack}>
+						<TextArea
+							label="Or say what should change"
+							value={text}
+							rows={4}
+							readOnly={doing === "sent_back"}
+							onChange={(event) => setText(event.target.value)}
+						/>
+						<Button
+							type="submit"
+							kind="secondary"
+							busy={doing === "sent_back"}
+							busyLabel="Sending back…"
+							disabled={
+								doing === "fine" || text.trim() === "" || link !== "linked"
+							}
+							aria-describedby={line === null ? undefined : lineId}
+						>
+							Send back
+						</Button>
+						{line === null ? null : (
+							<p id={lineId} className={styles.none}>
+								{line}
+							</p>
+						)}
+					</form>
+				)}
 				{refused === null ? null : (
 					<p className={styles.refusal} role="alert">
 						{refused}
