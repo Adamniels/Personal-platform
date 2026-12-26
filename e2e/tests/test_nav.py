@@ -744,8 +744,10 @@ def test_the_phone_has_five_tabs(page: Page, invite_code: str, base_url: str):
     expect(page).to_have_url(f"{base_url}/settings")
     settings = links_bar(page).get_by_role("link", name="Settings", exact=True)
     expect(settings).to_have_attribute("aria-current", "page")
-    assert settings.evaluate(STYLE)["background"] == resolve(
-        page, "--text", "background-color"
+    # The menu redraws itself whole, so the tab read here may be replaced before
+    # its style is; to_have_css reads it again until it holds.
+    expect(settings).to_have_css(
+        "background-color", resolve(page, "--text", "background-color")
     )
 
 
