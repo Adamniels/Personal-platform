@@ -324,23 +324,41 @@ have theirs.
 Optional, per feature, like the display endpoint in "What a feature exposes for the front page" in
 `Core/docs/core-architecture.md`, and the nav bar's counterpart to it. A feature that can say
 "something here needs you" names an attention path under its own prefix in the registry, the key
-`attention`, and every page's nav bar draws the dot on that feature's link while the answer is yes.
+`attention`, and every page's nav bar marks that feature's part while the answer is yes: with its
+number where the answer counts something on the feature's own path, with the dot where it does not.
 
 ```
-GET <attention path>  ->  {"attention": true}  or  {"attention": false}
+GET <attention path>  ->  {"attention": true, "counts": {"/devflow": 3, "/devflow/running": 2}}
+                          {"attention": true}  or  {"attention": false}
 ```
 
 - Under the feature's `Api` policy, so it is the logged in person's own answer, with `401` and an
   empty body without a valid token, as any feature API answers.
 - From what the feature already has stored, never by computing anything heavy or calling anything,
-  and quickly: the nav gives it five seconds and then shows no dot.
-- It is the feature's own word for "something here needs you", decided by the feature. It carries
-  no count, since the nav shows a dot and never a number, and nothing meant for display.
+  and quickly: the nav gives it five seconds and then shows no dot and no number.
+- `attention` is the feature's own word for "something here needs you", decided by the feature.
+- `counts` is optional. Its keys are paths of the feature's own pages, its prefix or under it, as
+  its `sections` in the registry name them, and its values whole numbers from 1. A page with none
+  is left out, and an answer without `counts` means what it meant before counts existed: the dot or
+  nothing. The number of the feature's own path, its first page, is how many things need the
+  person, drawn on the part's row and tab in amber while `attention` is true; a number on any other
+  page is how many things are busy there, drawn plainly beside that page. The nav drops an entry
+  whose path is not the feature's own or whose number is not whole and from 1, and keeps the rest.
+- Numbers only, never words, and nothing else meant for display, so the menu decides how the
+  numbers look and what a screen reader hears, the same for every feature.
 
 The core passes the path along in `/api/nav` as `attention_url` and calls nothing. The nav bar asks
 it from the browser, with the person's session cookie, after it has drawn its links, and remembers
-the answer for a minute; a feature's page that changed the answer makes the bar ask again. How the
-bar does it is "Navigation" in `High-level/docs/platform-architecture.md`.
+the answer for a minute; a feature's page that changed the answer, or that shows a number which
+changed, makes the bar ask again. How the bar does it is "Navigation" in
+`High-level/docs/platform-architecture.md`.
+
+**Why it now carries a number.** At first it carried no count, since the nav showed a dot and never
+a number. The owner wants the number: a dot says only that something waits, and he works in the
+platform every day, so how many waits, and how many workers are busy, is what tells him whether to
+open the part now, from any page. The number stays the feature's own, read from what it stores, so
+the menu and the feature's page say the same: Dev flow's is the `count` of its waiting list, the
+one Waiting for you shows.
 
 **Why the browser asks and not the core.** The core asking on every `/api/nav` would make every
 page load of every page wait on every feature, and one slow feature would slow the whole platform's

@@ -759,7 +759,7 @@ def _devflow_link(page: Page):
     not it has the dot or a number, by its name."""
     return page.locator(
         "platform-nav .parts:visible > li > .row, platform-nav .links:visible > li > a"
-    ).filter(has=page.locator(".label", has_text=re.compile("^Dev flow$")))
+    ).filter(has=page.locator(".label", has_text=re.compile("^Dev flow(,|$)")))
 
 
 def _forget_attention(page: Page) -> None:
@@ -805,7 +805,11 @@ def test_the_nav_shows_no_dot_when_nothing_waits(
     _runners(world)
     devflow_world(world)
     _connect_and_read(page, base_url)
-    _forget_attention(page)
+    # Dev flow's page asks the nav again once it has its counts, so it is left
+    # first, and what that answer left remembered forgotten before the front
+    # page's nav runs, so the answer caught is the front page's own.
+    page.goto("about:blank")
+    page.add_init_script("try { sessionStorage.clear() } catch {}")
 
     with page.expect_response(
         lambda r: r.url.endswith("/devflow/api/attention")
@@ -2405,6 +2409,50 @@ def test_i_merge_a_card_from_the_list(
     page.goto(f"/devflow/projects/{project}")
     expect(_board_cell(page, "On their own", "Done")).to_contain_text(f"#{CARD}")
     expect(_board_card(page, CARD)).to_contain_text("Merged ·")
+
+
+def test_the_menu_follows_what_the_page_counts(
+    page: Page, invite_code: str, base_url: str, devflow_world, viewport: str
+):
+    register_and_log_in(page, invite_code, base_url)
+    _built_card(page, base_url, devflow_world)
+    pull = _opened(page)
+    # What the menu remembered from before the card was built is older than
+    # the page: the page itself makes it ask again once it has its count.
+    page.goto("/devflow")
+    page.evaluate("window.e2eNotReloaded = true")
+
+    # The page and the menu say the same: one waits for you.
+    expect(page.get_by_role("tab", name="Waiting for you 1")).to_be_visible()
+    link = _devflow_link(page)
+    expect(link.locator(".count")).to_have_text("1")
+    expect(link).to_have_accessible_name("Dev flow, 1 needs you")
+    if viewport == "desktop":
+        waiting = page.locator("platform-nav .pages a[href='/devflow']")
+        expect(waiting.locator(".num")).to_have_text("1")
+    else:
+        expect(page.locator("platform-nav #page-select option").first).to_have_text(
+            "Waiting for you (1)"
+        )
+
+    _waiting_card(page).get_by_role("button", name="Merge").click()
+    page.get_by_role("dialog", name=f"Merge #{pull['number']} into main?").get_by_role(
+        "button", name="Merge"
+    ).click()
+    expect(page.get_by_text(f"Merged #{pull['number']}")).to_be_visible()
+
+    # Nothing waits now, on the page and in the menu, without a reload.
+    expect(page.get_by_role("tab", name="Waiting for you", exact=True)).to_be_visible()
+    expect(link.locator(".count")).to_have_count(0)
+    expect(link.locator(".dot")).to_have_count(0)
+    expect(link).to_have_accessible_name("Dev flow")
+    if viewport == "desktop":
+        expect(waiting.locator(".num")).to_have_count(0)
+    else:
+        expect(page.locator("platform-nav #page-select option").first).to_have_text(
+            "Waiting for you"
+        )
+    assert page.evaluate("window.e2eNotReloaded === true")
 
 
 def _board_menu(page: Page, number: int) -> Locator:

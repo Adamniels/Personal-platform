@@ -2736,8 +2736,10 @@ first, a head that moved and GitHub not answering among them, still waits for th
 ten seconds as the refresh route does, since it says the project was read again. Why is "Acting
 from the page" in `docs/devflow-architecture.md`. After an action the page dispatches
 `platform-nav-attention` on `window`, once the result shows and after a refusal, so the nav bar
-asks `GET /devflow/api/attention` again and its dot follows; a refusal can change the answer too,
-an expired link among them. It is `askNavAgain` in `web/src/nav-attention.ts`.
+asks `GET /devflow/api/attention` again and its dot or its numbers follow; a refusal can change the
+answer too, an expired link among them. It is `askNavAgain` in `web/src/nav-attention.ts`. The page
+also asks it again whenever its own waiting `count` or its busy workers change, and once when it
+first has them, `useNavFollows` there, so the menu and the page never disagree while it is open.
 
 ## Watching branches
 
