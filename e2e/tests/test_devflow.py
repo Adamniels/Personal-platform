@@ -7423,7 +7423,7 @@ def test_project_board_shows_its_lanes(
         expect(board.get_by_role("list", name="Columns")).to_be_hidden()
     expect(
         page.get_by_text(
-            "11 cards: 1 being built, 1 needs you, 3 queued, 4 in backlog, 2 done."
+            "11 cards: 1 being built, 1 needs you, 4 queued, 3 in backlog, 2 done."
         )
     ).to_be_visible()
 
@@ -7456,20 +7456,25 @@ def test_project_board_shows_its_lanes(
     expect(second).to_contain_text("#72")
     expect(second).to_contain_text("Waits for #71, earlier in the feature")
 
-    # The feature not started: its issues in Backlog, my step waiting.
+    # The feature not started: its issue in Backlog, and last the whole
+    # feature, waiting for its cards.
     _board_column(page, "Backlog")
     expect(lanes.nth(1).locator("header")).to_contain_text("Not started")
-    # And last the whole feature, waiting for its cards.
     backlog = _board_cell(page, "Feature #80", "Backlog")
-    expect(backlog.get_by_role("listitem")).to_have_count(3)
+    expect(backlog.get_by_role("listitem")).to_have_count(2)
     expect(backlog.get_by_role("listitem").last).to_contain_text("Waits for its cards")
     expect(_board_card(page, 81)).to_contain_text("Not started")
     # An issue that is no card links to GitHub, having no card's page.
     expect(_board_card(page, 81).get_by_role("link", name="#81")).to_have_attribute(
         "href", "https://github.com/Adamniels/Personal-platform/issues/81"
     )
-    expect(_board_card(page, 82)).to_contain_text("Waits for #81")
-    expect(_board_card(page, 82)).to_contain_text("Your step")
+    # My step, blocked by that issue, cannot be done yet, so it is in Queued,
+    # not in Needs you.
+    _board_column(page, "Queued")
+    step = _board_cell(page, "Feature #80", "Queued")
+    expect(step).to_contain_text("#82")
+    expect(step).to_contain_text("Waits for The setup run tries its recipe")
+    expect(step).to_contain_text("Your step")
 
     # The finished feature: one line, folded, with Merged and its date.
     _board_column(page, "Done")
@@ -10606,23 +10611,17 @@ def test_the_list_holds_one_of_each_and_what_comes_later_apart(
     )
     assert given.status == 200, given.text()
     _read(page, base_url, project)
-    _fake_read(
-        page,
-        base_url,
-        project,
-        [
-            _ready(61),
-            _ready(63),
-            _ready(CARD),
-            _thin(22, THIN),
-            {
-                "number": 23,
-                "outcome": "questions",
-                "questions": QUESTIONS,
-                "missing": [],
-            },
-        ],
-    )
+    # Each card is read before anything is built, in the queue's order: a card
+    # on its own alone, the feature's cards together under its parent.
+    asked = {"number": 23, "outcome": "questions", "questions": QUESTIONS}
+    for number, cards in (
+        (22, [_thin(22, THIN)]),
+        (23, [{**asked, "missing": []}]),
+        (60, [_ready(61), _ready(63)]),
+        (CARD, [_ready(CARD)]),
+    ):
+        read = _fake_read(page, base_url, project, cards)
+        assert read["card"] == number, read
 
     # The two cards Dev flow builds now: one stops, the other passes its check,
     # its CI and its review, and waits for my merge, as a new project's pull
@@ -10664,4 +10663,13 @@ def test_the_list_holds_one_of_each_and_what_comes_later_apart(
     expect(later).to_contain_text("Waits for Read the sub-issues")
     expect_page_count(page, "/devflow", "Needs you", 6)
     _looks_right(page)
-    capture(page, "needs-you-list")
+    # The window as tall as the page, so the phone's fixed tab bar is at its
+    # foot in the picture rather than over what comes later.
+    size = page.viewport_size
+    tall = page.evaluate("() => document.documentElement.scrollHeight")
+    page.set_viewport_size(
+        {"width": size["width"], "height": max(size["height"], tall)}
+    )
+    SCREENSHOTS.mkdir(exist_ok=True)
+    page.screenshot(path=str(SCREENSHOTS / f"needs-you-list-{viewport}.png"))
+    page.set_viewport_size(size)
