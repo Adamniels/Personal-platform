@@ -235,7 +235,6 @@ export function StudySession({
 							: nextDueSentence(state.nextDue, state.asOf)}
 					</p>
 					<p className={styles.links}>
-						<AppLink href="/review">Back to Study</AppLink>
 						<AppLink href="/review/cards">Go to Cards</AppLink>
 					</p>
 				</div>

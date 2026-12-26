@@ -15,62 +15,98 @@ function openAt(path: string) {
 	openOver(path, fakePlatform());
 }
 
-function selectedTab() {
-	return screen
-		.getAllByRole("tab")
-		.find((tab) => tab.getAttribute("aria-selected") === "true");
+/** The page's one h1. */
+function title() {
+	const titles = screen.getAllByRole("heading", { level: 1 });
+	expect(titles).toHaveLength(1);
+	return titles[0] as HTMLElement;
 }
+
+/** Goes to a page as <platform-nav> does when one of its links is pressed. */
+function fromMenu(path: string) {
+	act(() => {
+		window.dispatchEvent(
+			new CustomEvent("platform-nav-go", {
+				cancelable: true,
+				detail: { path },
+			}),
+		);
+	});
+}
+
+const STUDY_LINE =
+	"Cards that come back to you, so what you mark as worth remembering sticks.";
 
 afterEach(cleanup);
 
-describe("the address decides the tab, and a tab changes the address", () => {
-	test("the three tabs render, in order", () => {
-		openAt("/review");
+describe("the address decides the section, and the page starts with its name", () => {
+	test("each section has its own h1 and no tabs", async () => {
+		for (const [path, name, empty] of [
+			["/review", "Study", "Nothing due"],
+			["/review/cards", "Cards", "Make a deck first"],
+			["/review/decks", "Decks", "No decks yet"],
+			["/review/cards/", "Cards", "Make a deck first"],
+		] as const) {
+			openAt(path);
 
-		expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-			"Study",
-			"Cards",
-			"Decks",
-		]);
+			expect(title().textContent).toBe(name);
+			const main = screen.getByRole("main", { name });
+			expect(await within(main).findByText(empty)).toBeTruthy();
+			// The menu is the way between the sections: no tabs, and a page of
+			// the menu has no path.
+			expect(screen.queryAllByRole("tab")).toEqual([]);
+			expect(screen.queryByRole("tablist")).toBeNull();
+			expect(
+				screen.queryByRole("navigation", { name: "Where you are" }),
+			).toBeNull();
+			expect(document.title).toBe(`${name} · Review · Platform`);
+			// The line about review is on Study alone.
+			expect(screen.queryByText(STUDY_LINE) !== null).toBe(name === "Study");
+			cleanup();
+		}
 	});
 
-	test.each([
-		["/review", "Study", "Nothing due"],
-		["/review/study", "Study", "Nothing due"],
-		["/review/cards", "Cards", "Make a deck first"],
-		["/review/decks", "Decks", "No decks yet"],
-		["/review/cards/", "Cards", "Make a deck first"],
-	])("%s selects %s", async (path, tab, empty) => {
-		openAt(path);
+	test("a study session is under Study, with the path back", async () => {
+		openAt("/review/study");
 
-		expect(selectedTab()?.textContent).toBe(tab);
+		expect(title().textContent).toBe("Session");
+		const path = within(
+			screen.getByRole("navigation", { name: "Where you are" }),
+		);
+		const study = path.getByRole("link", { name: "Study" });
+		expect(study.getAttribute("href")).toBe("/review");
+		expect(path.getByRole("listitem", { current: "page" }).textContent).toBe(
+			"/Session",
+		);
+		expect(screen.queryByText(STUDY_LINE)).toBeNull();
 		expect(
-			await within(screen.getByRole("tabpanel")).findByText(empty),
+			await within(screen.getByRole("main")).findByText("Nothing due"),
 		).toBeTruthy();
+
+		fireEvent.click(study);
+		expect(window.location.pathname).toBe("/review");
+		expect(title().textContent).toBe("Study");
 	});
 
-	test("a tab changes the address, and Back returns to the previous one", async () => {
+	test("the menu changes the address, the focus follows, and Back returns", async () => {
 		openAt("/review/decks");
 
-		fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
-
+		fromMenu("/review/cards");
 		expect(window.location.pathname).toBe("/review/cards");
-		expect(selectedTab()?.textContent).toBe("Cards");
+		expect(document.activeElement).toBe(title());
+		expect(title().textContent).toBe("Cards");
 
-		fireEvent.click(screen.getByRole("tab", { name: "Study" }));
-
-		expect(window.location.pathname).toBe("/review");
-		expect(selectedTab()?.textContent).toBe("Study");
+		fromMenu("/review");
+		expect(title().textContent).toBe("Study");
 
 		window.history.back();
-
 		await waitFor(() => expect(window.location.pathname).toBe("/review/cards"));
-		await waitFor(() => expect(selectedTab()?.textContent).toBe("Cards"));
+		await waitFor(() => expect(title().textContent).toBe("Cards"));
+		expect(document.activeElement).toBe(title());
 
 		window.history.back();
-
 		await waitFor(() => expect(window.location.pathname).toBe("/review/decks"));
-		await waitFor(() => expect(selectedTab()?.textContent).toBe("Decks"));
+		await waitFor(() => expect(title().textContent).toBe("Decks"));
 	});
 
 	test.each(["/review/nonsense", "/review/cards/deeper"])(
@@ -78,26 +114,12 @@ describe("the address decides the tab, and a tab changes the address", () => {
 		(path) => {
 			openAt(path);
 
-			expect(selectedTab()).toBeUndefined();
-			expect(screen.queryByRole("tabpanel")).toBeNull();
+			expect(title().textContent).toBe("Not found");
 			expect(screen.getByText("There is no such section")).toBeTruthy();
 			const back = screen.getByRole("link", { name: "Go to Study" });
 			expect(back.getAttribute("href")).toBe("/review");
 		},
 	);
-
-	test("the page names itself", () => {
-		openAt("/review");
-
-		expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-			"Review",
-		);
-		expect(
-			screen.getByText(
-				"Cards that come back to you, so what you mark as worth remembering sticks.",
-			),
-		).toBeTruthy();
-	});
 });
 
 describe("the top bar names the section", () => {
@@ -113,12 +135,12 @@ describe("the top bar names the section", () => {
 		document.body.append(document.createElement("platform-nav"));
 	}
 
-	test("the crumb is Review and the section, and follows a tab", async () => {
+	test("the crumb is Review and the section, and follows the menu", async () => {
 		withNav();
 		openAt("/review");
 
 		expect(crumb()).toBe("Review / Study");
-		fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
+		fromMenu("/review/cards");
 		await waitFor(() => expect(crumb()).toBe("Review / Cards"));
 	});
 
@@ -186,13 +208,9 @@ describe("the menu marks the section and opens it", () => {
 
 		expect(go("/review/decks")).toBe(true);
 		expect(window.location.pathname).toBe("/review/decks");
-		await waitFor(() =>
-			expect(
-				screen
-					.getByRole("tab", { name: "Decks" })
-					.getAttribute("aria-selected"),
-			).toBe("true"),
-		);
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "Decks" }),
+		).toBeTruthy();
 	});
 
 	test("a link elsewhere is left to the browser", () => {

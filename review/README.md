@@ -277,8 +277,12 @@ build it with the rest, see `design/ui/README.md`. It is the memory centre's sta
 "Navigation" in `High-level/docs/platform-architecture.md`, with `<platform-nav current="review">`,
 and its content sits in `<main class="page">`.
 
-The page is an `h1`, "Review", a line under it, then the package's `Tabs`, one per section, each
-with its own address. The page names its section in the top bar's crumb, "Review / Cards", setting
+Each section is a page of Review in the menu, which is the only way between them, each with its own
+address. A page starts with the package's `PageHeader`, `src/page-header.tsx`: its `h1` is the
+section's name, which names the page's `main` and the browser tab, "Cards · Review · Platform",
+and Study alone carries the line "Cards that come back to you, so what you mark as worth
+remembering sticks." under it. Going to another page scrolls to the top and moves the focus to its
+title, `usePageArrival`. The page names its section in the top bar's crumb, "Review / Cards", setting
 the `crumb` attribute of its `<platform-nav>` from `src/app.tsx`, a study session's being "Review /
 Study":
 
@@ -288,16 +292,17 @@ Study":
 | Cards   | `/review/cards` |
 | Decks   | `/review/decks` |
 
-`/review/study` is the address of a study session, see "Studying" below, and shows the Study tab.
-The address is the state, through the History API and no router library (`src/address.ts`): a tab
-pushes its section's address, Back and Forward come back as `popstate`, and an address that names no
-section shows a not found state under the tabs. The list of sections lives in `src/sections.ts`,
+`/review/study` is the address of a study session, see "Studying" below, a page under Study: its
+title is "Session", with the path "Study / Session" back. The address is the state, through the
+History API and no router library (`src/address.ts`): the menu's pages and the path's link push
+their address, Back and Forward come back as `popstate`, and an address that names no section
+shows a not found state. The list of sections lives in `src/sections.ts`,
 what each shows in `src/app.tsx`, and the addresses the service answers the page for in
 `src/Review/Pages/PageEndpoints.cs`; the sections and the addresses change together.
 
 ### Studying
 
-`src/study/`. The Study tab, at `/review`, is the start view: an `h2` with how many cards are due
+`src/study/`. Study, at `/review`, is the start view: an `h2` with how many cards are due
 ("12 cards due"), Start everything, the tab's one primary action, then two `Card`s, By deck and By
 topic, each row a deck's or a topic's name, its due count as a `Badge`, and a secondary Start. A
 deck or topic with nothing due is not listed. The counts come from one call, the queue without a
@@ -339,7 +344,7 @@ next due. Leaving needs no confirmation: every grade is already saved.
 
 Finished, the session says "Done for now", how many were reviewed in it, and when the next card is
 due, the minutes counted up under an hour so a card graded Again a moment ago reads "in 1 minute",
-with links to Study and Cards. A session that finds nothing due at the start says so as the start
+with a link to Cards; the path is the way back to Study. A session that finds nothing due at the start says so as the start
 view does.
 
 On a 390px phone the four grades sit in one row fixed above the bottom tab bar, within thumb reach,
