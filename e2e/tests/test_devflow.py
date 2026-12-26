@@ -6383,12 +6383,13 @@ def test_a_finished_feature_gets_its_pull_request(
     assert workers.status == 200, workers.text()
     assert workers.json()["held"] is None
 
-    # The feature's page links to its pull request and says it is reviewed as a
-    # whole next.
+    # The feature's page says it is reviewed as a whole next, and links to its
+    # pull request under its technical details.
     page.goto(f"/devflow/projects/{project}/features/60")
     feature = _feature_header(page)
     expect(feature).to_contain_text("Reviewing")
-    link = feature.get_by_role("link", name=f"Pull request #{pull['number']}")
+    expect(_current_step(page)).to_contain_text("Checked and reviewed")
+    link = _technical(page).get_by_role("link", name=f"Pull request #{pull['number']}")
     expect(link).to_have_attribute("href", pull["url"])
     _look(page, "devflow-feature-pull-request")
 
@@ -7461,7 +7462,11 @@ def test_a_feature_is_followed_to_done(
     expect(_feature_header(page)).to_contain_text(
         "Merged into main, and every step is done."
     )
-    expect(_way(page).locator('[data-state="done"]')).to_have_count(5)
+    expect(
+        page.get_by_role("list", name="The way to done").locator(
+            ':scope > li[data-state="done"]'
+        )
+    ).to_have_count(5)
     expect(_current_step(page)).to_have_count(0)
 
 

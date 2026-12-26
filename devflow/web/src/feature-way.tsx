@@ -144,16 +144,18 @@ export function wayOf(project: string, story: FeatureStory): WayStep[] {
 
 	const steps: WayStep[] = [];
 	const inLine = `${landed} of ${counted.length} ${counted.length === 1 ? "card is" : "cards are"} in`;
+	const builtDone =
+		blocking === undefined ||
+		PAST_BUILDING.includes(story.state) ||
+		story.merge !== null;
 	steps.push({
 		key: "built",
 		title: "Built",
-		state:
-			blocking === undefined ||
-			PAST_BUILDING.includes(story.state) ||
-			story.merge !== null
-				? "done"
-				: "current",
-		...builtHolder(project, blocking, inLine),
+		state: builtDone ? "done" : "current",
+		// Done, it says how many are in and nothing of a card left behind.
+		...(builtDone
+			? { holder: "agent", line: inLine }
+			: builtHolder(project, blocking, inLine)),
 	});
 
 	const checkedDone = merged || story.merge !== null;

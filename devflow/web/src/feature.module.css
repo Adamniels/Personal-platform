@@ -198,12 +198,19 @@
 /* The screenshots by card, a grid of cards' sections. */
 .shots {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
 	gap: var(--space-4);
 }
 
-/* On phone the state and Send back drop to a second line, under the title. */
-@media (max-width: 639.98px) {
+/* The cards' list measures its own width, since it stands in the side column
+ * beside the way to done. */
+.rows {
+	container-type: inline-size;
+}
+
+/* Where the list is narrow, on phone and in the side column, the state and
+ * Send back drop to a second line, under the title. */
+@container (max-width: 559.98px) {
 	.rowHead {
 		grid-template-columns: auto minmax(0, 1fr);
 	}

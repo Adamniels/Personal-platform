@@ -1626,6 +1626,14 @@ describe("the way to done", () => {
 		).toBeTruthy();
 	});
 
+	test("a feature past its building has Built done, saying nothing of a card left behind", async () => {
+		open({ loadFeature: () => Promise.resolve(ready()) });
+		const { steps } = await way();
+		expect(steps[0]?.dataset.state).toBe("done");
+		expect(steps[0]?.textContent).toContain("1 of 2 cards are in");
+		expect(steps[0]?.textContent).not.toContain("#40");
+	});
+
 	test("leaves out Your decisions when there never was one", async () => {
 		const none = offered();
 		for (const card of none.cards) card.decisions = [];
