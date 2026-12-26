@@ -104,9 +104,16 @@ def drawn(page: Page) -> None:
 
 
 def y_of(locator: Locator) -> float:
-    box = locator.bounding_box()
-    assert box is not None
-    return box["y"]
+    """Where the element is. The menu draws itself anew whenever an attribute
+    of it changes, so the element found can be gone before its box is read;
+    then it is found again, in its new drawing."""
+    for _ in range(20):
+        expect(locator).to_be_visible()
+        box = locator.bounding_box()
+        if box is not None:
+            return box["y"]
+        locator.page.wait_for_timeout(50)
+    raise AssertionError("the element never had a box")
 
 
 def mark_the_window(page: Page) -> None:
