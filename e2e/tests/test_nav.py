@@ -200,7 +200,10 @@ def in_order(page: Page, features: list[str]) -> list[str]:
 
 
 def item(page: Page, name: str) -> Locator:
-    return items(page).filter(has_text=re.compile(rf"^{re.escape(name)}$"))
+    """A part's row or tab by its name, whatever number it carries."""
+    return items(page).filter(
+        has=page.locator(".label", has_text=re.compile(rf"^{re.escape(name)}(,|$)"))
+    )
 
 
 def marked(locator: Locator) -> None:

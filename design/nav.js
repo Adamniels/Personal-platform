@@ -52,9 +52,15 @@
 //
 // Once it has drawn, it asks each feature that names an attention address,
 // `attention_url` in /api/nav, whether something there needs the person, and
-// draws the dot on that feature's row and tab when the answer is
-// {"attention": true}. It never waits for these to draw, and any failure is
-// no dot and nothing shown. An answer is remembered for a minute in the tab's
+// how many things, by page: {"attention": true, "counts": {"/devflow": 3}}.
+// While the answer is true, the feature's row and tab carry the amber number
+// of the feature's own path, its first page, or the dot where there is none;
+// each of its pages in the menu, and in the phone's select, carries its own
+// number in plain text. A count whose path is not the feature's own, or
+// whose number is not whole and from 1, is left out. The menu decides how
+// the numbers look and what a reader hears: on the first page "3 need you",
+// on any other "2 busy". It never waits for these to draw, and any failure is
+// no dot, no number and nothing shown. An answer is remembered for a minute in the tab's
 // sessionStorage, and a page that changed what needs the person dispatches
 // `platform-nav-attention` on window to make the bar forget and ask again.
 // See "The attention endpoint" in High-level/docs/feature-contract.md.
@@ -348,7 +354,7 @@
       background: var(--surface-2);
       color: var(--text);
     }
-    .row > span:not(.dot) {
+    .row > span:not(.dot, .count) {
       flex: 1;
       min-width: 0;
       overflow: hidden;
@@ -374,6 +380,27 @@
       flex: none;
       box-shadow: none;
     }
+    /* How many things need the person, on a part's row, before its chevron:
+       amber, 22px high, in the mono font, "99+" past 99. Its words are the
+       row's name, so it is hidden from a reader. */
+    .count {
+      box-sizing: border-box;
+      flex: none;
+      min-width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 6px;
+      border-radius: var(--radius-full);
+      background: var(--accent);
+      color: var(--on-accent);
+      font-family: var(--font-mono);
+      font-size: var(--text-mono-size);
+      line-height: 1;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
     /* A part's pages, under it, each a 36px row with its text in line with
        the part's name; the page that is open on --surface-3. */
     .pages {
@@ -388,12 +415,28 @@
       height: 36px;
       display: flex;
       align-items: center;
+      gap: var(--space-2);
       padding: 0 var(--space-3) 0 calc(2 * var(--space-3) + 20px);
       border-radius: var(--radius-sm);
       color: var(--text-2);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .pages a .name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* A page's number, plain: the part's row holds the amber one. */
+    .pages a .num {
+      flex: none;
+      color: var(--text-3);
+      font-family: var(--font-mono);
+      font-size: var(--text-mono-size);
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
     }
     .pages a:hover {
       background: var(--surface-2);
@@ -536,6 +579,12 @@
     .email {
       white-space: nowrap;
     }
+    /* The words for a number, read out with the name and never shown. */
+    .said {
+      font-size: 0;
+      line-height: 0;
+      vertical-align: top;
+    }
     /* Read out, never shown. */
     .unseen {
       position: absolute;
@@ -672,6 +721,13 @@
         right: auto;
         left: calc(50% + var(--space-2));
       }
+      /* And so does the number, ringed in the bar's fill as the dot is. */
+      .links > li > a .count {
+        position: absolute;
+        top: 2px;
+        left: calc(50% + 6px);
+        box-shadow: 0 0 0 2px var(--surface);
+      }
       .links.folded > .overflow {
         display: none;
       }
@@ -700,31 +756,59 @@
   const isAttentionPath = (path, feature) =>
     isLocalPath(path) && path.startsWith(`${feature}/`);
 
-  // The answer an attention address gave, when it is exactly
-  // {"attention": true|false}; anything else is undefined, which is no dot.
-  const attentionOf = (body) => {
+  // A path of the feature's own pages: its own or one under it.
+  const isOwnPath = (path, feature) =>
+    isLocalPath(path) && (path === feature || path.startsWith(`${feature}/`));
+
+  // What a feature's counts say, by the path of its page: only the entries
+  // whose path is the feature's own and whose number is whole and from 1.
+  // Anything else, the whole of it or one entry, is left out, which shows no
+  // number there and never an error.
+  const countsOf = (counts, feature) => {
+    const kept = {};
+    if (counts === null || typeof counts !== "object" || Array.isArray(counts)) {
+      return kept;
+    }
+    for (const [path, count] of Object.entries(counts)) {
+      if (isOwnPath(path, feature) && Number.isSafeInteger(count) && count >= 1) {
+        kept[path] = count;
+      }
+    }
+    return kept;
+  };
+
+  // The answer an attention address gave, when it is {"attention": true|false}
+  // with, optionally, "counts": {path: number}: {attention, counts}, the
+  // counts those countsOf keeps for `feature`, the feature's path. Anything
+  // else is undefined, which is no dot and no number.
+  const attentionOf = (body, feature) => {
     if (body === null || typeof body !== "object" || Array.isArray(body)) {
       return undefined;
     }
     const keys = Object.keys(body);
-    if (keys.length !== 1 || keys[0] !== "attention") {
+    const known = (key) => key === "attention" || key === "counts";
+    if (!keys.includes("attention") || !keys.every(known)) {
       return undefined;
     }
-    return typeof body.attention === "boolean" ? body.attention : undefined;
+    if (typeof body.attention !== "boolean") {
+      return undefined;
+    }
+    return { attention: body.attention, counts: countsOf(body.counts, feature) };
   };
 
   // The answer remembered for the address, while it is under a minute old.
   // Storage that is blocked or holds something else remembers nothing.
-  const remembered = (path) => {
+  const remembered = (path, feature) => {
     try {
       const stored = JSON.parse(sessionStorage.getItem(ATTENTION_KEY + path));
       const age = Date.now() - stored?.at;
-      if (
-        typeof stored?.attention === "boolean" &&
-        age >= 0 &&
-        age < ATTENTION_KEPT_MS
-      ) {
-        return stored.attention;
+      if (age >= 0 && age < ATTENTION_KEPT_MS) {
+        return attentionOf(
+          stored.counts === undefined
+            ? { attention: stored.attention }
+            : { attention: stored.attention, counts: stored.counts },
+          feature,
+        );
       }
     } catch {
       // Nothing usable is stored.
@@ -732,11 +816,15 @@
     return undefined;
   };
 
-  const remember = (path, attention) => {
+  const remember = (path, answer) => {
     try {
       sessionStorage.setItem(
         ATTENTION_KEY + path,
-        JSON.stringify({ attention, at: Date.now() }),
+        JSON.stringify({
+          attention: answer.attention,
+          counts: answer.counts,
+          at: Date.now(),
+        }),
       );
     } catch {
       // Storage is blocked: the next page asks again.
@@ -816,10 +904,12 @@
     }
   };
 
-  // Asks the address, as the person, and answers true, false, or undefined
-  // for any failure: a status other than 200, a redirect, a body that is not
-  // the shape, a network error or no answer within ATTENTION_TIMEOUT_MS.
-  const askAttention = async (path) => {
+  // Asks the address, as the person, and answers {attention, counts}, or
+  // undefined for any failure: a status other than 200, a redirect, a body
+  // that is not the shape, a network error or no answer within
+  // ATTENTION_TIMEOUT_MS. `feature` is the feature's path, which its counts
+  // must be under.
+  const askAttention = async (path, feature) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ATTENTION_TIMEOUT_MS);
     try {
@@ -832,7 +922,7 @@
       if (response.status !== 200) {
         return undefined;
       }
-      return attentionOf(await response.json());
+      return attentionOf(await response.json(), feature);
     } catch {
       return undefined;
     } finally {
@@ -840,19 +930,89 @@
     }
   };
 
-  // Gives a feature's tab or row the dot and its words, or takes them away.
-  // Its name is the label, written when it was drawn.
-  const markAttention = (link, on) => {
-    const name = link.querySelector(".label").textContent;
-    link.querySelector(".dot")?.remove();
-    // Colour is never the only signal: the dot has words for a reader.
-    link.setAttribute("aria-label", on ? `${name}, needs you` : name);
-    if (on) {
-      // Before a part's chevron, which stays at the row's end.
-      link.insertBefore(
-        element("span", { class: "dot", "aria-hidden": "true" }),
-        link.querySelector(".chevron"),
-      );
+  // The words a reader hears after a name for its number, ", 3 need you",
+  // never shown: inside the name, at no size, so the name reads as one,
+  // with no space before the comma, as hidden text out of the flow would.
+  const said = (words) => text("span", "said", `, ${words}`);
+
+  // A number as the menu shows it: past 99, "99+".
+  const shownCount = (count) => (count > 99 ? "99+" : String(count));
+
+  // What a reader hears after a name for a number: on the part's own page,
+  // its first, how many need the person; on any other page, how many are
+  // busy there, as Running now's workers are.
+  const countWords = (count, own) => {
+    if (!own) {
+      return `${count} busy`;
+    }
+    return count === 1 ? "1 needs you" : `${count} need you`;
+  };
+
+  // Gives a feature's tab or row what its answer says, or takes it away: the
+  // amber number of its own path, its first page, while something there
+  // needs the person, else the dot while the feature says something does
+  // without a number, else nothing. Its name is the label, written when it
+  // was drawn, and its path data-part.
+  const markAttention = (link, answer) => {
+    const label = link.querySelector(".label");
+    for (const old of link.querySelectorAll(".dot, .count, .said")) {
+      old.remove();
+    }
+    const name = label.textContent;
+    const count = answer?.attention ? answer.counts[link.dataset.part] : undefined;
+    // Before a part's chevron, which stays at the row's end.
+    const chevron = link.querySelector(".chevron");
+    // Colour is never the only signal: the dot and the number have words
+    // for a reader. The number's are read out after the name, in its label,
+    // rather than an aria-label, which must hold the text that shows, and
+    // the number itself is hidden from the reader.
+    if (count !== undefined) {
+      link.removeAttribute("aria-label");
+      label.append(said(countWords(count, true)));
+      const shown = text("span", "count", shownCount(count));
+      shown.setAttribute("aria-hidden", "true");
+      link.insertBefore(shown, chevron);
+    } else if (answer?.attention) {
+      link.setAttribute("aria-label", `${name}, needs you`);
+      link.insertBefore(element("span", { class: "dot", "aria-hidden": "true" }), chevron);
+    } else {
+      link.setAttribute("aria-label", name);
+    }
+  };
+
+  // Gives one of a part's pages, its link in the menu or its option in the
+  // phone's select, the number its answer has for it, or takes it away: in
+  // plain text after the name, and for the option in brackets, "Waiting for
+  // you (3)". Its name is data-name, its path data-page, and data-own is set
+  // on the part's first page, whose number is what needs the person.
+  const markPage = (node, answer) => {
+    const { name, page } = node.dataset;
+    const count = answer?.counts[page];
+    if (node.tagName === "OPTION") {
+      node.textContent = count === undefined ? name : `${name} (${shownCount(count)})`;
+      return;
+    }
+    for (const old of node.querySelectorAll(".num, .said")) {
+      old.remove();
+    }
+    if (count === undefined) {
+      return;
+    }
+    node
+      .querySelector(".name")
+      .append(said(countWords(count, node.dataset.own !== undefined)));
+    const num = text("span", "num", shownCount(count));
+    num.setAttribute("aria-hidden", "true");
+    node.append(num);
+  };
+
+  // Draws an answer on a node that carries data-attention: a page's when it
+  // has data-page, else a part's.
+  const drawAnswer = (node, answer) => {
+    if (node.dataset.page !== undefined) {
+      markPage(node, answer);
+    } else {
+      markAttention(node, answer);
     }
   };
 
@@ -1056,11 +1216,12 @@
       this.#updateAttention(false);
     }
 
-    // The attention addresses of the features the bar lists.
+    // The attention addresses of the features the bar lists, each with the
+    // feature's path, which its counts must be under.
     #attentionPaths() {
       return this.#entries()
-        .map((entry) => entry.attentionUrl)
-        .filter((path) => path !== undefined);
+        .filter((entry) => entry.attentionUrl !== undefined)
+        .map((entry) => [entry.attentionUrl, entry.path]);
     }
 
     // Draws what each attention address answers: the remembered answer while
@@ -1068,18 +1229,18 @@
     // the others. `again` forgets what was remembered first, for a page that
     // dispatched ATTENTION_EVENT.
     #updateAttention(again) {
-      for (const path of this.#attentionPaths()) {
+      for (const [path, feature] of this.#attentionPaths()) {
         if (again) {
           forget(path);
         }
-        const known = remembered(path);
+        const known = remembered(path, feature);
         if (known !== undefined) {
           this.#setAttention(path, known);
           continue;
         }
         const question = (this.#asked.get(path) ?? 0) + 1;
         this.#asked.set(path, question);
-        askAttention(path).then((answer) => {
+        askAttention(path, feature).then((answer) => {
           // A later question was asked meanwhile: its answer is the one.
           if (this.#asked.get(path) !== question) {
             return;
@@ -1093,7 +1254,7 @@
     }
 
     #setAttention(path, answer) {
-      if (this.#attention.get(path) === answer) {
+      if (JSON.stringify(this.#attention.get(path)) === JSON.stringify(answer)) {
         return;
       }
       if (answer === undefined) {
@@ -1101,11 +1262,12 @@
       } else {
         this.#attention.set(path, answer);
       }
-      // Only the links it is about change, in place: drawing the bar again
-      // would close an open menu and drop the focus under the person.
-      for (const link of this.shadowRoot.querySelectorAll("[data-attention]")) {
-        if (link.dataset.attention === path) {
-          markAttention(link, answer === true);
+      // Only the rows, tabs, pages and options it is about change, in place:
+      // drawing the bar again would close an open menu and drop the focus
+      // under the person.
+      for (const node of this.shadowRoot.querySelectorAll("[data-attention]")) {
+        if (node.dataset.attention === path) {
+          drawAnswer(node, answer);
         }
       }
     }
@@ -1139,9 +1301,9 @@
           icon: iconOf(feature),
           here: current === feature.path.slice(1),
           attentionUrl,
-          attention:
-            attentionUrl !== undefined &&
-            this.#attention.get(attentionUrl) === true,
+          // What its address last answered, {attention, counts}, or undefined.
+          answer:
+            attentionUrl === undefined ? undefined : this.#attention.get(attentionUrl),
           sections: sectionsOf(feature),
         });
       }
@@ -1160,11 +1322,7 @@
       if (entry.here) {
         a.setAttribute("aria-current", "page");
       }
-      if (entry.attentionUrl !== undefined) {
-        // So an answer that arrives later finds the links it is about.
-        a.dataset.attention = entry.attentionUrl;
-        markAttention(a, entry.attention);
-      }
+      this.#attentionOn(a, entry);
       return a;
     }
 
@@ -1353,11 +1511,27 @@
       return a;
     }
 
+    // A part's row or tab: the dot or its number, now and as answers come.
     #attentionOn(node, entry) {
       if (entry.attentionUrl !== undefined) {
         // So an answer that arrives later finds the rows it is about.
         node.dataset.attention = entry.attentionUrl;
-        markAttention(node, entry.attention);
+        node.dataset.part = entry.path;
+        markAttention(node, entry.answer);
+      }
+    }
+
+    // One of a part's pages, its link or its option: its number, now and as
+    // answers come.
+    #countOn(node, entry, section) {
+      node.dataset.name = section.name;
+      if (entry.attentionUrl !== undefined) {
+        node.dataset.attention = entry.attentionUrl;
+        node.dataset.page = section.path;
+        if (section.path === entry.path) {
+          node.dataset.own = "";
+        }
+        markPage(node, entry.answer);
       }
     }
 
@@ -1388,9 +1562,10 @@
       const pages = element("ul", { class: "pages", id });
       pages.hidden = !open;
       for (const section of entry.sections) {
-        const a = text("a", "", section.name);
+        const a = element("a", {}, text("span", "name", section.name));
         a.href = section.path;
         a.dataset.key = `page:${section.path}`;
+        this.#countOn(a, entry, section);
         if (section.path === marked) {
           a.setAttribute("aria-current", "page");
         }
@@ -1460,6 +1635,7 @@
         const option = text("option", "", section.name);
         option.value = section.path;
         option.selected = section === chosen;
+        this.#countOn(option, part, section);
         select.append(option);
       }
       select.addEventListener("change", () => {

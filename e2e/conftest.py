@@ -402,12 +402,15 @@ def registered(page: Page, base_url: str, project: str) -> None:
 
 
 def nav_part(page: Page, name: str) -> Locator:
-    """A part of the platform in the nav, whether or not it has the dot: its
+    """A part of the platform in the nav, whether or not it has the dot or a
+    number, by its label, which holds the words for a number after a comma: its
     row in the menu on desktop, a link, or for a part with pages a button;
     its tab on phone. Only the one shown matches."""
     return page.locator(
         "platform-nav .parts:visible > li > .row, platform-nav .links:visible > li > a"
-    ).filter(has_text=re.compile(rf"^{re.escape(name)}$"))
+    ).filter(
+        has=page.locator(".label", has_text=re.compile(rf"^{re.escape(name)}(,|$)"))
+    )
 
 
 def expect_current_part(page: Page, name: str) -> None:
