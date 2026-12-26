@@ -262,7 +262,7 @@ async fn the_agents_page_lists_keys_with_level_and_last_used() {
     assert_eq!(page.status, 200, "{}", page.body);
     let body = &page.body;
     assert!(
-        body.contains(r#"<platform-nav crumb="Settings / Agents"></platform-nav>"#),
+        body.contains(r#"<platform-nav current="settings"></platform-nav>"#),
         "{body}"
     );
 

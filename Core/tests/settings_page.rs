@@ -236,3 +236,54 @@ async fn the_settings_page_leaves_out_a_backup_line_that_is_not_set_up() {
 
     db.close().await;
 }
+
+// The page's path, from its <nav> to its </nav>, or None.
+fn page_path(body: &str) -> Option<&str> {
+    let start = body.find(r#"<nav class="page-path""#)?;
+    let end = start + body[start..].find("</nav>").unwrap() + "</nav>".len();
+    Some(&body[start..end])
+}
+
+// The pages under Settings start with the path PageHeader draws, "Settings /
+// Agent keys", its first step a link back, above their title, and mark Settings
+// in the menu. Settings itself, a page of the menu, has none. No page names a
+// crumb for the menu, which draws no top bar.
+#[tokio::test]
+async fn the_password_and_agent_key_pages_have_a_path_back_to_settings() {
+    let db = common::TestDb::new().await;
+    let (addr, _, _, token) = serve(&db, None).await;
+
+    for (address, here) in [
+        ("/settings/agents", "Agent keys"),
+        ("/settings/password", "Change password"),
+    ] {
+        let page = get(addr, address, Some(&token), None).await;
+        assert_eq!(page.status, 200, "{address}: {}", page.body);
+        assert!(
+            page.body
+                .contains(r#"<platform-nav current="settings"></platform-nav>"#),
+            "{address}: {}",
+            page.body
+        );
+        let path = page_path(&page.body).unwrap_or_else(|| panic!("no path on {address}"));
+        assert_eq!(
+            path,
+            format!(
+                r#"<nav class="page-path" aria-label="Where you are"><ol><li><a href="/settings">Settings</a></li><li aria-current="page"><span class="slash" aria-hidden="true">/</span>{here}</li></ol></nav>"#
+            ),
+            "{address}"
+        );
+        assert!(
+            page.body.find(path).unwrap() < page.body.find("<h1").unwrap(),
+            "{address}: the path is above the title"
+        );
+        assert!(!page.body.contains("crumb"), "{address}: {}", page.body);
+    }
+
+    let settings = get(addr, "/settings", Some(&token), None).await;
+    assert_eq!(settings.status, 200);
+    assert_eq!(page_path(&settings.body), None);
+    assert!(!settings.body.contains("crumb"), "{}", settings.body);
+
+    db.close().await;
+}

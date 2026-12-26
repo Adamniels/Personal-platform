@@ -2,10 +2,9 @@
 
 {% block title %}Settings{% endblock %}
 
-{#- `current` marks Settings at the bottom of the menu. The page is neither home
-    nor a feature, so it names its own crumb in the top bar, as
-    /settings/password and /settings/agents do. #}
-{% block nav %}<platform-nav current="settings" crumb="Settings"></platform-nav>{% endblock %}
+{#- `current` marks Settings at the bottom of the menu. A page of the menu, so
+    it has no path. #}
+{% block nav %}<platform-nav current="settings"></platform-nav>{% endblock %}
 
 {#- A row that leads to a page: its name, and Lucide's chevron-right from
     lucide-react 1.72.0 drawn inline on its right. The whole row is the link. #}

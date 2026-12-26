@@ -112,6 +112,52 @@ body:has(> platform-nav) .page {
   overflow-wrap: anywhere;
 }
 
+/* The path above the title of a page deeper than the menu reaches, for a
+   page with no React, such as the core's pages under Settings: the same look
+   as PageHeader's in @platform/ui, links with "/" between them, the current
+   page last, in small text, wrapping rather than cut. The markup is
+   <nav class="page-path" aria-label="Where you are"><ol><li><a>…</a></li>
+   <li aria-current="page"><span class="slash" aria-hidden="true">/</span>…</li></ol></nav>. */
+.page-path {
+  margin: 0 0 var(--space-1);
+}
+
+.page-path ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+}
+
+.page-path li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.page-path .slash {
+  margin: 0 var(--space-2);
+  color: var(--text-3);
+}
+
+.page-path a {
+  border-radius: var(--radius-xs);
+  color: var(--info);
+}
+
+.page-path a:hover {
+  color: var(--text);
+}
+
+.page-path a:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
 :where(.page) :where(h2) {
   font-size: var(--text-h2-size);
   line-height: var(--text-h2-line);
