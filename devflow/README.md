@@ -54,8 +54,8 @@ program that calls it: everything else the tabs will show arrives with later sli
   `401` with an empty body.
 - `GET /devflow/api/projects/{id}/features/{number}`, a feature's whole story so far, and
   `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`, which
-  answers a decision of one of its cards "Fine as it is", in Dev flow alone, see "A feature's
-  page"; and `GET` and `POST /devflow/api/projects/{id}/features/{number}/merge`, what merging the
+  answers a decision of one of its cards fine, "Keep the agent's choice" on its page under Needs
+  you, in Dev flow alone, see "A feature's page" and "A decision's page"; and `GET` and `POST /devflow/api/projects/{id}/features/{number}/merge`, what merging the
   feature confirms and the merge itself, into the default branch as the caller on GitHub, see
   "Acting from the page" and "Merging a feature". Without a valid token, `401` with an empty body.
 - `GET /devflow/api/projects/{id}/workers`, the workers that have said hello with a key of one of
@@ -795,53 +795,77 @@ answer's `count` as a badge once it is more than none. Its parts, top to bottom:
   when every project is fine, one muted "Updated <time> ago" from the oldest `last_success_at`. A
   secondary "Refresh" beside it posts to every project's refresh route and then reads the list
   again.
-- With something waiting, the inbox: a wrapping row, as the main and side column of section 2 of
-  `design/DESIGN.md`, the queue first, `flex: 1 1 340px`, and the chosen item's detail beside it,
-  `flex: 999 1 560px`, both `min-width: 0`, so the detail goes under the queue where they do not
-  fit side by side. The queue is a card, a `nav` named "The queue", holding one list,
-  not groups, every item a row in this order: features and cards to merge, questions, a feature's
-  decisions, the owner's steps, what stopped and what was refused, setup, then the decisions of
-  cards on their own to look at, oldest first within each, by `changed_at`, `read_at`, `at`,
-  `stopped_at`, `since`, `refused_at`, `checked_at` or `opened_at`, and in the answer's order
-  where it gives no time. Each row is a link to its address: its title at weight 500, cut with an
-  ellipsis, under it what it is and where in the mono font, "Decision · <feature>", "Your step ·
-  <project>" or "<project> · <reason>", such as "Pull request #197, 2 decisions", "Feature ready
-  to merge", "3 questions before it starts", "Card #12 stopped", "Too thin to build" or "Setup
-  check failed", and on the right one word as a status label: "Merge" for a card or feature Merge
-  is offered for, "Answer" for questions, "Decide" for a feature's decision, "Do" for a step,
-  "Stopped" for what stopped, in the danger colours, and "Look" for every other, such as a card to
-  merge whose Merge is not offered yet; every word but Stopped in the needs you colours. The chosen
-  row, `aria-current`, sits on `--surface-2` with a 1px `--border-strong`, the current row of
-  "Inset list row"; the others are plain. The queue has no button: the view's one primary button
-  is in the detail. The detail holds the chosen item, rendered by the component its kind has,
-  below; the first item until another is chosen. A feature's decision shows its question, what was
-  chosen, instead of what and why, the reviewer's view and "Answer it on the feature's page", a
-  link there, where it is answered; a step, "Open the issue on GitHub", since closing its issue
-  does it, `src/needs-you-item.tsx`.
-- Under the inbox, "Coming up for you", a region of its own with a heading at caption size, holds
+- With something waiting, the list is the page: a card, a `nav` named "The queue", holding one
+  list, not groups, every item a row in this order: features and cards to merge, questions, a
+  feature's decisions, the owner's steps, what stopped and what was refused, setup, then the
+  decisions of cards on their own to look at, oldest first within each, by `changed_at`,
+  `read_at`, `at`, `stopped_at`, `since`, `refused_at`, `checked_at` or `opened_at`, and in the
+  answer's order where it gives no time. Each row is a link to its item's page: its title at
+  weight 500, cut with an ellipsis, under it what it is and where in the mono font, "Decision ·
+  <feature>", "Your step · <project>" or "<project> · <reason>", such as "Pull request #197, 2
+  decisions", "Feature ready to merge", "3 questions before it starts", "Card #12 stopped", "Too
+  thin to build" or "Setup check failed", and on the right one word as a status label: "Merge" for
+  a card or feature Merge is offered for, "Answer" for questions, "Decide" for a feature's
+  decision, "Do" for a step, "Stopped" for what stopped, in the danger colours, and "Look" for
+  every other, such as a card to merge whose Merge is not offered yet; every word but Stopped in
+  the needs you colours. The list has no button, and no item is shown beside it.
+- Under the list, "Coming up for you", a region of its own with a heading at caption size, holds
   `later`, the owner's steps that cannot be done yet, each a plain row of its title and "Your step ·
-  <project> · <what it waits for>", with no word and no link; it is in no count, the page's place
-  "1 of 3" on a phone among them. With nothing in the list it shows under "Nothing needs you".
-- The address names the chosen item, `/devflow?item=<key>`. Choosing a row pushes its address with
-  `pushState`, and the inbox reads the key as the page loads and on `popstate`, so a link opens its
-  item and Back returns to the item before it; a key that names no item shows the first. The key
-  names exactly one item, one pattern per kind, `<project>` the item's `project_id`:
-  `card/<project>/<number>` for a waiting or a stopped card, since a card is in one
-  state at a time; `decide/<project>/<run>/<position>` for a feature's decision; `step/<project>/<number>`
-  for one of the owner's steps; `feature/<project>/<number>`; `stopped-feature/<project>/<number>` for a
-  feature the owner stopped; `questions/<project>/<number>` for a question
-  card; `refused/<project>/<number>`; `decision/<id>`; `stopped/<project>` for a project stopped
-  by a commit Dev flow did not put there; `failing/<project>` for a project that cannot run its
-  cards; `setup-check/<project>` for a failed check of its setup; and `setup-run/<project>` for a
-  setup run that waits or stopped. Two items never share a key: Stopped can hold a stopped project
-  and a failing one at once, and Setup a failed check and a setup run. No server route is added:
-  `/devflow` answers the page with any query.
-- On a phone, below 640px, the inbox is two screens: at `/devflow` the queue alone, and at an
-  item's address the item alone, under a back link "Needs you", which goes to `/devflow`,
-  and its place in the queue in the mono font, "1 of 6", counting every row. The item's actions
-  are a bar above the tab bar, `--surface` with a 1px top `--border`, which stays in view as the
-  item scrolls.
-- The chosen item is shown in one frame whatever its kind, `src/detail.tsx`, and what each kind
+  <project> · <what it waits for>", with no word and no link; it is in no count. With nothing in
+  the list it shows under "Nothing needs you".
+- **An item's page.** Every item opens on a page of its own, at every width, at its address,
+  `/devflow?item=<key>`. Pressing a row pushes its address with `pushState`, and the page reads the
+  key as it loads and on `popstate`, so a link opens its item, Back returns to the list and Forward
+  to the item; a key that names no item shows the list. The page's header has the path "Needs you /
+  <kind>", "Needs you" a link to `/devflow`, the kind one of Card, Feature, Questions, Decision,
+  Your step, Project stopped, Project failing, Budget and Setup, and the item's own title as its
+  title, the item kind of `PageHeader`: a decision's question, or what was chosen for one without,
+  a card's or a feature's title. Under it the item, rendered by the component its kind has, which
+  shows and does what it did beside the list; what each kind shows is "An item's detail, by kind"
+  under "What waits", and a feature's decision has "A decision's page", below. A step has "Open the
+  issue on GitHub", since closing its issue does it, `src/needs-you-item.tsx`. Going to an item
+  moves the focus to its title, as going to any page does.
+- **After an item is done.** Every item seen while the page is open is kept by the page, `seen` in
+  `Waiting`, so one that leaves the list after a merge, a send back, an answer or running a stopped
+  card again keeps its page in place of going from under the owner's eyes: its header stays, and
+  under it a card "Done", "This no longer needs you.", with one primary button, "Next: <title>",
+  to the item that followed it in the list, or the first one left, or "Back to the list" when
+  nothing is left. A decision's page says its own answer, below. What was answered on the page is
+  left out of the list and out of what comes next at once, before the list is read again.
+- The key names exactly one item, one pattern per kind, `<project>` the item's `project_id`:
+  `card/<project>/<number>` for a waiting or a stopped card, since a card is in one state at a
+  time; `decision/<project>/<card>/<run>/<position>` for a feature's decision, which the list and
+  the feature's page link to; `decide/<project>/<run>/<position>`, the key a feature's decision
+  had before, still accepted, so links already out there open it; `step/<project>/<number>` for one
+  of the owner's steps; `feature/<project>/<number>`; `stopped-feature/<project>/<number>` for a
+  feature the owner stopped; `questions/<project>/<number>` for a question card;
+  `refused/<project>/<number>`; `decision/<id>` for the issue of a decision of a card merged on its
+  own, a `decision/` key with one part after it, where a feature's decision has four;
+  `stopped/<project>` for a project stopped by a commit Dev flow did not put there;
+  `failing/<project>` for a project that cannot run its cards; `setup-check/<project>` for a failed
+  check of its setup; and `setup-run/<project>` for a setup run that waits or stopped. Two items
+  never share a key: Stopped can hold a stopped project and a failing one at once, and Setup a
+  failed check and a setup run. No server route is added: `/devflow` answers the page with any
+  query.
+- On a phone, below 640px, an item's actions are a bar above the tab bar, `--surface` with a 1px
+  top `--border`, which stays in view as the item scrolls.
+- **A decision's page**, `src/decision-page.tsx`, for a feature's decision: the question is the
+  page's title. A main card, "The decision", with "What the agent chose", "Why", "The other
+  option" and "The reviewer", each a caption over what it says in body large, or a muted line where
+  the agent or the reviewer wrote nothing, and, last over a 1px line, "From card #<n> <title>, in
+  the feature <title>", both links. Beside it, under it on phone, "Your answer", in the needs you
+  outline while the decision is open: the primary "Keep the agent's choice", which posts
+  `…/decisions/{run}/{position}/fine`, then "Or say what should change", a text field, and a
+  secondary "Send back", which can be pressed once something is written and GitHub is linked, and
+  posts `…/decisions/{run}/{position}/send-back` with the words. A refusal is said as an alert in
+  the card. Answered, the card loses its outline and says "You kept the agent's choice." or "You
+  sent it back. An agent fixes it.", or "It was kept when you merged the feature." for one merging
+  confirmed, and has one button, "Next: <title>" or "Back to the list". It is the one place a
+  feature's decision is answered: the feature's page links its rows here. A decision the list no
+  longer holds, such as one answered before, opened from its feature's page, is read from its card,
+  which names its feature, and that feature's story, and shown as it was answered; a key that
+  matches nothing there either shows the list.
+- Every item is shown in one frame whatever its kind, `src/detail.tsx`, and what each kind
   shows in it is "An item's detail, by kind" under "What waits". Screenshots, where an item has
   them, are `src/screenshots.tsx`, "Screenshots": each pair under its name in the mono font, the
   desktop one and the phone one as thumbnails at most 160px high, loaded lazily and read from the
@@ -2000,12 +2024,12 @@ each project as its user, `Poller.ReadsAtOnce`, 4, at a time, so a tick holds at
 database connections for its reads however many projects there are. It reads as the app, so it goes on when the owner's link has expired,
 and runs in the fake mode as well. With `DEVFLOW_POLL_SECONDS=0` it does not run.
 
-**An item's detail, by kind.** The page shows the chosen item, `src/detail.tsx`, in one frame
-whatever its kind: a mono line, `<owner>/<name> · <kind> #<number>` and the commit where there is
-one, with its status label on the right; its title as the hero label, the heading font at
-`--text-hero-size`; one paragraph of what it is, in body large, `--text-2`, at most
+**An item's detail, by kind.** An item's page shows the item, `src/detail.tsx`, in one frame
+whatever its kind, under the page's header, which holds its title: a mono line, its card's h2,
+`<owner>/<name> · <kind> #<number>` and the commit where there is one, with its status label on
+the right; one paragraph of what it is, in body large, `--text-2`, at most
 `--reading-max` wide; its tiles; its blocks; and its actions last, over a 1px `--border` line.
-The panel is a card with `--accent-border` when the item needs the owner, its status in the needs
+The panel is a card named by the page's title, with `--accent-border` when the item needs the owner, its status in the needs
 you tone, and `--border` when it stopped or failed. A tile is the package's
 `VerdictTile`, in a grid named "At a glance". At most one button is primary, the kind's main
 action, first in its row. Each kind:
@@ -6037,7 +6061,7 @@ newest fix of the whole feature that answered that head and succeeded, see "Fixi
 anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`.
 
 **Answering.** `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`
-keeps the answer `fine`, "Fine as it is", to that decision, in one transaction with what it checks,
+keeps the answer `fine`, "Keep the agent's choice" on the decision's page, to that decision, in one transaction with what it checks,
 and answers `{"answer", "answered_at"}`. Only a decision the page can show is answered: `run` a
 build or fix of a card of that feature, its report's decision at `position` marked for the owner,
 otherwise `404` "No such decision"; and that report still the card's latest, otherwise `409` "A
@@ -6100,15 +6124,14 @@ column stacking under the main one on phone. The main column:
 
 - **"What the agents want you to know"**, only when a card has a decision for the owner, "<open>
   open · <answered> answered" in mono on its right, in attention while any is open: the list
-  "Decisions for you". An open one is an inset: "#<card> · <title>" in mono, its question in body
-  large at weight 500, or what was chosen for a decision from a report stored before decisions had
-  one, then "Chosen: <chosen>" under a question, "Instead of <alternative>", "Because <why>" and "Reviewer: <view>", or
-  "Reviewer: gave no view on it.", then a secondary "Fine as it is", which posts the answer, `busy` saying "Saving…" while it is
-  kept, and shows it in place, and, while its card can be sent back, a secondary "Send back #<card>", which
-  opens a comment box "What should the developer change in #<card>?" with Send and Cancel. An
-  answered one is one plain line under its card: its question, or what was chosen, the `done` status "Fine as it
-  is", "Sent back", or "Confirmed by merging" for one merging confirmed, and "answered <when>". A
-  refused answer reads the story again and shows an alert under the decision.
+  "Decisions for you", each decision one row, a link to its page under Needs you,
+  `/devflow?item=decision/<project>/<card>/<run>/<position>`, see "A decision's page" under "The
+  pages", the one place a decision is answered; the feature's page has no answer of its own. An
+  open one is an inset: "#<card> · <title>" in mono, its question in body large at weight 500, or
+  what was chosen for a decision from a report stored before decisions had one, and "Decide" in
+  the needs you tone. An answered one is a plain row under its card: its question, or what was
+  chosen, the `done` status "Kept", "Sent back", or "Confirmed by merging" for one merging
+  confirmed, and "answered <when>"; its page shows it as it was answered.
 - **"Cards"**, "<landed> of <all> landed" in mono on its right, an ignored card and the owner's
   step in neither, over a
   steps bar, one step per card, landed, the first not landed current, the rest to do: the list
@@ -6191,14 +6214,14 @@ through its end again. Why a sent back card gets a new branch is "Sending a card
   never as the app, and asks for the project's read, answering `204` without waiting for it. For any
 other card it refuses as it does there,
   `409` "This card cannot be sent back now".
-- **From a decision**,
+- **From a decision**, "Send back" on its page under Needs you,
   `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/send-back`, with
   `{"comment"}`, under the `Api` policy and the origin check, posts on the card's issue the decision
   quoted, `> Chosen: <chosen>` and `> Instead of: <alternative>`, each further line quoted too and
   the second left out when there is no alternative, then a blank line and his comment, trimmed; once
   posted, it keeps the decision answered `sent_back` and asks for the project's read, which it does not
 wait for. In this order:
-  `404` "No such decision", as for "Fine as it is"; `422` for a comment missing, empty once trimmed
+  `404` "No such decision", as for `fine`; `422` for a comment missing, empty once trimmed
   or longer than 10,000 characters; `409` "A newer report"; `409` "This decision is answered", since
   an answer is kept as first given; `409` "This card cannot be sent back now"; `409` without a usable
   link; then GitHub is asked: `204` once posted, `409` "GitHub refused the comment" with its reason,
