@@ -8,22 +8,23 @@
  * On desktop body is the shell, the window's full width: padded --page-pad
  * on every side and, on the left, by the menu's width as well. nav.js fixes
  * the menu to the window in that room, from its top to its bottom and flush
- * with its left edge; the element, in the page's flow, is the top bar, so it
- * runs from --page-pad right of the menu to --page-pad from the window's
- * right edge. The page container centres itself in the room beside the menu.
- * On phone body keeps room for the tab bar at the bottom, and the top bar
- * and the content have --page-pad at their sides. All of it is held before
- * /design/nav.js runs, so nothing moves when the bar draws. The bar's own
- * look is in nav.js, see section 3 of DESIGN.md.
+ * with its left edge, and the element itself takes no room in the page's
+ * flow, so the page starts at the top of the window with its own path and
+ * title. The page container centres itself in the room beside the menu.
+ * On phone body keeps room for the tab bar at the bottom, and the content has
+ * --page-pad at its sides; on a page of a part with pages the element is the
+ * select of its pages, at the top. All of it is held before /design/nav.js
+ * runs, so nothing moves when the menu draws. The menu's own look is in
+ * nav.js, see section 3 of DESIGN.md.
  *
  * It also holds the page container of section 2, which a page opts into by
  * class, and its headings.
  */
 
-/* The top bar's height, held before the script renders it. */
+/* The element is in the page's flow, and holds nothing there but the
+   phone's select of a part's pages, whose room is held below. */
 platform-nav {
   display: block;
-  min-height: var(--top-bar-h);
 }
 
 /* Desktop: the whole window, with the menu's room on the left. */
@@ -42,12 +43,12 @@ body:has(> platform-nav) {
   }
 
   /* A page of a part with pages, Dev flow, Review and Memory, carries the
-     flag sections: under the top bar nav.js draws the select of the part's
-     pages, its label's line and --space-1 above a field --control-h high,
-     and that room is held here before the script runs. */
+     flag sections: at the top nav.js draws the select of the part's pages,
+     --page-pad, its label's line and --space-1 above a field --control-h
+     high, and that room is held here before the script runs. */
   platform-nav[sections] {
     min-height: calc(
-      var(--top-bar-h) + var(--text-caption-line) + var(--space-1) +
+      var(--page-pad) + var(--text-caption-line) + var(--space-1) +
         var(--control-h)
     );
   }

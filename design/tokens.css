@@ -91,7 +91,6 @@
   --control-h: 40px;     /* buttons, fields, selects, segments */
   --row-h: 44px;         /* table and list rows */
   --menu-w: 240px;       /* the menu on desktop, from the top of the window to its bottom */
-  --top-bar-h: 56px;     /* the top bar */
   --tab-bar-h: 72px;     /* the bottom tab bar on phone */
   --content-max: 1232px; /* the content column, centred */
   --page-pad: 16px;      /* padding around the page shell */

@@ -1,5 +1,4 @@
 import {
-	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -394,36 +393,37 @@ describe("everything paused", () => {
 	});
 });
 
-describe("the top bar names the section", () => {
+describe("the menu names no crumb", () => {
 	afterEach(() => {
 		for (const nav of document.querySelectorAll("platform-nav")) nav.remove();
 	});
 
-	function crumb() {
-		return document.querySelector("platform-nav")?.getAttribute("crumb");
-	}
-
-	function withNav() {
+	// The page's own path and title say where it is, so the menu is told
+	// only which page to mark, never a name for a bar that is gone.
+	test("no page sets a crumb on the menu", async () => {
 		document.body.append(document.createElement("platform-nav"));
-	}
-
-	test("the crumb is Dev flow and the section, and follows the menu", async () => {
-		withNav();
 		openAt("/devflow");
+		const nav = document.querySelector("platform-nav");
 
-		expect(crumb()).toBe("Dev flow / Waiting for you");
+		expect(nav?.getAttribute("section")).toBe("/devflow");
 		pressMenu("/devflow/projects");
-		await waitFor(() => expect(crumb()).toBe("Dev flow / Projects"));
+		await waitFor(() =>
+			expect(nav?.getAttribute("section")).toBe("/devflow/projects"),
+		);
+		expect(nav?.hasAttribute("crumb")).toBe(false);
 	});
 
-	test("an unknown address leaves the bar to name Dev flow", () => {
-		withNav();
-		document.querySelector("platform-nav")?.setAttribute("crumb", "Old");
-		openAt("/devflow/nothing");
+	test("no code sets a crumb attribute", () => {
+		const sources = import.meta.glob(
+			["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}"],
+			{ query: "?raw", import: "default", eager: true },
+		) as Record<string, string>;
 
-		expect(document.querySelector("platform-nav")?.hasAttribute("crumb")).toBe(
-			false,
-		);
+		expect(Object.keys(sources).length).toBeGreaterThan(0);
+		const naming = Object.entries(sources)
+			.filter(([, source]) => /["'`]crumb["'`]/.test(source))
+			.map(([file]) => file);
+		expect(naming).toEqual([]);
 	});
 });
 
