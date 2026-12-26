@@ -202,6 +202,8 @@ public sealed record CardReply(string? To, string? About, string Answer);
 /// Dev flow read, oldest first; empty when there was none.</param>
 /// <param name="RunNow">What its page says of "Run now anyway", see "Schedules" under "Jobs" in
 /// devflow/README.md; null only for a card that is gone.</param>
+/// <param name="ReportRunId">The run whose report <paramref name="Report"/> is, which names each of
+/// its decisions with its place in it; null with no report.</param>
 public sealed record CardStoryView(
     int Number,
     string Repository,
@@ -222,7 +224,8 @@ public sealed record CardStoryView(
     IReadOnlyList<Readings.CardReadingView> EarlierReadings,
     IReadOnlyList<CardCiRerun> CiReruns,
     IReadOnlyList<CardCiFailure> CiFailures,
-    Jobs.RunNowState? RunNow = null);
+    Jobs.RunNowState? RunNow = null,
+    Guid? ReportRunId = null);
 
 /// <summary>The feature a card is a card of, by its parent's number and title as last read.</summary>
 public sealed record CardFeature(int Number, string Title);
@@ -304,6 +307,10 @@ public static class CardStory
                     cancellationToken: cancellationToken))
                 : null;
             var readings = await Readings.ReadingStore.All(transaction, projectId, number, cancellationToken);
+            // The latest report, the newest build's or fix's, as a feature's page reads its decisions.
+            var reported = runs.Where(run => run.Kind is Job.Build or Job.Fix)
+                .Select(run => (Run: run, Report: Read(run.Report)))
+                .FirstOrDefault(each => each.Report is not null);
             return new CardStoryView(
                 card.Number,
                 card.Repository,
@@ -313,7 +320,7 @@ public static class CardStory
                 card.Reason,
                 card.PullRequestNumber is { } pull && card.PullRequestUrl is { } url ? new CardPullRequest(pull, url) : null,
                 [.. runs.Select(Run)],
-                runs.Where(run => run.Kind is Job.Build or Job.Fix).Select(run => Read(run.Report)).FirstOrDefault(report => report is not null),
+                reported.Report,
                 [.. reviews.Select(review => new CardReview(
                     review.RunId,
                     review.Commit,
@@ -334,7 +341,8 @@ public static class CardStory
                 await CiReruns(transaction, projectId, Merging.CiRerunOf.Card(number), cancellationToken),
                 // The head merging names, as "Needs you" names it, until the card is done.
                 await CardCiFailures.Of(transaction, projectId, Merging.CiRerunOf.Card(number), card.State == "done" ? null : card.MergeableCommit ?? head, cancellationToken),
-                await Jobs.RunNowStore.StateIn(transaction, projectId, Jobs.RunNowOf.Card, number, now, cancellationToken));
+                await Jobs.RunNowStore.StateIn(transaction, projectId, Jobs.RunNowOf.Card, number, now, cancellationToken),
+                reported.Report is null ? null : reported.Run.Id);
         }, cancellationToken);
     }
 

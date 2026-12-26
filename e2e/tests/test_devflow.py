@@ -1884,7 +1884,7 @@ def test_a_feature_is_read_before_it_is_built(
     # The card's page shows its reading: built on the recommendation, the
     # question with the answer chosen and why, and the reading among its runs.
     page.goto(f"/devflow/projects/{project}/cards/62")
-    reading = page.get_by_role("article", name="The reading")
+    reading = _technical(page).get_by_role("article", name="The reading")
     expect(reading).to_contain_text("Built on the recommendations")
     questions = reading.get_by_role("list", name="Questions")
     expect(questions.get_by_role("listitem")).to_have_count(1)
@@ -3103,6 +3103,15 @@ def _entries(page: Page):
     return page.get_by_role("list", name="How it got here").locator(":scope > li")
 
 
+def _line(entry: Locator) -> Locator:
+    """A line of a card's timeline with its details opened in place, if they
+    are closed: its facts, its check, its log and what else it holds."""
+    details = entry.locator("details").first
+    if details.get_attribute("open") is None:
+        details.locator("summary").first.click()
+    return entry
+
+
 def test_a_card_page_tells_its_story(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
@@ -3163,27 +3172,30 @@ def test_a_card_page_tells_its_story(
             "Now",
         ]
     )
-    build = entries.nth(1)
+    build = _line(entries.nth(1))
     expect(build).to_contain_text("devflow-fake-worker")
     # Tokens by the one definition, 41 + 6,113, with cache reads beside them.
     expect(build).to_contain_text("6,154 tokens · 0 cache reads")
     expect(build).to_contain_text("logged in with oauth_token")
-    expect(build).to_contain_text(f"exit 0 on {ran['head_commit'][:7]}")
+    # The check passed, in words; its exit code is under Technical details.
+    expect(build).to_contain_text(f"Check passed on {ran['head_commit'][:7]}")
     expect(build.get_by_text("Tests: 12 passed")).to_be_hidden()
     build.get_by_role("button", name="Show output").click()
     expect(build.get_by_text("Tests: 12 passed")).to_be_visible()
-    expect(entries.nth(2).get_by_role("list", name="Findings")).to_contain_text(
+    expect(_line(entries.nth(2)).get_by_role("list", name="Findings")).to_contain_text(
         "Blocking web/src/list.tsx:42 The empty state is read once"
     )
     expect(
-        entries.nth(3).get_by_role("list", name="The developer's replies")
+        _line(entries.nth(3)).get_by_role("list", name="The developer's replies")
     ).to_contain_text("Fixed: it is read on every change")
     expect(entries.nth(4)).to_contain_text("Approved")
     expect(entries.nth(5)).to_contain_text("Needs you")
 
-    # At a glance: the check and the review of the head, and one round used.
-    glance = page.get_by_role("article", name="At a glance")
+    # At a glance, under Technical details: the check and the review of the
+    # head, and one round used.
+    glance = _technical(page).get_by_role("article", name="At a glance")
     expect(glance).to_contain_text("Approved")
+    expect(glance).to_contain_text("exit 0")
     expect(glance.get_by_role("img", name="Fix rounds: 1 of 3 used")).to_be_visible()
 
     page.evaluate("document.fonts.ready.then(() => null)")
@@ -3197,12 +3209,15 @@ def test_a_card_page_tells_its_story(
     assert _axe_violations(page) == []
     capture(page, "devflow-card-waiting")
 
-    # The banner's one link opens its item in the inbox.
-    page.get_by_role("link", name="Decide in Needs you").click()
-    expect(page).to_have_url(
-        re.compile(rf"/devflow\?item=card(/|%2F){project}(/|%2F){CARD}$")
+    # What is asked of me comes first, with the actions of its item, and no
+    # banner sends me to Needs you.
+    asked = page.get_by_role("article", name="What is asked of you")
+    expect(asked).to_contain_text(
+        "It passed its check and its review, and waits for you."
     )
-    expect(page.get_by_role("article", name=CARD_TITLE)).to_be_visible()
+    expect(asked.get_by_role("button", name="Merge")).to_be_enabled()
+    expect(asked.get_by_role("button", name="Send back")).to_be_enabled()
+    expect(page.get_by_role("link", name="Decide in Needs you")).to_have_count(0)
 
 
 def test_a_cards_run_has_its_log(
@@ -3218,7 +3233,7 @@ def test_a_cards_run_has_its_log(
     build = _entries(page).filter(has=page.locator("h3", has_text="Build"))
     expect(build).to_have_count(1)
     expect(build.get_by_role("log")).to_have_count(0)
-    log_button = build.get_by_role("button", name="Log", exact=True)
+    log_button = _line(build).get_by_role("button", name="Log", exact=True)
     expect(log_button).to_have_attribute("aria-expanded", "false")
     log_button.click()
 
@@ -3257,7 +3272,8 @@ def test_the_card_page_shows_which_pages_the_agent_looked_at(
 
     page.goto(f"/devflow/projects/{project}/cards/{CARD}")
     pages = (
-        page.get_by_role("article", name="What the agent did")
+        _technical(page)
+        .get_by_role("article", name="Tasks and tests")
         .get_by_role("list", name="Pages")
         .get_by_role("listitem")
     )
@@ -3301,7 +3317,7 @@ def test_a_built_card_is_reviewed(
     page.goto(f"/devflow/projects/{project}/cards/{CARD}")
     expect(page.get_by_text("Reviewing", exact=True).first).to_be_visible()
     expect(
-        page.get_by_text("Its pull request is open; the reviewer reads it next")
+        page.get_by_text("Its pull request is open; the reviewer reads it next").first
     ).to_be_visible()
 
     # The fake worker reviews it: changes, with two findings.
@@ -3339,13 +3355,14 @@ def test_a_built_card_is_reviewed(
     expect(
         page.get_by_text(
             "Round 1 of 3: the reviewer asked for changes; a fix runs next"
-        )
+        ).first
     ).to_be_visible()
     reviews = _entries(page).filter(
         has=page.get_by_role("heading", name=f"Review of {commit[:7]}")
     )
     expect(reviews).to_have_count(1)
     expect(reviews.get_by_text("Changes asked for")).to_be_visible()
+    _line(reviews)
     expect(reviews).to_contain_text("for the pull request's head")
     expect(reviews).to_contain_text(
         "The empty state shows on an empty list only after a reload."
@@ -3595,7 +3612,7 @@ def test_i_send_a_card_back_with_a_comment(
     page.goto(f"/devflow/projects/{project}/cards/{CARD}")
     expect(page.get_by_text("Fixing", exact=True).first).to_be_visible()
     expect(
-        page.get_by_text("You commented on its pull request; a fix runs next")
+        page.get_by_text("You commented on its pull request; a fix runs next").first
     ).to_be_visible()
 
     # Its fix is the next job, on the card's branch, and leaves a new commit
@@ -3645,7 +3662,7 @@ def test_a_round_shows_each_reply_under_its_finding(
     # Each reply on the card's page: its label, the finding it names, and the
     # answer.
     page.goto(f"/devflow/projects/{project}/cards/{CARD}")
-    one = page.get_by_role("listitem", name="Fix, round 1 of 3")
+    one = _line(page.get_by_role("listitem", name="Fix, round 1 of 3"))
     replies = one.get_by_role("list", name="The developer's replies").get_by_role(
         "listitem"
     )
@@ -3704,9 +3721,9 @@ def test_a_card_with_changes_is_fixed_and_reviewed_again(
     expect(
         page.get_by_text(
             "Round 2 of 3: the reviewer asked for changes; a fix runs next"
-        )
+        ).first
     ).to_be_visible()
-    one = page.get_by_role("listitem", name="Fix, round 1 of 3")
+    one = _line(page.get_by_role("listitem", name="Fix, round 1 of 3"))
     expect(one).to_contain_text(
         f"The review of {ran['head_commit'][:7]} asked for changes."
     )
@@ -3872,35 +3889,14 @@ def test_a_stopped_card_tells_me_why_and_i_run_it_again(
     assert _axe_violations(page) == []
     capture(page, "devflow-inbox-stopped")
 
-    # The card's page says why, and links back to its item.
-    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
-    expect(page.get_by_role("link", name="Decide in Needs you")).to_be_visible()
-    expect(page.locator("[data-banner]")).to_contain_text("Needs you")
-    expect(page.get_by_text(TWICE).first).to_be_visible()
-    error = page.get_by_role("button", name="Show Claude Code's error output").last
-    error.click()
-    expect(page.get_by_text("Error: Reached max turns (200)").last).to_be_visible()
-    page.evaluate("document.fonts.ready.then(() => null)")
-    for check in (
-        assert_headings_are_capitals,
-        assert_nothing_scrolls_sideways,
-        assert_active_is_inverted,
-        assert_nothing_active_is_amber,
-    ):
-        check(page)
-    assert _axe_violations(page) == []
-    capture(page, "devflow-card-stopped")
-
-    # Back to its item through the banner's link, which opens it on phone too.
-    page.get_by_role("link", name="Decide in Needs you").click()
-    expect(stopped).to_be_visible()
-
-    # "Comment to run again" posts his comment on the card's issue, which queues it.
-    stopped.get_by_role("button", name="Comment to run again").click()
-    stopped.get_by_label("A comment runs it again.").fill(
+    # On its item, the hint is what runs it again: Run again waits for it.
+    again = stopped.get_by_role("button", name="Run again")
+    expect(again).to_be_disabled()
+    expect(stopped).to_contain_text("Run again waits for a hint")
+    stopped.get_by_label("A hint for the agent, if you have one").fill(
         "Leave the sorting out and try again."
     )
-    stopped.get_by_role("button", name="Send").click()
+    again.click()
     expect(page.get_by_text(f"Commented on #{CARD}; it runs again")).to_be_visible()
     expect(_stopped_region(page)).to_have_count(0)
     cards = page.request.get(f"/devflow/api/projects/{project}/cards").json()["cards"]
@@ -3913,6 +3909,152 @@ def test_a_stopped_card_tells_me_why_and_i_run_it_again(
         if conversation["number"] == CARD
         for comment in conversation["comments"]
     )
+
+
+def test_a_stopped_card_is_run_again_from_its_page(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """A card Dev flow stopped says on its own page why it stopped and what
+    was tried, and runs again from there with my hint, posted as my comment
+    on its issue. See "A card's page" in devflow/README.md."""
+    register_and_log_in(page, invite_code, base_url)
+    project = _card_project(page, base_url, devflow_world)
+    failed = _failure(True, TURNS)
+    failed["stderr"] = "Starting Claude Code\nError: Reached max turns (200)"
+    for _ in range(2):
+        _fake_run(page, base_url, project, failed, leave_no_commit=True)
+
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+    # Why it stopped comes first, in words, then what was tried, one row per
+    # run, oldest first.
+    first = page.locator("main article").first
+    expect(first.get_by_role("heading", name="Why it stopped")).to_be_visible()
+    expect(first).to_contain_text(TWICE)
+    tried = first.get_by_role("list", name="What was tried").get_by_role("listitem")
+    expect(tried).to_have_count(2)
+    for row in (tried.nth(0), tried.nth(1)):
+        expect(row).to_contain_text("Built it")
+        expect(row).to_contain_text("Failed")
+    # No banner sends me elsewhere; the error output is in its line's details.
+    expect(page.get_by_role("link", name="Decide in Needs you")).to_have_count(0)
+    expect(page.locator("[data-banner]")).to_have_count(0)
+    builds = _entries(page).filter(has=page.locator("h3", has_text="Build"))
+    expect(builds).to_have_count(2)
+    expect(page.get_by_text("Error: Reached max turns (200)")).to_have_count(0)
+    last = _line(builds.nth(1))
+    last.get_by_role("button", name="Show Claude Code's error output").click()
+    expect(last.get_by_text("Error: Reached max turns (200)")).to_be_visible()
+
+    # Beside it, what now: the hint, and Run again, which waits for it.
+    now = page.get_by_role("article", name="What now?")
+    again = now.get_by_role("button", name="Run again")
+    expect(again).to_be_disabled()
+    expect(now).to_contain_text("Run again waits for a hint")
+    expect(now.get_by_role("link", name="Open on GitHub")).to_have_attribute(
+        "href", f"https://github.com/{OWNER}/{NAME}/issues/{CARD}"
+    )
+    expect(now.get_by_role("button", name=re.compile("^Drop"))).to_have_count(0)
+    _looks_right(page)
+    capture(page, "card-stopped")
+
+    # Its item under Needs you draws the same actions, the one component.
+    page.goto(f"/devflow?item=card/{project}/{CARD}")
+    item = page.locator("main")
+    expect(item.get_by_label("A hint for the agent, if you have one")).to_be_visible()
+    expect(item.get_by_role("button", name="Run again")).to_be_disabled()
+    expect(item).to_contain_text("Run again waits for a hint")
+    _looks_right(page)
+    capture(page, "needs-you-stopped-card")
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+
+    now.get_by_label("A hint for the agent, if you have one").fill(
+        "Read the list once, and leave the sorting out."
+    )
+    expect(again).to_be_enabled()
+    again.click()
+    expect(page.get_by_text(f"Commented on #{CARD}; it runs again")).to_be_visible()
+    # The page is read again: the card is queued, and nothing is asked of me.
+    expect(page.get_by_text("Queued", exact=True).first).to_be_visible()
+    expect(page.get_by_role("article", name="What now?")).to_have_count(0)
+    cards = page.request.get(f"/devflow/api/projects/{project}/cards").json()["cards"]
+    assert [card["state"] for card in cards if card["number"] == CARD] == ["queued"]
+    world = repository(page.request.get("/devflow/api/fake/world").json())
+    assert any(
+        comment["author"] == OWNER_LOGIN
+        and comment["body"] == "Read the list once, and leave the sorting out."
+        for conversation in world["conversations"]
+        if conversation["number"] == CARD
+        for comment in conversation["comments"]
+    )
+    expect_page_count(page, "/devflow", "Needs you", 0)
+
+
+def test_a_stopped_card_is_dropped_from_its_page(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """A card on its own that I stopped is dropped from its own page, with
+    the confirmation its item has, and no hint, since nothing went wrong in
+    it. See "Stops" in devflow/README.md."""
+    register_and_log_in(page, invite_code, base_url)
+    project = _card_project(page, base_url, devflow_world)
+    _fake_run(page, base_url, project, _stopped_result())
+
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+    now = page.get_by_role("article", name="What now?")
+    expect(now.get_by_role("button", name="Run again")).to_be_enabled()
+    expect(now.get_by_label("A hint for the agent, if you have one")).to_have_count(0)
+    drop = now.get_by_role("button", name="Drop the card")
+    expect(drop).to_be_enabled()
+
+    # It asks first; cancelled, nothing is sent.
+    drop.click()
+    dialog = page.get_by_role("dialog", name=f"Drop #{CARD}?")
+    expect(
+        dialog.get_by_text("Dev flow takes its label off and leaves its branch.")
+    ).to_be_visible()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
+    cards = page.request.get(f"/devflow/api/projects/{project}/cards").json()["cards"]
+    assert [card["state"] for card in cards if card["number"] == CARD] == ["stopped"]
+
+    drop.click()
+    dialog.get_by_role("button", name="Drop", exact=True).click()
+    expect(page.get_by_text(f"Dropped #{CARD}")).to_be_visible()
+    # Its label is off as me, and the page, read again, holds no action.
+    world = repository(page.request.get("/devflow/api/fake/world").json())
+    issue = next(each for each in world["issues"] if each["number"] == CARD)
+    assert "devflow" not in issue["labels"], issue["labels"]
+    expect(page.get_by_role("article", name="What now?")).to_have_count(0)
+    cards = page.request.get(f"/devflow/api/projects/{project}/cards").json()["cards"]
+    assert [card["state"] for card in cards if card["number"] == CARD] == ["ignored"]
+    expect_page_count(page, "/devflow", "Needs you", 0)
+
+
+def test_a_building_card_says_what_is_done_now(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """A card under way starts with what is done to it now and since when,
+    with its log one press away. See "A card's page" in devflow/README.md."""
+    register_and_log_in(page, invite_code, base_url)
+    project = _card_project(page, base_url, devflow_world)
+    taken = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={"project_id": project, "keep_running": True},
+        headers={"Origin": base_url},
+    )
+    assert taken.status == 200, taken.text()
+    assert taken.json()["kind"] == "build", taken.json()
+
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+    first = page.locator("main article").first
+    expect(first.get_by_role("heading", name="What is done now")).to_be_visible()
+    expect(first).to_contain_text(
+        re.compile(r"Building since \d+ \w+ \d{4}, \d\d:\d\d\.")
+    )
+    expect(first.get_by_role("button", name="Show the log")).to_be_visible()
+    expect(page.get_by_text("Technical details", exact=True)).to_be_visible()
+    _looks_right(page)
+    capture(page, "card-building")
 
 
 # The fake worker's id, the same in every project, which holds a job it keeps
@@ -4641,7 +4783,7 @@ def test_an_edited_card_is_read_again(
     # Its page shows both readings: the newest, and the one before it under
     # Earlier readings, and two readings among its runs.
     page.goto(f"/devflow/projects/{project}/cards/{CARD}")
-    reading = page.get_by_role("article", name="The reading")
+    reading = _technical(page).get_by_role("article", name="The reading")
     expect(reading).to_contain_text("Ready to build")
     reading.get_by_role("button", name="Show the earlier reading").click()
     earlier = reading.get_by_role("list", name="Earlier readings")
@@ -5287,7 +5429,13 @@ def test_an_approved_card_merges_by_itself(
     _fake_review(page, base_url, project, _verdict("approve"))
     page.reload()
     expect(page.get_by_text("Done", exact=True).first).to_be_visible()
-    merge = page.get_by_role("article", name="At a glance")
+    # What the agent did comes first, with the technical parts folded.
+    first = page.locator("main article").first
+    expect(first.get_by_role("heading", name="What the agent did")).to_be_visible()
+    expect(first).to_contain_text("Added the empty state to the habits list")
+    _looks_right(page)
+    capture(page, "card-done")
+    merge = _technical(page).get_by_role("article", name="At a glance")
     expect(merge.get_by_role("heading", name="The merge")).to_be_visible()
     expect(merge).to_contain_text("Into main, by Dev flow as the app.")
     expect(merge).to_contain_text(f"approved {ran['head_commit'][:7]}")
@@ -5306,7 +5454,7 @@ def test_an_approved_card_merges_by_itself(
     expect(_waiting_row(page)).to_have_count(0)
 
     page.goto(f"/devflow/projects/{project}/cards/{CARD}")
-    expect(page.get_by_role("heading", name="The merge")).to_be_visible()
+    expect(_technical(page).get_by_role("heading", name="The merge")).to_be_visible()
     expect(page.get_by_role("link", name="Decide in Needs you")).to_have_count(0)
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (
@@ -5389,7 +5537,7 @@ def test_i_choose_a_preset(
     _fake_review(page, base_url, project, _verdict("approve"))
     page.goto(f"/devflow/projects/{project}/cards/{CARD}")
     expect(page.get_by_text("Done", exact=True).first).to_be_visible()
-    expect(page.get_by_role("article", name="At a glance")).to_contain_text(
+    expect(_technical(page).get_by_role("article", name="At a glance")).to_contain_text(
         "Into main, by Dev flow as the app."
     )
     merges = [write for write in _writes(page) if write["kind"] == "merge"]
@@ -5418,7 +5566,7 @@ def test_with_always_an_approved_card_waits_for_me(
     page.goto(f"/devflow/projects/{project}/cards/{CARD}")
     expect(page.get_by_text("Needs you", exact=True).first).to_be_visible()
     expect(
-        page.get_by_text("This project waits for you on every pull request")
+        page.get_by_text("This project waits for you on every pull request").first
     ).to_be_visible()
 
 

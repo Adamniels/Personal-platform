@@ -66,10 +66,17 @@ export function Detail({
 			)}
 			{children}
 			{actions === undefined || actions === null ? null : (
-				<div className={styles.actions}>{actions}</div>
+				<DetailActions>{actions}</DetailActions>
 			)}
 		</article>
 	);
+}
+
+/** An item's actions, last, over a 1px line, as the frame draws them; for a kind
+ * whose actions are bound up with its body, such as the answers to a card's
+ * questions, drawn by the kind itself. */
+export function DetailActions({ children }: { children: ReactNode }) {
+	return <div className={styles.actions}>{children}</div>;
 }
 
 /** One tile of "At a glance". */

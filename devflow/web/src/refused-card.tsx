@@ -43,16 +43,7 @@ export function RefusedCard({ card, linkable }: RefusedCardProps) {
 			}
 			actions={
 				linkable(card.web_url) ? (
-					<div className={styles.actions}>
-						<a
-							className={styles.open}
-							href={card.web_url}
-							target="_blank"
-							rel="noreferrer"
-						>
-							Open on GitHub
-						</a>
-					</div>
+					<RefusedCardActions card={card} linkable={linkable} />
 				) : null
 			}
 		>
@@ -73,4 +64,22 @@ export function RefusedCard({ card, linkable }: RefusedCardProps) {
 			<p className={styles.text}>{READ_AGAIN}</p>
 		</Detail>
 	);
+}
+
+/** What the owner can do with a refused card, on its item and on its own
+ * page alike: open its issue, where his edit or comment reads it again;
+ * nothing when its address is no https one. */
+export function RefusedCardActions({ card, linkable }: RefusedCardProps) {
+	return linkable(card.web_url) ? (
+		<div className={styles.actions}>
+			<a
+				className={styles.open}
+				href={card.web_url}
+				target="_blank"
+				rel="noreferrer"
+			>
+				Open on GitHub
+			</a>
+		</div>
+	) : null;
 }

@@ -16,7 +16,7 @@ import {
 	type LinkState,
 	UNLINKED,
 } from "./actions";
-import { ActionNote, count, Detail } from "./detail";
+import { ActionNote, count, Detail, DetailActions } from "./detail";
 import { Inline } from "./format";
 import { askNavAgain } from "./nav-attention";
 import type { QuestionCardItem } from "./waiting";
@@ -46,9 +46,31 @@ function given(draft: Draft): GivenAnswer | undefined {
 	return draft.mode === "writing" && text !== "" ? { text } : undefined;
 }
 
-/** One card that waits for answers: each question to answer, and one send
- * for all of them. */
-export function QuestionCard({
+/** One card that waits for answers, in the item's frame: each question to
+ * answer, and one send for all of them. */
+export function QuestionCard(props: QuestionCardProps) {
+	const { card } = props;
+	return (
+		<Detail
+			where={[
+				`${card.owner}/${card.project_name}`,
+				`card #${card.number}`,
+				...(card.feature === null ? [] : [`feature #${card.feature.number}`]),
+			]}
+			status={<Status tone="needs-you">Needs your answers</Status>}
+			needsYou
+			lede="Its reading found choices the card does not settle. Nothing is built or posted until you answer them; your answers are posted on its issue as your comment."
+		>
+			<AnswerQuestions {...props} />
+		</Detail>
+	);
+}
+
+/** Each question to answer and one Send answers for all of them, the
+ * card's actions on its item and on its own page alike, so the two cannot
+ * differ; the send is bound up with the answers, so they are drawn
+ * together. */
+export function AnswerQuestions({
 	card,
 	link,
 	api,
@@ -91,53 +113,7 @@ export function QuestionCard({
 	}
 
 	return (
-		<Detail
-			where={[
-				`${card.owner}/${card.project_name}`,
-				`card #${card.number}`,
-				...(card.feature === null ? [] : [`feature #${card.feature.number}`]),
-			]}
-			status={<Status tone="needs-you">Needs your answers</Status>}
-			needsYou
-			lede="Its reading found choices the card does not settle. Nothing is built or posted until you answer them; your answers are posted on its issue as your comment."
-			actions={
-				<>
-					{refusal === null ? null : (
-						<p className={styles.refusal} role="alert">
-							{refusal}
-						</p>
-					)}
-					<div className={styles.actions}>
-						<Button
-							kind="primary"
-							disabled={!linked || left > 0 || sending}
-							aria-describedby={line === null ? undefined : lineId}
-							onClick={send}
-						>
-							Send answers
-						</Button>
-						{linkable(card.web_url) ? (
-							<a
-								className={styles.open}
-								href={card.web_url}
-								target="_blank"
-								rel="noreferrer"
-							>
-								Open on GitHub
-							</a>
-						) : null}
-						<ActionNote>
-							{count(left, "question")} left · sent as one comment
-						</ActionNote>
-					</div>
-					{line === null ? null : (
-						<p id={lineId} className={styles.why}>
-							{line}
-						</p>
-					)}
-				</>
-			}
-		>
+		<>
 			{card.questions.map((question, at) => (
 				<Question
 					// A question has no id of its own, and its place is its
@@ -150,7 +126,42 @@ export function QuestionCard({
 					change={(draft) => change(at, draft)}
 				/>
 			))}
-		</Detail>
+			<DetailActions>
+				{refusal === null ? null : (
+					<p className={styles.refusal} role="alert">
+						{refusal}
+					</p>
+				)}
+				<div className={styles.actions}>
+					<Button
+						kind="primary"
+						disabled={!linked || left > 0 || sending}
+						aria-describedby={line === null ? undefined : lineId}
+						onClick={send}
+					>
+						Send answers
+					</Button>
+					{linkable(card.web_url) ? (
+						<a
+							className={styles.open}
+							href={card.web_url}
+							target="_blank"
+							rel="noreferrer"
+						>
+							Open on GitHub
+						</a>
+					) : null}
+					<ActionNote>
+						{count(left, "question")} left · sent as one comment
+					</ActionNote>
+				</div>
+				{line === null ? null : (
+					<p id={lineId} className={styles.why}>
+						{line}
+					</p>
+				)}
+			</DetailActions>
+		</>
 	);
 }
 

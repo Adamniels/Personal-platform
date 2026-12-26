@@ -1844,6 +1844,8 @@ export interface components {
             reading: null | components["schemas"]["CardReadingView"];
             reason: null | string;
             report: null | components["schemas"]["Report"];
+            /** Format: uuid */
+            report_run_id?: null | string;
             repository: string;
             reviews: components["schemas"]["CardReview"][];
             rounds: components["schemas"]["CardRound"][];
