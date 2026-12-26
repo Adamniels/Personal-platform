@@ -29,6 +29,7 @@ import {
 import { CiRerunLine } from "./ci-rerun";
 import { asked, headingOf } from "./decision";
 import { Inline } from "./format";
+import { type StepApi, StepOfCard } from "./needs-you-item";
 import { DevflowHeader, nameOf, projectSteps, ToProject } from "./page-header";
 import { FinishedLog, KEPT_90_DAYS, type LoadRunLog } from "./run-log";
 import { RunNowAnyway, type RunNowApi } from "./run-now";
@@ -57,6 +58,9 @@ export type CardApi = RunNowApi & {
 export type CardPageProps = CardApi & {
 	project: string;
 	number: number;
+	/** How a card in owner_step, one of the owner's steps, is read and marked
+	 * done on its page; without it, its page is any card's. */
+	steps?: StepApi;
 };
 
 /** A run's result as a word and a tone; one the page does not know yet is
@@ -161,6 +165,7 @@ export function CardPage({
 	loadRunLog,
 	runNow,
 	backToSchedule,
+	steps,
 }: CardPageProps) {
 	const [story, setStory] = useState<CardStory | null>();
 	const [failed, setFailed] = useState(false);
@@ -256,6 +261,25 @@ export function CardPage({
 					title="There is no such card"
 					detail="It may have left its project, or the project was disconnected."
 					action={<ToProject project={project} className={styles.link} />}
+				/>
+			</>
+		);
+	}
+
+	// One of the owner's steps: what to do and Mark as done, and none of a
+	// card's runs, fix rounds or tokens, since no agent works on it.
+	if (story.state === "owner_step" && steps !== undefined) {
+		return (
+			<>
+				{header}
+				<StepOfCard
+					project={project}
+					number={number}
+					title={story.title}
+					webUrl={story.web_url}
+					owner={story.repository.slice(0, story.repository.lastIndexOf("/"))}
+					name={nameOf(story.repository)}
+					api={steps}
 				/>
 			</>
 		);

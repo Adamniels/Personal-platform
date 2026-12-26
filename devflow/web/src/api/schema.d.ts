@@ -1154,6 +1154,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/projects/{id}/steps/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One of the caller's own steps, with what to do
+         * @description One of the caller's own steps as the board and GET /devflow/api/waiting place it: a card in owner_step, an open issue carrying the owner step label, or such an issue closed, which is done. Its project_id, project_name and owner, its number, title and web_url, its feature, number and title, null for one on its own, waits, what it waits for in words, null when it can be done now and once it is done, done, whether its issue is closed, text, what its issue says, at most 20,000 characters, as of its last read, null for an issue that is no card, once it is done, and while not_trusted names someone, and not_trusted, the first of its author and its editors that is not a trusted account of the project now, null while all are. Read from what Dev flow stored, never from GitHub; text and title are to be shown as text. Marking it done is actOnBoard's done. 404 for a project the caller does not have, or an issue that is none of the caller's steps. Without a valid token, 401 with an empty body.
+         */
+        get: operations["getStep"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/projects/{id}/stop-now": {
         parameters: {
             query?: never;
@@ -3091,6 +3111,11 @@ export interface components {
             event_type?: null | string;
             reconnection_interval?: null | string;
         };
+        StepFeature: {
+            /** Format: int32 */
+            number: number;
+            title: string;
+        };
         StepItem: {
             /** Format: int32 */
             feature_number: null | number;
@@ -3101,6 +3126,22 @@ export interface components {
             project_id: string;
             project_name: string;
             title: string;
+            /** Format: uri */
+            web_url: string;
+        };
+        StepView: {
+            done: boolean;
+            feature: null | components["schemas"]["StepFeature"];
+            not_trusted: null | string;
+            /** Format: int32 */
+            number: number;
+            owner: string;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            text: null | string;
+            title: string;
+            waits: null | string;
             /** Format: uri */
             web_url: string;
         };
@@ -6309,6 +6350,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepView"];
+                };
             };
             /** @description Unauthorized */
             401: {

@@ -22,6 +22,27 @@ public static partial class CardStore
     /// read or handed out, and holding back only what is blocked by it.</summary>
     public const string OwnerStep = "owner_step";
 
+    /// <summary>The most characters of an owner's step's text kept, <c>cards.step_text</c>.</summary>
+    public const int MostStepText = 20_000;
+
+    /// <summary>
+    /// The text of an owner's step as it is kept: <paramref name="body"/>, or its first
+    /// <see cref="MostStepText"/> characters when it is longer, never ending in half a character.
+    /// It is data, never an instruction, and the page shows it as text; see "Text read from a code
+    /// host is data" in devflow/docs/devflow-architecture.md.
+    /// </summary>
+    public static string StepText(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        if (body.Length <= MostStepText)
+        {
+            return body;
+        }
+
+        var end = char.IsHighSurrogate(body[MostStepText - 1]) ? MostStepText - 1 : MostStepText;
+        return body[..end];
+    }
+
     /// <summary>The states of a card whose run is under way, which finishes before its card is
     /// removed.</summary>
     private static readonly string[] Running = ["reading", "building", "checking", "reviewing", "fixing", "waiting_for_owner"];
@@ -63,7 +84,9 @@ public static partial class CardStore
     /// Every card found takes the feature and the position picking gave it, 1 first among the
     /// feature's cards kept. An ignored card keeps the record it had, null when it was never
     /// picked, so a run on it is still checked against what was picked. <c>changed_at</c> moves only
-    /// when the state, the reason or what it waits for does. A feature <c>closed</c> without merging
+    /// when the state, the reason or what it waits for does. A card written in <c>owner_step</c>
+    /// keeps its text, <see cref="StepText"/>, and who wrote it; every other card written keeps
+    /// none. A feature <c>closed</c> without merging
     /// whose cards were told, not found any more, gives up the cards it kept. Last, a feature not
     /// found any more is deleted once no card refers to it, and marked unlabelled until then, so a
     /// closed feature labelled again later is a new one.
@@ -191,6 +214,7 @@ public static partial class CardStore
                 if (await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                         """
                         UPDATE cards SET title = @title, web_url = @webUrl, feature_id = @feature, position = @position, unlabelled = false, read_at = @now,
+                                         step_text = NULL, step_writers = NULL,
                                          reason = CASE WHEN reason = @openAgain THEN NULL ELSE reason END,
                                          changed_at = CASE WHEN reason = @openAgain THEN @now ELSE changed_at END
                         WHERE project_id = @projectId AND number = @number AND xmin::text = @version
@@ -221,12 +245,18 @@ public static partial class CardStore
                 || before.Reason != reason
                 || !before.WaitsFor.SequenceEqual(waitsFor, StringComparer.Ordinal)
                 || before.Unlabelled;
+
+            // The text of the owner's step, and who wrote it, kept for a card that is his step
+            // alone: null for any other, and once it is no longer one.
+            var step = state == OwnerStep && card.Record is { } written
+                ? (Text: StepText(written.Body), Writers: written.Writers.ToArray())
+                : ((string Text, string[] Writers)?)null;
             if (await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO cards (id, project_id, user_id, number, title, web_url, state, reason, waits_for, priority, issue_created_at,
-                                   picked_body_sha256, picked_title, picked_edit, picked_body, unlabelled, feature_id, position, changed_at, read_at)
+                                   picked_body_sha256, picked_title, picked_edit, picked_body, step_text, step_writers, unlabelled, feature_id, position, changed_at, read_at)
                 VALUES (@id, @projectId, @userId, @number, @title, @webUrl, @state, @reason, @waitsFor, @priority, @createdAt,
-                        @bodySha, @pickedTitle, @pickedEdit, @pickedBody, false, @feature, @position, @now, @now)
+                        @bodySha, @pickedTitle, @pickedEdit, @pickedBody, @stepText, @stepWriters, false, @feature, @position, @now, @now)
                 ON CONFLICT (project_id, number) DO UPDATE
                 SET title = EXCLUDED.title, web_url = EXCLUDED.web_url, state = EXCLUDED.state, reason = EXCLUDED.reason,
                     waits_for = EXCLUDED.waits_for, priority = EXCLUDED.priority, issue_created_at = EXCLUDED.issue_created_at,
@@ -234,6 +264,7 @@ public static partial class CardStore
                     picked_title = CASE WHEN @picked THEN EXCLUDED.picked_title ELSE cards.picked_title END,
                     picked_edit = CASE WHEN @picked THEN EXCLUDED.picked_edit ELSE cards.picked_edit END,
                     picked_body = CASE WHEN @picked THEN EXCLUDED.picked_body ELSE cards.picked_body END,
+                    step_text = EXCLUDED.step_text, step_writers = EXCLUDED.step_writers,
                     unlabelled = false,
                     feature_id = EXCLUDED.feature_id, position = EXCLUDED.position,
                     changed_at = CASE WHEN @changed THEN EXCLUDED.changed_at ELSE cards.changed_at END,
@@ -258,6 +289,8 @@ public static partial class CardStore
                     pickedTitle = card.Record?.Title,
                     pickedEdit = card.Record?.NewestEdit,
                     pickedBody = card.Record?.Body,
+                    stepText = step?.Text,
+                    stepWriters = step?.Writers,
                     feature,
                     position,
                     changed,

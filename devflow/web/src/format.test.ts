@@ -83,3 +83,27 @@ describe("the inline formatter", () => {
 		);
 	});
 });
+
+describe("links, for a step's text alone", () => {
+	test("a link stays as written unless links are asked for", () => {
+		expect(html("See [the runbook](https://example.com).")).toBe(
+			"See [the runbook](https://example.com).",
+		);
+	});
+
+	test("with links, only an https address is a link", () => {
+		const { container } = render(
+			createElement(
+				Fragment,
+				null,
+				...formatInline(
+					"[a](https://example.com/a) [b](http://example.com) [c](javascript:x)",
+					{ links: true },
+				),
+			),
+		);
+		expect(container.innerHTML).toBe(
+			'<a href="https://example.com/a" target="_blank" rel="noreferrer">a</a> [b](http://example.com) [c](javascript:x)',
+		);
+	});
+});

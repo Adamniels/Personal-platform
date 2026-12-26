@@ -52,6 +52,9 @@ program that calls it: everything else the tabs will show arrives with later sli
   `POST /devflow/api/projects/{id}/cards/{number}/merge`, which merges a card's pull
   request that waits, as the caller on GitHub, see "Acting from the page". Without a valid token,
   `401` with an empty body.
+- `GET /devflow/api/projects/{id}/steps/{number}`, one of the owner's own steps with what its issue
+  says, see "Your step" under "What waits"; it is marked done by the board's `done`. Without a
+  valid token, `401` with an empty body.
 - `GET /devflow/api/projects/{id}/features/{number}`, a feature's whole story so far, and
   `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`, which
   answers a decision of one of its cards fine, "Keep the agent's choice" on its page under Needs
@@ -782,6 +785,12 @@ card is on Needs you, but for "Run now anyway" under its header. Top to bottom:
 Every text came from GitHub, a worker or an agent and is shown as text, through
 `src/format.tsx`.
 
+**A step's page.** A card in `owner_step` is one of the owner's own steps, and its page is the
+step's: the same header, its path as any card's, then the step as "Your step" under "What waits"
+draws it, `StepOfCard` in `src/needs-you-item.tsx`, with what to do and "Mark as done", and none of
+a card's runs, fix rounds, tokens, banner or "Run now anyway", since no agent works on a step. Once
+the step reads as done, or gone, the page says "<title> is done." with "Go to the project".
+
 Needs you, `src/waiting.tsx`, is one list of what waits for the owner across his projects,
 read from `GET /devflow/api/waiting`, see "What waits", through React Query: as the page loads,
 every 60 seconds while the page is visible, and when the window regains focus. Its tab carries the
@@ -822,8 +831,8 @@ answer's `count` as a badge once it is more than none. Its parts, top to bottom:
   title, the item kind of `PageHeader`: a decision's question, or what was chosen for one without,
   a card's or a feature's title. Under it the item, rendered by the component its kind has, which
   shows and does what it did beside the list; what each kind shows is "An item's detail, by kind"
-  under "What waits", and a feature's decision has "A decision's page", below. A step has "Open the
-  issue on GitHub", since closing its issue does it, `src/needs-you-item.tsx`. Going to an item
+  under "What waits", and a feature's decision has "A decision's page", below. A step says what to do
+  and has "Mark as done", see "Your step" under "What waits", `src/needs-you-item.tsx`. Going to an item
   moves the focus to its title, as going to any page does.
 - **After an item is done.** Every item seen while the page is open is kept by the page, `seen` in
   `Waiting`, so one that leaves the list after a merge, a send back, an answer or running a stopped
@@ -2094,6 +2103,52 @@ action, first in its row. Each kind:
   project's page", "Merge it from the project's page" or "See why on the project's page". They act
   nowhere in the inbox: the output, Check again, Send back with a comment and Merge are on the
   project's page.
+- One of the owner's own steps, `step/<project>/<number>`, has "Your step" below.
+
+**Your step.** One of the owner's own steps says on its page what to do, so he does it, ticks off
+what he has done and marks it done without opening GitHub. Its page under Needs you, opened from
+the list, has the path "Needs you / Your step"; a card in `owner_step` has the same step on its own
+page under its project, see "A step's page" under "The pages". Both are `src/needs-you-item.tsx`,
+read from `GET /devflow/api/projects/{id}/steps/{number}` as the page opens, `Steps.Of` in
+`src/DevFlow/Boards/Steps.cs`: the step as the board and the list place it, `project_id`,
+`project_name`, `owner`, `number`, `title`, `web_url`, `feature`, `{"number", "title"}` or null,
+`waits`, what it waits for in the list's words by `OwnerSteps.Of`, null when it can be done now
+and once it is done, `done`, whether its issue is closed, `text`, what its issue says as of its
+last read, `cards.step_text`, and `not_trusted`. A card in `owner_step`, an open issue carrying the
+owner step label, and such an issue closed are steps; anything else is `404` "No such step", as is
+another user's project. `text` is answered only while its author and every account that edited it,
+`cards.step_writers`, are trusted accounts of the project now, `TrustedAccounts.Trusts`, judged as a
+card's are; otherwise it is null and `not_trusted` names the first who is not. It is null too for
+a step that is an issue and no card, whose text Dev flow does not keep, and once it is done. The
+reason is in "Text read from a code host is data" in `docs/devflow-architecture.md`: the owner runs
+commands he reads there.
+
+The step in the frame every item has: `<owner>/<name> · #<number>`, its status "Do" in the needs
+you tone, "Later" while it waits, or "Done"; the paragraph "Your step, which only you can do.
+Nothing holds it back now: tick off what you have done as you go, then mark it done.", or, while
+it waits, "Your step, which only you can do. <what it waits for>."; then:
+
+- With `text`, a block "What to do", the text through `src/rich-text.tsx`: paragraphs, headings
+  under the block's, the first level written an h4 and each deeper the next, bullet, numbered and
+  task lists of one level, fenced code, inline code, bold, and links whose address is https, in a
+  new tab with `rel="noreferrer"`; anything else stays as the text it was. Each item of a numbered
+  or a task list has a checkbox, `- [x]` ticked as written, the row its label. Ticks are the
+  owner's memory aid and are kept in this browser alone, `localStorage` under
+  `devflow-step-ticks:<project>/<number>:<hash of the text>`, so an edited step starts over; nothing
+  is sent, and "Mark as done" does not wait for them, which the line under the text says: "Your
+  ticks are kept in this browser only, and nothing waits for them." Each code block, wrapped
+  rather than scrolled, has a secondary "Copy", which puts its code on the clipboard and says
+  "Copied" for two seconds, or "Copy failed".
+- With `not_trusted`, in place of the text: "This was written or edited by <login>, who is not a
+  trusted account. Read it on GitHub.", the last words a link to its issue.
+- With neither, for an issue that is no card: "What to do is written on its issue on GitHub."
+- The actions: "Mark as done", the primary, only while it can be done, which posts the board's
+  `done`, `POST /devflow/api/projects/{id}/board/{number}/done`, closing its issue as the owner,
+  followed as every action is, see "Acting from the page": "Closing…", then "Updating…", until a
+  read shows it, the list without the step under Needs you, where the page then says "Done", "This
+  no longer needs you." and offers the next, or the step done or gone on its own page; a refusal
+  is said under it. Then "Open the issue on GitHub". A step that cannot be done yet shows its
+  text and what it waits for, with no button.
 
 **The routes**, under the `Api` policy and the origin check:
 
@@ -2412,6 +2467,14 @@ a project" under "What waits", and stores both in one transaction:
   list, waits for the feature to be merged. A step is still read from `project_issues` after its
   feature is merged, until its issue is closed. Why it counts from anyone is "Cards" in `docs/devflow-architecture.md`. A timeline that cannot be read fails the read, as any
   other read does.
+- **A step's text.** A card in `owner_step` keeps what its issue says, `step_text`, its first
+  20,000 characters, `CardStore.StepText`, written at each read and set to null when the card is
+  no longer a step, a run under way or done among them, so a card's own text is never in it; and
+  beside it who wrote it, `step_writers`, its author and then each account that edited it, oldest
+  edit first, `PickedRecord.Writers`. Its page shows the text only while every one of them is a
+  trusted account of the project when the page asks, judged as a card's are, see "Your step"
+  under "What waits". A step that is an issue and no card, one carrying only `owner_task_label`,
+  keeps no text, and its page links to its issue.
 - Its priority is `high` with the label `priority: high`, `low` with `priority: low`, and `none`
   otherwise.
 - `CardStore.Store` merges them into the project's cards: a new card is inserted, one that has not
@@ -2464,6 +2527,8 @@ before the column, until its next read, and such a card is not handed out.
 `migrations/0014_card_pull_requests.sql` adds `pull_request_number` and `pull_request_url`, the
 card's pull request, both or neither, see "The pull request Dev flow opens".
 `migrations/0024_features.sql` adds `feature_id` and `position`, see "Features" below.
+`migrations/0096_step_text.sql` adds `step_text`, at most 20,000 characters, and `step_writers`, a
+`text[]`, both null or neither, for a card in `owner_step` alone, see "A step's text" above.
 
 **Every issue of a project.** The cards are only the labelled issues, and the board needs every
 issue, to show a Backlog and a Done that miss nothing, so each read also lists, as the app, every
@@ -6021,7 +6086,9 @@ being read or given up on is not among them, empty when there was none, see `Car
 same transaction, `something_to_run` false for a card of a feature, whose feature is run now
 instead. A project or
 card the caller does not have is `404` "No such card". It is `CardStory` and `CardEndpoints` in
-`src/DevFlow/Cards/`. The page is "A card's page" under "The pages".
+`src/DevFlow/Cards/`. The page is "A card's page" under "The pages"; a card in `owner_step` has the
+step's page, read from `GET /devflow/api/projects/{id}/steps/{number}` beside it, see "Your step"
+under "What waits".
 
 ## A feature's page
 
