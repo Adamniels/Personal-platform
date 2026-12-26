@@ -362,25 +362,34 @@ its theme button is `<platform-theme>`, which `nav.js` defines from the code of 
 a page can hold the button without the bar. How each of these looks is section 3 of
 `design/DESIGN.md`.
 
-**The attention dot.** A feature's row in the menu, and its tab on phone, gets the dot that marks something needing the person,
-with the words ", needs you" added to its name for a screen reader, while the feature says so. The
-bar draws its links from `/api/nav` first, and only then, for each entry with an `attention_url`
-that is a path under the feature's own, asks it with `credentials: "same-origin"` and
-`redirect: "error"`, without waiting on one to ask another, and adds the dot when the answer is
-`{"attention": true}`. Any failure, a status other than `200`, a redirect, a body that is not
-exactly that shape, or no answer within 5 seconds, is no dot and nothing shown. An answer is
-remembered per address in `sessionStorage`, under `platform-nav-attention:<path>` with when it was
-asked, and used without asking again for 60 seconds, so moving between pages does not ask every
-feature on every load. `sessionStorage` rather than `localStorage`, so it ends with the tab and
-another account on the same browser never sees it; a failure is not remembered, so the next page
-asks again. A page that has just changed what needs the person dispatches a
-`platform-nav-attention` event on `window`, and the bar forgets what it remembered and asks each
-address again, so the dot follows what the person did: Dev flow's page does after a merge and
-after sending back. An answer that arrives changes only the links it is about, in place, so an
-open menu or the focus is not lost under the person. Otherwise the dot updates when a page loads,
-at most a minute late; nothing pushes a change to an open page. The contract a feature answers, and
-why the browser asks and not the core, is "The attention endpoint" in
-`High-level/docs/feature-contract.md`.
+**The attention dot and the numbers.** A feature's row in the menu, and its tab on phone, is marked
+while the feature says something needs the person: with the amber number of the feature's own
+path, its first page, where its answer counts one, and otherwise with the dot, as for a Claude login
+that is due. The number is `--accent` fill and `--on-accent` text, 22px high, in the mono font,
+"99+" past 99, before the row's chevron, and on the tab's icon's corner; a screen reader hears the
+part's name and ", 3 need you", or ", needs you" with the dot. The feature's pages in the menu each
+carry their own number after the name, plain mono text in `--text-3`, read as "Waiting for you, 3
+need you" on the first page and "Running now, 2 busy" on any other, and the phone's select says
+"Waiting for you (3)". The bar draws its links from `/api/nav` first, and only then, for each entry
+with an `attention_url` that is a path under the feature's own, asks it with
+`credentials: "same-origin"` and `redirect: "error"`, without waiting on one to ask another. An
+answer counts when it is `{"attention": true|false}` with, optionally, `counts`; of those counts it
+keeps only the entries whose path is the feature's own and whose number is whole and from 1. Any
+failure, a status other than `200`, a redirect, a body with another shape, or no answer within 5
+seconds, is no dot, no number and nothing shown. An answer is remembered per address in
+`sessionStorage`, under `platform-nav-attention:<path>` with its counts and when it was asked, and
+used without asking again for 60 seconds, so moving between pages does not ask every feature on
+every load. `sessionStorage` rather than `localStorage`, so it ends with the tab and another account
+on the same browser never sees it; a failure is not remembered, so the next page asks again. A page
+that has just changed what needs the person dispatches a `platform-nav-attention` event on
+`window`, and the bar forgets what it remembered and asks each address again, so the dot and the
+numbers follow what the person did: Dev flow's page does after a merge and after sending back, and
+whenever its own waiting count or its busy workers change, so the menu and the page never disagree
+while it is open. An answer that arrives changes only the rows, tabs, pages and options it is
+about, in place, so an open menu or the focus is not lost under the person. Otherwise they update
+when a page loads, at most a minute late; nothing pushes a change to a page of another part. The
+contract a feature answers, and why the browser asks and not the core, is "The attention
+endpoint" in `High-level/docs/feature-contract.md`.
 
 `current` names what the page is: `home` on the core's front page, `brain` in the memory centre,
 `settings` on the settings page, otherwise the feature's prefix without the slash. Its part is

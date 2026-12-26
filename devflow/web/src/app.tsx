@@ -24,6 +24,7 @@ import { openEvents } from "./events";
 import { type FeatureApi, FeaturePage } from "./feature";
 import type { FeatureMergeApi } from "./feature-merge";
 import { Machines, type MachinesApi } from "./machines";
+import { useNavFollows } from "./nav-attention";
 import { PAUSED, PausedStrip, type PausesApi, usePaused } from "./paused";
 import { type Placement, type ProjectApi, ProjectPage } from "./project";
 import { type Project, Projects, type ProjectsApi } from "./projects";
@@ -580,6 +581,9 @@ function Frame({
 	// The busy workers, on Running now's tab once there is one.
 	const runs = useRunning(running.loadRunning);
 	const busy = runs.data?.busy_workers || undefined;
+	// The menu's numbers follow the page's, so the two never disagree while
+	// it is open.
+	useNavFollows(listed.data?.count, runs.data?.busy_workers);
 	// Whether everything is paused: the strip under the heading on every tab,
 	// and the switch on Running now, read once for both.
 	const queries = useQueryClient();

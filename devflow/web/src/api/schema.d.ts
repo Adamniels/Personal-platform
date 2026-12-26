@@ -38,8 +38,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Whether something needs the caller, for the nav bar
-         * @description Read from what Dev flow stored and never from GitHub. attention is true when the caller has a stopped project, a card of Dev flow's whose pull request waits, a card of Dev flow's refused as too thin, a card of Dev flow's waiting for the caller's answers to its questions, a feature of Dev flow's ready for review or waiting for the caller, a GitHub link that has expired, or a Claude login due for renewal within a month or past it, and false otherwise. The nav bar asks it with the session's cookie. Without a valid token, 401 with an empty body.
+         * Whether something needs the caller, and how many, for the nav bar
+         * @description Read from what Dev flow stored and never from GitHub. attention is true when count of GET /devflow/api/waiting is above 0, what waits for the caller there, or the caller's Claude login is due for renewal within a month or past it, and false otherwise. counts, left out when it holds nothing, gives a whole number from 1 by the path of the page it belongs to: /devflow, Waiting for you, that same count, and /devflow/running, Running now, busy_workers of GET /devflow/api/running; a page with none is left out, so a Claude login that is due alone is attention true without counts. The nav bar asks it with the session's cookie. Without a valid token, 401 with an empty body.
          */
         get: operations["getAttention"];
         put?: never;
@@ -1566,6 +1566,9 @@ export interface components {
         };
         Attention: {
             attention: boolean;
+            counts?: null | {
+                [key: string]: number;
+            };
         };
         Board: {
             columns: components["schemas"]["BoardColumn"][];

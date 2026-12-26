@@ -10,6 +10,7 @@ test_nav.py does."""
 
 import json
 import re
+from pathlib import Path
 
 from playwright.sync_api import Locator, Page, expect
 
@@ -82,9 +83,10 @@ def rows(page: Page) -> Locator:
 
 def part(page: Page, name: str) -> Locator:
     """A part with pages: the button that opens and closes them. Its name is
-    the part's, with ", needs you" after it while its dot shows."""
+    the part's, with ", needs you" after it while its dot shows, or how many
+    need you while its number does."""
     return menu(page).get_by_role(
-        "button", name=re.compile(rf"^{re.escape(name)}(, needs you)?$")
+        "button", name=re.compile(rf"^{re.escape(name)}(, (\d+ )?needs? you)?$")
     )
 
 
@@ -582,3 +584,226 @@ def test_a_page_from_the_endpoint_must_be_under_its_feature(
     expect(rows(page)).to_have_text(["Home", "Desk", "Memory"])
     # Its pages, closed, since the page is not in it.
     expect(pages_of(page, "Desk").locator("a")).to_have_text(["Its own", "Under it"])
+
+
+# How many things need you, #705: the numbers Dev flow's attention answer
+# carries by page, drawn on its row, its pages, its tab and the phone's select.
+# Its answer is routed here, so the numbers are the test's own; that Dev flow
+# answers them is DevFlow.Tests' AttentionTests, and that the menu follows a
+# merge is test_devflow.py's test_the_menu_follows_what_the_page_counts.
+
+AXE = Path(__file__).parents[2] / "design/ui/node_modules/axe-core/axe.min.js"
+DEVFLOW_ATTENTION = "**/devflow/api/attention"
+# Three things wait for you and two workers are busy.
+COUNTS = {"attention": True, "counts": {"/devflow": 3, "/devflow/running": 2}}
+
+
+def answer_attention(page: Page, answer) -> None:
+    page.unroute(DEVFLOW_ATTENTION)
+    page.route(DEVFLOW_ATTENTION, lambda route: route.fulfill(json=answer))
+
+
+def on_settings_with_dev_flow_open(
+    page: Page, invite_code: str, base_url: str, answer
+) -> None:
+    """Logged in, on Settings, another part's page, with Dev flow's pages open
+    in the menu and its attention answered with `answer`, from before the
+    first page, so no real answer is remembered in its place."""
+    answer_attention(page, answer)
+    register_and_log_in(page, invite_code, base_url)
+    page.evaluate(
+        f"localStorage.setItem({json.dumps(OPEN_KEY)}, "
+        f"{json.dumps(json.dumps({'open': ['/devflow'], 'in': '/settings'}))});"
+        "sessionStorage.clear()"
+    )
+    page.goto("/settings")
+
+
+def dev_flow_tab(page: Page) -> Locator:
+    return page.locator("platform-nav .links > li > a[href='/devflow']")
+
+
+def dev_flow_page(page: Page, path: str) -> Locator:
+    """One of Dev flow's pages in the menu, by its path, whatever its name
+    says now."""
+    return pages_of(page, "Dev flow").locator(f"a[href='{path}']")
+
+
+def style_of(locator: Locator, prop: str) -> str:
+    return locator.evaluate("(el, prop) => getComputedStyle(el)[prop]", prop)
+
+
+def menu_axe_violations(page: Page) -> list[dict]:
+    """What axe finds wrong in the nav, its rows, tabs, pages and select."""
+    page.add_script_tag(path=str(AXE))
+    return page.evaluate(
+        """() => axe.run({ include: [["platform-nav"]] }).then(result =>
+            result.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) })))"""
+    )
+
+
+def test_the_menu_shows_the_number_on_the_part_and_its_page(
+    page: Page, invite_code: str, base_url: str, viewport: str
+):
+    on_settings_with_dev_flow_open(page, invite_code, base_url, COUNTS)
+
+    if viewport == "desktop":
+        drawn(page)
+        row = part(page, "Dev flow")
+        number = row.locator(".count")
+        expect(number).to_have_text("3")
+        expect(row.locator(".dot")).to_have_count(0)
+        expect(row).to_have_accessible_name("Dev flow, 3 need you")
+        # Amber, 22px high, in the mono font, before the chevron.
+        assert style_of(number, "backgroundColor") == resolve(
+            page, "--accent", "background-color"
+        )
+        assert style_of(number, "color") == resolve(page, "--on-accent", "color")
+        assert number.bounding_box()["height"] == 22
+        assert "JetBrains Mono" in style_of(number, "fontFamily")
+        assert number.bounding_box()["x"] < row.locator(".chevron").bounding_box()["x"]
+
+        # Its pages: both numbers plain, in the mono font and --text-3.
+        waiting = dev_flow_page(page, "/devflow")
+        running = dev_flow_page(page, "/devflow/running")
+        expect(waiting.locator(".num")).to_have_text("3")
+        expect(running.locator(".num")).to_have_text("2")
+        expect(waiting).to_have_accessible_name("Waiting for you, 3 need you")
+        expect(running).to_have_accessible_name("Running now, 2 busy")
+        for each in (waiting, running):
+            num = each.locator(".num")
+            assert style_of(num, "color") == resolve(page, "--text-3", "color")
+            assert "JetBrains Mono" in style_of(num, "fontFamily")
+        projects = dev_flow_page(page, "/devflow/projects")
+        expect(projects.locator(".num")).to_have_count(0)
+        expect(projects).to_have_accessible_name("Projects")
+    else:
+        # The phone's tab: the amber number on its icon's corner.
+        tab = dev_flow_tab(page)
+        number = tab.locator(".count")
+        expect(number).to_have_text("3")
+        expect(tab).to_have_accessible_name("Dev flow, 3 need you")
+        assert style_of(number, "backgroundColor") == resolve(
+            page, "--accent", "background-color"
+        )
+        icon = tab.locator("svg").first.bounding_box()
+        box = number.bounding_box()
+        assert box["x"] > icon["x"] + icon["width"] / 2
+        assert box["y"] < icon["y"] + icon["height"] / 2
+        assert (
+            box["x"] + box["width"]
+            <= tab.bounding_box()["x"] + tab.bounding_box()["width"]
+        )
+    page.evaluate("document.fonts.ready.then(() => null)")
+    capture(page, "menu-count")
+    # The words a reader hears hold the name that shows, and nothing else
+    # axe minds, the number hidden from it.
+    assert menu_axe_violations(page) == []
+
+    # Past 99 it says "99+".
+    answer_attention(page, {"attention": True, "counts": {"/devflow": 120}})
+    page.evaluate("window.dispatchEvent(new Event('platform-nav-attention'))")
+    shown = part(page, "Dev flow") if viewport == "desktop" else dev_flow_tab(page)
+    expect(shown.locator(".count")).to_have_text("99+")
+    expect(shown).to_have_accessible_name("Dev flow, 120 need you")
+
+    if viewport == "phone":
+        # In Dev flow, the select of its pages carries them too.
+        answer_attention(page, COUNTS)
+        page.evaluate("sessionStorage.clear()")
+        page.goto("/devflow/projects")
+        select = page.locator("platform-nav #page-select")
+        expect(select.locator("option")).to_have_text(
+            [
+                "Waiting for you (3)",
+                "Running now (2)",
+                "Projects",
+                "Usage and history",
+                "Machines",
+            ]
+        )
+        expect(select).to_have_value("/devflow/projects")
+
+
+def test_a_part_that_needs_you_without_a_number_has_the_dot(
+    page: Page, invite_code: str, base_url: str, viewport: str
+):
+    # A Claude login that is due: something needs you, nothing to count.
+    on_settings_with_dev_flow_open(page, invite_code, base_url, {"attention": True})
+
+    shown = part(page, "Dev flow") if viewport == "desktop" else dev_flow_tab(page)
+    expect(shown.locator(".dot")).to_have_count(1)
+    expect(shown.locator(".count")).to_have_count(0)
+    expect(shown).to_have_accessible_name("Dev flow, needs you")
+    if viewport == "desktop":
+        expect(pages_of(page, "Dev flow").locator(".num")).to_have_count(0)
+
+        # Busy workers alone are no number on the part: they need nobody.
+        answer_attention(page, {"attention": True, "counts": {"/devflow/running": 2}})
+        page.evaluate("window.dispatchEvent(new Event('platform-nav-attention'))")
+        expect(dev_flow_page(page, "/devflow/running").locator(".num")).to_have_text(
+            "2"
+        )
+        expect(shown.locator(".count")).to_have_count(0)
+        expect(shown.locator(".dot")).to_have_count(1)
+        expect(dev_flow_page(page, "/devflow").locator(".num")).to_have_count(0)
+
+    # Nothing needs you, though a worker is busy: no dot, no number on it.
+    answer_attention(page, {"attention": False, "counts": {"/devflow/running": 1}})
+    page.evaluate("window.dispatchEvent(new Event('platform-nav-attention'))")
+    expect(shown.locator(".dot")).to_have_count(0)
+    expect(shown.locator(".count")).to_have_count(0)
+    expect(shown).to_have_accessible_name("Dev flow")
+
+
+def test_counts_that_are_not_whole_numbers_or_not_the_features_own_are_ignored(
+    page: Page, invite_code: str, base_url: str, viewport: str
+):
+    answer = {
+        "attention": True,
+        "counts": {
+            "/devflow": -3,
+            "/devflow/running": "2",
+            "/devflow/projects": 2.5,
+            "/devflow/usage": 0,
+            "/review": 4,
+            "/devflowx": 5,
+            "//example.com/devflow": 6,
+        },
+    }
+    on_settings_with_dev_flow_open(page, invite_code, base_url, answer)
+
+    shown = part(page, "Dev flow") if viewport == "desktop" else dev_flow_tab(page)
+    # The answer still says something needs you, so the dot, and no number
+    # anywhere: none of them is a whole number from 1 of Dev flow's own.
+    expect(shown.locator(".dot")).to_have_count(1)
+    expect(page.locator("platform-nav .count:visible")).to_have_count(0)
+    expect(page.locator("platform-nav .num:visible")).to_have_count(0)
+    expect(shown).to_have_accessible_name("Dev flow, needs you")
+    review = (
+        menu(page).locator(".parts > li > .row")
+        if viewport == "desktop"
+        else page.locator("platform-nav .links > li > a")
+    ).filter(has=page.locator(".label", has_text=re.compile("^Review(,|$)")))
+    expect(review).to_have_accessible_name("Review")
+
+    # Counts that are not an object at all are left out the same way.
+    answer_attention(page, {"attention": True, "counts": [3, 2]})
+    page.evaluate("window.dispatchEvent(new Event('platform-nav-attention'))")
+    expect(shown.locator(".dot")).to_have_count(1)
+    expect(page.locator("platform-nav .count:visible")).to_have_count(0)
+
+    # And a good one among bad ones still shows.
+    answer_attention(
+        page,
+        {
+            "attention": True,
+            "counts": {"/devflow": 2, "/review": 9, "/devflow/running": -1},
+        },
+    )
+    page.evaluate("window.dispatchEvent(new Event('platform-nav-attention'))")
+    expect(shown.locator(".count")).to_have_text("2")
+    expect(page.locator("platform-nav .count:visible")).to_have_count(1)
+    expect(page.locator("platform-nav .num:visible")).to_have_count(
+        1 if viewport == "desktop" else 0
+    )

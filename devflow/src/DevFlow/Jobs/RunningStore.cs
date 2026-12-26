@@ -89,5 +89,23 @@ public static class RunningStore
         return new RunningList(runs, runs.Select(run => (run.ProjectId, run.WorkerId)).Distinct().Count(), next.Cards, next.More);
     }
 
+    /// <summary>How many workers hold a run under way of <paramref name="userId"/>'s projects: the
+    /// <c>busy_workers</c> of <see cref="For"/>, counted alone, without the runs or what comes next,
+    /// for the nav bar's number on Running now, see <c>AttentionEndpoints</c>.</summary>
+    public static async Task<int> BusyWorkers(UserDb database, Guid userId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        return await database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteScalarAsync<int>(new CommandDefinition(
+            """
+            SELECT count(DISTINCT (r.project_id, r.worker_id))::int
+            FROM runs r
+            JOIN projects p ON p.id = r.project_id
+            JOIN workers w ON w.project_id = r.project_id AND w.id = r.worker_id
+            WHERE r.finished_at IS NULL
+            """,
+            transaction: transaction,
+            cancellationToken: cancellationToken)), cancellationToken);
+    }
+
     private sealed record Row(Guid RunId, Guid ProjectId, string ProjectName, Guid WorkerId, string WorkerName, string Kind, string State, bool Stopping, int? CardNumber, int? FeatureNumber, string? Title, int? FixRound, string? Model, DateTime StartedAt, long Tokens, long CacheReads);
 }
