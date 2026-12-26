@@ -90,10 +90,9 @@
 	list-style: none;
 }
 
-/* A row: the dot, the title over the meta line. Plain, with a transparent
- * 1px border so the chosen one does not move; only the chosen row has the
- * fill, as "Inset list row" in section 4 says of a list where one row is
- * current. */
+/* A row: the title over the meta line, and its word. Plain, with a
+ * transparent 1px border, "Inset list row" in section 4 with no row current,
+ * since a row opens its item's own page. */
 .row {
 	box-sizing: border-box;
 	display: flex;
@@ -108,11 +107,6 @@
 }
 
 .row:hover {
-	background: var(--surface-2);
-}
-
-.row[aria-current="true"] {
-	border-color: var(--border-strong);
 	background: var(--surface-2);
 }
 
