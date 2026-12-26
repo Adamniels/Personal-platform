@@ -10,9 +10,16 @@ import {
 	Status,
 	useToast,
 } from "@platform/ui";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import {
+	type FormEvent,
+	type RefObject,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import section from "../entries/section.module.css";
 import { Link } from "../link";
+import { MemoryHeader } from "../page-header";
 import { SubjectBadges } from "../subjects/subject-fields";
 import page from "./decision-page.module.css";
 import { decisionOf } from "./decisions";
@@ -27,50 +34,61 @@ export function DecisionPage({ id }: { id: string }) {
 	// decision there is to show, replaced ones included, with what replaced
 	// them.
 	const history = useHistory();
+	const heading = useRef<HTMLHeadingElement>(null);
+	const decisions = history.data?.filter((row) => row.kind === "decision");
+	const decision = decisions?.find((row) => row.id === id);
+	const replaced = decisions?.some(({ id }) => id === decision?.replaced_by);
 
-	if (history.isPending) {
-		return <p className={page.note}>Loading the decision…</p>;
-	}
-	if (history.isError) {
-		return (
-			<EmptyState
-				title="The decision could not be loaded"
-				detail="Reload the page to try again."
-			/>
-		);
-	}
-	const decision = history.data.find(
-		(row) => row.id === id && row.kind === "decision",
-	);
-	if (!decision) {
-		return (
-			<EmptyState
-				title="There is no such decision"
-				detail="The address names no decision you have."
-				action={
-					<Link className={page.link} href={HISTORY_PATH}>
-						Go to History
-					</Link>
-				}
-			/>
-		);
-	}
+	// The header comes first in every state, so its title, where the focus
+	// goes when the page opens, stays the same element as the decision loads.
 	return (
-		<DecisionView
-			// Another decision is a new page: nothing open carries over.
-			key={decision.id}
-			decision={decision}
-			decisions={history.data.filter((row) => row.kind === "decision")}
-		/>
+		<>
+			<MemoryHeader
+				kind="item"
+				path={[{ label: "History", href: HISTORY_PATH }]}
+				title={decision?.content ?? "Decision"}
+				titleRef={heading}
+				status={replaced ? <Status tone="idle">Replaced</Status> : undefined}
+			/>
+			{history.isPending ? (
+				<p className={page.note}>Loading the decision…</p>
+			) : history.isError ? (
+				<EmptyState
+					title="The decision could not be loaded"
+					detail="Reload the page to try again."
+				/>
+			) : decision === undefined || decisions === undefined ? (
+				<EmptyState
+					title="There is no such decision"
+					detail="The address names no decision you have."
+					action={
+						<Link className={page.link} href={HISTORY_PATH}>
+							Go to History
+						</Link>
+					}
+				/>
+			) : (
+				<DecisionView
+					// Another decision is a new page: nothing open carries over.
+					key={decision.id}
+					decision={decision}
+					decisions={decisions}
+					heading={heading}
+				/>
+			)}
+		</>
 	);
 }
 
 function DecisionView({
 	decision,
 	decisions,
+	heading,
 }: {
 	decision: HistoryRow;
 	decisions: readonly HistoryRow[];
+	/** The page's title, where focus goes once the decision is replaced. */
+	heading: RefObject<HTMLHeadingElement | null>;
 }) {
 	const { reasoning, rejected } = decisionOf(decision) ?? {
 		reasoning: "",
@@ -81,7 +99,6 @@ function DecisionView({
 		({ replaced_by }) => replaced_by === decision.id,
 	);
 	const [replacing, setReplacing] = useState(false);
-	const heading = useRef<HTMLHeadingElement>(null);
 	const replaceButton = useRef<HTMLButtonElement>(null);
 	// Where focus goes once the form closes: back to the button, or, once
 	// the decision is replaced and the button is gone, to the heading.
@@ -91,7 +108,7 @@ function DecisionView({
 		if (refocus === null || replacing) return;
 		(refocus === "button" ? replaceButton : heading).current?.focus();
 		setRefocus(null);
-	}, [refocus, replacing]);
+	}, [refocus, replacing, heading]);
 
 	const when = decision.occurred_at
 		? writtenWhen(
@@ -102,22 +119,6 @@ function DecisionView({
 
 	return (
 		<div className={section.section}>
-			<nav aria-label="Breadcrumb">
-				<ol className={page.breadcrumb}>
-					<li>
-						<Link className={page.link} href={HISTORY_PATH}>
-							History
-						</Link>
-					</li>
-					<li aria-current="page">Decision</li>
-				</ol>
-			</nav>
-			<div className={page.head}>
-				<h2 ref={heading} tabIndex={-1} className={page.title}>
-					{decision.content}
-				</h2>
-				{replacedBy ? <Status tone="idle">Replaced</Status> : null}
-			</div>
 			<div className={page.facts}>
 				<dl className={page.list}>
 					<div>

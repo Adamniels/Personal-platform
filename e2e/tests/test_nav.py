@@ -299,7 +299,7 @@ def test_the_bar_holds_the_mark_home_memory_and_the_features(
     mark = nav(page).get_by_role("link", name="Platform", exact=True)
     expect(mark).to_have_count(1)
     expect(mark).to_have_attribute("href", "/")
-    expect(page.get_by_role("heading", name="Platform", level=1)).to_be_visible()
+    expect(page.get_by_role("heading", name="Home", level=1)).to_be_visible()
     # Never makes the page scroll sideways, however long the email.
     scroll_width = page.evaluate("document.documentElement.scrollWidth")
     assert scroll_width <= page.viewport_size["width"]
@@ -1049,7 +1049,7 @@ def test_the_page_keeps_the_menus_room_before_the_script_runs(
 ):
     email = register_and_log_in(page, invite_code, base_url)
     drawn(page, email)
-    heading = page.get_by_role("heading", name="Platform", level=1)
+    heading = page.get_by_role("heading", name="Home", level=1)
     drawn_at = heading.bounding_box()
 
     page.route("**/design/nav.js", lambda route: route.abort())

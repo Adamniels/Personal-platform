@@ -28,7 +28,7 @@ def open_ask(page: Page, invite_code: str, base_url: str) -> None:
 
 
 def ask(page: Page) -> Locator:
-    return page.get_by_role("tabpanel", name="Ask")
+    return page.get_by_role("main")
 
 
 def question(page: Page, name: str) -> Locator:

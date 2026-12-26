@@ -16,6 +16,7 @@ import { navigate } from "../address";
 import { formatWhen } from "../entries/entry-list";
 import section from "../entries/section.module.css";
 import { Link } from "../link";
+import { MemoryHeader } from "../page-header";
 import { isFieldError } from "../providers";
 import { type Choice, ChooseTopic, SameAsDialog } from "./choose-topic";
 import { FocusSelect, LevelSelect } from "./fields";
@@ -56,10 +57,52 @@ export function TopicPage({ slug }: { slug: string }) {
 		}
 	}, [shown, slug]);
 
-	if (topics.isPending || knowledge.isPending || relations.isPending) {
+	const header = (
+		<MemoryHeader
+			kind="item"
+			path={[{ label: "Knowledge", href: KNOWLEDGE_PATH }]}
+			title={shown?.name ?? "Topic"}
+			status={
+				shown?.state === "provisional" ? <Badge>Provisional</Badge> : undefined
+			}
+		/>
+	);
+	// The header comes first in every state, so its title, where the focus
+	// goes when the page opens, stays the same element as the topic loads.
+	return (
+		<>
+			{header}
+			<TopicBody
+				shown={shown}
+				pending={topics.isPending || knowledge.isPending || relations.isPending}
+				failed={topics.isError || knowledge.isError || relations.isError}
+				knowledge={knowledge.data}
+				topics={topics.data}
+				relations={relations.data}
+			/>
+		</>
+	);
+}
+
+function TopicBody({
+	shown,
+	pending,
+	failed,
+	knowledge,
+	topics,
+	relations,
+}: {
+	shown: Topic | undefined;
+	pending: boolean;
+	failed: boolean;
+	knowledge: readonly KnowledgeRow[] | undefined;
+	topics: readonly Topic[] | undefined;
+	relations: readonly TopicRelation[] | undefined;
+}) {
+	if (pending) {
 		return <p className={styles.note}>Loading the topic…</p>;
 	}
-	if (topics.isError || knowledge.isError || relations.isError) {
+	if (failed || !knowledge || !topics || !relations) {
 		return (
 			<EmptyState
 				title="The topic could not be loaded"
@@ -86,9 +129,9 @@ export function TopicPage({ slug }: { slug: string }) {
 			// A new topic is a new page: nothing open carries over.
 			key={shown.id}
 			topic={shown}
-			row={knowledge.data.find(({ id }) => id === shown.id)}
-			topics={topics.data}
-			relations={relations.data}
+			row={knowledge.find(({ id }) => id === shown.id)}
+			topics={topics}
+			relations={relations}
 		/>
 	);
 }
@@ -134,20 +177,6 @@ function TopicView({
 
 	return (
 		<div className={section.section}>
-			<nav aria-label="Breadcrumb">
-				<ol className={styles.breadcrumb}>
-					<li>
-						<Link className={styles.link} href={KNOWLEDGE_PATH}>
-							Knowledge
-						</Link>
-					</li>
-					<li aria-current="page">{topic.name}</li>
-				</ol>
-			</nav>
-			<div className={styles.head}>
-				<h2 className={styles.name}>{topic.name}</h2>
-				{topic.state === "provisional" ? <Badge>Provisional</Badge> : null}
-			</div>
 			<Facts topic={topic} row={row} topics={topics} />
 			<div className={styles.grid}>
 				<LevelHistory slug={topic.slug} />

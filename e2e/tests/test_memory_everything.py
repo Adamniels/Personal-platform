@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import capture, register_and_log_in, sections
+from conftest import capture, register_and_log_in
 
 THEMES = ["light", "dark"]
 AXE = Path(__file__).parents[2] / "design/ui/node_modules/axe-core/axe.min.js"
@@ -24,11 +24,11 @@ DAY = re.compile(r"^\d{1,2} [A-Z][a-z]{2} \d{4}$")
 def open_everything(page: Page, invite_code: str, base_url: str) -> None:
     register_and_log_in(page, invite_code, base_url)
     page.goto("/brain/everything")
-    expect(sections(page, "Memory sections")).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
 
 
 def everything(page: Page) -> Locator:
-    return page.get_by_role("tabpanel", name="Everything")
+    return page.get_by_role("main")
 
 
 def table(page: Page) -> Locator:
@@ -117,7 +117,7 @@ def one_of_each(page: Page) -> None:
 def open_item(page: Page, text: str) -> None:
     row(page, text).get_by_role("link", name=text, exact=True).click()
     expect(
-        everything(page).get_by_role("heading", name=text, level=2, exact=True)
+        everything(page).get_by_role("heading", name=text, level=1, exact=True)
     ).to_be_visible()
 
 
@@ -127,7 +127,7 @@ def section(page: Page, title: str) -> Locator:
 
 def head(page: Page) -> Locator:
     """The item's text and its state, beside it."""
-    return everything(page).get_by_role("heading", level=2).locator("..")
+    return everything(page).get_by_role("heading", level=1).locator("..")
 
 
 def test_everything_lists_every_kind_i_entered(
@@ -331,7 +331,7 @@ def test_i_can_correct_retire_and_bring_back_from_an_items_page(
     field.fill("Answer in English, always")
     panel.get_by_role("button", name="Save", exact=True).click()
     expect(toast(page, "Entry saved")).to_be_visible()
-    heading = panel.get_by_role("heading", name="Answer in English, always", level=2)
+    heading = panel.get_by_role("heading", name="Answer in English, always", level=1)
     expect(heading).to_be_visible()
     versions = section(page, "Versions").get_by_role("listitem")
     expect(versions).to_have_count(2)

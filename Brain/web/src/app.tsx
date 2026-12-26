@@ -1,52 +1,51 @@
-import { EmptyState, Tab, TabPanel, Tabs } from "@platform/ui";
+import { EmptyState, usePageArrival } from "@platform/ui";
 import { useEffect } from "react";
-import { navigate, useMenuLinks, usePathname } from "./address";
+import { useMenuLinks, usePathname } from "./address";
 import styles from "./app.module.css";
 import { Ask } from "./ask/ask";
 import { Everything } from "./everything/everything";
 import { History } from "./history/history";
 import { Knowledge } from "./knowledge/knowledge";
 import { Now } from "./now/now";
+import { MemoryHeader, TITLE_ID } from "./page-header";
 import { Profile } from "./profile/profile";
 import { Rules } from "./rules/rules";
-import { SECTIONS, type Section, sectionAt } from "./sections";
+import { pageAt, type Section, sectionAt } from "./sections";
 import { TimelineSection } from "./timeline/timeline";
 
-/** The memory centre's frame: the page's heading, a tab per section, tied to
- * the address, and the section the address names. */
+/** The line about the memory centre, on its first page and nowhere else. */
+const PROFILE_LEDE =
+	"What the platform knows about you. Correct anything that is wrong.";
+
+/** The memory centre's frame: the section the address names, starting with
+ * its header, its name in the menu, and its content. The menu is the way
+ * between the sections; a page under one, a topic's, a decision's or an
+ * item's, draws its own header, with the path back. The page's `main` is
+ * named by its title. */
 export function App() {
-	const current = sectionAt(usePathname());
+	const pathname = usePathname();
+	const current = sectionAt(pathname);
 	useCrumb(current);
 	useMenuLinks(isSection);
+	usePageArrival(pathname);
+	const under =
+		current !== undefined && pageAt(current, pathname) !== undefined;
 
 	return (
-		<main className="page">
-			<header className={styles.header}>
-				<h1 className={styles.title}>Memory</h1>
-				<p className={styles.lede}>
-					What the platform knows about you. Correct anything that is wrong.
-				</p>
-			</header>
-			<Tabs
-				label="Memory sections"
-				value={current?.key ?? ""}
-				onChange={(key) => {
-					const next = SECTIONS.find((section) => section.key === key);
-					if (next) navigate(next.path);
-				}}
-			>
-				{SECTIONS.map((section) => (
-					<Tab key={section.key} value={section.key}>
-						{section.label}
-					</Tab>
-				))}
-				{SECTIONS.map((section) => (
-					<TabPanel key={section.key} value={section.key}>
-						{section === current ? <SectionView section={section} /> : null}
-					</TabPanel>
-				))}
-			</Tabs>
-			{current ? null : <NotFound />}
+		<main className="page" aria-labelledby={TITLE_ID}>
+			{current === undefined ? (
+				<NotFound />
+			) : (
+				<>
+					{under ? null : (
+						<MemoryHeader
+							title={current.label}
+							lede={current.key === "profile" ? PROFILE_LEDE : undefined}
+						/>
+					)}
+					<SectionView section={current} />
+				</>
+			)}
 		</main>
 	);
 }
@@ -99,15 +98,17 @@ function SectionView({ section }: { section: Section }) {
 
 function NotFound() {
 	return (
-		<EmptyState
-			className={styles.missing}
-			title="There is no such section"
-			detail="The address names no part of the memory centre."
-			action={
-				<a className={styles.link} href="/brain">
-					Go to Profile
-				</a>
-			}
-		/>
+		<>
+			<MemoryHeader title="Not found" />
+			<EmptyState
+				title="There is no such section"
+				detail="The address names no part of the memory centre."
+				action={
+					<a className={styles.link} href="/brain">
+						Go to Profile
+					</a>
+				}
+			/>
+		</>
 	);
 }

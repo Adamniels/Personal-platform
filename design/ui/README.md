@@ -93,7 +93,25 @@ included, and each follows its entry in section 4 of `DESIGN.md`.
   "Decisions (2)"; below 640px CSS shows the select and hides the track, and from 640px the other
   way round, so nothing reads the window's width. Choosing an option calls `onChange`, as a click
   does. An option holds text alone, so it shows the text of the tab's label and drops any markup
-  in it. Give every `Tab` its `TabPanel`, since each tab names its panel.
+  in it. Give every `Tab` its `TabPanel`, since each tab names its panel. A part's pages are not
+  tabs: the menu is the way between them, and each page starts with a `PageHeader`. `Tabs` stays
+  for what one page switches within itself, as Ask in Memory does.
+- `PageHeader`: how every page starts, "Page header" in section 2 of `DESIGN.md`. From the top:
+  `path`, the pages above this one as `{ label, href }` links, left out on a page of the menu,
+  drawn as a `nav` named "Where you are" with "/" between them and `here`, the current page, last
+  as text, the title unless given; `title`, the page's own name and its one `h1`; `kind`, `page`
+  (the default) for a page of the menu, in the heading font in capitals, or `item` for a thing
+  somebody wrote a title for, in the interface font as written; `status`, beside the title;
+  `lede`, one line about the page; and `actions`, on the right, which wrap under on a phone.
+  `onNavigate` is called with a link's address on a plain press, its default prevented, so the
+  path goes within the application; a modifier or the middle button is left to the browser.
+  `site`, such as "Memory · Platform", names the browser tab after the title, "Rules · Memory ·
+  Platform". `titleId` is the h1's id, for a `main` named by it, `titleRef` its element, and `level`, 1 by default, is 2
+  only where the header is shown inside another page, as the gallery does. The h1 takes the focus
+  without a ring: `usePageArrival(pathname)`, called once in an application's frame, scrolls to
+  the top and moves the focus to `main h1` whenever the path changes after the first render, so a
+  page the application opens itself is announced. Give it the path without the query string, so a
+  filter being typed keeps its field.
 - `Card`: `title`, the card's label, still the h2 that names the card, in the UI font and never in
   capitals; `aside`, an optional caption or status label on the right of it; `footer`, an optional
   action, pushed to the bottom so cards in a row of the card grid align; `attention`, the one

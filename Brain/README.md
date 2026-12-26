@@ -530,8 +530,14 @@ surface" in `docs/brain-architecture.md`. It is a frontend like any other, a `we
 service, so CI and the agents gate and build it with the rest, see `design/ui/README.md`; it
 depends on the components there as `"@platform/ui": "file:../../design/ui"`.
 
-The page is an `h1`, "Memory", a line under it, then the package's `Tabs`, one per section, each
-with its own address. The page names its section in the top bar's crumb, "Memory / Profile", a
+Each section is a page of Memory in the menu, which is the only way between them, each with its own
+address. A page starts with the package's `PageHeader`, `src/page-header.tsx`: its `h1` is the
+section's name, which names the page's `main` and the browser tab, "Rules · Memory · Platform", and
+Profile alone carries the line "What the platform knows about you. Correct anything that is
+wrong." under it. A topic's, a decision's and an item's page draw their own header, the title as it
+was written, with the path "Knowledge / <topic>", "History / <decision>" or "Everything / <item>".
+Going to another page scrolls to the top and moves the focus to its title, `usePageArrival`. The
+page names its section in the top bar's crumb, "Memory / Profile", a
 section's own page naming the section it belongs to, by setting the `crumb` attribute of the page's
 `<platform-nav>` from `src/app.tsx`:
 
@@ -546,9 +552,9 @@ section's own page naming the section it belongs to, by setting the `crumb` attr
 | Timeline   | `/brain/timeline`   |
 | Ask        | `/brain/ask`        |
 
-The address is the state, through the History API and no router library (`src/address.ts`): a tab
-pushes its section's address, Back and Forward come back as `popstate`, and an address that names no
-section shows a not found state under the tabs. The brain answers `index.html` for any single
+The address is the state, through the History API and no router library (`src/address.ts`): the
+menu's page and the path's links push their address, Back and Forward come back as `popstate`, and
+an address that names no section shows a not found state. The brain answers `index.html` for any single
 segment under `/brain/` other than `api` and `assets`, so the list of sections lives in
 `src/sections.ts` alone, for a slug under `/brain/knowledge/`, a topic's page, and for an id under
 `/brain/history/`, written as the API writes one, a decision's page, and for an id under
@@ -599,7 +605,7 @@ the topic routes, "Subjects" above:
   native menu holds one line per option. "Not set" is offered only until a value is set. On phone
   the row's Edit is hidden, since Level and Focus are not columns there, and the topic's page edits
   them.
-- A topic's page, `/brain/knowledge/<slug>`, has a breadcrumb back, its level and focus with Edit,
+- A topic's page, `/brain/knowledge/<slug>`, has the path back, its name as its title, with "Provisional" beside it while it is, its level and focus with Edit,
   "Place under…" and "Same as…", then cards: "Level over time", every version of its level oldest
   first with when it was set; "Misconceptions", what he believed and what is right, with "Add
   misconception"; "Also called", its aliases, each with Separate; and "Under" and "Includes", the
@@ -646,11 +652,11 @@ the topic routes, "Subjects" above:
   secondary button, asks for what was decided, why, what was rejected, a field at a time with "Add
   another", empty ones left out, when, today as a day unless changed, and the optional subjects.
 - A decision's page, `/brain/history/<id>`, read from the same `GET /history`, which holds every
-  decision with what replaced it: a breadcrumb back, what was decided, when, its subjects,
+  decision with what replaced it: the path back, what was decided as its title, when, its subjects,
   "Replaces" and "Replaced by" as links to the other decisions' pages, and cards for why and for
   what was rejected. "Replace with a newer decision…" asks for the newer one from a select of the
   other active decisions and calls `replace`; a replaced decision carries the `idle` status
-  "Replaced" and offers no replacing, and focus goes to its heading. Marking two decisions as
+  "Replaced" and offers no replacing, and focus goes to its title. Marking two decisions as
   contradicting belongs to an item's page in Everything, not here.
 
 **Everything** is every item the brain holds, active or not, the general item browser,
@@ -678,8 +684,9 @@ the topic routes, "Subjects" above:
   brain cannot ask for are filtered in the page after that limit, so on a large memory a narrow
   search can miss matches, and the line that names the limit counts what the search found before
   those filters. Paging `GET /search` on the server would end both.
-- An item's page, `/brain/everything/<id>`, read from the same list and `GET /items/{id}`: a
-  breadcrumb back that keeps the filters, which the item's link carried; its full text and state; a
+- An item's page, `/brain/everything/<id>`, read from the same list and `GET /items/{id}`: the
+  path back that keeps the filters, which the item's link carried; its full text as its title and
+  its state; a
   line of facts in the mono font, its kind, its store, "Entered by hand" and when; its subjects;
   "Why the brain holds this", the events behind it as a `Timeline`, each verb in plain words, "You
   entered this", "You corrected this", "You retired this", "You brought this back", "You confirmed

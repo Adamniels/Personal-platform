@@ -58,11 +58,11 @@ def test_change_password_keeps_this_session_and_ends_the_other(
     # gone, since its family was kept.
     page.goto("/")
     expect(page).to_have_url(f"{base_url}/")
-    expect(page.get_by_role("heading", name="Platform")).to_be_visible()
+    expect(page.get_by_role("heading", name="Home")).to_be_visible()
     page.context.clear_cookies(name=ACCESS)
     page.goto("/")
     expect(page).to_have_url(f"{base_url}/")
-    expect(page.get_by_role("heading", name="Platform")).to_be_visible()
+    expect(page.get_by_role("heading", name="Home")).to_be_visible()
 
     # The other cannot refresh, so without its access token it ends up
     # logging in, where the old password is refused and the new one works.

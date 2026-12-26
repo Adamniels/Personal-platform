@@ -22,21 +22,74 @@ function openAt(path: string) {
 	);
 }
 
-function selectedTab() {
-	return screen
-		.getAllByRole("tab")
-		.find((tab) => tab.getAttribute("aria-selected") === "true");
+/** The page's one h1. */
+function title() {
+	const titles = screen.getAllByRole("heading", { level: 1 });
+	expect(titles).toHaveLength(1);
+	return titles[0] as HTMLElement;
 }
 
 afterEach(cleanup);
 
-describe("the address decides the section, and a tab changes the address", () => {
+const NAMES = [
+	"Profile",
+	"Rules",
+	"Knowledge",
+	"Now",
+	"History",
+	"Everything",
+	"Timeline",
+	"Ask",
+];
+const PATHS = [
+	"/brain",
+	"/brain/rules",
+	"/brain/knowledge",
+	"/brain/now",
+	"/brain/history",
+	"/brain/everything",
+	"/brain/timeline",
+	"/brain/ask",
+];
+
+describe("the address decides the section, and the page starts with its name", () => {
+	test("each section has its own h1 and no tabs", () => {
+		NAMES.forEach((name, index) => {
+			openAt(PATHS[index] as string);
+
+			expect(title().textContent).toBe(name);
+			// The page is named by its title, and has no path: it is in the menu.
+			expect(screen.getByRole("main", { name })).toBeTruthy();
+			expect(
+				screen.queryByRole("navigation", { name: "Where you are" }),
+			).toBeNull();
+			// The menu is the way between the sections. Ask's own questions
+			// are tabs within its page, and no others are.
+			expect(screen.queryByRole("tablist", { name: "Memory sections" })).toBe(
+				null,
+			);
+			if (name !== "Ask") expect(screen.queryAllByRole("tab")).toEqual([]);
+			expect(document.title).toBe(`${name} · Memory · Platform`);
+			cleanup();
+		});
+	});
+
+	test("the line about the memory centre is on Profile alone", () => {
+		const line =
+			"What the platform knows about you. Correct anything that is wrong.";
+		openAt("/brain");
+		expect(screen.getByText(line)).toBeTruthy();
+		cleanup();
+
+		openAt("/brain/rules");
+		expect(screen.queryByText(line)).toBeNull();
+	});
+
 	test("/brain shows Profile", async () => {
 		openAt("/brain");
 
-		expect(selectedTab()?.textContent).toBe("Profile");
 		expect(
-			await within(screen.getByRole("tabpanel")).findByRole("article", {
+			await within(screen.getByRole("main")).findByRole("article", {
 				name: "Identity",
 			}),
 		).toBeTruthy();
@@ -45,9 +98,8 @@ describe("the address decides the section, and a tab changes the address", () =>
 	test("/brain/knowledge shows Knowledge", async () => {
 		openAt("/brain/knowledge");
 
-		expect(selectedTab()?.textContent).toBe("Knowledge");
 		expect(
-			await within(screen.getByRole("tabpanel")).findByRole("button", {
+			await within(screen.getByRole("main")).findByRole("button", {
 				name: "Add topic",
 			}),
 		).toBeTruthy();
@@ -56,76 +108,115 @@ describe("the address decides the section, and a tab changes the address", () =>
 	test("a topic's page is under Knowledge, and nothing deeper is", async () => {
 		openAt("/brain/knowledge/postgres");
 
-		expect(selectedTab()?.textContent).toBe("Knowledge");
 		// The fake has no such topic, so the page says so.
 		expect(
-			await within(screen.getByRole("tabpanel")).findByText(
+			await within(screen.getByRole("main")).findByText(
 				"There is no such topic",
 			),
 		).toBeTruthy();
 		cleanup();
 
 		openAt("/brain/knowledge/postgres/deeper");
-		expect(selectedTab()).toBeUndefined();
 		expect(screen.getByText("There is no such section")).toBeTruthy();
-	});
-
-	test("the eight sections are tabs, in order", () => {
-		openAt("/brain");
-
-		expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-			"Profile",
-			"Rules",
-			"Knowledge",
-			"Now",
-			"History",
-			"Everything",
-			"Timeline",
-			"Ask",
-		]);
 	});
 
 	test("an unknown section shows the not found state", () => {
 		openAt("/brain/nonsense");
 
-		expect(selectedTab()).toBeUndefined();
-		expect(screen.queryByRole("tabpanel")).toBeNull();
+		expect(title().textContent).toBe("Not found");
 		const notFound = screen.getByText("There is no such section");
 		expect(notFound).toBeTruthy();
 		const back = screen.getByRole("link", { name: "Go to Profile" });
 		expect(back.getAttribute("href")).toBe("/brain");
 	});
+});
 
-	test("a tab changes the address, and Back returns to the earlier section", async () => {
-		openAt("/brain");
+describe("a topic, a decision and an item have a path back", () => {
+	function path() {
+		return within(screen.getByRole("navigation", { name: "Where you are" }));
+	}
 
-		fireEvent.click(screen.getByRole("tab", { name: "Rules" }));
+	test("a topic, a decision and an item have a path back", async () => {
+		const brain = fakeBrain();
+		brain.topic("Postgres");
+		const decision = brain.decided("Use one Postgres", {
+			reasoning: "Fewer moving parts",
+		});
+		const item = brain.add("rule", "Be concise");
 
-		expect(window.location.pathname).toBe("/brain/rules");
-		expect(selectedTab()?.textContent).toBe("Rules");
-		expect(
-			await within(screen.getByRole("tabpanel")).findByRole("button", {
-				name: "Add rule",
-			}),
-		).toBeTruthy();
+		for (const [address, section, href, name] of [
+			[
+				"/brain/knowledge/postgres",
+				"Knowledge",
+				"/brain/knowledge",
+				"Postgres",
+			],
+			[
+				`/brain/history/${decision.id}`,
+				"History",
+				"/brain/history",
+				"Use one Postgres",
+			],
+			[
+				`/brain/everything/${item.id}?kind=rule`,
+				"Everything",
+				"/brain/everything?kind=rule",
+				"Be concise",
+			],
+		] as const) {
+			window.history.pushState(null, "", address);
+			render(
+				<Providers client={createClient(brain.env)}>
+					<App />
+				</Providers>,
+			);
 
-		window.history.back();
+			// What was an h2 there is the page's one h1, as written.
+			expect(
+				await screen.findByRole("heading", { level: 1, name }),
+			).toBeTruthy();
+			expect(title().textContent).toBe(name);
+			const back = path().getByRole("link", { name: section });
+			expect(back.getAttribute("href")).toBe(href);
+			expect(
+				path().getByRole("listitem", { current: "page" }).textContent,
+			).toBe(`/${name}`);
+			expect(document.title).toBe(`${name} · Memory · Platform`);
 
-		await waitFor(() => expect(window.location.pathname).toBe("/brain"));
-		await waitFor(() => expect(selectedTab()?.textContent).toBe("Profile"));
+			// The path goes back within the application.
+			fireEvent.click(back);
+			expect(window.location.pathname + window.location.search).toBe(href);
+			expect(
+				await screen.findByRole("heading", { level: 1, name: section }),
+			).toBeTruthy();
+			cleanup();
+		}
 	});
 
-	test("the page names itself", () => {
-		openAt("/brain");
-
-		expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-			"Memory",
+	test("going to another page moves the focus to its title, and Back returns", async () => {
+		const brain = fakeBrain();
+		brain.topic("Postgres");
+		window.history.pushState(null, "", "/brain/knowledge");
+		render(
+			<Providers client={createClient(brain.env)}>
+				<App />
+			</Providers>,
 		);
-		expect(
-			screen.getByText(
-				"What the platform knows about you. Correct anything that is wrong.",
-			),
-		).toBeTruthy();
+
+		fireEvent.click(await screen.findByRole("link", { name: "Postgres" }));
+
+		const topic = await screen.findByRole("heading", {
+			level: 1,
+			name: "Postgres",
+		});
+		expect(document.activeElement).toBe(topic);
+
+		window.history.back();
+		const knowledge = await screen.findByRole("heading", {
+			level: 1,
+			name: "Knowledge",
+		});
+		await waitFor(() => expect(document.activeElement).toBe(knowledge));
 	});
 });
 
@@ -142,12 +233,19 @@ describe("the top bar names the section", () => {
 		document.body.append(document.createElement("platform-nav"));
 	}
 
-	test("the crumb is Memory and the section, and follows a tab", async () => {
+	test("the crumb is Memory and the section, and follows the menu", async () => {
 		withNav();
 		openAt("/brain");
 
 		expect(crumb()).toBe("Memory / Profile");
-		fireEvent.click(screen.getByRole("tab", { name: "Rules" }));
+		act(() => {
+			window.dispatchEvent(
+				new CustomEvent("platform-nav-go", {
+					cancelable: true,
+					detail: { path: "/brain/rules" },
+				}),
+			);
+		});
 		await waitFor(() => expect(crumb()).toBe("Memory / Rules"));
 	});
 
@@ -215,13 +313,9 @@ describe("the menu marks the section and opens it", () => {
 
 		expect(go("/brain/rules")).toBe(true);
 		expect(window.location.pathname).toBe("/brain/rules");
-		await waitFor(() =>
-			expect(
-				screen
-					.getByRole("tab", { name: "Rules" })
-					.getAttribute("aria-selected"),
-			).toBe("true"),
-		);
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "Rules" }),
+		).toBeTruthy();
 	});
 
 	test("a link elsewhere is left to the browser", () => {

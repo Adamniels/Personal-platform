@@ -32,7 +32,7 @@ def test_front_page_shows_canarys_card(
     assert whoami.status == 200
     account_id = whoami.json()["account_id"]
 
-    expect(page.get_by_role("heading", name="Platform", level=1)).to_be_visible()
+    expect(page.get_by_role("heading", name="Home", level=1)).to_be_visible()
     card = page.get_by_role("article").filter(
         has=page.get_by_role("heading", name="Canary", level=2)
     )

@@ -461,7 +461,7 @@ async fn the_front_page_without_display_features_still_renders() {
     let (status, body, _) = front_page(addr, &token).await;
 
     assert_eq!(status, 200, "{body}");
-    assert!(body.contains("<h1>Platform</h1>"), "{body}");
+    assert!(body.contains("<h1>Home</h1>"), "{body}");
     assert!(!body.contains("could not be reached"), "{body}");
 
     db.close().await;

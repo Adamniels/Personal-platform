@@ -11,12 +11,13 @@ import {
 	Timeline,
 	TimelineEntry,
 } from "@platform/ui";
-import { type ReactNode, useId, useRef } from "react";
+import { type ReactNode, type RefObject, useId, useRef } from "react";
 import { useSearch } from "../address";
 import { formatWhen } from "../entries/entry-list";
 import section from "../entries/section.module.css";
 import { writtenWhen } from "../history/when";
 import { Link } from "../link";
+import { MemoryHeader } from "../page-header";
 import { EVERYTHING_PATH, itemPath } from "./everything-paths";
 import { ItemActions, TakeBack } from "./item-actions";
 import page from "./item-page.module.css";
@@ -42,40 +43,53 @@ export function ItemPage({ id }: { id: string }) {
 	// Every item, which the table has fetched already, says whether this one
 	// exists, how it stands now, and what its relations point at.
 	const everything = useEverything();
+	const heading = useRef<HTMLHeadingElement>(null);
+	const listed = everything.data?.find((item) => item.id === id);
+	// The way back keeps the list's filters.
+	const back = `${EVERYTHING_PATH}${search}`;
+	const state = listed ? stateOf(listed) : undefined;
 
-	if (everything.isPending) {
-		return <p className={page.note}>Loading the entry…</p>;
-	}
-	if (everything.isError) {
-		return (
-			<EmptyState
-				title="The entry could not be loaded"
-				detail="Reload the page to try again."
-			/>
-		);
-	}
-	const listed = everything.data.find((item) => item.id === id);
-	if (!listed) {
-		return (
-			<EmptyState
-				title="There is no such entry"
-				detail="The address names nothing the brain holds for you."
-				action={
-					<Link className={page.link} href={`${EVERYTHING_PATH}${search}`}>
-						Go to Everything
-					</Link>
+	// The header comes first in every state, so its title, where the focus
+	// goes when the page opens, stays the same element as the entry loads.
+	return (
+		<>
+			<MemoryHeader
+				kind="item"
+				path={[{ label: "Everything", href: back }]}
+				title={listed?.content ?? "Entry"}
+				titleRef={heading}
+				status={
+					state ? <Status tone={state.tone}>{state.word}</Status> : undefined
 				}
 			/>
-		);
-	}
-	return (
-		<ItemView
-			// Another item is a new page: nothing open carries over.
-			key={listed.id}
-			listed={listed}
-			everything={everything.data}
-			search={search}
-		/>
+			{everything.isPending ? (
+				<p className={page.note}>Loading the entry…</p>
+			) : everything.isError ? (
+				<EmptyState
+					title="The entry could not be loaded"
+					detail="Reload the page to try again."
+				/>
+			) : listed === undefined ? (
+				<EmptyState
+					title="There is no such entry"
+					detail="The address names nothing the brain holds for you."
+					action={
+						<Link className={page.link} href={back}>
+							Go to Everything
+						</Link>
+					}
+				/>
+			) : (
+				<ItemView
+					// Another item is a new page: nothing open carries over.
+					key={listed.id}
+					listed={listed}
+					everything={everything.data}
+					search={search}
+					heading={heading}
+				/>
+			)}
+		</>
 	);
 }
 
@@ -83,15 +97,15 @@ function ItemView({
 	listed,
 	everything,
 	search,
+	heading,
 }: {
 	listed: ListedItem;
 	everything: readonly ListedItem[];
 	search: string;
+	/** The page's title, where focus goes when the button pressed is gone. */
+	heading: RefObject<HTMLHeadingElement | null>;
 }) {
 	const detail = useItem(listed.id);
-	const state = stateOf(listed);
-	const back = `${EVERYTHING_PATH}${search}`;
-	const heading = useRef<HTMLHeadingElement>(null);
 	const contradicting = new Set(
 		(detail.data?.relations ?? [])
 			.filter(({ kind, ended_at }) => kind === "contradicts" && !ended_at)
@@ -102,22 +116,6 @@ function ItemView({
 
 	return (
 		<div className={section.section}>
-			<nav aria-label="Breadcrumb">
-				<ol className={page.breadcrumb}>
-					<li>
-						<Link className={page.link} href={back}>
-							Everything
-						</Link>
-					</li>
-					<li aria-current="page">Entry</li>
-				</ol>
-			</nav>
-			<div className={page.head}>
-				<h2 ref={heading} tabIndex={-1} className={page.title}>
-					{listed.content}
-				</h2>
-				<Status tone={state.tone}>{state.word}</Status>
-			</div>
 			<ul className={page.facts} aria-label="Facts">
 				<li>{kindWord(listed.kind)}</li>
 				<li>{storeWord(listed.store)}</li>
@@ -179,9 +177,9 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 	const heading = useId();
 	return (
 		<section className={page.part} aria-labelledby={heading}>
-			<h3 id={heading} className={page.partTitle}>
+			<h2 id={heading} className={page.partTitle}>
 				{title}
-			</h3>
+			</h2>
 			{children}
 		</section>
 	);

@@ -25,7 +25,7 @@ function open(brain: ReturnType<typeof fakeBrain>, path: string) {
 }
 
 async function panel() {
-	return within(await screen.findByRole("tabpanel", { name: "History" }));
+	return within(await screen.findByRole("main"));
 }
 
 /** Two decisions, the first replaced by the second. */
@@ -54,7 +54,7 @@ describe("a replaced decision says what replaced it and is not offered for repla
 		expect(
 			await page.findByRole("heading", {
 				name: "Use one database per feature",
-				level: 2,
+				level: 1,
 			}),
 		).toBeTruthy();
 		const replaced = page.getByText("Replaced", { selector: "span" });

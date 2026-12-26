@@ -114,7 +114,9 @@ ACTIVE = (
         if (outlined || bordered) {
             offenders.push(`${describe(element)}: marked in --accent-border`);
         }
-        const crumb = element.closest('nav[aria-label="Breadcrumb" i]') !== null;
+        // The path of a page under the menu's, its current page last, is not
+        // a control, so it is not inverted.
+        const crumb = element.closest('nav[aria-label="Breadcrumb" i], nav[aria-label="Where you are" i]') !== null;
         // A page under its part in the menu is on --surface-3, the part above
         // it being the one inverted, by section 3 of design/DESIGN.md.
         const menuPage = element.closest("ul.pages") !== null

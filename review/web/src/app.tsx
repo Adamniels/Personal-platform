@@ -1,10 +1,11 @@
-import { EmptyState, Tab, TabPanel, Tabs } from "@platform/ui";
+import { EmptyState, usePageArrival } from "@platform/ui";
 import { type ReactNode, useEffect } from "react";
-import { navigate, useMenuLinks, usePathname } from "./address";
+import { useMenuLinks, usePathname } from "./address";
 import styles from "./app.module.css";
 import { CardsSection } from "./cards/cards-section";
 import { DecksSection } from "./decks/decks-section";
-import { SECTIONS, type Section, sectionAt } from "./sections";
+import { ReviewHeader, TITLE_ID } from "./page-header";
+import { type Section, STUDY_SESSION_PATH, sectionAt } from "./sections";
 import { StudySection } from "./study/study-section";
 
 /** What each section shows, by its key. */
@@ -14,47 +15,60 @@ const CONTENT: Record<Section["key"], () => ReactNode> = {
 	decks: () => <DecksSection />,
 };
 
+/** The line about review, on Study, its first page, and nowhere else. */
+const STUDY_LEDE =
+	"Cards that come back to you, so what you mark as worth remembering sticks.";
+
 function SectionContent({ section }: { section: Section }) {
 	return CONTENT[section.key]();
 }
 
-/** Review's frame: the page's heading, a tab per section, tied to the
- * address, and the section the address names. */
+/** Review's frame: the section the address names, starting with its header,
+ * its name in the menu, and its content. The menu is the way between the
+ * sections; a study session, under Study, has the path back to it. The
+ * page's `main` is named by its title. */
 export function App() {
-	const current = sectionAt(usePathname());
+	const pathname = usePathname();
+	const current = sectionAt(pathname);
 	useCrumb(current);
 	useMenuLinks(isSection);
+	usePageArrival(pathname);
 
 	return (
-		<main className="page">
-			<header className={styles.header}>
-				<h1 className={styles.title}>Review</h1>
-				<p className={styles.lede}>
-					Cards that come back to you, so what you mark as worth remembering
-					sticks.
-				</p>
-			</header>
-			<Tabs
-				label="Review sections"
-				value={current?.key ?? ""}
-				onChange={(key) => {
-					const next = SECTIONS.find((section) => section.key === key);
-					if (next) navigate(next.path);
-				}}
-			>
-				{SECTIONS.map((section) => (
-					<Tab key={section.key} value={section.key}>
-						{section.label}
-					</Tab>
-				))}
-				{SECTIONS.map((section) => (
-					<TabPanel key={section.key} value={section.key}>
-						{section === current ? <SectionContent section={section} /> : null}
-					</TabPanel>
-				))}
-			</Tabs>
-			{current ? null : <NotFound />}
+		<main className="page" aria-labelledby={TITLE_ID}>
+			{current === undefined ? (
+				<NotFound />
+			) : (
+				<>
+					<SectionHeader section={current} pathname={pathname} />
+					<SectionContent section={current} />
+				</>
+			)}
 		</main>
+	);
+}
+
+/** A section's header, or a study session's, which is under Study. */
+function SectionHeader({
+	section,
+	pathname,
+}: {
+	section: Section;
+	pathname: string;
+}) {
+	if (pathname.replace(/(?<=.)\/+$/, "") === STUDY_SESSION_PATH) {
+		return (
+			<ReviewHeader
+				path={[{ label: section.label, href: section.path }]}
+				title="Session"
+			/>
+		);
+	}
+	return (
+		<ReviewHeader
+			title={section.label}
+			lede={section.key === "study" ? STUDY_LEDE : undefined}
+		/>
 	);
 }
 
@@ -87,15 +101,17 @@ function isSection(path: string): boolean {
 
 function NotFound() {
 	return (
-		<EmptyState
-			className={styles.missing}
-			title="There is no such section"
-			detail="The address names no part of review."
-			action={
-				<a className={styles.link} href="/review">
-					Go to Study
-				</a>
-			}
-		/>
+		<>
+			<ReviewHeader title="Not found" />
+			<EmptyState
+				title="There is no such section"
+				detail="The address names no part of review."
+				action={
+					<a className={styles.link} href="/review">
+						Go to Study
+					</a>
+				}
+			/>
+		</>
 	);
 }

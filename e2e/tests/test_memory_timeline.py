@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Browser, Locator, Page, expect
 
-from conftest import capture, register_and_log_in, sections
+from conftest import capture, register_and_log_in
 
 THEMES = ["light", "dark"]
 AXE = Path(__file__).parents[2] / "design/ui/node_modules/axe-core/axe.min.js"
@@ -38,11 +38,11 @@ CLOCK = re.compile(r"^\d{2}:\d{2}$")
 def open_memory(page: Page, invite_code: str, base_url: str) -> None:
     register_and_log_in(page, invite_code, base_url)
     page.goto("/brain/timeline")
-    expect(sections(page, "Memory sections")).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
 
 
 def timeline(page: Page) -> Locator:
-    return page.get_by_role("tabpanel", name="Timeline")
+    return page.get_by_role("main")
 
 
 def entries(page: Page) -> Locator:
@@ -162,9 +162,9 @@ def test_an_event_links_to_the_item_it_is_about(
     retired.click()
 
     expect(page).to_have_url(f"{base_url}/brain/everything/{rule['id']}")
-    everything = page.get_by_role("tabpanel", name="Everything")
+    everything = page.get_by_role("main")
     expect(
-        everything.get_by_role("heading", name="Answer briefly", level=2)
+        everything.get_by_role("heading", name="Answer briefly", level=1)
     ).to_be_visible()
 
 
