@@ -47,7 +47,15 @@ public sealed record BoardProgress(int Merged, int Total);
 public sealed record BoardLane(string Kind, int? Number, string Title, string? WebUrl, string? State, BoardProgress? Progress, bool Collapsed, string? MergedOn, IReadOnlyList<string> Actions, IReadOnlyList<BoardCard> Cards);
 
 /// <summary>What <c>GET /devflow/api/projects/{id}/board</c> answers.</summary>
-public sealed record Board(IReadOnlyList<BoardColumn> Columns, IReadOnlyList<BoardLane> Lanes);
+public sealed record Board(IReadOnlyList<BoardColumn> Columns, IReadOnlyList<BoardLane> Lanes)
+{
+    /// <summary>The board with Needs you counting <paramref name="count"/>, the project's number in
+    /// the list of what needs the owner, <see cref="Reading.WaitingList.CountOf"/>, so the board says
+    /// the number the menu and the list say, its feature's decisions among them, which are no card of
+    /// its column.</summary>
+    public Board WithNeedsYou(int count) =>
+        this with { Columns = [.. Columns.Select(column => column.Key == BoardColumns.NeedsYou ? column with { Count = count } : column)] };
+}
 
 /// <summary>A labelled feature as the board needs it.</summary>
 /// <param name="Number">Its parent issue's number.</param>

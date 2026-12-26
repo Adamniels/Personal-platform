@@ -211,4 +211,45 @@ public sealed class NeedsYouTests
         Assert.Equal([1, 3, 12], Numbers(list, "steps").Order());
         Assert.Equal(3, (int)list["count"]!);
     }
+
+    [Fact]
+    public async Task The_list_the_attention_the_display_and_the_board_agree()
+    {
+        // A feature: 11 my step, first, so it can be done now; 12 built with two decisions for me,
+        // its pull request waiting for my merge; 13 stopped.
+        await using var jobs = await Feature([(11, "Rotate the keys"), (12, "Read the sub-issues"), (13, "Show each feature")], 11);
+        await Merged.Waits(jobs, "always");
+        await FeatureJobs.FirstCommit(jobs);
+        var report = Built.Report();
+        report["decisions"]!.AsArray().Add(new JsonObject
+        {
+            ["question"] = "Should the count be shown in words?",
+            ["chosen"] = "A number",
+            ["alternative"] = "Words",
+            ["why"] = "It is read at a glance",
+            ["for_owner"] = true,
+        });
+        var built = await Built.Run(jobs, Built.Prepared(report));
+        Assert.Equal(12, (int)built["card"]!);
+        await jobs.Routes.Read(jobs.Project, Jobs.Jobs.User);
+        Merged.Ci(jobs, (string)built["head_commit"]!, Merged.GreenRuns, Merged.GreenStatuses);
+        await Built.Review(jobs, Built.Verdict("approve"));
+        await FeatureJobs.SetState(jobs, 13, "stopped");
+
+        var list = await Waiting(jobs);
+        Assert.Equal([12], Numbers(list, "cards"));
+        Assert.Equal([13], Numbers(list, "stopped_cards"));
+        Assert.Equal(2, list["feature_decisions"]!.AsArray().Count);
+        Assert.Equal([11], Numbers(list, "steps"));
+        Assert.Equal(5, (int)list["count"]!);
+
+        // The menu's number, Home's, the board's Needs you and the Projects page's are that one.
+        var attention = await Get(jobs, "/devflow/api/attention");
+        Assert.Equal(5, (int)attention["counts"]!["/devflow"]!);
+        var display = await Get(jobs, "/devflow/api/display");
+        Assert.Equal(5, (int)display["waiting"]! + (int)display["stopped"]!);
+        Assert.Equal(5, NeedsYou(await Board(jobs)));
+        var project = Assert.Single((await Get(jobs, "/devflow/api/projects"))["projects"]!.AsArray())!;
+        Assert.Equal(5, (int)project["summary"]!["cards"]!["needs_you"]!);
+    }
 }
