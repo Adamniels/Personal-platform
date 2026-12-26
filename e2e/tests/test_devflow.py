@@ -83,9 +83,7 @@ def test_devflow_is_in_the_navigation_and_opens(
         page.get_by_text("What your agents built, and what waits for you.")
     ).to_have_count(0)
     expect(page.get_by_role("tablist")).to_have_count(0)
-    expect(
-        page.get_by_role("main").get_by_text("Nothing needs you")
-    ).to_be_visible()
+    expect(page.get_by_role("main").get_by_text("Nothing needs you")).to_be_visible()
 
     capture(page, "devflow-shell")
 
@@ -426,9 +424,7 @@ def test_something_landed_on_main_and_i_resume(
 
     page.goto("/devflow")
     expect_page_count(page, "/devflow", "Needs you", 1)
-    stopped = _item(
-        page, "Something landed on main that Dev flow did not put there", "Stopped"
-    )
+    stopped = _item(page, "Something landed on main that Dev flow did not put there")
     expect(stopped.get_by_text("Stopped", exact=True)).to_be_visible()
     expect(stopped.get_by_text(f"{OWNER}/{NAME}")).to_be_visible()
     expect(stopped.locator("code")).to_have_text(LANDED[:7])
@@ -525,7 +521,6 @@ def test_a_change_on_a_features_branch_stops_the_project(
     stopped = _item(
         page,
         f"Something landed on {FEATURE_BRANCH} that Dev flow did not put there",
-        "Stopped",
     )
     expect(stopped.get_by_text("Stopped", exact=True)).to_be_visible()
     expect(stopped.get_by_text(f"{OWNER}/{NAME}")).to_be_visible()
@@ -604,14 +599,10 @@ def _item(page: Page, title: str):
     """Chooses the item titled `title` in the queue, its row the one whose
     name starts with it, as the owner does, and answers its detail. On a phone
     the detail shows only once an item is chosen."""
-    _queue(page).get_by_role("link", name=re.compile(f"^{re.escape(title)} ")).click()| re.Pattern | None = None):
-    """Chooses the item titled `title` in the queue, in the group named
-    `group` when given, as the owner does, and answers its detail. On a phone
-    the detail shows only once an item is chosen."""
-    rows = _queue(page)
-    if group is not None:
-        rows = rows.get_by_role("region", name=group)
-    rows.get_by_role("link", name=title).click()
+    # Escaped for the selector too, which a slash in a title ends otherwise.
+    name = re.escape(title).replace("/", "\\/")
+    row = _queue(page).get_by_role("link", name=re.compile(f"^{name} "))
+    row.click()
     return page.get_by_role("article", name=title)
 
 
@@ -2330,9 +2321,8 @@ def _waiting_card(page: Page):
 
 def _waiting_row(page: Page):
     """The card's row in the list."""
-    return (
-        _queue(page)
-        .get_by_role("link", name=re.compile(f"^{re.escape(CARD_TITLE)} "))
+    return _queue(page).get_by_role(
+        "link", name=re.compile(f"^{re.escape(CARD_TITLE)} ")
     )
 
 
@@ -3990,7 +3980,7 @@ def test_i_stop_and_run_again(
     # Both wait under Stopped, said to be mine, and nothing is marked on the
     # card's issue.
     page.goto("/devflow")
-    expect_page_count(page, "/devflow", "Needs you", 2)
+    expect_page_count(page, "/devflow", "Needs you", 3)
     stopped = _stopped_region(page)
     expect(
         stopped.get_by_role("link", name=re.compile("stopped by you", re.IGNORECASE))
@@ -4033,7 +4023,7 @@ def test_i_stop_and_run_again(
     # Run again queues the card where its build started.
     card.get_by_role("button", name="Run again").click()
     expect(page.get_by_text(f"Running #{ON_ITS_OWN} again")).to_be_visible()
-    expect_page_count(page, "/devflow", "Needs you", 1)
+    expect_page_count(page, "/devflow", "Needs you", 2)
     cards = page.request.get(f"/devflow/api/projects/{project}/cards").json()["cards"]
     assert [each["state"] for each in cards if each["number"] == ON_ITS_OWN] == [
         "queued"
@@ -6783,7 +6773,7 @@ def test_i_send_the_whole_feature_back(
     # From the feature's page, with a comment.
     page.goto(f"/devflow/projects/{project}/features/60")
     feature = _feature_header(page)
-    expect(feature).to_contain_text("Needs you")
+    expect(feature).to_contain_text("Waiting for you")
     merging = page.get_by_role("article", name="Merging into main")
     merging.get_by_role("button", name="Send the whole feature back").click()
     said = "Read the branch's head in one place for the card and the end."
@@ -7229,8 +7219,10 @@ def test_the_board_shows_the_whole_feature(
             .get_by_role("list", name="Columns")
             .get_by_role("listitem")
         )
+        # Needs you is the project's number in the list: the feature to
+        # merge and the decision 61 marked for me.
         expect(columns).to_have_text(
-            ["Backlog0", "Queued0", "In progress0", "Needs you1", "Done2"]
+            ["Backlog0", "Queued0", "In progress0", "Needs you2", "Done2"]
         )
     _look(page, "board-whole-feature")
 
@@ -7421,12 +7413,12 @@ def test_project_board_shows_its_lanes(
     if viewport == "desktop":
         columns = board.get_by_role("list", name="Columns").get_by_role("listitem")
         expect(columns).to_have_text(
-            ["Backlog4", "Queued3", "In progress1", "Needs you1", "Done2"]
+            ["Backlog3", "Queued4", "In progress1", "Needs you1", "Done2"]
         )
     else:
         tabs = board.get_by_role("tablist", name="Columns").get_by_role("tab")
         expect(tabs).to_have_text(
-            ["Backlog 4", "Queued 3", "In progress 1", "Needs you 1", "Done 2"]
+            ["Backlog 3", "Queued 4", "In progress 1", "Needs you 1", "Done 2"]
         )
         expect(board.get_by_role("list", name="Columns")).to_be_hidden()
     expect(
@@ -7707,7 +7699,7 @@ def test_merging_warns_when_the_review_did_not_approve(
     # used, and CI passed, so Merge into main is offered on its page.
     page.goto(f"/devflow/projects/{project}/features/60")
     feature = _feature_header(page)
-    expect(feature).to_contain_text("Needs you")
+    expect(feature).to_contain_text("Waiting for you")
     expect(page.locator("main")).to_contain_text("Review rounds used up")
     page.get_by_role("article", name="Merging into main").get_by_role(
         "button", name="Merge into main"
@@ -9548,7 +9540,7 @@ def test_a_project_reaches_its_budget(
     page.goto("/devflow")
     stopped = _queue(page)
     title = f"{OWNER}/{NAME} reached its daily budget"
-    row = stopped.get_by_role("link", name=re.compile(f"^{re.escape(title)} "))
+    row = stopped.get_by_role("link", name=title)
     expect(row).to_be_visible()
     expect(row).to_contain_text("1.2 M of 1 M tokens")
     row.click()
@@ -10564,9 +10556,7 @@ def test_answering_a_decision_takes_it_from_every_count(
     expect(row).to_contain_text("Decide")
     expect(_queue(page).get_by_role("link")).to_have_count(1)
     page.goto(f"/devflow/projects/{project}")
-    expect(_board_needs_you(page)).to_have_text(
-        re.compile(r"^Needs you\s*1$")
-    )
+    expect(_board_needs_you(page)).to_have_text(re.compile(r"^Needs you\s*1$"))
 
     # Answered on the feature's page.
     page.goto(f"/devflow/projects/{project}/features/60")
@@ -10580,9 +10570,7 @@ def test_answering_a_decision_takes_it_from_every_count(
     expect_page_count(page, "/devflow", "Needs you", 0)
     expect(_devflow_link(page).locator(".count")).to_have_count(0)
     page.goto(f"/devflow/projects/{project}")
-    expect(_board_needs_you(page)).to_have_text(
-        re.compile(r"^Needs you\s*0$")
-    )
+    expect(_board_needs_you(page)).to_have_text(re.compile(r"^Needs you\s*0$"))
 
 
 def test_the_list_holds_one_of_each_and_what_comes_later_apart(
@@ -10627,7 +10615,12 @@ def test_the_list_holds_one_of_each_and_what_comes_later_apart(
             _ready(63),
             _ready(CARD),
             _thin(22, THIN),
-            {"number": 23, "outcome": "questions", "questions": QUESTIONS, "missing": []},
+            {
+                "number": 23,
+                "outcome": "questions",
+                "questions": QUESTIONS,
+                "missing": [],
+            },
         ],
     )
 

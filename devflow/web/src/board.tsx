@@ -381,8 +381,12 @@ export function laneStatus(state: string): { word: string; tone: StatusTone } {
  * it has a card, else the first column that has one, else Backlog. It follows
  * each read until he chooses. */
 export function firstColumn(board: Board): string {
-	if (countOf(board, "needs_you") > 0) return "needs_you";
-	return COLUMN_KEYS.find((key) => countOf(board, key) > 0) ?? "backlog";
+	// By its cards, not its count: Needs you counts the decisions too, which
+	// are no card of the column.
+	const holds = (key: string) =>
+		board.lanes.some((lane) => lane.cards.some((card) => card.column === key));
+	if (holds("needs_you")) return "needs_you";
+	return COLUMN_KEYS.find(holds) ?? "backlog";
 }
 
 /** What merging a card names, when it waits for the owner's merge and
