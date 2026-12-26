@@ -367,7 +367,10 @@ export function CardPage({
 	);
 	const did =
 		story.report === null ? null : (
-			<WhatItDid report={story.report} pageOf={decisionPages(project, story)} />
+			<WhatItDid
+				report={story.report}
+				pageOf={decisionPages(project, story, needsYou?.list)}
+			/>
 		);
 
 	return (
@@ -474,7 +477,7 @@ function First({
 		);
 	}
 	if (NEEDS_OWNER.has(story.state)) {
-		const { message, detail } = askedWords(story);
+		const { message, detail } = askedWords(story, actions !== null);
 		return (
 			<Panel title="What is asked of you">
 				<div className={styles.body}>
@@ -612,8 +615,12 @@ function WhatWasTried({ runs }: { runs: Run[] }) {
 	);
 }
 
-/** What is asked of the owner, by the state that needs him. */
-function askedWords(story: CardStory): { message: string; detail?: string } {
+/** What is asked of the owner, by the state that needs him. With its
+ * actions shown, what merging confirms is said once, beside Merge. */
+function askedWords(
+	story: CardStory,
+	withActions: boolean,
+): { message: string; detail?: string } {
 	switch (story.state) {
 		case "waiting_for_owner":
 		case "ready": {
@@ -625,7 +632,9 @@ function askedWords(story: CardStory): { message: string; detail?: string } {
 				detail:
 					mine === 0
 						? "Merging lands it; it marked no decision for you."
-						: `Merging confirms the ${count(mine, "decision")} it marked for you.`,
+						: withActions
+							? undefined
+							: `Merging confirms the ${count(mine, "decision")} it marked for you.`,
 			};
 		}
 		case "refused": {
@@ -650,21 +659,38 @@ function askedWords(story: CardStory): { message: string; detail?: string } {
 /** Where each of the latest report's decisions for the owner is decided,
  * by its place in the report: a card of a feature's on its own page under
  * Needs you; a card on its own's on its item while it waits, since merging
- * it confirms them; otherwise none. */
+ * it confirms them, and once merged on its decision issue's page under Needs
+ * you while the issue is open, found on the list by the card, its pull
+ * request and the choice, as an answer finds its decision; otherwise none. */
 function decisionPages(
 	project: string,
 	story: CardStory,
+	list: WaitingList | undefined,
 ): (position: number) => string | null {
 	const run = story.report_run_id ?? null;
 	if (story.feature !== null && run !== null)
 		return (position) =>
 			itemPath(decisionKey(project, story.number, run, position));
-	if (
-		story.feature === null &&
-		(story.state === "waiting_for_owner" || story.state === "ready")
-	)
+	if (story.feature !== null) return () => null;
+	if (story.state === "waiting_for_owner" || story.state === "ready")
 		return () => itemPath(`card/${project}/${story.number}`);
-	return () => null;
+	const pull = story.pull_request?.number;
+	const decisions = story.report?.decisions ?? [];
+	if (list === undefined || pull === undefined) return () => null;
+	const same = (one: string, other: string) =>
+		one.trim().toLowerCase() === other.trim().toLowerCase();
+	return (position) => {
+		const decision = decisions[position];
+		if (decision === undefined) return null;
+		const issue = list.decisions.find(
+			(each) =>
+				each.project_id === project &&
+				each.card_number === story.number &&
+				each.pull_request_number === pull &&
+				same(each.chosen, decision.chosen),
+		);
+		return issue === undefined ? null : itemPath(`decision/${issue.id}`);
+	};
 }
 
 /** What the agent did, from the latest report: its summary, its Decisions,

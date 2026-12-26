@@ -729,7 +729,9 @@ from the page", and the card is read again after it. Top to bottom:
     "Show the <m> it did not need you for"; and "Follow ups". A decision of a card of a feature is
     decided on its own page under Needs you, `decision/<project>/<card>/<run>/<position>`, by the
     route's `report_run_id` and its place in the report; one of a card on its own on the card's item
-    while it waits for him, since merging it confirms them; any other is no link. Its "Tasks" and
+    while it waits for him, since merging it confirms them, and once merged on the page of its
+    decision issue under Needs you, `decision/<id>`, while that issue is open, found on the list by
+    the card, its pull request and the choice; any other is no link. Its "Tasks" and
     "Tests" are under "Technical details". A list with nothing is left out.
   - "How it got here", captioned "oldest first": the package's `Timeline` of every run, review and
     fix round, oldest first, by when each started or was reviewed, each a `TimelineEntry` named by

@@ -203,6 +203,31 @@ function refusedCard(): RefusedCardItem {
 	};
 }
 
+function decisionIssue(
+	overrides: Partial<WaitingList["decisions"][number]> = {},
+): WaitingList["decisions"][number] {
+	return {
+		id: "01a3185c-5000-7000-8000-0000000000e1",
+		project_id: PROJECT,
+		project_name: "Fodr",
+		owner: "Adamniels",
+		card_number: 4,
+		card_title: TITLE,
+		card_url: "https://github.com/Adamniels/Fodr/issues/4",
+		pull_request_number: 7,
+		pull_request_url: "https://github.com/Adamniels/Fodr/pull/7",
+		issue_number: 31,
+		issue_url: "https://github.com/Adamniels/Fodr/issues/31",
+		question: "Does the empty state show on every list?",
+		chosen: "Show it on every list",
+		alternative: "Only on habits",
+		why: "The lists look the same",
+		reviewer_view: null,
+		opened_at: "2026-11-18T12:30:00+00:00",
+		...overrides,
+	};
+}
+
 function list(overrides: Partial<WaitingList> = {}): WaitingList {
 	return {
 		count: 1,
@@ -751,13 +776,33 @@ describe("a card that needs the owner acts as its item does", () => {
 	});
 
 	test("what is asked of him is said by the state, and a decision for him opens its page", async () => {
-		open(page(), story(), list({ cards: [waitingCard()] }));
+		open(
+			page(),
+			story(),
+			list({
+				cards: [
+					{
+						...waitingCard(),
+						decisions: [
+							{
+								question: "Does the empty state show on every list?",
+								chosen: "Show it on every list",
+								alternative: "Only on habits",
+								why: "The lists look the same",
+							},
+						],
+					},
+				],
+			}),
+		);
 		const asked = await first();
 		expect(labelOf(asked)).toBe("What is asked of you");
 		expect(asked.textContent).toContain(
 			"It passed its check and its review, and waits for you.",
 		);
 		expect(asked.textContent).toContain("Merging confirms the 1 decision");
+		// Said once, beside Merge, not again above it.
+		expect(asked.textContent?.split("Merging confirms").length).toBe(2);
 		// A card on its own: its decisions are confirmed by merging it, on its
 		// item.
 		const did = screen.getByRole("article", { name: "What the agent did" });
@@ -785,6 +830,44 @@ describe("a card that needs the owner acts as its item does", () => {
 		).toBe(
 			`/devflow?item=decision/${PROJECT}/4/01a3185c-5000-7000-8000-000000000001/0`,
 		);
+		cleanup();
+
+		// A card on its own once merged: its decision issue's page under Needs
+		// you while the issue is open, found by its pull request and its choice.
+		const merged = story({ state: "done" });
+		open(
+			page(),
+			merged,
+			list({
+				decisions: [
+					decisionIssue({ card_number: 9 }),
+					decisionIssue({ pull_request_number: 8 }),
+					decisionIssue({
+						id: "01a3185c-5000-7000-8000-0000000000e2",
+						chosen: "  show it on every LIST ",
+					}),
+				],
+			}),
+		);
+		const own = await screen.findByRole("article", {
+			name: "What the agent did",
+		});
+		expect(
+			within(own)
+				.getByRole("link", { name: "Does the empty state show on every list?" })
+				.getAttribute("href"),
+		).toBe("/devflow?item=decision/01a3185c-5000-7000-8000-0000000000e2");
+		cleanup();
+
+		// Once its issue is closed it needs him no more, and the row is plain.
+		open(page(), merged, list());
+		const closed = await screen.findByRole("article", {
+			name: "What the agent did",
+		});
+		expect(within(closed).queryByRole("link")).toBeNull();
+		expect(
+			within(closed).getByText("Does the empty state show on every list?"),
+		).toBeTruthy();
 		cleanup();
 
 		const building = run({ id: "b2", result: null, finished_at: null });
