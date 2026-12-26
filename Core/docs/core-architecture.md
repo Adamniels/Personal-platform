@@ -666,8 +666,9 @@ of these pages, see "The look checks" in `e2e/README.md`.
 **The settings page, `/settings`,** is the account and the platform's own state on one page,
 `src/settings_page.rs` and `templates/settings.html`, reached from "Settings" in the nav's account
 menu. It is two cards in a row of cards, Account and System, that stack on a phone. Account has the
-email, then rows to `/settings/password`, to `/settings/agents` and to `/auth/logout`, each an
-inset row pressed whole. System has
+email, then rows to `/settings/password`, to `/settings/agents`, the theme button and to
+`/auth/logout`, each an inset row pressed whole; the theme button is `<platform-theme>` from
+`/design/nav.js`, the code the menu's own button runs, so there is one implementation. System has
 the backup line, from `templates/backup_line.html`, the one file the front page includes too, so
 both say it the same way, and "Login check (Canary)", a link to `/canary`: the page never calls
 Canary. Like every core page it needs a user's session and names no level, so an agent token never

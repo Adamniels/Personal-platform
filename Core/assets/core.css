@@ -638,7 +638,8 @@ label.level > span {
 /* The settings page, /settings: the Account and System cards, a row of cards
    as the front page's. Each row is an inset row from section 4 of
    design/DESIGN.md that is pressed whole, a link with a chevron on its
-   right. */
+   right, or the theme button from /design/nav.js with its icon on the
+   left. */
 .settings-email {
   overflow-wrap: anywhere;
   font-weight: 500;
@@ -655,6 +656,10 @@ label.level > span {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.settings-rows platform-theme {
+  display: block;
 }
 
 .page .settings-rows :is(a, button) {

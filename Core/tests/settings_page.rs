@@ -147,10 +147,15 @@ async fn the_settings_page_shows_the_account_and_the_system() {
             "no {name} to {href}: {account}"
         );
     }
-    // In the card's order: the password, the keys, then logging out.
+    assert!(
+        account.contains("<platform-theme></platform-theme>"),
+        "{account}"
+    );
+    // In the card's order: the password, the keys, the theme, then logging out.
     let at = |what: &str| account.find(what).unwrap();
     assert!(at("/settings/password") < at("/settings/agents"));
-    assert!(at("/settings/agents") < at("/auth/logout"));
+    assert!(at("/settings/agents") < at("<platform-theme>"));
+    assert!(at("<platform-theme>") < at("/auth/logout"));
 
     let system = section(&page.body, "system-title");
     let line = backup_line(system).unwrap_or_else(|| panic!("no backup line: {system}"));

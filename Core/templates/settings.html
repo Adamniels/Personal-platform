@@ -24,6 +24,8 @@
   <ul class="settings-rows">
     {% call row("Change password", "/settings/password") %}{% endcall %}
     {% call row("Agent keys", "/settings/agents") %}{% endcall %}
+    {#- The theme button from /design/nav.js, the one the bar's menu uses. #}
+    <li><platform-theme></platform-theme></li>
     {% call row("Log out", "/auth/logout") %}{% endcall %}
   </ul>
 </section>
