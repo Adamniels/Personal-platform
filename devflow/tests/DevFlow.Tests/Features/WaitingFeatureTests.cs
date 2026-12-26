@@ -7,7 +7,7 @@ namespace DevFlow.Tests.Features;
 using Merged = DevFlow.Tests.Merging.Merged;
 
 /// <summary>
-/// "Waiting for you" answers a group of the features ready for the owner's review, one item per
+/// "Needs you" answers a group of the features ready for the owner's review, one item per
 /// feature with its title, the review's summary and how many of its decisions he has not answered,
 /// and a feature waiting for him shows in it with why; each is counted in the tab, the nav's dot
 /// and the front page as every item is. Read from what Dev flow stored, never from the code host.
@@ -22,10 +22,12 @@ public sealed class WaitingFeatureTests
         await using var jobs = await Ending.Feature();
         var head = await Reviewing.Published(jobs);
 
-        // Reviewing, it is nobody's turn but the reviewer's: not on the list, and counted nowhere.
+        // Reviewing, it is nobody's turn but the reviewer's: not on the list, and counted nowhere;
+        // only the decision card 11 marked for me is, from the moment its report was in.
         var (_, before) = await Built.Get(jobs, "/devflow/api/waiting");
         Assert.Empty(before!["features"]!.AsArray());
-        Assert.Equal(0, (int)before["count"]!);
+        Assert.Single(before["feature_decisions"]!.AsArray());
+        Assert.Equal(1, (int)before["count"]!);
 
         await Reviewing.Review(jobs, Built.Verdict("approve"));
         Merged.Ci(jobs, head, Merged.GreenRuns, Merged.GreenStatuses);
@@ -45,12 +47,13 @@ public sealed class WaitingFeatureTests
         Assert.Equal(pull, (int)item["pull_request_number"]!);
         Assert.Equal(1, (int)item["unanswered"]!);
 
-        // Counted as every item is: in the list's count, the nav's dot and the front page.
-        Assert.Equal(1, (int)list["count"]!);
+        // Counted as every item is, beside its decision: in the list's count, the nav's dot and the
+        // front page.
+        Assert.Equal(2, (int)list["count"]!);
         var (_, attention) = await Built.Get(jobs, "/devflow/api/attention");
         Assert.True((bool)attention!["attention"]!);
         var (_, display) = await Built.Get(jobs, "/devflow/api/display");
-        Assert.Equal(1, (int)display!["waiting"]!);
+        Assert.Equal(2, (int)display!["waiting"]!);
 
         // Answered "Fine as it is" on the feature's page, it has none left to answer.
         var (_, story) = await Built.Get(jobs, FeaturePage.PathOf(jobs.Project));
