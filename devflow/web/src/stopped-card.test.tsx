@@ -13,7 +13,7 @@ import { ApiError } from "./api/client";
 import { App } from "./app";
 import { choose } from "./inbox.testing";
 import type { Status } from "./status";
-import { RUN_AGAIN } from "./stopped-card";
+import { HINT, HINT_NEEDED, RUN_AGAIN } from "./stopped-card";
 import type {
 	FailingProjectItem,
 	StoppedCardItem,
@@ -242,7 +242,7 @@ describe("a stopped card", () => {
 		expect(card.queryByRole("button", { name: "Merge" })).toBeNull();
 	});
 
-	test("a stopped card shows why on a danger inset and Comment to run again as the primary", async () => {
+	test("a stopped card shows why on a danger inset, the hint, and Run again as the primary", async () => {
 		open(list([stopped()]));
 
 		const group = await stoppedTab();
@@ -251,39 +251,36 @@ describe("a stopped card", () => {
 		const why = within(card).getByText(REASON).parentElement as HTMLElement;
 		expect(why.className).toMatch(/danger/);
 		expect(within(why).getByText("Why it stopped")).toBeTruthy();
-		// The comment is the one primary; pressing it opens the box and its
-		// Send, as today, and Send takes its place as the primary.
-		const comment = within(card).getByRole("button", { name: RUN_AGAIN });
-		await waitFor(() => expect(comment).toHaveProperty("disabled", false));
-		expect(comment.className).toMatch(/primary/);
+		// The hint is in view, and Run again is the one primary, waiting for
+		// it and saying so, since a comment is what runs it again.
+		expect(within(card).getByLabelText(HINT)).toBeTruthy();
+		const again = within(card).getByRole("button", { name: RUN_AGAIN });
+		expect(again.className).toMatch(/primary/);
 		expect(
 			within(card)
 				.getAllByRole("button")
 				.filter((button) => /primary/.test(button.className)),
 		).toHaveLength(1);
-		fireEvent.click(comment);
-		expect(
-			within(card).getByLabelText("A comment runs it again."),
-		).toBeTruthy();
-		expect(within(card).queryByRole("button", { name: RUN_AGAIN })).toBeNull();
-		const send = within(card).getByRole("button", { name: "Send" });
-		expect(send.className).toMatch(/primary/);
-		expect(
-			within(card)
-				.getAllByRole("button")
-				.filter((button) => /primary/.test(button.className)),
-		).toHaveLength(1);
+		await waitFor(() =>
+			expect(within(card).getByText(HINT_NEEDED)).toBeTruthy(),
+		);
+		expect(again).toHaveProperty("disabled", true);
+		fireEvent.change(within(card).getByLabelText(HINT), {
+			target: { value: "Leave the sorting out." },
+		});
+		expect(again).toHaveProperty("disabled", false);
 	});
 
-	test("Comment to run again posts the owner's comment on the card, and the list is read again", async () => {
+	test("Run again posts the hint as the owner's comment on the card, and the list is read again", async () => {
 		const { sendBackCard } = open(list([stopped()]), { after: list([]) });
 
 		const group = await stoppedTab();
-		fireEvent.click(group.getByRole("button", { name: RUN_AGAIN }));
-		fireEvent.change(group.getByLabelText("A comment runs it again."), {
+		fireEvent.change(group.getByLabelText(HINT), {
 			target: { value: "Leave the sorting out." },
 		});
-		fireEvent.click(group.getByRole("button", { name: "Send" }));
+		const again = group.getByRole("button", { name: RUN_AGAIN });
+		await waitFor(() => expect(again).toHaveProperty("disabled", false));
+		fireEvent.click(again);
 
 		await waitFor(() =>
 			expect(sendBackCard).toHaveBeenCalledWith(
@@ -327,7 +324,7 @@ describe("a stopped card", () => {
 });
 
 describe("a card or a feature stopped by me", () => {
-	test("a card stopped by me offers Run again and Drop, not a comment", async () => {
+	test("a card stopped by me offers Run again and Drop the card, no hint", async () => {
 		const { dropCard, sendBackCard, runCardAgain, loadWaiting } = open(
 			list([mine()]),
 			{ after: list([]) },
@@ -338,8 +335,7 @@ describe("a card or a feature stopped by me", () => {
 			group.getByRole("article", { name: "Show the empty state" }),
 		);
 		expect(card.getByText("Stopped by you")).toBeTruthy();
-		expect(card.queryByRole("button", { name: RUN_AGAIN })).toBeNull();
-		expect(card.queryByLabelText("A comment runs it again.")).toBeNull();
+		expect(card.queryByLabelText(HINT)).toBeNull();
 		expect(card.queryByText("Why it stopped")).toBeNull();
 		expect(card.queryByRole("button", { name: "Merge" })).toBeNull();
 		const run = card.getByRole("button", { name: "Run again" });
@@ -349,7 +345,7 @@ describe("a card or a feature stopped by me", () => {
 		).toBe("https://github.com/Adamniels/Fodr/issues/12");
 
 		// Drop asks first, and sends nothing until it is confirmed.
-		const drop = card.getByRole("button", { name: "Drop" });
+		const drop = card.getByRole("button", { name: "Drop the card" });
 		await waitFor(() => expect(drop).toHaveProperty("disabled", false));
 		fireEvent.click(drop);
 		const dialog = within(screen.getByRole("dialog", { name: "Drop #12?" }));
@@ -398,7 +394,7 @@ describe("a card or a feature stopped by me", () => {
 			group.getByRole("article", { name: "Show the empty state" }),
 		);
 		expect(card.getByRole("button", { name: "Run again" })).toBeTruthy();
-		expect(card.queryByRole("button", { name: "Drop" })).toBeNull();
+		expect(card.queryByRole("button", { name: "Drop the card" })).toBeNull();
 	});
 
 	test("without a usable link, Drop is disabled and says why, and Run again is not", async () => {
@@ -409,7 +405,7 @@ describe("a card or a feature stopped by me", () => {
 			group.getByRole("article", { name: "Show the empty state" }),
 		);
 		await waitFor(() => expect(card.getByText(UNLINKED)).toBeTruthy());
-		expect(card.getByRole("button", { name: "Drop" })).toHaveProperty(
+		expect(card.getByRole("button", { name: "Drop the card" })).toHaveProperty(
 			"disabled",
 			true,
 		);
@@ -458,7 +454,7 @@ describe("a card or a feature stopped by me", () => {
 				.getByRole("link", { name: /Open the feature/ })
 				.getAttribute("href"),
 		).toBe(`/devflow/projects/${PROJECT}/features/38`);
-		expect(feature.queryByRole("button", { name: "Drop" })).toBeNull();
+		expect(feature.queryByRole("button", { name: /^Drop/ })).toBeNull();
 		const run = feature.getByRole("button", { name: "Run again" });
 		expect(primaries(feature)).toEqual([run]);
 

@@ -136,9 +136,70 @@ export function CardMergeDialog({
 }
 
 /** One waiting card: its frame, what the owner needs to judge it, and its
- * Merge, while it is offered or only the project's stop hides it, Send back
- * and Open on GitHub. */
+ * actions, `WaitingCardActions`. */
 export function WaitingCard({
+	card,
+	primary,
+	link,
+	api,
+	acting,
+}: WaitingCardProps) {
+	return (
+		<Detail
+			where={[
+				`${card.owner}/${card.project_name}`,
+				`pull request #${card.pull_request_number}`,
+				`${short(card.head_commit)} → ${card.base}`,
+			]}
+			status={<Status tone="needs-you">Waiting for you</Status>}
+			needsYou
+			lede={card.summary === "" ? null : <Inline text={card.summary} />}
+			actions={
+				<WaitingCardActions
+					card={card}
+					primary={primary}
+					link={link}
+					api={api}
+					acting={acting}
+				/>
+			}
+		>
+			<Tiles tiles={cardTiles(card)} />
+			{card.reason === null ? null : (
+				<div className={styles.block}>
+					<h3 className={styles.label}>Why it waits</h3>
+					<p className={styles.text}>{card.reason}</p>
+				</div>
+			)}
+			{card.ci_failure === null ? null : (
+				<WhyCiFailed failure={card.ci_failure} />
+			)}
+			{card.decisions.length > 0 ? (
+				<Decisions decisions={card.decisions} others={card.other_decisions} />
+			) : null}
+			{card.review === null || card.review.summary === "" ? null : (
+				<div className={styles.block}>
+					<h3 className={styles.label}>The reviewer</h3>
+					<p className={styles.text}>
+						<Inline text={card.review.summary} />
+					</p>
+				</div>
+			)}
+			{card.screenshots === null ? null : (
+				<Screenshots
+					address={(name) => cardScreenshot(card.project_id, card.number, name)}
+					groups={card.screenshots.groups}
+					note={card.screenshots.note}
+				/>
+			)}
+		</Detail>
+	);
+}
+
+/** What the owner can do with a waiting card, on its item and on its own
+ * page alike, so the two cannot differ: Merge, while it is offered or only
+ * the project's stop hides it, Send back and Open on GitHub. */
+export function WaitingCardActions({
 	card,
 	primary,
 	link,
@@ -195,114 +256,73 @@ export function WaitingCard({
 	}
 
 	return (
-		<Detail
-			where={[
-				`${card.owner}/${card.project_name}`,
-				`pull request #${card.pull_request_number}`,
-				`${short(card.head_commit)} → ${card.base}`,
-			]}
-			status={<Status tone="needs-you">Waiting for you</Status>}
-			needsYou
-			lede={card.summary === "" ? null : <Inline text={card.summary} />}
-			actions={
-				<>
-					<SaidLine said={acting.said(on, "merge")} />
-					<SaidLine said={acting.said(on, "send-back")} />
-					{writing ? (
-						<CommentBox
-							label="What should the developer change?"
-							send={send}
-							busyLabel={SENDING_BACK}
-							locked={sendingBack.locked}
-							cancel={() => setWriting(false)}
-						/>
-					) : null}
-					<div className={styles.actions}>
-						{mergeShown ? (
-							<Button
-								kind={primary ? "primary" : "secondary"}
-								busy={merging.busy}
-								busyLabel={merging.busyLabel}
-								disabled={line !== null || link !== "linked" || merging.locked}
-								aria-describedby={line === null ? undefined : lineId}
-								onClick={() => setConfirming(true)}
-							>
-								Merge
-							</Button>
-						) : null}
-						{writing ? null : (
-							<Button
-								busy={sendingBack.busy}
-								busyLabel={sendingBack.busyLabel}
-								disabled={link !== "linked" || sendingBack.locked}
-								aria-describedby={linkLine === null ? undefined : lineId}
-								onClick={() => setWriting(true)}
-							>
-								Send back
-							</Button>
-						)}
-						{linkable(card.pull_request_url) ? (
-							<a
-								className={styles.open}
-								href={card.pull_request_url}
-								target="_blank"
-								rel="noreferrer"
-							>
-								Open on GitHub
-							</a>
-						) : null}
-						{mergeShown && card.decisions.length > 0 ? (
-							<ActionNote>{mergeConfirms(card.decisions.length)}</ActionNote>
-						) : null}
-					</div>
-					{line === null ? null : (
-						<p id={lineId} className={styles.why}>
-							{line}
-						</p>
-					)}
-					{/* Rendered only while asked for, so a card holds no hidden text. */}
-					{confirming ? (
-						<CardMergeDialog
-							question={`Merge #${card.pull_request_number} into ${card.base}?`}
-							title={card.title}
-							headCommit={card.head_commit}
-							decisions={card.decisions.length}
-							busyLabel={MERGING}
-							onConfirm={merge}
-							onCancel={() => setConfirming(false)}
-						/>
-					) : null}
-				</>
-			}
-		>
-			<Tiles tiles={cardTiles(card)} />
-			{card.reason === null ? null : (
-				<div className={styles.block}>
-					<h3 className={styles.label}>Why it waits</h3>
-					<p className={styles.text}>{card.reason}</p>
-				</div>
-			)}
-			{card.ci_failure === null ? null : (
-				<WhyCiFailed failure={card.ci_failure} />
-			)}
-			{card.decisions.length > 0 ? (
-				<Decisions decisions={card.decisions} others={card.other_decisions} />
-			) : null}
-			{card.review === null || card.review.summary === "" ? null : (
-				<div className={styles.block}>
-					<h3 className={styles.label}>The reviewer</h3>
-					<p className={styles.text}>
-						<Inline text={card.review.summary} />
-					</p>
-				</div>
-			)}
-			{card.screenshots === null ? null : (
-				<Screenshots
-					address={(name) => cardScreenshot(card.project_id, card.number, name)}
-					groups={card.screenshots.groups}
-					note={card.screenshots.note}
+		<>
+			<SaidLine said={acting.said(on, "merge")} />
+			<SaidLine said={acting.said(on, "send-back")} />
+			{writing ? (
+				<CommentBox
+					label="What should the developer change?"
+					send={send}
+					busyLabel={SENDING_BACK}
+					locked={sendingBack.locked}
+					cancel={() => setWriting(false)}
 				/>
+			) : null}
+			<div className={styles.actions}>
+				{mergeShown ? (
+					<Button
+						kind={primary ? "primary" : "secondary"}
+						busy={merging.busy}
+						busyLabel={merging.busyLabel}
+						disabled={line !== null || link !== "linked" || merging.locked}
+						aria-describedby={line === null ? undefined : lineId}
+						onClick={() => setConfirming(true)}
+					>
+						Merge
+					</Button>
+				) : null}
+				{writing ? null : (
+					<Button
+						busy={sendingBack.busy}
+						busyLabel={sendingBack.busyLabel}
+						disabled={link !== "linked" || sendingBack.locked}
+						aria-describedby={linkLine === null ? undefined : lineId}
+						onClick={() => setWriting(true)}
+					>
+						Send back
+					</Button>
+				)}
+				{linkable(card.pull_request_url) ? (
+					<a
+						className={styles.open}
+						href={card.pull_request_url}
+						target="_blank"
+						rel="noreferrer"
+					>
+						Open on GitHub
+					</a>
+				) : null}
+				{mergeShown && card.decisions.length > 0 ? (
+					<ActionNote>{mergeConfirms(card.decisions.length)}</ActionNote>
+				) : null}
+			</div>
+			{line === null ? null : (
+				<p id={lineId} className={styles.why}>
+					{line}
+				</p>
 			)}
-		</Detail>
+			{/* Rendered only while asked for, so a card holds no hidden text. */}
+			{confirming ? (
+				<CardMergeDialog
+					question={`Merge #${card.pull_request_number} into ${card.base}?`}
+					title={card.title}
+					headCommit={card.head_commit}
+					decisions={card.decisions.length}
+					busyLabel={MERGING}
+					onConfirm={merge}
+					onCancel={() => setConfirming(false)}
+				/>
+			) : null}
+		</>
 	);
 }
