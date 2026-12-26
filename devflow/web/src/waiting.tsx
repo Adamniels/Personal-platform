@@ -34,7 +34,7 @@ import {
 } from "./decision-page";
 import type { FeatureStory } from "./feature";
 import { Inline } from "./format";
-import { Step } from "./needs-you-item";
+import { type StepApi, StepItem as StepPage } from "./needs-you-item";
 import { DevflowHeader } from "./page-header";
 import { QuestionCard } from "./question-card";
 import { RefusedCard } from "./refused-card";
@@ -140,6 +140,8 @@ type Act = {
 	answer: (key: string, answer: "fine" | "sent_back") => void;
 	/** The button to what comes after the item, or back to the list. */
 	next: ReactNode;
+	/** Reads a step and marks it done. */
+	steps: StepApi;
 };
 
 const plural = (count: number, word: string) =>
@@ -273,7 +275,14 @@ export function entries(list: WaitingList): Entry[] {
 				word: "Do",
 				rank: ORDER.steps,
 				at: null,
-				detail: () => <Step step={step} />,
+				detail: (act) => (
+					<StepPage
+						itemKey={`step/${step.project_id}/${step.number}`}
+						known={step}
+						api={act.steps}
+						acting={act.acting}
+					/>
+				),
 			}),
 		),
 		...list.own_items
@@ -455,6 +464,8 @@ export type WaitingProps = {
 	decisions: DecisionApi;
 	/** Reads a card and a feature, for a decision the list no longer holds. */
 	stories: StoriesApi;
+	/** Reads a step and marks it done. */
+	steps: StepApi;
 };
 
 /** "Needs you": the list, or, when the address names one, `?item=<key>`, an
@@ -464,7 +475,7 @@ export type WaitingProps = {
  * leaves the list after the owner acted on it keeps its page, saying what
  * comes next, rather than going from under his eyes. */
 export function Waiting(props: WaitingProps) {
-	const { list, reload, link, actions, decisions } = props;
+	const { list, reload, link, actions, decisions, steps } = props;
 	const acting = useActing(list, reload);
 	const asked = new URLSearchParams(useSearch()).get("item");
 	const seen = useRef(new Map<string, { entry: Entry; index: number }>());
@@ -516,6 +527,7 @@ export function Waiting(props: WaitingProps) {
 		reload,
 		acting,
 		decisions,
+		steps,
 		answered: (of) => answers.get(of) ?? null,
 		answer: (of, answer) => {
 			setAnswers((was) => new Map(was).set(of, answer));

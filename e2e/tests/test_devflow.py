@@ -10712,6 +10712,116 @@ def test_the_list_holds_one_of_each_and_what_comes_later_apart(
     page.set_viewport_size(size)
 
 
+# What one of my steps says on its issue, as I wrote it: a heading, a code
+# block and five things to do, three numbered and two to tick.
+STEP_TEXT = """## Before you start
+
+Have the vault open, see [the runbook](https://github.com/Adamniels/Personal-platform/wiki/Keys).
+
+1. Open the vault on the Mac mini
+2. Rotate the signing keys
+3. Paste the new key ID into **infra/.env**
+
+```sh
+vault rotate --all
+vault status
+```
+
+- [ ] Restart Dev flow
+- [ ] Tell the team the keys changed
+"""
+
+
+def test_a_step_is_done_from_its_page(
+    page: Page, invite_code: str, base_url: str, devflow_world, viewport: str
+):
+    """From the list, my step opens on its page with what to do: ticked off
+    as I go, kept over a reload, and marked done there, it leaves the list
+    and stands in Done on the board. One that waits shows what it says and
+    what it waits for, with no button."""
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository()
+    add_issue(world, 64, "Rotate the keys", labels=["devflow", "owner-task"])[
+        "body"
+    ] = STEP_TEXT
+    add_issue(
+        world, 60, "Find your way around", labels=["devflow"], sub_issues=[61, 65]
+    )
+    add_issue(world, 61, "Read the sub-issues")
+    add_issue(world, 65, "Book the room for the review", labels=["owner-task"])[
+        "body"
+    ] = "Book the big room for an hour.\n\n- [ ] Send the invite"
+    with_setup(world)
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    registered(page, base_url, project)
+    _read(page, base_url, project)
+
+    page.goto("/devflow")
+    _row(page, "Rotate the keys").click()
+    expect(page.get_by_role("heading", name="Rotate the keys", level=1)).to_be_visible()
+    expect(_item_path(page)).to_have_text(["Needs you", "/Your step"])
+    step = page.get_by_role("article", name="Rotate the keys")
+    what = step.get_by_role("region", name="What to do")
+    expect(what.get_by_role("heading", name="Before you start")).to_be_visible()
+    expect(what.get_by_role("link", name="the runbook")).to_have_attribute(
+        "target", "_blank"
+    )
+    expect(what.get_by_role("checkbox")).to_have_count(5)
+    expect(what.locator("pre")).to_have_text("vault rotate --all\nvault status")
+    expect(what.get_by_role("button", name="Copy")).to_be_visible()
+
+    # Two ticked, and still ticked after a reload.
+    what.get_by_role("checkbox", name="Open the vault on the Mac mini").check()
+    what.get_by_role("checkbox", name="Restart Dev flow").check()
+    page.reload()
+    what = page.get_by_role("article", name="Rotate the keys").get_by_role(
+        "region", name="What to do"
+    )
+    expect(
+        what.get_by_role("checkbox", name="Open the vault on the Mac mini")
+    ).to_be_checked()
+    expect(what.get_by_role("checkbox", name="Restart Dev flow")).to_be_checked()
+    expect(
+        what.get_by_role("checkbox", name="Rotate the signing keys")
+    ).not_to_be_checked()
+    _looks_right(page)
+    _capture_whole(page, "needs-you-step", viewport)
+
+    # Marked done, it is closed on GitHub as me, and the page says so.
+    step = page.get_by_role("article", name="Rotate the keys")
+    step.get_by_role("button", name="Mark as done").click()
+    expect(page.get_by_text("This no longer needs you.")).to_be_visible(timeout=15_000)
+    closed = [
+        (write["number"], write["by"])
+        for write in _writes(page)
+        if write["kind"] == "issue_closed"
+    ]
+    assert closed == [(64, "octo-owner")], closed
+
+    # Gone from the list, and Done on the board.
+    page.goto("/devflow")
+    expect(
+        _queue(page).or_(page.get_by_text("Nothing needs you")).first
+    ).to_be_visible()
+    expect(_row(page, "Rotate the keys")).to_have_count(0)
+    page.goto(f"/devflow/projects/{project}")
+    _board_column(page, "Done")
+    expect(_board_cell(page, "On their own", "Done")).to_contain_text("#64")
+
+    # A step that waits for a card, on its page under its project: what it
+    # says and what it waits for, and nothing to press.
+    page.goto(f"/devflow/projects/{project}/cards/65")
+    later = page.get_by_role("article", name="Book the room for the review")
+    expect(later).to_contain_text("Waits for Read the sub-issues")
+    expect(later.get_by_role("region", name="What to do")).to_contain_text(
+        "Book the big room for an hour."
+    )
+    expect(later.get_by_role("button", name="Mark as done")).to_have_count(0)
+    _looks_right(page)
+    _capture_whole(page, "needs-you-step-later", viewport)
+
+
 # The question of the decision 62's report marks for the owner in
 # `_two_decisions`, after 61's.
 SECOND_ASKED = "Should a feature's cards keep the order they were planned in?"

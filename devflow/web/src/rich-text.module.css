@@ -74,11 +74,15 @@
 	cursor: pointer;
 }
 
+/* Moved down to the first line's middle without moving its baseline, so a
+ * numbered item's number stands on the line of its text. */
 .box {
+	position: relative;
+	top: 3px;
 	flex: none;
 	width: 18px;
 	height: 18px;
-	margin: 3px 0 0;
+	margin: 0;
 	accent-color: var(--info);
 	cursor: inherit;
 }

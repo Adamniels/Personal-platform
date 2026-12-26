@@ -255,12 +255,15 @@ export type RichTextProps = {
 	text: string;
 	/** Whose ticks they are, such as "<project>/<number>". */
 	tickKey: string;
+	/** The level of its first heading, 3 unless given: one below the heading
+	 * it sits under. */
+	from?: 3 | 4;
 };
 
-/** The text as its blocks. Its headings come under the page's own, the
- * first level written an h3 and each deeper one the next, so none is
+/** The text as its blocks. Its headings come under the heading it sits under,
+ * the first level written at `from` and each deeper one the next, so none is
  * skipped. */
-export function RichText({ text, tickKey }: RichTextProps) {
+export function RichText({ text, tickKey, from = 3 }: RichTextProps) {
 	const blocks = blocksOf(text);
 	const key = ticksKey(tickKey, text);
 	const [ticks, setTicks] = useState(() => readTicks(key));
@@ -293,7 +296,7 @@ export function RichText({ text, tickKey }: RichTextProps) {
 	const shown: ReactNode[] = blocks.map((block, index) => {
 		switch (block.kind) {
 			case "heading": {
-				const level = Math.min(3 + levels.indexOf(block.level), 6);
+				const level = Math.min(from + levels.indexOf(block.level), 6);
 				const Heading = `h${level}` as "h3" | "h4" | "h5" | "h6";
 				return (
 					// biome-ignore lint/suspicious/noArrayIndexKey: a block's place is its identity

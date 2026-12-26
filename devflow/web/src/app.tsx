@@ -26,6 +26,7 @@ import { type FeatureApi, FeaturePage } from "./feature";
 import type { FeatureMergeApi } from "./feature-merge";
 import { Machines, type MachinesApi } from "./machines";
 import { useNavFollows } from "./nav-attention";
+import type { StepApi } from "./needs-you-item";
 import { DevflowHeader, TITLE_ID, UnderHeader } from "./page-header";
 import { PAUSED, PausedStrip, type PausesApi, usePaused } from "./paused";
 import { type Placement, type ProjectApi, ProjectPage } from "./project";
@@ -85,6 +86,9 @@ export type AppProps = {
 	/** How a card's page reads its card, the service's by default; a test
 	 * passes its own. */
 	card?: CardApi;
+	/** How a step of the owner's is read and marked done, the service's by
+	 * default; a test passes its own. */
+	steps?: StepApi;
 	/** How a feature's page reads its feature and answers a decision, the
 	 * service's by default; a test passes its own. */
 	feature?: FeatureApi;
@@ -321,6 +325,30 @@ const runNowApi: RunNowApi = {
 		await client.send(
 			"DELETE",
 			`/projects/${encodeURIComponent(projectId)}/${kind}/${number}/run-now`,
+		);
+	},
+};
+
+/** One of the owner's steps, through Dev flow's API; one the caller does
+ * not have answers 404, which the page shows as none. Marking it done is the
+ * board's `done`. */
+const stepApi: StepApi = {
+	loadStep: async (project, number) => {
+		try {
+			return await client.get(
+				`/projects/${encodeURIComponent(project)}/steps/${number}` as "/projects/{id}/steps/{number}",
+			);
+		} catch (error) {
+			if (error instanceof ApiError && error.problem.status === 404)
+				return null;
+			throw error;
+		}
+	},
+	markStepDone: async (project, number) => {
+		await client.send(
+			"POST",
+			`/projects/${encodeURIComponent(project)}/board/${number}/done`,
+			{},
 		);
 	},
 };
@@ -565,6 +593,7 @@ function Frame({
 	waiting = waitingApi,
 	actions = actionsApi,
 	card = cardApi,
+	steps = stepApi,
 	feature = featureApi,
 	decisions = decisionApi,
 	running = runningApi,
@@ -628,6 +657,7 @@ function Frame({
 				key={`${cardOf.project}/${cardOf.number}`}
 				project={cardOf.project}
 				number={cardOf.number}
+				steps={steps}
 				{...card}
 			/>
 		) : featureOf ? (
@@ -653,6 +683,7 @@ function Frame({
 				actions={actions}
 				decisions={decisions}
 				stories={{ loadCard: card.loadCard, loadFeature: feature.loadFeature }}
+				steps={steps}
 			/>
 		) : (
 			<>
