@@ -76,6 +76,15 @@ PAGES = [
         lambda page: page.locator(".card.needs-you"),
         shot="look-front",
     ),
+    # Drawn once the theme button from /design/nav.js is in its row.
+    Entry(
+        "settings",
+        "/settings",
+        True,
+        lambda page: page.get_by_role("main").get_by_role(
+            "button", name=re.compile("^(Light|Dark) mode$")
+        ),
+    ),
     Entry(
         "change password", "/settings/password", True, heading("Change your password")
     ),

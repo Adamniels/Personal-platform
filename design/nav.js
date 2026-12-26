@@ -18,12 +18,17 @@
 // mark, Home, Memory (the brain's memory centre, which is not a feature and
 // so is fixed here), one item per feature in the order the endpoint gives,
 // and the theme toggle at its bottom; the element itself is the top bar,
-// with the crumb and the account pill, whose menu holds "Change password",
-// "Agent keys" and "Log out". On phone the rail goes: the top bar gains the mark, the
-// links become a tab bar fixed to the bottom, past five the last ones fold
-// under More, and the theme toggle moves into the account menu. It renders
-// and links and does nothing else: when /api/nav fails it shows the mark,
-// Home and Memory alone, and it never redirects or refreshes the session.
+// with the crumb and the account pill, whose menu holds "Settings", the
+// core's /settings, and "Log out". On phone the rail goes: the top bar gains
+// the mark, the links become a tab bar fixed to the bottom, past five the
+// last ones fold under More, and the theme toggle moves into the account
+// menu. It renders and links and does nothing else: when /api/nav fails it
+// shows the mark, Home and Memory alone, and it never redirects or refreshes
+// the session.
+//
+// It also defines <platform-theme>, the theme button on its own, which a
+// page such as /settings puts where it likes: the same code as the bar's
+// toggles, saying "Light mode" or "Dark mode", the mode it changes to.
 //
 // Once it has drawn, it asks each feature that names an attention address,
 // `attention_url` in /api/nav, whether something there needs the person, and
@@ -57,6 +62,9 @@
   const ATTENTION_TIMEOUT_MS = 5 * 1000;
   // The event a page dispatches on window to make the bar ask again.
   const ATTENTION_EVENT = "platform-nav-attention";
+  // The event a theme button dispatches on window when pressed, so every
+  // other theme button on the page shows the mode it would now switch to.
+  const THEME_EVENT = "platform-theme-change";
 
   // Icons from Lucide 1.72.0 (ISC licence), https://lucide.dev, the path
   // data copied from lucide-react's icons/<name>.mjs, since a plain script
@@ -668,6 +676,59 @@
     return systemDark.matches ? "dark" : "light";
   };
 
+  // A button that switches between light and dark: `draw` fills it for the
+  // theme a press would switch to. Every theme button on the page is one of
+  // these, the rail's, the account menu's and <platform-theme>, so there is
+  // one implementation; a press tells the others by THEME_EVENT, so each
+  // shows what a press of it would do now.
+  const themeButton = (className, draw, signal) => {
+    const button = element("button", { type: "button", class: className });
+    const show = () => draw(button, shownTheme() === "dark" ? "light" : "dark");
+    button.addEventListener("click", () => {
+      const next = shownTheme() === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try {
+        localStorage.setItem(THEME_KEY, next);
+      } catch {
+        // Storage is blocked: the choice holds until the page is left.
+      }
+      window.dispatchEvent(new Event(THEME_EVENT));
+    });
+    window.addEventListener(THEME_EVENT, show, { signal });
+    // With no choice made, the system setting may change underneath.
+    systemDark.addEventListener("change", show, { signal });
+    show();
+    return button;
+  };
+
+  // An icon and the mode a press sets, "Light mode" or "Dark mode": the
+  // account menu's button on phone, and <platform-theme>.
+  const MODE_NAMES = { light: "Light mode", dark: "Dark mode" };
+  const drawWords = (button, next) => {
+    button.replaceChildren(
+      icon(next === "dark" ? "moon" : "sun"),
+      text("span", "", MODE_NAMES[next]),
+    );
+  };
+
+  // <platform-theme>, the theme button on its own, for a page such as the
+  // core's /settings: one button in the element's own children, with no
+  // style of its own, so the page draws it as one of its rows.
+  class PlatformTheme extends HTMLElement {
+    #listeners = null;
+
+    connectedCallback() {
+      this.#listeners?.abort();
+      this.#listeners = new AbortController();
+      this.replaceChildren(themeButton("", drawWords, this.#listeners.signal));
+    }
+
+    disconnectedCallback() {
+      this.#listeners?.abort();
+      this.#listeners = null;
+    }
+  }
+
   class PlatformNav extends HTMLElement {
     static observedAttributes = ["current", "crumb"];
 
@@ -874,31 +935,9 @@
       );
     }
 
-    // A button that switches between light and dark: `draw` fills it for
-    // the theme a press would switch to. The rail's shows an icon, the
-    // phone's account menu an icon and words.
-    #themeToggle(className, draw, signal) {
-      const button = element("button", { type: "button", class: className });
-      const show = () => draw(button, shownTheme() === "dark" ? "light" : "dark");
-      button.addEventListener("click", () => {
-        const next = shownTheme() === "dark" ? "light" : "dark";
-        document.documentElement.setAttribute("data-theme", next);
-        try {
-          localStorage.setItem(THEME_KEY, next);
-        } catch {
-          // Storage is blocked: the choice holds until the page is left.
-        }
-        show();
-      });
-      // With no choice made, the system setting may change underneath.
-      systemDark.addEventListener("change", show, { signal });
-      show();
-      return button;
-    }
-
     // The rail's toggle: the sun in dark, the moon in light.
     #railTheme(signal) {
-      return this.#themeToggle(
+      return themeButton(
         "item theme",
         (button, next) => {
           button.setAttribute("aria-label", `Switch to ${next} mode`);
@@ -908,20 +947,6 @@
       );
     }
 
-    // The account menu's toggle on phone: an icon and the mode it sets.
-    #menuTheme(signal) {
-      const name = { light: "Light mode", dark: "Dark mode" };
-      return this.#themeToggle(
-        "",
-        (button, next) => {
-          button.replaceChildren(
-            icon(next === "dark" ? "moon" : "sun"),
-            text("span", "", name[next]),
-          );
-        },
-        signal,
-      );
-    }
 
     // The account pill: the email's first letter in the avatar and, on
     // desktop, the email cut at EMAIL_SHOWN characters. Its name is the
@@ -951,10 +976,9 @@
       const list = element(
         "ul",
         { id: "user-menu", class: "popover menu" },
-        link("Change password", "/settings/password"),
-        link("Agent keys", "/settings/agents"),
+        link("Settings", "/settings"),
         link("Log out", "/auth/logout"),
-        element("li", { class: "theme-item" }, this.#menuTheme(signal)),
+        element("li", { class: "theme-item" }, themeButton("", drawWords, signal)),
       );
       const wrapper = element("div", { class: "user" }, button, list);
       this.#disclosure(wrapper, button, list, signal);
@@ -1046,5 +1070,8 @@
 
   if (!customElements.get("platform-nav")) {
     customElements.define("platform-nav", PlatformNav);
+  }
+  if (!customElements.get("platform-theme")) {
+    customElements.define("platform-theme", PlatformTheme);
   }
 })();

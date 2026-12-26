@@ -448,21 +448,22 @@ def test_the_account_pill_opens_the_menu(
     else:
         expect(shown).to_be_hidden()
 
-    change = nav(page).get_by_role("link", name="Change password", exact=True)
-    agents = nav(page).get_by_role("link", name="Agent keys", exact=True)
+    # Settings leads to the account's pages, so the menu holds it and Log
+    # out alone.
+    settings = nav(page).get_by_role("link", name="Settings", exact=True)
     log_out = nav(page).get_by_role("link", name="Log out", exact=True)
     theme = nav(page).get_by_role("button", name=re.compile("^(Light|Dark) mode$"))
+    menu_links = page.locator("platform-nav .menu a")
     expect(button).to_have_attribute("aria-expanded", "false")
-    expect(change).to_be_hidden()
+    expect(settings).to_be_hidden()
 
     button.click()
     expect(button).to_have_attribute("aria-expanded", "true")
-    expect(change).to_be_visible()
-    expect(change).to_have_attribute("href", "/settings/password")
-    expect(agents).to_be_visible()
-    expect(agents).to_have_attribute("href", "/settings/agents")
+    expect(settings).to_be_visible()
+    expect(settings).to_have_attribute("href", "/settings")
     expect(log_out).to_be_visible()
     expect(log_out).to_have_attribute("href", "/auth/logout")
+    expect(menu_links).to_have_text(["Settings", "Log out"])
     # On phone the theme toggle is in the menu, since there is no rail.
     expect(theme).to_have_count(1 if viewport == "phone" else 0)
 
@@ -475,29 +476,29 @@ def test_the_account_pill_opens_the_menu(
     )
     assert menu_style["shadow"] == resolve(page, "--shadow-1", "box-shadow")
     row_h = size(page, "--row-h")
-    for item in [change, agents, log_out, *([theme] if viewport == "phone" else [])]:
+    for item in [settings, log_out, *([theme] if viewport == "phone" else [])]:
         assert item.bounding_box()["height"] == row_h
 
     # Escape closes it and gives focus back to the pill.
-    change.focus()
+    settings.focus()
     page.keyboard.press("Escape")
-    expect(change).to_be_hidden()
+    expect(settings).to_be_hidden()
     expect(button).to_be_focused()
     expect(button).to_have_attribute("aria-expanded", "false")
 
     # A click outside closes it: on the page's left edge, which the menu,
     # opening to the left from the right edge, never covers.
     button.click()
-    expect(change).to_be_visible()
+    expect(settings).to_be_visible()
     page.mouse.click(4, page.viewport_size["height"] // 2)
-    expect(change).to_be_hidden()
+    expect(settings).to_be_hidden()
 
     # So does focus leaving it, past its last item.
     button.click()
-    expect(change).to_be_visible()
-    for _ in range(5 if viewport == "phone" else 4):
+    expect(settings).to_be_visible()
+    for _ in range(4 if viewport == "phone" else 3):
         page.keyboard.press("Tab")
-    expect(change).to_be_hidden()
+    expect(settings).to_be_hidden()
 
 
 def test_the_theme_toggle_overrides_the_system_and_is_remembered(
@@ -1003,7 +1004,7 @@ def test_the_nav_draws_without_waiting_for_attention(
 
     # A menu open when the answer arrives stays open: only the link changes.
     pill(page, email).click()
-    menu = nav(page).get_by_role("link", name="Change password")
+    menu = nav(page).get_by_role("link", name="Settings", exact=True)
     expect(menu).to_be_visible()
 
     held[0].fulfill(json={"attention": True})
@@ -1267,6 +1268,6 @@ def test_the_bar_passes_the_accessibility_check(
     capture(page, f"nav-{theme}")
 
     pill(page, email).click()
-    expect(page.get_by_role("link", name="Change password", exact=True)).to_be_visible()
+    expect(nav(page).get_by_role("link", name="Settings", exact=True)).to_be_visible()
     assert page.evaluate(check) == []
     capture(page, f"nav-user-menu-{theme}")

@@ -312,14 +312,17 @@ copied from `lucide-react`, and a feature's planning adds its icon there in the 
 registry entry; a feature whose icon `ICONS` does not hold, or that names none, gets the fallback
 `box`. Memory, to `/brain`, opens the brain's memory centre. The brain is not
 a feature and has no registry entry, so the link is fixed in `nav.js`, as Home and the link to
-change a password are, rather than coming from `/api/nav`. The element itself is the top bar above
+Settings are, rather than coming from `/api/nav`. The element itself is the top bar above
 the page: the crumb on the left, and on the right the account pill, the first letter of the email
-and the email, opening a menu with "Change password", to the core's `/settings/password`, and "Log
-out", to its logout page `/auth/logout`, with "Agent keys" between them, to `/settings/agents`: links rather than forms, so the bar still only renders and
-links, and both work from every feature's page without any of them changing. On phone the rail
-goes: the top bar gains the mark, the pill shows the letter alone, the theme toggle moves into its
-menu, and the links move to a tab bar at the bottom, where past five the first four show and More
-holds the rest. How each of these looks is section 3 of `design/DESIGN.md`.
+and the email, opening a menu with "Settings", to the core's `/settings`, and "Log out", to its
+logout page `/auth/logout`: links rather than forms, so the bar still only renders and links, and
+both work from every feature's page without any of them changing. On phone the rail goes: the top
+bar gains the mark, the pill shows the letter alone, the theme toggle moves into its menu, and the
+links move to a tab bar at the bottom, where past five the first four show and More holds the
+rest. Settings leads to the account's pages, `/settings/password` and `/settings/agents`, and
+shows the platform's own state; its theme button is `<platform-theme>`, which `nav.js` defines
+from the code of the bar's own, so a page can hold the button without the bar. How each of these
+looks is section 3 of `design/DESIGN.md`.
 
 **The attention dot.** A feature's link gets the dot that marks something needing the person,
 with the words ", needs you" added to its name for a screen reader, while the feature says so. The

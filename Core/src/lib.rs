@@ -32,6 +32,7 @@ pub mod return_path;
 pub mod secret_token;
 pub mod session;
 pub mod sessions;
+pub mod settings_page;
 pub mod signing_key;
 pub mod verifier;
 
@@ -188,6 +189,7 @@ pub fn app(state: AppState, origin: PublicOrigin) -> Router {
         .merge(reset::routes())
         .merge(change_password::routes())
         .merge(agent_keys_page::routes())
+        .merge(settings_page::routes())
         .merge(login::routes())
         .merge(refresh::routes())
         .merge(logout::routes());
@@ -264,10 +266,7 @@ async fn root(State(state): State<AppState>, session: session::Session) -> pages
     )
     .await;
     let now = OffsetDateTime::now_utc();
-    let backup = match &state.backup_status_file {
-        Some(path) => Some(backup_status::read(path, now).await.line(now)),
-        None => None,
-    };
+    let backup = backup_status::line_of(state.backup_status_file.as_deref(), now).await;
     pages::Page(FrontPage {
         cards: fetched.into_iter().map(Card::from_fetched).collect(),
         now,

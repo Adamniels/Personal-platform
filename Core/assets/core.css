@@ -634,3 +634,75 @@ label.level > span {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
+
+/* The settings page, /settings: the Account and System cards, a row of cards
+   as the front page's. Each row is an inset row from section 4 of
+   design/DESIGN.md that is pressed whole, a link with a chevron on its
+   right, or the theme button from /design/nav.js with its icon on the
+   left. */
+.settings-email {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.settings .backup {
+  margin: 0;
+}
+
+.settings-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--inset-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-rows platform-theme {
+  display: block;
+}
+
+.page .settings-rows :is(a, button) {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: var(--row-h);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.settings-rows a {
+  justify-content: space-between;
+}
+
+.settings-rows a svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.page .settings-rows button svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.page .settings-rows :is(a, button):hover {
+  background: var(--surface-3);
+}
+
+.page .settings-rows :is(a, button):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
