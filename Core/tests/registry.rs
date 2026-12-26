@@ -35,7 +35,7 @@ fn the_committed_registry_holds_devflow_review_and_canary() {
                 icon: Some("git-pull-request".into()),
                 attention: Some("/devflow/api/attention".into()),
                 sections: sections(&[
-                    ("Waiting for you", "/devflow"),
+                    ("Needs you", "/devflow"),
                     ("Running now", "/devflow/running"),
                     ("Projects", "/devflow/projects"),
                     ("Usage and history", "/devflow/usage"),

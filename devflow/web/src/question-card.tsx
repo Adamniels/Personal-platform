@@ -92,7 +92,6 @@ export function QuestionCard({
 
 	return (
 		<Detail
-			title={card.title}
 			where={[
 				`${card.owner}/${card.project_name}`,
 				`card #${card.number}`,

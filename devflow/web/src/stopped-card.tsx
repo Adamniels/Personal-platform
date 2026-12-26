@@ -107,7 +107,6 @@ function StoppedByYouCard({
 
 	return (
 		<Detail
-			title={card.title}
 			where={[`${card.owner}/${card.project_name}`, `card #${card.number}`]}
 			status={<Status tone="needs-you">{STOPPED_BY_YOU}</Status>}
 			needsYou
@@ -242,7 +241,6 @@ function StoppedByDevFlowCard({
 
 	return (
 		<Detail
-			title={card.title}
 			where={[`${card.owner}/${card.project_name}`, `card #${card.number}`]}
 			status={<Status tone="failed">Stopped</Status>}
 			needsYou={false}
@@ -358,7 +356,6 @@ export function StoppedFeature({
 }: StoppedFeatureProps) {
 	return (
 		<Detail
-			title={feature.title}
 			where={[
 				`${feature.owner}/${feature.project_name}`,
 				`feature #${feature.number}`,
@@ -407,7 +404,6 @@ export function StoppedFeature({
 export function FailingProject({ project }: { project: FailingProjectItem }) {
 	return (
 		<Detail
-			title={project.message}
 			where={[`${project.owner}/${project.project_name}`]}
 			status={<Status tone="failed">Cannot run</Status>}
 			needsYou={false}

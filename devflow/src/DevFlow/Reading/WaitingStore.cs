@@ -356,6 +356,9 @@ public sealed record FeatureItem(
 /// <param name="Alternative">What it chose against, null when it wrote none.</param>
 /// <param name="Why">Why, null when it wrote nothing.</param>
 /// <param name="ReviewerView">The reviewer's view on it, null when it gave none.</param>
+/// <param name="CanSendBack">Whether its card can be sent back now, its card's <c>can_send_back</c> on the
+/// feature's page, by <see cref="Features.SendingBack.Sendable"/>: it landed in the feature's branch. Before
+/// that the decision can only be kept.</param>
 /// <param name="At">When its run ended, which the list orders decisions by, oldest first.</param>
 public sealed record FeatureDecisionItem(
     Guid ProjectId,
@@ -372,6 +375,7 @@ public sealed record FeatureDecisionItem(
     string? Alternative,
     string? Why,
     string? ReviewerView,
+    bool CanSendBack,
     DateTimeOffset At);
 
 /// <summary>One of the owner's own steps that he can do now, by <see cref="Boards.OwnerSteps"/>: a
@@ -690,6 +694,7 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
                     Said(each.Decision.Alternative),
                     Said(each.Decision.Why),
                     each.Decision.ReviewerView is { } view ? Said(view) : null,
+                    each.Card.CanSendBack,
                     ended.GetValueOrDefault(each.Decision.RunId)))
                 .OrderBy(item => item.At)
                 .ThenBy(item => item.ProjectId)

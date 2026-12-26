@@ -121,7 +121,6 @@ export function WaitingFeature({
 		) : null;
 	return (
 		<Detail
-			title={feature.title}
 			where={[
 				`${feature.owner}/${feature.project_name}`,
 				`feature #${feature.number}`,

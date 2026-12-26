@@ -1,23 +1,22 @@
-// The one frame every kind of item on "Needs you" is shown in, beside the queue: a mono line
-// of where it is, its status on the right, its title as the hero label, one paragraph of what it
-// is, the kind's tiles and blocks, and its actions last over a line. The panel takes the accent
-// border when the item needs the owner. See "What waits" in devflow/README.md.
+// The one frame every kind of item on "Needs you" is shown in, on the item's own page under its
+// header, which holds its title: a mono line of where it is, its status on the right, one
+// paragraph of what it is, the kind's tiles and blocks, and its actions last over a line. The
+// panel is named by the page's title, and takes the accent border when the item needs the owner.
+// See "Needs you" in devflow/README.md.
 import { type StatusTone, VerdictTile, VerdictTiles } from "@platform/ui";
 import {
 	Fragment,
 	type MouseEvent,
 	type ReactElement,
 	type ReactNode,
-	useId,
 } from "react";
 import { navigate, plainClick } from "./address";
 import { verdictWord } from "./card";
 import styles from "./detail.module.css";
 import { ArrowUpRightIcon } from "./icons";
+import { TITLE_ID } from "./page-header";
 
 export type DetailProps = {
-	/** The item's title, its hero label and the article's name. */
-	title: string;
 	/** Where it is: the repository, then the kind and its number, then the
 	 * commit where there is one, joined with " · " in the mono font. */
 	where: string[];
@@ -35,7 +34,6 @@ export type DetailProps = {
 };
 
 export function Detail({
-	title,
 	where,
 	status,
 	needsYou,
@@ -43,14 +41,14 @@ export function Detail({
 	children,
 	actions,
 }: DetailProps) {
-	const titleId = useId();
 	return (
 		<article
-			aria-labelledby={titleId}
+			aria-labelledby={TITLE_ID}
 			className={needsYou ? `${styles.panel} ${styles.needsYou}` : styles.panel}
 		>
 			<header className={styles.header}>
-				<p className={styles.where}>
+				{/* The heading of the item's card, under the page's title: where it is. */}
+				<h2 className={styles.where}>
 					{where.map((part, index) => (
 						// A part may repeat, such as a number; its place is its identity.
 						// biome-ignore lint/suspicious/noArrayIndexKey: see above
@@ -59,13 +57,10 @@ export function Detail({
 							<span>{part}</span>
 						</Fragment>
 					))}
-				</p>
+				</h2>
 				{status}
 				{needsYou ? <span className={styles.hidden}>Needs you</span> : null}
 			</header>
-			<h2 id={titleId} className={styles.title}>
-				{title}
-			</h2>
 			{lede === undefined || lede === null ? null : (
 				<p className={styles.lede}>{lede}</p>
 			)}

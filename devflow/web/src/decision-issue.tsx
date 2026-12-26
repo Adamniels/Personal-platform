@@ -6,7 +6,7 @@
 // reviewer's or the code host's, shown as text. See "The merge check" in devflow/README.md.
 import { Status } from "@platform/ui";
 import { useId } from "react";
-import { asked, headingOf } from "./decision";
+import { asked } from "./decision";
 import { Detail } from "./detail";
 import { Inline } from "./format";
 import { linkable, type WaitingList } from "./waiting";
@@ -18,7 +18,6 @@ export function DecisionIssue({ decision }: { decision: DecisionItem }) {
 	const decidedId = useId();
 	return (
 		<Detail
-			title={headingOf(decision)}
 			where={[
 				`${decision.owner}/${decision.project_name}`,
 				`issue #${decision.issue_number}`,

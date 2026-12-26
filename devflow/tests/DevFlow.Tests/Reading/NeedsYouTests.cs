@@ -95,6 +95,27 @@ public sealed class NeedsYouTests
     }
 
     [Fact]
+    public async Task A_decision_can_be_sent_back_once_its_card_has_landed()
+    {
+        // Its card's report is in but the card has not landed: the decision waits, and cannot be
+        // sent back yet, as the send back route would refuse.
+        await using (var jobs = await FeaturePage.Feature())
+        {
+            await FeatureJobs.FirstCommit(jobs);
+            await Built.Run(jobs, Built.Prepared(Built.Report()));
+            await jobs.Routes.Read(jobs.Project, FeaturePage.User);
+            var early = Assert.Single((await Waiting(jobs))["feature_decisions"]!.AsArray())!;
+            Assert.False((bool)early["can_send_back"]!);
+        }
+
+        // Landed, it can.
+        await using var landed = await FeaturePage.Feature();
+        await FeaturePage.Landed(landed);
+        var late = Assert.Single((await Waiting(landed))["feature_decisions"]!.AsArray())!;
+        Assert.True((bool)late["can_send_back"]!);
+    }
+
+    [Fact]
     public async Task A_step_waits_once_the_cards_before_it_are_done()
     {
         await using var jobs = await Feature([(11, "Read the sub-issues"), (12, "Order the keys"), (13, "Show each feature")], 12);

@@ -338,17 +338,15 @@ def test_the_page_header_follows_the_layout(
 
 
 def choose(page: Page, title: str) -> Locator:
-    """Chooses the item titled `title` in the inbox's queue and answers its
-    detail, the item's card beside the queue."""
+    """Opens the item titled `title` from the list, as the owner does, and
+    answers its card, alone on its own page."""
+    if not page.get_by_role("navigation", name="The queue").is_visible():
+        page.goto("/devflow")
     row = page.get_by_role("navigation", name="The queue").get_by_role(
         "link", name=re.compile(re.escape(title))
     )
     row.click()
-    # On a phone the queue is hidden once an item is chosen.
-    chosen = page.get_by_role(
-        "navigation", name="The queue", include_hidden=True
-    ).get_by_role("link", name=re.compile(re.escape(title)), include_hidden=True)
-    expect(chosen).to_have_attribute("aria-current", "true")
+    expect(page.get_by_role("navigation", name="The queue")).to_have_count(0)
     item = page.get_by_role("article", name=title)
     expect(item).to_be_visible()
     return item
@@ -371,7 +369,7 @@ def test_an_item_follows_the_card_rule(
     accent = resolve(page, "--accent-border", "border-top-color")
     border = resolve(page, "--border", "border-top-color")
 
-    # The queue is a card of its own, first, with the detail beside it.
+    # The list is a card of its own, its rows plain, with no item beside it.
     queue = page.get_by_role("navigation", name="The queue")
     look = style(queue)
     assert look["background"] == surface
@@ -379,11 +377,14 @@ def test_an_item_follows_the_card_rule(
     assert look["borderColors"] == [border] * 4
     assert look["radii"] == [radius] * 4
     assert look["boxShadow"] == "none"
+    expect(page.get_by_role("article")).to_have_count(0)
+    for row in queue.get_by_role("link").all():
+        look = style(row)
+        assert look["background"] == "rgba(0, 0, 0, 0)"
+        assert look["borderWidths"] == ["1px"] * 4
 
-    fill = resolve(page, "--surface-2", "background-color")
-    strong = resolve(page, "--border-strong", "border-top-color")
     # A card waiting for the owner is outlined in the accent; a stopped
-    # project keeps the plain --border.
+    # project keeps the plain --border. Each is alone on its page.
     for name, outline in ((CARD_TITLE, accent), (STOPPED, border)):
         item = choose(page, name)
         look = style(item)
@@ -393,20 +394,7 @@ def test_an_item_follows_the_card_rule(
         assert look["padding"] == [pad] * 4, name
         assert look["borderColors"] == [outline] * 4, name
         assert look["boxShadow"] == "none", name
-        # The detail is the item alone, to the right of the queue.
         expect(page.get_by_role("article")).to_have_count(1)
-        beside, detail = queue.bounding_box(), item.bounding_box()
-        assert detail["x"] >= beside["x"] + beside["width"], name
-        assert abs(detail["y"] - beside["y"]) < 0.5, name
-        # The chosen row on --surface-2, ringed 1px; the others plain.
-        for row in queue.get_by_role("link").all():
-            look = style(row)
-            if row.get_attribute("aria-current") == "true":
-                assert look["background"] == fill, name
-                assert look["borderColors"] == [strong] * 4, name
-            else:
-                assert look["background"] == "rgba(0, 0, 0, 0)", name
-            assert look["borderWidths"] == ["1px"] * 4, name
 
 
 def test_rows_inside_an_item_are_inset_rows(

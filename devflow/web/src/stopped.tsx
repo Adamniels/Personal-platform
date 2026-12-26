@@ -75,7 +75,6 @@ export function StoppedProject({
 
 	return (
 		<Detail
-			title={stoppedTitle(stop.branch)}
 			where={[project, stop.branch, ...(deleted ? [] : [short])]}
 			status={<Status tone="failed">Stopped</Status>}
 			needsYou={false}

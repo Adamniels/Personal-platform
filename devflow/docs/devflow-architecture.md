@@ -2471,7 +2471,7 @@ newest review of the commit that report's run left, matched by what was chosen a
 are. The texts are the agent's and the reviewer's, shown as text through `format.tsx`, see "Text
 read from a code host is data".
 
-**An answer stays in Dev flow and never reaches the code host.** "Fine as it is" is kept in
+**An answer stays in Dev flow and never reaches the code host.** `fine`, "Keep the agent's choice", is kept in
 `decision_answers`, per card, run and decision, and nothing is written to GitHub: nothing of a
 feature is in the default branch before the owner merges it, so there is no one on GitHub to tell,
 and an issue or a comment would be noise the owner then has to close, the reason a feature's
@@ -2482,15 +2482,26 @@ from an older report is refused as `409`, so a page read before a newer run is r
 answering what the card no longer says. "Send back", the other answer, is below, and the
 confirmation of "Merging a feature into main" counts the decisions not answered.
 
-**Its decisions not answered also need the owner, in the one list.** A decision is shown and answered on
-the feature's page, and each one not answered is also an item of the list of what needs the owner,
-"Needs you", from the moment its card's report is in, while the feature is still being built,
-whose detail links to the page to answer it. Shown on the page alone, "Nothing waits for you"
-could stand on one page while a feature had two decisions open, and the owner learned of them only
-at the merge. The list reads them with `FeatureStory.Read`, as the page does, in the same
-transaction as its other items, so the page, the list and every count that comes from it, the
-menu's, Home's, the board's Needs you and the Projects page's, never disagree. One holds nothing up:
-answering early only means a send back comes early, and merging still confirms those not answered.
+**Its decisions not answered also need the owner, in the one list.** A decision is shown on the
+feature's page, and each one not answered is also an item of the list of what needs the owner,
+"Needs you", from the moment its card's report is in, while the feature is still being built.
+Shown on the page alone, "Nothing waits for you" could stand on one page while a feature had two
+decisions open, and the owner learned of them only at the merge. The list reads them with
+`FeatureStory.Read`, as the page does, in the same transaction as its other items, so the page,
+the list and every count that comes from it, the menu's, Home's, the board's Needs you and the
+Projects page's, never disagree. One holds nothing up: answering early only means a send back
+comes early, and merging still confirms those not answered.
+
+**A decision is answered in one place, its own page.** Every decision on the feature's page is one
+row that opens the decision's page under Needs you, `/devflow?item=decision/<project>/<card>/<run>/<position>`,
+which shows what the agent chose, why, the other option and the reviewer, with "Keep the agent's
+choice", `fine`, and "Send back" with what should change beside them. The feature's page has no
+answer of its own, so two places cannot differ in what they offer or say, and an answer from the
+list leads on to the next item rather than back to a feature the owner did not come from. The page
+takes a decision from the list while it is open, and from its feature's story once it is not, so a
+row of an answered decision opens it as answered; a key a link holds from before,
+`decide/<project>/<run>/<position>`, still opens the same decision. Nothing new is served: the
+page uses the routes the feature's page used.
 
 #### Sending a card back
 

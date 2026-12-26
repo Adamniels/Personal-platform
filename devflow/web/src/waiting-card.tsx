@@ -196,7 +196,6 @@ export function WaitingCard({
 
 	return (
 		<Detail
-			title={card.title}
 			where={[
 				`${card.owner}/${card.project_name}`,
 				`pull request #${card.pull_request_number}`,

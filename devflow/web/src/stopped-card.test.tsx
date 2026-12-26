@@ -11,6 +11,7 @@ import type { ActionsApi } from "./actions";
 import { UNLINKED } from "./actions";
 import { ApiError } from "./api/client";
 import { App } from "./app";
+import { choose } from "./inbox.testing";
 import type { Status } from "./status";
 import { RUN_AGAIN } from "./stopped-card";
 import type {
@@ -195,12 +196,15 @@ function primaries(within_: ReturnType<typeof within>) {
 		.filter((button: HTMLElement) => /primary/.test(button.className));
 }
 
-/** The tab, once the stopped item is a row of its list, Stopped its word;
- * its first item is open. */
+/** The page, once the stopped item is a row of its list, Stopped its word,
+ * and its first item opened from it, on its own page. */
 async function stoppedTab() {
 	const tab = within(screen.getByRole("main"));
 	const queue = await tab.findByRole("navigation", { name: "The queue" });
 	await within(queue).findAllByText("Stopped");
+	const [first] = within(queue).getAllByRole("link");
+	if (first) fireEvent.click(first);
+	await tab.findByRole("navigation", { name: "Where you are" });
 	return tab;
 }
 
@@ -379,6 +383,10 @@ describe("a card or a feature stopped by me", () => {
 		await waitFor(() =>
 			expect(loadWaiting.mock.calls.length).toBeGreaterThan(reads),
 		);
+		// Gone from the list, its page offers the way back to it.
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Back to the list" }),
+		);
 		expect(await screen.findByText("Nothing needs you")).toBeTruthy();
 	});
 
@@ -466,19 +474,20 @@ describe("a project that cannot run its cards", () => {
 	test("is a row that says Stopped, with its message, beside the stopped cards", async () => {
 		open(list([stopped()], [failing()]));
 
-		const group = await stoppedTab();
+		// A row each, beside the stopped card, both Stopped.
+		const queue = await screen.findByRole("navigation", { name: "The queue" });
+		await waitFor(() =>
+			expect(within(queue).getAllByText("Stopped")).toHaveLength(2),
+		);
 		const project = within(
-			group.getByRole("article", {
-				name: "Dev flow cannot run Fodr's cards: Claude Code is not logged in with the token",
-			}),
+			await choose(
+				"Dev flow cannot run Fodr's cards: Claude Code is not logged in with the token",
+			),
 		);
 		expect(project.getByText("Cannot run")).toBeTruthy();
 		expect(
 			project.getByText(/6 runs in a row failed outside their cards/),
 		).toBeTruthy();
-		// A row each, beside the stopped card, both Stopped.
-		const queue = screen.getByRole("navigation", { name: "The queue" });
-		expect(within(queue).getAllByText("Stopped")).toHaveLength(2);
 	});
 
 	test("alone, the list is not empty", async () => {

@@ -29,7 +29,6 @@ export function RefusedCard({ card, linkable }: RefusedCardProps) {
 	const missingId = useId();
 	return (
 		<Detail
-			title={card.title}
 			where={[`${card.owner}/${card.project_name}`, `card #${card.number}`]}
 			status={<Status tone="failed">Refused</Status>}
 			needsYou={false}

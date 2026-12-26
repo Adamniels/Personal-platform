@@ -5,8 +5,8 @@
 // and its links; the merge card, CI, the review of the whole feature and the decisions as tiles,
 // "Merge into <default>" while it is offered, the page's one primary, and "Send the whole feature
 // back" while it is ready or waits for him. Then the main column, the decisions its cards' latest
-// reports marked for him, each answered "Fine as it is" here and nowhere else, sent back with its
-// card, or confirmed by merging the feature; its cards in order as rows, "Send back" on each that
+// reports marked for him, each a row that opens its page under Needs you, where it is answered,
+// the one place it is; its cards in order as rows, "Send back" on each that
 // has landed while the feature is open, and what he wrote under one he sent back; and every card's
 // screenshots. Beside it the side column, stacking under it on phone: the branch with the command
 // to check it out, the reviews and fix rounds of the whole feature, and its own runs. Every text
@@ -54,7 +54,8 @@ import {
 } from "./ci-failure";
 import { type CiRerun, CiRerunLine } from "./ci-rerun";
 import { CommentBox } from "./comment-box";
-import { asked, headingOf } from "./decision";
+import { headingOf } from "./decision";
+import { decisionKey } from "./decision-page";
 import { short, type Tile, Tiles } from "./detail";
 import own from "./feature.module.css";
 import { confirms, type FeatureMergeApi, MergeFeature } from "./feature-merge";
@@ -71,7 +72,7 @@ import {
 	SendBack,
 	type SendBackFeature,
 } from "./send-back-feature";
-import { linkable } from "./waiting";
+import { itemPath, linkable } from "./waiting";
 
 export type FeatureStory = components["schemas"]["FeatureStoryView"];
 type FeatureCard = FeatureStory["cards"][number];
@@ -79,8 +80,6 @@ type Decision = FeatureCard["decisions"][number];
 export type DecisionAnswer = components["schemas"]["DecisionAnswer"];
 
 export const NOT_READ = "The feature could not be read. Try again.";
-export const NOT_ANSWERED =
-	"The answer could not be kept. Read the page again and try once more.";
 
 /** How the page reads a feature, answers a decision and merges the feature,
  * Dev flow's API in the page and a test's own in a test. */
@@ -92,13 +91,6 @@ export type FeatureApi = FeatureMergeApi &
 			project: string,
 			number: number,
 		) => Promise<FeatureStory | null>;
-		/** Answers the decision "Fine as it is", answering the answer kept. */
-		answerFine: (
-			project: string,
-			number: number,
-			run: string,
-			position: number,
-		) => Promise<DecisionAnswer>;
 		/** Sends the whole feature back with the owner's comment, posted as him
 		 * on its pull request. */
 		sendBack: SendBackFeature;
@@ -107,15 +99,6 @@ export type FeatureApi = FeatureMergeApi &
 		sendBackCard: (
 			project: string,
 			card: number,
-			comment: string,
-		) => Promise<void>;
-		/** Sends a decision's card back with the owner's comment, the decision
-		 * quoted above it, posted as him on the card's issue. */
-		sendBackDecision: (
-			project: string,
-			number: number,
-			run: string,
-			position: number,
 			comment: string,
 		) => Promise<void>;
 		/** Copies text to the clipboard, the browser's by default. */
@@ -157,7 +140,6 @@ export function FeaturePage({
 	project,
 	number,
 	loadFeature,
-	answerFine,
 	loadFeatureMerge,
 	mergeFeature,
 	runFeatureAgain,
@@ -165,7 +147,6 @@ export function FeaturePage({
 	backToSchedule,
 	sendBack,
 	sendBackCard,
-	sendBackDecision,
 	link,
 	copy = clipboard,
 	loadRunLog,
@@ -380,36 +361,9 @@ export function FeaturePage({
 								{decisions.map(({ card, decision }) => (
 									<DecisionRow
 										key={`${decision.run_id}/${decision.position}`}
+										project={project}
 										card={card}
 										decision={decision}
-										link={link}
-										sendBack={
-											card.can_send_back
-												? (comment) =>
-														sendBackDecision(
-															project,
-															number,
-															decision.run_id,
-															decision.position,
-															comment,
-														)
-												: null
-										}
-										acting={acting}
-										answer={async () => {
-											try {
-												const kept = await answerFine(
-													project,
-													number,
-													decision.run_id,
-													decision.position,
-												);
-												setStory((shown) => answered(shown, decision, kept));
-											} catch (error) {
-												await load();
-												throw error;
-											}
-										}}
 									/>
 								))}
 							</ul>
@@ -564,38 +518,6 @@ function toned({ word, tone }: { word: string; tone: StatusTone }): {
 	tone: StatusTone;
 } {
 	return { status: word, tone };
-}
-
-/** The story with the decision's answer as kept. */
-function answered(
-	story: FeatureStory | null | undefined,
-	decision: Decision,
-	kept: DecisionAnswer,
-): FeatureStory | null | undefined {
-	if (!story) return story;
-	return {
-		...story,
-		cards: story.cards.map((card) => ({
-			...card,
-			decisions: card.decisions.map((each) =>
-				each.run_id === decision.run_id && each.position === decision.position
-					? { ...each, answer: kept }
-					: each,
-			),
-		})),
-	};
-}
-
-/** Whether the feature, as read, shows the decision answered. */
-function answeredIn(story: FeatureStory, decision: Decision): boolean {
-	return story.cards.some((card) =>
-		card.decisions.some(
-			(each) =>
-				each.run_id === decision.run_id &&
-				each.position === decision.position &&
-				each.answer !== null,
-		),
-	);
 }
 
 /** The branch: its name in mono, when it is watched and the command that
@@ -940,166 +862,69 @@ function CardLink({ project, card }: { project: string; card: FeatureCard }) {
 	);
 }
 
-/** One decision. Open, an inset: its card's number and title in mono, its
- * question in body large, or what was chosen for one stored without, then
- * what was chosen, the alternative and why, the reviewer's view,
- * and "Fine as it is" and, while its card can be sent back, "Send back #N"
- * with a comment box. Answered, one plain line: its card, its heading,
- * the answer as a status label and when. */
+/** One decision, a row that opens its page under Needs you, the one place
+ * it is answered: its card's number and title in mono, its question, or what
+ * was chosen for one stored without, and on the right Decide while it is
+ * open, or its answer and when. Open, an inset; answered, a plain row. */
 function DecisionRow({
+	project,
 	card,
 	decision,
-	answer,
-	sendBack,
-	link,
-	acting,
 }: {
+	project: string;
 	card: FeatureCard;
 	decision: Decision;
-	answer: () => Promise<void>;
-	/** Sends its card back with the owner's comment; null while the card
-	 * cannot be sent back. */
-	sendBack: ((comment: string) => Promise<void>) | null;
-	link: LinkState;
-	/** How the page acts, which follows the send back until the decision
-	 * shows its answer. */
-	acting: Acting<FeatureStory>;
 }) {
-	const lineId = useId();
-	const [busy, setBusy] = useState(false);
-	const [failed, setFailed] = useState(false);
-	const [writing, setWriting] = useState(false);
-	// Its send back shares its card's key, so a send back of the card, from
-	// here or its row, locks the other.
-	const on = cardKey(card.number);
-	const what = `decision/${decision.run_id}/${decision.position}`;
-	const mine = pressed(acting.doing(on), what);
-	const line = linkLine(link);
-	const of = `#${card.number} · ${card.title}`;
-	if (decision.answer) {
-		const word =
-			decision.answer.answer === "sent_back"
-				? "Sent back"
-				: decision.answer.answer === "merged"
-					? "Confirmed by merging"
-					: "Fine as it is";
-		return (
-			<li className={own.answered}>
-				<span className={own.cardLine}>{of}</span>
+	const page = itemPath(
+		decisionKey(project, card.number, decision.run_id, decision.position),
+	);
+	const answer = decision.answer;
+	return (
+		<li>
+			<a
+				className={answer === null ? own.decision : own.answered}
+				href={page}
+				onClick={(event) => {
+					if (plainClick(event)) {
+						event.preventDefault();
+						navigate(page);
+					}
+				}}
+			>
+				<span className={own.cardLine}>
+					#{card.number} · {card.title}
+				</span>
 				<span className={own.answeredLine}>
-					<span className={own.answeredChosen}>
+					<span className={answer === null ? own.chosen : own.answeredChosen}>
 						<Inline text={headingOf(decision)} />
 					</span>
-					<Status tone="done">{word}</Status>
-					<span className={own.when}>
-						answered{" "}
-						<time dateTime={decision.answer.answered_at}>
-							{DATE_TIME.format(new Date(decision.answer.answered_at))}
-						</time>
-					</span>
-				</span>
-			</li>
-		);
-	}
-	return (
-		<li className={own.decision}>
-			<span className={own.cardLine}>{of}</span>
-			<p className={own.chosen}>
-				<Inline text={headingOf(decision)} />
-			</p>
-			{asked(decision) ? (
-				<p className={own.because}>
-					Chosen: <Inline text={decision.chosen} />
-				</p>
-			) : null}
-			{decision.alternative.trim() === "" ? null : (
-				<p className={own.because}>
-					Instead of <Inline text={decision.alternative} />
-				</p>
-			)}
-			{decision.why.trim() === "" ? null : (
-				<p className={own.because}>
-					Because <Inline text={decision.why} />
-				</p>
-			)}
-			<p className={own.because}>
-				<span className={styles.mark}>Reviewer:</span>{" "}
-				{decision.reviewer_view === null ? (
-					"gave no view on it."
-				) : (
-					<Inline text={decision.reviewer_view} />
-				)}
-			</p>
-			{failed ? (
-				<p className={styles.error} role="alert">
-					{NOT_ANSWERED}
-				</p>
-			) : null}
-			<SaidLine said={acting.said(on, what)} />
-			{writing && sendBack !== null ? (
-				<CommentBox
-					label={`What should the developer change in #${card.number}?`}
-					busyLabel={SENDING_BACK}
-					locked={mine.locked}
-					cancel={() => setWriting(false)}
-					send={async (comment) => {
-						const sent = await acting.act(on, {
-							what,
-							number: card.number,
-							words: SENDING_BACK,
-							request: () => sendBack(comment),
-							shows: (read) => answeredIn(read, decision),
-							toast: `Sent back #${card.number}`,
-						});
-						if (sent) setWriting(false);
-						return sent;
-					}}
-				/>
-			) : (
-				<div className={own.actions}>
-					<Button
-						kind="secondary"
-						busy={busy}
-						busyLabel="Saving…"
-						disabled={mine.busy}
-						aria-label={`Fine as it is: #${card.number}, ${headingOf(decision)}`}
-						onClick={async () => {
-							setBusy(true);
-							setFailed(false);
-							try {
-								await answer();
-							} catch {
-								setFailed(true);
-							} finally {
-								setBusy(false);
-							}
-						}}
-					>
-						Fine as it is
-					</Button>
-					{sendBack === null ? null : (
-						<Button
-							kind="secondary"
-							busy={mine.busy}
-							busyLabel={mine.busyLabel}
-							disabled={busy || link !== "linked" || mine.locked}
-							aria-label={`Send back #${card.number}: ${headingOf(decision)}`}
-							aria-describedby={line === null ? undefined : lineId}
-							onClick={() => setWriting(true)}
-						>
-							Send back #{card.number}
-						</Button>
+					{answer === null ? (
+						<Status tone="needs-you">Decide</Status>
+					) : (
+						<>
+							<Status tone="done">
+								{ANSWER_WORDS[answer.answer] ?? "Kept"}
+							</Status>
+							<span className={own.when}>
+								answered{" "}
+								<time dateTime={answer.answered_at}>
+									{DATE_TIME.format(new Date(answer.answered_at))}
+								</time>
+							</span>
+						</>
 					)}
-				</div>
-			)}
-			{sendBack === null || line === null ? null : (
-				<p id={lineId} className={styles.sub}>
-					{line}
-				</p>
-			)}
+				</span>
+			</a>
 		</li>
 	);
 }
+
+/** An answer's word on its row. */
+const ANSWER_WORDS: Record<string, string> = {
+	fine: "Kept",
+	sent_back: "Sent back",
+	merged: "Confirmed by merging",
+};
 
 /** Why commenting as the owner cannot be done now, or null; nothing while
  * the link's state is still being read. */

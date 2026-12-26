@@ -596,96 +596,125 @@ def _row(page: Page, title: str):
 
 
 def _item(page: Page, title: str):
-    """Chooses the item titled `title` in the queue, its row the one whose
-    name starts with it, as the owner does, and answers its detail. On a phone
-    the detail shows only once an item is chosen."""
+    """The item titled `title` on its own page, as the owner opens it: from the
+    list by its row, the one whose name starts with the title, or, on another
+    item's page, back to the list by the path first. Answers the item's card
+    under the page's header."""
+    article = page.get_by_role("article", name=title)
+    queue = _queue(page)
+    back = page.get_by_role("navigation", name="Where you are").get_by_role(
+        "link", name="Needs you", exact=True
+    )
+    expect(article.or_(queue).or_(back).first).to_be_visible()
+    if article.is_visible():
+        return article
+    if not queue.is_visible():
+        back.click()
     # Escaped for the selector too, which a slash in a title ends otherwise.
     name = re.escape(title).replace("/", "\\/")
-    row = _queue(page).get_by_role("link", name=re.compile(f"^{name} "))
+    row = queue.get_by_role("link", name=re.compile(f"^{name} "))
     row.click()
-    return page.get_by_role("article", name=title)
+    return article
 
 
-def test_the_inbox_opens_the_item_in_its_address(
-    page: Page, invite_code: str, base_url: str, devflow_world
+def _capture_whole(page: Page, name: str, viewport: str) -> None:
+    """The picture `capture` takes, with the window as tall as the page, so the
+    phone's fixed tab bar and an item's bar of actions are at its foot rather
+    than over what is under them."""
+    size = page.viewport_size
+    tall = page.evaluate("() => document.documentElement.scrollHeight")
+    page.set_viewport_size(
+        {"width": size["width"], "height": max(size["height"], tall)}
+    )
+    SCREENSHOTS.mkdir(exist_ok=True)
+    page.screenshot(path=str(SCREENSHOTS / f"{name}-{viewport}.png"))
+    page.set_viewport_size(size)
+
+
+def _item_path(page: Page):
+    """An item's path, "Needs you / <kind>", as its steps' words."""
+    return page.get_by_role("navigation", name="Where you are").get_by_role("listitem")
+
+
+def test_an_item_is_alone_on_its_page(
+    page: Page, invite_code: str, base_url: str, devflow_world, viewport: str
 ):
-    page.set_viewport_size(VIEWPORTS["desktop"])
+    """The list is the page; an item opens on a page of its own at every width,
+    at its address, with the path back to the list, and Back and Forward
+    follow."""
     register_and_log_in(page, invite_code, base_url)
     project, _ = _built_card(page, base_url, devflow_world)
-    # The project stopped beside the card, after it in the queue.
+
+    # The card to merge on its page, Merge offered, before anything else
+    # waits.
+    page.goto(f"/devflow?item=card/{project}/{CARD}")
+    card = page.get_by_role("article", name=CARD_TITLE)
+    expect(card.get_by_role("button", name="Merge")).to_be_enabled()
+    expect(_item_path(page)).to_have_text(["Needs you", "/Card"])
+    _looks_right(page)
+    _capture_whole(page, "needs-you-merge", viewport)
+
+    # The project stopped beside the card, after it in the list.
     _stopped_project(page, base_url, devflow_world, project)
 
-    address = f"{base_url}/devflow?item=card/{project}/{CARD}"
-    page.goto(address)
-    expect(page.get_by_role("article", name=CARD_TITLE)).to_be_visible()
-    expect(page.get_by_role("article")).to_have_count(1)
-    expect(_row(page, CARD_TITLE)).to_have_attribute("aria-current", "true")
-    capture(page, "devflow-inbox")
-
-    # Choosing another shows it, at an address of its own.
-    _row(page, STOPPED).click()
-    expect(page.get_by_role("article", name=STOPPED)).to_be_visible()
-    expect(page.get_by_role("article", name=CARD_TITLE)).to_have_count(0)
-    expect(page).to_have_url(f"{base_url}/devflow?item=stopped/{project}")
-    expect(_row(page, STOPPED)).to_have_attribute("aria-current", "true")
-
-    # Back shows the first again.
-    page.go_back()
-    expect(page).to_have_url(address)
-    expect(page.get_by_role("article", name=CARD_TITLE)).to_be_visible()
-    expect(page.get_by_role("article", name=STOPPED)).to_have_count(0)
-    expect(_row(page, CARD_TITLE)).to_have_attribute("aria-current", "true")
-
-
-def test_the_inbox_on_phone_is_two_screens(
-    page: Page, invite_code: str, base_url: str, devflow_world
-):
-    page.set_viewport_size(VIEWPORTS["phone"])
-    register_and_log_in(page, invite_code, base_url)
-    project, _ = _built_card(page, base_url, devflow_world)
-    _stopped_project(page, base_url, devflow_world, project)
-
-    # The queue alone.
+    # The list alone.
     page.goto("/devflow")
     expect(_queue(page).get_by_role("link")).to_have_count(2)
     expect(page.get_by_role("article")).to_have_count(0)
-    assert_nothing_scrolls_sideways(page)
-    capture(page, "devflow-inbox")
 
-    # Choosing an item shows it alone, with the way back and its position.
+    # Choosing an item shows it alone, at its address, titled by its own
+    # title under "Needs you / Card".
     _row(page, CARD_TITLE).click()
     expect(page).to_have_url(f"{base_url}/devflow?item=card/{project}/{CARD}")
-    vault = page.get_by_role("article", name=CARD_TITLE)
-    expect(vault).to_be_visible()
-    expect(_queue(page)).to_be_hidden()
-    back = page.get_by_role("link", name="Needs you", exact=True)
-    expect(back).to_be_visible()
-    expect(page.get_by_text("1 of 2", exact=True)).to_be_visible()
-
-    # Its actions sit in a bar above the tab bar, in view without scrolling.
-    merge = vault.get_by_role("button", name="Merge")
-    expect(merge).to_be_visible()
-    tab_bar = page.evaluate(
-        "() => parseFloat(getComputedStyle(document.documentElement)"
-        ".getPropertyValue('--tab-bar-h'))"
-    )
-    box = merge.bounding_box()
-    assert box["y"] + box["height"] <= VIEWPORTS["phone"]["height"] - tab_bar, box
+    card = page.get_by_role("article", name=CARD_TITLE)
+    expect(card).to_be_visible()
+    expect(_queue(page)).to_have_count(0)
+    expect(
+        page.get_by_role("heading", name=CARD_TITLE, exact=True, level=1)
+    ).to_be_visible()
+    expect(_item_path(page)).to_have_text(["Needs you", "/Card"])
+    expect(card.get_by_role("button", name="Merge")).to_be_visible()
     assert_nothing_scrolls_sideways(page)
-    capture(page, "devflow-inbox-item")
 
-    # Back shows the queue.
+    # Back shows the list, and Forward the item again.
     page.go_back()
     expect(page).to_have_url(f"{base_url}/devflow")
     expect(_queue(page)).to_be_visible()
     expect(page.get_by_role("article")).to_have_count(0)
+    page.go_forward()
+    expect(page.get_by_role("article", name=CARD_TITLE)).to_be_visible()
 
-    # So does the back link, from the second item.
-    _row(page, STOPPED).click()
-    expect(page.get_by_text("2 of 2", exact=True)).to_be_visible()
-    back.click()
+    # So does the path, from another item.
+    _item(page, STOPPED)
+    expect(_item_path(page)).to_have_text(["Needs you", "/Project stopped"])
+    _item_path(page).get_by_role("link", name="Needs you", exact=True).click()
     expect(page).to_have_url(f"{base_url}/devflow")
     expect(_queue(page)).to_be_visible()
+
+
+def test_an_old_link_to_an_item_still_opens_it(
+    page: Page, invite_code: str, base_url: str, devflow_world
+):
+    """An address of an item, /devflow?item=<key>, as links already out there
+    hold it, opens its page; a feature's decision also by the key the list
+    gave it before, decide/<project>/<run>/<position>."""
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    register_and_log_in(page, invite_code, base_url)
+    project = _landed_feature(page, base_url, devflow_world, next_running=False)
+    run = _decision_run(page, project, 61)
+
+    page.goto(f"/devflow?item=decision/{project}/61/{run}/1")
+    expect(page.get_by_role("heading", name=ASKED, level=1)).to_be_visible()
+    expect(_item_path(page)).to_have_text(["Needs you", "/Decision"])
+
+    page.goto(f"/devflow?item=decide/{project}/{run}/1")
+    expect(page.get_by_role("heading", name=ASKED, level=1)).to_be_visible()
+    expect(page.get_by_role("button", name="Keep the agent's choice")).to_be_visible()
+
+    # One that names nothing shows the list.
+    page.goto(f"/devflow?item=card/{project}/999")
+    expect(_queue(page)).to_be_visible()
+    expect(page.get_by_role("article")).to_have_count(0)
 
 
 def test_the_waiting_list_when_nothing_waits(
@@ -837,9 +866,7 @@ def test_the_number_goes_when_i_resume(
     navs: list = []
     page.on("request", lambda r: navs.append(r) if r.url.endswith("/api/nav") else None)
 
-    page.get_by_role("article", name=STOPPED).get_by_role(
-        "button", name="I have looked, resume"
-    ).click()
+    _item(page, STOPPED).get_by_role("button", name="I have looked, resume").click()
     page.get_by_role("dialog", name=f"Resume {OWNER}/{NAME}?").get_by_role(
         "button", name="Resume"
     ).click()
@@ -5462,7 +5489,10 @@ def test_a_card_marked_for_my_review_waits(
     page.goto("/devflow")
     card = _waiting_card(page)
     expect(card).to_have_count(1)
-    expect(card).to_contain_text(CARD_TITLE)
+    # Titled on its page, which the card is named by.
+    expect(
+        page.get_by_role("heading", name=CARD_TITLE, exact=True, level=1)
+    ).to_be_visible()
     expect(card).to_contain_text("This card is marked for your review")
     expect(card.get_by_role("button", name="Merge")).to_be_enabled()
 
@@ -5985,12 +6015,13 @@ def test_a_features_page_shows_its_cards_and_decisions(
     )
     expect(decisions).to_have_count(1)
     expect(decisions.first).to_contain_text("#61 · Read the sub-issues")
-    expect(decisions.first).to_contain_text("Show it on every list")
-    expect(decisions.first).to_contain_text("Instead of Only on habits")
-    expect(decisions.first).to_contain_text("Because The lists look the same")
-    expect(decisions.first).to_contain_text(
-        "Reviewer: Agreed: the lists share one component."
+    expect(decisions.first).to_contain_text(ASKED)
+    # One row, which opens its page under Needs you, where it is answered.
+    expect(decisions.first).to_contain_text("Decide")
+    expect(decisions.first.get_by_role("link")).to_have_attribute(
+        "href", re.compile(rf"^/devflow\?item=decision/{project}/61/")
     )
+    expect(wants.get_by_role("button")).to_have_count(0)
     expect(wants).not_to_contain_text("A plain sentence")
 
     # The branch and the command to check it out, copied with one tap.
@@ -6085,22 +6116,23 @@ def test_a_decision_is_headed_by_its_question(
         "listitem"
     )
     expect(decisions).to_have_count(2)
-    # 61's, headed by its question, then what was chosen, instead and why.
+    # 61's, headed by its question; what was chosen is on its page.
     asked = decisions.nth(0)
     expect(asked).to_contain_text("#61 · Read the sub-issues")
-    expect(asked.locator("p").first).to_have_text(ASKED)
-    expect(asked).to_contain_text("Chosen: Show it on every list")
-    expect(asked).to_contain_text("Instead of Only on habits")
-    expect(
-        asked.get_by_role("button", name=f"Fine as it is: #61, {ASKED}")
-    ).to_be_visible()
-    # 62's, headed by what was chosen, and not said twice.
+    expect(asked).to_contain_text(ASKED)
+    expect(asked).not_to_contain_text("Show it on every list")
+    # 62's, headed by what was chosen.
     chosen = decisions.nth(1)
     expect(chosen).to_contain_text("#62 · Show each feature")
-    expect(chosen.locator("p").first).to_have_text(
-        "Keep the cards in the order they were planned"
-    )
-    expect(chosen).not_to_contain_text("Chosen:")
+    expect(chosen).to_contain_text("Keep the cards in the order they were planned")
+    # Its page, headed the same.
+    chosen.get_by_role("link").click()
+    expect(
+        page.get_by_role(
+            "heading", name="Keep the cards in the order they were planned", level=1
+        )
+    ).to_be_visible()
+    page.go_back()
     _look(page, "devflow-decision-question")
 
 
@@ -6112,21 +6144,26 @@ def test_i_answer_a_decision_fine_as_it_is(
     world_before = page.request.get("/devflow/api/fake/world").json()
     writes_before = _writes(page)
 
+    # Kept on its page, which its row on the feature's page opens.
     page.goto(f"/devflow/projects/{project}/features/60")
     wants = page.get_by_role("article", name="What the agents want you to know")
-    expect(wants).to_contain_text("Show it on every list")
-    wants.get_by_role("button", name="Fine as it is").click()
+    wants.get_by_role("link", name=re.compile(re.escape(ASKED))).click()
+    page.get_by_role("button", name="Keep the agent's choice").click()
+    expect(page.get_by_role("article", name="Your answer")).to_contain_text(
+        "You kept the agent's choice."
+    )
 
-    # Answered in place: no button left, and it says when.
-    expect(wants.get_by_role("button")).to_have_count(0)
-    expect(wants.get_by_text("Fine as it is", exact=True)).to_be_visible()
+    # Its row says so, and when.
+    page.goto(f"/devflow/projects/{project}/features/60")
+    wants = page.get_by_role("article", name="What the agents want you to know")
+    expect(wants.get_by_text("Kept", exact=True)).to_be_visible()
     expect(wants).to_contain_text("answered")
+    expect(wants.get_by_role("button")).to_have_count(0)
 
     # Kept: a reload shows it answered still.
     page.reload()
     wants = page.get_by_role("article", name="What the agents want you to know")
-    expect(wants.get_by_text("Fine as it is", exact=True)).to_be_visible()
-    expect(wants.get_by_role("button")).to_have_count(0)
+    expect(wants.get_by_text("Kept", exact=True)).to_be_visible()
 
     # Nothing of it reached the code host.
     assert page.request.get("/devflow/api/fake/world").json() == world_before
@@ -7621,19 +7658,15 @@ def test_a_feature_page_puts_merging_first(
     ]
     assert primaries == ["Merge into main"], primaries
 
-    # The one open decision, with its two answers.
+    # The one open decision, a row that opens its page, where it is answered.
     decision = wants.get_by_role("list", name="Decisions for you").get_by_role(
         "listitem"
     )
     expect(decision).to_have_count(1)
     expect(decision).to_contain_text("#61 · Features and their cards")
-    expect(decision).to_contain_text("Show it on every list")
-    expect(
-        decision.get_by_role("button", name=re.compile("^Fine as it is"))
-    ).to_be_visible()
-    expect(
-        decision.get_by_role("button", name=re.compile("^Send back #61"))
-    ).to_be_visible()
+    expect(decision).to_contain_text(ASKED)
+    expect(decision).to_contain_text("Decide")
+    expect(decision.get_by_role("button")).to_have_count(0)
 
     # The eleven cards in order, all landed, each with Send back: beside its
     # title on desktop, under it on phone.
@@ -8794,7 +8827,8 @@ DETAIL_STYLE = """element => {
     const resolved = {
         heading: family(token("--font-heading", "font-family")),
         mono: family(token("--font-mono", "font-family")),
-        hero: token("--text-hero-size", "font-size"),
+        ui: family(token("--font-ui", "font-family")),
+        item: token("--text-item-size", "font-size"),
     };
     probe.remove();
     return {
@@ -8822,19 +8856,20 @@ def test_every_item_kind_follows_the_detail_rule(
         item = _item(page, title)
         expect(item).to_be_visible()
 
-        # The where line in the mono font, naming the repository, above the
-        # title, which is the hero label: the heading font at the hero size.
-        where = item.locator(":scope > header > p").first
-        expect(where).to_contain_text(f"{OWNER}/{NAME}")
-        hero = item.get_by_role("heading", level=2, name=title)
+        # The title is the page's, an item's as it was written: the interface
+        # font at the item size, above the item's card, whose heading is the
+        # where line in the mono font, naming the repository.
+        hero = page.get_by_role("heading", level=1, name=title)
         expect(hero).to_be_visible()
+        where = item.get_by_role("heading", level=2).first
+        expect(where).to_contain_text(f"{OWNER}/{NAME}")
         look = where.evaluate(DETAIL_STYLE)
         assert look["family"] == look["resolved"]["mono"], (kind, look)
         look = hero.evaluate(DETAIL_STYLE)
-        assert look["family"] == look["resolved"]["heading"], (kind, look)
-        assert look["size"] == look["resolved"]["hero"], (kind, look)
-        assert (look["transform"], look["weight"]) == ("uppercase", "600"), kind
-        assert where.bounding_box()["y"] < hero.bounding_box()["y"], kind
+        assert look["family"] == look["resolved"]["ui"], (kind, look)
+        assert look["size"] == look["resolved"]["item"], (kind, look)
+        assert look["transform"] == "none", kind
+        assert hero.bounding_box()["y"] < where.bounding_box()["y"], kind
 
         # Exactly one primary button where the kind acts, none where it
         # does not: a button of the primary kind, which has the accent fill
@@ -10546,8 +10581,8 @@ def test_answering_a_decision_takes_it_from_every_count(
 ):
     """A feature's decision for me waits from the moment its card's report is
     in, while the feature is still being built: one item, and one in the
-    menu's number, the list and the board's Needs you. Answered "Fine as it is"
-    on the feature's page, it leaves every one of them."""
+    menu's number, the list and the board's Needs you. Answered on its page,
+    it leaves every one of them."""
     register_and_log_in(page, invite_code, base_url)
     project = _landed_feature(page, base_url, devflow_world, next_running=False)
 
@@ -10563,11 +10598,13 @@ def test_answering_a_decision_takes_it_from_every_count(
     page.goto(f"/devflow/projects/{project}")
     expect(_board_needs_you(page)).to_have_text(re.compile(r"^Needs you\s*1$"))
 
-    # Answered on the feature's page.
-    page.goto(f"/devflow/projects/{project}/features/60")
-    page.get_by_role("button", name=f"Fine as it is: #61, {ASKED}").click()
-    wants = page.get_by_role("article", name="What the agents want you to know")
-    expect(wants.get_by_text("Fine as it is", exact=True)).to_be_visible()
+    # Answered on its page, opened from the list.
+    page.goto("/devflow")
+    _item(page, ASKED)
+    page.get_by_role("button", name="Keep the agent's choice").click()
+    expect(page.get_by_role("article", name="Your answer")).to_contain_text(
+        "You kept the agent's choice."
+    )
 
     # Gone from every count, without waiting for a read.
     page.goto("/devflow")
@@ -10673,3 +10710,178 @@ def test_the_list_holds_one_of_each_and_what_comes_later_apart(
     SCREENSHOTS.mkdir(exist_ok=True)
     page.screenshot(path=str(SCREENSHOTS / f"needs-you-list-{viewport}.png"))
     page.set_viewport_size(size)
+
+
+# The question of the decision 62's report marks for the owner in
+# `_two_decisions`, after 61's.
+SECOND_ASKED = "Should a feature's cards keep the order they were planned in?"
+
+
+def _decision_run(page: Page, project: str, card: int) -> str:
+    """The run whose report holds the open decision of `card`, of the feature
+    60, as its page reads it."""
+    story = page.request.get(f"/devflow/api/projects/{project}/features/60").json()
+    of = next(each for each in story["cards"] if each["number"] == card)
+    return of["decisions"][0]["run_id"]
+
+
+def _two_decisions(page: Page, base_url: str, devflow_world) -> str:
+    """`_landed_feature`'s feature with 62 built too, its report marking a
+    decision for the owner asked as SECOND_ASKED, its CI passed and its review
+    approved, so it lands in the feature's branch as 61 did: two decisions
+    open, 61's first. The project's id."""
+    project = _landed_feature(page, base_url, devflow_world, next_running=False)
+    report = _report()
+    report["decisions"] = [
+        report["decisions"][0],
+        {
+            "question": SECOND_ASKED,
+            "chosen": "Keep the cards in the order they were planned",
+            "alternative": "Sort them by number",
+            "why": "The owner orders them himself",
+            "for_owner": True,
+        },
+    ]
+    built = _fake_run(
+        page,
+        base_url,
+        project,
+        {
+            "outcome": "succeeded",
+            "report": report,
+            "failure": None,
+            "check": {"exit_code": 0, "output": "Tests: 12 passed"},
+            "auth_method": "oauth_token",
+            "usage": {"usage": {"input_tokens": 41, "output_tokens": 6113}},
+            "duration_ms": 184213,
+            "stderr": "",
+        },
+    )
+    assert built["card"] == 62, built
+    _read(page, base_url, project)
+    _stage_ci(page, devflow_world, built["head_commit"], [check_run("test")])
+    _fake_review(page, base_url, project, _verdict("approve"))
+    _read(page, base_url, project)
+    return project
+
+
+def test_two_decisions_are_answered_in_a_row(
+    page: Page, invite_code: str, base_url: str, devflow_world, viewport: str
+):
+    """From the list, a decision opens on its page with what the agent chose,
+    why, the other option and the reviewer, and my answer beside it. Kept, it
+    says so and offers the next; that one, sent back with my words, posts
+    them on its card's issue and leads back to a list without either."""
+    register_and_log_in(page, invite_code, base_url)
+    project = _two_decisions(page, base_url, devflow_world)
+    page.goto("/devflow")
+    expect(_queue(page).get_by_role("link")).to_have_count(2)
+
+    _row(page, ASKED).click()
+    expect(page.get_by_role("heading", name=ASKED, level=1)).to_be_visible()
+    expect(_item_path(page)).to_have_text(["Needs you", "/Decision"])
+    decision = page.get_by_role("article", name="The decision")
+    for part, says in (
+        ("What the agent chose", "Show it on every list"),
+        ("Why", "The lists look the same"),
+        ("The other option", "Only on habits"),
+        ("The reviewer", "Agreed: the lists share one component."),
+    ):
+        expect(decision.get_by_role("region", name=part, exact=True)).to_contain_text(
+            says
+        )
+    expect(
+        decision.get_by_role("link", name="#61 Read the sub-issues")
+    ).to_have_attribute("href", f"/devflow/projects/{project}/cards/61")
+    expect(decision.get_by_role("link", name="The feature's branch")).to_have_attribute(
+        "href", f"/devflow/projects/{project}/features/60"
+    )
+    answer = page.get_by_role("article", name="Your answer")
+    expect(answer.get_by_text("Needs you", exact=True)).to_have_count(1)
+    expect(answer.get_by_role("button", name="Send back")).to_be_disabled()
+    _looks_right(page)
+    _capture_whole(page, "needs-you-decision", viewport)
+
+    # Kept: the page stays, says so, and offers the next.
+    answer.get_by_role("button", name="Keep the agent's choice").click()
+    expect(answer).to_contain_text("You kept the agent's choice.")
+    expect(answer.get_by_role("button")).to_have_count(1)
+    after = answer.get_by_role("button", name=f"Next: {SECOND_ASKED}")
+    expect(after).to_be_visible()
+    # Said by a toast, which is let go before the picture.
+    toast = page.get_by_text("Kept the agent's choice", exact=True)
+    expect(toast).to_be_visible()
+    expect(toast).to_be_hidden(timeout=15_000)
+    _looks_right(page)
+    _capture_whole(page, "needs-you-decision-answered", viewport)
+
+    # The next, sent back with my words.
+    after.click()
+    expect(page.get_by_role("heading", name=SECOND_ASKED, level=1)).to_be_visible()
+    said = "Sort them by number after all."
+    answer.get_by_role("textbox", name="Or say what should change").fill(said)
+    answer.get_by_role("button", name="Send back").click()
+    expect(answer).to_contain_text("You sent it back. An agent fixes it.")
+    mine = [
+        write
+        for write in _writes(page)
+        if write["kind"] == "comment" and write["by"] == "octo-owner"
+    ]
+    assert len(mine) == 1, mine
+    assert mine[0]["number"] == 62
+    assert mine[0]["body"].endswith(said), mine[0]["body"]
+
+    # The last, so back to the list, without either.
+    answer.get_by_role("button", name="Back to the list").click()
+    expect(page).to_have_url(f"{base_url}/devflow")
+    expect(
+        page.get_by_role("heading", name="Needs you", exact=True, level=1)
+    ).to_be_visible()
+    expect(page.get_by_role("link", name=re.compile(re.escape(ASKED)))).to_have_count(0)
+    expect(
+        page.get_by_role("link", name=re.compile(re.escape(SECOND_ASKED)))
+    ).to_have_count(0)
+
+
+def test_a_decision_opens_from_its_feature_and_leads_back(
+    page: Page, invite_code: str, base_url: str, devflow_world
+):
+    """A decision on its feature's page is one row with no answer of its own,
+    which opens its page under Needs you; its line leads back to the feature,
+    and once answered its row says so and still opens its page, answered."""
+    page.set_viewport_size(VIEWPORTS["desktop"])
+    register_and_log_in(page, invite_code, base_url)
+    project = _landed_feature(page, base_url, devflow_world, next_running=False)
+    run = _decision_run(page, project, 61)
+
+    page.goto(f"/devflow/projects/{project}/features/60")
+    wants = page.get_by_role("article", name="What the agents want you to know")
+    expect(wants.get_by_role("button")).to_have_count(0)
+    row = wants.get_by_role("link", name=re.compile(re.escape(ASKED)))
+    expect(row).to_contain_text("#61 · Read the sub-issues")
+    expect(row).to_contain_text("Decide")
+    row.click()
+    expect(page).to_have_url(f"{base_url}/devflow?item=decision/{project}/61/{run}/1")
+    expect(page.get_by_role("heading", name=ASKED, level=1)).to_be_visible()
+
+    page.get_by_role("article", name="Your answer").get_by_role(
+        "button", name="Keep the agent's choice"
+    ).click()
+    expect(page.get_by_role("article", name="Your answer")).to_contain_text(
+        "You kept the agent's choice."
+    )
+    page.get_by_role("article", name="The decision").get_by_role(
+        "link", name="The feature's branch"
+    ).click()
+    expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/features/60")
+
+    # Answered, its row says so and opens its page as it was answered.
+    wants = page.get_by_role("article", name="What the agents want you to know")
+    row = wants.get_by_role("link", name=re.compile(re.escape(ASKED)))
+    expect(row.get_by_text("Kept", exact=True)).to_be_visible()
+    row.click()
+    answer = page.get_by_role("article", name="Your answer")
+    expect(answer).to_contain_text("You kept the agent's choice.")
+    expect(answer.get_by_role("button", name="Keep the agent's choice")).to_have_count(
+        0
+    )

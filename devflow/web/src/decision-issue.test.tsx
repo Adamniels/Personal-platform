@@ -1,10 +1,4 @@
-import {
-	cleanup,
-	render,
-	screen,
-	waitFor,
-	within,
-} from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 import { App } from "./app";
 import type { DecisionItem } from "./decision-issue";
@@ -132,9 +126,7 @@ describe("a decision to look at", () => {
 	test("says when the reviewer gave no view, and leaves out what the agent did not write", async () => {
 		open([decision({ reviewer_view: null, alternative: null, why: null })]);
 
-		const shown = within(
-			await screen.findByRole("article", { name: "Show it on every list" }),
-		);
+		const shown = within(await choose("Show it on every list"));
 		expect(shown.getByText("The reviewer gave no view on it.")).toBeTruthy();
 		expect(shown.queryByText("Instead of")).toBeNull();
 		expect(shown.queryByText("Because")).toBeNull();
@@ -148,11 +140,7 @@ describe("a decision to look at", () => {
 			}),
 		]);
 
-		await waitFor(() =>
-			expect(
-				screen.getByRole("article", { name: '<img src=x onerror="alert(1)">' }),
-			).toBeTruthy(),
-		);
+		expect(await choose('<img src=x onerror="alert(1)">')).toBeTruthy();
 		expect(document.querySelector("img[onerror]")).toBeNull();
 		expect(
 			screen.queryByRole("link", { name: "Open the issue on GitHub" }),
