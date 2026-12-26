@@ -111,7 +111,6 @@ describe("a decision to look at", () => {
 		});
 		expect(within(region).getAllByRole("link")).toHaveLength(1);
 		const shown = within(await choose("Show it on every list"));
-		expect(screen.getByRole("tab", { name: "Waiting for you 1" })).toBeTruthy();
 		expect(shown.getByText("To look at")).toBeTruthy();
 		expect(shown.getByText("Adamniels/Fodr")).toBeTruthy();
 		expect(shown.getByText("Only on habits")).toBeTruthy();

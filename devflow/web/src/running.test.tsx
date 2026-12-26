@@ -161,8 +161,10 @@ function openRunning(
 	return { events, clock };
 }
 
-function tabNames() {
-	return screen.getAllByRole("tab").map((tab) => tab.textContent);
+/** The page's title, its name in the menu alone: the busy workers are
+ * counted on the menu's row. */
+function title() {
+	return screen.getByRole("heading", { level: 1 }).textContent;
 }
 
 // jsdom has HTMLDialogElement and its `open` attribute, but neither showModal
@@ -192,14 +194,7 @@ describe("Running now", () => {
 		const panel = await screen.findByRole("article", {
 			name: "#51 Share a plan by link",
 		});
-		// The tab carries the number of busy workers.
-		expect(tabNames()).toEqual([
-			"Waiting for you",
-			"Running now 1",
-			"Projects",
-			"Usage and history",
-			"Machines",
-		]);
+		expect(title()).toBe("Running now");
 		expect(within(panel).getByText("Building")).toBeTruthy();
 		expect(within(panel).getByText("Fodr")).toBeTruthy();
 		expect(within(panel).getByText(/fodr-1/)).toBeTruthy();
@@ -271,13 +266,7 @@ describe("Running now", () => {
 			name: "#235 Decks and cards, the pages",
 		});
 		expect(within(reviewing).getByText("Reviewing")).toBeTruthy();
-		expect(tabNames()).toEqual([
-			"Waiting for you",
-			"Running now 2",
-			"Projects",
-			"Usage and history",
-			"Machines",
-		]);
+		expect(title()).toBe("Running now");
 
 		// The first run ends: its log says so and its stream is closed.
 		log.send("end", {});
@@ -642,7 +631,7 @@ describe("Running now", () => {
 		const read = heldRead();
 		openRunning(read.load);
 
-		await screen.findByRole("tab", { name: /^Running now/ });
+		await screen.findByRole("heading", { level: 1, name: "Running now" });
 		await read.answer(dark("No Claude login"));
 		await reasonIs(DARK, "No Claude login");
 	});
@@ -676,13 +665,7 @@ describe("Running now", () => {
 
 		expect(await screen.findByText("Nothing is running")).toBeTruthy();
 		expect(screen.getByText("Your workers are waiting for work.")).toBeTruthy();
-		expect(tabNames()).toEqual([
-			"Waiting for you",
-			"Running now",
-			"Projects",
-			"Usage and history",
-			"Machines",
-		]);
+		expect(title()).toBe("Running now");
 	});
 });
 

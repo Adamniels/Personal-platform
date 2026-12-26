@@ -13,6 +13,7 @@ import type { ActionsApi } from "./actions";
 import { ApiError } from "./api/client";
 import { App } from "./app";
 import { choose, tiles } from "./inbox.testing";
+import { NAV_ATTENTION_EVENT } from "./nav-attention";
 import type {
 	CardItem,
 	StoppedProjectItem,
@@ -136,7 +137,7 @@ function answering(answer: WaitingList): WaitingApi {
 }
 
 function panel() {
-	return within(screen.getByRole("tabpanel"));
+	return within(screen.getByRole("main"));
 }
 
 /** The item's card, by its title, chosen in the queue. */
@@ -374,23 +375,31 @@ describe("the list and its groups", () => {
 		expect(panel().queryByText("High risk slice.")).toBeNull();
 	});
 
-	test("with nothing waiting, the tab has no count", async () => {
+	test("with nothing waiting, the page counts nothing", async () => {
 		openWith(answering(list({ count: 0 })));
 
 		expect(await panel().findByText("Nothing waits for you")).toBeTruthy();
-		expect(
-			screen.getByRole("tab", { name: /Waiting for you/ }).textContent,
-		).toBe("Waiting for you");
+		// The page's title is its name alone: the count is the menu's.
+		expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+			"Waiting for you",
+		);
 	});
 
-	test("the tab's count is the number from the answer", async () => {
+	test("the menu is asked again once the answer counts", async () => {
 		// The answer counts the relink as well, so it is not the items' count.
-		openWith(
-			answering(list({ count: 3, needs_relink: true, cards: [pullCard()] })),
-		);
-
-		const tab = screen.getByRole("tab", { name: /Waiting for you/ });
-		await waitFor(() => expect(tab.textContent).toBe("Waiting for you 3"));
+		let asked = 0;
+		const ask = () => {
+			asked += 1;
+		};
+		window.addEventListener(NAV_ATTENTION_EVENT, ask);
+		try {
+			openWith(
+				answering(list({ count: 3, needs_relink: true, cards: [pullCard()] })),
+			);
+			await waitFor(() => expect(asked).toBe(1));
+		} finally {
+			window.removeEventListener(NAV_ATTENTION_EVENT, ask);
+		}
 	});
 });
 

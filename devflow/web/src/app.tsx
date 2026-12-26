@@ -1,4 +1,4 @@
-import { EmptyState, Tab, TabPanel, Tabs, ToastProvider } from "@platform/ui";
+import { EmptyState, ToastProvider, usePageArrival } from "@platform/ui";
 import {
 	QueryClient,
 	QueryClientProvider,
@@ -25,6 +25,7 @@ import { type FeatureApi, FeaturePage } from "./feature";
 import type { FeatureMergeApi } from "./feature-merge";
 import { Machines, type MachinesApi } from "./machines";
 import { useNavFollows } from "./nav-attention";
+import { DevflowHeader, TITLE_ID, UnderHeader } from "./page-header";
 import { PAUSED, PausedStrip, type PausesApi, usePaused } from "./paused";
 import { type Placement, type ProjectApi, ProjectPage } from "./project";
 import { type Project, Projects, type ProjectsApi } from "./projects";
@@ -537,12 +538,15 @@ export function App(props: AppProps = {}) {
 	);
 }
 
-/** Dev flow's frame: the fake mode's banner, the page's heading, a tab per
- * section, tied to the address, and the section the address names: what
- * waits, with its count on its tab, the runs under way, with the busy
- * workers on its tab, and the Projects tab with Connections,
- * the GitHub link and the Claude login one line each, above its projects, or,
- * at a project's address, that project's page. */
+/** Dev flow's frame: the fake mode's banner, then the page the address
+ * names, each starting with its header and the paused strip directly under
+ * it. A page of the menu, what waits, the runs under way, Projects with
+ * Connections, the GitHub link and the Claude login one line each above its
+ * projects, Usage and history and Machines, has its name in the menu as its
+ * title, drawn here; a page deeper than the menu, a project's, its
+ * settings, a feature's and a card's, draws its own, with the path back. The
+ * menu is the way between the menu's pages. The page's `main` is named by
+ * its title. */
 function Frame({
 	loadStatus = readStatus,
 	projects = projectsApi,
@@ -562,29 +566,25 @@ function Frame({
 }: AppProps) {
 	const pathname = usePathname();
 	// A project's page, and its settings page, a card's page and a feature's
-	// page under it, are under the Projects tab, which stays selected there.
+	// page under it, are under Projects, which the menu marks there.
 	const projectId = projectAt(pathname);
 	const settingsOf = settingsAt(pathname);
 	const cardOf = cardAt(pathname);
 	const featureOf = featureAt(pathname);
-	const current =
-		projectId || settingsOf || cardOf || featureOf
-			? SECTIONS.find((section) => section.key === "projects")
-			: sectionAt(pathname);
+	const deeper = Boolean(projectId || settingsOf || cardOf || featureOf);
+	const current = deeper
+		? SECTIONS.find((section) => section.key === "projects")
+		: sectionAt(pathname);
 	useCrumb(current);
 	useMenuLinks(isSection);
+	usePageArrival(pathname);
 	const [status, reload] = useStatus(loadStatus);
 	const listed = useWaiting(waiting.loadWaiting);
-	// The answer's count, on its tab once it is more than none, as the nav's
-	// dot shows only when something waits.
-	const waitingCount = listed.data?.count || undefined;
-	// The busy workers, on Running now's tab once there is one.
 	const runs = useRunning(running.loadRunning);
-	const busy = runs.data?.busy_workers || undefined;
 	// The menu's numbers follow the page's, so the two never disagree while
 	// it is open.
 	useNavFollows(listed.data?.count, runs.data?.busy_workers);
-	// Whether everything is paused: the strip under the heading on every tab,
+	// Whether everything is paused: the strip under the header on every page,
 	// and the switch on Running now, read once for both.
 	const queries = useQueryClient();
 	const paused = usePaused(pauses.loadPaused);
@@ -601,135 +601,115 @@ function Frame({
 		() => new URLSearchParams(window.location.search).get("link") === "failed",
 	);
 
+	const page =
+		current === undefined ? (
+			<NotFound />
+		) : settingsOf ? (
+			<SettingsPage
+				key={settingsOf}
+				id={settingsOf}
+				back={() => navigate(projectPath(settingsOf))}
+				disconnected={() => navigate(current.path)}
+				{...settings}
+			/>
+		) : cardOf ? (
+			<CardPage
+				key={`${cardOf.project}/${cardOf.number}`}
+				project={cardOf.project}
+				number={cardOf.number}
+				backPath={projectPath(cardOf.project)}
+				back={() => navigate(projectPath(cardOf.project))}
+				{...card}
+			/>
+		) : featureOf ? (
+			<FeaturePage
+				key={`${featureOf.project}/${featureOf.number}`}
+				project={featureOf.project}
+				number={featureOf.number}
+				backPath={projectPath(featureOf.project)}
+				back={() => navigate(projectPath(featureOf.project))}
+				link={status?.github.state}
+				{...feature}
+			/>
+		) : projectId ? (
+			<ProjectPage
+				key={projectId}
+				id={projectId}
+				now={now}
+				back={() => navigate(current.path)}
+				{...project}
+			/>
+		) : (
+			<>
+				<DevflowHeader title={current.label} />
+				{current.key === "waiting" ? (
+					<Waiting
+						list={listed.data}
+						failed={listed.isError}
+						refresh={waiting.refresh}
+						reload={listed.refetch}
+						now={now}
+						link={status?.github.state}
+						actions={actions}
+					/>
+				) : current.key === "running" ? (
+					<Running
+						list={runs.data}
+						failed={runs.isError}
+						now={now}
+						paused={paused.data?.paused}
+						pauseAll={pauseAll}
+						{...running}
+					/>
+				) : current.key === "usage" ? (
+					<Usage {...usage} />
+				) : current.key === "machines" ? (
+					<Machines {...machines} />
+				) : (
+					<>
+						<section className={styles.connections} aria-label="Connections">
+							<GitHubLink
+								github={status?.github}
+								failed={failed}
+								start={startLink}
+								unlink={async () => {
+									await client.send("DELETE", "/github/link");
+									await reload();
+								}}
+								go={(url) => window.location.assign(url)}
+							/>
+							<ClaudeLogin {...claudeLogin} />
+							<ApiKey {...apiKey} />
+						</section>
+						<Projects
+							linked={status?.github.state === "linked"}
+							{...projects}
+						/>
+					</>
+				)}
+			</>
+		);
+
 	return (
-		<main className="page">
+		<main className="page" aria-labelledby={TITLE_ID}>
 			<CodeHostBanner status={status} />
-			<header className={styles.header}>
-				<h1 className={styles.title}>Dev flow</h1>
-				<p className={styles.lede}>
-					What your agents built, and what waits for you.
-				</p>
-				<PausedStrip paused={paused.data} continueAll={() => pauseAll(false)} />
-			</header>
-			<Tabs
-				label="Dev flow sections"
-				value={current?.key ?? ""}
-				onChange={(key) => {
-					const next = SECTIONS.find((section) => section.key === key);
-					if (next) navigate(next.path);
-				}}
+			<UnderHeader.Provider
+				value={
+					<PausedStrip
+						paused={paused.data}
+						continueAll={() => pauseAll(false)}
+					/>
+				}
 			>
-				{SECTIONS.map((section) => (
-					<Tab
-						key={section.key}
-						value={section.key}
-						count={
-							section.key === "waiting"
-								? waitingCount
-								: section.key === "running"
-									? busy
-									: undefined
-						}
-					>
-						{section.label}
-					</Tab>
-				))}
-				{SECTIONS.map((section) => (
-					<TabPanel key={section.key} value={section.key}>
-						{section !== current ? null : section.key === "waiting" ? (
-							<Waiting
-								list={listed.data}
-								failed={listed.isError}
-								refresh={waiting.refresh}
-								reload={listed.refetch}
-								now={now}
-								link={status?.github.state}
-								actions={actions}
-							/>
-						) : section.key === "running" ? (
-							<Running
-								list={runs.data}
-								failed={runs.isError}
-								now={now}
-								paused={paused.data?.paused}
-								pauseAll={pauseAll}
-								{...running}
-							/>
-						) : section.key === "usage" ? (
-							<Usage {...usage} />
-						) : section.key === "machines" ? (
-							<Machines {...machines} />
-						) : section.key === "projects" && settingsOf ? (
-							<SettingsPage
-								key={settingsOf}
-								id={settingsOf}
-								back={() => navigate(projectPath(settingsOf))}
-								disconnected={() => navigate(section.path)}
-								{...settings}
-							/>
-						) : section.key === "projects" && cardOf ? (
-							<CardPage
-								key={`${cardOf.project}/${cardOf.number}`}
-								project={cardOf.project}
-								number={cardOf.number}
-								backPath={projectPath(cardOf.project)}
-								back={() => navigate(projectPath(cardOf.project))}
-								{...card}
-							/>
-						) : section.key === "projects" && featureOf ? (
-							<FeaturePage
-								key={`${featureOf.project}/${featureOf.number}`}
-								project={featureOf.project}
-								number={featureOf.number}
-								backPath={projectPath(featureOf.project)}
-								back={() => navigate(projectPath(featureOf.project))}
-								link={status?.github.state}
-								{...feature}
-							/>
-						) : section.key === "projects" && projectId ? (
-							<ProjectPage
-								key={projectId}
-								id={projectId}
-								now={now}
-								back={() => navigate(section.path)}
-								{...project}
-							/>
-						) : section.key === "projects" ? (
-							<>
-								<section
-									className={styles.connections}
-									aria-label="Connections"
-								>
-									<GitHubLink
-										github={status?.github}
-										failed={failed}
-										start={startLink}
-										unlink={async () => {
-											await client.send("DELETE", "/github/link");
-											await reload();
-										}}
-										go={(url) => window.location.assign(url)}
-									/>
-									<ClaudeLogin {...claudeLogin} />
-									<ApiKey {...apiKey} />
-								</section>
-								<Projects
-									linked={status?.github.state === "linked"}
-									{...projects}
-								/>
-							</>
-						) : null}
-					</TabPanel>
-				))}
-			</Tabs>
-			{current ? null : <NotFound />}
+				{page}
+			</UnderHeader.Provider>
 		</main>
 	);
 }
 
-/** Names the tab in the top bar: the crumb of the page's `<platform-nav>`,
+/** Names the page in the top bar: the crumb of the page's `<platform-nav>`,
  * which sits outside the React root in index.html, is "Dev flow / " and the
- * tab's name. Where the address names no tab the attribute is removed, so the
+ * section's name. Where the address names no section the attribute is removed, so the
  * bar shows the name of its link, "Dev flow". See "Navigation" in
  * High-level/docs/platform-architecture.md. Its `section` is the section's
  * path, which marks the page in the menu, a page under a section marking the
@@ -764,15 +744,17 @@ async function startLink(): Promise<string> {
 
 function NotFound() {
 	return (
-		<EmptyState
-			className={styles.missing}
-			title="There is no such section"
-			detail="The address names no part of Dev flow."
-			action={
-				<a className={styles.link} href="/devflow">
-					Go to Waiting for you
-				</a>
-			}
-		/>
+		<>
+			<DevflowHeader title="Not found" />
+			<EmptyState
+				title="There is no such section"
+				detail="The address names no part of Dev flow."
+				action={
+					<a className={styles.link} href="/devflow">
+						Go to Waiting for you
+					</a>
+				}
+			/>
+		</>
 	);
 }

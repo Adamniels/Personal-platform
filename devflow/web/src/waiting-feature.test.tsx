@@ -189,7 +189,7 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 };
 
 function panel() {
-	return within(screen.getByRole("tabpanel"));
+	return within(screen.getByRole("main"));
 }
 
 afterEach(cleanup);

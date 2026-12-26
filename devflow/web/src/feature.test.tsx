@@ -202,9 +202,6 @@ describe("a feature's page", () => {
 			await screen.findByRole("heading", { name: "Feeding plan, version 2" }),
 		).toBeTruthy();
 		expect(api.loadFeature).toHaveBeenCalledWith(PROJECT, 38);
-		expect(
-			screen.getByRole("tab", { name: "Projects", selected: true }),
-		).toBeTruthy();
 		expect(within(await header()).getByText("Building")).toBeTruthy();
 		expect(screen.queryByRole("link", { name: /Pull request/ })).toBeNull();
 

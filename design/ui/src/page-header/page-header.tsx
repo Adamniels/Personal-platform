@@ -33,8 +33,9 @@ export type PageHeaderProps = Omit<
 	here?: string;
 	/** A status label or a badge, beside the title. */
 	status?: ReactNode;
-	/** One line about the page, under the title. */
-	lede?: string;
+	/** One line about the page, under the title: words, with a link or a time
+	 * among them where the page needs one. */
+	lede?: ReactNode;
 	/** The page's actions, on the right, which wrap under on a phone. */
 	actions?: ReactNode;
 	/** Called with a link's address when it is pressed plainly, its default

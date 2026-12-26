@@ -102,7 +102,8 @@ included, and each follows its entry in section 4 of `DESIGN.md`.
   as text, the title unless given; `title`, the page's own name and its one `h1`; `kind`, `page`
   (the default) for a page of the menu, in the heading font in capitals, or `item` for a thing
   somebody wrote a title for, in the interface font as written; `status`, beside the title;
-  `lede`, one line about the page; and `actions`, on the right, which wrap under on a phone.
+  `lede`, one line about the page, which may hold a link or a time; and `actions`, on the right,
+  which wrap under on a phone.
   `onNavigate` is called with a link's address on a plain press, its default prevented, so the
   path goes within the application; a modifier or the middle button is left to the browser.
   `site`, such as "Memory · Platform", names the browser tab after the title, "Rules · Memory ·

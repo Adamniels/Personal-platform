@@ -612,9 +612,6 @@ describe("a card's page", () => {
 		).toBeTruthy();
 		expect(loads).toHaveBeenCalledWith(PROJECT, 4);
 		expect(
-			screen.getByRole("tab", { name: "Projects", selected: true }),
-		).toBeTruthy();
-		expect(
 			screen.getByRole("link", { name: "Issue #4" }).getAttribute("href"),
 		).toBe("https://github.com/Adamniels/Fodr/issues/4");
 		const pull = screen.getByRole("link", { name: "Pull request #7" });

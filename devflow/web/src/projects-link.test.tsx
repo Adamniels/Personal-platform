@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { App } from "./app";
+import { pressMenu } from "./menu.testing";
 import { GitHubLink, type GitHubLinkProps } from "./projects-link";
 import type { Status } from "./status";
 
@@ -180,7 +181,7 @@ describe("on the page", () => {
 		github,
 	});
 
-	test("the Projects tab shows the link in Connections above its list, and Waiting for you does not", async () => {
+	test("Projects shows the link in Connections above its list, and Waiting for you does not", async () => {
 		window.history.pushState(null, "", "/devflow/projects");
 		const answer = Promise.resolve(status({ state: "none", login: null }));
 		render(<App loadStatus={() => answer} projects={NO_PROJECTS} />);
@@ -188,7 +189,7 @@ describe("on the page", () => {
 			await answer;
 		});
 
-		const panel = within(screen.getByRole("tabpanel"));
+		const panel = within(screen.getByRole("main"));
 		const connections = panel.getByRole("region", { name: "Connections" });
 		expect(
 			within(connections).getByRole("article", { name: "GitHub" }),
@@ -196,7 +197,7 @@ describe("on the page", () => {
 		expect(within(connections).getByText("Not linked")).toBeTruthy();
 		expect(await panel.findByText("No project connected yet")).toBeTruthy();
 
-		fireEvent.click(screen.getByRole("tab", { name: "Waiting for you" }));
+		pressMenu("/devflow");
 		expect(screen.queryByRole("article", { name: "GitHub" })).toBeNull();
 	});
 

@@ -167,11 +167,11 @@ afterEach(() => {
 });
 
 describe("Usage and history", () => {
-	test("is the tab before Machines, at its own address", async () => {
+	test("has its own address, and its name as its title", async () => {
 		open("/devflow/usage", () => Promise.resolve(view()));
-		const tabs = screen.getAllByRole("tab");
-		expect(tabs.at(-2)?.textContent).toBe("Usage and history");
-		expect(tabs.at(-2)?.getAttribute("aria-selected")).toBe("true");
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Usage and history" }),
+		).toBeTruthy();
 		expect(
 			await screen.findByRole("region", { name: "Usage of Personal-platform" }),
 		).toBeTruthy();
