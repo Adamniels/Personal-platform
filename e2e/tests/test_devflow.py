@@ -3362,6 +3362,7 @@ def test_a_built_card_is_reviewed(
     )
     expect(reviews).to_have_count(1)
     expect(reviews.get_by_text("Changes asked for")).to_be_visible()
+    _line(reviews)
     expect(reviews).to_contain_text("for the pull request's head")
     expect(reviews).to_contain_text(
         "The empty state shows on an empty list only after a reload."
