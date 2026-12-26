@@ -2,7 +2,7 @@
 // Back and Forward come back as popstate. No router library, since review has one level of
 // addresses. The memory centre's Brain/web/src/address.ts, written again here, since no service
 // imports from another's directory.
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 const listeners = new Set<() => void>();
 
@@ -34,4 +34,27 @@ export function navigate(path: string, { replace = false } = {}): void {
 	if (replace) window.history.replaceState(null, "", path);
 	else window.history.pushState(null, "", path);
 	for (const listener of listeners) listener();
+}
+
+/** The event `<platform-nav>` dispatches on window, cancelable, when one of
+ * the menu's links to a page is pressed plainly, with the page's path as
+ * `detail.path`. See "Navigation" in High-level/docs/platform-architecture.md. */
+export const NAV_GO_EVENT = "platform-nav-go";
+
+/** Opens the menu's links to the application's own pages without a reload:
+ * a path `handles` answers true for is taken, the event's default prevented,
+ * and gone to with `navigate`; any other is left to the link. `handles` is
+ * best a function that does not change, so the listener is added once. */
+export function useMenuLinks(handles: (path: string) => boolean): void {
+	useEffect(() => {
+		const go = (event: Event) => {
+			const path = (event as CustomEvent<{ path?: unknown } | null>).detail
+				?.path;
+			if (typeof path !== "string" || !handles(path)) return;
+			event.preventDefault();
+			navigate(path);
+		};
+		window.addEventListener(NAV_GO_EVENT, go);
+		return () => window.removeEventListener(NAV_GO_EVENT, go);
+	}, [handles]);
 }

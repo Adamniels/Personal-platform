@@ -1,4 +1,5 @@
 import {
+	act,
 	cleanup,
 	fireEvent,
 	screen,
@@ -136,5 +137,69 @@ describe("the top bar names the section", () => {
 		expect(document.querySelector("platform-nav")?.hasAttribute("crumb")).toBe(
 			false,
 		);
+	});
+});
+
+describe("the menu marks the section and opens it", () => {
+	afterEach(() => {
+		for (const nav of document.querySelectorAll("platform-nav")) nav.remove();
+	});
+
+	function marked() {
+		return document.querySelector("platform-nav")?.getAttribute("section");
+	}
+
+	// What <platform-nav> does when one of its links to a page is pressed:
+	// answers whether the page took it.
+	function go(path: string) {
+		const event = new CustomEvent("platform-nav-go", {
+			cancelable: true,
+			detail: { path },
+		});
+		act(() => {
+			window.dispatchEvent(event);
+		});
+		return event.defaultPrevented;
+	}
+
+	test("the section is the path of the one the address names", async () => {
+		document.body.append(document.createElement("platform-nav"));
+		openAt("/review");
+
+		expect(marked()).toBe("/review");
+		expect(go("/review/decks")).toBe(true);
+		await waitFor(() => expect(marked()).toBe("/review/decks"));
+	});
+
+	test("an unknown address takes the section away", () => {
+		document.body.append(document.createElement("platform-nav"));
+		document.querySelector("platform-nav")?.setAttribute("section", "/old");
+		openAt("/review/nothing/here");
+
+		expect(
+			document.querySelector("platform-nav")?.hasAttribute("section"),
+		).toBe(false);
+	});
+
+	test("a link to a section opens it without a reload", async () => {
+		openAt("/review");
+
+		expect(go("/review/decks")).toBe(true);
+		expect(window.location.pathname).toBe("/review/decks");
+		await waitFor(() =>
+			expect(
+				screen
+					.getByRole("tab", { name: "Decks" })
+					.getAttribute("aria-selected"),
+			).toBe("true"),
+		);
+	});
+
+	test("a link elsewhere is left to the browser", () => {
+		openAt("/review");
+
+		expect(go("/canary")).toBe(false);
+		expect(go("/review/nothing/here")).toBe(false);
+		expect(window.location.pathname).toBe("/review");
 	});
 });
