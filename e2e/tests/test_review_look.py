@@ -15,7 +15,7 @@ from itertools import pairwise
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import VIEWPORTS, open_section, register_and_log_in, sections
+from conftest import VIEWPORTS, go_to_page, register_and_log_in
 from look import (
     assert_active_is_inverted,
     assert_headings_are_capitals,
@@ -23,7 +23,6 @@ from look import (
 )
 
 THEMES = ["light", "dark"]
-LABEL = "Review sections"
 STORAGE_KEY = "platform-theme"
 TRANSPARENT = "rgba(0, 0, 0, 0)"
 
@@ -149,7 +148,7 @@ def stage(page: Page) -> dict[str, str]:
 def open_review(page: Page, invite_code: str, base_url: str) -> None:
     register_and_log_in(page, invite_code, base_url)
     page.goto("/review")
-    expect(sections(page, LABEL)).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
 
 
 def rows(scope: Locator) -> Locator:
@@ -192,10 +191,10 @@ def test_the_top_bar_names_the_section(page: Page, invite_code: str, base_url: s
     # Opening a section moves the crumb with it, without a reload: the mark
     # set on the window survives.
     page.evaluate("window.notReloaded = true")
-    open_section(page, LABEL, "Cards")
+    go_to_page(page, "Cards")
     expect(page).to_have_url(f"{base_url}/review/cards")
     expect(crumb).to_have_text("Review / Cards")
-    open_section(page, LABEL, "Decks")
+    go_to_page(page, "Decks")
     expect(crumb).to_have_text("Review / Decks")
     assert page.evaluate("window.notReloaded === true")
 
@@ -219,8 +218,8 @@ def test_the_page_header_follows_the_layout(
 
     header = page.locator("main > header")
     header_box = header.bounding_box()
-    tabs_box = sections(page, LABEL).bounding_box()
-    gap = tabs_box["y"] - (header_box["y"] + header_box["height"])
+    content_box = page.locator("main > header + *").bounding_box()
+    gap = content_box["y"] - (header_box["y"] + header_box["height"])
     assert abs(gap - px(page, "--space-4")) < 0.5, gap
 
 
@@ -273,7 +272,7 @@ def test_the_start_page_cards_are_a_wrapping_row(
     open_review(page, invite_code, base_url)
     stage(page)
     page.goto("/review")
-    cards = page.get_by_role("tabpanel", name="Study").get_by_role("article")
+    cards = page.get_by_role("main").get_by_role("article")
     expect(cards).to_have_count(2)
     row = cards.first.locator("xpath=..")
 

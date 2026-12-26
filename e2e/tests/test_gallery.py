@@ -1157,7 +1157,7 @@ def test_the_empty_state_title_is_in_capitals(page: Page, theme: str):
 
 
 def test_the_page_header_reads_its_values(page: Page, viewport: str):
-    """"Page header" in section 2 of design/DESIGN.md: a page of the menu's
+    """ "Page header" in section 2 of design/DESIGN.md: a page of the menu's
     title in the heading font in capitals, a written title in the interface
     font as written, the path's links with "/" between them, and on a phone
     the actions under the title."""

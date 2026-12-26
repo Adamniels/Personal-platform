@@ -41,7 +41,7 @@ def test_browsing_continues_after_the_access_token_is_gone(
     page.goto("/?a=1")
 
     expect(page).to_have_url(f"{base_url}/?a=1")
-    expect(page.get_by_role("heading", name="Platform")).to_be_visible()
+    expect(page.get_by_role("heading", name="Home")).to_be_visible()
     assert _cookie(page.context, REFRESH) not in (None, refresh), (
         "the refresh token did not rotate"
     )
@@ -74,7 +74,7 @@ def test_refresh_works_without_javascript(
         button.click()
 
         expect(page).to_have_url(f"{base_url}/?a=1")
-        expect(page.get_by_role("heading", name="Platform")).to_be_visible()
+        expect(page.get_by_role("heading", name="Home")).to_be_visible()
         assert _cookie(context, REFRESH) not in (None, refresh), (
             "the refresh token did not rotate"
         )

@@ -265,6 +265,7 @@ def test_every_page_follows_the_look(
             assert_headings_are_capitals,
             assert_nothing_scrolls_sideways,
             assert_active_is_inverted,
+            assert_one_h1,
         )
         if entry.shot:
             capture(page, f"{entry.shot}-{theme}")
@@ -280,6 +281,142 @@ def test_no_page_marks_what_is_active_with_amber(
         checked(page, entry, assert_nothing_active_is_amber)
 
     visit_every_page(page, invite_code, base_url, theme, check)
+
+
+def assert_one_h1(page: Page) -> None:
+    """A page has exactly one h1, its own name: "Page header" in section 2 of
+    design/DESIGN.md."""
+    count = page.locator("h1").count()
+    assert count == 1, f"the page has {count} h1s, not one"
+
+
+def brain(page: Page, base_url: str, path: str, body: dict) -> dict:
+    """Adds something to the brain through its API, with the page's session."""
+    response = page.request.post(
+        f"/brain/api{path}", data=body, headers={"Origin": base_url}
+    )
+    assert response.status in (200, 201), response.text()
+    return response.json()
+
+
+def menu_page(page: Page, name: str) -> None:
+    """Presses a page of the part one is in, in the menu on desktop."""
+    page.locator("platform-nav .side ul.pages").get_by_role(
+        "link", name=name, exact=True
+    ).click()
+
+
+def expect_arrived(page: Page, title: str, site: str) -> None:
+    """The page's one h1 is its title, the browser tab says it first, and
+    the focus is on the title, without a ring, at the top of the window."""
+    heading = page.get_by_role("heading", name=title, level=1, exact=True)
+    expect(heading).to_be_visible()
+    expect(page).to_have_title(f"{title} · {site}")
+    expect(heading).to_be_focused()
+    assert heading.evaluate("e => getComputedStyle(e).outlineStyle") == "none"
+    assert page.evaluate("window.scrollY") == 0
+
+
+def test_moving_between_pages_names_the_tab_and_moves_the_focus(
+    page: Page, invite_code: str, base_url: str
+):
+    page.set_viewport_size({"width": 1280, "height": 800})
+    register_and_log_in(page, invite_code, base_url)
+    brain(page, base_url, "/topics", {"name": "Postgres"})
+
+    page.goto("/brain")
+    heading = page.get_by_role("heading", name="Profile", level=1)
+    expect(heading).to_be_visible()
+    expect(page).to_have_title("Profile · Memory · Platform")
+    # Where the page first opens the focus is left where the browser puts it.
+    expect(heading).not_to_be_focused()
+
+    menu_page(page, "Rules")
+    expect_arrived(page, "Rules", "Memory · Platform")
+
+    menu_page(page, "Knowledge")
+    expect_arrived(page, "Knowledge", "Memory · Platform")
+    page.get_by_role("main").get_by_role("link", name="Postgres", exact=True).click()
+    expect(page).to_have_url(f"{base_url}/brain/knowledge/postgres")
+    expect_arrived(page, "Postgres", "Memory · Platform")
+
+    # Back returns, and the focus with it.
+    page.go_back()
+    expect(page).to_have_url(f"{base_url}/brain/knowledge")
+    expect_arrived(page, "Knowledge", "Memory · Platform")
+    page.go_back()
+    expect(page).to_have_url(f"{base_url}/brain/rules")
+    expect_arrived(page, "Rules", "Memory · Platform")
+
+    page.goto("/review")
+    expect(page).to_have_title("Study · Review · Platform")
+    menu_page(page, "Cards")
+    expect_arrived(page, "Cards", "Review · Platform")
+    menu_page(page, "Decks")
+    expect_arrived(page, "Decks", "Review · Platform")
+    page.go_back()
+    expect(page).to_have_url(f"{base_url}/review/cards")
+    expect_arrived(page, "Cards", "Review · Platform")
+
+
+def content_top(page: Page) -> float:
+    """Where the page's content starts: the top of what follows its header."""
+    box = page.locator("main > header + *").first.bounding_box()
+    assert box is not None, "the page has nothing under its header"
+    return box["y"]
+
+
+def test_a_page_starts_with_its_content(
+    page: Page, invite_code: str, base_url: str, viewport: str
+):
+    register_and_log_in(page, invite_code, base_url)
+    add_due_review_card(page, base_url)
+
+    def check(name: str, path: str, drawn: Locator, shot: str | None) -> None:
+        page.goto(path)
+        expect(drawn.first).to_be_visible()
+        expect(account(page)).to_be_visible()
+        page.evaluate("document.fonts.ready.then(() => null)")
+        assert_one_h1(page)
+        if viewport == "desktop":
+            top = content_top(page)
+            assert top < 200, f"{name} ({path}): its content starts at {top}px"
+        if shot:
+            capture(page, shot)
+
+    shots = {"memory: profile": "memory-profile", "review: study": "review-study"}
+    shots["review: cards"] = "review-cards"
+    for entry in PAGES:
+        if entry.name.startswith(("memory:", "review:")):
+            check(entry.name, entry.path, entry.drawn(page), shots.get(entry.name))
+
+    # The pages deeper than the menu, a topic, a decision and an item, with
+    # the path above the title.
+    topic = brain(page, base_url, "/topics", {"name": "Postgres"})
+    decision = brain(
+        page,
+        base_url,
+        "/items",
+        {
+            "kind": "decision",
+            "content": "Keep one Postgres with a database per service",
+            "details": {"reasoning": "Fewer moving parts"},
+        },
+    )
+    item = brain(page, base_url, "/items", {"kind": "rule", "content": "Be concise"})
+    for name, path, title, shot in [
+        ("a topic", f"/brain/knowledge/{topic['slug']}", "Postgres", "memory-topic"),
+        (
+            "a decision",
+            f"/brain/history/{decision['id']}",
+            "Keep one Postgres with a database per service",
+            None,
+        ),
+        ("an item", f"/brain/everything/{item['id']}", "Be concise", None),
+    ]:
+        title_of = page.get_by_role("heading", name=title, level=1, exact=True)
+        check(name, path, title_of, shot)
+        expect(page.get_by_role("navigation", name="Where you are")).to_be_visible()
 
 
 def test_the_amber_check_names_what_breaks_it(page: Page):

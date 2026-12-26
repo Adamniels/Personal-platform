@@ -16,7 +16,7 @@ from itertools import pairwise
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import open_section, register_and_log_in, sections
+from conftest import go_to_page, register_and_log_in
 from look import (
     assert_active_is_inverted,
     assert_headings_are_capitals,
@@ -24,7 +24,6 @@ from look import (
 )
 
 THEMES = ["light", "dark"]
-LABEL = "Memory sections"
 STORAGE_KEY = "platform-theme"
 
 RESOLVE = """([token, property]) => {
@@ -105,11 +104,11 @@ def call(page: Page, method: str, path: str, body: dict | None = None) -> dict:
 def open_memory(page: Page, invite_code: str, base_url: str) -> None:
     register_and_log_in(page, invite_code, base_url)
     page.goto("/brain")
-    expect(sections(page, LABEL)).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
 
 
 def panel(page: Page, name: str) -> Locator:
-    return page.get_by_role("tabpanel", name=name)
+    return page.get_by_role("main")
 
 
 def entry_list(scope: Locator) -> Locator:
@@ -206,7 +205,7 @@ def test_the_top_bar_names_the_section(page: Page, invite_code: str, base_url: s
     # Opening a section moves the crumb with it, without a reload: the mark
     # set on the window survives.
     page.evaluate("window.notReloaded = true")
-    open_section(page, LABEL, "Rules")
+    go_to_page(page, "Rules")
     expect(page).to_have_url(f"{base_url}/brain/rules")
     expect(crumb).to_have_text("Memory / Rules")
     assert page.evaluate("window.notReloaded === true")
@@ -215,7 +214,7 @@ def test_the_top_bar_names_the_section(page: Page, invite_code: str, base_url: s
     call(page, "POST", "/topics", {"name": "Postgres"})
     page.goto("/brain/knowledge/postgres")
     expect(
-        panel(page, "Knowledge").get_by_role("heading", name="Postgres", level=2)
+        panel(page, "Knowledge").get_by_role("heading", name="Postgres", level=1)
     ).to_be_visible()
     expect(crumb).to_have_text("Memory / Knowledge")
 
@@ -234,8 +233,8 @@ def test_the_page_header_follows_the_layout(
 
     header = page.locator("main > header")
     header_box = header.bounding_box()
-    tabs_box = sections(page, LABEL).bounding_box()
-    gap = tabs_box["y"] - (header_box["y"] + header_box["height"])
+    content_box = page.locator("main > header + *").bounding_box()
+    gap = content_box["y"] - (header_box["y"] + header_box["height"])
     assert abs(gap - px(page, "--space-4")) < 0.5, gap
 
 
@@ -566,7 +565,7 @@ def ask_about(page: Page, name: str, label: str | None, option: str | None) -> L
 def open_topic_page(page: Page, slug: str, name: str) -> None:
     page.goto(f"/brain/knowledge/{slug}")
     expect(
-        panel(page, "Knowledge").get_by_role("heading", name=name, level=2)
+        panel(page, "Knowledge").get_by_role("heading", name=name, level=1)
     ).to_be_visible()
     expect(panel(page, "Knowledge").get_by_text("Loading…")).to_have_count(0)
 
@@ -574,14 +573,14 @@ def open_topic_page(page: Page, slug: str, name: str) -> None:
 def open_decision_page(page: Page, decision: dict) -> None:
     page.goto(f"/brain/history/{decision['id']}")
     expect(
-        panel(page, "History").get_by_role("heading", name=decision["content"], level=2)
+        panel(page, "History").get_by_role("heading", name=decision["content"], level=1)
     ).to_be_visible()
 
 
 def open_item_page(page: Page, item: dict) -> None:
     page.goto(f"/brain/everything/{item['id']}")
     expect(
-        panel(page, "Everything").get_by_role("heading", name=item["content"], level=2)
+        panel(page, "Everything").get_by_role("heading", name=item["content"], level=1)
     ).to_be_visible()
 
 
@@ -657,7 +656,7 @@ def test_sub_headings_follow_the_type_rules(
     # A part of an item's page is a section heading.
     open_item_page(page, decision)
     part = panel(page, "Everything").get_by_role(
-        "heading", name="Why the brain holds this", level=3
+        "heading", name="Why the brain holds this", level=2
     )
     look = style(part)
     assert look["fontFamily"] == resolve(page, "--font-heading", "font-family")

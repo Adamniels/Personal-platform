@@ -177,9 +177,9 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 	const heading = useId();
 	return (
 		<section className={page.part} aria-labelledby={heading}>
-			<h3 id={heading} className={page.partTitle}>
+			<h2 id={heading} className={page.partTitle}>
 				{title}
-			</h3>
+			</h2>
 			{children}
 		</section>
 	);

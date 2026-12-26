@@ -432,3 +432,19 @@ def press_part(page: Page, name: str, path: str) -> None:
         expect(part).to_have_attribute("href", path)
     part.click()
     expect(page).to_have_url(re.compile(rf"{re.escape(path)}$"))
+
+
+def go_to_page(page: Page, name: str) -> None:
+    """Goes to a page of the part the page is in from the menu, as a person
+    would, since the menu is the only way between them: its link under the
+    part, which is open in the part one is in, on desktop, and the page
+    select on phone. Ends once the page's title, its one h1, is its name."""
+    if page.viewport_size["width"] >= 640:
+        page.locator("platform-nav .side ul.pages").get_by_role(
+            "link", name=name, exact=True
+        ).click()
+    else:
+        page.locator("platform-nav").get_by_label("Page", exact=True).select_option(
+            label=name
+        )
+    expect(page.get_by_role("heading", level=1)).to_have_text(name)

@@ -28,7 +28,7 @@ def open_knowledge(page: Page, invite_code: str, base_url: str) -> None:
 
 
 def knowledge(page: Page) -> Locator:
-    return page.get_by_role("tabpanel", name="Knowledge")
+    return page.get_by_role("main")
 
 
 def table(page: Page) -> Locator:
@@ -75,11 +75,11 @@ def add_topic(
 
 def open_topic(page: Page, name: str) -> None:
     table(page).get_by_role("link", name=name, exact=True).click()
-    expect(knowledge(page).get_by_role("heading", name=name, level=2)).to_be_visible()
+    expect(knowledge(page).get_by_role("heading", name=name, level=1)).to_be_visible()
 
 
 def back_to_knowledge(page: Page) -> None:
-    knowledge(page).get_by_role("navigation", name="Breadcrumb").get_by_role(
+    knowledge(page).get_by_role("navigation", name="Where you are").get_by_role(
         "link", name="Knowledge", exact=True
     ).click()
     expect(table(page)).to_be_visible()
@@ -240,7 +240,7 @@ def test_i_can_mark_two_topics_as_the_same_and_separate_them_again(
 
     # An alias answers under its target: its page is the target's.
     expect(
-        knowledge(page).get_by_role("heading", name="Postgres", level=2)
+        knowledge(page).get_by_role("heading", name="Postgres", level=1)
     ).to_be_visible()
     also = card(page, "Also called")
     expect(item(also, "PostgreSQL")).to_be_visible()
@@ -272,7 +272,7 @@ def test_i_can_place_a_topic_under_another_and_take_it_out(
     expect(item(under, "Databases")).to_be_visible()
     under.get_by_role("link", name="Databases", exact=True).click()
     expect(
-        knowledge(page).get_by_role("heading", name="Databases", level=2)
+        knowledge(page).get_by_role("heading", name="Databases", level=1)
     ).to_be_visible()
     includes = card(page, "Includes")
     expect(item(includes, "Postgres")).to_be_visible()
@@ -281,7 +281,7 @@ def test_i_can_place_a_topic_under_another_and_take_it_out(
     expect(item(card(page, "Includes"), "Postgres")).to_have_count(0)
     page.reload()
     expect(item(card(page, "Includes"), "Postgres")).to_have_count(0)
-    open_from = knowledge(page).get_by_role("navigation", name="Breadcrumb")
+    open_from = knowledge(page).get_by_role("navigation", name="Where you are")
     open_from.get_by_role("link", name="Knowledge", exact=True).click()
     open_topic(page, "Postgres")
     expect(item(card(page, "Under"), "Databases")).to_have_count(0)
@@ -368,7 +368,7 @@ def test_a_provisional_topics_page_offers_promote_and_no_level(
     page.reload()
     card(page, PROVISIONAL).get_by_role("link", name="rust", exact=True).click()
     panel = knowledge(page)
-    expect(panel.get_by_role("heading", name="rust", level=2)).to_be_visible()
+    expect(panel.get_by_role("heading", name="rust", level=1)).to_be_visible()
     expect(panel.get_by_role("button", name="Edit", exact=True)).to_have_count(0)
     expect(panel).to_contain_text("Promote it to give it a level and a focus.")
     capture(page, "memory-provisional-topic")

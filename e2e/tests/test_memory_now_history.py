@@ -12,8 +12,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import capture, register_and_log_in, sections
-from conftest import open_section as choose_section
+from conftest import capture, go_to_page, register_and_log_in
 
 THEMES = ["light", "dark"]
 AXE = Path(__file__).parents[2] / "design/ui/node_modules/axe-core/axe.min.js"
@@ -27,15 +26,15 @@ NOW_LINE = (
 def open_section(page: Page, invite_code: str, base_url: str, path: str) -> None:
     register_and_log_in(page, invite_code, base_url)
     page.goto(path)
-    expect(sections(page, "Memory sections")).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
 
 
 def now(page: Page) -> Locator:
-    return page.get_by_role("tabpanel", name="Now")
+    return page.get_by_role("main")
 
 
 def history(page: Page) -> Locator:
-    return page.get_by_role("tabpanel", name="History")
+    return page.get_by_role("main")
 
 
 def timeline(page: Page) -> Locator:
@@ -129,7 +128,7 @@ def add_decision(
 def open_decision(page: Page, what: str) -> None:
     timeline(page).get_by_role("link", name=what, exact=True).click()
     expect(
-        history(page).get_by_role("heading", name=what, level=2, exact=True)
+        history(page).get_by_role("heading", name=what, level=1, exact=True)
     ).to_be_visible()
 
 
@@ -274,7 +273,7 @@ def test_i_can_replace_a_decision_and_still_read_the_old_one(
     replaced_by.click()
     expect(
         history(page).get_by_role(
-            "heading", name="One Postgres, a database per service", level=2
+            "heading", name="One Postgres, a database per service", level=1
         )
     ).to_be_visible()
     replaces = fact(page, "Replaces").get_by_role(
@@ -284,7 +283,7 @@ def test_i_can_replace_a_decision_and_still_read_the_old_one(
     expect(history(page).get_by_text("Replaced", exact=True)).to_have_count(0)
 
     # Both stay on the timeline, the old one marked.
-    history(page).get_by_role("navigation", name="Breadcrumb").get_by_role(
+    history(page).get_by_role("navigation", name="Where you are").get_by_role(
         "link", name="History", exact=True
     ).click()
     expect(
@@ -372,7 +371,7 @@ def test_now_and_history_pass_the_accessibility_check(
     assert violations(page) == []
     capture(page, f"memory-now-{theme}")
 
-    choose_section(page, "Memory sections", "History")
+    go_to_page(page, "History")
     add_happened(page, "Took the distributed systems course", year="2021")
     add_happened(page, "Read the Rust book", topic="Rust")
     add_decision(
