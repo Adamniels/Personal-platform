@@ -24,6 +24,13 @@ export {
 	NeedsYouBanner,
 	type NeedsYouBannerProps,
 } from "./needs-you-banner/needs-you-banner";
+export {
+	PageHeader,
+	type PageHeaderKind,
+	type PageHeaderLink,
+	type PageHeaderProps,
+	usePageArrival,
+} from "./page-header/page-header";
 export { Meter, type MeterProps } from "./progress/meter";
 export {
 	Progress,
