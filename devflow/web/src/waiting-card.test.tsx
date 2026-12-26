@@ -64,6 +64,9 @@ function list(cards: CardItem[]): WaitingList {
 		failing_projects: [],
 		setup_projects: [],
 		setup_runs: [],
+		feature_decisions: [],
+		steps: [],
+		later: [],
 		features: [],
 		projects: [
 			{
@@ -171,15 +174,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("a card of Dev flow's that waits", () => {
-	test("is under Pull requests waiting, counted, with what to judge it by", async () => {
+	test("is a row to merge, counted, with what to judge it by", async () => {
 		open([card()]);
 
 		const shown = await item();
-		const region = screen.getByRole("region", {
-			name: /Pull requests waiting/,
-		});
+		const region = screen.getByRole("navigation", { name: "The queue" });
 		expect(
-			within(region).getByRole("link", { name: new RegExp(`^${TITLE} `) }),
+			within(region).getByRole("link", {
+				name: new RegExp(`^${TITLE} .* Merge$`),
+			}),
 		).toBeTruthy();
 		expect(shown.getByText("Waiting for you", { exact: true })).toBeTruthy();
 		expect(shown.getByText("Adamniels/Fodr")).toBeTruthy();

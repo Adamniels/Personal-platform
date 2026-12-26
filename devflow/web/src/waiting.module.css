@@ -1,4 +1,4 @@
-/* The "Waiting for you" tab. Tokens only, design/DESIGN.md. */
+/* The "Needs you" tab. Tokens only, design/DESIGN.md. */
 
 /* The groups, in one column, --space-4 apart as the content column's
  * sections are in section 2 of design/DESIGN.md. */
@@ -593,4 +593,42 @@
 	margin: 0;
 	font-weight: 600;
 	overflow-wrap: anywhere;
+}
+
+/* A row's one word, on the right, as a status label: Stopped in the danger
+ * colours, every other in the needs you colours. */
+.word {
+	flex: none;
+	margin-left: auto;
+	align-self: center;
+}
+
+/* What comes later: the owner's steps that cannot be done yet, a section of
+ * its own under the list, in no count, its rows plain and muted. */
+.later {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	min-width: 0;
+}
+
+.later .laterHeading {
+	margin: 0;
+	color: var(--text-2);
+	font-family: var(--font-ui);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+	font-weight: 600;
+	letter-spacing: normal;
+	text-transform: none;
+}
+
+.laterRow {
+	box-sizing: border-box;
+	display: flex;
+	min-height: var(--row-h);
+	padding: 8px 12px;
+	border: 1px dashed var(--border);
+	border-radius: var(--radius-md);
+	color: var(--text-2);
 }

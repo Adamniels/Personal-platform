@@ -108,7 +108,7 @@ public sealed class SometimesTests
         Assert.Equal($"Decision in #{await Merged.PullNumber(jobs)}: Should every list say when it is empty?", issue.Title);
     }
 
-    /// <summary>A card that waits for a decision shows it on "Waiting for you", whichever report
+    /// <summary>A card that waits for a decision shows it on "Needs you", whichever report
     /// marked it: here the build's, which the fix's report does not repeat.</summary>
     [Fact]
     public async Task AWaitingCardShowsEveryReportsDecisions()

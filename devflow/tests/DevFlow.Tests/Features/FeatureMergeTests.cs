@@ -12,7 +12,7 @@ namespace DevFlow.Tests.Features;
 using Merged = DevFlow.Tests.Merging.Merged;
 
 /// <summary>
-/// The owner merges a feature into the default branch from its page or from "Waiting for you", as
+/// The owner merges a feature into the default branch from its page or from "Needs you", as
 /// himself with his linked token and never as the app, a merge commit naming the head the page
 /// showed. It is offered only when CI passed on that head and the project is not stopped, and the
 /// route refuses everything else before the code host is asked; the dialog reads whether the review

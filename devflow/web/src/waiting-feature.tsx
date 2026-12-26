@@ -1,4 +1,4 @@
-// A feature of Dev flow's own that is the owner's turn, as "Waiting for you" shows it under
+// A feature of Dev flow's own that is the owner's turn, as "Needs you" shows it under
 // "Features ready for your review", in the detail's frame: one that is ready, its latest review
 // approving its head and CI passed there, or one that waits for him with why. Its tiles say whether
 // CI passed on its head, what the review found and how many decisions he has not answered, with

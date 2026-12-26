@@ -1,4 +1,4 @@
-// A card of Dev flow's own whose pull request waits for the owner, as "Waiting for you" shows it
+// A card of Dev flow's own whose pull request waits for the owner, as "Needs you" shows it
 // under "Pull requests waiting", in the detail's frame: where it is, its title,
 // the report's summary, the tiles of the check Dev flow ran, the reviewer's verdict on the commit
 // and the decisions, then why it waits, each decision the agent marked for him, what the reviewer
@@ -90,7 +90,7 @@ export function cardTiles(card: CardItem): Tile[] {
 export const mergeConfirms = (decisions: number) =>
 	`Merging confirms the ${count(decisions, "decision")}`;
 
-/** The confirmation before a card's merge, on "Waiting for you" and on the
+/** The confirmation before a card's merge, on "Needs you" and on the
  * board: the question, the card's title and the commit merged, and how many
  * decisions merging confirms when that is known. */
 export function CardMergeDialog({

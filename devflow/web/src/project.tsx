@@ -160,7 +160,7 @@ export const heldNotice = (held: string): string => {
 		case "paused":
 			return "No work is handed out: you paused it. Continue it at the top of this page";
 		case "stopped":
-			return "No work is handed out: something landed on a branch Dev flow watches, its default branch or a feature's, that Dev flow did not put there. Look at it under Waiting for you, and resume it there";
+			return "No work is handed out: something landed on a branch Dev flow watches, its default branch or a feature's, that Dev flow did not put there. Look at it under Needs you, and resume it there";
 		case "unwatched":
 			return "No work is handed out: Dev flow has not read its default branch in the last five minutes, and starts again once it has";
 		case "claude_login_expired":
@@ -385,7 +385,7 @@ export function ProjectPage({
 	// The board is read once the setup says it is shown, and never while the
 	// project is setting up, when its steps stand in its place. It is read
 	// again every BOARD_EVERY_MS while the tab is visible and when the window
-	// regains focus, as Waiting for you is, so a card that moves shows without
+	// regains focus, as Needs you is, so a card that moves shows without
 	// a reload. Only a read before any answer says it failed: a later one that
 	// fails keeps the board shown, as the Workers card does.
 	const boardShown = setup !== undefined && setup?.state !== "setting_up";

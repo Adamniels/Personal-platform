@@ -51,6 +51,9 @@ function list(own: OwnItem[]): WaitingList {
 		failing_projects: [],
 		setup_projects: [],
 		setup_runs: [],
+		feature_decisions: [],
+		steps: [],
+		later: [],
 		features: [],
 		projects: [
 			{
@@ -143,13 +146,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("a stopped project", () => {
-	test("is under Stopped, counted, with the commit, who and a link", async () => {
+	test("is a row that says Stopped, counted, with the commit, who and a link", async () => {
 		open([stop()]);
 
 		const item = await card();
-		const region = screen.getByRole("region", { name: /Stopped/ });
+		const region = screen.getByRole("navigation", { name: "The queue" });
 		expect(
-			within(region).getByRole("link", { name: new RegExp(`^${TITLE} `) }),
+			within(region).getByRole("link", {
+				name: new RegExp(`^${TITLE} .* Stopped$`),
+			}),
 		).toBeTruthy();
 		expect(item.getByText("Stopped", { exact: true })).toBeTruthy();
 		expect(item.getByText("Adamniels/Personal-platform")).toBeTruthy();

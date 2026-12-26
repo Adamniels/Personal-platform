@@ -1702,7 +1702,7 @@ describe("a project that hands out no work", () => {
 
 		const workers = await panel();
 		await within(workers).findByText(heldNotice("stopped"));
-		expect(heldNotice("stopped")).toContain("Waiting for you");
+		expect(heldNotice("stopped")).toContain("Needs you");
 	});
 
 	test("says when its runs keep failing outside their cards", async () => {

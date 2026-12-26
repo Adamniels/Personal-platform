@@ -113,6 +113,9 @@ function list(
 		failing_projects: failingProjects,
 		setup_projects: [],
 		setup_runs: [],
+		feature_decisions: [],
+		steps: [],
+		later: [],
 		decisions: [],
 	};
 }
@@ -192,11 +195,12 @@ function primaries(within_: ReturnType<typeof within>) {
 		.filter((button: HTMLElement) => /primary/.test(button.className));
 }
 
-/** The tab, once the Stopped group is in its queue; its first item is
- * open. */
+/** The tab, once the stopped item is a row of its list, Stopped its word;
+ * its first item is open. */
 async function stoppedTab() {
 	const tab = within(screen.getByRole("main"));
-	await tab.findByRole("region", { name: "Stopped" });
+	const queue = await tab.findByRole("navigation", { name: "The queue" });
+	await within(queue).findAllByText("Stopped");
 	return tab;
 }
 
@@ -288,7 +292,9 @@ describe("a stopped card", () => {
 			await screen.findByText("Commented on #12; it runs again"),
 		).toBeTruthy();
 		await waitFor(() =>
-			expect(screen.queryByRole("region", { name: "Stopped" })).toBeNull(),
+			expect(
+				screen.queryByRole("navigation", { name: "The queue" }),
+			).toBeNull(),
 		);
 	});
 
@@ -373,7 +379,7 @@ describe("a card or a feature stopped by me", () => {
 		await waitFor(() =>
 			expect(loadWaiting.mock.calls.length).toBeGreaterThan(reads),
 		);
-		expect(await screen.findByText("Nothing waits for you")).toBeTruthy();
+		expect(await screen.findByText("Nothing needs you")).toBeTruthy();
 	});
 
 	test("a card of a feature I stopped offers Run again and no Drop", async () => {
@@ -457,7 +463,7 @@ describe("a card or a feature stopped by me", () => {
 });
 
 describe("a project that cannot run its cards", () => {
-	test("shows under Stopped with its message, counted with the stopped cards", async () => {
+	test("is a row that says Stopped, with its message, beside the stopped cards", async () => {
 		open(list([stopped()], [failing()]));
 
 		const group = await stoppedTab();
@@ -470,14 +476,15 @@ describe("a project that cannot run its cards", () => {
 		expect(
 			project.getByText(/6 runs in a row failed outside their cards/),
 		).toBeTruthy();
-		const heading = screen.getByRole("heading", { name: /Stopped/ });
-		expect(heading.textContent).toContain("2");
+		// A row each, beside the stopped card, both Stopped.
+		const queue = screen.getByRole("navigation", { name: "The queue" });
+		expect(within(queue).getAllByText("Stopped")).toHaveLength(2);
 	});
 
 	test("alone, the list is not empty", async () => {
 		open(list([], [failing()]));
 
 		expect(await stoppedTab()).toBeTruthy();
-		expect(screen.queryByText("Nothing waits for you")).toBeNull();
+		expect(screen.queryByText("Nothing needs you")).toBeNull();
 	});
 });

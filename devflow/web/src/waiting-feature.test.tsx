@@ -57,6 +57,9 @@ function list(
 		failing_projects: [],
 		setup_projects: [],
 		setup_runs: [],
+		feature_decisions: [],
+		steps: [],
+		later: [],
 		features,
 		projects: [
 			{
@@ -195,13 +198,14 @@ function panel() {
 afterEach(cleanup);
 
 describe("features ready for your review", () => {
-	test("a ready feature shows in its own group, with its review and its decisions", async () => {
+	test("a ready feature is a row to merge, with its review and its decisions", async () => {
 		openWith(list([feature()]));
 
-		const group = await panel().findByRole("region", {
-			name: "Features ready for your review",
+		const group = await panel().findByRole("navigation", {
+			name: "The queue",
 		});
-		expect(within(group).getByText("1")).toBeTruthy();
+		// Merge is not offered on it, so its word is Look.
+		expect(within(group).getByText("Look")).toBeTruthy();
 		expect(within(group).getAllByRole("link")).toHaveLength(1);
 		const item = within(await choose("Feeding plan, version 2"));
 		expect(item.getByText("Ready for you")).toBeTruthy();
@@ -289,7 +293,7 @@ describe("features ready for your review", () => {
 		);
 	});
 
-	test("a feature waiting for you shows in the same group, with why", async () => {
+	test("a feature waiting for you is a row of the same kind, with why", async () => {
 		openWith(
 			list([
 				feature({
@@ -306,8 +310,8 @@ describe("features ready for your review", () => {
 			]),
 		);
 
-		const group = await panel().findByRole("region", {
-			name: "Features ready for your review",
+		const group = await panel().findByRole("navigation", {
+			name: "The queue",
 		});
 		expect(within(group).getAllByRole("link")).toHaveLength(1);
 		const item = within(panel().getByRole("article"));
@@ -319,7 +323,7 @@ describe("features ready for your review", () => {
 		expect(item.getByText("Answered")).toBeTruthy();
 	});
 
-	test("the group comes after the pull requests waiting and before what stopped", async () => {
+	test("it comes with the pull requests to merge and before what stopped", async () => {
 		openWith({
 			...list([feature()]),
 			stopped_cards: [
@@ -339,15 +343,14 @@ describe("features ready for your review", () => {
 			],
 		});
 
-		await panel().findByRole("region", {
-			name: "Features ready for your review",
+		const queue = await panel().findByRole("navigation", {
+			name: "The queue",
 		});
 		expect(
-			panel()
-				.getAllByRole("region")
-				.map((region) => region.getAttribute("aria-labelledby"))
-				.map((id) => document.getElementById(id ?? "")?.textContent),
-		).toEqual(["Features ready for your review", "Stopped"]);
+			within(queue)
+				.getAllByRole("link")
+				.map((row) => row.querySelector("span span")?.textContent),
+		).toEqual(["Feeding plan, version 2", "A stopped card"]);
 	});
 
 	test("a hostile title and reason are text", async () => {

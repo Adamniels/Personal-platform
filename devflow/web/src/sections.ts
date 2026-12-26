@@ -14,7 +14,7 @@ export type Section = {
 export const SECTIONS: readonly Section[] = [
 	{
 		key: "waiting",
-		label: "Waiting for you",
+		label: "Needs you",
 		path: "/devflow",
 	},
 	{

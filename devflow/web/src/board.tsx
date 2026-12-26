@@ -112,7 +112,7 @@ const NEVER_FOLDED = new Set(["in_progress", "needs_you"]);
 
 /** How the board acts on a card or a lane: the board's route for every
  * action but merging and sending back, which keep the card's own routes, as
- * "Waiting for you" uses them. Dev flow's API in the page and a test's own in
+ * "Needs you" uses them. Dev flow's API in the page and a test's own in
  * a test. */
 export type BoardActionsApi = {
 	/** Posts `action` on a lane's parent or a card, with its priority for
@@ -331,12 +331,14 @@ export const countOf = (board: Board, key: string): number =>
 
 /** The board's counts as the page's one summary line, "9 cards: 2 being
  * built, 2 need you, 2 queued, 1 in backlog, 2 done.", leaving out a column
- * with none. */
+ * with none. The cards are the lanes'; Needs you is the project's number in
+ * the list of what needs the owner, which counts its decisions too, so it is
+ * not added to them. */
 export function boardSummary(board: Board): string {
 	const [backlog, queued, inProgress, needsYou, done] = COLUMN_KEYS.map((key) =>
 		countOf(board, key),
 	) as [number, number, number, number, number];
-	const total = backlog + queued + inProgress + needsYou + done;
+	const total = board.lanes.reduce((sum, lane) => sum + lane.cards.length, 0);
 	if (total === 0) return "No cards yet.";
 	const parts = [
 		inProgress > 0 ? `${inProgress} being built` : null,
@@ -646,7 +648,7 @@ export function BoardPanel({
 					</ActingContext.Provider>
 				</TabPanel>
 			</Tabs>
-			{/* The same confirmation as a card's merge on "Waiting for you":
+			{/* The same confirmation as a card's merge on "Needs you":
 			    its pull request and base, the commit the board showed, and the
 			    decisions merging confirms. Rendered only while asked for. */}
 			{confirming === null ? null : (
@@ -1093,7 +1095,7 @@ function Cell({
  * feature is not started and has no page, and its line. Told apart from the
  * cards by its stronger border; one in Needs you still takes the accent
  * outline. It offers nothing, so it has no menu and is never dragged: the
- * owner merges a feature from "Waiting for you" or its page. */
+ * owner merges a feature from "Needs you" or its page. */
 function WholeFeatureItem({
 	project,
 	card,

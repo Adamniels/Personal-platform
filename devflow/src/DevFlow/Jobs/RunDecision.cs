@@ -22,7 +22,7 @@ public enum ActedOn
     /// <summary>Dev flow's settings, where the Claude login is given.</summary>
     Settings,
 
-    /// <summary>"Waiting for you".</summary>
+    /// <summary>"Needs you".</summary>
     WaitingForYou,
 
     /// <summary>The project's schedules, the card "When it runs" on its settings page.</summary>

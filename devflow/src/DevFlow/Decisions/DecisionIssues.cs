@@ -9,7 +9,7 @@ namespace DevFlow.Decisions;
 /// <summary>
 /// Opens one issue for each decision recorded with a card Dev flow merged, as the app with a
 /// <see cref="WritePurpose.Post"/> key, labelled with the project's attention label, and records it,
-/// so "Waiting for you" lists it until the owner closes it on GitHub. Before opening, the app's own
+/// so "Needs you" lists it until the owner closes it on GitHub. Before opening, the app's own
 /// open issues with the label are looked at for one whose body names the decision, so an answer
 /// that was lost never opens a second. Nothing is held while the code host answers, and a decision
 /// it did not answer for is tried again on the next minute. It writes, so it lives outside

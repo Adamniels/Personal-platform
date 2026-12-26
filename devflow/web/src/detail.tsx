@@ -1,4 +1,4 @@
-// The one frame every kind of item on "Waiting for you" is shown in, beside the queue: a mono line
+// The one frame every kind of item on "Needs you" is shown in, beside the queue: a mono line
 // of where it is, its status on the right, its title as the hero label, one paragraph of what it
 // is, the kind's tiles and blocks, and its actions last over a line. The panel takes the accent
 // border when the item needs the owner. See "What waits" in devflow/README.md.

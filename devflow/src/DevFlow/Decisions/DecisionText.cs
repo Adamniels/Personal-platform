@@ -66,7 +66,7 @@ public static class DecisionText
         body.Append(CultureInfo.InvariantCulture, $"- **The reviewer's view.** {(decision.ReviewerView is { } view ? Said(view) : "The reviewer gave none.")}\n\n");
         body.Append(CultureInfo.InvariantCulture, $"The card: {Link(decision.CardUrl)}\n");
         body.Append(CultureInfo.InvariantCulture, $"The merged pull request: {Link(decision.PullRequestUrl)}\n\n");
-        body.Append("Whether it stands is yours to judge. A fix is a new card. Close this issue once you have looked; Dev flow lists it on Waiting for you until then.\n\n");
+        body.Append("Whether it stands is yours to judge. A fix is a new card. Close this issue once you have looked; Dev flow lists it on Needs you until then.\n\n");
         body.Append(Marker(decision.Id));
         return body.ToString();
     }

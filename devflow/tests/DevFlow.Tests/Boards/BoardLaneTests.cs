@@ -197,7 +197,7 @@ public sealed class BoardLaneTests
         }
 
         Assert.Equal(
-            [("needs_you", "Approved. Merge it from Waiting for you"), ("in_progress", "Reviewing"), ("queued", "Waits for #11 and #12"), ("backlog", "Waits for its cards"), ("queued", "Waits for #21"), ("done", "Merged · 2 Dec")],
+            [("needs_you", "Approved. Merge it from Needs you"), ("in_progress", "Reviewing"), ("queued", "Waits for #11 and #12"), ("backlog", "Waits for its cards"), ("queued", "Waits for #21"), ("done", "Merged · 2 Dec")],
             board.Lanes.Where(lane => lane.Kind == "feature").Select(lane => (lane.Cards[^1].Column, lane.Cards[^1].Line)));
         Assert.DoesNotContain(board.Lanes[^1].Cards, card => card.WholeFeature);
         Assert.Equal([70, 71], board.Lanes[^1].Cards.Select(card => card.Number));

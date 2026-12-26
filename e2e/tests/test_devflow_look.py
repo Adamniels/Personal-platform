@@ -259,7 +259,7 @@ def read(page: Page, base_url: str, project: str) -> None:
 def open_devflow(page: Page, invite_code: str, base_url: str) -> None:
     register_and_log_in(page, invite_code, base_url)
     page.goto("/devflow")
-    expect(page.get_by_role("heading", level=1)).to_have_text("Waiting for you")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Needs you")
     # The fake's banner comes with its own read, GET /devflow/api/status, and
     # moves the page down when it answers: wait for it, so what is measured
     # is the settled page.
@@ -294,7 +294,7 @@ def test_the_page_names_itself_and_the_menu_marks_it(
     open_devflow(page, invite_code, base_url)
     nav = page.locator("platform-nav")
     # The title says where the page is, and the menu marks it: no crumb.
-    expect(page.get_by_role("heading", level=1)).to_have_text("Waiting for you")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Needs you")
     expect(nav).to_have_attribute("section", "/devflow")
 
     # Going to another page from the menu moves the mark with it, without a
@@ -303,7 +303,7 @@ def test_the_page_names_itself_and_the_menu_marks_it(
     go_to_page(page, "Projects")
     expect(page).to_have_url(f"{base_url}/devflow/projects")
     expect(nav).to_have_attribute("section", "/devflow/projects")
-    go_to_page(page, "Waiting for you")
+    go_to_page(page, "Needs you")
     expect(nav).to_have_attribute("section", "/devflow")
     assert page.evaluate("window.notReloaded === true")
     assert nav.get_attribute("crumb") is None

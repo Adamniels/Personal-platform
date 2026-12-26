@@ -240,7 +240,7 @@ def test_the_home_page_says_when_nothing_waits_in_dev_flow(
     page.goto("/")
 
     card = devflow_card(page)
-    expect(card.locator(".key-fact")).to_have_text("Nothing waits for you")
+    expect(card.locator(".key-fact")).to_have_text("Nothing needs you")
     expect(card).not_to_have_class(re.compile(r"\bneeds-you\b"))
     expect(card.locator(".count")).to_have_count(0)
     expect(card.get_by_text("Not updated for a while")).to_have_count(0)

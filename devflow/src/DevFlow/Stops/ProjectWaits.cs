@@ -39,7 +39,7 @@ public static class ProjectWaits
     public static readonly TimeSpan FurthestReset = TimeSpan.FromDays(8);
 
     /// <summary>How many failures outside a card in a row show on the project's page and on
-    /// "Waiting for you".</summary>
+    /// "Needs you".</summary>
     public const int Shown = 6;
 
     /// <summary>The wait after <paramref name="failures"/> failures in a row: 5 minutes, doubling,
@@ -51,7 +51,7 @@ public static class ProjectWaits
         return TimeSpan.FromMinutes(Math.Min(minutes, Longest.TotalMinutes));
     }
 
-    /// <summary>What the project's page and "Waiting for you" say of a project that cannot run its
+    /// <summary>What the project's page and "Needs you" say of a project that cannot run its
     /// cards.</summary>
     public static string CannotRun(string project, string reason) =>
         string.Create(CultureInfo.InvariantCulture, $"Dev flow cannot run {project}'s cards: {reason}");

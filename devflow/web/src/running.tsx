@@ -313,7 +313,7 @@ export function nextState(card: NextCard): string {
 }
 
 /** Where a card's reason is acted on, or null where it has no place: the
- * card it waits for, "Waiting for you", its project's page, the Projects
+ * card it waits for, "Needs you", its project's page, the Projects
  * tab, whose Connections hold the Claude login, its project's schedules,
  * the card "When it runs" on its settings page, or its daily budget or what
  * it runs on, the card "Usage" there. */

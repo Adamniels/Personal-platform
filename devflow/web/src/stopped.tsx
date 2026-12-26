@@ -1,5 +1,5 @@
 // A project Dev flow stopped because something landed on a branch it watches, its default branch or
-// an open feature's, that Dev flow did not put there, as "Waiting for you" shows it under Stopped:
+// an open feature's, that Dev flow did not put there, as "Needs you" shows it under Stopped:
 // the branch, what landed, who did it and when, with a link to the commit; or, for a feature's
 // branch deleted, that it was, with no commit, since none is left; and "I have looked, resume",
 // behind a confirmation that says resuming accepts it. The commit shown travels with the resume, so

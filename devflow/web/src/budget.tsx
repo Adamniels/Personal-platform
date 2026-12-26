@@ -1,5 +1,5 @@
 // A project's daily budget in tokens, off by default: where it is raised, the card "Usage" on the
-// project's settings page, and the item "Waiting for you" shows under Stopped once the project's
+// project's settings page, and the item "Needs you" shows under Stopped once the project's
 // runs reached it, which says until when nothing new starts and links to the budget. Worked out by
 // Dev flow as the list is read and never stored, so it goes at midnight in the owner's zone or once
 // he raises the budget. See "Settings" under "Cards" and "Stops" in devflow/README.md.
@@ -17,7 +17,7 @@ export const USAGE_ANCHOR = "usage";
 /** Where "Raise the budget" goes: the settings page, at its card. */
 export const budgetPath = (id: string) => `${settingsPath(id)}#${USAGE_ANCHOR}`;
 
-/** What "Raise the budget" says, on "Waiting for you", the project's page
+/** What "Raise the budget" says, on "Needs you", the project's page
  * and Running now. */
 export const RAISE_THE_BUDGET = "Raise the budget";
 
@@ -25,7 +25,7 @@ export const RAISE_THE_BUDGET = "Raise the budget";
  * API key, linking to the same card, where "Runs on" and the cap are. */
 export const CHANGE_HOW_IT_RUNS = "Change how it runs";
 
-/** The item's title on "Waiting for you". */
+/** The item's title on "Needs you". */
 export const budgetTitle = (item: BudgetReachedItem) =>
 	`${item.owner}/${item.project_name} reached its daily budget`;
 

@@ -105,6 +105,9 @@ function openAt(path: string, pauses: PausesApi = RUNS) {
 						failing_projects: [],
 						setup_projects: [],
 						setup_runs: [],
+						feature_decisions: [],
+						steps: [],
+						later: [],
 						features: [],
 						items: [],
 						projects: [],
@@ -160,7 +163,7 @@ afterEach(cleanup);
 
 describe("each page has its own name, and the menu is the way between them", () => {
 	test.each([
-		["/devflow", "Waiting for you"],
+		["/devflow", "Needs you"],
 		["/devflow/running", "Running now"],
 		["/devflow/projects", "Projects"],
 		["/devflow/usage", "Usage and history"],
@@ -186,15 +189,15 @@ describe("each page has its own name, and the menu is the way between them", () 
 	test.each([
 		[
 			"/devflow",
-			"Waiting for you",
-			"Nothing waits for you",
-			"Connect a repository under Projects to see what waits for you.",
+			"Needs you",
+			"Nothing needs you",
+			"Connect a repository under Projects to see what needs you.",
 		],
 		[
 			"/devflow/",
-			"Waiting for you",
-			"Nothing waits for you",
-			"Connect a repository under Projects to see what waits for you.",
+			"Needs you",
+			"Nothing needs you",
+			"Connect a repository under Projects to see what needs you.",
 		],
 		[
 			"/devflow/projects",
@@ -226,7 +229,7 @@ describe("each page has its own name, and the menu is the way between them", () 
 
 		expect(pressMenu("/devflow")).toBe(true);
 		expect(window.location.pathname).toBe("/devflow");
-		expect(title().textContent).toBe("Waiting for you");
+		expect(title().textContent).toBe("Needs you");
 
 		window.history.back();
 		await waitFor(() =>
@@ -236,7 +239,7 @@ describe("each page has its own name, and the menu is the way between them", () 
 
 		window.history.back();
 		await waitFor(() => expect(window.location.pathname).toBe("/devflow"));
-		await waitFor(() => expect(title().textContent).toBe("Waiting for you"));
+		await waitFor(() => expect(title().textContent).toBe("Needs you"));
 	});
 
 	test.each(["/devflow/nonsense", "/devflow/projects/deeper"])(
@@ -246,7 +249,7 @@ describe("each page has its own name, and the menu is the way between them", () 
 
 			expect(title().textContent).toBe("Not found");
 			expect(screen.getByText("There is no such section")).toBeTruthy();
-			const back = screen.getByRole("link", { name: "Go to Waiting for you" });
+			const back = screen.getByRole("link", { name: "Go to Needs you" });
 			expect(back.getAttribute("href")).toBe("/devflow");
 		},
 	);
@@ -386,7 +389,7 @@ describe("everything paused", () => {
 
 	test("nothing paused shows no strip", async () => {
 		openAt("/devflow");
-		await screen.findByText("Nothing waits for you");
+		await screen.findByText("Nothing needs you");
 		await waitFor(() =>
 			expect(screen.queryByText(/Everything is paused/)).toBe(null),
 		);

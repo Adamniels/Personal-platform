@@ -14,7 +14,7 @@ namespace DevFlow.Reading;
 
 /// <summary>
 /// <c>GET /devflow/api/attention</c>, Dev flow's answer to the nav bar: whether something here needs
-/// the caller, and how many things, by page: what waits for the caller on Waiting for you,
+/// the caller, and how many things, by page: what waits for the caller on Needs you,
 /// <c>/devflow</c>, the number on Dev flow's row, and the workers busy on Running now,
 /// <c>/devflow/running</c>. Read from the stored snapshot, the runs and the Claude login alone, as
 /// <c>GET /devflow/api/waiting</c> is, so it answers quickly and never waits on the code host. A
@@ -36,7 +36,7 @@ public static class AttentionEndpoints
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .WithName("getAttention")
             .WithSummary("Whether something needs the caller, and how many, for the nav bar")
-            .WithDescription("Read from what Dev flow stored and never from GitHub. attention is true when count of GET /devflow/api/waiting is above 0, what waits for the caller there, or the caller's Claude login is due for renewal within a month or past it, and false otherwise. counts, left out when it holds nothing, gives a whole number from 1 by the path of the page it belongs to: /devflow, Waiting for you, that same count, and /devflow/running, Running now, busy_workers of GET /devflow/api/running; a page with none is left out, so a Claude login that is due alone is attention true without counts. The nav bar asks it with the session's cookie. Without a valid token, 401 with an empty body.")
+            .WithDescription("Read from what Dev flow stored and never from GitHub. attention is true when count of GET /devflow/api/waiting is above 0, what waits for the caller there, or the caller's Claude login is due for renewal within a month or past it, and false otherwise. counts, left out when it holds nothing, gives a whole number from 1 by the path of the page it belongs to: /devflow, Needs you, that same count, and /devflow/running, Running now, busy_workers of GET /devflow/api/running; a page with none is left out, so a Claude login that is due alone is attention true without counts. The nav bar asks it with the session's cookie. Without a valid token, 401 with an empty body.")
             .Produces(StatusCodes.Status401Unauthorized);
 
         return routes;
@@ -53,14 +53,14 @@ public sealed record Attention(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyDictionary<string, int>? Counts = null)
 {
-    /// <summary>Waiting for you's path, whose number is Dev flow's in the menu.</summary>
+    /// <summary>Needs you's path, whose number is Dev flow's in the menu.</summary>
     public const string WaitingPath = "/devflow";
 
     /// <summary>Running now's path.</summary>
     public const string RunningPath = "/devflow/running";
 
     /// <summary>Whether anything is the owner's to act on, what a waiting list's <c>count</c>
-    /// counts or a Claude login that is due, with that count on Waiting for you and
+    /// counts or a Claude login that is due, with that count on Needs you and
     /// <paramref name="busyWorkers"/> on Running now, each left out when it is 0. So the number on
     /// Dev flow's row is the one its page shows, and never stands beside no dot.</summary>
     public static Attention From(WaitingList list, ClaudeLoginStatus login, int busyWorkers)

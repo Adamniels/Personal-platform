@@ -23,7 +23,7 @@ PARTS = ["Home", "Dev flow", "Review", "Memory"]
 # and Review's and nav.js Memory's.
 PAGES = {
     "Dev flow": [
-        ("Waiting for you", "/devflow"),
+        ("Needs you", "/devflow"),
         ("Running now", "/devflow/running"),
         ("Projects", "/devflow/projects"),
         ("Usage and history", "/devflow/usage"),
@@ -487,7 +487,7 @@ def test_the_menu_works_from_the_keyboard(page: Page, invite_code: str, base_url
     expect(devflow).to_be_focused()
 
     page.keyboard.press("Tab")
-    expect(page_link(page, "Dev flow", "Waiting for you")).to_be_focused()
+    expect(page_link(page, "Dev flow", "Needs you")).to_be_focused()
     page.keyboard.press("Tab")
     running = page_link(page, "Dev flow", "Running now")
     expect(running).to_be_focused()
@@ -668,7 +668,7 @@ def test_the_menu_shows_the_number_on_the_part_and_its_page(
         running = dev_flow_page(page, "/devflow/running")
         expect(waiting.locator(".num")).to_have_text("3")
         expect(running.locator(".num")).to_have_text("2")
-        expect(waiting).to_have_accessible_name("Waiting for you, 3 need you")
+        expect(waiting).to_have_accessible_name("Needs you, 3 need you")
         expect(running).to_have_accessible_name("Running now, 2 busy")
         for each in (waiting, running):
             num = each.locator(".num")
@@ -715,7 +715,7 @@ def test_the_menu_shows_the_number_on_the_part_and_its_page(
         select = page.locator("platform-nav #page-select")
         expect(select.locator("option")).to_have_text(
             [
-                "Waiting for you (3)",
+                "Needs you (3)",
                 "Running now (2)",
                 "Projects",
                 "Usage and history",

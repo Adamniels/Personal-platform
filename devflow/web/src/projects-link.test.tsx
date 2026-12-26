@@ -181,7 +181,7 @@ describe("on the page", () => {
 		github,
 	});
 
-	test("Projects shows the link in Connections above its list, and Waiting for you does not", async () => {
+	test("Projects shows the link in Connections above its list, and Needs you does not", async () => {
 		window.history.pushState(null, "", "/devflow/projects");
 		const answer = Promise.resolve(status({ state: "none", login: null }));
 		render(<App loadStatus={() => answer} projects={NO_PROJECTS} />);
