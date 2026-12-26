@@ -52,6 +52,9 @@ program that calls it: everything else the tabs will show arrives with later sli
   `POST /devflow/api/projects/{id}/cards/{number}/merge`, which merges a card's pull
   request that waits, as the caller on GitHub, see "Acting from the page". Without a valid token,
   `401` with an empty body.
+- `GET /devflow/api/projects/{id}/steps/{number}`, one of the owner's own steps with what its issue
+  says, see "Your step" under "What waits"; it is marked done by the board's `done`. Without a
+  valid token, `401` with an empty body.
 - `GET /devflow/api/projects/{id}/features/{number}`, a feature's whole story so far, and
   `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`, which
   answers a decision of one of its cards fine, "Keep the agent's choice" on its page under Needs
@@ -2412,6 +2415,14 @@ a project" under "What waits", and stores both in one transaction:
   list, waits for the feature to be merged. A step is still read from `project_issues` after its
   feature is merged, until its issue is closed. Why it counts from anyone is "Cards" in `docs/devflow-architecture.md`. A timeline that cannot be read fails the read, as any
   other read does.
+- **A step's text.** A card in `owner_step` keeps what its issue says, `step_text`, its first
+  20,000 characters, `CardStore.StepText`, written at each read and set to null when the card is
+  no longer a step, a run under way or done among them, so a card's own text is never in it; and
+  beside it who wrote it, `step_writers`, its author and then each account that edited it, oldest
+  edit first, `PickedRecord.Writers`. Its page shows the text only while every one of them is a
+  trusted account of the project when the page asks, judged as a card's are, see "Your step"
+  under "What waits". A step that is an issue and no card, one carrying only `owner_task_label`,
+  keeps no text, and its page links to its issue.
 - Its priority is `high` with the label `priority: high`, `low` with `priority: low`, and `none`
   otherwise.
 - `CardStore.Store` merges them into the project's cards: a new card is inserted, one that has not
@@ -2464,6 +2475,8 @@ before the column, until its next read, and such a card is not handed out.
 `migrations/0014_card_pull_requests.sql` adds `pull_request_number` and `pull_request_url`, the
 card's pull request, both or neither, see "The pull request Dev flow opens".
 `migrations/0024_features.sql` adds `feature_id` and `position`, see "Features" below.
+`migrations/0096_step_text.sql` adds `step_text`, at most 20,000 characters, and `step_writers`, a
+`text[]`, both null or neither, for a card in `owner_step` alone, see "A step's text" above.
 
 **Every issue of a project.** The cards are only the labelled issues, and the board needs every
 issue, to show a Backlog and a Done that miss nothing, so each read also lists, as the app, every

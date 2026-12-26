@@ -6470,6 +6470,22 @@
         },
         "type": "object"
       },
+      "StepFeature": {
+        "properties": {
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "title"
+        ],
+        "type": "object"
+      },
       "StepItem": {
         "properties": {
           "feature_number": {
@@ -6509,6 +6525,76 @@
           "title",
           "web_url",
           "feature_number"
+        ],
+        "type": "object"
+      },
+      "StepView": {
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "feature": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StepFeature"
+              }
+            ]
+          },
+          "not_trusted": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "project_name": {
+            "type": "string"
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "waits": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "web_url": {
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "project_name",
+          "owner",
+          "number",
+          "title",
+          "web_url",
+          "feature",
+          "waits",
+          "done",
+          "text",
+          "not_trusted"
         ],
         "type": "object"
       },
@@ -10899,6 +10985,61 @@
           }
         },
         "summary": "Try again on a slot",
+        "tags": [
+          "DevFlow"
+        ]
+      }
+    },
+    "/devflow/api/projects/{id}/steps/{number}": {
+      "get": {
+        "description": "One of the caller's own steps as the board and GET /devflow/api/waiting place it: a card in owner_step, an open issue carrying the owner step label, or such an issue closed, which is done. Its project_id, project_name and owner, its number, title and web_url, its feature, number and title, null for one on its own, waits, what it waits for in words, null when it can be done now and once it is done, done, whether its issue is closed, text, what its issue says, at most 20,000 characters, as of its last read, null for an issue that is no card, once it is done, and while not_trusted names someone, and not_trusted, the first of its author and its editors that is not a trusted account of the project now, null while all are. Read from what Dev flow stored, never from GitHub; text and title are to be shown as text. Marking it done is actOnBoard's done. 404 for a project the caller does not have, or an issue that is none of the caller's steps. Without a valid token, 401 with an empty body.",
+        "operationId": "getStep",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "One of the caller's own steps, with what to do",
         "tags": [
           "DevFlow"
         ]
