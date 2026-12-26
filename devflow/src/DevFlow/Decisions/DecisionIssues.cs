@@ -75,7 +75,7 @@ public sealed partial class DecisionIssues(UserDb database, ICodeHost host, Time
                     return;
                 }
 
-                switch (await host.OpenIssue(userId, key, repository, DecisionText.Title(decision.PullRequestNumber, decision.Chosen), DecisionText.Body(decision), [decision.Label], cancellationToken))
+                switch (await host.OpenIssue(userId, key, repository, DecisionText.Title(decision.PullRequestNumber, DecisionText.Heading(decision)), DecisionText.Body(decision), [decision.Label], cancellationToken))
                 {
                     case WriteResult<Issue>.Written { Value: var issue }:
                         await DecisionStore.Opened(database, userId, decision.Id, issue.Number, issue.Url, Now(), cancellationToken);

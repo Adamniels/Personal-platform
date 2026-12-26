@@ -1920,6 +1920,7 @@ export interface components {
             pull_request_number: number;
             /** Format: uri */
             pull_request_url: string;
+            question: null | string;
             reviewer_view: null | string;
             why: null | string;
         };
@@ -1991,6 +1992,7 @@ export interface components {
             chosen: string;
             /** Format: int32 */
             position: number;
+            question: null | string;
             reviewer_view: null | string;
             /** Format: uuid */
             run_id: string;
@@ -2471,6 +2473,7 @@ export interface components {
         OwnerDecision: {
             alternative: null | string;
             chosen: string;
+            question: null | string;
             why: null | string;
         };
         PauseRequest: {
@@ -2691,6 +2694,7 @@ export interface components {
             alternative: string;
             chosen: string;
             for_owner: boolean;
+            question: null | string;
             why: string;
         };
         /** @enum {unknown} */

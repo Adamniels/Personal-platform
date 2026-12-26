@@ -53,10 +53,10 @@ is now.
 
 Nobody answers a question while you work, so never ask one. Where what is asked, the feature and
 the project's docs leave something open, decide it, going with your own recommendation, and record
-it in the report as a decision: what you chose, the alternative and why. Mark it `for_owner` where
-the owner would want a say: it goes against the feature or the project's docs, it changes what a
-user sees in a way the feature did not plan, or it is a matter of taste where no option is better
-on the merits.
+it in the report as a decision: the question it settles, what you chose, the alternative and why.
+Mark it `for_owner` where the owner would want a say: it goes against the feature or the project's
+docs, it changes what a user sees in a way the feature did not plan, or it is a matter of taste
+where no option is better on the merits.
 
 A finding you think is wrong is not fixed to make it go away: change nothing for it, and argue it
 in `replies`. The next reviewer weighs your reply. A feature that cannot be fixed as asked is not
@@ -79,7 +79,13 @@ a list may be empty:
 - `summary`: what you changed, in two or three sentences.
 - `tasks`: each finding and each of the owner's comments you worked, its `text` in a few words,
   and whether it is `done`.
-- `decisions`: each decision, with `chosen`, `alternative`, `why` and `for_owner`.
+- `decisions`: each decision, with `question`, `chosen`, `alternative`, `why` and `for_owner`.
+  `question` asks the decision as the owner would answer it: one sentence of at most 120
+  characters that ends with a question mark, about what the owner notices or decides, such as
+  "Should Claude be able to drop a card?". It has no file names, no names from the code and no
+  numbers of issues, and is understood by someone who has not read the card. Every decision has
+  one, those not for the owner too. For a decision marked `for_owner`, `chosen`, `alternative` and
+  `why` each start with a plain sentence; the technical detail may follow it.
 - `tests`: each test you wrote or ran, `what` it is and its `result`.
 - `pages`: each page or screen the change affects, its `path`, `why`, and whether you `looked` at
   it yourself. A `path` is literal,

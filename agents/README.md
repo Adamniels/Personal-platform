@@ -257,8 +257,9 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
   latest report's summary, tasks and decisions; every review with its findings and its views on
   the decisions; the fix rounds with the comments they took and the agent's replies; CI's failures
   on the head; and the reading's questions. A feature's story lists its cards with their states and
-  reasons and the decisions they marked for the owner with his answers. Each run with a log says
-  how to read it with `devflow_run_log`.
+  reasons and the decisions they marked for the owner with his answers. A decision is told by the
+  question it was asked as, where its report wrote one. Each run with a log says how to read it
+  with `devflow_run_log`.
 - **`devflow_run_log`** with a `run` pages through `GET /devflow/api/projects/{id}/runs/{run}/log`
   from the oldest, a thousand lines at a time, as Dev flow serves it, and keeps only the newest:
   200 lines, or `lines` up to 1,000, each cut at 2,000 characters and all at about 60,000, older

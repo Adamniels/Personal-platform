@@ -54,6 +54,7 @@ import {
 } from "./ci-failure";
 import { type CiRerun, CiRerunLine } from "./ci-rerun";
 import { CommentBox } from "./comment-box";
+import { asked, headingOf } from "./decision";
 import { short, type Tile, Tiles } from "./detail";
 import own from "./feature.module.css";
 import { confirms, type FeatureMergeApi, MergeFeature } from "./feature-merge";
@@ -939,10 +940,11 @@ function CardLink({ project, card }: { project: string; card: FeatureCard }) {
 	);
 }
 
-/** One decision. Open, an inset: its card's number and title in mono, what
- * was chosen in body large, the alternative and why, the reviewer's view,
+/** One decision. Open, an inset: its card's number and title in mono, its
+ * question in body large, or what was chosen for one stored without, then
+ * what was chosen, the alternative and why, the reviewer's view,
  * and "Fine as it is" and, while its card can be sent back, "Send back #N"
- * with a comment box. Answered, one plain line: its card, what was chosen,
+ * with a comment box. Answered, one plain line: its card, its heading,
  * the answer as a status label and when. */
 function DecisionRow({
 	card,
@@ -986,7 +988,7 @@ function DecisionRow({
 				<span className={own.cardLine}>{of}</span>
 				<span className={own.answeredLine}>
 					<span className={own.answeredChosen}>
-						<Inline text={decision.chosen} />
+						<Inline text={headingOf(decision)} />
 					</span>
 					<Status tone="done">{word}</Status>
 					<span className={own.when}>
@@ -1003,8 +1005,13 @@ function DecisionRow({
 		<li className={own.decision}>
 			<span className={own.cardLine}>{of}</span>
 			<p className={own.chosen}>
-				<Inline text={decision.chosen} />
+				<Inline text={headingOf(decision)} />
 			</p>
+			{asked(decision) ? (
+				<p className={own.because}>
+					Chosen: <Inline text={decision.chosen} />
+				</p>
+			) : null}
 			{decision.alternative.trim() === "" ? null : (
 				<p className={own.because}>
 					Instead of <Inline text={decision.alternative} />
@@ -1055,7 +1062,7 @@ function DecisionRow({
 						busy={busy}
 						busyLabel="Saving…"
 						disabled={mine.busy}
-						aria-label={`Fine as it is: #${card.number}, ${decision.chosen}`}
+						aria-label={`Fine as it is: #${card.number}, ${headingOf(decision)}`}
 						onClick={async () => {
 							setBusy(true);
 							setFailed(false);
@@ -1076,7 +1083,7 @@ function DecisionRow({
 							busy={mine.busy}
 							busyLabel={mine.busyLabel}
 							disabled={busy || link !== "linked" || mine.locked}
-							aria-label={`Send back #${card.number}: ${decision.chosen}`}
+							aria-label={`Send back #${card.number}: ${headingOf(decision)}`}
 							aria-describedby={line === null ? undefined : lineId}
 							onClick={() => setWriting(true)}
 						>

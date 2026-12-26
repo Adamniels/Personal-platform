@@ -179,9 +179,24 @@ def build_a_card(page: Page, base_url: str, devflow_world, project: str) -> None
             "summary": "Added the empty state to the habits list.",
             "tasks": [{"text": "Add the empty state", "done": True}],
             "decisions": [
-                {"chosen": "Show it on every list", "for_owner": True, **decision},
-                {"chosen": "A plain sentence", "for_owner": True, **decision},
-                {"chosen": "No picture", "for_owner": False, **decision},
+                {
+                    "question": "Should every list say when it is empty?",
+                    "chosen": "Show it on every list",
+                    "for_owner": True,
+                    **decision,
+                },
+                {
+                    "question": "Should the empty list say so in words?",
+                    "chosen": "A plain sentence",
+                    "for_owner": True,
+                    **decision,
+                },
+                {
+                    "question": "Should the empty list show a picture?",
+                    "chosen": "No picture",
+                    "for_owner": False,
+                    **decision,
+                },
             ],
             "tests": [{"what": "list.test.tsx", "result": "passed"}],
             "pages": [],

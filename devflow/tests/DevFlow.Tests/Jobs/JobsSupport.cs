@@ -212,7 +212,7 @@ internal sealed class Jobs : IAsyncDisposable
         ["stopped_reason"] = stoppedReason,
         ["summary"] = "Added the empty state to the habits list.",
         ["tasks"] = new JsonArray(new JsonObject { ["text"] = "Add the empty state", ["done"] = true }),
-        ["decisions"] = new JsonArray(new JsonObject { ["chosen"] = "A plain sentence", ["alternative"] = "An illustration", ["why"] = "Nothing else on the page is drawn", ["for_owner"] = false }),
+        ["decisions"] = new JsonArray(new JsonObject { ["question"] = "Should the empty list say so in words?", ["chosen"] = "A plain sentence", ["alternative"] = "An illustration", ["why"] = "Nothing else on the page is drawn", ["for_owner"] = false }),
         ["tests"] = new JsonArray(new JsonObject { ["what"] = "list.test.tsx", ["result"] = "passed" }),
         ["pages"] = new JsonArray(new JsonObject { ["path"] = "/habits", ["why"] = "The empty state shows there", ["looked"] = true }),
         ["pictures"] = new JsonArray(),

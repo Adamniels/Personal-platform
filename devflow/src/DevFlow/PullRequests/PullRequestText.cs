@@ -149,18 +149,27 @@ public static partial class PullRequestText
         }
     }
 
-    /// <summary>A decision as one line: what was chosen, the alternative and why, each a sentence
-    /// and each left out when the agent wrote nothing for it; one marked for the owner begins
-    /// <c>**For you.**</c>.</summary>
-    private static string Decision(ReportDecision decision)
+    /// <summary>A decision as one line, headed by its question in bold where it has one: then what
+    /// was chosen, after <c>Chosen:</c> when a question heads it, the alternative and why, each a
+    /// sentence and each left out when the agent wrote nothing for it; one marked for the owner
+    /// begins <c>**For you.**</c>. A decision stored before decisions had a question is headed by
+    /// what was chosen, as before.</summary>
+    internal static string Decision(ReportDecision decision)
     {
+        ArgumentNullException.ThrowIfNull(decision);
         var parts = new List<string>();
         if (decision.ForOwner)
         {
             parts.Add("**For you.**");
         }
 
-        AddSentence(parts, "", decision.Chosen);
+        var asked = decision.Question is { } question ? Text(question) : "";
+        if (asked.Length > 0)
+        {
+            parts.Add($"**{asked}**");
+        }
+
+        AddSentence(parts, asked.Length > 0 ? "Chosen: " : "", decision.Chosen);
         AddSentence(parts, "Alternative: ", decision.Alternative);
         AddSentence(parts, "Why: ", decision.Why);
         return string.Join(' ', parts);

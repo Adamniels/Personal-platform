@@ -86,6 +86,7 @@ function story(overrides: Partial<CardStory> = {}): CardStory {
 			],
 			decisions: [
 				{
+					question: null,
 					chosen: "Show it on every list",
 					alternative: "Only on habits",
 					why: "The lists look the same",
@@ -1705,9 +1706,27 @@ describe("a card's page tells its story in order", () => {
 		const shown = story();
 		if (shown.report) {
 			shown.report.decisions = [
-				{ chosen: "One", alternative: "", why: "", for_owner: true },
-				{ chosen: "Two", alternative: "", why: "", for_owner: true },
-				{ chosen: "Three", alternative: "", why: "", for_owner: false },
+				{
+					question: null,
+					chosen: "One",
+					alternative: "",
+					why: "",
+					for_owner: true,
+				},
+				{
+					question: null,
+					chosen: "Two",
+					alternative: "",
+					why: "",
+					for_owner: true,
+				},
+				{
+					question: null,
+					chosen: "Three",
+					alternative: "",
+					why: "",
+					for_owner: false,
+				},
 			];
 		}
 		open(() => Promise.resolve(shown));
@@ -1847,18 +1866,21 @@ describe("a card's page tells its story in order", () => {
 		if (shown.report) {
 			shown.report.decisions = [
 				{
+					question: null,
 					chosen: "Name it EmptyList",
 					alternative: "",
 					why: "",
 					for_owner: false,
 				},
 				{
+					question: null,
 					chosen: "Show it on every list",
 					alternative: "Only on habits",
 					why: "The lists look the same",
 					for_owner: true,
 				},
 				{
+					question: null,
 					chosen: "Keep the old test",
 					alternative: "",
 					why: "",
