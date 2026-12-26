@@ -237,6 +237,59 @@ async fn the_nav_passes_each_features_attention_address() {
     db.close().await;
 }
 
+// The pages each feature names, in the registry's order, left out for a
+// feature with none, and nothing of a feature the registry keeps out of the
+// menu, which is reached another way.
+#[tokio::test]
+async fn the_nav_lists_sections_and_leaves_out_a_feature_that_is_not_in_the_menu() {
+    let db = common::TestDb::new().await;
+    let registry = r#"
+        [[feature]]
+        name = "Dev flow"
+        prefix = "/devflow"
+        upstream = "http://127.0.0.1:8084"
+        sections = [
+          { name = "Waiting for you", path = "/devflow" },
+          { name = "Running now", path = "/devflow/running" },
+        ]
+
+        [[feature]]
+        name = "Canary"
+        prefix = "/canary"
+        upstream = "http://127.0.0.1:8081"
+        menu = false
+
+        [[feature]]
+        name = "Desk"
+        prefix = "/desk"
+        upstream = "http://127.0.0.1:9000"
+        menu = true
+        "#;
+    let (addr, state) = serve(db.pool.clone(), registry).await;
+    let token = account(&db.pool, &state, "sections@example.com").await;
+
+    let answer = get(addr, "/api/nav", Some(&token)).await;
+
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let json: serde_json::Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(
+        json["features"],
+        serde_json::json!([
+            {
+                "name": "Dev flow",
+                "path": "/devflow",
+                "sections": [
+                    {"name": "Waiting for you", "path": "/devflow"},
+                    {"name": "Running now", "path": "/devflow/running"},
+                ],
+            },
+            {"name": "Desk", "path": "/desk"},
+        ])
+    );
+
+    db.close().await;
+}
+
 #[tokio::test]
 async fn api_nav_answers_401_without_a_valid_token() {
     let db = common::TestDb::new().await;

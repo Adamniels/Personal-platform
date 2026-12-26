@@ -31,6 +31,26 @@ pub struct Feature {
     /// bar asks whether something there needs the person. The core only
     /// passes it along in `/api/nav` and never calls it.
     pub attention: Option<String>,
+    /// The feature's pages, in the order the menu lists them under it, each
+    /// at its prefix or under it. Empty for a feature with none.
+    #[serde(default)]
+    pub sections: Vec<Section>,
+    /// Whether the menu lists the feature: true unless the file says false,
+    /// as Canary's does, which is reached from the settings page instead.
+    #[serde(default = "in_the_menu")]
+    pub menu: bool,
+}
+
+/// One of a feature's pages, as the menu lists it under the feature.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Section {
+    pub name: String,
+    pub path: String,
+}
+
+fn in_the_menu() -> bool {
+    true
 }
 
 // The file as a whole. Unknown keys are refused here as well as in each
@@ -142,6 +162,18 @@ impl Feature {
                 "icon '{icon}' is not a name of lowercase letters, digits and hyphens"
             ));
         }
+        for (index, section) in self.sections.iter().enumerate() {
+            let at = |reason: String| format!("section {} ({}): {reason}", index + 1, section.name);
+            if section.name.trim().is_empty() {
+                return Err(at("name is empty".into()));
+            }
+            if !is_section_path(&section.path, &self.prefix) {
+                return Err(at(format!(
+                    "path '{}' is not the feature's prefix, {}, or a path under it",
+                    section.path, self.prefix
+                )));
+            }
+        }
         Ok(())
     }
 }
@@ -153,6 +185,25 @@ fn is_icon(icon: &str) -> bool {
         && icon
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+// The feature's prefix itself, or a path under it whose segments are not
+// empty and hold nothing a link would read as more than a path: no query,
+// fragment, escape, space or backslash.
+fn is_section_path(path: &str, prefix: &str) -> bool {
+    if path == prefix {
+        return true;
+    }
+    path.strip_prefix(prefix)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .is_some_and(|rest| {
+            rest.split('/').all(|segment| {
+                !segment.is_empty()
+                    && segment
+                        .bytes()
+                        .all(|b| b.is_ascii_graphic() && !matches!(b, b'?' | b'#' | b'%' | b'\\'))
+            })
+        })
 }
 
 // `/` and one segment, as Caddy matches it: `/canary`, never `/canary/`.
@@ -228,6 +279,8 @@ mod tests {
                     display: Some("/desk/api/display".into()),
                     icon: None,
                     attention: None,
+                    sections: Vec::new(),
+                    menu: true,
                 },
                 Feature {
                     name: "Canary".into(),
@@ -236,6 +289,8 @@ mod tests {
                     display: None,
                     icon: None,
                     attention: None,
+                    sections: Vec::new(),
+                    menu: true,
                 },
             ]
         );
@@ -269,6 +324,8 @@ mod tests {
                     display: None,
                     icon: None,
                     attention: Some("/devflow/api/attention".into()),
+                    sections: Vec::new(),
+                    menu: true,
                 },
                 Feature {
                     name: "Canary".into(),
@@ -277,6 +334,8 @@ mod tests {
                     display: None,
                     icon: None,
                     attention: None,
+                    sections: Vec::new(),
+                    menu: true,
                 },
             ]
         );
@@ -483,6 +542,105 @@ mod tests {
     }
 
     #[test]
+    fn sections_are_read_in_order() {
+        let registry = Registry::parse(
+            r#"
+            [[feature]]
+            name = "Dev flow"
+            prefix = "/devflow"
+            upstream = "http://127.0.0.1:8084"
+            sections = [
+              { name = "Waiting for you", path = "/devflow" },
+              { name = "Running now", path = "/devflow/running" },
+              { name = "Projects", path = "/devflow/projects" },
+            ]
+
+            [[feature]]
+            name = "Canary"
+            prefix = "/canary"
+            upstream = "http://127.0.0.1:8081"
+            menu = false
+            "#,
+        )
+        .unwrap();
+
+        let section = |name: &str, path: &str| Section {
+            name: name.into(),
+            path: path.into(),
+        };
+        let [devflow, canary] = registry.features() else {
+            panic!("{registry:?}");
+        };
+        assert_eq!(
+            devflow.sections,
+            [
+                section("Waiting for you", "/devflow"),
+                section("Running now", "/devflow/running"),
+                section("Projects", "/devflow/projects"),
+            ]
+        );
+        // Left out, a feature has no pages and is in the menu.
+        assert!(devflow.menu);
+        assert_eq!(canary.sections, []);
+        assert!(!canary.menu);
+    }
+
+    #[test]
+    fn a_section_outside_the_features_prefix_is_refused() {
+        let with = |sections: &str| canary_with("", &format!("sections = [{sections}]"));
+        for (case, sections, reason) in [
+            (
+                "another feature's path",
+                r#"{ name = "Desk", path = "/desk" }"#,
+                "feature 1 (Canary): section 1 (Desk): path '/desk'",
+            ),
+            (
+                "a path sharing the prefix's start",
+                r#"{ name = "Ok", path = "/canary" }, { name = "Foo", path = "/canaryfoo" }"#,
+                "section 2 (Foo): path '/canaryfoo'",
+            ),
+            (
+                "a relative path",
+                r#"{ name = "Here", path = "canary/here" }"#,
+                "path 'canary/here'",
+            ),
+            (
+                "an empty segment",
+                r#"{ name = "Here", path = "/canary//here" }"#,
+                "path '/canary//here'",
+            ),
+            (
+                "a trailing slash",
+                r#"{ name = "Here", path = "/canary/" }"#,
+                "path '/canary/'",
+            ),
+            (
+                "a query",
+                r#"{ name = "Here", path = "/canary/x?y=1" }"#,
+                "path '/canary/x?y=1'",
+            ),
+            (
+                "an empty name",
+                r#"{ name = " ", path = "/canary/here" }"#,
+                "section 1 ( ): name is empty",
+            ),
+            (
+                "an unknown key",
+                r#"{ name = "Here", path = "/canary/here", icon = "box" }"#,
+                "unknown field `icon`",
+            ),
+        ] {
+            match Registry::parse(&with(sections)) {
+                Ok(registry) => panic!("{case}: accepted as {registry:?}"),
+                Err(err) => assert!(
+                    err.contains(reason),
+                    "{case}: refused with {err:?}, which does not name {reason:?}"
+                ),
+            }
+        }
+    }
+
+    #[test]
     fn a_validation_error_names_the_feature() {
         let err = Registry::parse(&canary_with("prefix", r#"prefix = "canary""#)).unwrap_err();
         assert!(err.starts_with("feature 1 (Canary): "), "{err}");
@@ -506,6 +664,8 @@ mod tests {
             display: None,
             icon: None,
             attention: None,
+            sections: Vec::new(),
+            menu: true,
         });
         assert_eq!(
             two.summary(),

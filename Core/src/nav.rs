@@ -1,6 +1,6 @@
 //! `GET /api/nav`, what `<platform-nav>` renders: the registered features in
-//! registry order, with the attention address of each that has one, and who
-//! is logged in. The nav renders and links and does
+//! the menu, in registry order, with the pages and the attention address of
+//! each that has them, and who is logged in. The nav renders and links and does
 //! nothing else, so this is all it asks for. See "Navigation" in
 //! High-level/docs/platform-architecture.md.
 
@@ -40,6 +40,16 @@ struct NavFeature {
     // the path along and calls nothing, so no page waits on a feature.
     #[serde(skip_serializing_if = "Option::is_none")]
     attention_url: Option<String>,
+    // The feature's pages, in the registry's order, which the menu lists
+    // under it. Left out for a feature that has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sections: Vec<NavSection>,
+}
+
+#[derive(Debug, Serialize)]
+struct NavSection {
+    name: String,
+    path: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -64,11 +74,22 @@ async fn serve(session: ApiSession, State(state): State<AppState>) -> Response {
             .registry
             .features()
             .iter()
+            // A feature the registry keeps out of the menu, as Canary, is
+            // reached another way, so the nav never hears of it.
+            .filter(|feature| feature.menu)
             .map(|feature| NavFeature {
                 name: feature.name.clone(),
                 path: feature.prefix.clone(),
                 icon: feature.icon.clone(),
                 attention_url: feature.attention.clone(),
+                sections: feature
+                    .sections
+                    .iter()
+                    .map(|section| NavSection {
+                        name: section.name.clone(),
+                        path: section.path.clone(),
+                    })
+                    .collect(),
             })
             .collect(),
         user: NavUser { email },
