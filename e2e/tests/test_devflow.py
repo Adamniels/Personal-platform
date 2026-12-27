@@ -2875,7 +2875,7 @@ def test_board_marks_a_step_done_while_github_is_slow(
     board = page.get_by_role("region", name="Board", exact=True)
     step = _board_card(page, 91)
     _board_column(page, "Needs you")
-    done = step.get_by_role("button", name="Done #91", exact=True)
+    done = step.get_by_role("button", name="Mark as done #91", exact=True)
     expect(done).to_be_visible()
     page.evaluate("document.fonts.ready.then(() => null)")
 
@@ -2939,7 +2939,7 @@ def test_board_shows_done_and_merge_as_buttons(
     card = _board_card(page, CARD)
     step = _board_card(page, 91)
     merge = card.get_by_role("button", name=f"Merge #{CARD}", exact=True)
-    done = step.get_by_role("button", name="Done #91", exact=True)
+    done = step.get_by_role("button", name="Mark as done #91", exact=True)
     # Buttons at both sizes, each beside Open, Merge the page's one primary.
     for button in (
         merge,
@@ -3013,7 +3013,7 @@ def test_board_on_the_phone(page: Page, invite_code: str, base_url: str, devflow
     # Back in Needs you, my step has Done beside Open, each 44px high at
     # least; Done closes it, as the menu's does.
     _board_column(page, "Needs you")
-    done = step.get_by_role("button", name="Done #91", exact=True)
+    done = step.get_by_role("button", name="Mark as done #91", exact=True)
     opened = step.get_by_role("button", name="Open #91", exact=True)
     expect(done).to_be_visible()
     expect(opened).to_be_visible()

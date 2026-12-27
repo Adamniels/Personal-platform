@@ -34,7 +34,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { describe } from "./actions";
+import { describe, type LinkState } from "./actions";
 import { NAV_GO_EVENT, navigate, plainClick } from "./address";
 import type { GetAnswer } from "./api/client";
 import type { components } from "./api/schema";
@@ -213,6 +213,8 @@ export type ProjectPageProps = ProjectApi & {
 	disconnected: () => void;
 	/** The time, in milliseconds since the epoch, workers are judged by. */
 	now: () => number;
+	/** The caller's GitHub link, which the board's Merge needs. */
+	link?: LinkState;
 };
 
 const fullName = (project: Project) => `${project.owner}/${project.name}`;
@@ -232,6 +234,7 @@ export function ProjectPage({
 	id,
 	tab,
 	now,
+	link,
 	disconnected,
 	loadProjects,
 	loadWorkers,
@@ -596,6 +599,8 @@ export function ProjectPage({
 										board={board}
 										api={{ actOnBoard, mergeCard, sendBackCard }}
 										reload={() => rereadBoard.current()}
+										link={link}
+										stopped={workers.list?.held === "stopped"}
 									/>
 								) : null}
 							</div>

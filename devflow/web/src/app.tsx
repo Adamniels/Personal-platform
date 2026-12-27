@@ -660,6 +660,7 @@ function Frame({
 				id={projectOf.id}
 				tab={projectOf.tab}
 				now={now}
+				link={status?.github.state}
 				disconnected={() => navigate(current.path)}
 				{...project}
 			/>

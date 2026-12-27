@@ -7,11 +7,12 @@
 // and are shown as text, the text only while every account that wrote it is trusted. No runs, fix
 // rounds or tokens: no agent works on a step. A feature's decision has its own page in
 // src/decision-page.tsx. See "Your step" in devflow/README.md.
-import { Button, Card as Panel, Status } from "@platform/ui";
+import { Card as Panel, Status } from "@platform/ui";
 import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import { type Acting, pressed, type Said, SaidLine, useActing } from "./acting";
 import type { components } from "./api/schema";
 import { Detail } from "./detail";
+import { MarkDoneButton } from "./owner-actions";
 import { ToProject } from "./page-header";
 import { RichText } from "./rich-text";
 import { linkable, type WaitingList } from "./waiting";
@@ -139,15 +140,13 @@ export function StepBody({
 				offered || github !== null ? (
 					<>
 						{offered ? (
-							<Button
+							<MarkDoneButton
 								kind="primary"
 								busy={markDone.busy}
 								busyLabel={markDone.busyLabel}
-								disabled={markDone.locked}
-								onClick={markDone.press}
-							>
-								Mark as done
-							</Button>
+								locked={markDone.locked}
+								onPress={markDone.press}
+							/>
 						) : null}
 						{github === null ? null : (
 							<a

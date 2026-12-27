@@ -8,6 +8,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { EXPIRED, type LinkState, UNLINKED } from "./actions";
 import { ApiError } from "./api/client";
 import {
 	type Board,
@@ -21,6 +22,7 @@ import {
 } from "./board";
 import styles from "./board.module.css";
 import css from "./board.module.css?raw";
+import { STOPPED_PROJECT } from "./owner-actions";
 
 // jsdom has HTMLDialogElement and its `open` attribute, but neither showModal
 // nor close. These stand in for the browser's, as claude-login.test.tsx's do.
@@ -130,10 +132,21 @@ const actions = (): BoardActionsApi & { reload: () => Promise<void> } => ({
 function renderBoard(
 	board: Board | null | undefined = BOARD,
 	api: ReturnType<typeof actions> = actions(),
+	{
+		link = "linked",
+		stopped = false,
+	}: { link?: LinkState; stopped?: boolean } = {},
 ) {
 	const view = render(
 		<ToastProvider>
-			<BoardPanel project={ID} board={board} api={api} reload={api.reload} />
+			<BoardPanel
+				project={ID}
+				board={board}
+				api={api}
+				reload={api.reload}
+				link={link}
+				stopped={stopped}
+			/>
 		</ToastProvider>,
 	);
 	return {
@@ -141,7 +154,14 @@ function renderBoard(
 		rerender: (next: Board) =>
 			view.rerender(
 				<ToastProvider>
-					<BoardPanel project={ID} board={next} api={api} reload={api.reload} />
+					<BoardPanel
+						project={ID}
+						board={next}
+						api={api}
+						reload={api.reload}
+						link={link}
+						stopped={stopped}
+					/>
 				</ToastProvider>,
 			),
 	};
@@ -452,7 +472,7 @@ describe("the board", () => {
 		const api = actions();
 		render(
 			<ToastProvider>
-				<BoardPanel project={ID} api={api} reload={api.reload} />
+				<BoardPanel project={ID} api={api} reload={api.reload} link="linked" />
 			</ToastProvider>,
 		);
 		expect(screen.queryByRole("region", { name: "Board" })).toBeNull();
@@ -687,8 +707,8 @@ describe("the board on the phone", () => {
 
 		// A step of the owner: Done, secondary, beside Open.
 		const own = within(cell(laneOf("On their own"), "Needs you"));
-		const done = own.getByRole("button", { name: "Done #564" });
-		expect(done.textContent).toBe("Done");
+		const done = own.getByRole("button", { name: "Mark as done #564" });
+		expect(done.textContent).toBe("Mark as done");
 		expect(done.className).toMatch(/secondary/);
 		expect(own.getByRole("button", { name: "Open #564" })).toBeTruthy();
 
@@ -1030,7 +1050,7 @@ describe("acting from the board", () => {
 		openMenu(543);
 		choose("Send back");
 		const box = screen.getByRole("textbox", {
-			name: "What should the developer change in #543?",
+			name: "What should the developer change?",
 		});
 		fireEvent.change(box, { target: { value: "Show it on every list." } });
 		fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -2091,7 +2111,7 @@ describe("an action followed until the board shows it", () => {
 		const request = slow(api);
 		const { rerender } = renderBoard(ACTING, api);
 		const done = within(cardItem(564)).getByRole("button", {
-			name: "Done #564",
+			name: "Mark as done #564",
 		});
 
 		// From the press until the request answers: "Closing…" on its line
@@ -2171,7 +2191,7 @@ describe("an action followed until the board shows it", () => {
 		const request = slow(api);
 		const { rerender } = renderBoard(ACTING, api);
 		const done = within(cardItem(564)).getByRole("button", {
-			name: "Done #564",
+			name: "Mark as done #564",
 		});
 
 		fireEvent.click(done);
@@ -2251,7 +2271,7 @@ describe("an action followed until the board shows it", () => {
 		const api = actions();
 		renderBoard(ACTING, api);
 		const done = within(cardItem(564)).getByRole("button", {
-			name: "Done #564",
+			name: "Mark as done #564",
 		});
 
 		fireEvent.click(done);
@@ -2269,7 +2289,7 @@ describe("an action followed until the board shows it", () => {
 		);
 		expect(within(board()).queryByRole("alert")).toBeNull();
 		expect(lineOf(564)).toBe("Nothing blocks it");
-		expect(done.textContent).toBe("Done");
+		expect(done.textContent).toBe("Mark as done");
 		expect(done.getAttribute("aria-disabled")).toBeNull();
 		expect(menuButton(564).getAttribute("aria-disabled")).toBeNull();
 		const reads = vi.mocked(api.reload).mock.calls.length;
@@ -2284,7 +2304,7 @@ describe("an action followed until the board shows it", () => {
 		const request = slow(api);
 		renderBoard(ACTING, api);
 		const done = within(cardItem(564)).getByRole("button", {
-			name: "Done #564",
+			name: "Mark as done #564",
 		});
 
 		fireEvent.click(done);
@@ -2300,7 +2320,7 @@ describe("an action followed until the board shows it", () => {
 			"Error: GitHub refused the change. GitHub answered 403: Resource not accessible.",
 		);
 		expect(lineOf(564)).toBe("Nothing blocks it");
-		expect(done.textContent).toBe("Done");
+		expect(done.textContent).toBe("Mark as done");
 		expect(done.getAttribute("aria-disabled")).toBeNull();
 		expect(announced()).toBe("");
 		expect(api.reload).not.toHaveBeenCalled();
@@ -2312,7 +2332,7 @@ describe("an action followed until the board shows it", () => {
 		openMenu(543);
 		choose("Send back");
 		const box = screen.getByRole("textbox", {
-			name: "What should the developer change in #543?",
+			name: "What should the developer change?",
 		}) as HTMLTextAreaElement;
 		fireEvent.change(box, { target: { value: "Show it on every list." } });
 		fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -2344,6 +2364,38 @@ describe("an action followed until the board shows it", () => {
 		expect(api.sendBackCard).toHaveBeenCalledTimes(1);
 	});
 
+	test("Merge on the board holds back by the same rules and words as on Needs you", async () => {
+		const merge = () =>
+			within(cell(laneOf("Feature #540"), "Needs you")).getByRole("button", {
+				name: "Merge #543",
+			});
+		const why = () =>
+			document.getElementById(merge().getAttribute("aria-describedby") ?? "")
+				?.textContent;
+		for (const [link, stopped, line] of [
+			["none", false, UNLINKED],
+			["needs_relink", false, EXPIRED],
+			["linked", true, STOPPED_PROJECT],
+		] as const) {
+			const api = actions();
+			renderBoard(ACTING, api, { link, stopped });
+			expect((merge() as HTMLButtonElement).disabled).toBe(true);
+			expect(why()).toBe(line);
+			// Nor does the menu offer it.
+			openMenu(543);
+			expect(screen.queryByRole("menuitem", { name: "Merge" })).toBeNull();
+			fireEvent.click(merge());
+			expect(screen.queryByRole("dialog")).toBeNull();
+			expect(api.mergeCard).not.toHaveBeenCalled();
+			cleanup();
+		}
+
+		// Linked, with the project running: offered, with nothing under it.
+		renderBoard(ACTING);
+		expect((merge() as HTMLButtonElement).disabled).toBe(false);
+		expect(merge().getAttribute("aria-describedby")).toBeNull();
+	});
+
 	test("a send back closes its box once it answered, and says so once the card leaves Needs you", async () => {
 		const api = actions();
 		const { rerender } = renderBoard(ACTING, api);
@@ -2369,7 +2421,8 @@ describe("an action followed until the board shows it", () => {
 			})),
 		});
 		expect(lineOf(543)).toBe("Fixing");
-		expect(screen.getByText("Sent back #543")).toBeTruthy();
+		// Said by its pull request, as Needs you says it.
+		expect(screen.getByText("Sent back #90")).toBeTruthy();
 	});
 
 	test("GitHub not answering reads the board first, and a read that shows the result is success", async () => {

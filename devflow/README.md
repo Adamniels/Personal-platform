@@ -601,7 +601,9 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   "Merge #<pull request> into <base>?", with the card's title, `merge.head_commit`, which it
   posts to `POST /devflow/api/projects/{id}/cards/{number}/merge`, and "This confirms <n>
   decisions the agent made." from `merge.decisions`, as "Needs you" says it. Send back opens the comment box under the card, "What
-  should the developer change in #<n>?", posted to `.../cards/{number}/send-back`. Every action
+  should the developer change?", posted to `.../cards/{number}/send-back`, and says "Sent back
+  #<pull request>" once done, as "Needs you" does. Merge is left out of the menu while the
+  button says why it is held, below. Every action
   is followed until a read shows its result, see "Shown at once": meanwhile its menu button is
   `aria-disabled` and described as "Under way", and "Start feature" is disabled. Once the request
   answers, whatever it answered, the nav bar is asked again, and once more when the result shows.
@@ -678,12 +680,17 @@ as it starts and does not start below 640px, where the menu makes the same moves
   here", in place of its header and its cells.
 - **A card that needs the owner**, in Needs you, carries its main action as a button under its
   tags, on a phone and on a computer alike: Merge when its `actions` hold `merge`, primary on the first such card of the board in its
-  lanes' order and secondary after it, since a page has at most one primary button; Done,
-  secondary, for a step of the owner. Each sits beside a secondary "Open", which opens the card's
-  page, or for an issue that is no card the issue on GitHub in a new tab when its address is
-  https. Each is named with its card's number, as "Merge #<n>", and acts through the same code
-  as the menu: Merge opens the same confirmation, Done posts `done`, each followed as "Shown at
-  once" says. Every button is `--control-h` high, 44px on phone. From 640px they are drawn the
+  lanes' order and secondary after it, since a page has at most one primary button; "Mark as
+  done", secondary, for a step of the owner. Each sits beside a secondary "Open", which opens the
+  card's page, or for an issue that is no card the issue on GitHub in a new tab when its address
+  is https. Each is named with its card's number, as "Merge #<n>" and "Mark as done #<n>", and
+  acts through the same code as the menu: Merge opens the same confirmation, Mark as done posts
+  `done`, each followed as "Shown at once" says. Merge and Mark as done are the components
+  "Needs you" and a step's page draw, `MergeButton` and `MarkDoneButton` in
+  `src/owner-actions.tsx`, so Merge is held by the same rules: disabled, with why under the
+  buttons, while the project is stopped, "The project is stopped: resume it before you merge.",
+  or while GitHub is not linked or its link has expired, with the words "Needs you" says, and
+  disabled with no words before the link is known. Every button is `--control-h` high, 44px on phone. From 640px they are drawn the
   same, wrapping within the card's column, and the menu keeps its items.
 
 A card's page, `src/card.tsx`, is at `/devflow/projects/<id>/cards/<number>`, under Projects, which

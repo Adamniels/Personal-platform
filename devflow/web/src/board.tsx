@@ -71,7 +71,7 @@ import {
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { describe } from "./actions";
+import { describe, type LinkState } from "./actions";
 import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import styles from "./board.module.css";
@@ -79,6 +79,16 @@ import { type StepMark, StepsBar, stateWord } from "./cards";
 import { CommentBox } from "./comment-box";
 import { type Following, NOT_SHOWN, useFollow } from "./follow";
 import { askNavAgain } from "./nav-attention";
+import {
+	canMerge,
+	HeldLine,
+	MarkDoneButton,
+	MergeButton,
+	merged,
+	mergeHeld,
+	SEND_BACK_PROMPT,
+	sentBack,
+} from "./owner-actions";
 import { cardPath, featurePath } from "./sections";
 import { linkable } from "./waiting";
 import { CardMergeDialog } from "./waiting-card";
@@ -447,12 +457,18 @@ export function BoardPanel({
 	board,
 	api,
 	reload,
+	link,
+	stopped = false,
 }: {
 	project: string;
 	board?: Board | null;
 	api: BoardActionsApi;
 	/** Reads the board again. */
 	reload: () => Promise<unknown>;
+	/** The caller's GitHub link, which merging needs, as Needs you reads it. */
+	link: LinkState;
+	/** Whether the project is stopped, which holds every merge back. */
+	stopped?: boolean;
 }) {
 	// The column the owner chose on phone, null until he chooses one. Not
 	// stored: a new read keeps it, a new visit starts again.
@@ -573,6 +589,8 @@ export function BoardPanel({
 
 	const acting: Acting = {
 		primaryMerge: board ? firstMerge(board) : null,
+		link,
+		stopped,
 		busy: (number) => under.has(number),
 		pending: (number) => under.get(number)?.words ?? null,
 		doing: (number) => under.get(number)?.what.action ?? null,
@@ -593,16 +611,18 @@ export function BoardPanel({
 			);
 		},
 		confirm: (card, merge) => {
-			if (!under.has(card.number)) setConfirming({ card, merge });
+			if (!under.has(card.number) && canMerge(link, stopped))
+				setConfirming({ card, merge });
 		},
 		writing,
 		write: setWriting,
 		sendBack: async (number, comment) => {
+			const found = board ? findOn(board, number)?.card : null;
 			const sent = await acted(
 				number,
 				{ action: "send_back", lane: false },
 				() => api.sendBackCard(project, number, comment),
-				`Sent back #${number}`,
+				sentBack(found?.merge?.pull_request_number ?? number),
 			);
 			if (sent) setWriting(null);
 			return sent;
@@ -616,7 +636,7 @@ export function BoardPanel({
 			card.number,
 			{ action: "merge", lane: false },
 			() => api.mergeCard(project, card.number, merging.head_commit),
-			`Merged #${merging.pull_request_number}`,
+			merged(merging.pull_request_number),
 		);
 		setConfirming(null);
 	}
@@ -705,6 +725,10 @@ type Acting = {
 	/** The card whose Merge button is primary on phone, the first one of the
 	 * page, since a page has at most one primary button; null when none. */
 	primaryMerge: number | null;
+	/** The caller's GitHub link and whether the project is stopped, which
+	 * hold a merge back, by `mergeHeld`. */
+	link: LinkState;
+	stopped: boolean;
 	/** Whether an action on #number is under way. */
 	busy: (number: number) => boolean;
 	/** The line a card shows, or the state a lane says, while an action on
@@ -1242,7 +1266,11 @@ function CardItem({
 					actions={card.actions}
 					tags={card.tags}
 					webUrl={card.web_url}
-					merge={merge === null ? undefined : () => acting.confirm(card, merge)}
+					merge={
+						merge === null || !canMerge(acting.link, acting.stopped)
+							? undefined
+							: () => acting.confirm(card, merge)
+					}
 				/>
 			</div>
 			<CardLink
@@ -1270,7 +1298,7 @@ function CardItem({
 			<CardButtons project={project} card={card} />
 			{acting.writing === card.number ? (
 				<CommentBox
-					label={`What should the developer change in #${card.number}?`}
+					label={SEND_BACK_PROMPT}
 					busyLabel={WORDS.send_back}
 					cancel={() => acting.write(null)}
 					send={(comment) => acting.sendBack(card.number, comment)}
@@ -1325,13 +1353,16 @@ function useDrag(
 
 /** A card that needs the owner's main action as a button, at every width:
  * Merge, primary on the first such card of the page and secondary after it,
- * or Done for a step of the owner, secondary; each beside a secondary Open.
+ * held with why under it by the rules Needs you holds it by, or Mark as
+ * done for a step of the owner, secondary; each beside a secondary Open.
+ * Both are the components Needs you and a step's page draw.
  * Both act through the same code as the menu. While Merge or Done is under
  * way, from the button or the menu, its button is busy and says what the
  * card's line says, "Merging…" or "Closing…", then "Updating…"; while any
  * other action is, they are disabled. Nothing for any other card. */
 function CardButtons({ project, card }: { project: string; card: BoardCard }) {
 	const acting = useActing();
+	const heldId = useId();
 	if (card.column !== "needs_you") return null;
 	const merge = mergeOf(card);
 	const done = card.actions.includes("done");
@@ -1345,41 +1376,45 @@ function CardButtons({ project, card }: { project: string; card: BoardCard }) {
 			? () => window.open(card.web_url, "_blank", "noreferrer")
 			: null;
 	return (
-		<div className={styles.cardButtons}>
+		<>
+			<div className={styles.cardButtons}>
+				{merge === null ? null : (
+					<MergeButton
+						primary={acting.primaryMerge === card.number}
+						link={acting.link}
+						stopped={acting.stopped}
+						heldId={heldId}
+						label={`Merge #${card.number}`}
+						busy={doing === "merge"}
+						busyLabel={words}
+						locked={busy && doing !== "merge"}
+						onPress={() => acting.confirm(card, merge)}
+					/>
+				)}
+				{done ? (
+					<MarkDoneButton
+						kind="secondary"
+						label={`Mark as done #${card.number}`}
+						busy={doing === "done"}
+						busyLabel={words}
+						locked={busy && doing !== "done"}
+						onPress={() => acting.act(card.number, "done")}
+					/>
+				) : null}
+				{open === null ? null : (
+					<Button
+						kind="secondary"
+						aria-label={`Open #${card.number}`}
+						onClick={open}
+					>
+						Open
+					</Button>
+				)}
+			</div>
 			{merge === null ? null : (
-				<Button
-					kind={acting.primaryMerge === card.number ? "primary" : "secondary"}
-					aria-label={`Merge #${card.number}`}
-					busy={doing === "merge"}
-					busyLabel={words}
-					disabled={busy && doing !== "merge"}
-					onClick={() => acting.confirm(card, merge)}
-				>
-					Merge
-				</Button>
+				<HeldLine id={heldId} line={mergeHeld(acting.link, acting.stopped)} />
 			)}
-			{done ? (
-				<Button
-					kind="secondary"
-					aria-label={`Done #${card.number}`}
-					busy={doing === "done"}
-					busyLabel={words}
-					disabled={busy && doing !== "done"}
-					onClick={() => acting.act(card.number, "done")}
-				>
-					Done
-				</Button>
-			) : null}
-			{open === null ? null : (
-				<Button
-					kind="secondary"
-					aria-label={`Open #${card.number}`}
-					onClick={open}
-				>
-					Open
-				</Button>
-			)}
-		</div>
+		</>
 	);
 }
 
