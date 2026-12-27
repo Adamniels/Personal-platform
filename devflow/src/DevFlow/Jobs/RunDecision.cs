@@ -6,6 +6,8 @@ using DevFlow.ClaudeLogin;
 using DevFlow.Stops;
 using DevFlow.Watching;
 
+using Npgsql;
+
 using PlatformData;
 
 namespace DevFlow.Jobs;
@@ -479,7 +481,94 @@ public static class RunDecision
             }
 
             var row = await transaction.Connection!.QuerySingleOrDefaultAsync<SituationRow>(new CommandDefinition(
-                $"""
+                SituationSql,
+                new { projectId, workerId, image, watchedSince = WatchStore.WatchedSince(now), seenSince = now - RunStore.Silence },
+                transaction,
+                cancellationToken: cancellationToken));
+            if (row is null)
+            {
+                return (row, null, null, TimeZoneInfo.Utc, null, null);
+            }
+
+            var limited = await Stops.SubscriptionLimits.UntilIn(transaction, now, cancellationToken);
+            return ((SituationRow?)row, await Schedules.ScheduleStore.StateIn(transaction, projectId, now, cancellationToken), await Usage.DailyBudget.ReachedIn(transaction, projectId, now, cancellationToken),
+                await DevFlowTime.ZoneOf(transaction, cancellationToken), limited, await Usage.ApiCap.StateIn(transaction, projectId, limited, now, cancellationToken));
+        }, cancellationToken);
+        return row is null ? null : Situation(row, schedule, budget, zone, limited, onTheKey, now);
+    }
+
+    /// <summary>
+    /// The situation of each of <paramref name="projectIds"/> as the page reads it, as
+    /// <see cref="ReadForPage"/> reads one, in one transaction as the user: the row of every project
+    /// in one query, planned once, every project's budget in one more, and each project's schedules
+    /// and cap on the key in two short ones. A project the user does not have is left out. See
+    /// "Workers" in devflow/README.md.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, ProjectSituation>> ReadForPages(UserDb database, Guid userId, IReadOnlyList<Guid> projectIds, string image, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(projectIds);
+        return await database.InUserTransaction(userId, async transaction =>
+        {
+            // The one row's query, its project the one of each id in turn. Planning it costs far more
+            // than running it, so it is prepared, kept on the connection, with a generic plan, and
+            // planned once per connection rather than on every read of Home.
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                "SET LOCAL plan_cache_mode = force_generic_plan", transaction: transaction, cancellationToken: cancellationToken));
+            await using var command = new NpgsqlCommand(BatchSql, transaction.Connection, transaction);
+            command.Parameters.AddWithValue("projectIds", projectIds.ToArray());
+            command.Parameters.Add(new NpgsqlParameter("workerId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = DBNull.Value });
+            command.Parameters.AddWithValue("image", image);
+            command.Parameters.AddWithValue("watchedSince", WatchStore.WatchedSince(now));
+            command.Parameters.AddWithValue("seenSince", now - RunStore.Silence);
+            await command.PrepareAsync(cancellationToken);
+            List<SituationRow> rows;
+            await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            {
+                rows = [.. reader.Parse<SituationRow>()];
+            }
+
+            var limited = await Stops.SubscriptionLimits.UntilIn(transaction, now, cancellationToken);
+            var zone = await DevFlowTime.ZoneOf(transaction, cancellationToken);
+            var budgets = (await Usage.DailyBudget.AllReachedIn(transaction, now, cancellationToken)).ToDictionary(each => each.ProjectId, each => each.Reached);
+            var situations = new Dictionary<Guid, ProjectSituation>();
+            foreach (var row in rows)
+            {
+                situations[row.ProjectId] = Situation(
+                    row,
+                    await Schedules.ScheduleStore.StateIn(transaction, row.ProjectId, now, cancellationToken),
+                    budgets.GetValueOrDefault(row.ProjectId),
+                    zone,
+                    limited,
+                    await Usage.ApiCap.StateIn(transaction, row.ProjectId, limited, now, cancellationToken),
+                    now);
+            }
+
+            return (IReadOnlyDictionary<Guid, ProjectSituation>)situations;
+        }, cancellationToken);
+    }
+
+    /// <summary>The situation of a project read as <paramref name="row"/>, with its schedules,
+    /// budget and cap on the key, in the user's <paramref name="zone"/>.</summary>
+    private static ProjectSituation Situation(SituationRow row, Schedules.ScheduleState? schedule, WaitReason.BudgetReached? budget, TimeZoneInfo zone, DateTimeOffset? limited, Usage.OnTheKey? onTheKey, DateTimeOffset now)
+    {
+        var setup = row.Version == Protocol.WorkerApi.NoVersion ? SetupGate.NotSetUp
+            : row.Passed ? SetupGate.Checked
+            : row.Due ? SetupGate.CheckDue
+            : row.Checking ? SetupGate.CheckRunning
+            : SetupGate.CheckFailed;
+        var login = row.LoginGivenAt is { } given ? ClaudeLoginStatus.At(Utc(given), now).State : ClaudeLoginState.None;
+        var wait = row.Failures is { } failures
+            ? new ProjectWait(failures, row.Reason!, Utc(row.Since!.Value), TimeZoneInfo.ConvertTime(Utc(row.WaitUntil!.Value), zone), row.UntilReset ?? false)
+            : null;
+        return new ProjectSituation(row.Project, row.Rebuild is not null, WatchStore.Read(row.Hold), wait, setup, row.SetupKind, login, row.WorkerSeen, row.NextKind, row.Version, now, Pauses.Read(row.Pause),
+            schedule is null ? null : Schedules.Schedule.Reason(schedule), row.RunNow, row.RunNowKind, budget, row.RunsOn ?? Projects.RunsOn.Subscription,
+            limited is { } until ? TimeZoneInfo.ConvertTime(until, zone) : null, onTheKey?.Reached);
+    }
+
+    /// <summary>The project's situation for the worker <c>@workerId</c>, or as the page reads it
+    /// with it null, of the project <c>@projectId</c>, as one row: what each gate is kept in.</summary>
+    private static readonly string SituationSql = $"""
                 SELECT p.name AS Project,
                        {Pauses.PauseSql} AS Pause,
                        {Workers.WorkerStore.RebuildSql},
@@ -505,42 +594,18 @@ public static class RunDecision
                     LIMIT 1) w ON true
                 LEFT JOIN project_waits pw ON pw.project_id = p.id
                 WHERE p.id = @projectId AND (@workerId::uuid IS NULL OR w.id IS NOT NULL)
-                """,
-                new { projectId, workerId, image, watchedSince = WatchStore.WatchedSince(now), seenSince = now - RunStore.Silence },
-                transaction,
-                cancellationToken: cancellationToken));
-            if (row is null)
-            {
-                return (row, null, null, TimeZoneInfo.Utc, null, null);
-            }
+                """;
 
-            var limited = await Stops.SubscriptionLimits.UntilIn(transaction, now, cancellationToken);
-            return ((SituationRow?)row, await Schedules.ScheduleStore.StateIn(transaction, projectId, now, cancellationToken), await Usage.DailyBudget.ReachedIn(transaction, projectId, now, cancellationToken),
-                await DevFlowTime.ZoneOf(transaction, cancellationToken), limited, await Usage.ApiCap.StateIn(transaction, projectId, limited, now, cancellationToken));
-        }, cancellationToken);
-        if (row is null)
-        {
-            return null;
-        }
-
-        var setup = row.Version == Protocol.WorkerApi.NoVersion ? SetupGate.NotSetUp
-            : row.Passed ? SetupGate.Checked
-            : row.Due ? SetupGate.CheckDue
-            : row.Checking ? SetupGate.CheckRunning
-            : SetupGate.CheckFailed;
-        var login = row.LoginGivenAt is { } given ? ClaudeLoginStatus.At(Utc(given), now).State : ClaudeLoginState.None;
-        var wait = row.Failures is { } failures
-            ? new ProjectWait(failures, row.Reason!, Utc(row.Since!.Value), TimeZoneInfo.ConvertTime(Utc(row.WaitUntil!.Value), zone), row.UntilReset ?? false)
-            : null;
-        return new ProjectSituation(row.Project, row.Rebuild is not null, WatchStore.Read(row.Hold), wait, setup, row.SetupKind, login, row.WorkerSeen, row.NextKind, row.Version, now, Pauses.Read(row.Pause),
-            schedule is null ? null : Schedules.Schedule.Reason(schedule), row.RunNow, row.RunNowKind, budget, row.RunsOn ?? Projects.RunsOn.Subscription,
-            limited is { } until ? TimeZoneInfo.ConvertTime(until, zone) : null, onTheKey?.Reached);
-    }
+    /// <summary><see cref="SituationSql"/> for each id of <c>@projectIds</c> in turn, as one query.</summary>
+    private static readonly string BatchSql =
+        $"SELECT q.id AS ProjectId, s.* FROM unnest(@projectIds::uuid[]) AS q(id) CROSS JOIN LATERAL ({SituationSql.Replace("@projectId", "q.id", StringComparison.Ordinal)}) s";
 
     private static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
 
     private sealed class SituationRow
     {
+        public Guid ProjectId { get; init; }
+
         public string Project { get; init; } = "";
 
         public string? Pause { get; init; }

@@ -668,13 +668,22 @@ field it is about, which is marked `aria-invalid` and shows the message under it
 "Error". Home, `templates/front.html`, is the title "Home" and one line under it, how many things
 need the person, "3 things need you." or "Nothing needs you right now.", then a row of two cards,
 `.home-row`: "Needs you", wide, in the needs you outline while anything needs the person, and
-"Review", narrow, one column on a phone; later rows go under it. Needs you lists at most three
+"Review", narrow, one column on a phone; the Workers card under it, then any later row. Needs you lists at most three
 things by name, each a row that links to its page under Dev flow's Needs you, its title, what it
 is and where, and the one word on the right, then "Open the whole list"; with none, "Everything is
 done. New things show up here and as a number in the menu." The lines for a stale picture, an
 expired GitHub link and a Claude login that is due stand under it. Review says how many cards are
 due and offers "Start review", the page's one primary, there and disabled with "Nothing due" and
-when the next one comes otherwise. A feature that could not be shown is the empty state in its own
+when the next one comes otherwise. Workers says what every worker does, by project: its header the
+sum, "2 working, 1 free, 1 on hold", then a box per project, wrapping, its name the link to its
+board and "4 cards next" under it, and a row per worker, inset, its first line what it works on,
+"No cards to take", what holds it or what is wrong, the line under it what is done to the card and
+for how long, what waits for the person, or when the hold ends, "Starts by itself today 18:00",
+and its status on the right: working in the running colours, free and on hold in the idle ones, a
+problem in the failed ones, never amber, since a worker never needs the person. Several idle for
+the same reason are one row, "2 workers". At most six boxes show, those with a problem first, then
+those working, and "All projects" leads to the rest; with no project the card is left out. Each
+row leads where it is acted on. A feature that could not be shown is the empty state in its own
 place, the rest of the page as it is. A card's first child is a `header` holding its title, an
 `h2` in the label style rather than a link. The checks every page shares, in `e2e/look.py`, run on each
 of these pages, see "The look checks" in `e2e/README.md`.
@@ -785,7 +794,13 @@ the deadline, `DISPLAY_DEADLINE`, as a parameter so the tests can pass a short o
 **Dev flow and review are the features on Home.** Dev flow's data is "Needs you": `needs`, the
 count of what needs the person, the one number the menu says too, and the first three items of
 its list in the list's order, each a `kind` from a fixed list, its title, project, feature and the
-`path` of its page, with the flags for a stale picture, an expired link and the Claude login. A
+`path` of its page, with the flags for a stale picture, an expired link and the Claude login. Its
+`workers` are each project's workers, as Dev flow works their states out, `WorkerStates` in its
+`src/DevFlow/Jobs/`: names of a state, a reason and what is done, a time in RFC 3339 in the
+offset of the user's zone, which Dev flow holds, and titles, never sentences. The core writes the
+words and says a time as wall clock in the offset it came in, "today 18:00", `WorkerRow` in
+`src/cards.rs`; a state it does not know makes the data not fit, and a reason it does not know
+still shows the worker, on hold. A
 kind is a name, never words to show: the core writes what it is and the word on the right,
 `NeedKind` in `src/cards.rs`, and a kind it does not know makes the data not fit, so the
 placeholder, until both sides learn it. A path not under `/devflow` is drawn without a link, so a

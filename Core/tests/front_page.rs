@@ -114,6 +114,7 @@ fn devflow_data(count: u32, first: Value) -> Value {
         "stale": false,
         "needs_relink": false,
         "claude_login": "ok",
+        "workers": [],
     })
 }
 
@@ -723,4 +724,80 @@ async fn the_backup_line_renders_each_state() {
 
     std::fs::remove_dir_all(&dir).unwrap();
     db.close().await;
+}
+
+fn workers_card(body: &str) -> &str {
+    let at = body
+        .find(r#"<article class="card workers""#)
+        .unwrap_or_else(|| panic!("no workers card: {body}"));
+    let to = at + body[at..].find("</article>").unwrap() + "</article>".len();
+    &body[at..to]
+}
+
+// A worker row as the fixture's are, with its state and where it leads.
+fn worker(state: &str, reason: Option<&str>, path: &str) -> Value {
+    json!({
+        "state": state, "count": 1, "reason": reason, "doing": null, "title": null,
+        "feature": null, "since": null, "until": null, "path": path,
+    })
+}
+
+#[tokio::test]
+async fn home_draws_each_projects_workers() {
+    let db = common::TestDb::new().await;
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../contracts/display/devflow.json")).unwrap();
+    let mut data = devflow_data(0, json!([]));
+    data["workers"] = fixture["workers"].clone();
+    let body = home(&db, data, review_data()).await;
+    let card = workers_card(&body);
+
+    // The sum in the header, then each project by its name, its board and
+    // its cards next, a problem's project first.
+    assert!(card.contains(r#"<h2 id="workers-title">Workers</h2><span class="sum">1 working, 2 free, 1 on hold, 1 with a problem</span>"#), "{card}");
+    assert!(
+        card.contains(
+            r#"<a href="/devflow/projects/01900000-0000-7000-8000-000000000010">habits</a></h3>"#
+        ),
+        "{card}"
+    );
+    assert!(
+        card.contains(r#"<p class="next">4 cards next</p>"#),
+        "{card}"
+    );
+    assert!(card.find(">habits<").unwrap() < card.find(">platform<").unwrap());
+    // Each row leads where it is acted on, its state in its colours.
+    assert!(card.contains(r#"<a class="worker-row" href="/devflow/running"><span class="title">Show the habits list</span><span class="line">Building for "#), "{card}");
+    assert!(
+        card.contains(r#"<span class="status running">Working</span>"#),
+        "{card}"
+    );
+    assert!(card.contains(r#"<span class="title">Not heard from yet</span><span class="status failed">Problem</span>"#), "{card}");
+    assert!(card.contains(r#"<span class="title">No cards to take</span><span class="line">Rotate the keys waits for you</span><span class="count">2 workers</span><span class="status idle">Free</span>"#), "{card}");
+    assert!(card.contains(r#"href="/devflow/projects/01900000-0000-7000-8000-000000000011/settings#settings-schedules"><span class="title">Outside its schedule</span><span class="line">Starts by itself "#), "{card}");
+    assert!(card.contains(r#"<a class="action" href="/devflow/projects">All projects</a>"#));
+    // No amber: a worker never needs the person.
+    assert!(!card.contains("needs-you"), "{card}");
+
+    // A row whose path is not Dev flow's own is drawn without a link.
+    let mut data = devflow_data(0, json!([]));
+    data["workers"] = json!([{ "project": "<b>habits</b>", "path": "https://evil.test", "next": 0,
+        "rows": [worker("free", None, "/review")] }]);
+    let body = home(&db, data, review_data()).await;
+    let card = workers_card(&body);
+    assert!(
+        card.contains("&#60;b&#62;habits&#60;/b&#62;</h3>"),
+        "{card}"
+    );
+    assert!(card.contains(r#"<div class="worker-row"><span class="title">No cards to take</span><span class="status idle">Free</span></div>"#), "{card}");
+    assert!(
+        card.contains("<p class=\"next\">No cards next</p>"),
+        "{card}"
+    );
+
+    // With no project the card is left out.
+    let mut data = devflow_data(0, json!([]));
+    data["projects"] = json!(0);
+    let body = home(&db, data, review_data()).await;
+    assert!(!body.contains("card workers"), "{body}");
 }

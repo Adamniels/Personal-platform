@@ -28,5 +28,65 @@
   "projects": 2,
   "stale": false,
   "needs_relink": false,
-  "claude_login": "ok"
+  "claude_login": "ok",
+  "workers": [
+    {
+      "project": "habits",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000010",
+      "next": 4,
+      "rows": [
+        {
+          "state": "problem",
+          "count": 1,
+          "reason": "not_heard",
+          "doing": null,
+          "title": null,
+          "feature": null,
+          "since": null,
+          "until": null,
+          "path": "/devflow/projects/01900000-0000-7000-8000-000000000010/workers"
+        },
+        {
+          "state": "working",
+          "count": 1,
+          "reason": null,
+          "doing": "building",
+          "title": "Show the habits list",
+          "feature": null,
+          "since": "2026-12-27T10:02:00+01:00",
+          "until": null,
+          "path": "/devflow/running"
+        },
+        {
+          "state": "free",
+          "count": 2,
+          "reason": null,
+          "doing": null,
+          "title": "Rotate the keys",
+          "feature": null,
+          "since": null,
+          "until": null,
+          "path": "/devflow?item=step/01900000-0000-7000-8000-000000000010/11"
+        }
+      ]
+    },
+    {
+      "project": "platform",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000011",
+      "next": 1,
+      "rows": [
+        {
+          "state": "on_hold",
+          "count": 1,
+          "reason": "schedule",
+          "doing": null,
+          "title": null,
+          "feature": null,
+          "since": null,
+          "until": "2026-12-27T18:00:00+01:00",
+          "path": "/devflow/projects/01900000-0000-7000-8000-000000000011/settings#settings-schedules"
+        }
+      ]
+    }
+  ]
 }

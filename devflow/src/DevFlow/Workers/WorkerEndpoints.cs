@@ -3,6 +3,7 @@ using DevFlow.ClaudeLogin;
 using DevFlow.Jobs;
 using DevFlow.Projects;
 using DevFlow.Protocol;
+using DevFlow.Reading;
 using DevFlow.Recipes;
 using DevFlow.Settings;
 using DevFlow.Stops;
@@ -32,10 +33,11 @@ public static class WorkerEndpoints
     {
         ArgumentNullException.ThrowIfNull(routes);
 
-        routes.MapGet("/devflow/api/projects/{id:guid}/workers", async Task<Results<Ok<WorkerList>, ProblemHttpResult>> (Guid id, HttpContext context, [FromServices] WorkerStore store, [FromServices] WorkerImage image, [FromServices] ClaudeLogins logins, [FromServices] ProjectSettingsStore settings, [FromServices] UserDb database, [FromServices] TimeProvider time) =>
+        routes.MapGet("/devflow/api/projects/{id:guid}/workers", async Task<Results<Ok<WorkerList>, ProblemHttpResult>> (Guid id, HttpContext context, [FromServices] WorkerStore store, [FromServices] WorkerImage image, [FromServices] ClaudeLogins logins, [FromServices] ProjectSettingsStore settings, [FromServices] UserDb database, [FromServices] TimeProvider time, [FromServices] WaitingStore waiting) =>
                 await store.List(context.UserId(), id, image.Name, context.RequestAborted) is { } list
                     ? TypedResults.Ok(list with
                     {
+                        Workers = await WithStates(list.Workers, database, context.UserId(), id, image.Name, time.GetUtcNow(), waiting, context.RequestAborted),
                         Held = list.Held ?? Dispatcher.HeldFor(
                             await logins.Status(context.UserId(), context.RequestAborted),
                             (await settings.Get(context.UserId(), id, context.RequestAborted))?.RunsOn ?? RunsOn.Subscription,
@@ -44,7 +46,7 @@ public static class WorkerEndpoints
                     })
                     : NoSuchProject())
             .ReadRoute("listWorkers", "The project's workers",
-                "Every worker that has said hello with a key of one of the project's slots and whose slot is still there, by when it first did, with what it reported, when it was last seen, machine_name, the name of the machine its slot is on, slot_kind, worker, setup or trial, and slot_number, and rebuild: recipe when it runs another version of the recipe than Dev flow last read, base_image when it runs on another base image than the one released, or null; run, the run it holds under way, with kind, card_number, null for a feature's run, a check or a setup's, and feature_number, null for a card's run, a check or a setup's, or null when it holds none; slots, every slot of the project, wanted or not, by machine in the Machines tab's order, then kind and number, each with id, machine_name, kind, worker, setup or trial, number, wanted, and state and problem as its machine program last reported them in sync, state starting, building, rebuilding, replacing, running, waiting or failed and problem what is wrong, both null before the machine first reported the slot; recipe_version, the recipe's version as last read, null before then or when the default branch has none; and held, why the project hands out no work whichever worker asks, the first that applies: all_paused, when the caller paused everything, paused, when the caller paused the project, stopped, when something landed on its default branch that Dev flow did not put there, unwatched, when its default branch has not been read for five minutes, no_claude_login when its user has given no Claude login, claude_login_expired when it is past its renewal, both only for a project whose jobs carry the subscription, on it alone, or continuing on the API key while the caller's subscription is not at its usage limit, or null; cannot_run, once six runs in a row have failed outside their cards, \"Dev flow cannot run <project>'s cards: <the last reason>\", until a run succeeds, or null; and budget, once the project's runs that finished today in the caller's time zone used its daily budget, with used, budget, lifts_at, the next midnight there in its own offset, and sentence, \"Daily budget reached, runs again at <day time>\", the one rule's own, which holds it after a pause and before every other hold in held, or null; and on_the_key, while the project's jobs carry the API key, on it alone or continuing on it while the caller's subscription is at its usage limit, with until, the subscription's reset in the caller's time zone's own offset, null on the key alone, spent, what its runs on the key that finished today cost in US dollars by Claude Code's estimate, cap, its daily cap, sentence, \"Running on the API key until <day time>\" or \"Running on the API key\", and spend, \"<spent> of <cap> USD today\", or null. No key is ever in it. 404 for a project the caller does not have.",
+                "Every worker that has said hello with a key of one of the project's slots and whose slot is still there, by when it first did, with what it reported, when it was last seen, machine_name, the name of the machine its slot is on, slot_kind, worker, setup or trial, and slot_number, and rebuild: recipe when it runs another version of the recipe than Dev flow last read, base_image when it runs on another base image than the one released, or null; run, the run it holds under way, with kind, card_number, null for a feature's run, a check or a setup's, and feature_number, null for a card's run, a check or a setup's, or null when it holds none; doing, its state as Home says it, worked out in one place, for the last worker of its slot, with state, working, free, on_hold or problem, reason, doing, title, feature, since, until and waiting, the page of the item a free worker says waits for the caller, as GET /devflow/api/display's rows have them, or null for an older worker of the same slot; slots, every slot of the project, wanted or not, by machine in the Machines tab's order, then kind and number, each with id, machine_name, kind, worker, setup or trial, number, wanted, and state and problem as its machine program last reported them in sync, state starting, building, rebuilding, replacing, running, waiting or failed and problem what is wrong, both null before the machine first reported the slot; recipe_version, the recipe's version as last read, null before then or when the default branch has none; and held, why the project hands out no work whichever worker asks, the first that applies: all_paused, when the caller paused everything, paused, when the caller paused the project, stopped, when something landed on its default branch that Dev flow did not put there, unwatched, when its default branch has not been read for five minutes, no_claude_login when its user has given no Claude login, claude_login_expired when it is past its renewal, both only for a project whose jobs carry the subscription, on it alone, or continuing on the API key while the caller's subscription is not at its usage limit, or null; cannot_run, once six runs in a row have failed outside their cards, \"Dev flow cannot run <project>'s cards: <the last reason>\", until a run succeeds, or null; and budget, once the project's runs that finished today in the caller's time zone used its daily budget, with used, budget, lifts_at, the next midnight there in its own offset, and sentence, \"Daily budget reached, runs again at <day time>\", the one rule's own, which holds it after a pause and before every other hold in held, or null; and on_the_key, while the project's jobs carry the API key, on it alone or continuing on it while the caller's subscription is at its usage limit, with until, the subscription's reset in the caller's time zone's own offset, null on the key alone, spent, what its runs on the key that finished today cost in US dollars by Claude Code's estimate, cap, its daily cap, sentence, \"Running on the API key until <day time>\" or \"Running on the API key\", and spend, \"<spent> of <cap> USD today\", or null. No key is ever in it. 404 for a project the caller does not have.",
                 StatusCodes.Status404NotFound);
 
         routes.MapPost(WorkerApi.HelloPath, Hello)
@@ -66,6 +68,18 @@ public static class WorkerEndpoints
             .Produces<PushKeyAnswer>(StatusCodes.Status200OK);
 
         return routes;
+    }
+
+    /// <summary>The project's workers, each its slot's last with its state by
+    /// <see cref="WorkerStates"/>, as Home says it, so the two never disagree.</summary>
+    private static async Task<IReadOnlyList<Worker>> WithStates(IReadOnlyList<Worker> workers, UserDb database, Guid userId, Guid projectId, string image, DateTimeOffset now, WaitingStore waiting, CancellationToken cancellationToken)
+    {
+        var states = await WorkerStates.For(database, userId, image, now, DisplayData.WaitingOf(waiting.For(userId, cancellationToken)), cancellationToken, only: projectId);
+        var doing = states
+            .SelectMany(project => project.Slots)
+            .Where(slot => slot.WorkerId is not null)
+            .ToDictionary(slot => slot.WorkerId!.Value, slot => slot.Doing);
+        return [.. workers.Select(worker => worker with { Doing = doing.GetValueOrDefault(worker.Id) })];
     }
 
     /// <summary>The most a worker's text may hold, as the table's checks say.</summary>

@@ -713,9 +713,10 @@ public sealed class WaitingStore(UserDb database, TimeProvider time)
             // from what the board is built from.
             var steps = new List<StepItem>();
             var later = new List<LaterStep>();
+            var boards = await Boards.BoardStore.FactsOf(transaction, [.. projects.Select(project => project.Id)], cancellationToken);
             foreach (var project in projects)
             {
-                if (await Boards.BoardStore.Facts(transaction, project.Id, cancellationToken) is not { } facts)
+                if (!boards.TryGetValue(project.Id, out var facts))
                 {
                     continue;
                 }

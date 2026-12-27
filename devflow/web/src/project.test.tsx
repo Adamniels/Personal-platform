@@ -32,6 +32,7 @@ import {
 	type Slot,
 	type Worker,
 	type WorkerList,
+	wallClock,
 } from "./project";
 import styles from "./project.module.css";
 import css from "./project.module.css?raw";
@@ -119,6 +120,7 @@ const worker = (name: string, lastSeen: string): Worker => ({
 	slot_kind: "worker",
 	slot_number: 1,
 	run: null,
+	doing: { state: "free" },
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -2059,7 +2061,7 @@ describe("the workers", () => {
 		expect(workers.queryByText("No work")).toBeNull();
 	});
 
-	test("a worker says whether it works, is free or is on hold, and why", async () => {
+	test("a worker says what Dev flow says it does, as Home does", async () => {
 		const at = "2026-11-17T11:59:00+00:00";
 		const rows = async () =>
 			within(await screen.findByRole("list", { name: "Workers" }))
@@ -2069,55 +2071,64 @@ describe("the workers", () => {
 						?.textContent ?? "",
 					item.querySelector(`.${styles.why}`)?.textContent ?? "",
 				]);
+		const doing = (name: string, state: NonNullable<Worker["doing"]>) => ({
+			...worker(name, at),
+			doing: state,
+		});
+		// The page's clock is 2026-11-17 12:00 UTC, 13:00 an hour east.
 		renderWorkers({
 			list: {
 				workers: [
-					{
-						...worker("card", at),
-						run: { kind: "build", card_number: 12, feature_number: null },
-					},
-					{
-						...worker("feature", at),
-						run: {
-							kind: "feature_review",
-							card_number: null,
-							feature_number: 3,
-						},
-					},
-					{
-						...worker("check", at),
-						run: { kind: "check", card_number: null, feature_number: null },
-					},
-					worker("free", at),
+					doing("card", {
+						state: "working",
+						doing: "building",
+						title: "Show the habits list",
+					}),
+					doing("check", { state: "working", doing: "checking" }),
+					doing("free", { state: "free" }),
+					doing("waits", { state: "free", title: "Rotate the keys" }),
+					doing("paused", { state: "on_hold", reason: "paused" }),
+					doing("schedule", {
+						state: "on_hold",
+						reason: "schedule",
+						until: "2026-11-17T18:00:00+01:00",
+					}),
+					doing("budget", {
+						state: "on_hold",
+						reason: "budget",
+						until: "2026-11-18T00:00:00+01:00",
+					}),
+					doing("later", { state: "on_hold", reason: "from_later" }),
+					doing("quiet", {
+						state: "problem",
+						reason: "not_heard",
+						since: "2026-11-17T10:26:00+01:00",
+					}),
+					doing("failed", { state: "problem", reason: "not_started" }),
 				],
 			},
 		});
 		expect(await rows()).toEqual([
-			["Working", "On card #12"],
-			["Working", "On feature #3"],
-			["Working", "Checking the project's recipe"],
-			["Free", "Waiting for the next card"],
+			["Working", "Building: Show the habits list"],
+			["Working", "Checking: Checking the recipe"],
+			["Free", "No cards to take"],
+			["Free", "Rotate the keys waits for you"],
+			["On hold", "Paused. Until you continue it"],
+			["On hold", "Outside its schedule. Starts by itself today 18:00"],
+			["On hold", "Daily budget reached. Starts by itself tomorrow 00:00"],
+			["On hold", "On hold"],
+			["Problem", "Not heard from since 10:26"],
+			["Problem", "It could not start"],
 		]);
-		cleanup();
+	});
 
-		// Held, a worker with no run is on hold, and says why in short; the
-		// one with a run still works, since that run finishes.
-		renderWorkers({
-			list: {
-				held: "paused",
-				workers: [
-					{
-						...worker("card", at),
-						run: { kind: "build", card_number: 12, feature_number: null },
-					},
-					worker("free", at),
-				],
-			},
-		});
-		expect(await rows()).toEqual([
-			["Working", "On card #12"],
-			["On hold", "You paused the project"],
-		]);
+	test("a time is wall clock in the offset Dev flow sent it in", () => {
+		const now = Date.parse("2026-12-27T12:00:00+01:00");
+		expect(wallClock("2026-12-27T18:00:00+01:00", now)).toBe("today 18:00");
+		expect(wallClock("2026-12-28T00:00:00+01:00", now)).toBe("tomorrow 00:00");
+		expect(wallClock("2026-12-30T09:30:00+01:00", now)).toBe("Wed 09:30");
+		expect(wallClock("2027-01-05T00:00:00+01:00", now)).toBe("5 Jan 00:00");
+		expect(wallClock("2026-12-27T10:26:00+01:00", now, false)).toBe("10:26");
 	});
 
 	test("one on an old recipe or base image says its machine rebuilds it", async () => {
@@ -2127,10 +2138,12 @@ describe("the workers", () => {
 					{
 						...worker("old-recipe", "2026-11-17T11:59:00+00:00"),
 						rebuild: "recipe",
+						doing: { state: "on_hold", reason: "rebuild" },
 					},
 					{
 						...worker("old-base", "2026-11-17T11:59:00+00:00"),
 						rebuild: "base_image",
+						doing: { state: "on_hold", reason: "rebuild" },
 					},
 					worker("current", "2026-11-17T11:59:00+00:00"),
 				],
@@ -2173,6 +2186,7 @@ describe("the workers", () => {
 						slot_kind: "worker",
 						slot_number: 2,
 						rebuild: "recipe",
+						doing: { state: "on_hold", reason: "rebuild" },
 					},
 					{
 						...worker("fodr-setup", "2026-11-17T11:59:00+00:00"),
@@ -2180,6 +2194,7 @@ describe("the workers", () => {
 						slot_kind: "setup",
 						slot_number: 1,
 						rebuild: "base_image",
+						doing: { state: "on_hold", reason: "rebuild" },
 					},
 					{
 						...worker("fodr-trial", "2026-11-17T11:59:00+00:00"),

@@ -978,7 +978,6 @@ function WorkersPanel({
 										key={worker.id}
 										worker={worker}
 										project={project}
-										list={list}
 										now={at}
 									/>
 								))}
@@ -1010,7 +1009,6 @@ function WorkersPanel({
 													key={worker.id}
 													worker={worker}
 													project={project}
-													list={list}
 													now={at}
 													details
 												/>
@@ -1356,60 +1354,139 @@ function SlotRow({ slot, retry }: { slot: Slot; retry: () => Promise<void> }) {
 	);
 }
 
-/** Why no work is handed out, as a worker's row says it, by the list's
- * held; the whole sentence stands above the tabs. */
-const HOLD_REASONS: Record<string, string> = {
-	all_paused: "You paused everything",
-	paused: "You paused the project",
-	stopped: "Something landed on a branch Dev flow watches",
-	unwatched: "Dev flow has not read the default branch lately",
-	claude_login_expired: "Your Claude login is past its renewal",
-	no_claude_login: "No Claude login is given",
+/** What holds a worker, by the reason Dev flow names, and how the hold ends
+ * when it has no time of its own: the same words Home says. */
+const HOLDS: Record<string, { what: string; ends: string | null }> = {
+	all_paused: { what: "Everything is paused", ends: "Until you continue it" },
+	paused: { what: "Paused", ends: "Until you continue it" },
+	schedule: { what: "Outside its schedule", ends: "No schedule is on" },
+	budget: { what: "Daily budget reached", ends: null },
+	usage_limit: { what: "At Claude's usage limit", ends: null },
+	api_cap: { what: "API key spend reached for today", ends: null },
+	no_claude_login: { what: "No Claude login", ends: "Until you give one" },
+	claude_login_expired: {
+		what: "The Claude login has expired",
+		ends: "Until you give a new one",
+	},
+	stopped: {
+		what: "Something landed that Dev flow did not put there",
+		ends: "Until you resume it",
+	},
+	unwatched: {
+		what: "Its default branch has not been read lately",
+		ends: "Starts by itself",
+	},
+	cannot_run: { what: "Dev flow cannot run its cards", ends: null },
+	setup: { what: "It needs setting up", ends: "Until it is set up" },
+	checking: { what: "Its recipe is being checked", ends: "Starts by itself" },
+	rebuild: { what: "Being built again", ends: "Starts by itself" },
+	starting: { what: "Starting", ends: "Starts by itself" },
 };
 
+/** What a working worker does to its card, by the name Dev flow sends. */
+const DOINGS: Record<string, string> = {
+	reading: "Reading",
+	building: "Building",
+	checking: "Checking",
+	reviewing: "Reviewing",
+	fixing: "Fixing",
+	joining_changes: "Joining changes",
+};
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** A time Dev flow sent in the user's zone's offset, as wall clock there:
+ * "18:00", "today 18:00", "tomorrow 00:00", a weekday within the week, or a
+ * date, from `now`, as Home says it. */
+export function wallClock(at: string, now: number, withDay = true): string {
+	const offset = /([+-])(\d\d):(\d\d)$/.exec(at);
+	const shift = offset
+		? (offset[1] === "-" ? -1 : 1) *
+			(Number(offset[2]) * 60 + Number(offset[3])) *
+			60_000
+		: 0;
+	const there = new Date(Date.parse(at) + shift);
+	const today = new Date(now + shift);
+	const clock = `${String(there.getUTCHours()).padStart(2, "0")}:${String(there.getUTCMinutes()).padStart(2, "0")}`;
+	if (!withDay) return clock;
+	const days = Math.round(
+		(Date.UTC(there.getUTCFullYear(), there.getUTCMonth(), there.getUTCDate()) -
+			Date.UTC(
+				today.getUTCFullYear(),
+				today.getUTCMonth(),
+				today.getUTCDate(),
+			)) /
+			(24 * 60 * 60 * 1000),
+	);
+	const day =
+		days === 0
+			? "today"
+			: days === 1
+				? "tomorrow"
+				: days > 1 && days < 7
+					? WEEKDAYS[there.getUTCDay()]
+					: `${there.getUTCDate()} ${new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(there)}`;
+	return `${day} ${clock}`;
+}
+
 /** What a worker does, as its row says it: the word of its status, its
- * tone, and why. Quiet for ten minutes, it is not seen; with a run under way
- * it works, on the card or the feature it names, even while the project is
- * held, since that run finishes; needing building again, or with the
- * project held, it is on hold, and why; and else it is free. */
+ * tone, and why, from the state Dev flow works out for Home too, so the two
+ * never differ. Working in the running colours, free and on hold in the idle
+ * ones, a problem in the failed ones; never amber, since a worker never needs
+ * you. An older worker of the same slot, which has no state, is not seen. */
 export function workerState(
 	worker: Worker,
 	project: string,
-	list: Pick<WorkerList, "held" | "budget">,
 	now: number,
 ): { word: string; tone: StatusTone; why: string | null } {
-	if (now - Date.parse(worker.last_seen_at) >= QUIET_MS)
-		return { word: "Not seen", tone: "idle", why: null };
-	const run = worker.run;
-	if (run)
-		return {
-			word: "Working",
-			tone: "running",
-			why:
-				run.card_number !== null
-					? `On card #${run.card_number}`
-					: run.feature_number !== null
-						? `On feature #${run.feature_number}`
-						: run.kind === "check"
-							? "Checking the project's recipe"
-							: "Setting the project up",
-		};
-	if (worker.rebuild)
-		return {
-			word: "On hold",
-			tone: "idle",
-			why: rebuildNotice(project, worker.rebuild),
-		};
-	const budget = list.budget && !PAUSED.includes(list.held ?? "");
-	if (budget)
-		return { word: "On hold", tone: "idle", why: "Its daily budget is used" };
-	if (list.held)
-		return {
-			word: "On hold",
-			tone: "idle",
-			why: HOLD_REASONS[list.held] ?? "No work is handed out",
-		};
-	return { word: "Free", tone: "idle", why: "Waiting for the next card" };
+	const doing = worker.doing;
+	if (!doing) return { word: "Not seen", tone: "idle", why: null };
+	switch (doing.state) {
+		case "working": {
+			const what = DOINGS[doing.doing ?? ""] ?? "Running";
+			const title =
+				doing.title ??
+				(doing.doing === "checking"
+					? "Checking the recipe"
+					: "Setting the project up");
+			return { word: "Working", tone: "running", why: `${what}: ${title}` };
+		}
+		case "free":
+			return {
+				word: "Free",
+				tone: "idle",
+				why: doing.title ? `${doing.title} waits for you` : "No cards to take",
+			};
+		case "problem":
+			return {
+				word: "Problem",
+				tone: "failed",
+				why:
+					doing.reason === "not_started"
+						? "It could not start"
+						: doing.since
+							? `Not heard from since ${wallClock(doing.since, now, false)}`
+							: "Not heard from yet",
+			};
+		default: {
+			// Built again, its machine says why: a new recipe or base image.
+			if (doing.reason === "rebuild" && worker.rebuild)
+				return {
+					word: "On hold",
+					tone: "idle",
+					why: rebuildNotice(project, worker.rebuild),
+				};
+			const hold = HOLDS[doing.reason ?? ""];
+			const until = doing.until
+				? `${doing.reason === "cannot_run" ? "Tries again" : "Starts by itself"} ${wallClock(doing.until, now)}`
+				: (hold?.ends ?? null);
+			return {
+				word: "On hold",
+				tone: "idle",
+				why: [hold?.what ?? "On hold", until].filter(Boolean).join(". "),
+			};
+		}
+	}
 }
 
 /** A worker as an inset row: its machine and its slot there, whether it
@@ -1420,19 +1497,17 @@ export function workerState(
 function WorkerRow({
 	worker,
 	project,
-	list,
 	now,
 	details = false,
 }: {
 	worker: Worker;
 	project: string;
-	list: WorkerList;
 	now: number;
 	details?: boolean;
 }) {
 	const seen = Date.parse(worker.last_seen_at);
 	const quiet = now - seen >= QUIET_MS;
-	const state = workerState(worker, project, list, now);
+	const state = workerState(worker, project, now);
 	return (
 		<li className={styles.worker}>
 			<span className={styles.slotLine}>

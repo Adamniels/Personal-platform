@@ -99,6 +99,14 @@ impl Home {
         }
     }
 
+    /// Dev flow's card, when it was read.
+    pub fn devflow(&self) -> Option<&DevFlowCard> {
+        match &self.needs {
+            Some(Card::DevFlow(devflow)) => Some(devflow),
+            _ => None,
+        }
+    }
+
     /// Whether Home has nothing at all to show.
     pub fn is_empty(&self) -> bool {
         self.needs.is_none() && self.review.is_none() && self.others.is_empty()
@@ -176,6 +184,8 @@ pub struct DevFlowCard {
     pub needs_relink: bool,
     /// Where the user's Claude login stands.
     pub claude_login: ClaudeLogin,
+    /// Each project's workers, in the order the projects were connected.
+    pub workers: Vec<WorkerBox>,
 }
 
 /// What needs the person, as Dev flow counts it: the number the menu says,
@@ -230,14 +240,7 @@ impl Need {
     /// and the row is drawn without one. No scheme, no other host, no
     /// backslash, no `..`, nothing but printable ASCII.
     pub fn href(&self) -> Option<&str> {
-        let path = self.path.as_str();
-        let rest = path.strip_prefix(DEVFLOW_PAGES)?;
-        let under = rest.is_empty() || rest.starts_with('/') || rest.starts_with('?');
-        let plain = path.bytes().all(|byte| byte.is_ascii_graphic()) && !path.contains('\\');
-        let climbs = path
-            .split(['/', '?', '#', '&', '='])
-            .any(|segment| segment == "..");
-        (under && plain && !climbs && !path.starts_with("//")).then_some(path)
+        devflow_href(&self.path)
     }
 
     /// The line under the title: what it is, then where, its feature and its
@@ -350,6 +353,50 @@ pub enum ClaudeLogin {
 }
 
 impl DevFlowCard {
+    /// The projects Home shows, at most six: those with a problem first,
+    /// then those working, then the rest, each in the order Dev flow sent.
+    pub fn worker_boxes(&self) -> Vec<&WorkerBox> {
+        let rank = |each: &WorkerBox| {
+            if each.has(WorkerState::Problem) {
+                0
+            } else if each.has(WorkerState::Working) {
+                1
+            } else {
+                2
+            }
+        };
+        let mut boxes: Vec<&WorkerBox> = self.workers.iter().collect();
+        boxes.sort_by_key(|each| rank(each));
+        boxes.truncate(BOXES_SHOWN);
+        boxes
+    }
+
+    /// The workers card's sum, "2 working, 1 free, 1 on hold", over every
+    /// project, each state said only when a worker is in it.
+    pub fn workers_line(&self) -> String {
+        let count = |state| {
+            self.workers
+                .iter()
+                .map(|each| each.count(state))
+                .sum::<u32>()
+        };
+        let said: Vec<String> = [
+            (count(WorkerState::Working), "working"),
+            (count(WorkerState::Free), "free"),
+            (count(WorkerState::OnHold), "on hold"),
+            (count(WorkerState::Problem), "with a problem"),
+        ]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, words)| format!("{count} {words}"))
+        .collect();
+        if said.is_empty() {
+            "No worker placed".into()
+        } else {
+            said.join(", ")
+        }
+    }
+
     /// Whether "Needs you" takes the outline of content that needs the
     /// person: something needs them, the link must be renewed, or the
     /// Claude login is due.
@@ -367,6 +414,335 @@ impl DevFlowCard {
             ClaudeLogin::None | ClaudeLogin::Ok => None,
         }
     }
+}
+
+/// How many projects Home shows; "All projects" leads to the rest.
+const BOXES_SHOWN: usize = 6;
+
+/// One project's workers, as Dev flow sends them: its name, its board,
+/// how many of its cards are next, and a row per wanted worker, those idle
+/// for the same reason as one.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerBox {
+    pub project: String,
+    pub path: String,
+    pub next: u32,
+    pub rows: Vec<WorkerRow>,
+}
+
+impl WorkerBox {
+    /// The link to the project's board, by the rule of `Need::href`.
+    pub fn href(&self) -> Option<&str> {
+        devflow_href(&self.path)
+    }
+
+    /// How many cards are next, "4 cards next".
+    pub fn next_line(&self) -> String {
+        match self.next {
+            0 => "No cards next".into(),
+            1 => "1 card next".into(),
+            next => format!("{next} cards next"),
+        }
+    }
+
+    fn has(&self, state: WorkerState) -> bool {
+        self.rows.iter().any(|row| row.state == state)
+    }
+
+    fn count(&self, state: WorkerState) -> u32 {
+        self.rows
+            .iter()
+            .filter(|row| row.state == state)
+            .map(|row| row.count)
+            .sum()
+    }
+}
+
+/// One row of a project's workers: its state, how many workers it is, and
+/// the names and times Dev flow sent, which the words below are written
+/// from.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerRow {
+    pub state: WorkerState,
+    pub count: u32,
+    #[serde(deserialize_with = "present_or_null")]
+    pub reason: Option<WorkerReason>,
+    #[serde(deserialize_with = "present_or_null")]
+    pub doing: Option<Doing>,
+    #[serde(deserialize_with = "present_or_null")]
+    pub title: Option<String>,
+    #[serde(deserialize_with = "present_or_null")]
+    pub feature: Option<String>,
+    #[serde(deserialize_with = "rfc3339_or_null")]
+    pub since: Option<OffsetDateTime>,
+    #[serde(deserialize_with = "rfc3339_or_null")]
+    pub until: Option<OffsetDateTime>,
+    pub path: String,
+}
+
+/// The four states a worker is in. A state not on the list does not read,
+/// as a kind of need does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerState {
+    Working,
+    Free,
+    OnHold,
+    Problem,
+}
+
+impl WorkerState {
+    /// The status label's word.
+    pub fn word(self) -> &'static str {
+        match self {
+            WorkerState::Working => "Working",
+            WorkerState::Free => "Free",
+            WorkerState::OnHold => "On hold",
+            WorkerState::Problem => "Problem",
+        }
+    }
+
+    /// The status label's colours: running for working, idle for free and
+    /// on hold, failed for a problem. Never amber: a worker never needs the
+    /// person, what does is under "Needs you".
+    pub fn tone(self) -> &'static str {
+        match self {
+            WorkerState::Working => "running",
+            WorkerState::Free | WorkerState::OnHold => "idle",
+            WorkerState::Problem => "failed",
+        }
+    }
+}
+
+/// Why a worker is on hold or has a problem. A reason the core does not
+/// know yet reads as `Unknown`, so the worker is still shown, as on hold
+/// with no reason said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerReason {
+    AllPaused,
+    Paused,
+    Schedule,
+    Budget,
+    UsageLimit,
+    ApiCap,
+    NoClaudeLogin,
+    ClaudeLoginExpired,
+    Stopped,
+    Unwatched,
+    CannotRun,
+    Setup,
+    Checking,
+    Rebuild,
+    Starting,
+    NotHeard,
+    NotStarted,
+    #[serde(other)]
+    Unknown,
+}
+
+impl WorkerReason {
+    /// What holds the worker, or what is wrong with it.
+    fn what(self) -> &'static str {
+        match self {
+            WorkerReason::AllPaused => "Everything is paused",
+            WorkerReason::Paused => "Paused",
+            WorkerReason::Schedule => "Outside its schedule",
+            WorkerReason::Budget => "Daily budget reached",
+            WorkerReason::UsageLimit => "At Claude's usage limit",
+            WorkerReason::ApiCap => "API key spend reached for today",
+            WorkerReason::NoClaudeLogin => "No Claude login",
+            WorkerReason::ClaudeLoginExpired => "The Claude login has expired",
+            WorkerReason::Stopped => "Something landed that Dev flow did not put there",
+            WorkerReason::Unwatched => "Its default branch has not been read lately",
+            WorkerReason::CannotRun => "Dev flow cannot run its cards",
+            WorkerReason::Setup => "It needs setting up",
+            WorkerReason::Checking => "Its recipe is being checked",
+            WorkerReason::Rebuild => "Being built again",
+            WorkerReason::Starting => "Starting",
+            WorkerReason::NotHeard => "Not heard from",
+            WorkerReason::NotStarted => "It could not start",
+            WorkerReason::Unknown => "On hold",
+        }
+    }
+
+    /// When a hold with no time of its own ends.
+    fn ends(self) -> Option<&'static str> {
+        match self {
+            WorkerReason::AllPaused | WorkerReason::Paused => Some("Until you continue it"),
+            WorkerReason::Schedule => Some("No schedule is on"),
+            WorkerReason::NoClaudeLogin => Some("Until you give one"),
+            WorkerReason::ClaudeLoginExpired => Some("Until you give a new one"),
+            WorkerReason::Stopped => Some("Until you resume it"),
+            WorkerReason::Setup => Some("Until it is set up"),
+            WorkerReason::Unwatched
+            | WorkerReason::Checking
+            | WorkerReason::Rebuild
+            | WorkerReason::Starting => Some("Starts by itself"),
+            WorkerReason::Budget
+            | WorkerReason::UsageLimit
+            | WorkerReason::ApiCap
+            | WorkerReason::CannotRun
+            | WorkerReason::NotHeard
+            | WorkerReason::NotStarted
+            | WorkerReason::Unknown => None,
+        }
+    }
+}
+
+/// What a working worker does to its card. One the core does not know yet
+/// reads as `Other`, "Running".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    Reading,
+    Building,
+    Checking,
+    Reviewing,
+    Fixing,
+    JoiningChanges,
+    #[serde(other)]
+    Other,
+}
+
+impl Doing {
+    fn word(self) -> &'static str {
+        match self {
+            Doing::Reading => "Reading",
+            Doing::Building => "Building",
+            Doing::Checking => "Checking",
+            Doing::Reviewing => "Reviewing",
+            Doing::Fixing => "Fixing",
+            Doing::JoiningChanges => "Joining changes",
+            Doing::Other => "Running",
+        }
+    }
+}
+
+impl WorkerRow {
+    /// The row's first line: the card it works on, "No cards to take", what
+    /// holds it, or what is wrong.
+    pub fn title(&self) -> String {
+        match self.state {
+            WorkerState::Working => self.title.clone().unwrap_or_else(|| {
+                if self.doing == Some(Doing::Checking) {
+                    "Checking the recipe".into()
+                } else {
+                    "Setting the project up".into()
+                }
+            }),
+            WorkerState::Free => "No cards to take".into(),
+            WorkerState::OnHold => self.reason.unwrap_or(WorkerReason::Unknown).what().into(),
+            WorkerState::Problem => match (self.reason, self.since) {
+                (Some(WorkerReason::NotHeard), Some(since)) => {
+                    format!("Not heard from since {}", clock(since))
+                }
+                (Some(WorkerReason::NotHeard), None) => "Not heard from yet".into(),
+                (Some(reason), _) => reason.what().into(),
+                (None, _) => "Something is wrong".into(),
+            },
+        }
+    }
+
+    /// The line under it: what is done to the card and for how long, what
+    /// waits for the person, or when the hold ends; None when there is
+    /// nothing more to say.
+    pub fn line(&self, now: OffsetDateTime) -> Option<String> {
+        match self.state {
+            WorkerState::Working => {
+                let mut line = self.doing.unwrap_or(Doing::Other).word().to_string();
+                if let Some(since) = self.since {
+                    line.push_str(" for ");
+                    line.push_str(&elapsed(now - since));
+                }
+                if let Some(feature) = &self.feature {
+                    line.push_str(" · ");
+                    line.push_str(feature);
+                }
+                Some(line)
+            }
+            WorkerState::Free => self
+                .title
+                .as_ref()
+                .map(|title| format!("{title} waits for you")),
+            WorkerState::OnHold => {
+                let reason = self.reason.unwrap_or(WorkerReason::Unknown);
+                match self.until {
+                    Some(until) if reason == WorkerReason::CannotRun => {
+                        Some(format!("Tries again {}", when(until, now)))
+                    }
+                    Some(until) => Some(format!("Starts by itself {}", when(until, now))),
+                    None => reason.ends().map(Into::into),
+                }
+            }
+            WorkerState::Problem => None,
+        }
+    }
+
+    /// "2 workers", for a row of more than one.
+    pub fn count_line(&self) -> Option<String> {
+        (self.count > 1).then(|| format!("{} workers", self.count))
+    }
+
+    /// The row's link, where it is acted on, by the rule of `Need::href`.
+    pub fn href(&self) -> Option<&str> {
+        devflow_href(&self.path)
+    }
+}
+
+/// A time's wall clock in its own offset, the person's zone as Dev flow
+/// sent it: "10:26".
+fn clock(at: OffsetDateTime) -> String {
+    format!("{:02}:{:02}", at.hour(), at.minute())
+}
+
+const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// When a time comes, from `now`, both in the time's own offset: "today
+/// 18:00", "tomorrow 00:00", a weekday within the week, and a date further
+/// out.
+fn when(at: OffsetDateTime, now: OffsetDateTime) -> String {
+    let today = now.to_offset(at.offset()).date();
+    let days = (at.date() - today).whole_days();
+    let day = match days {
+        0 => "today".to_string(),
+        1 => "tomorrow".to_string(),
+        2..=6 => WEEKDAYS[usize::from(at.weekday().number_days_from_monday())].to_string(),
+        _ => format!(
+            "{} {}",
+            at.day(),
+            MONTHS[usize::from(u8::from(at.month())) - 1]
+        ),
+    };
+    format!("{day} {}", clock(at))
+}
+
+/// How long a run has gone: "under a minute", "12 min", "1 h 5 min".
+fn elapsed(span: time::Duration) -> String {
+    let minutes = span.whole_minutes();
+    match minutes {
+        ..=0 => "under a minute".into(),
+        1..=59 => format!("{minutes} min"),
+        _ => format!("{} h {} min", minutes / 60, minutes % 60),
+    }
+}
+
+/// A link to one of Dev flow's own pages, `/devflow` or under it, and
+/// nothing else: no scheme, no other host, no backslash, no `..`, nothing
+/// but printable ASCII.
+fn devflow_href(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(DEVFLOW_PAGES)?;
+    let under = rest.is_empty() || rest.starts_with('/') || rest.starts_with('?');
+    let plain = path.bytes().all(|byte| byte.is_ascii_graphic()) && !path.contains('\\');
+    let climbs = path
+        .split(['/', '?', '#', '&', '='])
+        .any(|segment| segment == "..");
+    (under && plain && !climbs && !path.starts_with("//")).then_some(path)
 }
 
 fn rfc3339_or_null<'de, D: Deserializer<'de>>(
@@ -456,7 +832,325 @@ mod tests {
             stale: false,
             needs_relink: false,
             claude_login: ClaudeLogin::Ok,
+            workers: Vec::new(),
         }
+    }
+
+    fn at(text: &str) -> OffsetDateTime {
+        OffsetDateTime::parse(text, &Rfc3339).unwrap()
+    }
+
+    // The fixture's workers, as contracts/display/devflow.json has them.
+    fn fixture_workers() -> Vec<WorkerBox> {
+        let habits = "/devflow/projects/01900000-0000-7000-8000-000000000010";
+        let platform = "/devflow/projects/01900000-0000-7000-8000-000000000011";
+        vec![
+            WorkerBox {
+                project: "habits".into(),
+                path: habits.into(),
+                next: 4,
+                rows: vec![
+                    WorkerRow {
+                        reason: Some(WorkerReason::NotHeard),
+                        path: format!("{habits}/workers"),
+                        ..row(WorkerState::Problem)
+                    },
+                    WorkerRow {
+                        doing: Some(Doing::Building),
+                        title: Some("Show the habits list".into()),
+                        since: Some(at("2026-12-27T10:02:00+01:00")),
+                        path: "/devflow/running".into(),
+                        ..row(WorkerState::Working)
+                    },
+                    WorkerRow {
+                        count: 2,
+                        title: Some("Rotate the keys".into()),
+                        path: "/devflow?item=step/01900000-0000-7000-8000-000000000010/11".into(),
+                        ..row(WorkerState::Free)
+                    },
+                ],
+            },
+            WorkerBox {
+                project: "platform".into(),
+                path: platform.into(),
+                next: 1,
+                rows: vec![WorkerRow {
+                    reason: Some(WorkerReason::Schedule),
+                    until: Some(at("2026-12-27T18:00:00+01:00")),
+                    path: format!("{platform}/settings#settings-schedules"),
+                    ..row(WorkerState::OnHold)
+                }],
+            },
+        ]
+    }
+
+    fn row(state: WorkerState) -> WorkerRow {
+        WorkerRow {
+            state,
+            count: 1,
+            reason: None,
+            doing: None,
+            title: None,
+            feature: None,
+            since: None,
+            until: None,
+            path: "/devflow".into(),
+        }
+    }
+
+    fn held(reason: WorkerReason, until: Option<&str>) -> WorkerRow {
+        WorkerRow {
+            reason: Some(reason),
+            until: until.map(at),
+            ..row(WorkerState::OnHold)
+        }
+    }
+
+    #[test]
+    fn home_says_each_state_in_words() {
+        // Noon in the person's zone, an hour east of UTC.
+        let now = at("2026-12-27T12:00:00+01:00");
+
+        // Working: the card, what is done to it, and for how long.
+        let working = WorkerRow {
+            doing: Some(Doing::Building),
+            title: Some("Show the habits list".into()),
+            since: Some(at("2026-12-27T11:48:00+01:00")),
+            ..row(WorkerState::Working)
+        };
+        assert_eq!(working.title(), "Show the habits list");
+        assert_eq!(working.line(now).as_deref(), Some("Building for 12 min"));
+        assert_eq!(
+            (working.state.word(), working.state.tone()),
+            ("Working", "running")
+        );
+        let long = WorkerRow {
+            doing: Some(Doing::JoiningChanges),
+            feature: Some("Find your way around".into()),
+            since: Some(at("2026-12-27T10:55:00+01:00")),
+            ..row(WorkerState::Working)
+        };
+        assert_eq!(long.title(), "Setting the project up");
+        assert_eq!(
+            long.line(now).as_deref(),
+            Some("Joining changes for 1 h 5 min · Find your way around")
+        );
+        for (doing, word) in [
+            ("reading", "Reading"),
+            ("building", "Building"),
+            ("checking", "Checking"),
+            ("reviewing", "Reviewing"),
+            ("fixing", "Fixing"),
+            ("joining_changes", "Joining changes"),
+            ("dreaming", "Running"),
+        ] {
+            let doing: Doing = serde_json::from_value(json!(doing)).unwrap();
+            assert_eq!(doing.word(), word);
+        }
+
+        // Free: no cards to take, and what waits for the person, two as one row.
+        let free = WorkerRow {
+            count: 2,
+            title: Some("Rotate the keys".into()),
+            ..row(WorkerState::Free)
+        };
+        assert_eq!(free.title(), "No cards to take");
+        assert_eq!(
+            free.line(now).as_deref(),
+            Some("Rotate the keys waits for you")
+        );
+        assert_eq!(free.count_line().as_deref(), Some("2 workers"));
+        assert_eq!(row(WorkerState::Free).line(now), None);
+        assert_eq!(row(WorkerState::Free).count_line(), None);
+        assert_eq!((free.state.word(), free.state.tone()), ("Free", "idle"));
+
+        // On hold: what holds it and when it ends, in the person's zone.
+        let schedule = held(WorkerReason::Schedule, Some("2026-12-27T18:00:00+01:00"));
+        assert_eq!(schedule.title(), "Outside its schedule");
+        assert_eq!(
+            schedule.line(now).as_deref(),
+            Some("Starts by itself today 18:00")
+        );
+        assert_eq!(
+            (schedule.state.word(), schedule.state.tone()),
+            ("On hold", "idle")
+        );
+        let budget = held(WorkerReason::Budget, Some("2026-12-28T00:00:00+01:00"));
+        assert_eq!(
+            budget.line(now).as_deref(),
+            Some("Starts by itself tomorrow 00:00")
+        );
+        let limit = held(WorkerReason::UsageLimit, Some("2026-12-30T09:30:00+01:00"));
+        assert_eq!(
+            limit.line(now).as_deref(),
+            Some("Starts by itself Wed 09:30")
+        );
+        let later = held(WorkerReason::ApiCap, Some("2027-01-05T00:00:00+01:00"));
+        assert_eq!(
+            later.line(now).as_deref(),
+            Some("Starts by itself 5 Jan 00:00")
+        );
+        let cannot = held(WorkerReason::CannotRun, Some("2026-12-27T12:10:00+01:00"));
+        assert_eq!(cannot.line(now).as_deref(), Some("Tries again today 12:10"));
+        // Wall clock in the offset sent, whatever the core's own: 23:30 UTC
+        // is tomorrow 00:30 an hour east.
+        let east = held(WorkerReason::Schedule, Some("2026-12-28T00:30:00+01:00"));
+        assert_eq!(
+            east.line(at("2026-12-27T23:00:00Z")).as_deref(),
+            Some("Starts by itself today 00:30")
+        );
+        for (reason, title, ends) in [
+            (
+                "all_paused",
+                "Everything is paused",
+                Some("Until you continue it"),
+            ),
+            ("paused", "Paused", Some("Until you continue it")),
+            (
+                "schedule",
+                "Outside its schedule",
+                Some("No schedule is on"),
+            ),
+            ("budget", "Daily budget reached", None),
+            ("usage_limit", "At Claude's usage limit", None),
+            ("api_cap", "API key spend reached for today", None),
+            (
+                "no_claude_login",
+                "No Claude login",
+                Some("Until you give one"),
+            ),
+            (
+                "claude_login_expired",
+                "The Claude login has expired",
+                Some("Until you give a new one"),
+            ),
+            (
+                "stopped",
+                "Something landed that Dev flow did not put there",
+                Some("Until you resume it"),
+            ),
+            (
+                "unwatched",
+                "Its default branch has not been read lately",
+                Some("Starts by itself"),
+            ),
+            ("cannot_run", "Dev flow cannot run its cards", None),
+            ("setup", "It needs setting up", Some("Until it is set up")),
+            (
+                "checking",
+                "Its recipe is being checked",
+                Some("Starts by itself"),
+            ),
+            ("rebuild", "Being built again", Some("Starts by itself")),
+            ("starting", "Starting", Some("Starts by itself")),
+        ] {
+            let reason: WorkerReason = serde_json::from_value(json!(reason)).unwrap();
+            let row = held(reason, None);
+            assert_eq!(row.title(), title, "{reason:?}");
+            assert_eq!(row.line(now).as_deref(), ends, "{reason:?}");
+        }
+
+        // A problem: what is wrong, in the danger colours.
+        let quiet = WorkerRow {
+            reason: Some(WorkerReason::NotHeard),
+            since: Some(at("2026-12-27T10:26:00+01:00")),
+            ..row(WorkerState::Problem)
+        };
+        assert_eq!(quiet.title(), "Not heard from since 10:26");
+        assert_eq!(quiet.line(now), None);
+        assert_eq!(
+            (quiet.state.word(), quiet.state.tone()),
+            ("Problem", "failed")
+        );
+        let never = WorkerRow {
+            reason: Some(WorkerReason::NotHeard),
+            ..row(WorkerState::Problem)
+        };
+        assert_eq!(never.title(), "Not heard from yet");
+        let failed = WorkerRow {
+            reason: Some(WorkerReason::NotStarted),
+            ..row(WorkerState::Problem)
+        };
+        assert_eq!(failed.title(), "It could not start");
+
+        // Every state of the contract reads, and one not on it does not.
+        for (name, state) in [
+            ("working", WorkerState::Working),
+            ("free", WorkerState::Free),
+            ("on_hold", WorkerState::OnHold),
+            ("problem", WorkerState::Problem),
+        ] {
+            assert_eq!(
+                serde_json::from_value::<WorkerState>(json!(name)).unwrap(),
+                state
+            );
+        }
+        assert!(serde_json::from_value::<WorkerState>(json!("sleeping")).is_err());
+    }
+
+    #[test]
+    fn an_unknown_reason_still_shows_the_worker() {
+        let mut data = devflow_fixture();
+        data["workers"][1]["rows"][0]["reason"] = json!("a_reason_from_later");
+        data["workers"][1]["rows"][0]["until"] = Value::Null;
+        let Card::DevFlow(card) = Card::from_fetched(fetched("Dev flow", "/devflow", Ok(data)))
+        else {
+            panic!("an unknown reason left Dev flow unread");
+        };
+        let row = &card.workers[1].rows[0];
+        assert_eq!(row.reason, Some(WorkerReason::Unknown));
+        assert_eq!(
+            (row.state.word(), row.title()),
+            ("On hold", "On hold".to_string())
+        );
+        assert_eq!(row.line(at("2026-12-27T12:00:00+01:00")), None);
+        assert_eq!(
+            row.href(),
+            Some(
+                "/devflow/projects/01900000-0000-7000-8000-000000000011/settings#settings-schedules"
+            )
+        );
+    }
+
+    #[test]
+    fn the_boxes_put_problems_first_and_show_six() {
+        let boxed = |project: &str, state| WorkerBox {
+            project: project.into(),
+            path: "/devflow/projects".into(),
+            next: 0,
+            rows: vec![row(state)],
+        };
+        let card = DevFlowCard {
+            workers: vec![
+                boxed("a", WorkerState::Free),
+                boxed("b", WorkerState::Working),
+                boxed("c", WorkerState::OnHold),
+                boxed("d", WorkerState::Problem),
+                boxed("e", WorkerState::Free),
+                boxed("f", WorkerState::Working),
+                boxed("g", WorkerState::Free),
+            ],
+            ..devflow(0, Vec::new())
+        };
+        let shown: Vec<&str> = card
+            .worker_boxes()
+            .iter()
+            .map(|each| each.project.as_str())
+            .collect();
+        assert_eq!(shown, ["d", "b", "f", "a", "c", "e"]);
+        assert_eq!(
+            card.workers_line(),
+            "2 working, 3 free, 1 on hold, 1 with a problem"
+        );
+
+        let card: DevFlowCard = serde_json::from_value(devflow_fixture()).unwrap();
+        assert_eq!(
+            card.workers_line(),
+            "1 working, 2 free, 1 on hold, 1 with a problem"
+        );
+        assert_eq!(card.workers[0].next_line(), "4 cards next");
+        assert_eq!(card.workers[1].next_line(), "1 card next");
+        assert_eq!(devflow(0, Vec::new()).workers_line(), "No worker placed");
     }
 
     #[test]
@@ -658,6 +1352,7 @@ mod tests {
                 stale: false,
                 needs_relink: false,
                 claude_login: ClaudeLogin::Ok,
+                workers: fixture_workers(),
             }
         );
 
@@ -735,6 +1430,14 @@ mod tests {
             .remove("path");
         let mut first_not_a_list = devflow_fixture();
         first_not_a_list["needs"]["first"] = json!({});
+        let mut no_workers = devflow_fixture();
+        no_workers.as_object_mut().unwrap().remove("workers");
+        let mut unknown_state = devflow_fixture();
+        unknown_state["workers"][0]["rows"][0]["state"] = json!("Not heard from since 10:26");
+        let mut words_in_a_row = devflow_fixture();
+        words_in_a_row["workers"][0]["rows"][0]["label"] = json!("Free");
+        let mut not_a_time = devflow_fixture();
+        not_a_time["workers"][0]["rows"][1]["since"] = json!("10:02");
         let values = json!([{ "count": 0, "first": [] }, 1, false, false, "ok"]);
 
         for (case, data) in [
@@ -753,6 +1456,10 @@ mod tests {
             ("an item's path missing", no_path),
             ("first not a list", first_not_a_list),
             ("its values as a list", values),
+            ("workers missing", no_workers),
+            ("an unknown state", unknown_state),
+            ("words in a row", words_in_a_row),
+            ("a time that is not RFC 3339", not_a_time),
         ] {
             // Each gives the placeholder.
             let card = Card::from_fetched(fetched("Dev flow", "/devflow", Ok(data)));

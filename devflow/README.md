@@ -87,7 +87,8 @@ program that calls it: everything else the tabs will show arrives with later sli
   Needs you, `/devflow?item=<key>`. Then how many projects the caller has connected, whether any of
   them is stale or failing, whether their GitHub link has expired, and where their Claude login
   stands, `none`, `ok`, `due_soon` or `expired`, as `GET /devflow/api/claude-login` says it, which
-  the core says apart as it does the link. It reads the same stored picture as the waiting list,
+  the core says apart as it does the link. Last, `workers`, each project's box of workers, by
+  `WorkerStates`, see "What a worker is doing" under "Workers". It reads the same stored picture as the waiting list,
   never GitHub, so it answers well inside the core's deadline, and it sends no words meant for
   display. The core calls it with the user's token in the `Authorization` header;
   `contracts/display/devflow.json` pins its shape, see "What a feature exposes for the front page"
@@ -3132,7 +3133,7 @@ key, and a key is not a token the core signed.
 The routes, in `WorkerEndpoints`:
 
 - `GET /devflow/api/projects/{id}/workers`, the user's, answers
-  `{"recipe_version": "<commit>" or null, "held": "all_paused", "paused", "stopped", "unwatched", "no_claude_login", "claude_login_expired" or null, "workers": [{"id", "name", "recipe_version", "base_image", "first_seen_at", "last_seen_at", "rebuild", "machine_name", "slot_kind", "slot_number"}], "slots": [{"id", "machine_name", "kind", "number", "wanted", "state", "problem"}]}`,
+  `{"recipe_version": "<commit>" or null, "held": "all_paused", "paused", "stopped", "unwatched", "no_claude_login", "claude_login_expired" or null, "workers": [{"id", "name", "recipe_version", "base_image", "first_seen_at", "last_seen_at", "rebuild", "machine_name", "slot_kind", "slot_number", "run", "doing"}], "slots": [{"id", "machine_name", "kind", "number", "wanted", "state", "problem"}]}`,
   each worker whose slot is still there, by when it first said hello; `slots`, every slot of the
   project, wanted or not, by machine in the Machines tab's order, then kind and number, with
   `state` and `problem` as its machine program last reported them in `sync`, both null before it
@@ -3140,7 +3141,7 @@ The routes, in `WorkerEndpoints`:
   project's recipe as Dev flow last read it, null before it has been or when the default branch has
   none; each worker's `rebuild`, `recipe`, `base_image` or null, see "Starting a worker", and
   `machine_name`, `slot_kind`, `worker` or `setup`, and `slot_number`, the machine and slot its
-  key is of; and `held`, why no worker of the project is handed work, which the
+  key is of; `doing`, its state, see "What a worker is doing" below; and `held`, why no worker of the project is handed work, which the
   project's page says, the first that applies: `all_paused` or `paused`, from `Pauses.PauseSql`, see
   "Pausing" under "Jobs", then `stopped` or `unwatched`, see "Watching the default
   branch", then `no_claude_login` or `claude_login_expired`, only for a project on the
@@ -3188,6 +3189,44 @@ it needs, and `0067_slot_keys.sql` the one on `worker_slots (id, project_id, use
 
 `migrations/0009_recipe_version.sql` adds `projects.recipe_version`, the version of the project's
 recipe as Dev flow last read it, a full commit id of 40 or 64 lowercase hex digits, or null.
+
+**What a worker is doing.** Each worker's state is worked out in one place, `WorkerStates` in
+`src/DevFlow/Jobs/WorkerStates.cs`, for Home's display data and the project's Workers tab, so the
+two never differ. It reads the project as the page does, `RunDecision.ReadForPages`, the one rule's
+own query for every project of the user at once, planned once, so Home answers within the core's
+deadline however many projects there are, and each slot with the worker that said hello in it
+last and the run that worker holds. The display reads the workers, the waiting list and the Claude
+login at once, each in its own transaction, and the list reads every project's board facts in one
+pass, `BoardStore.FactsOf`, so its answer takes the longest of the three reads, not their sum. A
+worker is in one of four states, sent as names, never words:
+
+- `working` while it holds a run under way, also while its project is paused, since that run
+  finishes: its `doing`, `reading`, `building`, `checking` once its check runs, `reviewing`,
+  `fixing` or `joining_changes`, the card's or the feature's `title`, the feature's for a card of
+  one, and `since`, when the run started.
+- `free` when it is heard from and has no card to take; with `title`, the project's first card or
+  feature that waits for the owner, in Needs you's order, which Home says "<title> waits for you".
+  A card that stops waits for the owner, and its worker is free to take the next.
+- `on_hold` when it is heard from and something holds it back, with a `reason` and, for a hold that
+  ends by itself, `until`: `all_paused` and `paused`, said whether or not the project has something
+  to run; and, only when it has, `schedule` until the next window that is on, `budget` until the
+  next midnight, `usage_limit` until Claude's limit resets, `api_cap`, `no_claude_login`,
+  `claude_login_expired`, `stopped`, `unwatched`, `cannot_run` until Dev flow tries again, `setup`,
+  `checking`. A worker of its own on an old recipe or base image is `rebuild`, said either way too,
+  since its machine is building it again. A worker its
+  machine is still starting or building, never heard from yet, is `starting`.
+- `problem` when it should run and does not: `not_started` when its slot failed to start it, and
+  `not_heard` when it has not asked for work within `RunStore.Silence`, two minutes, with `since`,
+  when it last did, null when it never did.
+
+Every time is RFC 3339 in the offset of the user's time zone, which Dev flow holds. On Home a
+project's box is every wanted worker slot but the setup's and a trial's, those free or on hold for
+the same reason one row with its `count`, problems first, then working, on hold and free, each
+with the `path` it is acted on: Running now for a run and for everything paused, the waiting item,
+the schedules or the budget on the project's settings page, the Projects tab for the Claude login,
+and otherwise the project's Workers tab; and `next`, its cards queued, reviewing or fixing with no
+run under way. The workers route gives each worker its `doing`, the state of its slot's last
+worker, null for an older one of the same slot, which the Workers tab says in the same words.
 
 ### Where a project's workers run
 
