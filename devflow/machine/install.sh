@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs Dev flow's machine program, devflow-machine, on this Mac or Linux machine, as the user
 # who runs it, and has the system keep it running, also after a restart. "Add a machine" on Dev
-# flow's Machines tab shows the command that runs it, with Dev flow's address and a one-time code:
+# flow's Machines page shows the command that runs it, with Dev flow's address and a one-time code:
 #
 #   curl -fsSL '<address>/devflow/machine/install.sh' | sh -s -- '<address>' '<code>'
 #
@@ -180,7 +180,7 @@ cleanup() {
     remove_service
     rm -rf "$state" 2> /dev/null || true
     if [ "$os" = Darwin ]; then rm -f "$log" 2> /dev/null || true; fi
-    say "devflow-machine: nothing was installed. Remove the machine it enrolled on the Machines tab in Dev flow, and run the command again with a new code." >&2
+    say "devflow-machine: nothing was installed. Remove the machine it enrolled on the Machines page in Dev flow, and run the command again with a new code." >&2
   elif [ "$fresh" = true ]; then
     rm -rf "$state" 2> /dev/null || true
     say "devflow-machine: nothing was installed." >&2
@@ -268,7 +268,7 @@ uninstall_program() {
   rm -rf "$state"
   if [ "$os" = Darwin ]; then rm -f "$log"; fi
   say "Removed the machine program, its service and its state from this machine."
-  say "Remove the machine on the Machines tab in Dev flow too, which ends its key and its workers' keys."
+  say "Remove the machine on the Machines page in Dev flow too, which ends its key and its workers' keys."
   say "The workers it started are left as containers; remove them with: docker rm -f \$(docker ps -aq --filter label=devflow.managed=true)"
 }
 

@@ -10,6 +10,7 @@ import { EmptyStateSection } from "./sections/empty-state-section";
 import { MenuSection } from "./sections/menu-section";
 import { MeterSection } from "./sections/meter-section";
 import { NeedsYouBannerSection } from "./sections/needs-you-banner-section";
+import { PageHeaderSection } from "./sections/page-header-section";
 import { ProgressSection } from "./sections/progress-section";
 import { SelectSection } from "./sections/select-section";
 import { StatusSection } from "./sections/status-section";
@@ -53,6 +54,7 @@ export function Gallery() {
 					<ChipSection />
 					<ProgressSection />
 					<MeterSection />
+					<PageHeaderSection />
 					<TabsSection />
 					<CardSection />
 					<EmptyStateSection />

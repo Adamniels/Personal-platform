@@ -198,12 +198,19 @@
 /* The screenshots by card, a grid of cards' sections. */
 .shots {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
 	gap: var(--space-4);
 }
 
-/* On phone the state and Send back drop to a second line, under the title. */
-@media (max-width: 639.98px) {
+/* The cards' list measures its own width, since it stands in the side column
+ * beside the way to done. */
+.rows {
+	container-type: inline-size;
+}
+
+/* Where the list is narrow, on phone and in the side column, the state and
+ * Send back drop to a second line, under the title. */
+@container (max-width: 559.98px) {
 	.rowHead {
 		grid-template-columns: auto minmax(0, 1fr);
 	}
@@ -287,4 +294,29 @@ div > dd.runLog {
 	font-family: var(--font-ui);
 	font-size: var(--text-body-size);
 	line-height: var(--text-body-line);
+}
+
+/* The way to done, in its card: the step list, "Step list" in section 4 of
+ * design/DESIGN.md. */
+.way {
+	min-width: 0;
+}
+
+/* A step's content: its line, why it stopped and what acts on it, then its
+ * one button, a small step apart. */
+.stepBody {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--space-3);
+	min-width: 0;
+}
+
+.stepBody > * {
+	max-width: 100%;
+}
+
+/* "Technical details", src/technical-fold.tsx, under the page's columns. */
+.technical {
+	margin: var(--space-4) 0 0;
 }

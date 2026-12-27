@@ -21,7 +21,7 @@ function openTopic(brain: ReturnType<typeof fakeBrain>, slug: string) {
 			<App />
 		</Providers>,
 	);
-	return within(screen.getByRole("tabpanel", { name: "Knowledge" }));
+	return within(screen.getByRole("main"));
 }
 
 /** The names a card lists, by its title. */

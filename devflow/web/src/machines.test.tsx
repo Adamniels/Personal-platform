@@ -22,8 +22,10 @@ import {
 	type Machine,
 	type MachineEnrollment,
 	type MachinesApi,
+	NO_HELLO,
 	NO_MACHINE,
 	NOT_READ,
+	OLDER,
 	RUN_ONE,
 } from "./machines";
 
@@ -130,42 +132,70 @@ afterEach(() => {
 	window.history.pushState(null, "", "/");
 });
 
+/** A machine's "Technical details". */
+function technical(row: HTMLElement): HTMLDetailsElement {
+	const summary = within(row).getByText("Technical details");
+	const details = summary.closest("details");
+	if (!details) throw new Error("no Technical details");
+	return details;
+}
+
+/** A row's text outside its "Technical details". */
+function outside(row: HTMLElement, details: HTMLElement): string {
+	return (row.textContent ?? "").replace(details.textContent ?? "", "");
+}
+
 describe("Machines", () => {
-	test("is the last tab, at its own address", async () => {
+	test("has its own address, and its name as its title", async () => {
 		open("/devflow/machines", api());
-		const tabs = screen.getAllByRole("tab");
-		expect(tabs.at(-1)?.textContent).toBe("Machines");
-		expect(tabs.at(-1)?.getAttribute("aria-selected")).toBe("true");
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Machines" }),
+		).toBeTruthy();
 		expect(await screen.findByRole("list", { name: "Machines" })).toBeDefined();
 	});
 
-	test("lists machines with online and version, and shows a new code once", async () => {
+	test("a machine says its state in words, the technical parts folded", async () => {
 		const newEnrollment = vi.fn(() => Promise.resolve(enrollment()));
 		open("/devflow/machines", api({ newEnrollment }));
 
 		const list = await screen.findByRole("list", { name: "Machines" });
 		const rows = within(list).getAllByRole("listitem");
 		expect(rows).toHaveLength(2);
-		// The Mac mini: online, with what it runs.
+		// The Mac mini: its name, online, and how much of its memory workers
+		// use. What it runs, its program and Docker are under "Technical
+		// details", closed.
 		const mini = rows[0] as HTMLElement;
 		expect(within(mini).getByText("mac-mini")).toBeDefined();
 		expect(within(mini).getByText("Online")).toBeDefined();
-		expect(mini.textContent).toContain("macOS · arm64 · Program 4f2a9c1b7e30");
-		expect(within(mini).getByText("Docker running")).toBeDefined();
-		expect(within(mini).queryByText(/Not seen since/)).toBeNull();
-		// The build box: offline since it was last seen, and why Docker is not
-		// running, as something that needs the owner.
+		expect(within(mini).getByText(/^Workers use/).textContent).toBe(
+			"Workers use 0 of 8 GB",
+		);
+		expect(within(mini).queryByText(/Not heard since/)).toBeNull();
+		const details = technical(mini);
+		expect(details.open).toBe(false);
+		expect(details.textContent).toContain("SystemmacOS · arm64");
+		expect(details.textContent).toContain("Program4f2a9c1b7e30");
+		expect(details.textContent).toContain("DockerRunning · 8 GB");
+		expect(outside(mini, details)).not.toContain("arm64");
+		expect(outside(mini, details)).not.toContain("4f2a9c1b7e30");
+		expect(outside(mini, details)).not.toContain("Docker");
+		// The build box: since when it was not heard, and why Docker is not
+		// running in view, as something that needs the owner.
 		const box = rows[1] as HTMLElement;
-		expect(within(box).getByText("Offline")).toBeDefined();
-		const since = within(box).getByText(/^Not seen since/);
+		const since = within(box).getByText(/^Not heard since/);
 		expect(since.querySelector("time")?.getAttribute("dateTime")).toBe(
 			"2026-11-27T09:30:00+00:00",
 		);
-		expect(box.textContent).toContain("Linux · x64 · Program 4f2a9c1b7e20");
+		expect(within(box).queryByText("Online")).toBeNull();
+		expect(technical(box).textContent).toContain("SystemLinux · x64");
+		expect(technical(box).textContent).toContain("DockerNot running");
 		expect(within(box).getByText("No Docker")).toBeDefined();
 		expect(
 			within(box).getByText("Cannot connect to the Docker daemon"),
 		).toBeDefined();
+		expect(technical(box).contains(within(box).getByText("No Docker"))).toBe(
+			false,
+		);
 		expect(
 			screen.getByRole("article", { name: "Machines" }).textContent,
 		).toContain("1 of 2 online");
@@ -250,7 +280,7 @@ describe("Machines", () => {
 		);
 	});
 
-	test("a machine shows Docker's state and memory placed of Docker's", async () => {
+	test("a machine says how much of its memory workers use", async () => {
 		const [mini, box] = machines() as [Machine, Machine];
 		open(
 			"/devflow/machines",
@@ -281,25 +311,25 @@ describe("Machines", () => {
 		const [first, over, quiet, spare] = within(list).getAllByRole(
 			"listitem",
 		) as HTMLElement[];
-		// Running, with room: Docker's memory and what is placed of it.
-		expect(first?.textContent).toContain("Docker running · 4 of 8 GB placed");
+		// Running, with room: what workers use of Docker's memory.
 		const placed = first?.querySelector("[data-over]");
-		expect(placed?.textContent).toBe("4 of 8 GB placed");
+		expect(placed?.textContent).toBe("Workers use 4 of 8 GB");
 		expect(placed?.getAttribute("data-over")).toBe("false");
 		expect(first?.textContent).not.toContain("more than Docker has");
-		// More placed than Docker has: said in words, in the danger colour.
-		expect(over?.textContent).toContain(
-			"8 of 7.7 GB placed, more than Docker has",
+		// More placed than Docker has: in view, said in words, in the danger
+		// colour.
+		const too = over?.querySelector("[data-over]");
+		expect(too?.textContent).toBe(
+			"Workers use 8 of 7.7 GB, more than Docker has",
 		);
-		expect(over?.querySelector("[data-over]")?.getAttribute("data-over")).toBe(
-			"true",
-		);
-		// Docker not running cannot say its memory: what is placed alone, beside
-		// why Docker is not running; with nothing placed, nothing.
+		expect(too?.getAttribute("data-over")).toBe("true");
+		// Docker not running cannot say its memory: what workers use alone,
+		// beside why Docker is not running; with nothing placed, nothing.
 		expect(within(quiet as HTMLElement).getByText("No Docker")).toBeDefined();
-		expect(quiet?.textContent).toContain("2 GB placed");
-		expect(quiet?.textContent).not.toContain(" of ");
-		expect(spare?.textContent).not.toContain("GB placed");
+		expect(quiet?.querySelector("[data-over]")?.textContent).toBe(
+			"Workers use 2 GB",
+		);
+		expect(spare?.textContent).not.toContain("Workers use");
 	});
 
 	test("a machine on an older version shows that, and why it could not update", async () => {
@@ -341,24 +371,33 @@ describe("Machines", () => {
 		const [current, failed, updating, fresh] = within(list).getAllByRole(
 			"listitem",
 		) as HTMLElement[];
-		// On Dev flow's release: its version, and nothing more.
-		expect(current?.textContent).toContain("Program 4f2a9c1b7e30");
-		expect(current?.textContent).not.toContain("Older");
-		expect(current?.textContent).not.toContain("Not updated");
-		// On another: marked, with why it could not update.
-		expect(failed?.textContent).toContain(
-			"Program 4f2a9c1b7e20 · Older than Dev flow's",
+		// On Dev flow's release: its version under Technical details, and
+		// nothing in view.
+		const row = current as HTMLElement;
+		expect(technical(row).textContent).toContain("Program4f2a9c1b7e30");
+		expect(row.textContent).not.toContain("older");
+		expect(row.textContent).not.toContain("Not updated");
+		// On another: in view, with why it could not update.
+		const stuck = failed as HTMLElement;
+		expect(within(stuck).getByText(OLDER)).toBeDefined();
+		expect(technical(stuck).contains(within(stuck).getByText(OLDER))).toBe(
+			false,
 		);
-		expect(
-			within(failed as HTMLElement).getByText("Not updated"),
-		).toBeDefined();
-		expect(within(failed as HTMLElement).getByText(problem)).toBeDefined();
-		// Older with no problem is on its way: marked, and nothing to do.
-		expect(updating?.textContent).toContain("Older than Dev flow's");
+		expect(within(stuck).getByText("Not updated")).toBeDefined();
+		expect(within(stuck).getByText(problem)).toBeDefined();
+		expect(technical(stuck).contains(within(stuck).getByText(problem))).toBe(
+			false,
+		);
+		// Older with no problem is on its way: said, and nothing to do.
+		expect(updating?.textContent).toContain(OLDER);
 		expect(updating?.textContent).not.toContain("Not updated");
-		// Before its first hello it runs no version to compare.
-		expect(fresh?.textContent).toContain("Not said hello yet");
-		expect(fresh?.textContent).not.toContain("Older");
+		// Before its first hello it runs no version to compare: said in view.
+		const first = fresh as HTMLElement;
+		expect(within(first).getByText(NO_HELLO)).toBeDefined();
+		expect(technical(first).contains(within(first).getByText(NO_HELLO))).toBe(
+			false,
+		);
+		expect(first.textContent).not.toContain("older");
 	});
 
 	test("says when there is no machine, or the list cannot be read", async () => {

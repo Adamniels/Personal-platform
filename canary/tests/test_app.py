@@ -135,7 +135,7 @@ def test_the_page_carries_the_nav_and_the_design_files_and_not_the_cores_stylesh
         '<link rel="stylesheet" href="/design/page.css">',
         '<script src="/design/theme.js"></script>',
         '<script src="/design/nav.js" defer></script>',
-        '<platform-nav current="canary"></platform-nav>',
+        "<platform-nav></platform-nav>",
     ]:
         assert line in text, line
     # The theme is applied in the head, before the body is parsed.

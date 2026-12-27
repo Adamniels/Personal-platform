@@ -1,4 +1,4 @@
-"""Dev flow's pages in the platform's look: the crumb in the top bar, the page
+"""Dev flow's pages in the platform's look: the page marked in the menu, the page
 header, the item as a card and the rows inside it as inset rows, the
 screenshots' row, the Projects tab, a project's page with its cards first, a
 project setting up, and the three look checks of look.py.
@@ -17,12 +17,14 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from conftest import (
+    VIEWPORTS,
+    WIDE,
     capture,
+    expect_menu_drawn,
+    go_to_page,
     link_github,
-    open_section,
     register_and_log_in,
     registered,
-    sections,
 )
 from devflow_worlds import (
     CHECK,
@@ -43,7 +45,6 @@ from look import (
 )
 
 THEMES = ["light", "dark"]
-LABEL = "Dev flow sections"
 STORAGE_KEY = "platform-theme"
 SLICE = 272
 OWNER_LOGIN = "octo-owner"
@@ -178,9 +179,24 @@ def build_a_card(page: Page, base_url: str, devflow_world, project: str) -> None
             "summary": "Added the empty state to the habits list.",
             "tasks": [{"text": "Add the empty state", "done": True}],
             "decisions": [
-                {"chosen": "Show it on every list", "for_owner": True, **decision},
-                {"chosen": "A plain sentence", "for_owner": True, **decision},
-                {"chosen": "No picture", "for_owner": False, **decision},
+                {
+                    "question": "Should every list say when it is empty?",
+                    "chosen": "Show it on every list",
+                    "for_owner": True,
+                    **decision,
+                },
+                {
+                    "question": "Should the empty list say so in words?",
+                    "chosen": "A plain sentence",
+                    "for_owner": True,
+                    **decision,
+                },
+                {
+                    "question": "Should the empty list show a picture?",
+                    "chosen": "No picture",
+                    "for_owner": False,
+                    **decision,
+                },
             ],
             "tests": [{"what": "list.test.tsx", "result": "passed"}],
             "pages": [],
@@ -243,7 +259,7 @@ def read(page: Page, base_url: str, project: str) -> None:
 def open_devflow(page: Page, invite_code: str, base_url: str) -> None:
     register_and_log_in(page, invite_code, base_url)
     page.goto("/devflow")
-    expect(sections(page, LABEL)).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Needs you")
     # The fake's banner comes with its own read, GET /devflow/api/status, and
     # moves the page down when it answers: wait for it, so what is measured
     # is the settled page.
@@ -272,51 +288,65 @@ def assert_inset_rows(page: Page, entries: Locator, count: int, where: str) -> N
         assert abs(between - gap) < 0.5, f"{where}: {between}px between rows"
 
 
-def test_the_top_bar_names_the_tab(page: Page, invite_code: str, base_url: str):
+def test_the_page_names_itself_and_the_menu_marks_it(
+    page: Page, invite_code: str, base_url: str
+):
     open_devflow(page, invite_code, base_url)
-    crumb = page.locator("platform-nav .crumb")
-    expect(crumb).to_have_text("Dev flow / Waiting for you")
+    nav = page.locator("platform-nav")
+    # The title says where the page is, and the menu marks it: no crumb.
+    expect(page.get_by_role("heading", level=1)).to_have_text("Needs you")
+    expect(nav).to_have_attribute("section", "/devflow")
 
-    # Opening a tab moves the crumb with it, without a reload: the mark set on
-    # the window survives.
+    # Going to another page from the menu moves the mark with it, without a
+    # reload: the mark set on the window survives.
     page.evaluate("window.notReloaded = true")
-    open_section(page, LABEL, "Projects")
+    go_to_page(page, "Projects")
     expect(page).to_have_url(f"{base_url}/devflow/projects")
-    expect(crumb).to_have_text("Dev flow / Projects")
-    open_section(page, LABEL, "Waiting for you")
-    expect(crumb).to_have_text("Dev flow / Waiting for you")
+    expect(nav).to_have_attribute("section", "/devflow/projects")
+    go_to_page(page, "Needs you")
+    expect(nav).to_have_attribute("section", "/devflow")
     assert page.evaluate("window.notReloaded === true")
+    assert nav.get_attribute("crumb") is None
 
 
 def test_the_page_header_follows_the_layout(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     open_devflow(page, invite_code, base_url)
-    lede = page.get_by_text("What your agents built, and what waits for you.")
-    look = style(lede)
-    assert look["fontSize"] == resolve(page, "--text-body-lg-size", "font-size")
-    assert look["lineHeight"] == resolve(page, "--text-body-lg-line", "line-height")
-    assert look["color"] == resolve(page, "--text-2", "color")
+    # The page's own name in the heading font at the page size, no line under
+    # it and no tabs.
+    title = page.get_by_role("heading", level=1)
+    look = style(title)
+    assert look["fontSize"] == resolve(page, "--text-display-size", "font-size")
+    expect(
+        page.get_by_text("What your agents built, and what waits for you.")
+    ).to_have_count(0)
+    expect(page.get_by_role("tablist")).to_have_count(0)
 
+    # The banner above the header, and the content --space-4 under it.
     header = page.locator("main > header")
+    banner = page.get_by_text("Fake GitHub. Nothing here is real.")
     header_box = header.bounding_box()
-    tabs_box = sections(page, LABEL).bounding_box()
-    gap = tabs_box["y"] - (header_box["y"] + header_box["height"])
+    banner_box = banner.bounding_box()
+    assert banner_box["y"] + banner_box["height"] <= header_box["y"], (
+        banner_box,
+        header_box,
+    )
+    content_box = page.locator("main > header + *").bounding_box()
+    gap = content_box["y"] - (header_box["y"] + header_box["height"])
     assert abs(gap - px(page, "--space-4")) < 0.5, gap
 
 
 def choose(page: Page, title: str) -> Locator:
-    """Chooses the item titled `title` in the inbox's queue and answers its
-    detail, the item's card beside the queue."""
+    """Opens the item titled `title` from the list, as the owner does, and
+    answers its card, alone on its own page."""
+    if not page.get_by_role("navigation", name="The queue").is_visible():
+        page.goto("/devflow")
     row = page.get_by_role("navigation", name="The queue").get_by_role(
         "link", name=re.compile(re.escape(title))
     )
     row.click()
-    # On a phone the queue is hidden once an item is chosen.
-    chosen = page.get_by_role(
-        "navigation", name="The queue", include_hidden=True
-    ).get_by_role("link", name=re.compile(re.escape(title)), include_hidden=True)
-    expect(chosen).to_have_attribute("aria-current", "true")
+    expect(page.get_by_role("navigation", name="The queue")).to_have_count(0)
     item = page.get_by_role("article", name=title)
     expect(item).to_be_visible()
     return item
@@ -339,7 +369,7 @@ def test_an_item_follows_the_card_rule(
     accent = resolve(page, "--accent-border", "border-top-color")
     border = resolve(page, "--border", "border-top-color")
 
-    # The queue is a card of its own, first, with the detail beside it.
+    # The list is a card of its own, its rows plain, with no item beside it.
     queue = page.get_by_role("navigation", name="The queue")
     look = style(queue)
     assert look["background"] == surface
@@ -347,11 +377,14 @@ def test_an_item_follows_the_card_rule(
     assert look["borderColors"] == [border] * 4
     assert look["radii"] == [radius] * 4
     assert look["boxShadow"] == "none"
+    expect(page.get_by_role("article")).to_have_count(0)
+    for row in queue.get_by_role("link").all():
+        look = style(row)
+        assert look["background"] == "rgba(0, 0, 0, 0)"
+        assert look["borderWidths"] == ["1px"] * 4
 
-    fill = resolve(page, "--surface-2", "background-color")
-    strong = resolve(page, "--border-strong", "border-top-color")
     # A card waiting for the owner is outlined in the accent; a stopped
-    # project keeps the plain --border.
+    # project keeps the plain --border. Each is alone on its page.
     for name, outline in ((CARD_TITLE, accent), (STOPPED, border)):
         item = choose(page, name)
         look = style(item)
@@ -361,20 +394,7 @@ def test_an_item_follows_the_card_rule(
         assert look["padding"] == [pad] * 4, name
         assert look["borderColors"] == [outline] * 4, name
         assert look["boxShadow"] == "none", name
-        # The detail is the item alone, to the right of the queue.
         expect(page.get_by_role("article")).to_have_count(1)
-        beside, detail = queue.bounding_box(), item.bounding_box()
-        assert detail["x"] >= beside["x"] + beside["width"], name
-        assert abs(detail["y"] - beside["y"]) < 0.5, name
-        # The chosen row on --surface-2, ringed 1px; the others plain.
-        for row in queue.get_by_role("link").all():
-            look = style(row)
-            if row.get_attribute("aria-current") == "true":
-                assert look["background"] == fill, name
-                assert look["borderColors"] == [strong] * 4, name
-            else:
-                assert look["background"] == "rgba(0, 0, 0, 0)", name
-            assert look["borderWidths"] == ["1px"] * 4, name
 
 
 def test_rows_inside_an_item_are_inset_rows(
@@ -520,16 +540,21 @@ def test_the_projects_tab_follows_the_look(
     accent = resolve(page, "--accent-border", "border-top-color")
     surface = resolve(page, "--surface", "background-color")
 
-    # Not linked: the state in words, on a plain item, one line 64px high on
-    # desktop; on phone its status and action take a line of their own.
+    # Not linked: the state in words, on a plain item, one line 64px high on a
+    # wide desktop, where the room beside the menu holds GitHub's line; on
+    # phone its status and action take a line of their own.
     expect(github.get_by_text("Not linked", exact=True)).to_be_visible()
     assert style(github)["borderColors"] == [border] * 4
+    if viewport == "desktop":
+        page.set_viewport_size(WIDE)
     for item in (github, login, key):
         look = style(item)
         assert look["background"] == surface, look
         assert look["boxShadow"] == "none", look
         if viewport == "desktop":
             assert round(item.bounding_box()["height"]) == 64
+    if viewport == "desktop":
+        page.set_viewport_size(VIEWPORTS["desktop"])
 
     stage_two_projects(page, base_url, devflow_world)
     page.goto("/devflow/projects")
@@ -621,12 +646,10 @@ def test_the_projects_tab_follows_the_look(
     assert style(github)["borderColors"] == [accent] * 4
 
 
-def test_a_project_page_follows_the_look(
-    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    # A feature of three cards, five cards on their own, and, once the fake
-    # worker has passed the setup's check, a worker.
+def _project_with_a_worker(page: Page, base_url: str, devflow_world) -> str:
+    """A feature of three cards and five cards on their own, and, once the
+    fake worker has passed the setup's check, a worker; answers the
+    project's id, read."""
     world = one_repository()
     add_issue(
         world,
@@ -651,42 +674,83 @@ def test_a_project_page_follows_the_look(
     project = connect_and_read(page, base_url)
     registered(page, base_url, project)
     read(page, base_url, project)
+    return project
 
+
+def _tab(page: Page, name: str) -> Locator:
+    """A tab of the project's page, Board, Workers or Settings."""
+    return page.get_by_role("tablist", name="Project").get_by_role(
+        "tab", name=name, exact=True
+    )
+
+
+def _selected(page: Page, name: str) -> None:
+    """The project's page shows its tab `name`, and only it."""
+    for each in ("Board", "Workers", "Settings"):
+        expect(_tab(page, each)).to_have_attribute(
+            "aria-selected", "true" if each == name else "false"
+        )
+    expect(page.get_by_role("tabpanel", name=name, exact=True)).to_be_visible()
+
+
+def test_a_project_page_follows_the_look(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project = _project_with_a_worker(page, base_url, devflow_world)
+
+    # It opens on its board, under the header and its three tabs.
     page.goto(f"/devflow/projects/{project}")
+    _selected(page, "Board")
     board = page.get_by_role("region", name="Board", exact=True)
     expect(board.get_by_role("region", name="Feature #40", exact=True)).to_be_visible()
     own = board.get_by_role("region", name="On their own", exact=True)
     expect(own.get_by_role("listitem", include_hidden=True)).to_have_count(5)
-    workers = page.get_by_role("article", name="Workers", exact=True)
-    expect(
-        workers.get_by_role("list", name="Workers").get_by_role("listitem")
-    ).to_have_count(1)
-    settings = page.get_by_role("article", name="Settings", exact=True)
-    when = page.get_by_role("article", name="When it runs", exact=True)
-    # The preset, questions, waiting, the daily budget, runs on and four labels.
-    expect(settings.get_by_role("term")).to_have_count(9)
-    # The feature's three cards, the whole feature and the five on their own.
+    # The feature's three cards, the whole feature and the five on their own,
+    # in the header's line; the stat pills are gone.
     expect(page.get_by_text("9 cards: 9 queued.")).to_be_visible()
+    expect(page.get_by_role("list", name="Cards by group")).to_have_count(0)
+    # Workers and the settings are one press away, not under the board.
+    expect(page.get_by_role("article", name="Workers", exact=True)).to_have_count(0)
+    expect(page.get_by_role("article", name="When it runs", exact=True)).to_have_count(
+        0
+    )
+    header = page.locator("main > header").first
+    tabs = page.get_by_role("tablist", name="Project")
+    assert (
+        tabs.bounding_box()["y"]
+        >= header.bounding_box()["y"] + header.bounding_box()["height"]
+    )
+    assert board.bounding_box()["y"] > tabs.bounding_box()["y"]
+    assert_the_look(page, "a project's board")
+    capture(page, "project-board")
 
-    # The board first, then under it Workers, with "When it runs" over the
-    # settings beside it on desktop and under it on phone, where the stat
-    # pills give way to the summary line.
-    above = board.bounding_box()
-    main = workers.bounding_box()
-    side = when.bounding_box()
-    pills = page.get_by_role("list", name="Cards by group")
-    assert main["y"] >= above["y"] + above["height"], (above, main)
-    if viewport == "desktop":
-        assert side["x"] >= main["x"] + main["width"], (main, side)
-        assert abs(side["y"] - main["y"]) < 1, (main, side)
-        expect(pills).to_be_visible()
-    else:
-        assert side["y"] >= main["y"] + main["height"], (main, side)
-        expect(pills).to_be_hidden()
-    assert settings.bounding_box()["y"] > side["y"]
+    # Workers: the card, each worker's machine and what it does; the header
+    # the same.
+    _tab(page, "Workers").click()
+    expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/workers")
+    _selected(page, "Workers")
+    workers = page.get_by_role("article", name="Workers", exact=True)
+    listed = workers.get_by_role("list", name="Workers", exact=True)
+    expect(listed.get_by_role("listitem")).to_have_count(1)
+    expect(listed.get_by_text(re.compile(r"^On .+, worker \d+$"))).to_be_visible()
+    expect(workers.get_by_role("region", name="Where its workers run")).to_be_visible()
+    technical = workers.locator("details").first
+    expect(technical.locator(":scope > summary")).to_have_text("Technical details")
+    expect(technical).not_to_have_attribute("open", "")
+    expect(page.get_by_text("9 cards: 9 queued.")).to_be_visible()
+    assert_the_look(page, "a project's workers")
+    capture(page, "project-workers")
 
-    assert_the_look(page, "a project's page")
-    capture(page, "devflow-project")
+    # Settings: the settings page as it is, under the same header.
+    _tab(page, "Settings").click()
+    expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/settings")
+    _selected(page, "Settings")
+    expect(page.get_by_role("form", name="Settings")).to_be_visible()
+    expect(page.get_by_role("article", name="When it runs", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Personal-platform")
+    assert_the_look(page, "a project's settings")
+    capture(page, "project-settings")
 
     # A worker quiet for an hour and two not seen for days beside the running
     # one, as the machine program's rebuilds leave them: the route's own
@@ -707,23 +771,131 @@ def test_a_project_page_follows_the_look(
                     "id": f"{running['id'][: -len(name)]}{name}",
                     "name": name,
                     "last_seen_at": (now - ago).isoformat(),
+                    # Unheard past two minutes, WorkerStates calls it a problem.
+                    "doing": {
+                        "state": "problem",
+                        "reason": "not_heard",
+                        "since": (now - ago).isoformat(),
+                    },
                 }
             )
         route.fulfill(json=answer)
 
     page.route(f"**/devflow/api/projects/{project}/workers", with_old_workers)
-    page.reload()
-    expect(workers.get_by_text("worker running", exact=True)).to_be_visible()
-    listed = workers.get_by_role("list", name="Workers", exact=True)
+    page.goto(f"/devflow/projects/{project}/workers")
+    expect(workers.get_by_text("worker online", exact=True)).to_be_visible()
     expect(listed.get_by_role("listitem")).to_have_count(2)
     expect(listed.get_by_text("Not seen since", exact=False)).to_have_count(1)
-    old = workers.locator("details")
+    # The old workers are folded in "Technical details", closed.
+    technical.locator(":scope > summary").click()
+    expect(technical.get_by_role("list", name="Each worker's details")).to_contain_text(
+        "fodr-quiet"
+    )
+    old = technical.locator("details")
     expect(old.locator("summary")).to_have_text("Old workers (2)")
     expect(old).not_to_have_attribute("open", "")
     expect(old.get_by_role("list", name="Old workers")).to_be_hidden()
-    assert_the_look(page, "a project's page with old workers")
+    assert_the_look(page, "a project's workers with old workers")
     capture(page, "workers-old-folded")
     page.unroute(f"**/devflow/api/projects/{project}/workers")
+
+
+def test_a_project_is_moved_around_in(
+    page: Page, invite_code: str, base_url: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository()
+    add_issue(world, 50, "Show the plan's date in the header", labels=["devflow"])
+    with_setup(world)
+    devflow_world(world)
+    project = connect_and_read(page, base_url)
+    registered(page, base_url, project)
+    read(page, base_url, project)
+    at = f"{base_url}/devflow/projects/{project}"
+
+    # Each tab has its own address, which a reload opens again.
+    page.goto(f"/devflow/projects/{project}")
+    _selected(page, "Board")
+    page.reload()
+    _selected(page, "Board")
+    for name, address in (("Workers", f"{at}/workers"), ("Settings", f"{at}/settings")):
+        _tab(page, name).click()
+        expect(page).to_have_url(address)
+        _selected(page, name)
+        page.reload()
+        expect(page).to_have_url(address)
+        _selected(page, name)
+        # The header is the same on each: the project's name, its path to
+        # Projects, Pause and Stop now.
+        expect(page.get_by_role("heading", level=1)).to_have_text("Personal-platform")
+        expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+
+    # Back goes to the tab before, and then to the board.
+    page.go_back()
+    expect(page).to_have_url(f"{at}/workers")
+    _selected(page, "Workers")
+    page.go_back()
+    expect(page).to_have_url(at)
+    _selected(page, "Board")
+
+
+def test_changed_settings_are_not_lost_by_a_tab(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository()
+    with_setup(world)
+    devflow_world(world)
+    project = connect_and_read(page, base_url)
+    registered(page, base_url, project)
+    settings = f"{base_url}/devflow/projects/{project}/settings"
+    page.goto(f"/devflow/projects/{project}/settings")
+    field = page.get_by_label("Pick-up label")
+    expect(field).to_have_value("devflow")
+    field.fill("agent: go")
+    asked = page.get_by_role("dialog", name="Leave without saving?")
+
+    # A tab asks first, and Cancel keeps the change.
+    _tab(page, "Board").click()
+    expect(asked).to_be_visible()
+    expect(asked).to_contain_text("1 change to the settings is not saved")
+    asked.get_by_role("button", name="Cancel").click()
+    expect(asked).to_be_hidden()
+    expect(page).to_have_url(settings)
+    expect(field).to_have_value("agent: go")
+
+    # So does the path.
+    page.get_by_role("navigation", name="Where you are").get_by_role(
+        "link", name="Projects"
+    ).click()
+    expect(asked).to_be_visible()
+    asked.get_by_role("button", name="Cancel").click()
+    expect(page).to_have_url(settings)
+
+    # And the menu; Leave goes where it pointed, and nothing was saved.
+    if viewport == "desktop":
+        page.locator("platform-nav .side ul.pages").get_by_role(
+            "link", name="Running now", exact=True
+        ).click()
+    else:
+        page.locator("platform-nav").get_by_label("Page", exact=True).select_option(
+            label="Running now"
+        )
+    expect(asked).to_be_visible()
+    expect(page).to_have_url(settings)
+    asked.get_by_role("button", name="Leave").click()
+    expect(page).to_have_url(f"{base_url}/devflow/running")
+    saved = page.request.get(f"/devflow/api/projects/{project}/settings").json()
+    assert saved["pickup_label"] == "devflow"
+
+    # Saved, a tab goes at once.
+    page.goto(f"/devflow/projects/{project}/settings")
+    page.get_by_label("Pick-up label").fill("agent: go")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_text("Saved.")).to_be_visible()
+    _tab(page, "Board").click()
+    expect(asked).to_have_count(0)
+    expect(page).to_have_url(f"{base_url}/devflow/projects/{project}")
 
 
 def setup_result(report: dict) -> dict:
@@ -828,13 +1000,13 @@ def test_a_project_setting_up_follows_the_look(
     ).to_be_visible()
     expect(steps.nth(2).get_by_role("region", name="The settings")).to_be_visible()
 
-    # The steps card where the board would be: no board, and Workers under
-    # it, as under the board.
+    # The steps card where the board would be, in the Board tab: no board.
     expect(page.get_by_role("region", name="Board", exact=True)).to_have_count(0)
-    workers = page.get_by_role("article", name="Workers", exact=True)
-    main = card.bounding_box()
-    side = workers.bounding_box()
-    assert side["y"] >= main["y"] + main["height"], (main, side)
+    expect(
+        page.get_by_role("tabpanel", name="Board", exact=True).get_by_role(
+            "article", name="Setting it up"
+        )
+    ).to_be_visible()
 
     # It needs me: the accent border.
     accent_border = resolve(page, "--accent-border", "border-top-color")
@@ -967,9 +1139,9 @@ def test_the_settings_page_follows_the_look(
     ).to_be_visible()
     summary = page.get_by_role("article", name="These settings")
     expect(summary.get_by_text("Guided", exact=True)).to_be_visible()
-    # The crumb is the Projects tab's.
+    # The menu marks Projects, the section the project is under.
     expect(page.locator("platform-nav")).to_have_attribute(
-        "crumb", "Dev flow / Projects"
+        "section", "/devflow/projects"
     )
 
     # The selected preset is inverted, as a selected segment is (hard rule
@@ -998,8 +1170,8 @@ def test_the_settings_page_follows_the_look(
 
 
 def assert_the_look(page: Page, where: str) -> None:
-    # The bar has drawn with the account.
-    expect(page.get_by_role("button", name=re.compile("@"))).to_be_visible()
+    # The menu has drawn with /api/nav's answer.
+    expect_menu_drawn(page)
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (
         assert_headings_are_capitals,

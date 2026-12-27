@@ -1,12 +1,14 @@
 // A card of Dev flow's own that stopped, a feature the owner stopped, and a project whose runs keep
-// failing outside their cards, as "Waiting for you" shows them under Stopped. A card Dev flow
-// stopped says why, with "Comment to run again", which posts the owner's comment as him on the
-// card's issue, and "Open on GitHub", and no Merge, as part 1 does for the runner's stopped items.
-// A card the owner stopped says so, with "Run again" and, for a card on its own, "Drop", behind a
-// dialog, in place of the comment; a feature he stopped says so, with "Run again". A failing project
-// says Dev flow cannot run its cards, and why, so a broken machine is not silent. Every text in any
-// of them came from the code host, a worker or an agent, and is shown as text. See "Stops" in
-// devflow/README.md.
+// failing outside their cards, as "Needs you" shows them under Stopped. A card Dev flow
+// stopped says why, with "A hint for the agent, if you have one" and "Run again", which posts the
+// hint as the owner's comment on the card's issue, the comment that runs it again, and "Open on
+// GitHub", and no Merge, as part 1 does for the runner's stopped items. A card the owner stopped
+// says so, with "Run again" and, for a card on its own, "Drop the card", behind a dialog, and no
+// hint, since nothing went wrong in it; a feature he stopped says so, with "Run again". What a
+// stopped card offers is `StoppedCardActions`, which its own page under Projects draws too, so the
+// two cannot differ. A failing project says Dev flow cannot run its cards, and why, so a broken
+// machine is not silent. Every text in any of them came from the code host, a worker or an agent,
+// and is shown as text. See "Stops" in devflow/README.md.
 import { Button, Dialog, Status, TextArea, useToast } from "@platform/ui";
 import { type FormEvent, useId, useState } from "react";
 import { type Acting, pressed, SaidLine } from "./acting";
@@ -35,36 +37,96 @@ const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
 	timeStyle: "short",
 });
 
-export const RUN_AGAIN = "Comment to run again";
+/** The primary of a stopped card, whoever stopped it. */
+export const RUN_AGAIN = "Run again";
+
+/** The field of a card Dev flow stopped, whose words are posted as the
+ * owner's comment, the comment that runs it again. */
+export const HINT = "A hint for the agent, if you have one";
+
+/** Why Run again waits on a card Dev flow stopped while the hint is
+ * empty: the route runs it again only on a comment. */
+export const HINT_NEEDED =
+	"Dev flow runs it again on your comment, so Run again waits for a hint.";
+
+/** Drop, on a card the owner stopped that is on its own. */
+export const DROP = "Drop the card";
 
 export type StoppedCardProps = {
 	card: StoppedCardItem;
 	link: LinkState;
 	api: ActionsApi;
-	/** Reads the list again. */
+	/** Reads again what shows the card. */
 	reload: () => Promise<unknown>;
 	/** Whether a link is safe to make of the code host's address. */
 	linkable: (address: string) => boolean;
-	/** How the list acts, which follows a comment that runs the card again
+	/** How the page acts, which follows a comment that runs the card again
 	 * until the list no longer holds it. */
 	acting: Acting<WaitingList>;
 };
 
 /** One stopped card: one the owner stopped, with Run again and Drop, or one
- * Dev flow stopped, with why and the comment that runs it again; and its
- * issue on GitHub. */
+ * Dev flow stopped, with why and the hint that runs it again; and its issue
+ * on GitHub. */
 export function StoppedCard(props: StoppedCardProps) {
-	return props.card.stopped_by_owner ? (
-		<StoppedByYouCard {...props} />
+	const { card } = props;
+	return card.stopped_by_owner ? (
+		<Detail
+			where={[`${card.owner}/${card.project_name}`, `card #${card.number}`]}
+			status={<Status tone="needs-you">{STOPPED_BY_YOU}</Status>}
+			needsYou
+			lede={
+				<>
+					You stopped it{" "}
+					<time dateTime={card.stopped_at}>
+						{DATE_TIME.format(new Date(card.stopped_at))}
+					</time>
+					. Run it again where it was, or drop it from Dev flow.
+				</>
+			}
+			actions={<StoppedCardActions {...props} />}
+		/>
 	) : (
-		<StoppedByDevFlowCard {...props} />
+		<Detail
+			where={[`${card.owner}/${card.project_name}`, `card #${card.number}`]}
+			status={<Status tone="failed">Stopped</Status>}
+			needsYou={false}
+			lede={
+				<>
+					Stopped{" "}
+					<time dateTime={card.stopped_at}>
+						{DATE_TIME.format(new Date(card.stopped_at))}
+					</time>
+					. Nothing more runs on it until you run it again.
+				</>
+			}
+			actions={<StoppedCardActions {...props} />}
+		>
+			<div className={`${styles.block} ${styles.danger}`}>
+				<h3 className={styles.label}>Why it stopped</h3>
+				<p className={styles.text}>
+					<Inline text={card.reason} />
+				</p>
+			</div>
+		</Detail>
 	);
 }
 
-/** A card the owner stopped: Run again, the view's primary, and Drop, for a
- * card on its own, which asks first; no comment, since nothing went wrong in
- * it. */
-function StoppedByYouCard({
+/** What the owner can do with a stopped card, on its item and on its own
+ * page alike: for one he stopped, Run again and Drop the card; for one Dev
+ * flow stopped, the hint and Run again. */
+export function StoppedCardActions(props: StoppedCardProps) {
+	return props.card.stopped_by_owner ? (
+		<RunAgainOrDrop {...props} />
+	) : (
+		<HintAndRunAgain {...props} />
+	);
+}
+
+/** A card the owner stopped: Run again, the view's primary, and Drop the
+ * card, for a card on its own, which asks first; no hint, since nothing went
+ * wrong in it and its route takes no comment. */
+function RunAgainOrDrop({
 	card,
 	link,
 	api,
@@ -106,115 +168,99 @@ function StoppedByYouCard({
 	}
 
 	return (
-		<Detail
-			title={card.title}
-			where={[`${card.owner}/${card.project_name}`, `card #${card.number}`]}
-			status={<Status tone="needs-you">{STOPPED_BY_YOU}</Status>}
-			needsYou
-			lede={
-				<>
-					You stopped it{" "}
-					<time dateTime={card.stopped_at}>
-						{DATE_TIME.format(new Date(card.stopped_at))}
-					</time>
-					. Run it again where it was, or drop it from Dev flow.
-				</>
-			}
-			actions={
-				<>
-					{refusal === null ? null : (
-						<p className={styles.refusal} role="alert">
-							{refusal}
-						</p>
-					)}
-					<div className={styles.actions}>
-						<Button
-							kind="primary"
-							disabled={busy}
-							onClick={() =>
-								act(
-									() => api.runCardAgain(card.project_id, card.number),
-									`Running #${card.number} again`,
-								)
-							}
-						>
-							Run again
-						</Button>
-						{droppable ? (
-							<Button
-								kind="secondary"
-								disabled={busy || !linked}
-								aria-describedby={line === null ? undefined : lineId}
-								onClick={() => setConfirming(true)}
-							>
-								Drop
-							</Button>
-						) : null}
-						{linkable(card.web_url) ? (
-							<a
-								className={styles.open}
-								href={card.web_url}
-								target="_blank"
-								rel="noreferrer"
-							>
-								Open on GitHub
-							</a>
-						) : null}
-					</div>
-					{line === null ? null : (
-						<p id={lineId} className={styles.why}>
-							{line}
-						</p>
-					)}
-					{confirming ? (
-						<Dialog
-							open
-							title={`Drop #${card.number}?`}
-							kind="destructive"
-							confirmLabel="Drop"
-							onConfirm={() =>
-								act(
-									() => api.dropCard(card.project_id, card.number),
-									`Dropped #${card.number}`,
-								)
-							}
-							onCancel={() => setConfirming(false)}
-						>
-							<p className={styles.text}>
-								Dev flow takes its label off and leaves its branch.
-							</p>
-						</Dialog>
-					) : null}
-				</>
-			}
-		/>
+		<>
+			{refusal === null ? null : (
+				<p className={styles.refusal} role="alert">
+					{refusal}
+				</p>
+			)}
+			<div className={styles.actions}>
+				<Button
+					kind="primary"
+					disabled={busy}
+					onClick={() =>
+						act(
+							() => api.runCardAgain(card.project_id, card.number),
+							`Running #${card.number} again`,
+						)
+					}
+				>
+					{RUN_AGAIN}
+				</Button>
+				{droppable ? (
+					<Button
+						kind="secondary"
+						disabled={busy || !linked}
+						aria-describedby={line === null ? undefined : lineId}
+						onClick={() => setConfirming(true)}
+					>
+						{DROP}
+					</Button>
+				) : null}
+				{linkable(card.web_url) ? (
+					<a
+						className={styles.open}
+						href={card.web_url}
+						target="_blank"
+						rel="noreferrer"
+					>
+						Open on GitHub
+					</a>
+				) : null}
+			</div>
+			{line === null ? null : (
+				<p id={lineId} className={styles.why}>
+					{line}
+				</p>
+			)}
+			{confirming ? (
+				<Dialog
+					open
+					title={`Drop #${card.number}?`}
+					kind="destructive"
+					confirmLabel="Drop"
+					onConfirm={() =>
+						act(
+							() => api.dropCard(card.project_id, card.number),
+							`Dropped #${card.number}`,
+						)
+					}
+					onCancel={() => setConfirming(false)}
+				>
+					<p className={styles.text}>
+						Dev flow takes its label off and leaves its branch.
+					</p>
+				</Dialog>
+			) : null}
+		</>
 	);
 }
 
-/** A card Dev flow stopped: why, the comment that runs it again, and its
- * issue on GitHub. */
-function StoppedByDevFlowCard({
+/** A card Dev flow stopped: the hint, Run again, which posts it as the
+ * owner's comment on the card's issue, the comment that runs it again, and
+ * so waits for words, saying so, and its issue on GitHub. */
+function HintAndRunAgain({
 	card,
 	link,
 	api,
 	linkable,
 	acting,
 }: StoppedCardProps) {
-	const lineId = useId();
-	const [writing, setWriting] = useState(false);
+	const linkId = useId();
+	const waitsId = useId();
 	const [text, setText] = useState("");
-	const [sending, setSending] = useState(false);
 	const on = `card/${card.project_id}/${card.number}`;
 	const mine = pressed(acting.doing(on), "comment");
 	const linked = link === "linked";
 	// Nothing to say while the link's state is still being read.
 	const line =
 		link === "none" ? UNLINKED : link === "needs_relink" ? EXPIRED : null;
+	const empty = text.trim() === "";
+	const sending = mine.busy;
 
 	async function send(event: FormEvent) {
 		event.preventDefault();
-		if (text.trim() === "") return;
-		setSending(true);
+		if (empty || !linked || sending) return;
 		// Followed until the list no longer holds the card, which says it then.
 		const sent = await acting.act(on, {
 			what: "comment",
@@ -228,106 +274,60 @@ function StoppedByDevFlowCard({
 				),
 			toast: `Commented on #${card.number}; it runs again`,
 		});
-		setSending(false);
-		if (sent) {
-			setWriting(false);
-			setText("");
-		}
+		if (sent) setText("");
 	}
 
-	function cancel() {
-		setWriting(false);
-		setText("");
-	}
-
+	const described = [
+		line === null ? null : linkId,
+		empty ? waitsId : null,
+	].filter((id) => id !== null);
 	return (
-		<Detail
-			title={card.title}
-			where={[`${card.owner}/${card.project_name}`, `card #${card.number}`]}
-			status={<Status tone="failed">Stopped</Status>}
-			needsYou={false}
-			lede={
-				<>
-					Stopped{" "}
-					<time dateTime={card.stopped_at}>
-						{DATE_TIME.format(new Date(card.stopped_at))}
-					</time>
-					. Nothing more runs on it until you comment.
-				</>
-			}
-			actions={
-				<>
-					<SaidLine said={acting.said(on, "comment")} />
-					{writing ? (
-						<form className={styles.comment} onSubmit={send}>
-							<TextArea
-								label="A comment runs it again."
-								value={text}
-								rows={4}
-								readOnly={sending}
-								onChange={(event) => setText(event.target.value)}
-							/>
-							<div className={styles.actions}>
-								<Button
-									type="submit"
-									kind="primary"
-									busy={sending}
-									busyLabel="Sending…"
-									disabled={!sending && text.trim() === ""}
-								>
-									Send
-								</Button>
-								<Button
-									kind="ghost"
-									aria-disabled={sending || undefined}
-									onClick={() => {
-										if (!sending) cancel();
-									}}
-								>
-									Cancel
-								</Button>
-							</div>
-						</form>
+		<>
+			<SaidLine said={acting.said(on, "comment")} />
+			<form className={styles.comment} onSubmit={send}>
+				<TextArea
+					label={HINT}
+					value={text}
+					rows={3}
+					readOnly={sending}
+					onChange={(event) => setText(event.target.value)}
+				/>
+				<div className={styles.actions}>
+					<Button
+						type="submit"
+						kind="primary"
+						busy={mine.busy}
+						busyLabel={mine.busyLabel}
+						disabled={!sending && (!linked || empty || mine.locked)}
+						aria-describedby={
+							described.length === 0 ? undefined : described.join(" ")
+						}
+					>
+						{RUN_AGAIN}
+					</Button>
+					{linkable(card.web_url) ? (
+						<a
+							className={styles.open}
+							href={card.web_url}
+							target="_blank"
+							rel="noreferrer"
+						>
+							Open on GitHub
+						</a>
 					) : null}
-					<div className={styles.actions}>
-						{writing ? null : (
-							<Button
-								kind="primary"
-								busy={mine.busy}
-								busyLabel={mine.busyLabel}
-								disabled={!linked}
-								aria-describedby={line === null ? undefined : lineId}
-								onClick={() => setWriting(true)}
-							>
-								{RUN_AGAIN}
-							</Button>
-						)}
-						{linkable(card.web_url) ? (
-							<a
-								className={styles.open}
-								href={card.web_url}
-								target="_blank"
-								rel="noreferrer"
-							>
-								Open on GitHub
-							</a>
-						) : null}
-					</div>
-					{line === null ? null : (
-						<p id={lineId} className={styles.why}>
-							{line}
-						</p>
-					)}
-				</>
-			}
-		>
-			<div className={`${styles.block} ${styles.danger}`}>
-				<h3 className={styles.label}>Why it stopped</h3>
-				<p className={styles.text}>
-					<Inline text={card.reason} />
+				</div>
+			</form>
+			{empty ? (
+				<p id={waitsId} className={styles.why}>
+					{HINT_NEEDED}
 				</p>
-			</div>
-		</Detail>
+			) : null}
+			{line === null ? null : (
+				<p id={linkId} className={styles.why}>
+					{line}
+				</p>
+			)}
+		</>
 	);
 }
 
@@ -358,7 +358,6 @@ export function StoppedFeature({
 }: StoppedFeatureProps) {
 	return (
 		<Detail
-			title={feature.title}
 			where={[
 				`${feature.owner}/${feature.project_name}`,
 				`feature #${feature.number}`,
@@ -407,7 +406,6 @@ export function StoppedFeature({
 export function FailingProject({ project }: { project: FailingProjectItem }) {
 	return (
 		<Detail
-			title={project.message}
 			where={[`${project.owner}/${project.project_name}`]}
 			status={<Status tone="failed">Cannot run</Status>}
 			needsYou={false}

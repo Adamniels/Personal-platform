@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ActionsApi } from "./actions";
 import { ApiError } from "./api/client";
 import { App } from "./app";
+import { choose } from "./inbox.testing";
 import type { Status } from "./status";
 import type {
 	OwnItem,
@@ -51,6 +52,9 @@ function list(own: OwnItem[]): WaitingList {
 		failing_projects: [],
 		setup_projects: [],
 		setup_runs: [],
+		feature_decisions: [],
+		steps: [],
+		later: [],
 		features: [],
 		projects: [
 			{
@@ -123,11 +127,7 @@ function open(
 }
 
 async function card() {
-	return within(
-		await within(screen.getByRole("tabpanel")).findByRole("article", {
-			name: TITLE,
-		}),
-	);
+	return within(await choose(TITLE));
 }
 
 // jsdom has HTMLDialogElement but neither showModal nor close.
@@ -143,15 +143,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("a stopped project", () => {
-	test("is under Stopped, counted, with the commit, who and a link", async () => {
+	test("is a row that says Stopped, counted, with the commit, who and a link", async () => {
 		open([stop()]);
 
-		const item = await card();
-		const region = screen.getByRole("region", { name: /Stopped/ });
+		const region = await screen.findByRole("navigation", { name: "The queue" });
 		expect(
-			within(region).getByRole("link", { name: new RegExp(`^${TITLE} `) }),
+			within(region).getByRole("link", {
+				name: new RegExp(`^${TITLE} .* Stopped$`),
+			}),
 		).toBeTruthy();
-		expect(screen.getByRole("tab", { name: "Waiting for you 1" })).toBeTruthy();
+		const item = await card();
 		expect(item.getByText("Stopped", { exact: true })).toBeTruthy();
 		expect(item.getByText("Adamniels/Personal-platform")).toBeTruthy();
 		// The where line names the commit too; what landed shows it as code.
@@ -168,9 +169,7 @@ describe("a stopped project", () => {
 		open([stop({ activity_type: "force_push", actor: null, branch: "trunk" })]);
 
 		const item = within(
-			await within(screen.getByRole("tabpanel")).findByRole("article", {
-				name: "Something landed on trunk that Dev flow did not put there",
-			}),
+			await choose("Something landed on trunk that Dev flow did not put there"),
 		);
 		expect(
 			item.getByText(/force pushed by an account GitHub no longer names/),
@@ -182,9 +181,9 @@ describe("a stopped project", () => {
 		open([stop({ branch, actor: "octo-stranger" })]);
 
 		const item = within(
-			await within(screen.getByRole("tabpanel")).findByRole("article", {
-				name: `Something landed on ${branch} that Dev flow did not put there`,
-			}),
+			await choose(
+				`Something landed on ${branch} that Dev flow did not put there`,
+			),
 		);
 		// The where line names the commit too; what landed shows it as code.
 		expect(item.getByText("ab12cd3", { selector: "code" })).toBeTruthy();
@@ -204,9 +203,9 @@ describe("a stopped project", () => {
 		]);
 
 		const item = within(
-			await within(screen.getByRole("tabpanel")).findByRole("article", {
-				name: `Something landed on ${branch} that Dev flow did not put there`,
-			}),
+			await choose(
+				`Something landed on ${branch} that Dev flow did not put there`,
+			),
 		);
 		expect(item.queryByText("0000000")).toBeNull();
 		expect(item.queryByRole("link")).toBeNull();
@@ -274,7 +273,7 @@ describe("a stopped project", () => {
 		await waitFor(() => expect(resumes).toHaveBeenCalledWith(PROJECT, LANDED));
 		await waitFor(() =>
 			expect(
-				within(screen.getByRole("tabpanel")).queryByRole("article", {
+				within(screen.getByRole("main")).queryByRole("article", {
 					name: TITLE,
 				}),
 			).toBeNull(),

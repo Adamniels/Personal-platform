@@ -134,7 +134,7 @@ public static class SetupStore
     public const string CheckStep = "check";
 
     /// <summary>The newest check of project <c>p</c>'s setup version, or of any before it is
-    /// known, as SQL naming its run's id; the one the project's page and "Waiting for you"
+    /// known, as SQL naming its run's id; the one the project's page and "Needs you"
     /// show.</summary>
     internal const string NewestSql = """
         (SELECT c.run_id FROM recipe_checks c

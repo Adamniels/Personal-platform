@@ -3,7 +3,7 @@ namespace DevFlow.Projects;
 /// <summary>
 /// What a project runs on, its setting <c>runs_on</c>: the owner's subscription, through the Claude
 /// login; the subscription, then the API key while the user's subscription is at its usage limit;
-/// or the API key he gave on the Projects tab alone. Each job that runs an agent carries the one
+/// or the API key he gave on the Projects page alone. Each job that runs an agent carries the one
 /// credential <see cref="Carried"/> names, as <see cref="Protocol.JobCredential"/>, and each run
 /// records which. Outside every preset. See "Settings" under "Cards" and "The API key" in
 /// devflow/README.md.
@@ -26,7 +26,7 @@ public static class RunsOn
     public static readonly IReadOnlyList<string> Values = [Subscription, SubscriptionThenApiKey, ApiKey];
 
     /// <summary>Why a project on the API key is refused while none is given.</summary>
-    public const string NoApiKey = "Give an API key on the Projects tab first";
+    public const string NoApiKey = "Give an API key on the Projects page first";
 
     /// <summary>The credential a job of a project on <paramref name="runsOn"/> carries, one of
     /// <see cref="Protocol.JobCredential"/>'s kinds, while the user's subscription is

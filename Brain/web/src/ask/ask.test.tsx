@@ -37,7 +37,7 @@ function openAsk(brain: ReturnType<typeof fakeBrain>) {
 }
 
 async function ask(): Promise<HTMLElement> {
-	return screen.findByRole("tabpanel", { name: "Ask" });
+	return screen.findByRole("main");
 }
 
 async function choose(question: string) {

@@ -1,15 +1,15 @@
-// A project's tokens per day on "Usage and history": one bar a day for the
-// last 30 days ending today, as the service counts them in Dev flow's time
-// zone, whatever the period chosen. Plain SVG in the platform's colour tokens,
+// A project's runs per day on "Usage", or its tokens while the page shows
+// tokens: one bar a day for the last 30 days ending today, as the service
+// counts them in Dev flow's time zone, whatever the period chosen. Plain SVG in the platform's colour tokens,
 // no chart library: the highest day's figure at the top and the first and last
 // dates under the bars. The drawing is an image whose label sums the chart up
 // for screen readers; over it lies a range input, the real control that
-// chooses a day, so a day's date and tokens show while its bar is pointed at,
-// or chosen with the arrow keys, Home and End, or a tap on a phone. See "Usage
-// and history" in devflow/README.md.
+// chooses a day, so a day's date and its count show while its bar is pointed
+// at, or chosen with the arrow keys, Home and End, or a tap on a phone. See
+// "Usage" in devflow/README.md.
 import { type MouseEvent, useState } from "react";
 import type { GetAnswer } from "./api/client";
-import styles from "./tokens-per-day.module.css";
+import styles from "./per-day.module.css";
 
 type UsageDay = GetAnswer<"/usage">["projects"][number]["days"][number];
 
@@ -29,9 +29,21 @@ export function dayLabel(date: string): string {
 	return DAY.format(new Date(`${date}T00:00:00Z`));
 }
 
-/** A day and its tokens, "26 Nov: 1,000 tokens". */
-function dayAndTokens(day: UsageDay): string {
-	return `${dayLabel(day.date)}: ${COUNT.format(day.tokens)} tokens`;
+/** What the bars count: a day's runs, or its tokens. */
+export type Counted = "runs" | "tokens";
+
+const countOf = (day: UsageDay, counted: Counted): number =>
+	counted === "runs" ? day.runs : day.tokens;
+
+/** A count in words, "1 run", "2 runs", "1,000 tokens". */
+function counting(count: number, counted: Counted): string {
+	const unit = counted === "runs" ? (count === 1 ? "run" : "runs") : "tokens";
+	return `${COUNT.format(count)} ${unit}`;
+}
+
+/** A day and its count, "26 Nov: 2 runs" or "26 Nov: 1,000 tokens". */
+function dayAndCount(day: UsageDay, counted: Counted): string {
+	return `${dayLabel(day.date)}: ${counting(countOf(day, counted), counted)}`;
 }
 
 /** The width of a day's slot, its bar's and the height of the drawing, in
@@ -42,12 +54,14 @@ const HEIGHT = 100;
 /** The least a day with any tokens is drawn, so it never looks like none. */
 const LEAST = 2;
 
-export function TokensPerDay({
+export function PerDay({
 	project,
 	days,
+	counted,
 }: {
 	project: string;
 	days: readonly UsageDay[];
+	counted: Counted;
 }) {
 	const last = days.length - 1;
 	// The day the pointer is over, and the day the range input holds, which
@@ -61,11 +75,13 @@ export function TokensPerDay({
 	// The highest day, the latest of any that tie.
 	const most = days.reduce<UsageDay | undefined>(
 		(best, day) =>
-			best === undefined || day.tokens >= best.tokens ? day : best,
+			best === undefined || countOf(day, counted) >= countOf(best, counted)
+				? day
+				: best,
 		undefined,
 	);
-	const top = most?.tokens ?? 0;
-	const span = `${project}: tokens per day, the last ${days.length} days`;
+	const top = most === undefined ? 0 : countOf(most, counted);
+	const span = `${project}: ${counted} per day, the last ${days.length} days`;
 	const label =
 		most === undefined || top === 0
 			? `${span}, none`
@@ -86,11 +102,13 @@ export function TokensPerDay({
 	return (
 		<figure className={styles.chart}>
 			<div className={styles.top}>
-				<span className={styles.title}>Tokens per day</span>
+				<span className={styles.title}>
+					{counted === "runs" ? "Runs per day" : "Tokens per day"}
+				</span>
 				{/* What the range input says as its value, shown; hidden here so it
 				 * is not read twice. */}
 				<span className={styles.shown} aria-hidden="true">
-					{shown === undefined ? "" : dayAndTokens(shown)}
+					{shown === undefined ? "" : dayAndCount(shown, counted)}
 				</span>
 			</div>
 			<span className={styles.most} aria-hidden="true">
@@ -105,10 +123,9 @@ export function TokensPerDay({
 					preserveAspectRatio="none"
 				>
 					{days.map((day, index) => {
+						const count = countOf(day, counted);
 						const height =
-							day.tokens === 0
-								? 0
-								: Math.max(LEAST, (day.tokens / top) * HEIGHT);
+							count === 0 ? 0 : Math.max(LEAST, (count / top) * HEIGHT);
 						return (
 							<g
 								key={day.date}
@@ -139,11 +156,11 @@ export function TokensPerDay({
 					<input
 						type="range"
 						className={styles.days}
-						aria-label={`A day of ${project}'s tokens`}
+						aria-label={`A day of ${project}'s ${counted}`}
 						aria-valuetext={
 							days[chosen] === undefined
 								? undefined
-								: dayAndTokens(days[chosen])
+								: dayAndCount(days[chosen], counted)
 						}
 						min={0}
 						max={last}

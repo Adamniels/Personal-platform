@@ -48,10 +48,16 @@ public sealed class ProjectSummaryTests
             await Card(routes, project, User, number, states[number - 1]);
         }
 
+        // The store counts by state; the endpoint's needs_you is the project's number in the list
+        // of what needs the owner, which these bare rows, with no pull request, stop or reading
+        // behind them, hold none of.
+        var store = routes.App.Services.GetRequiredService<ProjectStore>();
+        var stored = Assert.Single(await store.List(User, Ct));
+        Assert.Equal(new CardCounts(4, 5, 3, 3), stored.Summary.Cards);
+        var waiting = await routes.App.Services.GetRequiredService<DevFlow.Reading.WaitingStore>().For(User, Ct);
         var summary = await Summary(routes, project);
-
         Assert.True(JsonNode.DeepEquals(
-            JsonNode.Parse("""{"needs_you": 4, "in_progress": 5, "queued": 3, "done": 3}"""),
+            JsonNode.Parse($$"""{"needs_you": {{waiting.CountOf(project)}}, "in_progress": 5, "queued": 3, "done": 3}"""),
             summary["cards"]));
     }
 
@@ -258,8 +264,9 @@ public sealed class ProjectSummaryTests
         var listed = await List(routes);
         var only = Assert.Single(listed);
         Assert.Equal(mine, Guid.Parse((string)only!["id"]!));
+        var mineWaiting = await routes.App.Services.GetRequiredService<DevFlow.Reading.WaitingStore>().For(User, Ct);
         Assert.True(JsonNode.DeepEquals(
-            JsonNode.Parse("""{"needs_you": 1, "in_progress": 0, "queued": 0, "done": 1}"""),
+            JsonNode.Parse($$"""{"needs_you": {{mineWaiting.CountOf(mine)}}, "in_progress": 0, "queued": 0, "done": 1}"""),
             only["summary"]!["cards"]));
         Assert.True(JsonNode.DeepEquals(
             JsonNode.Parse("""{"number": 120, "title": "Feature 120", "landed": 1, "total": 1}"""),

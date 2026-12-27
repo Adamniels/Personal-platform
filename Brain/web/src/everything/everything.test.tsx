@@ -21,7 +21,7 @@ function open(brain: ReturnType<typeof fakeBrain>, address: string) {
 			<App />
 		</Providers>,
 	);
-	return within(screen.getByRole("tabpanel", { name: "Everything" }));
+	return within(screen.getByRole("main"));
 }
 
 /** The entries the table shows, by the text of each row's link. */
@@ -156,7 +156,7 @@ describe("the filters are kept in the address", () => {
 		);
 
 		fireEvent.click(link);
-		const page = within(screen.getByRole("tabpanel", { name: "Everything" }));
+		const page = within(screen.getByRole("main"));
 		const crumb = await page.findByRole("link", { name: "Everything" });
 		expect(crumb.getAttribute("href")).toBe("/brain/everything?kind=rule");
 	});

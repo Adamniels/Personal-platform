@@ -1,17 +1,18 @@
-// A project's page, /devflow/projects/<id>, opened from its row on the Projects tab, its board
-// first: a header with the way back, a mono caption with the repository, when it was read and the
-// preset its saved settings match, the name as the page title, a summary line and the stat pills,
-// both counted from the board's columns; then the board, see board.tsx, or while the project is
-// setting up its Setup panel in its place; and under it a wrapping row of two, the Workers card,
-// and the card "When it runs", with its windows' switches and when it runs next, over the settings
-// summary, whose "Edit settings" opens the project's settings page. The Workers card shows, under "Where its workers
-// run", each of the user's machines with how many of the project's workers it should run and the
-// memory each gets, which the machine program makes so; then each slot as its machine program
-// last reported it, starting, building, running, waiting or failed, with what is wrong; then the
-// workers that have said hello with a key of one of the project's slots, each saying when it needs
-// building again, and why no work is handed out when none is. No key and no command is on the
-// page: the machine program starts every worker. See "The pages", "Workers" and "Starting a
-// worker" in devflow/README.md.
+// A project's page, opened from its row on Projects, in three parts, each a tab under the one
+// header with its own address: the board at /devflow/projects/<id>, its workers at /workers and its
+// settings at /settings. The header holds the path, Projects, the name as the page title with the
+// preset its saved settings match beside it, a line saying when it was read and counting its
+// cards, and on the right Pause and Stop now. What holds its work back, "No work" with why, stands
+// above the tabs, since it matters on each. Board is the board, see board.tsx, or while the project
+// is setting up its Setup panel in its place. Workers is the Workers card: under "Where its
+// workers run", each of the user's machines with how many of the project's workers it should run
+// and the memory each gets, which the machine program makes so; then each slot as its machine
+// program last reported it; then the workers that have said hello with a key of one of the
+// project's slots, each with its machine and whether it works, is free or is on hold, and why, its
+// id, recipe and base image folded under "Technical details" with the old workers. Settings is
+// the settings page, see settings.tsx; leaving it with changes not saved, by a tab, the path or
+// the menu, asks first. No key and no command is on the page: the machine program starts every
+// worker. See "A project's page", "Workers" and "Starting a worker" in devflow/README.md.
 import {
 	Badge,
 	Button,
@@ -20,6 +21,9 @@ import {
 	EmptyState,
 	Status,
 	type StatusTone,
+	Tab,
+	TabPanel,
+	Tabs,
 	TextField,
 } from "@platform/ui";
 import {
@@ -30,31 +34,30 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { describe } from "./actions";
-import { navigate, plainClick } from "./address";
+import { describe, type LinkState } from "./actions";
+import { NAV_GO_EVENT, navigate, plainClick } from "./address";
 import type { GetAnswer } from "./api/client";
 import type { components } from "./api/schema";
-import {
-	type Board,
-	type BoardApi,
-	BoardPanel,
-	boardSummary,
-	countOf,
-} from "./board";
+import { type Board, type BoardApi, BoardPanel, boardSummary } from "./board";
 import { RaiseTheBudget } from "./budget";
 import { EVERY_MS, type Machine } from "./machines";
+import { DevflowHeader, projectSteps } from "./page-header";
 import styles from "./project.module.css";
 import type { Project } from "./projects";
-import { type SchedulesApi, WhenItRunsCard } from "./schedules";
-import { SECTIONS, settingsPath } from "./sections";
+import {
+	PROJECT_TABS,
+	type ProjectTab,
+	projectTabPath,
+	SECTIONS,
+	settingsPath,
+} from "./sections";
 import {
 	PRESET_FILLS,
 	PRESET_NAMES,
 	type ProjectSettings,
-	RUNS_ON,
 	requestOf,
-	NOT_READ as SETTINGS_NOT_READ,
-	type SettingsApi,
+	SettingsPage,
+	type SettingsPageApi,
 } from "./settings";
 import {
 	type ProjectSetup,
@@ -66,7 +69,7 @@ import {
 	setupShows,
 	setupUnderWay,
 } from "./setup";
-import type { ValuesApi } from "./values";
+import { TechnicalFold } from "./technical-fold";
 import { duration } from "./waiting";
 
 export type WorkerList = GetAnswer<"/projects/{id}/workers">;
@@ -147,10 +150,6 @@ const PAUSED = ["all_paused", "paused"];
 /** How often the board is read again while the page is open and visible. */
 export const BOARD_EVERY_MS = 60_000;
 
-/** The daily budget as the settings summary says it, in millions. */
-export const budgetLine = (budget: number | null) =>
-	budget === null ? "Off" : `${budget / 1_000_000} M tokens`;
-
 /** Why no worker of the project is handed work, by the list's held. */
 export const heldNotice = (held: string): string => {
 	switch (held) {
@@ -159,13 +158,13 @@ export const heldNotice = (held: string): string => {
 		case "paused":
 			return "No work is handed out: you paused it. Continue it at the top of this page";
 		case "stopped":
-			return "No work is handed out: something landed on a branch Dev flow watches, its default branch or a feature's, that Dev flow did not put there. Look at it under Waiting for you, and resume it there";
+			return "No work is handed out: something landed on a branch Dev flow watches, its default branch or a feature's, that Dev flow did not put there. Look at it under Needs you, and resume it there";
 		case "unwatched":
 			return "No work is handed out: Dev flow has not read its default branch in the last five minutes, and starts again once it has";
 		case "claude_login_expired":
-			return "No work is handed out: your Claude login is past its renewal. Give a new one on the Projects tab";
+			return "No work is handed out: your Claude login is past its renewal. Give a new one on the Projects page";
 		default:
-			return "No work is handed out until you give your Claude login on the Projects tab";
+			return "No work is handed out until you give your Claude login on the Projects page";
 	}
 };
 /** After this long without a word from a worker, it shows as not seen
@@ -178,14 +177,12 @@ export const OLD_MS = 24 * 60 * 60 * 1000;
 
 /** How the page reads and changes a project's workers, Dev flow's API in
  * the page and a test's own in a test. */
-export type ProjectApi = SettingsApi &
+export type ProjectApi = SettingsPageApi &
 	BoardApi &
-	SetupApi &
-	ValuesApi &
-	SchedulesApi & {
+	SetupApi & {
 		loadProjects: () => Promise<Project[]>;
 		loadWorkers: (id: string) => Promise<WorkerList>;
-		/** The user's machines, as the Machines tab lists them. */
+		/** The user's machines, as the Machines page lists them. */
 		loadMachines: () => Promise<Machine[]>;
 		/** Where the project's workers run, each machine placed with its
 		 * count. */
@@ -210,34 +207,36 @@ export type ProjectApi = SettingsApi &
 
 export type ProjectPageProps = ProjectApi & {
 	id: string;
+	/** The part of the page its address names. */
+	tab: ProjectTab;
+	/** Goes to Projects, once the project is disconnected from its
+	 * settings. */
+	disconnected: () => void;
 	/** The time, in milliseconds since the epoch, workers are judged by. */
 	now: () => number;
-	/** Goes back to the Projects tab. */
-	back: () => void;
+	/** The caller's GitHub link, which the board's Merge needs. */
+	link?: LinkState;
 };
 
 const fullName = (project: Project) => `${project.owner}/${project.name}`;
 
-/** The header's mono caption: the repository, and how long ago it was last
- * read, or that it has not been yet. */
-const caption = (project: Project, now: number): string =>
+/** The start of the header's line: how long ago the project was last read,
+ * or that it has not been yet. */
+const readLine = (project: Project, now: number): string =>
 	project.last_read_at === null
-		? `${fullName(project)} · not read yet`
-		: `${fullName(project)} · read ${duration(Math.max(0, now - Date.parse(project.last_read_at)))} ago`;
+		? "Not read yet."
+		: `Read ${duration(Math.max(0, now - Date.parse(project.last_read_at)))} ago.`;
 
-/** The stat pills, each a column of the board with its dot's tone. */
-const PILLS: { column: string; label: string; tone: string }[] = [
-	{ column: "in_progress", label: "In progress", tone: "running" },
-	{ column: "needs_you", label: "Needs you", tone: "needs-you" },
-	{ column: "done", label: "Done", tone: "done" },
-];
-
-/** The project's header, its board and the row under it, or a not found state when the
- * caller has no project by that id. Nothing before the projects answer. */
+/** The project's header, what holds its work back, and its three tabs,
+ * Board, Workers and Settings, each at its own address, the one `tab` names
+ * shown; or a not found state when the caller has no project by that id.
+ * The header is the same on all three. Nothing before the projects answer. */
 export function ProjectPage({
 	id,
+	tab,
 	now,
-	back,
+	link,
+	disconnected,
 	loadProjects,
 	loadWorkers,
 	loadMachines,
@@ -263,6 +262,9 @@ export function ProjectPage({
 	removeValue,
 	loadSchedules,
 	saveSchedules,
+	saveTimeZone,
+	loadApiKey,
+	disconnect,
 }: ProjectPageProps) {
 	const [project, setProject] = useState<Project | null>();
 	const [failed, setFailed] = useState(false);
@@ -280,9 +282,9 @@ export function ProjectPage({
 			),
 		[id, loadSetup],
 	);
-	// The settings as saved, which the summary and the preset's badge show,
-	// read each time the page opens, so a save on the settings page shows
-	// here once back: undefined before they answer, null when they could not
+	// The settings as saved, which the preset's badge and the memory per
+	// worker show, read as the page opens and given again by the Settings tab
+	// once it saves: undefined before they answer, null when they could not
 	// be read.
 	const [settings, setSettings] = useState<ProjectSettings | null>();
 	const acceptProposal = useCallback(
@@ -360,7 +362,7 @@ export function ProjectPage({
 	}, [id, loadSetup]);
 
 	// While a step is under way, the setup is read again every EVERY_MS, as
-	// the Machines tab reads its list, so a check a worker takes, passes or
+	// the Machines page reads its list, so a check a worker takes, passes or
 	// fails shows without a reload; once every step is done, or the page
 	// closes, it is read no more. A read that fails keeps what is shown, and
 	// none is made while the tab is hidden.
@@ -386,10 +388,11 @@ export function ProjectPage({
 
 	// The board is read once the setup says it is shown, and never while the
 	// project is setting up, when its steps stand in its place. It is read
-	// again every BOARD_EVERY_MS while the tab is visible and when the window
-	// regains focus, as Waiting for you is, so a card that moves shows without
-	// a reload. Only a read before any answer says it failed: a later one that
-	// fails keeps the board shown, as the Workers card does.
+	// on every tab, since the header counts it, and again every BOARD_EVERY_MS
+	// while the tab is visible and when the window regains focus, as Needs you
+	// is, so a card that moves shows without a reload. Only a read before any
+	// answer says it failed: a later one that fails keeps the board shown, as
+	// the workers do.
 	const boardShown = setup !== undefined && setup?.state !== "setting_up";
 	// Reads the board again, once an action on it is done; the read of the
 	// effect below while the board is shown, nothing otherwise.
@@ -426,45 +429,71 @@ export function ProjectPage({
 		};
 	}, [id, loadBoard, boardShown]);
 
-	const backLink = (
-		<a
-			className={styles.back}
-			href="/devflow/projects"
-			onClick={(event) => {
-				if (plainClick(event)) {
-					event.preventDefault();
-					back();
-				}
-			}}
-		>
-			<svg
-				className={styles.chevron}
-				viewBox="0 0 24 24"
-				width="16"
-				height="16"
-				aria-hidden="true"
-			>
-				<path d="m15 18-6-6 6-6" />
-			</svg>
-			Projects
-		</a>
-	);
+	// The workers, read on every tab, since what holds the project's work
+	// back stands above the tabs, and again once it is paused or continued.
+	const workers = useWorkers(id, loadWorkers, project?.paused_at ?? null);
+
+	// The changes on the Settings tab not saved yet, which the page asks
+	// about before the owner leaves them by a tab, the path or the menu; the
+	// address it would go to while it asks.
+	const unsaved = useRef(0);
+	const unsavedChanged = useCallback((count: number) => {
+		unsaved.current = count;
+	}, []);
+	const [leaving, setLeaving] = useState<{
+		path: string;
+		count: number;
+	} | null>(null);
+	const asks = tab === "settings";
+	/** Goes to an address of Dev flow, asking first while settings are not
+	 * saved. */
+	const go = (path: string) => {
+		if (asks && unsaved.current > 0) {
+			setLeaving({ path, count: unsaved.current });
+			return;
+		}
+		navigate(path);
+	};
+	useLeaveGuard(asks, unsaved, setLeaving);
 
 	if (failed) {
 		return (
-			<p className={styles.error} role="alert">
-				The project could not be read. Try again.
-			</p>
+			<>
+				<DevflowHeader path={projectSteps(id, undefined)} title="Project" />
+				<p className={styles.error} role="alert">
+					The project could not be read. Try again.
+				</p>
+			</>
 		);
 	}
-	if (project === undefined) return null;
+	// The header comes first in every state, so its title, where the focus
+	// goes when the page opens, stays the same element as the project loads.
+	if (project === undefined) {
+		return <DevflowHeader path={projectSteps(id, undefined)} title="Project" />;
+	}
 	if (project === null) {
 		return (
-			<EmptyState
-				title="There is no such project"
-				detail="It may have been disconnected."
-				action={backLink}
-			/>
+			<>
+				<DevflowHeader path={projectSteps(id, undefined)} title="Project" />
+				<EmptyState
+					title="There is no such project"
+					detail="It may have been disconnected."
+					action={
+						<a
+							className={styles.link}
+							href="/devflow/projects"
+							onClick={(event) => {
+								if (plainClick(event)) {
+									event.preventDefault();
+									navigate("/devflow/projects");
+								}
+							}}
+						>
+							Go to Projects
+						</a>
+					}
+				/>
+			</>
 		);
 	}
 
@@ -475,14 +504,27 @@ export function ProjectPage({
 	const progress =
 		setup?.state === "setting_up" ? setupProgress(setup) : undefined;
 	const setupShown = setup !== undefined && setup !== null && setupShows(setup);
+	const counts =
+		progress !== undefined
+			? `${settingUpLine(progress)}.`
+			: counted === undefined
+				? null
+				: boardSummary(counted);
+	const memory =
+		settings === undefined || settings === null
+			? settings
+			: settings.worker_memory_gb;
 	return (
 		<>
-			<header className={styles.header}>
-				{backLink}
-				<div className={styles.heading}>
-					<div className={styles.titles}>
-						<div className={styles.captionRow}>
-							<p className={styles.caption}>{caption(project, now())}</p>
+			<DevflowHeader
+				path={projectSteps(id, undefined)}
+				title={project.name}
+				onNavigate={go}
+				status={
+					progress === undefined &&
+					preset === undefined &&
+					project.paused_at === null ? undefined : (
+						<>
 							{progress === undefined ? null : (
 								<Status tone={progress.mine ? "needs-you" : "running"}>
 									Setting up
@@ -492,118 +534,258 @@ export function ProjectPage({
 								<Badge>{PRESET_NAMES[preset]}</Badge>
 							)}
 							{project.paused_at === null ? null : <Badge>Paused</Badge>}
-						</div>
-						<h2 className={styles.name}>{project.name}</h2>
-						{progress !== undefined ? (
-							<p className={styles.summary}>{settingUpLine(progress)}</p>
-						) : counted === undefined ? null : (
-							<p className={styles.summary}>{boardSummary(counted)}</p>
-						)}
+						</>
+					)
+				}
+				lede={
+					<>
+						{readLine(project, now())}
+						{counts === null ? null : ` ${counts}`}
 						{project.paused_at === null ? null : (
-							<p className={styles.pausedLine}>
+							<span className={styles.pausedLine}>
 								Paused <When at={project.paused_at} />. The run under way
 								finishes; nothing new starts.
-							</p>
+							</span>
 						)}
-					</div>
-					<div className={styles.end}>
-						{counted === undefined ? null : (
-							<ul className={styles.pills} aria-label="Cards by group">
-								{PILLS.map(({ column, label, tone }) => (
-									<li key={column} className={styles.pill}>
-										<span
-											className={styles.dot}
-											data-tone={tone}
-											aria-hidden="true"
-										/>
-										<span className={styles.pillLabel}>{label}</span>
-										<span className={styles.pillValue}>
-											{countOf(counted, column)}
-										</span>
-									</li>
-								))}
-							</ul>
+					</>
+				}
+				actions={
+					<PauseActions
+						project={project}
+						pauseProject={pauseProject}
+						stopNow={stopNow}
+						changed={reloadProject}
+					/>
+				}
+			/>
+			{/* What holds its work back matters on every tab, so it stands
+			    above them. */}
+			<HoldsBack id={id} list={workers.list} />
+			<Tabs
+				label="Project"
+				value={tab}
+				onChange={(next) => go(projectTabPath(id, next as ProjectTab))}
+				className={styles.tabs}
+			>
+				{PROJECT_TABS.map(({ key, label }) => (
+					<Tab key={key} value={key}>
+						{label}
+					</Tab>
+				))}
+				{PROJECT_TABS.map(({ key }) => (
+					<TabPanel key={key} value={key} className={styles.panel}>
+						{key !== tab ? null : key === "board" ? (
+							<div className={styles.stack}>
+								{/* While the project is setting up, its steps stand in
+								    place of its board; a registered project whose newer
+								    version failed its check shows them above its board.
+								    Nothing before the setup answers. */}
+								{setupShown ? (
+									<SetupPanel
+										id={id}
+										setup={setup}
+										now={now}
+										checkAgain={checkAgain}
+										mergeSetup={mergeSetup}
+										runSetupAgain={runSetupAgain}
+										sendSetupBack={sendSetupBack}
+										acceptProposal={acceptProposal}
+										reload={reloadSetup}
+										values={{ loadValues, giveValue, removeValue }}
+									/>
+								) : null}
+								{boardShown ? (
+									<BoardPanel
+										project={id}
+										board={board}
+										api={{ actOnBoard, mergeCard, sendBackCard }}
+										reload={() => rereadBoard.current()}
+										link={link}
+										stopped={workers.list?.held === "stopped"}
+									/>
+								) : null}
+							</div>
+						) : key === "workers" ? (
+							<WorkersPanel
+								id={id}
+								project={project.name}
+								now={now}
+								list={workers.list}
+								readFailed={workers.failed}
+								retrySlot={retrySlot}
+								where={
+									<WhereItRuns
+										id={id}
+										memory={memory}
+										loadMachines={loadMachines}
+										loadPlacements={loadPlacements}
+										savePlacements={savePlacements}
+										saveWorkerMemory={saveWorkerMemory}
+										placed={reloadSetup}
+									/>
+								}
+							/>
+						) : (
+							<SettingsPage
+								project={project}
+								disconnected={disconnected}
+								unsavedChanged={unsavedChanged}
+								saved={setSettings}
+								loadSettings={loadSettings}
+								saveSettings={saveSettings}
+								loadValues={loadValues}
+								giveValue={giveValue}
+								removeValue={removeValue}
+								loadSchedules={loadSchedules}
+								saveSchedules={saveSchedules}
+								saveTimeZone={saveTimeZone}
+								loadApiKey={loadApiKey}
+								disconnect={disconnect}
+							/>
 						)}
-						<PauseActions
-							project={project}
-							pauseProject={pauseProject}
-							stopNow={stopNow}
-							changed={reloadProject}
-						/>
-					</div>
-				</div>
-			</header>
-			{/* The setup and the board, then under them the Workers card beside
-			    "When it runs" over the settings, a row that wraps on phone. */}
-			<div className={styles.stack}>
-				<div className={styles.main}>
-					{/* While the project is setting up, its steps stand in place of
-					    its board; a registered project whose newer version failed its
-					    check shows them above its board. Nothing before the setup
-					    answers. */}
-					{setupShown ? (
-						<SetupPanel
-							id={id}
-							setup={setup}
-							now={now}
-							checkAgain={checkAgain}
-							mergeSetup={mergeSetup}
-							runSetupAgain={runSetupAgain}
-							sendSetupBack={sendSetupBack}
-							acceptProposal={acceptProposal}
-							reload={reloadSetup}
-							values={{ loadValues, giveValue, removeValue }}
-						/>
-					) : null}
-					{boardShown ? (
-						<BoardPanel
-							project={id}
-							board={board}
-							api={{ actOnBoard, mergeCard, sendBackCard }}
-							reload={() => rereadBoard.current()}
-						/>
-					) : null}
-				</div>
-				<div className={styles.under}>
-					<div className={styles.workersColumn}>
-						{/* Read again once the project is paused or continued, since
-					    its held says so. */}
-						<WorkersPanel
-							key={project.paused_at ?? "running"}
-							id={id}
-							project={project.name}
-							now={now}
-							loadWorkers={loadWorkers}
-							retrySlot={retrySlot}
-							where={
-								<WhereItRuns
-									id={id}
-									memory={
-										settings === undefined || settings === null
-											? settings
-											: settings.worker_memory_gb
-									}
-									loadMachines={loadMachines}
-									loadPlacements={loadPlacements}
-									savePlacements={savePlacements}
-									saveWorkerMemory={saveWorkerMemory}
-									placed={reloadSetup}
-								/>
-							}
-						/>
-					</div>
-					<div className={styles.side}>
-						<WhenItRunsCard
-							id={id}
-							className={styles.card}
-							loadSchedules={loadSchedules}
-							saveSchedules={saveSchedules}
-						/>
-						<SettingsSummary id={id} settings={settings} />
-					</div>
-				</div>
-			</div>
+					</TabPanel>
+				))}
+			</Tabs>
+			<Dialog
+				open={leaving !== null}
+				kind="destructive"
+				title={LEAVE_UNSAVED}
+				confirmLabel="Leave"
+				onConfirm={() => {
+					const to = leaving?.path;
+					setLeaving(null);
+					unsaved.current = 0;
+					if (to !== undefined) goAnywhere(to);
+				}}
+				onCancel={() => setLeaving(null)}
+			>
+				{leavingLine(leaving?.count ?? 0)}
+			</Dialog>
 		</>
+	);
+}
+
+/** The question asked before unsaved settings are left. */
+export const LEAVE_UNSAVED = "Leave without saving?";
+
+/** What the question says is lost. */
+export const leavingLine = (count: number) =>
+	count === 1
+		? "1 change to the settings is not saved, and is lost if you leave."
+		: `${count} changes to the settings are not saved, and are lost if you leave.`;
+
+/** Goes to a path: within the application when it is Dev flow's, else by
+ * loading it. */
+function goAnywhere(path: string) {
+	if (/^\/devflow(?=$|[/?])/.test(path)) navigate(path);
+	else window.location.assign(path);
+}
+
+/** While `asks`, asks before the menu leaves unsaved settings: its
+ * "platform-nav-go" is taken, before the application's own handler takes it,
+ * and the question asked; and the browser asks before the page is closed or
+ * reloaded. */
+function useLeaveGuard(
+	asks: boolean,
+	unsaved: { current: number },
+	ask: (leaving: { path: string; count: number }) => void,
+) {
+	useEffect(() => {
+		if (!asks) return;
+		const menu = (event: Event) => {
+			const path = (event as CustomEvent<{ path?: unknown } | null>).detail
+				?.path;
+			if (typeof path !== "string" || unsaved.current === 0) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			ask({ path, count: unsaved.current });
+		};
+		const unload = (event: BeforeUnloadEvent) => {
+			if (unsaved.current === 0) return;
+			event.preventDefault();
+		};
+		window.addEventListener(NAV_GO_EVENT, menu, { capture: true });
+		window.addEventListener("beforeunload", unload);
+		return () => {
+			window.removeEventListener(NAV_GO_EVENT, menu, { capture: true });
+			window.removeEventListener("beforeunload", unload);
+		};
+	}, [asks, unsaved, ask]);
+}
+
+/** The project's workers, read as the page opens and again every EVERY_MS
+ * while it is open, as the Machines page reads its list, so a slot's state
+ * and a worker's hello show without a reload; none is made while the tab is
+ * hidden, and none once the page closes. Read anew when `again` changes.
+ * Only a read before any answer says it failed: a later one that fails
+ * keeps the last list shown. */
+function useWorkers(
+	id: string,
+	loadWorkers: ProjectApi["loadWorkers"],
+	again: unknown,
+): { list: WorkerList | undefined; failed: boolean } {
+	const [list, setList] = useState<WorkerList>();
+	const [failed, setFailed] = useState(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `again` is what reads them anew.
+	useEffect(() => {
+		let current = true;
+		let answered = false;
+		const read = () =>
+			loadWorkers(id).then(
+				(answer) => {
+					if (!current) return;
+					answered = true;
+					setList(answer);
+					setFailed(false);
+				},
+				() => {
+					if (current && !answered) setFailed(true);
+				},
+			);
+		read();
+		const timer = window.setInterval(() => {
+			if (!document.hidden) read();
+		}, EVERY_MS);
+		return () => {
+			current = false;
+			window.clearInterval(timer);
+		};
+	}, [id, loadWorkers, again]);
+	return { list, failed };
+}
+
+/** What holds the project's work back, above its tabs: "No work" with why,
+ * the daily budget after a pause and before every other hold, as the one
+ * rule has it; and "Cannot run" once its runs keep failing outside their
+ * cards. Nothing while it hands out work. */
+function HoldsBack({ id, list }: { id: string; list: WorkerList | undefined }) {
+	if (list === undefined) return null;
+	const budget = list.budget && !PAUSED.includes(list.held ?? "");
+	if (!budget && !list.held && !list.cannot_run) return null;
+	return (
+		<section className={styles.holds} aria-label="What holds its work back">
+			{budget && list.budget ? (
+				<p className={styles.held}>
+					<Status tone="needs-you">No work</Status>
+					<span>{list.budget.sentence}</span>
+					<RaiseTheBudget id={id} />
+				</p>
+			) : list.held ? (
+				<p className={styles.held}>
+					<Status tone="needs-you">No work</Status>
+					<span>{heldNotice(list.held)}</span>
+				</p>
+			) : null}
+			{/* Six runs in a row failed outside their cards: a broken machine, a
+			    usage limit or the network, said rather than left silent. See
+			    "Stops" in devflow/README.md. */}
+			{list.cannot_run ? (
+				<p className={styles.held} role="status">
+					<Status tone="failed">Cannot run</Status>
+					<span>{list.cannot_run}</span>
+				</p>
+			) : null}
+		</section>
 	);
 }
 
@@ -683,78 +865,6 @@ function PauseActions({
 	);
 }
 
-/** How the summary says whether pull requests wait, as the panel's select
- * names each choice. */
-const WAITS: Record<string, string> = {
-	never: "Never",
-	sometimes: "Sometimes",
-	always: "Always",
-};
-
-/** What a project runs on, in the words of its settings page's "Runs on",
- * with its daily cap on the API key when it may run on it. */
-export const runsOnLine = (
-	settings: Pick<ProjectSettings, "runs_on" | "api_daily_usd">,
-) => {
-	const label =
-		RUNS_ON.find((each) => each.value === settings.runs_on)?.label ??
-		settings.runs_on;
-	return settings.api_daily_usd === null
-		? label
-		: `${label}, ${settings.api_daily_usd} USD a day on the key`;
-};
-
-/** The settings in the side column: the preset, questions before starting,
- * whether pull requests wait, the daily budget, what it runs on and the four
- * labels, as label and value rows, and "Edit settings", which opens the
- * project's settings page. */
-function SettingsSummary({
-	id,
-	settings,
-}: {
-	id: string;
-	settings: ProjectSettings | null | undefined;
-}) {
-	const rows: [string, string][] = settings
-		? [
-				["Preset", PRESET_NAMES[settings.preset]],
-				["Questions before starting", settings.questions ? "On" : "Off"],
-				[
-					"Pull requests wait for you",
-					WAITS[settings.waits_for_owner] ?? settings.waits_for_owner,
-				],
-				["Daily budget", budgetLine(settings.daily_token_budget)],
-				["Runs on", runsOnLine(settings)],
-				["Pick-up label", settings.pickup_label],
-				["Hold label", settings.hold_label],
-				["Attention label", settings.attention_label],
-				["Review label", settings.review_label],
-			]
-		: [];
-	return (
-		<Card
-			title="Settings"
-			className={styles.card}
-			footer={<EditSettings id={id} />}
-		>
-			{settings === null ? (
-				<p className={styles.error} role="alert">
-					{SETTINGS_NOT_READ}
-				</p>
-			) : settings === undefined ? null : (
-				<dl className={styles.facts}>
-					{rows.map(([label, value]) => (
-						<div key={label} className={styles.fact}>
-							<dt className={styles.factLabel}>{label}</dt>
-							<dd className={styles.factValue}>{value}</dd>
-						</div>
-					))}
-				</dl>
-			)}
-		</Card>
-	);
-}
-
 /** "Edit settings": a link to the project's settings page, opened in place
  * on a plain click, drawn as a secondary button. The setup's settings step
  * shows it too. */
@@ -776,68 +886,50 @@ export function EditSettings({ id }: { id: string }) {
 	);
 }
 
-type WorkersPanelProps = Pick<
-	ProjectPageProps,
-	"id" | "now" | "loadWorkers" | "retrySlot"
-> & {
+type WorkersPanelProps = Pick<ProjectPageProps, "id" | "now" | "retrySlot"> & {
 	/** The repository's name, as the rebuild notice names the project. */
 	project: string;
+	/** The workers as the page last read them; undefined before they answer. */
+	list: WorkerList | undefined;
+	/** Whether the first read failed. */
+	readFailed: boolean;
 	/** "Where its workers run", above the workers that said hello. */
 	where: ReactNode;
 };
 
-/** The Workers card: Running while a worker was seen in the last ten
- * minutes, else Idle; why no work is handed out, when none is; how many
- * workers are running, seen in the last ten minutes, in thin numerals, and
- * each worker as an inset with its machine and slot. The machine program starts every worker, so the card holds no
- * command. */
+/** The Workers tab's card: Working while a worker works by its state,
+ * `WorkerStates` as its row and Home read it, else Idle; while its jobs carry the API key, until when and what
+ * it cost; where its workers run, the form for how many and their memory;
+ * each slot; how many workers are online, in thin numerals; and each worker
+ * as an inset with its machine, whether it works, is free or is on hold, and
+ * why. Each worker's id, recipe and base image, and the workers not seen for
+ * a day, are folded under "Technical details". The machine program starts
+ * every worker, so the card holds no command. */
 function WorkersPanel({
 	id,
 	project,
 	now,
-	loadWorkers,
+	list,
+	readFailed,
 	retrySlot,
 	where,
 }: WorkersPanelProps) {
-	const [list, setList] = useState<WorkerList>();
-	const [readFailed, setReadFailed] = useState(false);
-
-	// Read as the card opens and again every EVERY_MS while it is open, as
-	// the Machines tab reads its list, so a slot's state and a worker's hello
-	// show without a reload; none is made while the tab is hidden, and none
-	// once the card closes. Only a read before any answer says it failed: a
-	// later one that fails keeps the last list shown.
-	useEffect(() => {
-		let current = true;
-		let answered = false;
-		const read = () =>
-			loadWorkers(id).then(
-				(answer) => {
-					if (!current) return;
-					answered = true;
-					setList(answer);
-					setReadFailed(false);
-				},
-				() => {
-					if (current && !answered) setReadFailed(true);
-				},
-			);
-		read();
-		const again = window.setInterval(() => {
-			if (!document.hidden) read();
-		}, EVERY_MS);
-		return () => {
-			current = false;
-			window.clearInterval(again);
-		};
-	}, [id, loadWorkers]);
-
-	// Counted by the same ten minutes "Not seen since" is, on each render's
-	// clock, so the number and the rows never disagree.
+	// Counted by each worker's state, the one rule its row and Home's Workers
+	// card read, so the number and the rows never disagree: working, free or
+	// on hold is online, a problem or an older worker of its slot is not.
+	// Working alone is what the status beside the title calls Working.
 	const at = now();
 	const quietFor = (worker: Worker) => at - Date.parse(worker.last_seen_at);
-	const running =
-		list?.workers.filter((worker) => quietFor(worker) < QUIET_MS).length ?? 0;
+	const working = list?.workers.some(
+		(worker) => quietFor(worker) < OLD_MS && worker.doing?.state === "working",
+	);
+	const online =
+		list?.workers.filter(
+			(worker) =>
+				quietFor(worker) < OLD_MS &&
+				worker.doing != null &&
+				worker.doing.state !== "problem",
+		).length ?? 0;
 	// Those seen in the last day stay listed, by when they first said hello,
 	// as the route answers them; the rest are folded, newest first.
 	const recent = list?.workers.filter((worker) => quietFor(worker) < OLD_MS);
@@ -849,51 +941,27 @@ function WorkersPanel({
 			title="Workers"
 			className={styles.card}
 			aside={
-				list === undefined ? undefined : running > 0 ? (
-					<Status tone="running">Running</Status>
+				list === undefined ? undefined : working ? (
+					<Status tone="running">Working</Status>
 				) : (
 					<Status tone="idle">Idle</Status>
 				)
 			}
 		>
 			<div className={styles.body}>
-				{/* The daily budget holds the project after a pause and before
-					    every other hold, as the one rule has it, so it is said in
-					    their place. */}
-				{list?.budget && !PAUSED.includes(list.held ?? "") ? (
-					<p className={styles.held}>
-						<Status tone="needs-you">No work</Status>
-						<span>{list.budget.sentence}</span>
-						<RaiseTheBudget id={id} />
-					</p>
-				) : list?.held ? (
-					<p className={styles.held}>
-						<Status tone="needs-you">No work</Status>
-						<span>{heldNotice(list.held)}</span>
-					</p>
-				) : null}
 				{/* While its jobs carry the API key, alone or continuing on it at
-					    the subscription's usage limit, until when and what the key
-					    cost today, as the one rule reads it. */}
+				    the subscription's usage limit, until when and what the key
+				    cost today, as the one rule reads it. */}
 				{list?.on_the_key ? (
 					<p className={styles.held} role="status">
 						<span>{list.on_the_key.sentence}</span>
 						<span className={styles.mono}>{list.on_the_key.spend}</span>
 					</p>
 				) : null}
-				{/* Six runs in a row failed outside their cards: a broken machine, a
-					    usage limit or the network, said rather than left silent. See
-					    "Stops" in devflow/README.md. */}
-				{list?.cannot_run ? (
-					<p className={styles.held} role="status">
-						<Status tone="failed">Cannot run</Status>
-						<span>{list.cannot_run}</span>
-					</p>
-				) : null}
 				{where}
 				{/* Each slot as its machine program last reported it, before
-					    any worker has said hello from it, so a build, a wait or a
-					    refused recipe is seen where it happens. */}
+				    any worker has said hello from it, so a build, a wait or a
+				    refused recipe is seen where it happens. */}
 				{list && list.slots.length > 0 ? (
 					<ul className={styles.workers} aria-label="Slots">
 						{list.slots.map((slot) => (
@@ -914,9 +982,9 @@ function WorkersPanel({
 				) : (
 					<>
 						<p className={styles.counted}>
-							<span className={styles.count}>{running}</span>
+							<span className={styles.count}>{online}</span>
 							<span className={styles.countCaption}>
-								{running === 1 ? "worker running" : "workers running"}
+								{online === 1 ? "worker online" : "workers online"}
 							</span>
 						</p>
 						{recent && recent.length > 0 ? (
@@ -931,23 +999,36 @@ function WorkersPanel({
 								))}
 							</ul>
 						) : null}
-						{old.length > 0 ? (
-							<details className={styles.old}>
-								<summary className={styles.oldSummary}>
-									Old workers ({old.length})
-								</summary>
-								<ul className={styles.workers} aria-label="Old workers">
-									{old.map((worker) => (
-										<WorkerRow
-											key={worker.id}
-											worker={worker}
-											project={project}
-											now={at}
-										/>
+						<TechnicalFold>
+							{recent && recent.length > 0 ? (
+								<ul
+									className={styles.workers}
+									aria-label="Each worker's details"
+								>
+									{recent.map((worker) => (
+										<WorkerDetails key={worker.id} worker={worker} />
 									))}
 								</ul>
-							</details>
-						) : null}
+							) : null}
+							{old.length > 0 ? (
+								<details className={styles.old}>
+									<summary className={styles.oldSummary}>
+										Old workers ({old.length})
+									</summary>
+									<ul className={styles.workers} aria-label="Old workers">
+										{old.map((worker) => (
+											<WorkerRow
+												key={worker.id}
+												worker={worker}
+												project={project}
+												now={at}
+												details
+											/>
+										))}
+									</ul>
+								</details>
+							) : null}
+						</TechnicalFold>
 					</>
 				)}
 			</div>
@@ -972,7 +1053,7 @@ type WhereItRunsProps = Pick<
  * how many of the project's workers it should run, and how many it is wanted
  * to run as saved; the memory each worker gets; and Save, which replaces the
  * whole list, a machine at 0 left out, and the memory when it changed. With no
- * machine, a link to the Machines tab; placed nowhere, it says to choose. */
+ * machine, a link to the Machines page; placed nowhere, it says to choose. */
 function WhereItRuns({
 	id,
 	memory,
@@ -1158,7 +1239,7 @@ const wholeIn = (text: string, least: number, most: number): number | null => {
 	return value >= least && value <= most ? value : null;
 };
 
-/** The Machines tab, opened in place on a plain click. */
+/** The Machines page, opened in place on a plain click. */
 function MachinesLink() {
 	const to =
 		SECTIONS.find((section) => section.key === "machines")?.path ??
@@ -1174,7 +1255,7 @@ function MachinesLink() {
 				}
 			}}
 		>
-			Machines tab
+			Machines page
 		</a>
 	);
 }
@@ -1284,35 +1365,188 @@ function SlotRow({ slot, retry }: { slot: Slot; retry: () => Promise<void> }) {
 	);
 }
 
-/** A worker as an inset row: its name, its machine and slot, what it runs,
- * when it was last seen,
- * or, quiet for ten minutes, since when it has not been, and, when it needs
- * building again, why. */
+/** What holds a worker, by the reason Dev flow names, and how the hold ends
+ * when it has no time of its own: the same words Home says. */
+const HOLDS: Record<string, { what: string; ends: string | null }> = {
+	all_paused: { what: "Everything is paused", ends: "Until you continue it" },
+	paused: { what: "Paused", ends: "Until you continue it" },
+	schedule: { what: "Outside its schedule", ends: "No schedule is on" },
+	budget: { what: "Daily budget reached", ends: null },
+	usage_limit: { what: "At Claude's usage limit", ends: null },
+	api_cap: { what: "API key spend reached for today", ends: null },
+	no_claude_login: { what: "No Claude login", ends: "Until you give one" },
+	claude_login_expired: {
+		what: "The Claude login has expired",
+		ends: "Until you give a new one",
+	},
+	stopped: {
+		what: "Something landed that Dev flow did not put there",
+		ends: "Until you resume it",
+	},
+	unwatched: {
+		what: "Its default branch has not been read lately",
+		ends: "Starts by itself",
+	},
+	cannot_run: { what: "Dev flow cannot run its cards", ends: null },
+	setup: { what: "It needs setting up", ends: "Until it is set up" },
+	checking: { what: "Its recipe is being checked", ends: "Starts by itself" },
+	rebuild: { what: "Being built again", ends: "Starts by itself" },
+	starting: { what: "Starting", ends: "Starts by itself" },
+};
+
+/** What a working worker does to its card, by the name Dev flow sends. */
+const DOINGS: Record<string, string> = {
+	reading: "Reading",
+	building: "Building",
+	checking: "Checking",
+	reviewing: "Reviewing",
+	fixing: "Fixing",
+	joining_changes: "Joining changes",
+};
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** When a time that has passed was, from `now`, in the offset Dev flow
+ * sent it in: "10:26" today, "yesterday 22:05", and a date before that, as
+ * Home says it, so a worker quiet since an earlier day does not read as
+ * quiet since today. */
+export function sinceWhen(at: string, now: number): string {
+	const said = wallClock(at, now);
+	const clock = wallClock(at, now, false);
+	if (said === `today ${clock}`) return clock;
+	const offset = /([+-])(\d\d):(\d\d)$/.exec(at);
+	const shift = offset
+		? (offset[1] === "-" ? -1 : 1) *
+			(Number(offset[2]) * 60 + Number(offset[3])) *
+			60_000
+		: 0;
+	const day = (time: number) =>
+		Math.floor((time + shift) / (24 * 60 * 60 * 1000));
+	return day(now) - day(Date.parse(at)) === 1 ? `yesterday ${clock}` : said;
+}
+
+/** A time Dev flow sent in the user's zone's offset, as wall clock there:
+ * "18:00", "today 18:00", "tomorrow 00:00", a weekday within the week, or a
+ * date, from `now`, as Home says it. */
+export function wallClock(at: string, now: number, withDay = true): string {
+	const offset = /([+-])(\d\d):(\d\d)$/.exec(at);
+	const shift = offset
+		? (offset[1] === "-" ? -1 : 1) *
+			(Number(offset[2]) * 60 + Number(offset[3])) *
+			60_000
+		: 0;
+	const there = new Date(Date.parse(at) + shift);
+	const today = new Date(now + shift);
+	const clock = `${String(there.getUTCHours()).padStart(2, "0")}:${String(there.getUTCMinutes()).padStart(2, "0")}`;
+	if (!withDay) return clock;
+	const days = Math.round(
+		(Date.UTC(there.getUTCFullYear(), there.getUTCMonth(), there.getUTCDate()) -
+			Date.UTC(
+				today.getUTCFullYear(),
+				today.getUTCMonth(),
+				today.getUTCDate(),
+			)) /
+			(24 * 60 * 60 * 1000),
+	);
+	const day =
+		days === 0
+			? "today"
+			: days === 1
+				? "tomorrow"
+				: days > 1 && days < 7
+					? WEEKDAYS[there.getUTCDay()]
+					: `${there.getUTCDate()} ${new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(there)}`;
+	return `${day} ${clock}`;
+}
+
+/** What a worker does, as its row says it: the word of its status, its
+ * tone, and why, from the state Dev flow works out for Home too, so the two
+ * never differ. Working in the running colours, free and on hold in the idle
+ * ones, a problem in the failed ones; never amber, since a worker never needs
+ * you. An older worker of the same slot, which has no state, is not seen. */
+export function workerState(
+	worker: Worker,
+	project: string,
+	now: number,
+): { word: string; tone: StatusTone; why: string | null } {
+	const doing = worker.doing;
+	if (!doing) return { word: "Not seen", tone: "idle", why: null };
+	switch (doing.state) {
+		case "working": {
+			const what = DOINGS[doing.doing ?? ""] ?? "Running";
+			const title =
+				doing.title ??
+				(doing.doing === "checking"
+					? "Checking the recipe"
+					: "Setting the project up");
+			return { word: "Working", tone: "running", why: `${what}: ${title}` };
+		}
+		case "free":
+			return {
+				word: "Free",
+				tone: "idle",
+				why: doing.title ? `${doing.title} waits for you` : "No cards to take",
+			};
+		case "problem":
+			return {
+				word: "Problem",
+				tone: "failed",
+				why:
+					doing.reason === "not_started"
+						? "It could not start"
+						: doing.since
+							? `Not heard from since ${sinceWhen(doing.since, now)}`
+							: "Not heard from yet",
+			};
+		default: {
+			// Built again, its machine says why: a new recipe or base image.
+			if (doing.reason === "rebuild" && worker.rebuild)
+				return {
+					word: "On hold",
+					tone: "idle",
+					why: rebuildNotice(project, worker.rebuild),
+				};
+			const hold = HOLDS[doing.reason ?? ""];
+			const until = doing.until
+				? `${doing.reason === "cannot_run" ? "Tries again" : "Starts by itself"} ${wallClock(doing.until, now)}`
+				: (hold?.ends ?? null);
+			return {
+				word: "On hold",
+				tone: "idle",
+				why: [hold?.what ?? "On hold", until].filter(Boolean).join(". "),
+			};
+		}
+	}
+}
+
+/** A worker as an inset row: its machine and its slot there, whether it
+ * works, is free or is on hold as a status label, why, and when it was last
+ * seen, or, quiet for ten minutes, since when it has not been. With
+ * `details`, as an old worker in "Technical details", its name, id, recipe
+ * and base image too. */
 function WorkerRow({
 	worker,
 	project,
 	now,
+	details = false,
 }: {
 	worker: Worker;
 	project: string;
 	now: number;
+	details?: boolean;
 }) {
 	const seen = Date.parse(worker.last_seen_at);
 	const quiet = now - seen >= QUIET_MS;
+	const state = workerState(worker, project, now);
 	return (
 		<li className={styles.worker}>
-			<span className={styles.workerName}>{worker.name}</span>
-			<span className={styles.runs}>{slotLine(worker)}</span>
-			{worker.rebuild ? (
-				<span className={styles.rebuild}>
-					<Status tone="needs-you">Rebuild</Status>
-					<span>{rebuildNotice(project, worker.rebuild)}</span>
-				</span>
-			) : null}
-			<span className={styles.runs}>
-				Recipe <span className={styles.mono}>{worker.recipe_version}</span> on{" "}
-				<span className={styles.mono}>{worker.base_image}</span>
+			<span className={styles.slotLine}>
+				<span className={styles.workerName}>{slotLine(worker)}</span>
+				<Status tone={state.tone}>{state.word}</Status>
 			</span>
+			{state.why === null ? null : (
+				<span className={styles.why}>{state.why}</span>
+			)}
 			<span className={quiet ? styles.quiet : styles.seen}>
 				{quiet ? (
 					<>
@@ -1327,7 +1561,36 @@ function WorkerRow({
 					</>
 				)}
 			</span>
+			{details ? <TechnicalLines worker={worker} /> : null}
 		</li>
+	);
+}
+
+/** A worker in "Technical details": where it runs, then its name, id,
+ * recipe and base image. */
+function WorkerDetails({ worker }: { worker: Worker }) {
+	return (
+		<li className={styles.worker}>
+			<span className={styles.workerName}>{slotLine(worker)}</span>
+			<TechnicalLines worker={worker} />
+		</li>
+	);
+}
+
+/** A worker's name, the container's hostname, its id, and the recipe and
+ * base image it runs, in the mono font. */
+function TechnicalLines({ worker }: { worker: Worker }) {
+	return (
+		<>
+			<span className={styles.runs}>
+				<span className={styles.mono}>{worker.name}</span>, id{" "}
+				<span className={styles.mono}>{worker.id}</span>
+			</span>
+			<span className={styles.runs}>
+				Recipe <span className={styles.mono}>{worker.recipe_version}</span> on{" "}
+				<span className={styles.mono}>{worker.base_image}</span>
+			</span>
+		</>
 	);
 }
 

@@ -3,7 +3,7 @@ namespace DevFlow.Boards;
 /// <summary>A column's key and how many cards it holds across every lane.</summary>
 public sealed record BoardColumn(string Key, int Count);
 
-/// <summary>What merging a card names and confirms, as "Waiting for you" says it.</summary>
+/// <summary>What merging a card names and confirms, as "Needs you" says it.</summary>
 /// <param name="HeadCommit">The commit its newest build or fix that succeeded built and checked,
 /// which merging names.</param>
 /// <param name="PullRequestNumber">Its pull request's number.</param>
@@ -47,7 +47,15 @@ public sealed record BoardProgress(int Merged, int Total);
 public sealed record BoardLane(string Kind, int? Number, string Title, string? WebUrl, string? State, BoardProgress? Progress, bool Collapsed, string? MergedOn, IReadOnlyList<string> Actions, IReadOnlyList<BoardCard> Cards);
 
 /// <summary>What <c>GET /devflow/api/projects/{id}/board</c> answers.</summary>
-public sealed record Board(IReadOnlyList<BoardColumn> Columns, IReadOnlyList<BoardLane> Lanes);
+public sealed record Board(IReadOnlyList<BoardColumn> Columns, IReadOnlyList<BoardLane> Lanes)
+{
+    /// <summary>The board with Needs you counting <paramref name="count"/>, the project's number in
+    /// the list of what needs the owner, <see cref="Reading.WaitingList.CountOf"/>, so the board says
+    /// the number the menu and the list say, its feature's decisions among them, which are no card of
+    /// its column.</summary>
+    public Board WithNeedsYou(int count) =>
+        this with { Columns = [.. Columns.Select(column => column.Key == BoardColumns.NeedsYou ? column with { Count = count } : column)] };
+}
 
 /// <summary>A labelled feature as the board needs it.</summary>
 /// <param name="Number">Its parent issue's number.</param>
@@ -120,6 +128,8 @@ public static class BoardLanes
         ArgumentNullException.ThrowIfNull(features);
         ArgumentNullException.ThrowIfNull(entries);
         var labelled = features.Select(feature => feature.Number).ToHashSet();
+        var steps = OwnerSteps.Of(features, entries);
+        entries = [.. entries.Select(entry => steps.TryGetValue(entry.Number, out var waits) ? entry with { StepWaits = waits } : entry)];
         var cards = entries.Where(entry => entry.State is not null).ToList();
         var issues = entries.Where(entry => entry.State is null && !labelled.Contains(entry.Number)).ToList();
         var notStarted = issues.Where(issue => issue.Open && issue.SubIssues > 0 && !issue.PickupLabelled).ToList();
@@ -127,6 +137,15 @@ public static class BoardLanes
         var loose = issues.Where(issue => !lanesOfIssues.Contains(issue.Number)).ToList();
 
         bool Recent(BoardEntry entry) => !entry.IsDone || entry.EndedAt > now - Kept;
+
+        // Done comes after the rest, newest end first, so a folded Done shows the latest; every
+        // other cell keeps its order.
+        static IEnumerable<BoardCard> DoneLast(IReadOnlyList<(BoardEntry Entry, BoardCard Card)> cards) =>
+            cards.Where(pair => pair.Card.Column != BoardColumns.Done)
+                .Concat(cards.Where(pair => pair.Card.Column == BoardColumns.Done)
+                    .OrderByDescending(pair => pair.Entry.EndedAt)
+                    .ThenByDescending(pair => pair.Entry.Number))
+                .Select(pair => pair.Card);
         BoardCard Shown(BoardEntry entry, bool onItsOwn)
         {
             var placed = BoardPlace.Of(entry, mostRounds, zone, onItsOwn ? entry.Parent : null);
@@ -162,7 +181,7 @@ public static class BoardLanes
                 isFinished,
                 isFinished ? BoardPlace.Day(feature.ChangedAt, zone) : null,
                 BoardActions.For(new BoardLaneFacts(feature.State, feature.ForReview, own.Any(card => card.Started))),
-                [.. own.Concat(closedSubs).Where(entry => isFinished || Recent(entry)).Select(entry => Shown(entry, onItsOwn: false)), Whole(feature, own)]);
+                [.. DoneLast([.. own.Concat(closedSubs).Where(entry => isFinished || Recent(entry)).Select(entry => (Entry: entry, Card: Shown(entry, onItsOwn: false)))]), Whole(feature, own)]);
             if (isFinished)
             {
                 finished.Add((feature, lane));
@@ -196,12 +215,7 @@ public static class BoardLanes
             .ThenBy(entry => entry.Number)
             .Select(entry => (Entry: entry, Card: Shown(entry, onItsOwn: true)))
             .ToList();
-        // Done comes after the rest, newest end first, so a folded Done shows the latest.
-        var ownCards = onTheirOwn.Where(pair => pair.Card.Column != BoardColumns.Done)
-            .Concat(onTheirOwn.Where(pair => pair.Card.Column == BoardColumns.Done)
-                .OrderByDescending(pair => pair.Entry.EndedAt)
-                .ThenByDescending(pair => pair.Entry.Number))
-            .Select(pair => pair.Card);
+        var ownCards = DoneLast(onTheirOwn);
 
         List<BoardLane> lanes =
         [

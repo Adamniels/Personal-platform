@@ -14,6 +14,7 @@ public sealed record UnopenedDecision(
     int PullRequestNumber,
     string PullRequestUrl,
     int Position,
+    string? Question,
     string Chosen,
     string Alternative,
     string Why,
@@ -52,25 +53,28 @@ public static class DecisionStore
     /// A query of the decisions for the owner of the card numbered <paramref name="card"/> in the
     /// project <paramref name="project"/>, both SQL expressions of the caller's, as
     /// <see cref="MarkedFrom"/> finds them: once each by what was chosen, whatever its case and
-    /// surrounding space, with the newest run's words, <c>chosen</c>, <c>alternative</c> and
-    /// <c>why</c>, and where it first appeared, <c>first_at</c>, <c>first_run</c> and
-    /// <c>first_place</c>, to order them by. Recording them with a merge and listing a waiting
-    /// card's read the same, so the decisions a card waits for are the ones it shows.
+    /// surrounding space, with the newest run's words, <c>chosen</c>, <c>alternative</c>,
+    /// <c>why</c> and <c>question</c>, null where it wrote none, and where it first appeared,
+    /// <c>first_at</c>, <c>first_run</c> and <c>first_place</c>, to order them by. Recording them
+    /// with a merge and listing a waiting card's read the same, so the decisions a card waits for are
+    /// the ones it shows.
     /// </summary>
     public static string ForOwnerSql(string project, string card) =>
         $"""
         WITH marked AS (
             SELECT btrim(d.value->>'chosen') AS chosen, btrim(coalesce(d.value->>'alternative', '')) AS alternative,
-                   btrim(coalesce(d.value->>'why', '')) AS why, r.started_at, r.id AS run_id, d.ordinality
+                   btrim(coalesce(d.value->>'why', '')) AS why,
+                   CASE WHEN jsonb_typeof(d.value->'question') = 'string' THEN nullif(btrim(d.value->>'question'), '') END AS question,
+                   r.started_at, r.id AS run_id, d.ordinality
             {MarkedFrom(project, card)}
         ), newest AS (
-            SELECT DISTINCT ON (lower(chosen)) chosen, alternative, why FROM marked
+            SELECT DISTINCT ON (lower(chosen)) chosen, alternative, why, question FROM marked
             ORDER BY lower(chosen), started_at DESC, run_id DESC, ordinality
         ), first AS (
             SELECT DISTINCT ON (lower(chosen)) lower(chosen) AS name, started_at, run_id, ordinality FROM marked
             ORDER BY lower(chosen), started_at, run_id, ordinality
         )
-        SELECT n.chosen, n.alternative, n.why, f.started_at AS first_at, f.run_id AS first_run, f.ordinality AS first_place
+        SELECT n.chosen, n.alternative, n.why, n.question, f.started_at AS first_at, f.run_id AS first_run, f.ordinality AS first_place
         FROM newest n JOIN first f ON f.name = lower(n.chosen)
         """;
 
@@ -97,7 +101,7 @@ public static class DecisionStore
                 CROSS JOIN LATERAL jsonb_array_elements(approved.for_owner) v
                 WHERE jsonb_typeof(v.value) = 'object'
             )
-            SELECT o.chosen AS Chosen, o.alternative AS Alternative, o.why AS Why,
+            SELECT o.question AS Question, o.chosen AS Chosen, o.alternative AS Alternative, o.why AS Why,
                    (SELECT nullif(view, '') FROM views WHERE views.name = lower(o.chosen) LIMIT 1) AS ReviewerView
             FROM ({ForOwnerSql("@projectId", "@card")}) o
             ORDER BY o.first_at, o.first_run, o.first_place
@@ -111,9 +115,9 @@ public static class DecisionStore
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                 """
                 INSERT INTO decision_issues (id, project_id, user_id, card_number, card_title, card_url, pull_request_number,
-                                             pull_request_url, position, chosen, alternative, why, reviewer_view, label, recorded_at)
+                                             pull_request_url, position, question, chosen, alternative, why, reviewer_view, label, recorded_at)
                 SELECT @id, c.project_id, c.user_id, c.number, coalesce(c.picked_title, c.title), c.web_url, @pullRequest,
-                       c.pull_request_url, @position, @chosen, @alternative, @why, @reviewerView, s.attention_label, @now
+                       c.pull_request_url, @position, @question, @chosen, @alternative, @why, @reviewerView, s.attention_label, @now
                 FROM cards c JOIN project_settings s ON s.project_id = c.project_id
                 WHERE c.project_id = @projectId AND c.number = @card AND c.pull_request_url IS NOT NULL
                 ON CONFLICT (project_id, pull_request_number, position) DO NOTHING
@@ -125,6 +129,7 @@ public static class DecisionStore
                     card,
                     pullRequest,
                     position = position++,
+                    question = decision.Question,
                     chosen = decision.Chosen,
                     alternative = decision.Alternative,
                     why = decision.Why,
@@ -143,7 +148,7 @@ public static class DecisionStore
         return [.. await database.InUserTransaction(userId, transaction => transaction.Connection!.QueryAsync<UnopenedDecision>(new CommandDefinition(
             """
             SELECT id AS Id, card_number AS CardNumber, card_url AS CardUrl, pull_request_number AS PullRequestNumber,
-                   pull_request_url AS PullRequestUrl, position AS Position, chosen AS Chosen, alternative AS Alternative,
+                   pull_request_url AS PullRequestUrl, position AS Position, question AS Question, chosen AS Chosen, alternative AS Alternative,
                    why AS Why, reviewer_view AS ReviewerView, label AS Label
             FROM decision_issues WHERE project_id = @projectId AND issue_number IS NULL
             ORDER BY recorded_at, pull_request_number, position
@@ -196,5 +201,5 @@ public static class DecisionStore
             cancellationToken: cancellationToken));
     }
 
-    private sealed record RecordedRow(string Chosen, string Alternative, string Why, string? ReviewerView);
+    private sealed record RecordedRow(string? Question, string Chosen, string Alternative, string Why, string? ReviewerView);
 }

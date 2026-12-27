@@ -1,0 +1,4 @@
+{#- The path of a page under Settings, as PageHeader in @platform/ui draws it:
+    Settings, a link back, then the page itself, `here`, which the page sets
+    before it includes this. Its look is `.page-path` in design/page.css. -#}
+<nav class="page-path" aria-label="Where you are"><ol><li><a href="/settings">Settings</a></li><li aria-current="page"><span class="slash" aria-hidden="true">/</span>{{ here }}</li></ol></nav>

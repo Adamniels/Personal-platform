@@ -1,4 +1,4 @@
-import { EmptyState, Tab, TabPanel, Tabs, ToastProvider } from "@platform/ui";
+import { EmptyState, ToastProvider, usePageArrival } from "@platform/ui";
 import {
 	QueryClient,
 	QueryClientProvider,
@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { ActionsApi } from "./actions";
-import { navigate, usePathname } from "./address";
+import { navigate, useMenuLinks, usePathname, useSearch } from "./address";
 import { ApiError, createClient } from "./api/client";
 import type { components } from "./api/schema";
 import styles from "./app.module.css";
@@ -20,10 +20,14 @@ import {
 	type ClaudeLoginApi,
 	type ClaudeLoginStatus,
 } from "./claude-login";
+import type { DecisionApi } from "./decision-page";
 import { openEvents } from "./events";
 import { type FeatureApi, FeaturePage } from "./feature";
 import type { FeatureMergeApi } from "./feature-merge";
 import { Machines, type MachinesApi } from "./machines";
+import { useNavFollows } from "./nav-attention";
+import type { StepApi } from "./needs-you-item";
+import { DevflowHeader, TITLE_ID, UnderHeader } from "./page-header";
 import { PAUSED, PausedStrip, type PausesApi, usePaused } from "./paused";
 import { type Placement, type ProjectApi, ProjectPage } from "./project";
 import { type Project, Projects, type ProjectsApi } from "./projects";
@@ -31,23 +35,24 @@ import { GitHubLink } from "./projects-link";
 import type { RunAgainApi } from "./run-again";
 import type { LoadRunLog } from "./run-log";
 import type { RunNowApi } from "./run-now";
-import { RUNNING, Running, type RunningApi, useRunning } from "./running";
+import {
+	RUNNING,
+	Running,
+	type RunningApi,
+	useOpenLogs,
+	useRunning,
+} from "./running";
 import type { ProjectSchedules } from "./schedules";
 import {
 	cardAt,
 	featureAt,
-	projectAt,
 	projectPath,
+	projectTabAt,
 	SECTIONS,
 	type Section,
 	sectionAt,
-	settingsAt,
 } from "./sections";
-import {
-	type ProjectSettings,
-	SettingsPage,
-	type SettingsPageApi,
-} from "./settings";
+import type { ProjectSettings } from "./settings";
 import { loadStatus as readStatus, type Status, useStatus } from "./status";
 import { type Period, Usage, type UsageApi } from "./usage";
 import { useWaiting, Waiting, type WaitingApi } from "./waiting";
@@ -63,8 +68,8 @@ export type AppProps = {
 	/** How projects are read and changed, the service's by default; a test
 	 * passes its own. */
 	projects?: ProjectsApi;
-	/** How a project's page reads its workers and makes its key, the
-	 * service's by default; a test passes its own. */
+	/** How a project's page reads its board, its workers and its settings
+	 * and changes them, the service's by default; a test passes its own. */
 	project?: ProjectApi;
 	/** How the Claude login is read, given and removed, the service's by
 	 * default; a test passes its own. */
@@ -76,20 +81,22 @@ export type AppProps = {
 	/** How an item is merged and sent back, the service's by default; a test
 	 * passes its own. */
 	actions?: ActionsApi;
-	/** How a project's settings page reads and saves its settings and
-	 * values and disconnects it, the service's by default; a test passes its
-	 * own. */
-	settings?: SettingsPageApi;
 	/** How a card's page reads its card, the service's by default; a test
 	 * passes its own. */
 	card?: CardApi;
+	/** How a step of the owner's is read and marked done, the service's by
+	 * default; a test passes its own. */
+	steps?: StepApi;
 	/** How a feature's page reads its feature and answers a decision, the
 	 * service's by default; a test passes its own. */
 	feature?: FeatureApi;
+	/** How a feature's decision is answered on its page under Needs you, the
+	 * service's by default; a test passes its own. */
+	decisions?: DecisionApi;
 	/** How Running now reads its list, stops a run and opens its streams,
 	 * the service's by default; a test passes its own. */
 	running?: RunningApi;
-	/** How Usage and history reads what was used, the service's by default;
+	/** How Usage reads what was used, the service's by default;
 	 * a test passes its own. */
 	usage?: UsageApi;
 	/** How whether everything is paused is read and changed, the service's
@@ -115,7 +122,7 @@ const projectsApi: ProjectsApi = {
 	},
 };
 
-/** Merges a card's pull request as the caller, from "Waiting for you" or
+/** Merges a card's pull request as the caller, from "Needs you" or
  * the board. */
 const mergeCard: ActionsApi["mergeCard"] = async (
 	projectId,
@@ -129,7 +136,7 @@ const mergeCard: ActionsApi["mergeCard"] = async (
 	);
 };
 
-/** Sends a card back with the caller's comment, from "Waiting for you" or
+/** Sends a card back with the caller's comment, from "Needs you" or
  * the board. */
 const sendBackCard: ActionsApi["sendBackCard"] = async (
 	projectId,
@@ -277,19 +284,6 @@ const projectApi: ProjectApi = {
 				{ time_zone: zone },
 			)
 		).time_zone,
-};
-
-/** A project's settings page, through Dev flow's API. */
-const settingsApi: SettingsPageApi = {
-	loadProjects: projectsApi.loadProjects,
-	loadSettings: projectApi.loadSettings,
-	saveSettings: projectApi.saveSettings,
-	loadValues: projectApi.loadValues,
-	giveValue: projectApi.giveValue,
-	removeValue: projectApi.removeValue,
-	loadSchedules: projectApi.loadSchedules,
-	saveSchedules: projectApi.saveSchedules,
-	saveTimeZone: projectApi.saveTimeZone,
 	loadApiKey: () => client.get("/api-key"),
 	disconnect: async (id) => {
 		await client.send("DELETE", `/projects/${encodeURIComponent(id)}`);
@@ -320,6 +314,30 @@ const runNowApi: RunNowApi = {
 	},
 };
 
+/** One of the owner's steps, through Dev flow's API; one the caller does
+ * not have answers 404, which the page shows as none. Marking it done is the
+ * board's `done`. */
+const stepApi: StepApi = {
+	loadStep: async (project, number) => {
+		try {
+			return await client.get(
+				`/projects/${encodeURIComponent(project)}/steps/${number}` as "/projects/{id}/steps/{number}",
+			);
+		} catch (error) {
+			if (error instanceof ApiError && error.problem.status === 404)
+				return null;
+			throw error;
+		}
+	},
+	markStepDone: async (project, number) => {
+		await client.send(
+			"POST",
+			`/projects/${encodeURIComponent(project)}/board/${number}/done`,
+			{},
+		);
+	},
+};
+
 /** A card's story, through Dev flow's API; a card the caller does not have
  * answers 404, which the page shows as none. */
 const cardApi: CardApi = {
@@ -338,7 +356,7 @@ const cardApi: CardApi = {
 	},
 };
 
-/** A feature's merge, as the caller, from its page and from Waiting for you. */
+/** A feature's merge, as the caller, from its page and from Needs you. */
 const featureMergeApi: FeatureMergeApi = {
 	loadFeatureMerge: (project, number) =>
 		client.get(
@@ -394,11 +412,6 @@ const featureApi: FeatureApi = {
 			throw error;
 		}
 	},
-	answerFine: (project, number, run, position) =>
-		client.send<components["schemas"]["DecisionAnswer"]>(
-			"POST",
-			`/projects/${encodeURIComponent(project)}/features/${number}/decisions/${encodeURIComponent(run)}/${position}/fine`,
-		),
 	sendBack: async (project, number, comment) => {
 		await client.send(
 			"POST",
@@ -413,6 +426,16 @@ const featureApi: FeatureApi = {
 			{ comment },
 		);
 	},
+};
+
+/** A feature's decision answered, through Dev flow's API, as the caller,
+ * from its page under Needs you. */
+const decisionApi: DecisionApi = {
+	answerFine: (project, number, run, position) =>
+		client.send<components["schemas"]["DecisionAnswer"]>(
+			"POST",
+			`/projects/${encodeURIComponent(project)}/features/${number}/decisions/${encodeURIComponent(run)}/${position}/fine`,
+		),
 	sendBackDecision: async (project, number, run, position, comment) => {
 		await client.send(
 			"POST",
@@ -459,7 +482,7 @@ const pausesApi: PausesApi = {
 	},
 };
 
-/** Usage and history, through Dev flow's API. */
+/** Usage, through Dev flow's API. */
 const usageApi: UsageApi = {
 	loadUsage: (period: Period) =>
 		client.get(`/usage?period=${period}` as "/usage"),
@@ -536,23 +559,27 @@ export function App(props: AppProps = {}) {
 	);
 }
 
-/** Dev flow's frame: the fake mode's banner, the page's heading, a tab per
- * section, tied to the address, and the section the address names: what
- * waits, with its count on its tab, the runs under way, with the busy
- * workers on its tab, and the Projects tab with Connections,
- * the GitHub link and the Claude login one line each, above its projects, or,
- * at a project's address, that project's page. */
+/** Dev flow's frame: the fake mode's banner, then the page the address
+ * names, each starting with its header and the paused strip directly under
+ * it. A page of the menu, what waits, the runs under way, Projects with
+ * Connections, the GitHub link and the Claude login one line each above its
+ * projects, Usage and Machines, has its name in the menu as its
+ * title, drawn here; a page deeper than the menu, a project's, its
+ * settings, a feature's and a card's, draws its own, with the path back. The
+ * menu is the way between the menu's pages. The page's `main` is named by
+ * its title. */
 function Frame({
 	loadStatus = readStatus,
 	projects = projectsApi,
 	project = projectApi,
-	settings = settingsApi,
 	claudeLogin = claudeLoginApi,
 	apiKey = apiKeyApi,
 	waiting = waitingApi,
 	actions = actionsApi,
 	card = cardApi,
+	steps = stepApi,
 	feature = featureApi,
+	decisions = decisionApi,
 	running = runningApi,
 	usage = usageApi,
 	pauses = pausesApi,
@@ -560,26 +587,41 @@ function Frame({
 	now = Date.now,
 }: AppProps) {
 	const pathname = usePathname();
-	// A project's page, and its settings page, a card's page and a feature's
-	// page under it, are under the Projects tab, which stays selected there.
-	const projectId = projectAt(pathname);
-	const settingsOf = settingsAt(pathname);
+	// A project's page, its board, its workers or its settings, and a card's
+	// page and a feature's page under it, are under Projects, which the menu
+	// marks there.
+	const projectOf = projectTabAt(pathname);
 	const cardOf = cardAt(pathname);
 	const featureOf = featureAt(pathname);
-	const current =
-		projectId || settingsOf || cardOf || featureOf
-			? SECTIONS.find((section) => section.key === "projects")
-			: sectionAt(pathname);
-	useCrumb(current);
+	const deeper = Boolean(projectOf || cardOf || featureOf);
+	const current = deeper
+		? SECTIONS.find((section) => section.key === "projects")
+		: sectionAt(pathname);
+	useMenuSection(current);
+	useMenuLinks(isSection);
+	// An item of Needs you is a page of its own, at the list's path with
+	// ?item=, so going to one moves the focus to its title too. A project's
+	// tabs are parts of one page, each at its own address, so moving between
+	// them, by an arrow key among them too, is no arrival: the page is the
+	// project's, whichever tab is chosen.
+	const item = new URLSearchParams(useSearch()).get("item");
+	usePageArrival(
+		projectOf
+			? projectPath(projectOf.id)
+			: item === null
+				? pathname
+				: `${pathname}?item=${item}`,
+	);
 	const [status, reload] = useStatus(loadStatus);
 	const listed = useWaiting(waiting.loadWaiting);
-	// The answer's count, on its tab once it is more than none, as the nav's
-	// dot shows only when something waits.
-	const waitingCount = listed.data?.count || undefined;
-	// The busy workers, on Running now's tab once there is one.
 	const runs = useRunning(running.loadRunning);
-	const busy = runs.data?.busy_workers || undefined;
-	// Whether everything is paused: the strip under the heading on every tab,
+	// Which logs on Running now are open, kept here while the page is open,
+	// so they stay open when the owner comes back from another page.
+	const logs = useOpenLogs();
+	// The menu's numbers follow the page's, so the two never disagree while
+	// it is open.
+	useNavFollows(listed.data?.count, runs.data?.busy_workers);
+	// Whether everything is paused: the strip under the header on every page,
 	// and the switch on Running now, read once for both.
 	const queries = useQueryClient();
 	const paused = usePaused(pauses.loadPaused);
@@ -596,145 +638,136 @@ function Frame({
 		() => new URLSearchParams(window.location.search).get("link") === "failed",
 	);
 
-	return (
-		<main className="page">
-			<CodeHostBanner status={status} />
-			<header className={styles.header}>
-				<h1 className={styles.title}>Dev flow</h1>
-				<p className={styles.lede}>
-					What your agents built, and what waits for you.
-				</p>
-				<PausedStrip paused={paused.data} continueAll={() => pauseAll(false)} />
-			</header>
-			<Tabs
-				label="Dev flow sections"
-				value={current?.key ?? ""}
-				onChange={(key) => {
-					const next = SECTIONS.find((section) => section.key === key);
-					if (next) navigate(next.path);
+	const page =
+		current === undefined ? (
+			<NotFound />
+		) : cardOf ? (
+			<CardPage
+				key={`${cardOf.project}/${cardOf.number}`}
+				project={cardOf.project}
+				number={cardOf.number}
+				steps={steps}
+				needsYou={{
+					list: listed.data,
+					reload: listed.refetch,
+					link: status?.github.state,
+					actions,
 				}}
+				{...card}
+			/>
+		) : featureOf ? (
+			<FeaturePage
+				key={`${featureOf.project}/${featureOf.number}`}
+				project={featureOf.project}
+				number={featureOf.number}
+				link={status?.github.state}
+				{...feature}
+			/>
+		) : projectOf ? (
+			// Keyed by the project alone, so its header stays as its tabs change.
+			<ProjectPage
+				key={projectOf.id}
+				id={projectOf.id}
+				tab={projectOf.tab}
+				now={now}
+				link={status?.github.state}
+				disconnected={() => navigate(current.path)}
+				{...project}
+			/>
+		) : current.key === "waiting" ? (
+			// Needs you draws its own header: the list's, or an item's with its
+			// path back to the list.
+			<Waiting
+				list={listed.data}
+				failed={listed.isError}
+				refresh={waiting.refresh}
+				reload={listed.refetch}
+				now={now}
+				link={status?.github.state}
+				actions={actions}
+				decisions={decisions}
+				stories={{ loadCard: card.loadCard, loadFeature: feature.loadFeature }}
+				steps={steps}
+			/>
+		) : (
+			<>
+				<DevflowHeader title={current.label} />
+				{current.key === "running" ? (
+					<Running
+						list={runs.data}
+						failed={runs.isError}
+						now={now}
+						paused={paused.data?.paused}
+						pauseAll={pauseAll}
+						logs={logs}
+						{...running}
+					/>
+				) : current.key === "usage" ? (
+					<Usage {...usage} />
+				) : current.key === "machines" ? (
+					<Machines {...machines} />
+				) : (
+					<>
+						<section className={styles.connections} aria-label="Connections">
+							<GitHubLink
+								github={status?.github}
+								failed={failed}
+								start={startLink}
+								unlink={async () => {
+									await client.send("DELETE", "/github/link");
+									await reload();
+								}}
+								go={(url) => window.location.assign(url)}
+							/>
+							<ClaudeLogin {...claudeLogin} />
+							<ApiKey {...apiKey} />
+						</section>
+						<Projects
+							linked={status?.github.state === "linked"}
+							{...projects}
+						/>
+					</>
+				)}
+			</>
+		);
+
+	return (
+		<main className="page" aria-labelledby={TITLE_ID}>
+			<CodeHostBanner status={status} />
+			<UnderHeader.Provider
+				value={
+					<PausedStrip
+						paused={paused.data}
+						continueAll={() => pauseAll(false)}
+					/>
+				}
 			>
-				{SECTIONS.map((section) => (
-					<Tab
-						key={section.key}
-						value={section.key}
-						count={
-							section.key === "waiting"
-								? waitingCount
-								: section.key === "running"
-									? busy
-									: undefined
-						}
-					>
-						{section.label}
-					</Tab>
-				))}
-				{SECTIONS.map((section) => (
-					<TabPanel key={section.key} value={section.key}>
-						{section !== current ? null : section.key === "waiting" ? (
-							<Waiting
-								list={listed.data}
-								failed={listed.isError}
-								refresh={waiting.refresh}
-								reload={listed.refetch}
-								now={now}
-								link={status?.github.state}
-								actions={actions}
-							/>
-						) : section.key === "running" ? (
-							<Running
-								list={runs.data}
-								failed={runs.isError}
-								now={now}
-								paused={paused.data?.paused}
-								pauseAll={pauseAll}
-								{...running}
-							/>
-						) : section.key === "usage" ? (
-							<Usage {...usage} />
-						) : section.key === "machines" ? (
-							<Machines {...machines} />
-						) : section.key === "projects" && settingsOf ? (
-							<SettingsPage
-								key={settingsOf}
-								id={settingsOf}
-								back={() => navigate(projectPath(settingsOf))}
-								disconnected={() => navigate(section.path)}
-								{...settings}
-							/>
-						) : section.key === "projects" && cardOf ? (
-							<CardPage
-								key={`${cardOf.project}/${cardOf.number}`}
-								project={cardOf.project}
-								number={cardOf.number}
-								backPath={projectPath(cardOf.project)}
-								back={() => navigate(projectPath(cardOf.project))}
-								{...card}
-							/>
-						) : section.key === "projects" && featureOf ? (
-							<FeaturePage
-								key={`${featureOf.project}/${featureOf.number}`}
-								project={featureOf.project}
-								number={featureOf.number}
-								backPath={projectPath(featureOf.project)}
-								back={() => navigate(projectPath(featureOf.project))}
-								link={status?.github.state}
-								{...feature}
-							/>
-						) : section.key === "projects" && projectId ? (
-							<ProjectPage
-								key={projectId}
-								id={projectId}
-								now={now}
-								back={() => navigate(section.path)}
-								{...project}
-							/>
-						) : section.key === "projects" ? (
-							<>
-								<section
-									className={styles.connections}
-									aria-label="Connections"
-								>
-									<GitHubLink
-										github={status?.github}
-										failed={failed}
-										start={startLink}
-										unlink={async () => {
-											await client.send("DELETE", "/github/link");
-											await reload();
-										}}
-										go={(url) => window.location.assign(url)}
-									/>
-									<ClaudeLogin {...claudeLogin} />
-									<ApiKey {...apiKey} />
-								</section>
-								<Projects
-									linked={status?.github.state === "linked"}
-									{...projects}
-								/>
-							</>
-						) : null}
-					</TabPanel>
-				))}
-			</Tabs>
-			{current ? null : <NotFound />}
+				{page}
+			</UnderHeader.Provider>
 		</main>
 	);
 }
 
-/** Names the tab in the top bar: the crumb of the page's `<platform-nav>`,
- * which sits outside the React root in index.html, is "Dev flow / " and the
- * tab's name. Where the address names no tab the attribute is removed, so the
- * bar shows the name of its link, "Dev flow". See "Navigation" in
+/** Tells the menu which page to mark: the `section` of the page's
+ * `<platform-nav>`, which sits outside the React root in index.html, is the
+ * section's path, so a page under a section marks the section, and is removed
+ * where the address names none. The page names itself in its own header, so
+ * the menu is given no name. See "Navigation" in
  * High-level/docs/platform-architecture.md. */
-function useCrumb(current: Section | undefined) {
-	const label = current?.label;
+function useMenuSection(current: Section | undefined) {
+	const path = current?.path;
 	useEffect(() => {
 		const nav = document.querySelector("platform-nav");
 		if (!nav) return;
-		if (label) nav.setAttribute("crumb", `Dev flow / ${label}`);
-		else nav.removeAttribute("crumb");
-	}, [label]);
+		if (path) nav.setAttribute("section", path);
+		else nav.removeAttribute("section");
+	}, [path]);
+}
+
+/** Whether a path is one of the sections, which the menu's links then open
+ * without a reload. */
+function isSection(path: string): boolean {
+	return sectionAt(path) !== undefined;
 }
 
 /** Asks Dev flow to start a link, answering the code host's address. */
@@ -748,15 +781,17 @@ async function startLink(): Promise<string> {
 
 function NotFound() {
 	return (
-		<EmptyState
-			className={styles.missing}
-			title="There is no such section"
-			detail="The address names no part of Dev flow."
-			action={
-				<a className={styles.link} href="/devflow">
-					Go to Waiting for you
-				</a>
-			}
-		/>
+		<>
+			<DevflowHeader title="Not found" />
+			<EmptyState
+				title="There is no such section"
+				detail="The address names no part of Dev flow."
+				action={
+					<a className={styles.link} href="/devflow">
+						Go to Needs you
+					</a>
+				}
+			/>
+		</>
 	);
 }

@@ -2,10 +2,10 @@
 
 {% block title %}Log out{% endblock %}
 
-{#- No `current`: the page is neither home nor a feature, so it names its own
-    crumb in the top bar. With the access token already expired, the bar shows
-    the home link alone. #}
-{% block nav %}<platform-nav crumb="Log out"></platform-nav>{% endblock %}
+{#- No `current` and no path: the page is in no part of the menu, so the
+    menu marks nothing. With the access token already expired, the menu shows
+    what it holds itself, Home, Memory and Settings. #}
+{% block nav %}<platform-nav></platform-nav>{% endblock %}
 
 {% block content %}
 <div class="form-card">

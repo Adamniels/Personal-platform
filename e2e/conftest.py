@@ -399,3 +399,86 @@ def registered(page: Page, base_url: str, project: str) -> None:
     assert refreshed.status == 204, refreshed.text()
     passed = fake_check(page, base_url, project, 0, "Tests  1 passed")
     assert passed["kind"] == "check", passed
+
+
+def nav_part(page: Page, name: str) -> Locator:
+    """A part of the platform in the nav, whether or not it has the dot or a
+    number, by its label, which holds the words for a number after a comma: its
+    row in the menu on desktop, a link, or for a part with pages a button;
+    its tab on phone. Only the one shown matches."""
+    return page.locator(
+        "platform-nav .parts:visible > li > .row, platform-nav .links:visible > li > a"
+    ).filter(
+        has=page.locator(".label", has_text=re.compile(rf"^{re.escape(name)}(,|$)"))
+    )
+
+
+def expect_current_part(page: Page, name: str) -> None:
+    """The part is the one the page is in: its row inverted on desktop, its
+    tab the current page on phone."""
+    part = nav_part(page, name)
+    if page.viewport_size["width"] >= 640:
+        expect(part).to_have_class(re.compile(r"\bhere\b"))
+    else:
+        expect(part).to_have_attribute("aria-current", "page")
+
+
+def press_part(page: Page, name: str, path: str) -> None:
+    """Goes to a part from the nav as a person would: its tab on phone, its
+    row in the menu on desktop, which opens its pages and goes to the first,
+    `path`."""
+    part = nav_part(page, name)
+    if page.viewport_size["width"] < 640:
+        expect(part).to_have_attribute("href", path)
+    part.click()
+    expect(page).to_have_url(re.compile(rf"{re.escape(path)}$"))
+
+
+def go_to_page(page: Page, name: str) -> None:
+    """Goes to a page of the part the page is in from the menu, as a person
+    would, since the menu is the only way between them: its link under the
+    part, which is open in the part one is in, on desktop, and the page
+    select on phone. Ends once the page's title, its one h1, is its name."""
+    if page.viewport_size["width"] >= 640:
+        page.locator("platform-nav .side ul.pages").get_by_role(
+            "link", name=name, exact=True
+        ).click()
+    else:
+        page.locator("platform-nav").get_by_label("Page", exact=True).select_option(
+            label=name
+        )
+    expect(page.get_by_role("heading", level=1)).to_have_text(name)
+
+
+def expect_page_count(page: Page, path: str, name: str, count: int) -> None:
+    """The number the menu shows on one of its pages, the page at `path` named
+    `name`, and none at 0: beside its link under the part on desktop, and in
+    its option of the page select on phone. A page with numbers carries them
+    there, never in a tab of its own."""
+    if page.viewport_size["width"] >= 640:
+        number = page.locator(f"platform-nav .side ul.pages a[href='{path}'] .num")
+        if count:
+            expect(number).to_have_text(str(count))
+        else:
+            expect(number).to_have_count(0)
+    else:
+        option = page.locator(f"platform-nav #page-select option[value='{path}']")
+        expect(option).to_have_text(f"{name} ({count})" if count else name)
+
+
+def expect_menu_drawn(page: Page) -> None:
+    """Waits for the menu's second drawing, once /api/nav has answered, by a
+    feature it names, Review, which the menu holds only from the answer.
+    Nothing about the account is drawn: Settings says who is logged in."""
+    expect(nav_part(page, "Review")).to_be_visible()
+
+
+def open_settings(page: Page, base_url: str) -> None:
+    """Goes to Settings from the menu, as a person would: its row at the
+    menu's bottom on desktop, its tab on phone. Only the one shown is a link a
+    person can press, so the name finds it at either size."""
+    page.get_by_role("navigation", name="Platform").get_by_role(
+        "link", name="Settings", exact=True
+    ).click()
+    expect(page).to_have_url(f"{base_url}/settings")
+    expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()

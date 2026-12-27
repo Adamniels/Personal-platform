@@ -8,15 +8,9 @@ from playwright.sync_api import Page, expect
 
 from conftest import capture, log_in, register
 
-# The top bar's height, --top-bar-h, as the page resolves it.
-TOP_BAR_H = """() => {
-    const probe = document.createElement("div");
-    probe.style.height = "var(--top-bar-h)";
-    document.body.append(probe);
-    const height = probe.getBoundingClientRect().height;
-    probe.remove();
-    return height;
-}"""
+# How far from the window's top the page's title starts at most: there is
+# no top bar above it.
+TOP_ROOM = 40
 
 
 def test_canary_knows_who_i_am(
@@ -42,24 +36,32 @@ def test_canary_knows_who_i_am(
     expect(page.get_by_text(account_id)).to_be_visible()
 
     nav = page.get_by_role("navigation")
-    expect(nav.get_by_role("link", name="Canary", exact=True)).to_have_attribute(
-        "aria-current", "page"
-    )
-    expect(nav.get_by_text(email, exact=True)).to_be_visible()
+    # Canary, a technical check, is reached from Settings, not the menu.
+    expect(nav.get_by_role("link", name="Home", exact=True)).to_be_visible()
+    expect(nav.get_by_text("Canary", exact=True)).to_have_count(0)
+    # Not in the menu, so nothing there is marked, and the page has no path:
+    # its title, at the top of the window, says where it is.
+    expect(page.locator("platform-nav [aria-current]")).to_have_count(0)
+    expect(page.locator("platform-nav .here")).to_have_count(0)
+    main = page.get_by_role("main")
+    expect(main.get_by_role("navigation", name="Where you are")).to_have_count(0)
+    title = page.get_by_role("heading", name="Canary", level=1)
+    assert title.bounding_box()["y"] <= TOP_ROOM
 
-    # The page takes the top bar's height from /design/page.css, not from the
-    # core's stylesheet, and never scrolls sideways at phone width.
-    top_bar_h = page.evaluate(TOP_BAR_H)
-    assert page.locator("platform-nav").bounding_box()["height"] == top_bar_h
+    # The page takes the shell from /design/page.css, not from the core's
+    # stylesheet: the element holds no room in the page's flow, and the page
+    # never scrolls sideways at phone width.
+    assert page.locator("platform-nav").bounding_box()["height"] == 0
     scroll_width = page.evaluate("document.documentElement.scrollWidth")
     assert scroll_width <= page.viewport_size["width"]
 
     capture(page, "canary-signed-in")
 
-    # The height is reserved before /design/nav.js renders the bar, so the
-    # page does not jump: with the script never arriving, the empty element
-    # is the top bar's height.
+    # The page does not move when /design/nav.js renders the menu: with the
+    # script never arriving, the title is where it was.
+    drawn_at = title.bounding_box()
     page.route("**/design/nav.js", lambda route: route.abort())
     page.reload()
-    expect(page.get_by_role("heading", name="Canary", level=1)).to_be_visible()
-    assert page.locator("platform-nav").bounding_box()["height"] == top_bar_h
+    expect(title).to_be_visible()
+    assert page.locator("platform-nav").bounding_box()["height"] == 0
+    assert title.bounding_box() == drawn_at

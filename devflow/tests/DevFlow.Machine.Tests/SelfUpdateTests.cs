@@ -118,7 +118,7 @@ public sealed class SelfUpdateTests
         Assert.Equal(1, Downloads(machine));
         Assert.Equal(Protocol.MachineApi.SyncPath, machine.Line.Calls[^1].Path);
 
-        // Its next turn says why in hello, which the Machines tab shows, and does not try again.
+        // Its next turn says why in hello, which the Machines page shows, and does not try again.
         clock.Advance(Every);
         Assert.Equal(Every, await clock.NextWait());
         var hello = machine.Line.Calls.Last(call => call.Path == Protocol.MachineApi.HelloPath);

@@ -1,4 +1,4 @@
-// "Send the whole feature back", on a feature's page and on its item on "Waiting for you": a
+// "Send the whole feature back", on a feature's page and on its item on "Needs you": a
 // comment box whose words are posted as the owner on the feature's pull request, which the next
 // read of the project takes as his input and starts a fix of the whole feature with, one that is
 // not one of its review's rounds. Offered only for a feature that is ready or waits for him, with
@@ -6,7 +6,7 @@
 // nav bar asked to ask again. Send says "Sending back…" until the request answers, the box then
 // closes, and the button says "Updating…" until the page or the list no longer offers it, by
 // src/acting.tsx. See "Fixing a feature" in devflow/README.md.
-import { Button } from "@platform/ui";
+import { Button, type ButtonKind } from "@platform/ui";
 import { useId, useState } from "react";
 import { type Acting, pressed, SaidLine, SENDING_BACK } from "./acting";
 import { EXPIRED, type LinkState, UNLINKED } from "./actions";
@@ -46,6 +46,8 @@ export type SendBackProps<D> = {
 	 * pressed, the merge's; when given, it points at that line and shows none
 	 * of its own, so the line is not said twice. */
 	lineShownAt?: string;
+	/** The button's kind, secondary unless given. */
+	kind?: ButtonKind;
 };
 
 /** The button, and the comment box once it is pressed, with what went wrong
@@ -59,6 +61,7 @@ export function SendBack<D>({
 	on,
 	sentBack,
 	lineShownAt,
+	kind = "secondary",
 }: SendBackProps<D>) {
 	const ownLineId = useId();
 	const lineId = lineShownAt ?? ownLineId;
@@ -96,6 +99,7 @@ export function SendBack<D>({
 			) : (
 				<div className={styles.actions}>
 					<Button
+						kind={kind}
 						busy={mine.busy}
 						busyLabel={mine.busyLabel}
 						disabled={link !== "linked" || mine.locked}

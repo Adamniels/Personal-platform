@@ -128,7 +128,7 @@ internal sealed class MachineLoop(MachineClient devFlow, ThisMachine machine, ID
 
     /// <summary>Gives the release <paramref name="hello"/> answered to the update. True when the
     /// program is to exit for the new one; when the update's problem changed, the next turn says
-    /// hello again, so the Machines tab shows it now rather than in an hour.</summary>
+    /// hello again, so the Machines page shows it now rather than in an hour.</summary>
     private async Task<bool> Update(Answer hello, CancellationToken stopping)
     {
         string release;

@@ -80,8 +80,8 @@ public sealed partial class PullRequestTests
             Headings(body));
         Assert.Contains("\n\nCloses #4\n\n", body, StringComparison.Ordinal);
         Assert.Contains("- [x] Add the empty state\n- [ ] Count the habits\n", body, StringComparison.Ordinal);
-        Assert.Contains("- A plain sentence. Alternative: An illustration. Why: Nothing else on the page is drawn.\n", body, StringComparison.Ordinal);
-        Assert.Contains("- **For you.** Show it on every list. Alternative: Only on habits. Why: The lists look the same.\n", body, StringComparison.Ordinal);
+        Assert.Contains("- **Should the empty list say so in words?** Chosen: A plain sentence. Alternative: An illustration. Why: Nothing else on the page is drawn.\n", body, StringComparison.Ordinal);
+        Assert.Contains("- **For you.** **Should every list say when it is empty?** Chosen: Show it on every list. Alternative: Only on habits. Why: The lists look the same.\n", body, StringComparison.Ordinal);
         Assert.Contains($"Dev flow ran `npm ci && npm test` on {head[..7]}: exit 0.\n\n- list.test.tsx: passed\n", body, StringComparison.Ordinal);
         Assert.Contains("## Follow ups\n\n- Count the habits in the title\n", body, StringComparison.Ordinal);
         Assert.EndsWith($"Built by Dev flow for #4, run {run.Id}.\n", body, StringComparison.Ordinal);
@@ -216,8 +216,8 @@ public sealed partial class PullRequestTests
 
         ## Decisions the agent made
 
-        - A plain sentence. Alternative: An illustration. Why: Nothing else on the page is drawn.
-        - **For you.** Show it on every list. Alternative: Only on habits. Why: The lists look the same.
+        - **Should the empty list say so in words?** Chosen: A plain sentence. Alternative: An illustration. Why: Nothing else on the page is drawn.
+        - **For you.** **Should every list say when it is empty?** Chosen: Show it on every list. Alternative: Only on habits. Why: The lists look the same.
 
         ## Verification
 

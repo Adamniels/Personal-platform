@@ -18,7 +18,7 @@ public sealed record LinkStarted(Uri AuthorizeUrl);
 /// </summary>
 public static class LinkEndpoints
 {
-    /// <summary>Where the return sends the browser: the Projects tab.</summary>
+    /// <summary>Where the return sends the browser: the Projects page.</summary>
     public const string Projects = "/devflow/projects";
 
     /// <summary>Where a return that did not link sends it, where the page says so.</summary>

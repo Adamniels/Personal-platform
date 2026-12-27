@@ -365,7 +365,7 @@ public sealed class SettingsTests
         Assert.Equal(StatusCodes.Status422UnprocessableEntity, refused.Response.StatusCode);
         var problem = JsonNode.Parse(await Harness.Body(refused))!.AsObject();
         Assert.Equal(["runs_on"], problem["errors"]!.AsObject().Select(error => error.Key));
-        Assert.Equal("Give an API key on the Projects tab first", (string)problem["errors"]!["runs_on"]![0]!);
+        Assert.Equal("Give an API key on the Projects page first", (string)problem["errors"]!["runs_on"]![0]!);
         Assert.Equal("subscription", await RunsOn(routes, project));
 
         // Once one is given, it is taken, saved and answered as given; the preset is not touched.

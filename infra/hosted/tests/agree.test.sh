@@ -37,12 +37,19 @@ block() {
   ' "$1"
 }
 
-# features <features.toml>: one "name|prefix|display|icon|attention|upstream" line per [[feature]], in order,
-# with the upstream last, which check_registry reads apart from the rest.
+# features <features.toml>: one "name|prefix|display|icon|attention|sections|menu|upstream" line per
+# [[feature]], in order, with the upstream last, which check_registry reads apart from the rest.
+# sections is the list as written, on one line or one entry a line, the blanks around each line
+# taken out and the lines joined by ";", and menu the value as written, empty when left out.
 features() {
   awk -F'"' '
-    function flush() { if (seen) print name "|" prefix "|" display "|" icon "|" attention "|" upstream; seen = 0; name = prefix = display = icon = attention = upstream = "" }
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function flush() { if (seen) print name "|" prefix "|" display "|" icon "|" attention "|" sections "|" menu "|" upstream; seen = 0; insections = 0; name = prefix = display = icon = attention = sections = menu = upstream = "" }
     /^\[\[feature\]\]/ { flush(); seen = 1; next }
+    insections && /^[ \t]*\]/ { insections = 0; next }
+    insections { sections = sections trim($0) ";"; next }
+    /^[ \t]*sections[ \t]*=/ { line = $0; sub(/^[^=]*=/, "", line); line = trim(line); if (line == "[") insections = 1; else sections = line; next }
+    /^[ \t]*menu[ \t]*=/ { menu = $0; sub(/^[^=]*=[ \t]*/, "", menu); sub(/[ \t]*(#.*)?$/, "", menu) }
     /^[ \t]*name[ \t]*=/ { name = $2 }
     /^[ \t]*prefix[ \t]*=/ { prefix = $2 }
     /^[ \t]*display[ \t]*=/ { display = $2 }
@@ -125,7 +132,7 @@ check_owner_url() {
 }
 
 # The hosted registry lists the dev registry's features in the same order, with the same name,
-# prefix, display, icon and attention, and each upstream is http://<service>:<port> for the manifest entry on the
+# prefix, display, icon, attention, sections and menu, and each upstream is http://<service>:<port> for the manifest entry on the
 # dev upstream's port.
 check_registry() {
   local root="$1" dev hosted i n d h dev_port service
@@ -174,7 +181,7 @@ check_caddyfile() {
   done <<< "$dev"
   [ "$(printf '%s\n' "$dev" | grep -c .)" != "$(printf '%s\n' "$hosted" | grep -c .)" ] &&
     echo "the hosted Caddyfile proxies a different number of paths"
-  while IFS='|' read -r _ prefix _ _ _ upstream; do
+  while IFS='|' read -r _ prefix _ _ _ _ _ upstream; do
     [ -z "$prefix" ] && continue
     got="$(printf '%s\n' "$hosted" | awk -v p="$prefix" '$1 == p { print $2; exit }')"
     [ "http://$got" != "$upstream" ] && echo "feature $prefix: hosted Caddyfile proxies to ${got:-nothing}, its upstream is $upstream"
@@ -338,16 +345,22 @@ expect "a migrate service outside the profile" check_services "core-migrate: not
   infra/hosted/compose.yaml 's/profiles: \["migrate"\]/profiles: ["tools"]/'
 expect "a serving service with the owner's URL" check_owner_url "core: a serving service has the owner's URL" \
   infra/hosted/compose.yaml 's#//core_app:#//core_owner:#'
-expect "a feature in another order" check_registry "feature 1: dev has Canary.*hosted has Review" \
+expect "a feature in another order" check_registry "feature 2: dev has Review.*hosted has Canary" \
   infra/hosted/features.toml 's/"Canary"/"X"/; s/"Review"/"Canary"/; s/"X"/"Review"/; s#"/canary#"/x#; s#"/review#"/canary#; s#"/x#"/review#'
 expect "an upstream by address" check_registry "upstream http://127.0.0.1:8081, expected http://canary:8081" \
   infra/hosted/features.toml 's#http://canary:8081#http://127.0.0.1:8081#'
 expect "a display that differs" check_registry "feature 2: dev has" \
   infra/hosted/features.toml 's#/review/api/display#/review/api/other#'
-expect "an icon that differs" check_registry "feature 2: dev has.*\|layers\|, hosted has.*\|box\|" \
+expect "an icon that differs" check_registry "feature 2: dev has.*\|layers\|.*, hosted has.*\|box\|" \
   infra/hosted/features.toml 's#"layers"#"box"#'
-expect "an attention that differs" check_registry "feature 3: dev has.*\|/devflow/api/attention, hosted has.*\|/devflow/api/other" \
+expect "an attention that differs" check_registry "feature 1: dev has.*\|/devflow/api/attention\|.*, hosted has.*\|/devflow/api/other\|" \
   infra/hosted/features.toml 's#/devflow/api/attention#/devflow/api/other#'
+expect "a section that differs" check_registry "feature 2: dev has.*path = \"/review/decks\".*, hosted has.*path = \"/review/deck\"" \
+  infra/hosted/features.toml 's#"/review/decks"#"/review/deck"#'
+expect "a section missing" check_registry "feature 1: dev has.*Machines.*, hosted has" \
+  infra/hosted/features.toml '/"Machines"/d'
+expect "a menu that differs" check_registry "feature 3: dev has.*\|false, hosted has.*\|true$" \
+  infra/hosted/features.toml 's/^menu = false$/menu = true/'
 expect "a route to the wrong service" check_caddyfile "/review: hosted proxies to canary:8083, expected review:8083" \
   infra/hosted/Caddyfile 's/review:8083/canary:8083/'
 expect "a catch all to another service" check_caddyfile '\*: hosted proxies to brain:8080' \

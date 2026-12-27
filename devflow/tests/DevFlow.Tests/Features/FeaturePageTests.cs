@@ -182,4 +182,50 @@ public sealed class FeaturePageTests
         Assert.Equal(StatusCodes.Status401Unauthorized, anonymous.Response.StatusCode);
         Assert.Empty(await Harness.Body(anonymous));
     }
+
+    /// <summary>The owner's steps after every card, which its page's way to done names: open, the
+    /// cards in owner_step with no card after them; once the feature is merged, those closed since,
+    /// done; never a step between the cards, nor one closed before the merge.</summary>
+    [Fact]
+    public async Task TheOwnersStepsAfterEveryCard()
+    {
+        await using var jobs = await Jobs.Jobs.Start(
+        [
+            FeatureJobs.Parent(Parent, "Dev flow: features", [First, 14, Second, 15, 16]),
+            FeatureJobs.Sub(First, "Read the sub-issues"),
+            FeatureJobs.Sub(14, "Turn on the bucket", labels: ["owner-task"]),
+            FeatureJobs.Sub(Second, "Show each feature"),
+            FeatureJobs.Sub(15, "Tell the family", labels: ["owner-task"]),
+            FeatureJobs.Sub(16, "Try it on the phone", labels: ["Owner-Task"]),
+        ]);
+        await jobs.Routes.Read(jobs.Project, User);
+
+        var (_, story) = await Built.Get(jobs, PathOf(jobs.Project));
+
+        Assert.Equal("owner_step", (string)story!["cards"]![1]!["state"]!);
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""[{"number": 15, "title": "Tell the family", "done": false}, {"number": 16, "title": "Try it on the phone", "done": false}]"""),
+            story["owner_steps"]), story["owner_steps"]!.ToJsonString());
+
+        // Merged an hour ago; 15 done since, which leaves the cards as a closed step that never
+        // started does, and 14, between the cards, done before the merge.
+        await using (var admin = await jobs.Routes.Database.OpenAdmin(Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE features SET state = 'merged', changed_at = now() - interval '1 hour' WHERE project_id = @project AND number = @parent;
+                UPDATE project_issues SET open = false, closed_at = now() WHERE project_id = @project AND number = 15;
+                UPDATE project_issues SET open = false, closed_at = now() - interval '2 hours' WHERE project_id = @project AND number = 14;
+                DELETE FROM cards WHERE project_id = @project AND number IN (14, 15);
+                """,
+                new { project = jobs.Project, parent = Parent },
+                cancellationToken: Ct));
+        }
+
+        var (_, merged) = await Built.Get(jobs, PathOf(jobs.Project));
+
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""[{"number": 15, "title": "Tell the family", "done": true}, {"number": 16, "title": "Try it on the phone", "done": false}]"""),
+            merged!["owner_steps"]), merged!["owner_steps"]!.ToJsonString());
+    }
 }

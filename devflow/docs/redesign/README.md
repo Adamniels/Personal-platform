@@ -17,4 +17,4 @@ The pictures here are the design for "Dev flow: the redesign", planned with the 
 | `card-page.png` | A card's page waiting for the owner | A card's page: report, timeline, at a glance |
 | `feature-page.png` | A feature's page ready to merge | A feature's page: merge and decisions first |
 
-The pictures were drawn before "The shell: rail and account at the window's edges". Where they place the rail, the account pill or the content column differently, that slice is right: the rail and the pill at the window's edges, the content centred beside the rail.
+The pictures were drawn before the shell had its menu. Where they place a rail, an account pill, a top bar, a row of tabs or the content column differently, the code and `design/DESIGN.md` are right: one menu on the left from the top of the window to its bottom, 240px wide, with each part's pages under it and Settings and the theme at its bottom; no top bar and no pill, the account being on the Settings page; and on a phone five tabs at the bottom with a part's pages as a select at the top. "Navigation" in `High-level/docs/platform-architecture.md` says it whole.

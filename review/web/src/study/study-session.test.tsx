@@ -183,9 +183,14 @@ describe("a study session", () => {
 		expect(screen.getByRole("heading", { name: "Done for now" })).toBeTruthy();
 		expect(screen.getByText("You reviewed 2 cards.")).toBeTruthy();
 		expect(screen.getByText("The next card is due in 2 days.")).toBeTruthy();
-		expect(
-			screen.getByRole("link", { name: "Back to Study" }).getAttribute("href"),
-		).toBe("/review");
+		// The path is the way back, so the session has none of its own.
+		expect(screen.queryByRole("link", { name: "Back to Study" })).toBeNull();
+		const path = within(
+			screen.getByRole("navigation", { name: "Where you are" }),
+		);
+		expect(path.getByRole("link", { name: "Study" }).getAttribute("href")).toBe(
+			"/review",
+		);
 		expect(
 			screen.getByRole("link", { name: "Go to Cards" }).getAttribute("href"),
 		).toBe("/review/cards");
@@ -337,7 +342,7 @@ describe("a study session", () => {
 		expect(screen.getByText("LL(1)?")).toBeTruthy();
 		expect(screen.getByRole("button", { name: "Show answer" })).toBeTruthy();
 		expect(
-			screen.getByRole("tab", { name: "Study" }).getAttribute("aria-selected"),
-		).toBe("true");
+			screen.getByRole("heading", { level: 1, name: "Session" }),
+		).toBeTruthy();
 	});
 });

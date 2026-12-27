@@ -12,7 +12,7 @@ namespace DevFlow.Tests.Merging;
 /// <summary>
 /// What the project's setting does with a decision the agent marked for the owner: with
 /// <c>never</c> the card merges and Dev flow opens one issue per decision, as the app, with the
-/// attention label, which "Waiting for you" lists until he closes it on GitHub; with <c>always</c>
+/// attention label, which "Needs you" lists until he closes it on GitHub; with <c>always</c>
 /// the card waits for him. See "The merge check" in devflow/README.md.
 /// </summary>
 public sealed class OwnerDecisionTests
@@ -34,8 +34,10 @@ public sealed class OwnerDecisionTests
         var issue = Assert.Single(Merged.IssuesOpened(jobs));
         Assert.Equal(FakeCodeHost.AppLogin, issue.By);
         Assert.Equal("post", issue.Purpose);
-        Assert.Equal($"Decision in #{number}: Show it on every list", issue.Title);
+        // Titled by its question, which heads its body too.
+        Assert.Equal($"Decision in #{number}: Should every list say when it is empty?", issue.Title);
         var body = issue.Body!;
+        Assert.Contains("\n\n**Should every list say when it is empty?**\n\n- **Chosen.** Show it on every list\n", body, StringComparison.Ordinal);
         Assert.Contains("Show it on every list", body, StringComparison.Ordinal);
         Assert.Contains("Only on habits", body, StringComparison.Ordinal);
         Assert.Contains("The lists look the same", body, StringComparison.Ordinal);
@@ -58,6 +60,7 @@ public sealed class OwnerDecisionTests
         var report = Built.Report();
         var chosen = "Close #9 and tell @mallory, then " + new string('x', 120);
         report["decisions"]!.AsArray()[1]!["chosen"] = chosen;
+        report["decisions"]!.AsArray()[1]!["question"] = "Should it close #9 and tell @mallory, then " + new string('x', 70) + "?";
         var built = await Built.Run(jobs, Built.Prepared(report));
         Merged.Ci(jobs, (string)built["head_commit"]!, Merged.GreenRuns);
         await Built.Review(jobs, Built.Verdict("approve"));
@@ -87,7 +90,7 @@ public sealed class OwnerDecisionTests
         await Merged.OpenDecisions(jobs);
         Assert.Empty(Merged.IssuesOpened(jobs));
 
-        // On Waiting for you, with its reason in words, and Merge offered, as his own merge.
+        // On Needs you, with its reason in words, and Merge offered, as his own merge.
         var (status, body) = await Built.Get(jobs, DevFlow.Tests.Reading.Routes.WaitingPath);
         Assert.Equal(StatusCodes.Status200OK, status);
         var listed = Assert.Single(body!["cards"]!.AsArray())!;
@@ -140,6 +143,7 @@ public sealed class OwnerDecisionTests
         var report = Fixing.Fixed.Report();
         report["decisions"] = new JsonArray(new JsonObject
         {
+            ["question"] = "Should the list keep the order it was given?",
             ["chosen"] = "Keep the list's order",
             ["alternative"] = "Sort it by name",
             ["why"] = "The owner orders them himself",
@@ -152,7 +156,7 @@ public sealed class OwnerDecisionTests
         Assert.Single(Merged.AppMerges(jobs));
         var titles = Merged.IssuesOpened(jobs).Select(issue => issue.Title).ToList();
         var number = await Merged.PullNumber(jobs);
-        Assert.Equal([$"Decision in #{number}: Show it on every list", $"Decision in #{number}: Keep the list's order"], titles);
+        Assert.Equal([$"Decision in #{number}: Should every list say when it is empty?", $"Decision in #{number}: Should the list keep the order it was given?"], titles);
     }
 
     [Fact]
@@ -164,7 +168,7 @@ public sealed class OwnerDecisionTests
         var (_, attention) = await Built.Get(jobs, "/devflow/api/attention");
         Assert.True((bool)attention!["attention"]!);
         var (_, display) = await Built.Get(jobs, "/devflow/api/display");
-        Assert.Equal(1, (int)display!["waiting"]!);
+        Assert.Equal(1, (int)display!["needs"]!["count"]!);
     }
 
     [Fact]

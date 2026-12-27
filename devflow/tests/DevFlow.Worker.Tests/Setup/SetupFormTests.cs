@@ -41,6 +41,7 @@ public sealed class SetupFormTests
             new JsonObject { ["kind"] = "containers_in_tests", ["detail"] = "The integration tests start Postgres with Testcontainers." }),
         ["decisions"] = new JsonArray(new JsonObject
         {
+            ["question"] = "Should the project build with the Node it names?",
             ["chosen"] = "Node 26 from NodeSource",
             ["alternative"] = "The image's Node",
             ["why"] = "The project's .node-version names 26",
@@ -99,7 +100,7 @@ public sealed class SetupFormTests
         var unsettled = schema["properties"]!["unsettled"]!["items"]!;
         Assert.Equal(["kind", "detail"], unsettled["properties"]!.AsObject().Select(pair => pair.Key));
         Assert.Equal(["real_secret", "containers_in_tests", "macos_needed", "other"], unsettled["properties"]!["kind"]!["enum"]!.AsArray().Select(word => (string)word!));
-        Assert.Equal(["chosen", "alternative", "why", "for_owner"], schema["properties"]!["decisions"]!["items"]!["properties"]!.AsObject().Select(pair => pair.Key));
+        Assert.Equal(["question", "chosen", "alternative", "why", "for_owner"], schema["properties"]!["decisions"]!["items"]!["properties"]!.AsObject().Select(pair => pair.Key));
         foreach (var obj in Objects(schema))
         {
             Assert.False((bool)obj["additionalProperties"]!);

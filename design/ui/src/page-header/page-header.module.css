@@ -1,0 +1,132 @@
+/* "Page header" in section 2 of design/DESIGN.md. Set in full, so it does not
+ * depend on page.css's heading rules, which it outranks anyway, being at no
+ * specificity. */
+
+.header {
+	box-sizing: border-box;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: var(--space-3) var(--space-4);
+	margin: 0 0 var(--space-4);
+	font-family: var(--font-ui);
+	color: var(--text);
+}
+
+.main {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-width: 0;
+}
+
+/* The path: links with "/" between them, the current page last. It wraps
+ * rather than being cut. */
+.path ol {
+	display: flex;
+	flex-wrap: wrap;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	color: var(--text-2);
+	font-size: var(--text-small-size);
+	line-height: var(--text-small-line);
+}
+
+.path li {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.slash {
+	margin: 0 var(--space-2);
+	color: var(--text-3);
+}
+
+.link {
+	border-radius: var(--radius-xs);
+	color: var(--info);
+}
+
+.link:hover {
+	color: var(--text);
+}
+
+.link:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+}
+
+.heading {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2) var(--space-3);
+	min-width: 0;
+}
+
+.title {
+	margin: 0;
+	min-width: 0;
+	font-weight: 600;
+	color: var(--text);
+}
+
+/* The focus comes here when a page opens within the application, which is
+ * not something the person pressed, so it shows no ring. */
+.title:focus {
+	outline: none;
+}
+
+/* A page of the menu: the heading font, in capitals, 40 on 40. */
+.page {
+	font-family: var(--font-heading);
+	font-size: var(--text-display-size);
+	line-height: var(--text-display-line);
+	letter-spacing: var(--tracking-display);
+	text-transform: uppercase;
+}
+
+/* A thing somebody wrote a title for: the interface font, as written, 26 on
+ * 32, at most 32 characters wide where there is room. */
+.item {
+	max-width: var(--item-title-max);
+	font-family: var(--font-ui);
+	font-size: var(--text-item-size);
+	line-height: var(--text-item-line);
+	letter-spacing: normal;
+	text-transform: none;
+	overflow-wrap: anywhere;
+	/* Its lines as they were written. */
+	white-space: pre-wrap;
+}
+
+.status {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+}
+
+.lede {
+	margin: 0;
+	max-width: var(--reading-max);
+	color: var(--text-2);
+	font-size: var(--text-body-lg-size);
+	line-height: var(--text-body-lg-line);
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+}
+
+/* On a phone the actions wrap under the title, at its left. */
+@media (max-width: 639.98px) {
+	.header {
+		flex-direction: column;
+		align-items: stretch;
+	}
+}

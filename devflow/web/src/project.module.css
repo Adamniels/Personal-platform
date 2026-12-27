@@ -1,116 +1,23 @@
-/* A project's page under the Projects tab: its header, its two columns, the
- * Workers card and the settings summary. Tokens only. */
+/* A project's page under the Projects tab: its header, what holds its work
+ * back, its three tabs and the Workers card. Tokens only. */
 
-/* The page header of section 2 of design/DESIGN.md: the way back, then the
- * mono caption, the page title and the one summary line on the left, and the
- * stat pills on the right, aligned to its bottom; --space-4 above the columns,
- * as the content column's sections are. */
-.header {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: var(--space-2);
-	margin-bottom: var(--space-4);
-}
+/* The header is PageHeader's, see src/page-header.tsx; these are what the
+ * project puts in it. */
 
-.back {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--space-1);
+/* The not found state's way to Projects. */
+.link {
 	border-radius: var(--radius-sm);
 	color: var(--info);
 	font-weight: 600;
 }
 
-/* The arrow's stroke takes the link's colour. */
-.chevron {
-	flex: none;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
-}
-
-/* The titles and the pills, the pills wrapping under the titles where the
- * row leaves no room. */
-.heading {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-end;
-	justify-content: space-between;
-	gap: var(--space-3) var(--space-4);
-	align-self: stretch;
-	min-width: 0;
-}
-
-.titles {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-1);
-	min-width: 0;
-}
-
-/* The caption with the preset beside it, the badge going under the caption
- * where a long name leaves no room. */
-.captionRow {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--space-1) var(--space-3);
-	min-width: 0;
-}
-
-/* The repository and when it was read, hard rule 8, in capitals as the top
- * bar's crumb is; a repository's name has no spaces, so it may break
- * anywhere rather than scroll sideways at phone width (hard rule 13). */
-.caption {
-	margin: 0;
-	color: var(--text-3);
-	font-family: var(--font-mono);
-	font-size: var(--text-mono-size);
-	line-height: var(--text-mono-line);
-	font-variant-numeric: tabular-nums;
-	text-transform: uppercase;
-	overflow-wrap: anywhere;
-}
-
-/* The name as the page title, the heading font at the display size. Two
- * classes, to outrank page.css's `.page h2`. */
-.header .name {
-	margin: 0;
-	font-size: var(--text-display-size);
-	line-height: var(--text-display-line);
-	letter-spacing: var(--tracking-display);
-	overflow-wrap: anywhere;
-}
-
-/* The one summary line, body large in --text-2. */
-.summary {
-	margin: 0;
-	color: var(--text-2);
-	font-size: var(--text-body-lg-size);
-	line-height: var(--text-body-lg-line);
-}
-
-/* The line under the name while the project is paused, in --text-2. */
+/* The line's own sentence while the project is paused, on a line of its own
+ * in --text-2. */
 .pausedLine {
-	margin: 0;
+	display: block;
 	color: var(--text-2);
 	font-size: var(--text-body-size);
 	line-height: var(--text-body-line);
-}
-
-/* The heading's right: the stat pills over the page's actions, both on the
- * right and aligned to the bottom, as section 2 of design/DESIGN.md puts a
- * page's actions; on phone, where the pills give way, the actions wrap under
- * the titles. */
-.end {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
-	gap: var(--space-3);
-	min-width: 0;
 }
 
 /* Pause or Continue, then Stop now, a row that wraps. */
@@ -139,10 +46,6 @@
 }
 
 @media (max-width: 639.98px) {
-	.end {
-		align-items: flex-start;
-	}
-
 	.actions {
 		justify-content: flex-start;
 	}
@@ -152,105 +55,47 @@
 	}
 }
 
-/* "Stat pill" in section 4 of design/DESIGN.md, a row that wraps. */
-.pills {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--space-2);
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.pill {
-	box-sizing: border-box;
-	display: inline-flex;
-	align-items: center;
-	gap: var(--space-2);
-	height: 36px;
-	padding: 0 14px;
-	border: 1px solid var(--border);
-	border-radius: var(--radius-full);
-	background: var(--surface);
-}
-
-.dot {
-	flex: none;
-	width: 6px;
-	height: 6px;
-	border-radius: var(--radius-full);
-}
-
-.dot[data-tone="running"] {
-	background: var(--info);
-}
-
-.dot[data-tone="needs-you"] {
-	background: var(--accent);
-}
-
-.dot[data-tone="done"] {
-	background: var(--ok);
-}
-
-.pillLabel {
-	color: var(--text-3);
-}
-
-.pillValue {
-	color: var(--text);
-	font-family: var(--font-mono);
-	font-size: var(--text-mono-size);
-	line-height: var(--text-mono-line);
-	font-variant-numeric: tabular-nums;
-}
-
-/* On phone the summary line carries the counts, so the pills are not shown. */
-@media (max-width: 639.98px) {
-	.pills {
-		display: none;
-	}
-}
-
-/* "Main plus side panel" of section 2 of design/DESIGN.md: a wrapping row,
- * the cards column taking the room and the side column at least 300px, both
- * free to shrink, so the side column stacks under the cards on phone without
- * a breakpoint. */
-/* The setup and the board, then the row under them. */
-.stack,
-.main {
+/* What holds its work back, above the tabs, then the tabs, a section gap
+ * apart, and in the Board tab the setup and the board. */
+.holds,
+.stack {
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-4);
 	min-width: 0;
 }
 
-/* Under the board, a wrapping row of two: the Workers card, and "When it
-   runs" over the settings; on phone the second stacks under the first. */
-.under {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-start;
-	gap: var(--space-4);
+.holds {
+	margin-bottom: var(--space-4);
 }
 
-.workersColumn {
-	display: flex;
-	flex-direction: column;
-	flex: 1 1 420px;
-	min-width: 0;
-}
-
-.side {
+/* The track of the three tabs, its panel a section gap under it. Only the
+ * shown panel holds anything. */
+.tabs {
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-4);
-	flex: 1 1 300px;
 	min-width: 0;
+}
+
+.panel {
+	min-width: 0;
+}
+
+.panel:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+	border-radius: var(--radius-md);
 }
 
 .card {
 	margin: 0;
+}
+
+/* The Workers card, no wider than reads well: the form for how many workers
+ * and their memory stays in view above the rows. */
+.panel > .card {
+	max-width: 880px;
 }
 
 /* A card's actions, wrapping in the narrow column rather than overflowing. */
@@ -283,39 +128,6 @@
 .countCaption {
 	max-width: 9rem;
 	color: var(--text-2);
-}
-
-/* The settings summary: a label and a value alone, so plain rows 36px high
- * with a 1px --border under each, the label in --text-2 and the value in the
- * mono font, as "Inset list row" in section 4 of design/DESIGN.md says. */
-.facts {
-	display: flex;
-	flex-direction: column;
-	margin: 0;
-}
-
-.fact {
-	box-sizing: border-box;
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--space-3);
-	min-height: 36px;
-	border-bottom: 1px solid var(--border);
-}
-
-.factLabel {
-	color: var(--text-2);
-}
-
-.factValue {
-	margin: 0;
-	min-width: 0;
-	font-family: var(--font-mono);
-	font-size: var(--text-mono-size);
-	line-height: var(--text-mono-line);
-	text-align: right;
-	overflow-wrap: anywhere;
 }
 
 /* The panel's parts, a card's parts apart. */
@@ -419,6 +231,12 @@
 .quiet {
 	color: var(--text);
 	font-weight: 600;
+}
+
+/* Why a worker works, is free or is on hold, in --text, under its line. */
+.why {
+	color: var(--text);
+	overflow-wrap: anywhere;
 }
 
 /* "Old workers (n)": workers not seen for a day, folded and closed, their
@@ -545,10 +363,8 @@
 	overflow-wrap: anywhere;
 }
 
-/* A worker that needs building again, or a project that hands out no work: the
- * needs-you status, amber, which hard rule 4 keeps for what needs the user, and
- * why, in --text at weight 600. */
-.rebuild,
+/* A project that hands out no work: the needs-you status, amber, which hard
+ * rule 4 keeps for what needs the user, and why, in --text at weight 600. */
 .held {
 	display: flex;
 	flex-wrap: wrap;

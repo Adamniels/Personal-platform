@@ -1,8 +1,164 @@
 {
-  "waiting": 2,
-  "stopped": 1,
-  "projects": 1,
+  "needs": {
+    "count": 5,
+    "first": [
+      {
+        "kind": "merge",
+        "title": "Show the habits list",
+        "project": "habits",
+        "feature": null,
+        "path": "/devflow?item=card/01900000-0000-7000-8000-000000000010/42"
+      },
+      {
+        "kind": "decision",
+        "title": "Should the count be shown in words?",
+        "project": "platform",
+        "feature": "Find your way around",
+        "path": "/devflow?item=decision/01900000-0000-7000-8000-000000000011/717/01900000-0000-7000-8000-000000000020/0"
+      },
+      {
+        "kind": "step",
+        "title": "Rotate the keys",
+        "project": "platform",
+        "feature": "Find your way around",
+        "path": "/devflow?item=step/01900000-0000-7000-8000-000000000011/11"
+      }
+    ]
+  },
+  "projects": 2,
   "stale": false,
   "needs_relink": false,
-  "claude_login": "ok"
+  "claude_login": "ok",
+  "workers": [
+    {
+      "project": "habits",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000010",
+      "next": 4,
+      "rows": [
+        {
+          "state": "problem",
+          "count": 1,
+          "reason": "not_heard",
+          "doing": null,
+          "title": null,
+          "feature": null,
+          "since": null,
+          "until": null,
+          "path": "/devflow/projects/01900000-0000-7000-8000-000000000010/workers"
+        },
+        {
+          "state": "working",
+          "count": 1,
+          "reason": null,
+          "doing": "building",
+          "title": "Show the habits list",
+          "feature": null,
+          "since": "2026-12-27T10:02:00+01:00",
+          "until": null,
+          "path": "/devflow/running"
+        },
+        {
+          "state": "free",
+          "count": 2,
+          "reason": null,
+          "doing": null,
+          "title": "Rotate the keys",
+          "feature": null,
+          "since": null,
+          "until": null,
+          "path": "/devflow?item=step/01900000-0000-7000-8000-000000000010/11"
+        }
+      ]
+    },
+    {
+      "project": "platform",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000011",
+      "next": 1,
+      "rows": [
+        {
+          "state": "on_hold",
+          "count": 1,
+          "reason": "schedule",
+          "doing": null,
+          "title": null,
+          "feature": null,
+          "since": null,
+          "until": "2026-12-27T18:00:00+01:00",
+          "path": "/devflow/projects/01900000-0000-7000-8000-000000000011/settings#settings-schedules"
+        }
+      ]
+    }
+  ],
+  "recent": [
+    {
+      "kind": "cards_merged",
+      "count": 7,
+      "title": "Find your way around",
+      "project": "platform",
+      "at": "2026-12-27T07:40:00+01:00",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000011/features/701"
+    },
+    {
+      "kind": "card_stopped",
+      "count": 1,
+      "title": "Show the habits list",
+      "project": "habits",
+      "at": "2026-12-27T06:15:00+01:00",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000010/cards/42"
+    },
+    {
+      "kind": "feature_approved",
+      "count": 1,
+      "title": "Usage in plain words",
+      "project": "platform",
+      "at": "2026-12-26T21:05:00+01:00",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000011/features/650"
+    },
+    {
+      "kind": "feature_merged",
+      "count": 1,
+      "title": "Settings is a page",
+      "project": "platform",
+      "at": "2026-12-26T18:30:00+01:00",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000011/features/640"
+    },
+    {
+      "kind": "cards_merged",
+      "count": 2,
+      "title": null,
+      "project": "habits",
+      "at": "2026-12-26T09:10:00+01:00",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000010"
+    }
+  ],
+  "week": [
+    {
+      "day": "2026-12-21",
+      "cards": 2
+    },
+    {
+      "day": "2026-12-22",
+      "cards": 0
+    },
+    {
+      "day": "2026-12-23",
+      "cards": 1
+    },
+    {
+      "day": "2026-12-24",
+      "cards": 0
+    },
+    {
+      "day": "2026-12-25",
+      "cards": 0
+    },
+    {
+      "day": "2026-12-26",
+      "cards": 3
+    },
+    {
+      "day": "2026-12-27",
+      "cards": 7
+    }
+  ]
 }

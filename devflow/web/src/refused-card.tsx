@@ -1,4 +1,4 @@
-// A card of Dev flow's own refused as too thin to build, as "Waiting for you" shows it under
+// A card of Dev flow's own refused as too thin to build, as "Needs you" shows it under
 // Refused, in the detail's frame: what is missing, each on an inset of its own, and its issue on
 // GitHub, where the owner's edit of it or comment on it reads it again. Nothing is done from the
 // page. Its title and what is missing came from the code host or the reader, and are shown as
@@ -29,7 +29,6 @@ export function RefusedCard({ card, linkable }: RefusedCardProps) {
 	const missingId = useId();
 	return (
 		<Detail
-			title={card.title}
 			where={[`${card.owner}/${card.project_name}`, `card #${card.number}`]}
 			status={<Status tone="failed">Refused</Status>}
 			needsYou={false}
@@ -44,16 +43,7 @@ export function RefusedCard({ card, linkable }: RefusedCardProps) {
 			}
 			actions={
 				linkable(card.web_url) ? (
-					<div className={styles.actions}>
-						<a
-							className={styles.open}
-							href={card.web_url}
-							target="_blank"
-							rel="noreferrer"
-						>
-							Open on GitHub
-						</a>
-					</div>
+					<RefusedCardActions card={card} linkable={linkable} />
 				) : null
 			}
 		>
@@ -74,4 +64,22 @@ export function RefusedCard({ card, linkable }: RefusedCardProps) {
 			<p className={styles.text}>{READ_AGAIN}</p>
 		</Detail>
 	);
+}
+
+/** What the owner can do with a refused card, on its item and on its own
+ * page alike: open its issue, where his edit or comment reads it again;
+ * nothing when its address is no https one. */
+export function RefusedCardActions({ card, linkable }: RefusedCardProps) {
+	return linkable(card.web_url) ? (
+		<div className={styles.actions}>
+			<a
+				className={styles.open}
+				href={card.web_url}
+				target="_blank"
+				rel="noreferrer"
+			>
+				Open on GitHub
+			</a>
+		</div>
+	) : null;
 }

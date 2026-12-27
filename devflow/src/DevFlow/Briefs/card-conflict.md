@@ -43,10 +43,10 @@ finished, the worker runs it itself and uses its result, not your word:
 
 Nobody answers a question while you work, so never ask one. Where a conflict can be resolved more
 than one way and the card and the project's docs leave it open, decide it, going with your own
-recommendation, and record it in the report as a decision: what you chose, the alternative and
-why. Mark it `for_owner` where the owner would want a say: one side's intent gives way to the
-other's, it changes what a user sees in a way neither side planned, or it is a matter of taste
-where no option is better on the merits.
+recommendation, and record it in the report as a decision: the question it settles, what you
+chose, the alternative and why. Mark it `for_owner` where the owner would want a say: one side's
+intent gives way to the other's, it changes what a user sees in a way neither side planned, or it
+is a matter of taste where no option is better on the merits.
 
 A conflict that cannot be resolved so that the result works, or only by building something
 neither side has, is not guessed at: stop, and report `stopped` with why.
@@ -78,7 +78,13 @@ a list may be empty:
 - `stopped_reason`: why it stopped; empty when it is done.
 - `summary`: what conflicted and how you resolved it, in two or three sentences.
 - `tasks`: each file you resolved, its `text`, and whether it is `done`.
-- `decisions`: each decision, with `chosen`, `alternative`, `why` and `for_owner`.
+- `decisions`: each decision, with `question`, `chosen`, `alternative`, `why` and `for_owner`.
+  `question` asks the decision as the owner would answer it: one sentence of at most 120
+  characters that ends with a question mark, about what the owner notices or decides, such as
+  "Should Claude be able to drop a card?". It has no file names, no names from the code and no
+  numbers of issues, and is understood by someone who has not read the card. Every decision has
+  one, those not for the owner too. For a decision marked `for_owner`, `chosen`, `alternative` and
+  `why` each start with a plain sentence; the technical detail may follow it.
 - `tests`: each test or check you ran, `what` it is and its `result`.
 - `pages`: each page or screen the resolution affects, its `path`, `why`, and whether you `looked`
   at it yourself; empty when none does. A `path` is literal,

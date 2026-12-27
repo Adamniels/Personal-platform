@@ -117,7 +117,7 @@ public sealed class FeatureFixTests
         Fixed.Later(jobs);
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next()).Response.StatusCode);
 
-        // On "Waiting for you", with why and the review's findings.
+        // On "Needs you", with why and the review's findings.
         var (status, waiting) = await Built.Get(jobs, "/devflow/api/waiting");
         Assert.Equal(StatusCodes.Status200OK, status);
         var item = Assert.Single(waiting!["features"]!.AsArray());

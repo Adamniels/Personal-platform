@@ -307,9 +307,40 @@ input[aria-invalid="true"] {
   inset: -14px 0;
 }
 
-/* At most three rows of a label and its value: plain rows 36px high, a
-   line under each, the label in secondary text and the value in mono. */
-.card .rows {
+/* Home: the title, then its one line, how many things need the person,
+   close under it, and the page below. */
+.home > h1:has(+ .lede) {
+  margin-bottom: var(--space-1);
+}
+
+.home > .lede {
+  margin-bottom: var(--space-6);
+}
+
+/* The first row: "Needs you", wide, and "Review", narrow, beside it; one
+   column on phone, Needs you first. A placeholder takes its feature's
+   place. Later rows go under it. */
+.home-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.home-row + .cards {
+  margin-top: var(--space-4);
+}
+
+@media (max-width: 639.98px) {
+  .home-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* What needs the person: at most three rows, each its title, what and
+   where under it, and the one word on the right, the whole row the link
+   to its page, at least 56px high, a line between rows. */
+.needs-list {
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -317,27 +348,52 @@ input[aria-invalid="true"] {
   list-style: none;
 }
 
-.card .rows li {
+.needs-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.needs-list .need {
   box-sizing: border-box;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title word"
+    "what word";
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 36px;
-  border-bottom: 1px solid var(--border);
+  column-gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-2);
+  margin: 0 calc(-1 * var(--space-2));
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
 }
 
-.card .rows .name {
+.needs-list a.need:hover {
+  background: var(--surface-2);
+}
+
+.needs-list .title {
+  grid-area: title;
   min-width: 0;
+  font-weight: 500;
   overflow-wrap: anywhere;
-  color: var(--text-2);
 }
 
-.card .rows .number {
-  font-family: var(--font-mono);
-  font-size: var(--text-mono-size);
-  line-height: var(--text-mono-line);
-  font-variant-numeric: tabular-nums;
+.needs-list .what {
+  grid-area: what;
+  min-width: 0;
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.needs-list .word {
+  grid-area: word;
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  font-weight: 600;
   color: var(--text);
 }
 
@@ -376,6 +432,16 @@ input[aria-invalid="true"] {
 .card .action.primary:hover {
   background: var(--accent);
   color: var(--on-accent);
+}
+
+/* The action while there is nothing to do, such as Start review with
+   nothing due: a button that is there and disabled, in faint text. Through
+   .page, to beat the core's rule for its other buttons. */
+.page .card button.action:disabled {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-3);
+  cursor: not-allowed;
 }
 
 /* The empty state rule: a feature that could not be shown, or a front page
@@ -633,4 +699,331 @@ label.level > span {
 .page input[type="radio"]:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
+}
+
+/* The settings page, /settings: the Account and System cards, a row of cards
+   as the front page's. Each row is an inset row from section 4 of
+   design/DESIGN.md that is pressed whole, a link with a chevron on its
+   right, or the theme button from /design/nav.js with its icon on the
+   left. */
+.settings-email {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.settings .backup {
+  margin: 0;
+}
+
+.settings-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--inset-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-rows platform-theme {
+  display: block;
+}
+
+.page .settings-rows :is(a, button) {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: var(--row-h);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.settings-rows a {
+  justify-content: space-between;
+}
+
+.settings-rows a svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.page .settings-rows button svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.page .settings-rows :is(a, button):hover {
+  background: var(--surface-3);
+}
+
+.page .settings-rows :is(a, button):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* Workers, under the first row: the sum in the header, then a box per
+   project, wrapping, each its name, the link to its board, how many cards
+   are next, and its workers as inset rows. */
+.home-row + .workers,
+.workers + .cards {
+  margin-top: var(--space-4);
+}
+
+.workers > header h2 {
+  flex: none;
+}
+
+.workers > header .sum {
+  min-width: 0;
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  color: var(--text-2);
+  text-align: right;
+}
+
+.worker-boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+@media (max-width: 639.98px) {
+  .worker-boxes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.worker-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.worker-box h3 {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  font-weight: 600;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+.worker-box h3 a {
+  color: var(--text);
+}
+
+.worker-box .next {
+  margin-top: calc(-1 * var(--space-2));
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  color: var(--text-2);
+}
+
+.worker-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--inset-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A worker: what it does and, under it, how long, what waits or when its
+   hold ends, and "2 workers" for a row of more; its status on the right.
+   The whole row the link to where it is acted on. */
+.worker-row {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title status"
+    "line status"
+    "count status";
+  align-items: center;
+  column-gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.worker-row:hover {
+  background: var(--surface-3);
+}
+
+.worker-row .title {
+  grid-area: title;
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.worker-row .line,
+.worker-row .count {
+  min-width: 0;
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.worker-row .line {
+  grid-area: line;
+}
+
+.worker-row .count {
+  grid-area: count;
+}
+
+.worker-row .status {
+  grid-area: status;
+  white-space: nowrap;
+}
+
+/* The running and failed status labels, for a worker that works and one
+   with a problem; free and on hold are idle. */
+.status.running {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.status.failed {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* The last row: "Since yesterday", wide, and the week beside it; one
+   column on phone, as the first row. Either alone takes the whole row. */
+.home-row + .history,
+.workers + .history,
+.history + .cards {
+  margin-top: var(--space-4);
+}
+
+.history {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.history > :only-child {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 639.98px) {
+  .history {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* What happened: each line its time, then what, the whole line the link
+   to its page, at least 44px high, a line between them. */
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.recent-list .happened {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2);
+  margin: 0 calc(-1 * var(--space-2));
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.recent-list a.happened:hover {
+  background: var(--surface-2);
+}
+
+.recent-list time {
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.recent-list .line {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The week: seven bars, today last, standing on one line, each its number
+   over it and its day's two letters under it, in secondary text, never
+   amber. A bar is as high as its share of the busiest day's, up to 96px; a
+   day with none is the line alone. Its words are for a screen reader. */
+.week-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-bars li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.week-bars .number,
+.week-bars .day {
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.week-bars .bar {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 32px;
+  height: calc(var(--share, 0) * 0.96px);
+  min-height: 2px;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  background: var(--text-2);
+}
+
+.week-bars .said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

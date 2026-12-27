@@ -105,10 +105,10 @@ public sealed class SometimesTests
         Assert.Equal("done", (await Built.Card(jobs, Merged.Card)).State);
         Assert.Single(Merged.AppMerges(jobs));
         var issue = Assert.Single(Merged.IssuesOpened(jobs));
-        Assert.Equal($"Decision in #{await Merged.PullNumber(jobs)}: Show it on every list", issue.Title);
+        Assert.Equal($"Decision in #{await Merged.PullNumber(jobs)}: Should every list say when it is empty?", issue.Title);
     }
 
-    /// <summary>A card that waits for a decision shows it on "Waiting for you", whichever report
+    /// <summary>A card that waits for a decision shows it on "Needs you", whichever report
     /// marked it: here the build's, which the fix's report does not repeat.</summary>
     [Fact]
     public async Task AWaitingCardShowsEveryReportsDecisions()
@@ -119,6 +119,7 @@ public sealed class SometimesTests
         var report = Fixing.Fixed.Report();
         report["decisions"] = new JsonArray(new JsonObject
         {
+            ["question"] = "Should the list keep the order it was given?",
             ["chosen"] = "Keep the list's order",
             ["alternative"] = "Sort it by name",
             ["why"] = "The owner orders them himself",

@@ -8,6 +8,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { navigate } from "./address";
 import { App } from "./app";
 import { fakeEvents } from "./events.testing";
 import type { NextCard, RunningApi, RunningList, RunningRun } from "./running";
@@ -39,6 +40,7 @@ function run(overrides: Partial<RunningRun> = {}): RunningRun {
 		started_at: "2027-01-15T11:45:55+00:00",
 		tokens: 120_000,
 		cache_reads: 2_100_000,
+		feature_title: null,
 		...overrides,
 	};
 }
@@ -155,14 +157,25 @@ function openRunning(
 				refresh: () => Promise.resolve(),
 			}}
 			running={api}
+			pauses={{
+				loadPaused: () => Promise.resolve({ paused: false, paused_at: null }),
+				pauseAll: () => Promise.resolve(),
+			}}
+			machines={{
+				loadMachines: () => new Promise(() => {}),
+				newEnrollment: () => new Promise(() => {}),
+				removeMachine: () => Promise.resolve(),
+			}}
 			now={() => clock.now}
 		/>,
 	);
 	return { events, clock };
 }
 
-function tabNames() {
-	return screen.getAllByRole("tab").map((tab) => tab.textContent);
+/** The page's title, its name in the menu alone: the busy workers are
+ * counted on the menu's row. */
+function title() {
+	return screen.getByRole("heading", { level: 1 }).textContent;
 }
 
 // jsdom has HTMLDialogElement and its `open` attribute, but neither showModal
@@ -186,39 +199,103 @@ function dark(reason: string): RunningList {
 }
 
 describe("Running now", () => {
-	test("a panel shows the card, state, time, tokens, and the log as lines arrive", async () => {
-		const { events, clock } = openRunning(list([run()]));
+	test("a run says its card, what is done to it and for how long", async () => {
+		const { events, clock } = openRunning(
+			list([
+				run({ feature_title: "Find your way around" }),
+				run({
+					run_id: OTHER,
+					worker_id: "55555555-5555-5555-5555-555555555555",
+					kind: "conflict",
+					card_number: 235,
+					title: "Decks and cards, the pages",
+					feature_title: null,
+				}),
+			]),
+		);
 
 		const panel = await screen.findByRole("article", {
 			name: "#51 Share a plan by link",
 		});
-		// The tab carries the number of busy workers.
-		expect(tabNames()).toEqual([
-			"Waiting for you",
-			"Running now 1",
-			"Projects",
-			"Usage and history",
-			"Machines",
-		]);
+		expect(title()).toBe("Running now");
+		// Its title, under it the project and the feature, then what is done to
+		// it and for how long.
+		expect(within(panel).getByText("Fodr · Find your way around")).toBeTruthy();
 		expect(within(panel).getByText("Building")).toBeTruthy();
-		expect(within(panel).getByText("Fodr")).toBeTruthy();
-		expect(within(panel).getByText(/fodr-1/)).toBeTruthy();
-		expect(within(panel).getByText(/opus/)).toBeTruthy();
+		expect(within(panel).getByText("for 14 min 5 s")).toBeTruthy();
+		// A card on its own says its project alone; a conflict is joining
+		// changes.
+		const other = screen.getByRole("article", {
+			name: "#235 Decks and cards, the pages",
+		});
+		expect(within(other).getByText("Fodr")).toBeTruthy();
+		expect(within(other).getByText("Joining changes")).toBeTruthy();
+
+		// The worker, the model and the tokens are not in view, but under
+		// "Technical details", closed.
+		expect(within(panel).queryByText(/fodr-1/)).toBeNull();
+		expect(within(panel).queryByText(/opus/)).toBeNull();
+		expect(within(panel).queryByText(/120 k/)).toBeNull();
+		const details = within(panel).getByRole("button", {
+			name: "Technical details",
+		});
+		expect(details.getAttribute("aria-expanded")).toBe("false");
+		fireEvent.click(details);
+		expect(details.getAttribute("aria-expanded")).toBe("true");
+		expect(within(panel).getByText("fodr-1")).toBeTruthy();
 		expect(
-			within(panel).getByText("120 k tokens · 2.1 M cache reads"),
+			within(panel).getByText("44444444-4444-4444-4444-444444444444"),
 		).toBeTruthy();
-		expect(within(panel).getByText("14 min 5 s")).toBeTruthy();
+		expect(within(panel).getByText("opus")).toBeTruthy();
+		expect(within(panel).getByText("120 k")).toBeTruthy();
+		expect(within(panel).getByText("2.1 M")).toBeTruthy();
+
+		// The actions: the card's page, and Stop now.
 		expect(
 			within(panel)
-				.getByRole("link", { name: "Open card" })
+				.getByRole("link", { name: "Open the card" })
 				.getAttribute("href"),
 		).toBe(`/devflow/projects/${PROJECT}/cards/51`);
+		expect(
+			within(panel).getByRole("button", { name: "Stop now" }),
+		).toBeTruthy();
 
 		// The time ticks each second.
 		clock.now += 1000;
-		await within(panel).findByText("14 min 6 s", {}, { timeout: 2500 });
+		await within(panel).findByText("for 14 min 6 s", {}, { timeout: 2500 });
 
-		// The log, as its lines arrive, each as text, never as HTML.
+		// A review of it, from the list's stream, says so.
+		events.at(LIST).send(
+			"running",
+			list([
+				run({
+					kind: "fix",
+					fix_round: 2,
+					feature_title: "Find your way around",
+				}),
+			]),
+		);
+		await within(panel).findByText("Fixing");
+		expect(within(panel).getByText("2")).toBeTruthy();
+	});
+
+	test("a run's log is closed until it is opened, and then live", async () => {
+		const { events } = openRunning(list([run()]));
+		const panel = await screen.findByRole("article", {
+			name: "#51 Share a plan by link",
+		});
+
+		// Closed: no log, and "Show the log".
+		expect(within(panel).queryByRole("log")).toBeNull();
+		const fold = within(panel).getByRole("button", { name: "Show the log" });
+		expect(fold.getAttribute("aria-expanded")).toBe("false");
+
+		// Opened, its lines arrive as they come, each as text, never as HTML.
+		fireEvent.click(fold);
+		expect(fold.getAttribute("aria-expanded")).toBe("true");
+		expect(fold.textContent).toBe("Hide the log");
+		const shown = within(panel).getByRole("log", { name: "Log of #51" });
+		expect(within(shown).getByText("No line yet.")).toBeTruthy();
 		const log = events.at(LOG);
 		log.send("line", { seq: 1, at: "", kind: "system", text: "Cloning" }, 1);
 		log.send(
@@ -234,9 +311,7 @@ describe("Running now", () => {
 		log.send("line", { seq: 4, at: "", kind: "tool_result", text: "ok" }, 4);
 		// A line the page already has, after a reconnect, is shown once.
 		log.send("line", { seq: 2, at: "", kind: "tool", text: "Read again" }, 2);
-		const lines = within(
-			within(panel).getByRole("log", { name: "Log of #51" }),
-		).getAllByRole("listitem");
+		const lines = within(shown).getAllByRole("listitem");
 		expect(lines.map((line) => line.textContent)).toEqual([
 			"Cloning",
 			"Read app/routes/plan.ts",
@@ -249,39 +324,46 @@ describe("Running now", () => {
 		);
 		expect(panel.querySelector("b")).toBeNull();
 
-		// A second run starts: the list's stream sends it, and it is a panel too.
-		events.at(LIST).send(
-			"running",
-			list([
-				run(),
-				run({
-					run_id: OTHER,
-					worker_id: "55555555-5555-5555-5555-555555555555",
-					worker_name: "platform-1",
-					project_name: "Personal-platform",
-					kind: "review",
-					card_number: 235,
-					title: "Decks and cards, the pages",
-					tokens: 85_000,
-					cache_reads: 0,
-				}),
-			]),
-		);
-		const reviewing = await screen.findByRole("article", {
-			name: "#235 Decks and cards, the pages",
-		});
-		expect(within(reviewing).getByText("Reviewing")).toBeTruthy();
-		expect(tabNames()).toEqual([
-			"Waiting for you",
-			"Running now 2",
-			"Projects",
-			"Usage and history",
-			"Machines",
-		]);
-
-		// The first run ends: its log says so and its stream is closed.
+		// The run ends: its log's stream is closed.
 		log.send("end", {});
 		expect(log.closed).toBe(true);
+	});
+
+	test("no stream of a log is open while it is closed", async () => {
+		const { events } = openRunning(list([run()]));
+		const panel = await screen.findByRole("article", {
+			name: "#51 Share a plan by link",
+		});
+		const logs = () => events.opened.filter((each) => each.url === LOG);
+
+		// Closed as the page opens: no stream of its log.
+		expect(logs()).toEqual([]);
+
+		// Opened, one; closed again, it is closed and the log gone.
+		fireEvent.click(
+			within(panel).getByRole("button", { name: "Show the log" }),
+		);
+		expect(logs().map((each) => each.closed)).toEqual([false]);
+		fireEvent.click(
+			within(panel).getByRole("button", { name: "Hide the log" }),
+		);
+		expect(logs().map((each) => each.closed)).toEqual([true]);
+		expect(within(panel).queryByRole("log")).toBeNull();
+
+		// Opened again, it is remembered while the page is open: another page
+		// of Dev flow closes its stream, and coming back opens the log again.
+		fireEvent.click(
+			within(panel).getByRole("button", { name: "Show the log" }),
+		);
+		expect(logs().map((each) => each.closed)).toEqual([true, false]);
+		act(() => navigate("/devflow/machines"));
+		expect(logs().every((each) => each.closed)).toBe(true);
+		act(() => navigate("/devflow/running"));
+		const back = await screen.findByRole("article", {
+			name: "#51 Share a plan by link",
+		});
+		expect(within(back).getByRole("log", { name: "Log of #51" })).toBeTruthy();
+		expect(logs().map((each) => each.closed)).toEqual([true, true, false]);
 	});
 
 	test("Stop now asks, then stops", async () => {
@@ -532,10 +614,9 @@ describe("Running now", () => {
 			within(table)
 				.getAllByRole("columnheader")
 				.map((each) => each.textContent),
-		).toEqual(["Card", "Project", "State", "Why it is not running"]);
+		).toEqual(["Card", "Project", "What it waits for"]);
 
-		// Each card, in the order given, linked to its page, with its project and
-		// its state in words.
+		// Each card, in the order given, linked to its page, with its project.
 		const blocked = nextRow("#52 Revoke a shared link");
 		linksTo(
 			blocked,
@@ -543,7 +624,6 @@ describe("Running now", () => {
 			`/devflow/projects/${PROJECT}/cards/52`,
 		);
 		expect(within(blocked).getAllByText("Fodr").length).toBeGreaterThan(0);
-		expect(within(blocked).getAllByText("Queued").length).toBeGreaterThan(0);
 		// Its reason, linked to where it is acted on: the card it waits for.
 		linksTo(
 			blocked,
@@ -553,7 +633,6 @@ describe("Running now", () => {
 
 		// A reason with no place to act is said, not linked.
 		const busy = nextRow("#236 Scheduling");
-		expect(within(busy).getAllByText("To review").length).toBeGreaterThan(0);
 		expect(
 			within(busy).getAllByText("Next for platform-1, after its current run")
 				.length,
@@ -564,9 +643,8 @@ describe("Running now", () => {
 			}),
 		).toBeNull();
 
-		// The project's page, "Waiting for you" and the settings.
+		// The project's page, "Needs you" and the settings.
 		const noWorker = nextRow("#9 Sync conflict on wake");
-		expect(within(noWorker).getAllByText("To read").length).toBeGreaterThan(0);
 		linksTo(
 			noWorker,
 			"No worker is running for Tick",
@@ -578,7 +656,6 @@ describe("Running now", () => {
 			"/devflow",
 		);
 		const login = nextRow("#240 Fix the list");
-		expect(within(login).getAllByText("To fix").length).toBeGreaterThan(0);
 		linksTo(login, "No Claude login", "/devflow/projects");
 
 		// A card that runs as soon as a worker asks has no reason.
@@ -642,7 +719,7 @@ describe("Running now", () => {
 		const read = heldRead();
 		openRunning(read.load);
 
-		await screen.findByRole("tab", { name: /^Running now/ });
+		await screen.findByRole("heading", { level: 1, name: "Running now" });
 		await read.answer(dark("No Claude login"));
 		await reasonIs(DARK, "No Claude login");
 	});
@@ -671,18 +748,35 @@ describe("Running now", () => {
 		expect(screen.queryByRole("table", { name: "Next up" })).toBeNull();
 	});
 
+	test("Pause everything is last on the page, with its line", async () => {
+		openRunning(list([run()], [nextCard()]));
+
+		const pause = await screen.findByRole("switch", {
+			name: "Pause everything",
+		});
+		expect(
+			screen.getByText(
+				"Nothing new starts in any project; runs under way finish.",
+			),
+		).toBeTruthy();
+		// After the runs and Next up.
+		const next = screen.getByRole("table", { name: "Next up" });
+		const panel = screen.getByRole("article", {
+			name: "#51 Share a plan by link",
+		});
+		for (const before of [panel, next])
+			expect(
+				before.compareDocumentPosition(pause) &
+					Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
+	});
+
 	test("no busy worker says so", async () => {
 		openRunning(list([]));
 
 		expect(await screen.findByText("Nothing is running")).toBeTruthy();
 		expect(screen.getByText("Your workers are waiting for work.")).toBeTruthy();
-		expect(tabNames()).toEqual([
-			"Waiting for you",
-			"Running now",
-			"Projects",
-			"Usage and history",
-			"Machines",
-		]);
+		expect(title()).toBe("Running now");
 	});
 });
 

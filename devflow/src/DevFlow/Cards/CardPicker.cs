@@ -19,8 +19,14 @@ public enum Verdict
 
 /// <summary>What was picked, which later parts compare against before building and before
 /// merging: the body's SHA-256, the title, and the id of the edit history's newest entry, null when
-/// it was never edited; and the body itself, which a job's brief quotes.</summary>
-public sealed record PickedRecord(byte[] BodySha256, string Title, string? NewestEdit, string Body);
+/// it was never edited; the body itself, which a job's brief quotes; and the logins that wrote it,
+/// which an owner's step keeps beside its text, see <see cref="CardStore.StepText"/>.</summary>
+public sealed record PickedRecord(byte[] BodySha256, string Title, string? NewestEdit, string Body)
+{
+    /// <summary>Who wrote it: its author first, then each editor by the first of their edits, each
+    /// login once whatever its case; empty for a record made without them.</summary>
+    public IReadOnlyList<string> Writers { get; init; } = [];
+}
 
 /// <summary>A card as one read of its project found it.</summary>
 /// <param name="Priority"><c>high</c>, <c>none</c> or <c>low</c>, from its priority label, or its
@@ -90,7 +96,7 @@ public sealed record PickedProject(IReadOnlyList<PickedFeature> Features, IReadO
 public static class CardPicker
 {
     /// <summary>Why every card is ignored while the owner has not linked GitHub.</summary>
-    public const string NotLinked = "Dev flow does not know your GitHub login: link GitHub on the Projects tab";
+    public const string NotLinked = "Dev flow does not know your GitHub login: link GitHub on the Projects page";
 
     /// <summary>Why a sub-issue of a sub-issue, or one in another repository, is not a card of
     /// the feature.</summary>
@@ -395,7 +401,10 @@ public static class CardPicker
                 SHA256.HashData(Encoding.UTF8.GetBytes(issue.Body)),
                 issue.Title,
                 edits.OrderByDescending(edit => edit.At).Select(edit => edit.Id).FirstOrDefault(),
-                issue.Body);
+                issue.Body)
+            {
+                Writers = [.. edits.OrderBy(edit => edit.At).Select(edit => edit.Editor).Prepend(issue.Author).Distinct(StringComparer.OrdinalIgnoreCase)],
+            };
             // The owner's step: never built, whoever put the label on, since a label that only
             // withholds work cannot make an agent do anything. It keeps what blocks it, so the board
             // can tell a step something still blocks from one nothing blocks.

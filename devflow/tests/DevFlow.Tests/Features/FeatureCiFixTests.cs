@@ -201,7 +201,7 @@ public sealed class FeatureCiFixTests
         Assert.Single(await FeatureFixing.Runs(jobs));
         Assert.Equal(1, (await FeatureFixing.Row(jobs)).FixRound);
 
-        // Its page and "Waiting for you" show each answer under the job it answers.
+        // Its page and "Needs you" show each answer under the job it answers.
         var story = await FeatureMerging.Story(jobs);
         var shown = Assert.Single(story["ci_failures"]!.AsArray())!;
         Assert.Equal(

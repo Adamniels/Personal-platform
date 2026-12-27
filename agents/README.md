@@ -241,7 +241,7 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
   whether its merge waits for the owner, and its page, or GitHub for an issue that is no card;
   then what runs in it now and its cards next up, from `GET /devflow/api/running`, Running now
   across the owner's projects narrowed to this one.
-- **`devflow_waiting`** reads `GET /devflow/api/waiting`, Waiting for you across the owner's
+- **`devflow_waiting`** reads `GET /devflow/api/waiting`, Needs you across the owner's
   projects, each section with its reason in the page's words: projects stopped by a change Dev
   flow did not make, daily budgets reached, pull requests waiting for his merge and why Merge is
   not offered yet, stopped cards and features with why they stopped, cards too thin to build and
@@ -251,14 +251,15 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
   `.../features/{number}` when no card has it, so "why did this card stop?" is this call alone:
   the state as the page says it, with the page's Needs you banner, and the reason in the page's
   words; the pull request and the merge, and for a card that waits for the owner its merge as
-  Waiting for you has it, with the whole `head_commit` `devflow_merge` takes; the last run in
+  Needs you has it, with the whole `head_commit` `devflow_merge` takes; the last run in
   full, its kind, result, reason and where the cause lay, its check's exit code and the lines
   that show what failed, then the others; the
   latest report's summary, tasks and decisions; every review with its findings and its views on
   the decisions; the fix rounds with the comments they took and the agent's replies; CI's failures
   on the head; and the reading's questions. A feature's story lists its cards with their states and
-  reasons and the decisions they marked for the owner with his answers. Each run with a log says
-  how to read it with `devflow_run_log`.
+  reasons and the decisions they marked for the owner with his answers. A decision is told by the
+  question it was asked as, where its report wrote one. Each run with a log says how to read it
+  with `devflow_run_log`.
 - **`devflow_run_log`** with a `run` pages through `GET /devflow/api/projects/{id}/runs/{run}/log`
   from the oldest, a thousand lines at a time, as Dev flow serves it, and keeps only the newest:
   200 lines, or `lines` up to 1,000, each cut at 2,000 characters and all at about 60,000, older

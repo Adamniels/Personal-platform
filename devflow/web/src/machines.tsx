@@ -1,7 +1,8 @@
-// The "Machines" tab: the owner's machines that run the machine program, each online or since when
-// it has not been seen, with its OS, architecture, program version, marked when it is not Dev flow's
-// release and with why it could not update, Docker's state and the memory placed on it of Docker's,
-// and "Remove", which asks first. "Add a machine" makes a one-time code and shows the two commands
+// "Machines": the owner's machines that run the machine program, each "Online" or since when it was
+// not heard, and how much of its memory workers use; its OS, architecture, program version and
+// Docker's state under "Technical details", but a problem with any of them in view, a program
+// older than Dev flow's release, why it could not update, why Docker is not running; and "Remove",
+// which asks first. "Add a machine" makes a one-time code and shows the two commands
 // that install the program with it, for any machine and for the machine the platform runs on. The
 // list is GET /devflow/api/machines, read again every ten seconds while the tab is open, so a
 // machine that enrols, or goes quiet, shows without a reload. See "The pages" and "Machines" in
@@ -12,6 +13,7 @@ import { useState } from "react";
 import type { components } from "./api/schema";
 import styles from "./machines.module.css";
 import { Command } from "./project";
+import { TechnicalFold } from "./technical-fold";
 
 export type Machine = components["schemas"]["Machine"];
 export type MachineEnrollment = components["schemas"]["MachineEnrollment"];
@@ -36,7 +38,8 @@ export const NO_MACHINE_DETAIL =
 export const NOT_READ = "The machines could not be read. Try again.";
 export const NO_CODE = "No code was made. Try again.";
 export const NOT_REMOVED = "The machine was not removed. Try again.";
-export const OLDER = "Older than Dev flow's";
+export const OLDER = "Its program is older than Dev flow's";
+export const NO_HELLO = "Not said hello yet";
 export const NOT_UPDATED = "Not updated";
 export const RUN_ONE =
 	"Run one of these in a terminal on the machine. Its code enrols one machine, once.";
@@ -195,10 +198,12 @@ function Online({ machines }: { machines: Machine[] }) {
 	);
 }
 
-/** A machine as an inset row: its name and Remove; online, or since when it
- * has not been seen; what it runs, or that it has not said hello yet, with its
- * program marked when it is not Dev flow's release; and why it could not
- * update, when it could not. */
+/** A machine as an inset row: its name and Remove; "Online", or since when
+ * it was not heard; and how much of its memory workers use. What it runs, its
+ * program's version and Docker's state are under "Technical details", but a
+ * problem with any of them is in view: a program older than Dev flow's, one
+ * that could not update and why, no Docker and why, more memory placed than
+ * Docker has, or no hello yet. */
 function MachineRow({
 	machine,
 	remove,
@@ -206,6 +211,7 @@ function MachineRow({
 	machine: Machine;
 	remove: () => void;
 }) {
+	const hello = machine.program_version !== null;
 	return (
 		<li className={styles.machine}>
 			<div className={styles.head}>
@@ -222,70 +228,87 @@ function MachineRow({
 				{machine.online ? (
 					<Status tone="running">Online</Status>
 				) : (
-					<>
-						<Status tone="idle">Offline</Status>
-						<span className={styles.quiet}>
-							Not seen since{" "}
-							<time className={styles.mono} dateTime={machine.last_seen_at}>
-								{DATE_TIME.format(new Date(machine.last_seen_at))}
-							</time>
-						</span>
-					</>
+					<span className={styles.quiet}>
+						Not heard since{" "}
+						<time className={styles.mono} dateTime={machine.last_seen_at}>
+							{DATE_TIME.format(new Date(machine.last_seen_at))}
+						</time>
+					</span>
 				)}
 			</span>
-			<span className={styles.meta}>
-				{OS[machine.os] ?? machine.os} ·{" "}
-				<span className={styles.mono}>{machine.arch}</span>
-				{machine.program_version === null ? (
-					<> · Not said hello yet</>
-				) : (
-					<>
-						{" "}
-						· Program{" "}
-						<span className={styles.mono}>{machine.program_version}</span>
-						{machine.program_current === false ? <> · {OLDER}</> : null}
-					</>
-				)}
-			</span>
+			<Memory machine={machine} />
+			{hello ? null : <span className={styles.meta}>{NO_HELLO}</span>}
+			{machine.program_current === false ? (
+				<span className={styles.meta}>{OLDER}</span>
+			) : null}
 			{machine.update_problem === null ? null : (
 				<span className={styles.problem}>
 					<Status tone="needs-you">{NOT_UPDATED}</Status>
 					<span>{machine.update_problem}</span>
 				</span>
 			)}
-			{machine.docker === null ? null : machine.docker === "running" ? (
-				<span className={styles.meta}>
-					<span>Docker running</span>
-					{machine.docker_memory_bytes === null ? null : (
-						<>
-							{" "}
-							· <Placed machine={machine} />
-						</>
-					)}
-				</span>
-			) : (
+			{machine.docker === null || machine.docker === "running" ? null : (
 				<span className={styles.docker}>
 					<Status tone="needs-you">No Docker</Status>
 					<span>{machine.docker}</span>
-					{machine.memory_placed_gb === 0 ? null : (
-						<span className={styles.meta}>
-							<Placed machine={machine} />
-						</span>
-					)}
 				</span>
 			)}
+			<TechnicalFold compact>
+				<dl className={styles.facts}>
+					<div className={styles.fact}>
+						<dt>System</dt>
+						<dd>
+							{OS[machine.os] ?? machine.os} ·{" "}
+							<span className={styles.mono}>{machine.arch}</span>
+						</dd>
+					</div>
+					<div className={styles.fact}>
+						<dt>Program</dt>
+						<dd>
+							{hello ? (
+								<span className={styles.mono}>{machine.program_version}</span>
+							) : (
+								"None yet"
+							)}
+						</dd>
+					</div>
+					{machine.docker === null ? null : (
+						<div className={styles.fact}>
+							<dt>Docker</dt>
+							<dd>
+								{machine.docker === "running" ? "Running" : "Not running"}
+								{machine.docker_memory_bytes === null ? null : (
+									<>
+										{" · "}
+										<span className={styles.mono}>
+											{GB.format(machine.docker_memory_bytes / GIB)}
+										</span>{" "}
+										GB
+									</>
+								)}
+							</dd>
+						</div>
+					)}
+				</dl>
+			</TechnicalFold>
 		</li>
 	);
 }
 
-/** The memory placed on the machine, "<placed> of <Docker's> GB placed", in
- * the danger colour and said in words when it is more than Docker has; just
- * "<placed> GB placed" while Docker cannot say its memory. */
-function Placed({ machine }: { machine: Machine }) {
+/** How much of the machine's memory workers use: "Workers use <placed> of
+ * <Docker's> GB", in the danger colour and said in words when it is more
+ * than Docker has; "Workers use <placed> GB" while Docker cannot say its
+ * memory, and nothing then with none placed. */
+function Memory({ machine }: { machine: Machine }) {
 	const docker = machine.docker_memory_bytes;
+	if (docker === null && machine.memory_placed_gb === 0) return null;
 	const over = docker !== null && machine.memory_placed_gb * GIB > docker;
 	return (
-		<span className={over ? styles.over : undefined} data-over={over}>
+		<span
+			className={over ? `${styles.meta} ${styles.over}` : styles.meta}
+			data-over={over}
+		>
+			Workers use{" "}
 			<span className={styles.mono}>{machine.memory_placed_gb}</span>
 			{docker === null ? null : (
 				<>
@@ -293,7 +316,7 @@ function Placed({ machine }: { machine: Machine }) {
 					of <span className={styles.mono}>{GB.format(docker / GIB)}</span>
 				</>
 			)}{" "}
-			GB placed{over ? ", more than Docker has" : null}
+			GB{over ? ", more than Docker has" : null}
 		</span>
 	);
 }

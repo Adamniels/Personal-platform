@@ -153,7 +153,7 @@ public sealed class DevflowRunTools
 
     [McpServerTool(Name = "devflow_usage", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [ToolLevel(Level.Read)]
-    [Description("What the owner's Dev flow projects used in a period, 7d, 30d or all, 30d when left out, as Usage and history counts it: per project its runs, agent time, tokens and cache reads, its setup's, its features and cards that used the most, and its tokens per day over the last 7 days, with what runs on the API key cost.")]
+    [Description("What the owner's Dev flow projects used in a period, 7d, 30d or all, 30d when left out, as Usage counts it: per project its runs, agent time, tokens and cache reads, its setup's, its features and cards that used the most, and its tokens per day over the last 7 days, with what runs on the API key cost.")]
     public static async Task<string> Usage(
         PlatformServices services,
         AgentsSettings settings,
@@ -173,7 +173,7 @@ public sealed class DevflowRunTools
         var over = counted switch { "7d" => "the last 7 days", "30d" => "the last 30 days", _ => "all time" };
         var projects = Each(usage, "projects").ToList();
         var text = new StringBuilder();
-        text.Append(CultureInfo.InvariantCulture, $"What the owner's Dev flow projects used over {over}, by runs started in it. Tokens are input, cache creation and output; cache reads are beside them. Usage and history: {Answers.Link(settings.PublicOrigin, UsagePath(counted))}\n");
+        text.Append(CultureInfo.InvariantCulture, $"What the owner's Dev flow projects used over {over}, by runs started in it. Tokens are input, cache creation and output; cache reads are beside them. Usage: {Answers.Link(settings.PublicOrigin, UsagePath(counted))}\n");
         if (projects.Count == 0)
         {
             text.Append("No run started in that period.");

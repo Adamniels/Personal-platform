@@ -58,7 +58,7 @@ public sealed class PlacementStore(UserDb database, TimeProvider time)
             cancellationToken: cancellationToken)) > 0, cancellationToken);
 
     /// <summary>The project's placements, by when each was placed and then the machines' order on
-    /// the Machines tab; or null when the user has no such project.</summary>
+    /// the Machines page; or null when the user has no such project.</summary>
     public async Task<IReadOnlyList<Placement>?> List(Guid userId, Guid projectId, CancellationToken cancellationToken) =>
         await database.InUserTransaction(userId, async transaction =>
             await Exists(transaction, projectId, cancellationToken) ? await Read(transaction, projectId, cancellationToken) : null, cancellationToken);

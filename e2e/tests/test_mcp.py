@@ -163,8 +163,8 @@ def test_an_item_through_an_agent_says_so(
     assert found is not None, said
 
     page.goto(f"/brain/everything/{found.group(1)}")
-    entry = page.get_by_role("tabpanel", name="Everything")
-    expect(entry.get_by_role("heading", name=text, level=2)).to_be_visible()
+    entry = page.get_by_role("main")
+    expect(entry.get_by_role("heading", name=text, level=1)).to_be_visible()
     through = entry.get_by_text("Came through an agent, with the key")
     expect(through).to_be_visible()
     expect(through).to_contain_text(re.compile(r"[0-9a-f-]{36}"))

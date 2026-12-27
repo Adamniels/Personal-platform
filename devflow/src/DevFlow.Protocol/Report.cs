@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -69,6 +70,7 @@ public sealed record Report(
         schema["properties"]!["pages"]!["items"]!["properties"]!["path"]!["pattern"] = ReportPage.PathPattern;
         schema["properties"]!["pictures"]!["items"]!["pattern"] = PageShots.PagePattern;
         schema["properties"]!["pictures"]!["items"]!["maxLength"] = PageShots.MostNameLength;
+        ReportDecision.AskQuestion(schema["properties"]!["decisions"]!);
         return schema;
     }
 
@@ -76,24 +78,26 @@ public sealed record Report(
     /// Reads <paramref name="report"/> as a report. False, with <paramref name="error"/> saying
     /// what is wrong, when it is not an object, a field is missing, unknown, null or of another type,
     /// <c>outcome</c> is neither word, <c>stopped_reason</c> is empty on a stop or written on a
-    /// done, or a reply's <c>to</c> is not a label's form, <see cref="ReportReply.IsLabel"/>. This is
-    /// the read a run is judged by.
+    /// done, a reply's <c>to</c> is not a label's form, <see cref="ReportReply.IsLabel"/>,
+    /// or a decision's <c>question</c> is missing or not a question's form,
+    /// <see cref="ReportDecision.IsQuestion"/>. This is the read a run is judged by.
     /// </summary>
     public static bool TryRead(JsonElement report, [NotNullWhen(true)] out Report? read, [NotNullWhen(false)] out string? error) =>
-        TryRead(report, new Dictionary<int, string>(), out read, out error);
+        TryRead(report, new Dictionary<int, string>(), stored: false, out read, out error);
 
     /// <summary>
     /// Reads a report as it was stored, for showing it or acting on it later, never for judging a
     /// run: as <see cref="TryRead(JsonElement, out Report?, out string?)"/>, except that a reply
     /// stored before replies named labels, <c>{finding, answer}</c>, still reads, with its words in
-    /// <see cref="ReportReply.StoredFinding"/> and an empty <c>to</c>, and a report stored before
-    /// <c>pictures</c> reads with none. Nothing stored is rewritten. False when it does not read even
-    /// so.
+    /// <see cref="ReportReply.StoredFinding"/> and an empty <c>to</c>, a report stored before
+    /// <c>pictures</c> reads with none, and a decision stored before decisions had a <c>question</c>
+    /// reads with it null, as does one whose question is not in its form. Nothing stored is
+    /// rewritten. False when it does not read even so.
     /// </summary>
     public static bool TryReadStored(JsonElement stored, [NotNullWhen(true)] out Report? read)
     {
-        var (current, old) = Form.Stored(WithPictures(stored), addReplies: false);
-        if (!TryRead(current, old, out var parsed, out _))
+        var (current, old) = Form.Stored(ReportDecision.WithQuestions(WithPictures(stored)), addReplies: false);
+        if (!TryRead(current, old, stored: true, out var parsed, out _))
         {
             read = null;
             return false;
@@ -117,7 +121,7 @@ public sealed record Report(
         return JsonSerializer.SerializeToElement(report);
     }
 
-    private static bool TryRead(JsonElement report, IReadOnlyDictionary<int, string> old, [NotNullWhen(true)] out Report? read, [NotNullWhen(false)] out string? error)
+    private static bool TryRead(JsonElement report, IReadOnlyDictionary<int, string> old, bool stored, [NotNullWhen(true)] out Report? read, [NotNullWhen(false)] out string? error)
     {
         read = null;
         if (!Form.TryRead<Report>(report, "report", out var parsed, out error))
@@ -147,6 +151,12 @@ public sealed record Report(
             return false;
         }
 
+        if (!stored && ReportDecision.QuestionProblem(parsed.Decisions) is { } unasked)
+        {
+            error = unasked;
+            return false;
+        }
+
         read = parsed;
         error = null;
         return true;
@@ -170,11 +180,85 @@ public sealed record Report(
 public sealed record ReportTask(string Text, bool Done);
 
 /// <summary>A decision the agent made where the card left it open.</summary>
+/// <param name="Question">The decision asked as the owner would answer it, without having read the
+/// code: one line of at most <see cref="MostQuestionLength"/> characters ending with a question
+/// mark, such as "Should Claude be able to drop a card?". The form a run answers with requires it,
+/// on every decision; null only on a report stored before decisions had one, see
+/// <see cref="Report.TryReadStored"/>.</param>
 /// <param name="Chosen">What it chose.</param>
 /// <param name="Alternative">What else it could have done.</param>
 /// <param name="Why">Why it chose so.</param>
 /// <param name="ForOwner">Whether the owner would want a say.</param>
-public sealed record ReportDecision(string Chosen, string Alternative, string Why, bool ForOwner);
+public sealed partial record ReportDecision(string? Question, string Chosen, string Alternative, string Why, bool ForOwner)
+{
+    /// <summary>The most characters a <see cref="Question"/> holds.</summary>
+    public const int MostQuestionLength = 120;
+
+    /// <summary>What a <see cref="Question"/> matches in the schema the agent answers in: one line
+    /// that starts with something other than a space and ends with a question mark.</summary>
+    public const string QuestionPattern = "^\\S[^\\r\\n]*\\?$";
+
+    /// <summary>Whether <paramref name="question"/> is a question in its form: one line, no more
+    /// than <see cref="MostQuestionLength"/> characters, that starts with something other than a
+    /// space and ends with a question mark.</summary>
+    public static bool IsQuestion(string? question) =>
+        question is { Length: <= MostQuestionLength } && !question.Contains('\n', StringComparison.Ordinal) && Asked().IsMatch(question);
+
+    /// <summary>The schema of a form's decisions, <paramref name="decisions"/>, with
+    /// <c>question</c> a string of a question's form, never null; the type's own is nullable, since
+    /// a stored report may have none.</summary>
+    internal static void AskQuestion(JsonNode decisions) =>
+        decisions["items"]!["properties"]!["question"] = new JsonObject
+        {
+            ["type"] = "string",
+            ["pattern"] = QuestionPattern,
+            ["maxLength"] = MostQuestionLength,
+        };
+
+    /// <summary>The first of <paramref name="decisions"/> whose question is not in its form, as an
+    /// error, or null when none is.</summary>
+    internal static string? QuestionProblem(IReadOnlyList<ReportDecision> decisions)
+    {
+        for (var at = 0; at < decisions.Count; at++)
+        {
+            if (!IsQuestion(decisions[at].Question))
+            {
+                return string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"decisions: the decision at {at} has no question in its form; `question` is one line of at most {MostQuestionLength} characters that ends with a question mark");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary><paramref name="stored"/> with a null <c>question</c> on each decision stored
+    /// before decisions had one; anything else as it is, for the read to judge.</summary>
+    internal static JsonElement WithQuestions(JsonElement stored)
+    {
+        if (stored.ValueKind != JsonValueKind.Object
+            || !stored.TryGetProperty("decisions", out var decisions)
+            || decisions.ValueKind != JsonValueKind.Array
+            || !decisions.EnumerateArray().Any(decision => decision.ValueKind == JsonValueKind.Object && !decision.TryGetProperty("question", out _))
+            || JsonNode.Parse(stored.GetRawText()) is not JsonObject report)
+        {
+            return stored;
+        }
+
+        foreach (var decision in report["decisions"]!.AsArray())
+        {
+            if (decision is JsonObject each && !each.ContainsKey("question"))
+            {
+                each["question"] = null;
+            }
+        }
+
+        return JsonSerializer.SerializeToElement(report);
+    }
+
+    [GeneratedRegex(QuestionPattern, RegexOptions.CultureInvariant)]
+    private static partial Regex Asked();
+}
 
 /// <summary>A test the agent wrote or ran.</summary>
 public sealed record ReportTest(string What, string Result);

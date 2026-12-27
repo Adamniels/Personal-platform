@@ -91,7 +91,7 @@ internal static class MachineProgram
                 await output.WriteLineAsync($"Enrolled this machine with Dev flow at {origin.GetLeftPart(UriPartial.Authority)} as {enrolled.MachineId}. Its key is kept in {file.Path}.");
                 return 0;
             case AnswerKind.Refused:
-                await error.WriteLineAsync("Dev flow refused the code: it was used already, is more than an hour old, or is not one it made. Make a new one with \"Add a machine\" on the Machines tab in Dev flow.");
+                await error.WriteLineAsync("Dev flow refused the code: it was used already, is more than an hour old, or is not one it made. Make a new one with \"Add a machine\" on the Machines page in Dev flow.");
                 return WrongSetting;
             case AnswerKind.Invalid:
                 await error.WriteLineAsync($"Dev flow refused what this program sent of the machine ({answer.Detail}).");

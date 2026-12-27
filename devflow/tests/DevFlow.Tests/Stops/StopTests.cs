@@ -307,7 +307,7 @@ public sealed class StopTests
         Assert.Empty(list!["failing_projects"]!.AsArray());
         var count = (int)list["count"]!;
 
-        // The sixth shows on the project's page and on "Waiting for you", where it counts.
+        // The sixth shows on the project's page and on "Needs you", where it counts.
         await Stop.EndTheWait(jobs);
         await Stop.Run(jobs, Stop.Outside());
         Assert.Equal(Shown, (string)(await Built.Get(jobs, workers)).Body!["cannot_run"]!);

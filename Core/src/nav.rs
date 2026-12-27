@@ -1,6 +1,7 @@
 //! `GET /api/nav`, what `<platform-nav>` renders: the registered features in
-//! registry order, with the attention address of each that has one, and who
-//! is logged in. The nav renders and links and does
+//! the menu, in registry order, with the pages and the attention address of
+//! each that has them. Who is logged in is read on Settings, which the core
+//! renders, so the nav is not told. The nav renders and links and does
 //! nothing else, so this is all it asks for. See "Navigation" in
 //! High-level/docs/platform-architecture.md.
 
@@ -20,12 +21,11 @@ pub fn routes() -> Router<AppState> {
     Router::new().route(PATH, get(serve))
 }
 
-/// The body of the endpoint. The account id is left out: the nav shows who
-/// is logged in, and nothing it renders needs the id.
+/// The body of the endpoint. Nothing about the account is in it: the nav
+/// shows no account, and Settings says who is logged in.
 #[derive(Debug, Serialize)]
 pub struct Nav {
     features: Vec<NavFeature>,
-    user: NavUser,
 }
 
 #[derive(Debug, Serialize)]
@@ -40,38 +40,53 @@ struct NavFeature {
     // the path along and calls nothing, so no page waits on a feature.
     #[serde(skip_serializing_if = "Option::is_none")]
     attention_url: Option<String>,
+    // The feature's pages, in the registry's order, which the menu lists
+    // under it. Left out for a feature that has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sections: Vec<NavSection>,
 }
 
 #[derive(Debug, Serialize)]
-struct NavUser {
-    email: String,
+struct NavSection {
+    name: String,
+    path: String,
 }
 
 // A valid token for an account that is gone answers like no token at all:
-// there is nobody to show.
+// there is nobody to show a menu to.
 async fn serve(session: ApiSession, State(state): State<AppState>) -> Response {
-    let email = match accounts::email_of(&state.pool, session.account_id).await {
-        Ok(Some(email)) => email,
+    match accounts::email_of(&state.pool, session.account_id).await {
+        Ok(Some(_)) => {}
         Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
         Err(err) => {
             eprintln!("could not read the account for the nav: {err}");
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
-    };
+    }
 
     let nav = Nav {
         features: state
             .registry
             .features()
             .iter()
+            // A feature the registry keeps out of the menu, as Canary, is
+            // reached another way, so the nav never hears of it.
+            .filter(|feature| feature.menu)
             .map(|feature| NavFeature {
                 name: feature.name.clone(),
                 path: feature.prefix.clone(),
                 icon: feature.icon.clone(),
                 attention_url: feature.attention.clone(),
+                sections: feature
+                    .sections
+                    .iter()
+                    .map(|section| NavSection {
+                        name: section.name.clone(),
+                        path: section.path.clone(),
+                    })
+                    .collect(),
             })
             .collect(),
-        user: NavUser { email },
     };
     // Whose nav it is depends on the cookie, so no cache may keep it.
     (

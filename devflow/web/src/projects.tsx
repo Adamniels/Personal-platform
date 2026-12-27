@@ -1,4 +1,4 @@
-// The projects on the Projects tab, under Connections: the heading with "Connect a repository",
+// The projects on the Projects page, under Connections: the heading with "Connect a repository",
 // connecting one from those the GitHub App reaches for the owner, and a card per connected
 // repository drawn from its summary, with an arrow link to its page. Disconnecting a project is on
 // its settings page. See "The pages" and "Connecting a repository" in devflow/README.md.
@@ -260,7 +260,7 @@ const PAUSES = ["paused", "all_paused"];
  * that applies: no worker, since setting up runs on one too; setting up;
  * held, in the workers list's words, but for a pause, which the card's badge
  * says; and six runs failed outside their cards, in its words too. A registered project whose setup check failed is
- * not here: it waits in Waiting for you. */
+ * not here: it waits in Needs you. */
 function cannotRunYet(summary: Project["summary"]): {
 	message: string;
 	detail?: string;

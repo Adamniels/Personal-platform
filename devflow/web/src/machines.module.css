@@ -1,4 +1,4 @@
-/* The "Machines" tab. Tokens only, design/DESIGN.md. */
+/* "Machines". Tokens only, design/DESIGN.md. */
 
 /* "Add a machine", then the card of machines, --space-4 apart. */
 .machines {
@@ -82,7 +82,32 @@
 	overflow-wrap: anywhere;
 }
 
-/* Offline: said in words, in --text at weight 600 so it is noticed, and not
+/* In "Technical details", src/technical-fold.tsx, compact: what it runs, its
+ * program and Docker, a label and its value each. */
+.facts {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 2px var(--space-4);
+	margin: 0;
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+}
+
+.fact {
+	display: contents;
+}
+
+.fact dt {
+	color: var(--text-2);
+}
+
+.fact dd {
+	min-width: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+/* Not heard since: said in words, in --text at weight 600 so it is noticed, and not
  * amber, which hard rule 4 keeps for what needs the user. */
 .quiet {
 	color: var(--text);

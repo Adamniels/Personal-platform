@@ -3,9 +3,14 @@
 
 from playwright.sync_api import Browser, Locator, Page, expect
 
-from conftest import account_in_access_cookie, capture, register_and_log_in
-
-TABS = ["Study", "Cards", "Decks"]
+from conftest import (
+    account_in_access_cookie,
+    capture,
+    expect_current_part,
+    go_to_page,
+    press_part,
+    register_and_log_in,
+)
 
 
 def test_review_health_through_the_proxy(page: Page):
@@ -21,43 +26,36 @@ def test_review_is_in_the_navigation_and_opens(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     register_and_log_in(page, invite_code, base_url)
-    nav = page.get_by_role("navigation")
-    review = nav.get_by_role("link", name="Review", exact=True)
-    expect(review).to_have_attribute("href", "/review")
 
-    review.click()
+    press_part(page, "Review", "/review")
 
     expect(page).to_have_url(f"{base_url}/review")
-    expect(
-        page.get_by_role("navigation").get_by_role("link", name="Review", exact=True)
-    ).to_have_attribute("aria-current", "page")
-    expect(page.get_by_role("heading", name="Review", level=1)).to_be_visible()
+    expect_current_part(page, "Review")
+    # The page starts with its own name, Study, and no tabs: the menu is the
+    # way between Review's pages.
+    expect(page.get_by_role("heading", level=1)).to_have_text("Study")
     expect(
         page.get_by_text(
             "Cards that come back to you, so what you mark as worth remembering sticks."
         )
     ).to_be_visible()
-    tabs = page.get_by_role("tablist", name="Review sections").get_by_role("tab")
-    expect(tabs).to_have_text(TABS)
-    expect(tabs.first).to_have_attribute("aria-selected", "true")
-    expect(page.get_by_role("tabpanel").get_by_text("Nothing due")).to_be_visible()
+    expect(page.get_by_role("tab")).to_have_count(0)
+    expect(page.get_by_role("main").get_by_text("Nothing due")).to_be_visible()
 
     capture(page, "review-shell")
 
 
-def test_each_tab_has_its_address(page: Page, invite_code: str, base_url: str):
+def test_each_page_has_its_address(page: Page, invite_code: str, base_url: str):
     register_and_log_in(page, invite_code, base_url)
 
-    for path, tab, empty in [
+    for path, title, empty in [
         ("/review/cards", "Cards", "Make a deck first"),
         ("/review/decks", "Decks", "No decks yet"),
-        ("/review/study", "Study", "Nothing due"),
+        ("/review/study", "Session", "Nothing due"),
     ]:
         page.goto(path)
-        expect(page.get_by_role("tab", name=tab, exact=True)).to_have_attribute(
-            "aria-selected", "true"
-        )
-        expect(page.get_by_role("tabpanel").get_by_text(empty)).to_be_visible()
+        expect(page.get_by_role("main", name=title)).to_be_visible()
+        expect(page.get_by_role("main").get_by_text(empty)).to_be_visible()
 
 
 def test_review_knows_who_i_am(
@@ -103,7 +101,7 @@ def test_adding_a_card_by_hand(
     _add_deck(page, "Real Time Systems")
     _add_deck(page, "Compilers")
 
-    page.get_by_role("tab", name="Cards").click()
+    go_to_page(page, "Cards")
     expect(page).to_have_url(f"{base_url}/review/cards")
     page.get_by_role("button", name="Add card").click()
     form = page.get_by_role("form", name="New card")
@@ -166,7 +164,7 @@ def test_adding_a_card_by_hand(
     assert topics_in_brain.status == 200
     assert [topic["name"] for topic in topics_in_brain.json()] == ["Scheduling"]
 
-    page.get_by_role("tab", name="Decks").click()
+    go_to_page(page, "Decks")
     decks = page.get_by_role("list", name="Decks").get_by_role("listitem")
     expect(decks).to_have_count(2)
     expect(decks.nth(1)).to_contain_text("1 card")

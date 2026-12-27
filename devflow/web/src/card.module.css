@@ -1,10 +1,12 @@
-/* A card's page under the Projects tab: its header, its banner, its main
- * column and its side column; and the run, review and round rows a feature's
- * page shows. Tokens only, design/DESIGN.md. */
+/* A card's page under Projects: its main column and its side
+ * column; and the run, review and round rows a feature's page shows. Its
+ * header is PageHeader's, see src/page-header.tsx. Tokens only,
+ * design/DESIGN.md. */
 
-/* The way back over the card's title, which reads as the section's heading,
- * as a project's page has it. */
-.header {
+/* What a card's or a feature's page shows between its header and its
+ * panels, its reason and "Run now anyway", one under another, a section gap
+ * above the panels; nothing when it holds nothing. */
+.afterHeader {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
@@ -12,80 +14,8 @@
 	margin-bottom: var(--space-4);
 }
 
-.back {
-	border-radius: var(--radius-sm);
-	color: var(--info);
-	font-weight: 600;
-}
-
-/* A title may hold a long word, so it breaks rather than scrolls sideways at
- * phone width (hard rule 13). Two classes, to outrank page.css's `.page h2`. */
-.header .name {
-	margin: 0;
-	overflow-wrap: anywhere;
-}
-
-/* On a card's page the title is the page title, the heading font at the
- * display size, at most 18ch wide so a long one wraps into a block. */
-.header .title {
-	max-width: 18ch;
-	font-size: var(--text-display-size);
-	line-height: var(--text-display-line);
-	letter-spacing: var(--tracking-display);
-}
-
-/* The state's status label and the mono line, the line wrapping under the
- * label where it leaves no room. */
-.captionRow {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--space-1) var(--space-3);
-	min-width: 0;
-}
-
-/* The repository, the card and its feature, hard rule 8, in capitals as a
- * project's caption is; a repository's name has no spaces, so it may break
- * anywhere rather than scroll sideways at phone width (hard rule 13). */
-.caption {
-	margin: 0;
-	color: var(--text-3);
-	font-family: var(--font-mono);
-	font-size: var(--text-mono-size);
-	line-height: var(--text-mono-line);
-	font-variant-numeric: tabular-nums;
-	overflow-wrap: anywhere;
-}
-
-/* The banner a section gap above the columns. */
-.banner {
-	margin-bottom: var(--space-4);
-}
-
-/* The banner's one link, to Waiting for you, drawn as section 4's primary
- * button, since it is the view's one primary (hard rule 4). */
-.primary {
-	box-sizing: border-box;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	height: var(--control-h);
-	padding: 0 18px;
-	border: 1px solid var(--accent-border);
-	border-radius: var(--radius-full);
-	background: var(--accent);
-	color: var(--on-accent);
-	font-family: var(--font-ui);
-	font-size: var(--text-body-size);
-	line-height: var(--text-body-line);
-	font-weight: 600;
-	text-decoration: none;
-	white-space: nowrap;
-}
-
-.primary:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-offset);
+.afterHeader:empty {
+	display: none;
 }
 
 /* "Main plus side panel" in section 2: the main column, then the side column,
@@ -430,7 +360,7 @@
 }
 
 /* A list's label, the small label of a card's part, as "The agent decided"
- * is on Waiting for you. */
+ * is on Needs you. */
 .label {
 	margin: 0;
 	color: var(--text-2);
@@ -467,4 +397,88 @@
 	flex-direction: column;
 	gap: var(--space-2);
 	min-width: 0;
+}
+
+/* What comes first on a card's page, in plain words, in body large. */
+.lead {
+	margin: 0;
+	color: var(--text);
+	font-size: var(--text-body-lg-size);
+	line-height: var(--text-body-lg-line);
+}
+
+/* "What was tried": one row per run, its kind and how it ended, when, and
+ * its reason, on an inset each. */
+.tried {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.triedRow {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-width: 0;
+	padding: var(--space-3);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+}
+
+.when {
+	color: var(--text-3);
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	line-height: var(--text-mono-line);
+}
+
+/* A line of "How it got here" opens its details in place: its summary a
+ * link-styled control, then what the line holds. */
+.lineDetails {
+	min-width: 0;
+}
+
+.lineSummary {
+	width: fit-content;
+	color: var(--info);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.lineSummary:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+	border-radius: var(--radius-sm);
+}
+
+.lineBody {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	min-width: 0;
+	margin-top: var(--space-2);
+}
+
+.lineFacts {
+	margin: 0;
+	color: var(--text-3);
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	line-height: var(--text-mono-line);
+	overflow-wrap: anywhere;
+}
+
+/* "Technical details", src/technical-fold.tsx, under the columns. */
+.technical {
+	margin: var(--space-4) 0 0;
+}
+
+/* A stopped card's first row, why it stopped beside what now, a section gap
+ * above the columns under it. */
+.firstRow {
+	margin-bottom: var(--space-4);
 }

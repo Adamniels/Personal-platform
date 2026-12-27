@@ -310,6 +310,7 @@ public static class DevFlowApp
         app.MapCards();
         app.MapBoard();
         app.MapBoardActions();
+        app.MapSteps();
         app.MapCardScreenshots();
         app.MapFeatures();
         app.MapRecipe();

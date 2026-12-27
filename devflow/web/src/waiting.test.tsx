@@ -12,9 +12,12 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ActionsApi } from "./actions";
 import { ApiError } from "./api/client";
 import { App } from "./app";
-import { choose, tiles } from "./inbox.testing";
+import { backToList, choose, tiles } from "./inbox.testing";
+import { NAV_ATTENTION_EVENT } from "./nav-attention";
 import type {
 	CardItem,
+	FeatureDecisionItem,
+	StepItem,
 	StoppedProjectItem,
 	WaitingApi,
 	WaitingList,
@@ -92,8 +95,50 @@ function stop(overrides: Partial<StoppedProjectItem> = {}): StoppedProjectItem {
 	};
 }
 
+/** A feature's decision not answered yet. */
+function featureDecision(
+	overrides: Partial<FeatureDecisionItem> = {},
+): FeatureDecisionItem {
+	return {
+		project_id: PROJECT,
+		project_name: "Personal-platform",
+		owner: "Adamniels",
+		feature_number: 701,
+		feature_title: "Find your way around",
+		card_number: 710,
+		card_title: "One list of everything that needs you",
+		run_id: "0190a8f0-0000-7000-8000-0000000000aa",
+		position: 1,
+		question: "Should every list say when it is empty?",
+		chosen: "Show it on every list",
+		alternative: "Only on habits",
+		why: "The lists look the same",
+		reviewer_view: null,
+		can_send_back: true,
+		at: minutesAgo(20),
+		...overrides,
+	};
+}
+
+/** One of the owner's steps he can do now. */
+function step(overrides: Partial<StepItem> = {}): StepItem {
+	return {
+		project_id: PROJECT,
+		project_name: "Personal-platform",
+		owner: "Adamniels",
+		number: 44,
+		title: "Rotate the keys",
+		web_url: "https://github.com/Adamniels/Personal-platform/issues/44",
+		feature_number: null,
+		...overrides,
+	};
+}
+
 function list(overrides: Partial<WaitingList> = {}): WaitingList {
 	return {
+		feature_decisions: [],
+		steps: [],
+		later: [],
 		count: (overrides.cards?.length ?? 0) + (overrides.own_items?.length ?? 0),
 		needs_relink: false,
 		stopped_cards: [],
@@ -136,7 +181,7 @@ function answering(answer: WaitingList): WaitingApi {
 }
 
 function panel() {
-	return within(screen.getByRole("tabpanel"));
+	return within(screen.getByRole("main"));
 }
 
 /** The item's card, by its title, chosen in the queue. */
@@ -144,43 +189,150 @@ async function card(title: string) {
 	return within(await choose(title));
 }
 
-/** A group's rows, each its title and its meta line. */
-function rows(group: HTMLElement) {
-	return within(group)
+/** The list's rows, each its title, what it is and where, and its word. */
+async function rows() {
+	const queue = await panel().findByRole("navigation", {
+		name: "The queue",
+	});
+	return within(queue)
 		.getAllByRole("link")
 		.map((row) => row.textContent);
 }
 
 afterEach(cleanup);
 
-describe("the list and its groups", () => {
-	test("the groups show with their counts, in order", async () => {
+describe("the list", () => {
+	test("the rows are one list, in order, each with its word", async () => {
 		openWith(
 			answering(
 				list({
-					cards: [pullCard({ number: 21 }), pullCard({ number: 22 })],
+					count: 5,
 					own_items: [stop()],
+					cards: [
+						pullCard({ number: 22, changed_at: minutesAgo(3) }),
+						pullCard({
+							number: 21,
+							changed_at: minutesAgo(9),
+							can_merge: false,
+						}),
+					],
+					feature_decisions: [featureDecision()],
+					steps: [step()],
 				}),
 			),
 		);
 
-		const waiting = await panel().findByRole("region", {
-			name: "Pull requests waiting",
-		});
-		expect(within(waiting).getByText("2")).toBeTruthy();
-		const stopped = panel().getByRole("region", { name: "Stopped" });
-		expect(within(stopped).getByText("1")).toBeTruthy();
-		expect(
-			panel()
-				.getAllByRole("region")
-				.map((region) => region.getAttribute("aria-labelledby"))
-				.map((id) => document.getElementById(id ?? "")?.textContent),
-		).toEqual(["Pull requests waiting", "Stopped"]);
-		expect(within(waiting).getAllByRole("link")).toHaveLength(2);
-		expect(within(stopped).getAllByRole("link")).toHaveLength(1);
+		// The cards to merge first, oldest first, then the decisions, the
+		// steps and what stopped, each with what it is and where, and its word.
+		expect(await rows()).toEqual([
+			"Card 21 Personal-platform · Pull request #321 Look",
+			"Card 22 Personal-platform · Pull request #322 Merge",
+			"Should every list say when it is empty? Decision · Find your way around Decide",
+			"Rotate the keys Your step · Personal-platform Do",
+			"Something landed on main that Dev flow did not put there habits · Something landed on main Stopped",
+		]);
+		// No groups: one list.
+		expect(panel().queryAllByRole("region")).toHaveLength(0);
 	});
 
-	test("refused cards are a group with what is missing", async () => {
+	test("the list shows what comes later apart and does not count it", async () => {
+		let asked = 0;
+		const ask = () => {
+			asked += 1;
+		};
+		window.addEventListener(NAV_ATTENTION_EVENT, ask);
+		try {
+			openWith(
+				answering(
+					list({
+						count: 1,
+						steps: [step()],
+						later: [
+							{
+								project_id: PROJECT,
+								project_name: "Personal-platform",
+								owner: "Adamniels",
+								number: 45,
+								title: "Book the room",
+								web_url:
+									"https://github.com/Adamniels/Personal-platform/issues/45",
+								feature_number: 701,
+								waits: "Can start when the feature is merged",
+							},
+						],
+					}),
+				),
+			);
+
+			// The list holds what can be done now; what comes later is apart,
+			// under its own heading, with what it waits for, and no word.
+			expect(await rows()).toEqual([
+				"Rotate the keys Your step · Personal-platform Do",
+			]);
+			const later = panel().getByRole("region", { name: "Coming up for you" });
+			expect(
+				within(later)
+					.getAllByRole("listitem")
+					.map((row) => row.textContent),
+			).toEqual([
+				"Book the room Your step · Personal-platform · Can start when the feature is merged",
+			]);
+			expect(within(later).queryByText("Do")).toBeNull();
+			expect(within(later).queryAllByRole("link")).toHaveLength(0);
+			// The menu is told the list's count, which leaves it out.
+			await waitFor(() => expect(asked).toBe(1));
+		} finally {
+			window.removeEventListener(NAV_ATTENTION_EVENT, ask);
+		}
+	});
+
+	test("with only what comes later, nothing needs you", async () => {
+		openWith(
+			answering(
+				list({
+					later: [
+						{
+							project_id: PROJECT,
+							project_name: "Personal-platform",
+							owner: "Adamniels",
+							number: 45,
+							title: "Book the room",
+							web_url:
+								"https://github.com/Adamniels/Personal-platform/issues/45",
+							feature_number: null,
+							waits: "Waits for Order the parts",
+						},
+					],
+				}),
+			),
+		);
+
+		expect(await panel().findByText("Nothing needs you")).toBeTruthy();
+		expect(
+			panel().getByRole("region", { name: "Coming up for you" }),
+		).toBeTruthy();
+	});
+
+	test("a feature's decision opens its page, with the way to its feature", async () => {
+		openWith(
+			answering(list({ count: 1, feature_decisions: [featureDecision()] })),
+		);
+
+		const item = within(
+			await choose("Should every list say when it is empty?"),
+		);
+		expect(item.getByText("Show it on every list")).toBeTruthy();
+		expect(
+			item.getByRole("button", { name: "Keep the agent's choice" }),
+		).toBeTruthy();
+		expect(
+			item
+				.getByRole("link", { name: "Find your way around" })
+				.getAttribute("href"),
+		).toBe(`/devflow/projects/${PROJECT}/features/701`);
+	});
+
+	test("a refused card is a row with what is missing", async () => {
 		openWith(
 			answering(
 				list({
@@ -218,16 +370,11 @@ describe("the list and its groups", () => {
 			),
 		);
 
-		// A group of its own after Stopped, counted, one entry per card.
-		const refused = await panel().findByRole("region", { name: "Refused" });
-		expect(within(refused).getByText("1")).toBeTruthy();
-		expect(
-			panel()
-				.getAllByRole("region")
-				.map((region) => region.getAttribute("aria-labelledby"))
-				.map((id) => document.getElementById(id ?? "")?.textContent),
-		).toEqual(["Stopped", "Refused"]);
-		expect(within(refused).getAllByRole("link")).toHaveLength(1);
+		// A row of its own after the stopped card, oldest first among them.
+		expect(await rows()).toEqual([
+			"Count the habits Personal-platform · Card #7 stopped Stopped",
+			"Add the empty state Personal-platform · Too thin to build Look",
+		]);
 		const entry = within(await choose("Add the empty state"));
 		expect(entry.getByText("Refused", { selector: "span" })).toBeTruthy();
 		expect(entry.getByText("Adamniels/Personal-platform")).toBeTruthy();
@@ -255,7 +402,7 @@ describe("the list and its groups", () => {
 		).toBeTruthy();
 	});
 
-	test("a project whose setup failed its check is listed under Setup", async () => {
+	test("a project whose setup failed its check is a row of its own", async () => {
 		openWith(
 			answering(
 				list({
@@ -275,8 +422,9 @@ describe("the list and its groups", () => {
 			),
 		);
 
-		const group = await screen.findByRole("region", { name: "Setup" });
-		expect(within(group).getAllByRole("link")).toHaveLength(1);
+		expect(await rows()).toEqual([
+			"fodr's setup failed its check fodr · Setup check failed Look",
+		]);
 		const item = await choose("fodr's setup failed its check");
 		expect(within(item).getByText("Check failed")).toBeTruthy();
 		expect(within(item).getByText(/· exit 1 ·/)).toBeTruthy();
@@ -285,10 +433,10 @@ describe("the list and its groups", () => {
 				.getByRole("link", { name: "See its output on the project's page" })
 				.getAttribute("href"),
 		).toBe(`/devflow/projects/${PROJECT}`);
-		expect(screen.queryByText("Nothing waits for you")).toBeNull();
+		expect(screen.queryByText("Nothing needs you")).toBeNull();
 	});
 
-	test("a project whose setup run waits for me is listed under Setup", async () => {
+	test("a project whose setup run waits for me is a row of its own", async () => {
 		openWith(
 			answering(
 				list({
@@ -310,8 +458,9 @@ describe("the list and its groups", () => {
 			),
 		);
 
-		const group = await screen.findByRole("region", { name: "Setup" });
-		expect(within(group).getAllByRole("link")).toHaveLength(1);
+		expect(await rows()).toEqual([
+			"fodr's setup waits for you fodr · Setup waits for you Look",
+		]);
 		const item = await choose("fodr's setup waits for you");
 		// Its status label, as a runner item's, and the words read out for the
 		// accent border, once.
@@ -325,17 +474,6 @@ describe("the list and its groups", () => {
 				.getByRole("link", { name: "Merge it from the project's page" })
 				.getAttribute("href"),
 		).toBe(`/devflow/projects/${PROJECT}`);
-	});
-
-	test("an empty group is not shown", async () => {
-		openWith(answering(list({ own_items: [stop()] })));
-
-		expect(
-			await panel().findByRole("region", { name: "Stopped" }),
-		).toBeTruthy();
-		expect(
-			panel().queryByRole("region", { name: "Pull requests waiting" }),
-		).toBeNull();
 	});
 
 	test("waiting shows Dev flow's items only", async () => {
@@ -358,39 +496,40 @@ describe("the list and its groups", () => {
 		} as WaitingList;
 		openWith(answering(before));
 
-		const waiting = await panel().findByRole("region", {
-			name: "Pull requests waiting",
-		});
-		expect(rows(waiting)).toEqual(["Dev flow's card Personal-platform · #321"]);
-		expect(
-			panel()
-				.getAllByRole("region")
-				.map((region) => region.getAttribute("aria-labelledby"))
-				.map((id) => document.getElementById(id ?? "")?.textContent),
-		).toEqual(["Pull requests waiting"]);
+		expect(await rows()).toEqual([
+			"Dev flow's card Personal-platform · Pull request #321 Merge",
+		]);
 		expect(panel().queryByText("The runner's pull request")).toBeNull();
 		expect(panel().queryByText("In the runner's words")).toBeNull();
 		expect(panel().queryByText(/the runner has it/)).toBeNull();
 		expect(panel().queryByText("High risk slice.")).toBeNull();
 	});
 
-	test("with nothing waiting, the tab has no count", async () => {
+	test("with nothing waiting, the page counts nothing", async () => {
 		openWith(answering(list({ count: 0 })));
 
-		expect(await panel().findByText("Nothing waits for you")).toBeTruthy();
-		expect(
-			screen.getByRole("tab", { name: /Waiting for you/ }).textContent,
-		).toBe("Waiting for you");
+		expect(await panel().findByText("Nothing needs you")).toBeTruthy();
+		// The page's title is its name alone: the count is the menu's.
+		expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+			"Needs you",
+		);
 	});
 
-	test("the tab's count is the number from the answer", async () => {
+	test("the menu is asked again once the answer counts", async () => {
 		// The answer counts the relink as well, so it is not the items' count.
-		openWith(
-			answering(list({ count: 3, needs_relink: true, cards: [pullCard()] })),
-		);
-
-		const tab = screen.getByRole("tab", { name: /Waiting for you/ });
-		await waitFor(() => expect(tab.textContent).toBe("Waiting for you 3"));
+		let asked = 0;
+		const ask = () => {
+			asked += 1;
+		};
+		window.addEventListener(NAV_ATTENTION_EVENT, ask);
+		try {
+			openWith(
+				answering(list({ count: 3, needs_relink: true, cards: [pullCard()] })),
+			);
+			await waitFor(() => expect(asked).toBe(1));
+		} finally {
+			window.removeEventListener(NAV_ATTENTION_EVENT, ask);
+		}
 	});
 });
 
@@ -445,6 +584,7 @@ describe("an item's detail, by kind", () => {
 		).toBe(`/devflow/projects/${PROJECT}`);
 		expect(within(check).queryAllByRole("button")).toEqual([]);
 
+		await backToList();
 		// A setup run: its state and its reason, and its link; no button.
 		const run = await choose("habits's setup waits for you");
 		expect(tiles(run)).toEqual([
@@ -509,15 +649,16 @@ describe("an item's detail, by kind", () => {
 			),
 		);
 
-		// Under Stopped, after the stopped and the failing projects, with what it
-		// used of what as its meta line.
-		const stopped = await panel().findByRole("region", { name: "Stopped" });
-		const listed = rows(stopped);
+		// Among what stopped, oldest first, after the failing and the stopped
+		// projects, its time not given, with what it used of what under its
+		// title, and Look.
+		const listed = await rows();
 		expect(listed).toHaveLength(3);
-		expect(listed[0]).toContain("Something landed on main");
-		expect(listed[1]).toContain("cannot run");
+		expect(listed[0]).toContain("Cannot run its cards");
+		expect(listed[1]).toContain("Something landed on main");
 		expect(listed[2]).toContain("Adamniels/fodr reached its daily budget");
 		expect(listed[2]).toContain("1.2 M of 1 M tokens");
+		expect(listed[2]).toMatch(/Look$/);
 
 		// Its detail says until when, as wall clock in the owner's zone, and that
 		// the run that went over finished; Raise the budget opens the settings
@@ -630,12 +771,12 @@ describe("the age of the picture, Refresh and the empty states", () => {
 				return Promise.resolve();
 			},
 		});
-		expect(await card("Before")).toBeTruthy();
+		expect(await panel().findByRole("link", { name: /^Before / })).toBeTruthy();
 
 		fireEvent.click(panel().getByRole("button", { name: "Refresh" }));
 
-		expect(await card("After")).toBeTruthy();
-		expect(panel().queryByRole("article", { name: "Before" })).toBeNull();
+		expect(await panel().findByRole("link", { name: /^After / })).toBeTruthy();
+		expect(panel().queryByRole("link", { name: /^Before / })).toBeNull();
 		expect(refreshed.sort()).toEqual([PROJECT, OTHER].sort());
 	});
 
@@ -653,7 +794,7 @@ describe("the age of the picture, Refresh and the empty states", () => {
 	test("with nothing waiting and a project, nothing waits for you", async () => {
 		openWith(answering(list()));
 
-		expect(await panel().findByText("Nothing waits for you")).toBeTruthy();
+		expect(await panel().findByText("Nothing needs you")).toBeTruthy();
 		expect(
 			panel().getByText("Your agents have nothing for you to decide."),
 		).toBeTruthy();
@@ -662,10 +803,10 @@ describe("the age of the picture, Refresh and the empty states", () => {
 	test("with no project, the line points at Projects", async () => {
 		openWith(answering(list({ projects: [] })));
 
-		expect(await panel().findByText("Nothing waits for you")).toBeTruthy();
+		expect(await panel().findByText("Nothing needs you")).toBeTruthy();
 		expect(
 			panel().getByText(
-				"Connect a repository under Projects to see what waits for you.",
+				"Connect a repository under Projects to see what needs you.",
 			),
 		).toBeTruthy();
 		expect(panel().queryByRole("button", { name: "Refresh" })).toBeNull();
@@ -696,6 +837,7 @@ describe("text from the code host is text", () => {
 							summary: `Summary ${hostile}`,
 							decisions: [
 								{
+									question: null,
 									chosen: `Chosen ${hostile}`,
 									alternative: `Alternative ${hostile}`,
 									why: `Why ${hostile}`,
@@ -729,6 +871,7 @@ describe("text from the code host is text", () => {
 				),
 			).toBeTruthy();
 		}
+		await backToList();
 		expect((await card("Second")).getByText(`Reason ${hostile}`)).toBeTruthy();
 		expect(document.querySelector("main script, main img")).toBeNull();
 	});
@@ -952,17 +1095,10 @@ describe("questions before starting", () => {
 			.mockResolvedValueOnce(undefined);
 		openAnswering(answerCard);
 
-		// The group comes first, one entry for the card, with its feature.
-		const group = await panel().findByRole("region", {
-			name: "Questions before starting",
-		});
-		expect(
-			panel()
-				.getAllByRole("region")
-				.map((region) => region.getAttribute("aria-labelledby"))
-				.map((id) => document.getElementById(id ?? "")?.textContent),
-		).toEqual(["Questions before starting", "Pull requests waiting"]);
-		expect(within(group).getAllByRole("link")).toHaveLength(1);
+		// After the pull request to merge, one row for the card, Answer its word.
+		const listed = await rows();
+		expect(listed).toHaveLength(2);
+		expect(listed[1]).toMatch(/^Add the habits list .* Answer$/);
 		const entry = within(await choose("Add the habits list"));
 		expect(entry.getByText("Adamniels/Personal-platform")).toBeTruthy();
 		expect(entry.getByText("card #9")).toBeTruthy();
@@ -1036,8 +1172,18 @@ describe("the inbox", () => {
 			base: "main",
 			summary: "Added the empty state.",
 			decisions: [
-				{ chosen: "A plain sentence", alternative: null, why: null },
-				{ chosen: "On every list", alternative: null, why: null },
+				{
+					question: null,
+					chosen: "A plain sentence",
+					alternative: null,
+					why: null,
+				},
+				{
+					question: null,
+					chosen: "On every list",
+					alternative: null,
+					why: null,
+				},
 			],
 			other_decisions: 0,
 			review: null,
@@ -1080,64 +1226,33 @@ describe("the inbox", () => {
 		return within(screen.getByRole("navigation", { name: "The queue" }));
 	}
 
-	test("the queue lists every group with its count and the first item is open", async () => {
+	test("the list is every item as a row, with no item beside it", async () => {
 		openWith(answering(everything()));
 
 		await panel().findByRole("navigation", { name: "The queue" });
-		// Every group the list holds, in its order, each with its count.
-		expect(
-			queue()
-				.getAllByRole("region")
-				.map((region) => region.getAttribute("aria-labelledby"))
-				.map((id) => document.getElementById(id ?? "")?.textContent),
-		).toEqual(["Pull requests waiting", "Stopped", "Refused"]);
-		const waiting = within(
-			queue().getByRole("region", { name: "Pull requests waiting" }),
-		);
-		expect(waiting.getByText("2")).toBeTruthy();
-		// Each item a row with its title and a meta line of its project, its
-		// number and the one fact that matters.
-		expect(rows(screen.getByRole("navigation", { name: "The queue" }))).toEqual(
-			[
-				"Add the empty state Personal-platform · #40 · 2 decisions",
-				"The vault Personal-platform · #41",
-				"Something landed on main that Dev flow did not put there habits · ab12cd3 · stopped",
-				"Count the habits Personal-platform · card #4 · too thin",
-			],
-		);
-		const meta = queue().getByText("Personal-platform · #41");
+		// One list, no groups: each item a row with its title, what it is and
+		// where, and its word.
+		expect(queue().queryAllByRole("region")).toHaveLength(0);
+		expect(await rows()).toEqual([
+			"Add the empty state Personal-platform · Pull request #40, 2 decisions Merge",
+			"The vault Personal-platform · Pull request #41 Merge",
+			"Something landed on main that Dev flow did not put there habits · Something landed on main Stopped",
+			"Count the habits Personal-platform · Too thin to build Look",
+		]);
+		const meta = queue().getByText("Personal-platform · Pull request #41");
 		expect(meta.className).toMatch(/meta/);
-		// The queue has no button; the first item's detail is beside it.
+		// The list has no button, and no item is open beside it: an item has
+		// a page of its own.
 		expect(queue().queryAllByRole("button")).toHaveLength(0);
-		expect(panel().getAllByRole("article")).toHaveLength(1);
-		expect(await card("Add the empty state")).toBeTruthy();
-		expect(
-			queue()
-				.getByRole("link", { name: /Add the empty state/ })
-				.getAttribute("aria-current"),
-		).toBe("true");
+		expect(panel().queryAllByRole("article")).toHaveLength(0);
 	});
 
-	test("choosing an item opens it and sets its address", async () => {
+	test("choosing an item opens its page at its address", async () => {
 		openWith(answering(everything()));
 		const push = vi.spyOn(window.history, "pushState");
 
 		const vault = await panel().findByRole("link", { name: /The vault/ });
-		fireEvent.click(vault);
-
-		expect(await card("The vault")).toBeTruthy();
-		expect(
-			panel().queryByRole("article", { name: "Add the empty state" }),
-		).toBeNull();
-		expect(vault.getAttribute("aria-current")).toBe("true");
-		expect(
-			queue()
-				.getByRole("link", { name: /Add the empty state/ })
-				.getAttribute("aria-current"),
-		).toBeNull();
 		const key = `card/${PROJECT}/22`;
-		expect(push).toHaveBeenCalledWith(null, "", `/devflow?item=${key}`);
-		expect(window.location.search).toBe(`?item=${key}`);
 		expect(vault.getAttribute("href")).toBe(`/devflow?item=${key}`);
 		// Each kind has its own key.
 		expect(
@@ -1150,41 +1265,43 @@ describe("the inbox", () => {
 				.getByRole("link", { name: /Count the habits/ })
 				.getAttribute("href"),
 		).toBe(`/devflow?item=refused/${PROJECT}/4`);
+		fireEvent.click(vault);
+
+		expect(await card("The vault")).toBeTruthy();
+		expect(screen.queryByRole("navigation", { name: "The queue" })).toBeNull();
+		expect(panel().getAllByRole("article")).toHaveLength(1);
+		expect(push).toHaveBeenCalledWith(null, "", `/devflow?item=${key}`);
+		expect(window.location.search).toBe(`?item=${key}`);
 		push.mockRestore();
 	});
 
-	test("an item's screen has the way back and its place in the queue", async () => {
+	test("Back and Forward follow the address between the list and an item", async () => {
 		openWith(answering(everything()), `/devflow?item=refused/${PROJECT}/4`);
 		expect(await card("Count the habits")).toBeTruthy();
 
-		// The inbox is open on the item the address names, the fourth of four.
-		const inbox = screen.getByRole("navigation", { name: "The queue" })
-			.parentElement as HTMLElement;
-		expect(inbox.hasAttribute("data-open")).toBe(true);
-		expect(panel().getByText("4 of 4")).toBeTruthy();
-		const back = panel().getByRole("link", { name: "Waiting for you" });
-		expect(back.getAttribute("href")).toBe("/devflow");
-
-		fireEvent.click(back);
-		expect(window.location.search).toBe("");
-		expect(inbox.hasAttribute("data-open")).toBe(false);
-		expect(panel().getByText("1 of 4")).toBeTruthy();
-	});
-
-	test("an address opens its item, an unknown one the first", async () => {
-		openWith(answering(everything()), `/devflow?item=refused/${PROJECT}/4`);
-		expect(await card("Count the habits")).toBeTruthy();
-		expect(panel().getAllByRole("article")).toHaveLength(1);
-
-		// Back and Forward come back as popstate, and the item follows.
 		window.history.pushState(null, "", `/devflow?item=card/${PROJECT}/${CARD}`);
 		window.dispatchEvent(new PopStateEvent("popstate"));
 		expect(await card("Add the empty state")).toBeTruthy();
+		expect(panel().getAllByRole("article")).toHaveLength(1);
+
+		window.history.pushState(null, "", "/devflow");
+		window.dispatchEvent(new PopStateEvent("popstate"));
+		expect(
+			await panel().findByRole("navigation", { name: "The queue" }),
+		).toBeTruthy();
+		expect(panel().queryAllByRole("article")).toHaveLength(0);
+	});
+
+	test("an address opens its item, an unknown one the list", async () => {
+		openWith(answering(everything()), `/devflow?item=refused/${PROJECT}/4`);
+		expect(await card("Count the habits")).toBeTruthy();
 		cleanup();
 
 		openWith(answering(everything()), "/devflow?item=card/nobody/1");
-		expect(await card("Add the empty state")).toBeTruthy();
-		expect(panel().getAllByRole("article")).toHaveLength(1);
+		expect(
+			await panel().findByRole("navigation", { name: "The queue" }),
+		).toBeTruthy();
+		expect(panel().queryAllByRole("article")).toHaveLength(0);
 	});
 });
 
@@ -1327,6 +1444,7 @@ describe("merging and sending back from the list", () => {
 		expect(screen.queryByRole("dialog")).toBeNull();
 
 		// Another item can be used meanwhile; coming back still shows it.
+		await backToList();
 		detail = within(await choose("The vault"));
 		fireEvent.click(detail.getByRole("button", { name: "Merge into main" }));
 		dialog = await screen.findByRole("dialog", {
@@ -1348,6 +1466,7 @@ describe("merging and sending back from the list", () => {
 				.getByRole("button", { name: "Updating…" })
 				.getAttribute("aria-disabled"),
 		).toBe("true");
+		await backToList();
 		detail = within(await choose("Card 21"));
 		expect(detail.getByRole("button", { name: "Updating…" })).toBeTruthy();
 		expect(screen.queryByText("Merged #321")).toBeNull();

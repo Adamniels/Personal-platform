@@ -24,7 +24,7 @@ function openHistory(brain: ReturnType<typeof fakeBrain>) {
 }
 
 async function timeline() {
-	const panel = await screen.findByRole("tabpanel", { name: "History" });
+	const panel = await screen.findByRole("main");
 	return within(await within(panel).findByRole("list", { name: "History" }));
 }
 
@@ -88,9 +88,7 @@ describe("history is newest first by when it happened", () => {
 		const brain = fakeBrain();
 		openHistory(brain);
 
-		const panel = within(
-			await screen.findByRole("tabpanel", { name: "History" }),
-		);
+		const panel = within(await screen.findByRole("main"));
 		expect(await panel.findByText("Nothing in your history yet")).toBeTruthy();
 		const buttons = panel
 			.getAllByRole("button")
@@ -145,9 +143,7 @@ describe("the filter row narrows by topic and by named thing", () => {
 
 describe("adding what happened", () => {
 	async function openForm() {
-		const panel = within(
-			await screen.findByRole("tabpanel", { name: "History" }),
-		);
+		const panel = within(await screen.findByRole("main"));
 		fireEvent.click(
 			await panel.findByRole("button", { name: "Add what happened" }),
 		);

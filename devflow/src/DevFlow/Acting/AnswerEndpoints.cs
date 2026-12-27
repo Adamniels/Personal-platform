@@ -33,7 +33,7 @@ public sealed record AnswersRequest(Guid? ReadingId, IReadOnlyList<GivenAnswer?>
 public sealed record GivenAnswer(bool? Accept, string? Text);
 
 /// <summary>
-/// The owner's answers to a card's questions, from "Waiting for you": posted as him, with his linked
+/// The owner's answers to a card's questions, from "Needs you": posted as him, with his linked
 /// token and never as the app, in one comment on the card's issue, then kept with the reading that
 /// asked them and the card queued, its build's brief carrying them. Under the <c>Api</c> policy and
 /// the origin check. Everything that can be refused without the code host is refused before it is

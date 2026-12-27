@@ -69,8 +69,7 @@ public static class SetupText
         body.Append("## The values its tests need\n\n");
         List(body, report.Variables.Select(variable => $"{PullRequestText.Code(variable.Name)}: {PullRequestText.Text(variable.Why)}"));
         body.Append("## Decisions the agent made\n\n");
-        List(body, report.Decisions.Select(decision =>
-            (decision.ForOwner ? "**For you.** " : "") + $"{PullRequestText.Text(decision.Chosen)}. Alternative: {PullRequestText.Text(decision.Alternative)}. Why: {PullRequestText.Text(decision.Why)}."));
+        List(body, report.Decisions.Select(PullRequestText.Decision));
         body.Append("## Verification\n\n")
             .Append(CultureInfo.InvariantCulture, $"Dev flow validated `.devflow/` on {commit[..7]}: the recipe copies no files and `project.json` follows its schema. Then a worker built from the recipe at {commit[..7]} ran the project's check on a clean clone. Tried on {PullRequestText.Text(worker)}: passed in {minutes} min. The check at registration runs it again once this merges, before any card.\n\n")
             .Append(CultureInfo.InvariantCulture, $"Set up by Dev flow, setup {number}, run {runId}.\n");

@@ -1,5 +1,5 @@
-/* A topic's page: the breadcrumb, its name, its level and focus, then its
- * cards in a row of cards, section 2 of design/DESIGN.md. */
+/* A topic's page under its header: its level and focus, then its cards in
+ * a row of cards, section 2 of design/DESIGN.md. */
 
 .note {
 	margin: 0;
@@ -10,42 +10,6 @@
 	border-radius: var(--radius-sm);
 	color: var(--info);
 	font-weight: 600;
-	overflow-wrap: anywhere;
-}
-
-/* "Knowledge / Postgres": the way back, then where the page is. */
-.breadcrumb {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--space-2);
-	margin: 0;
-	padding: 0;
-	list-style: none;
-	color: var(--text-2);
-}
-
-.breadcrumb li + li::before {
-	content: "/";
-	margin-right: var(--space-2);
-	color: var(--text-3);
-}
-
-.breadcrumb [aria-current] {
-	color: var(--text);
-	overflow-wrap: anywhere;
-}
-
-.head {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--space-3);
-}
-
-/* Two classes, to outrank page.css's heading margins. */
-.head .name {
-	margin: 0;
 	overflow-wrap: anywhere;
 }
 

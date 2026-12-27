@@ -1,12 +1,14 @@
-// A project's board, on its page in place of the feature panels and the cards table: one card,
-// a header row of the five columns, each with its count, then a lane per feature and the cards on
-// their own last, each lane a row of the five columns' cells. A lane's header has a chevron that
-// hides its cards, its number, its title linking to the feature's page, its state and its steps;
-// a finished feature starts folded to one line. A card shows its number and title, linking to its
-// page, its line and its tags. Each feature's lane ends with the card of its last job, "The
-// whole feature", which leads to the feature's page and offers nothing. A cell of more than FOLDED_CARDS cards shows
-// its first ones and a button for the rest, but never in In progress or Needs
-// you; what is opened is the page's own state. Read from the board's route, which reads what Dev flow stored,
+// A project's board, the Board tab of its page: one card, a header row of the five columns, each
+// with its count, then a lane per feature and the cards on their own, a lane with work left first,
+// each lane a row of the five columns' cells; and under them the finished features, merged or
+// closed, as one folded list, "Finished features (<n>)", each a row with its title, opening its
+// page, and its date. A lane's header has a chevron that hides its cards, its number, its title
+// linking to the feature's page, its state and its steps. A card shows its number and title,
+// linking to its page, its line and its tags. Each feature's lane ends with the card of its last
+// job, "The whole feature", which leads to the feature's page and offers nothing. A Done cell of
+// more than FOLDED_DONE cards shows the newest ones and "Show all <n>", and any other cell of more
+// than FOLDED_CARDS its first ones and "Show <n> more", but never in In progress or Needs you;
+// what is opened is the page's own state. Read from the board's route, which reads what Dev flow stored,
 // never GitHub; every text from GitHub is shown as text. See "The board" and "A project's page"
 // in devflow/README.md, and the design in devflow/docs/board/.
 //
@@ -69,7 +71,7 @@ import {
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { describe } from "./actions";
+import { describe, type LinkState } from "./actions";
 import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import styles from "./board.module.css";
@@ -77,6 +79,19 @@ import { type StepMark, StepsBar, stateWord } from "./cards";
 import { CommentBox } from "./comment-box";
 import { type Following, NOT_SHOWN, useFollow } from "./follow";
 import { askNavAgain } from "./nav-attention";
+import {
+	canMerge,
+	canSendBack,
+	HeldLine,
+	linkHeld,
+	MarkDoneButton,
+	MergeButton,
+	merged,
+	mergeHeld,
+	SEND_BACK_PROMPT,
+	SendBackButton,
+	sentBack,
+} from "./owner-actions";
 import { cardPath, featurePath } from "./sections";
 import { linkable } from "./waiting";
 import { CardMergeDialog } from "./waiting-card";
@@ -106,13 +121,39 @@ const COLUMN_KEYS = Object.keys(COLUMN_NAMES);
  * then a button that shows the rest. */
 export const FOLDED_CARDS = 10;
 
+/** How many cards a Done cell shows folded: the newest, which the route
+ * puts first, then "Show all <n>". */
+export const FOLDED_DONE = 2;
+
+/** The states of a feature that is finished, whose lane leaves the board
+ * for the list under it. */
+const FINISHED = ["merged", "closed"];
+
+/** The board's lanes as the page draws them: those with work left first,
+ * then the others, each in the route's order, the finished features left
+ * out for the list under the board. The cards on their own keep their lane. */
+export function arranged(board: Board): {
+	lanes: BoardLane[];
+	finished: BoardLane[];
+} {
+	const isFinished = (lane: BoardLane) =>
+		lane.kind === "feature" && FINISHED.includes(lane.state ?? "");
+	const left = (lane: BoardLane) =>
+		lane.cards.some((card) => card.column !== "done");
+	const open = board.lanes.filter((lane) => !isFinished(lane));
+	return {
+		lanes: [...open.filter(left), ...open.filter((lane) => !left(lane))],
+		finished: board.lanes.filter(isFinished),
+	};
+}
+
 /** The columns whose cells never fold, so nothing that waits for the owner,
  * or is under way, is missed. */
 const NEVER_FOLDED = new Set(["in_progress", "needs_you"]);
 
 /** How the board acts on a card or a lane: the board's route for every
  * action but merging and sending back, which keep the card's own routes, as
- * "Waiting for you" uses them. Dev flow's API in the page and a test's own in
+ * "Needs you" uses them. Dev flow's API in the page and a test's own in
  * a test. */
 export type BoardActionsApi = {
 	/** Posts `action` on a lane's parent or a card, with its priority for
@@ -331,12 +372,14 @@ export const countOf = (board: Board, key: string): number =>
 
 /** The board's counts as the page's one summary line, "9 cards: 2 being
  * built, 2 need you, 2 queued, 1 in backlog, 2 done.", leaving out a column
- * with none. */
+ * with none. The cards are the lanes'; Needs you is the project's number in
+ * the list of what needs the owner, which counts its decisions too, so it is
+ * not added to them. */
 export function boardSummary(board: Board): string {
 	const [backlog, queued, inProgress, needsYou, done] = COLUMN_KEYS.map((key) =>
 		countOf(board, key),
 	) as [number, number, number, number, number];
-	const total = backlog + queued + inProgress + needsYou + done;
+	const total = board.lanes.reduce((sum, lane) => sum + lane.cards.length, 0);
 	if (total === 0) return "No cards yet.";
 	const parts = [
 		inProgress > 0 ? `${inProgress} being built` : null,
@@ -379,8 +422,12 @@ export function laneStatus(state: string): { word: string; tone: StatusTone } {
  * it has a card, else the first column that has one, else Backlog. It follows
  * each read until he chooses. */
 export function firstColumn(board: Board): string {
-	if (countOf(board, "needs_you") > 0) return "needs_you";
-	return COLUMN_KEYS.find((key) => countOf(board, key) > 0) ?? "backlog";
+	// By its cards, not its count: Needs you counts the decisions too, which
+	// are no card of the column.
+	const holds = (key: string) =>
+		board.lanes.some((lane) => lane.cards.some((card) => card.column === key));
+	if (holds("needs_you")) return "needs_you";
+	return COLUMN_KEYS.find(holds) ?? "backlog";
 }
 
 /** What merging a card names, when it waits for the owner's merge and
@@ -413,12 +460,18 @@ export function BoardPanel({
 	board,
 	api,
 	reload,
+	link,
+	stopped = false,
 }: {
 	project: string;
 	board?: Board | null;
 	api: BoardActionsApi;
 	/** Reads the board again. */
 	reload: () => Promise<unknown>;
+	/** The caller's GitHub link, which merging needs, as Needs you reads it. */
+	link: LinkState;
+	/** Whether the project is stopped, which holds every merge back. */
+	stopped?: boolean;
 }) {
 	// The column the owner chose on phone, null until he chooses one. Not
 	// stored: a new read keeps it, a new visit starts again.
@@ -539,6 +592,8 @@ export function BoardPanel({
 
 	const acting: Acting = {
 		primaryMerge: board ? firstMerge(board) : null,
+		link,
+		stopped,
 		busy: (number) => under.has(number),
 		pending: (number) => under.get(number)?.words ?? null,
 		doing: (number) => under.get(number)?.what.action ?? null,
@@ -559,16 +614,18 @@ export function BoardPanel({
 			);
 		},
 		confirm: (card, merge) => {
-			if (!under.has(card.number)) setConfirming({ card, merge });
+			if (!under.has(card.number) && canMerge(link, stopped))
+				setConfirming({ card, merge });
 		},
 		writing,
 		write: setWriting,
 		sendBack: async (number, comment) => {
+			const found = board ? findOn(board, number)?.card : null;
 			const sent = await acted(
 				number,
 				{ action: "send_back", lane: false },
 				() => api.sendBackCard(project, number, comment),
-				`Sent back #${number}`,
+				sentBack(found?.merge?.pull_request_number ?? number),
 			);
 			if (sent) setWriting(null);
 			return sent;
@@ -582,7 +639,7 @@ export function BoardPanel({
 			card.number,
 			{ action: "merge", lane: false },
 			() => api.mergeCard(project, card.number, merging.head_commit),
-			`Merged #${merging.pull_request_number}`,
+			merged(merging.pull_request_number),
 		);
 		setConfirming(null);
 	}
@@ -600,9 +657,13 @@ export function BoardPanel({
 	) {
 		return <EmptyState title="No cards yet" detail={NO_CARDS} />;
 	}
-	const chosen = picked ?? firstColumn(drawn);
+	const { lanes, finished } = arranged(drawn);
+	const chosen = picked ?? firstColumn({ ...drawn, lanes });
 	return (
 		<section ref={element} className={styles.board} aria-label="Board">
+			{/* Its heading, for a screen reader alone, so the lanes' headings come
+			    under one, the page's title being the h1. */}
+			<h2 className={styles.hidden}>Board</h2>
 			{/* What the board says as it starts or moves a card back; a refusal
 			    is said by its own alert. */}
 			<p className={styles.hidden} role="status">
@@ -632,7 +693,7 @@ export function BoardPanel({
 				))}
 				<TabPanel value={chosen} className={styles.lanes}>
 					<ActingContext.Provider value={acting}>
-						{drawn.lanes.map((lane) => (
+						{lanes.map((lane) => (
 							<Lane
 								key={laneName(lane)}
 								project={project}
@@ -643,7 +704,8 @@ export function BoardPanel({
 					</ActingContext.Provider>
 				</TabPanel>
 			</Tabs>
-			{/* The same confirmation as a card's merge on "Waiting for you":
+			<FinishedFeatures project={project} lanes={finished} />
+			{/* The same confirmation as a card's merge on "Needs you":
 			    its pull request and base, the commit the board showed, and the
 			    decisions merging confirms. Rendered only while asked for. */}
 			{confirming === null ? null : (
@@ -666,6 +728,10 @@ type Acting = {
 	/** The card whose Merge button is primary on phone, the first one of the
 	 * page, since a page has at most one primary button; null when none. */
 	primaryMerge: number | null;
+	/** The caller's GitHub link and whether the project is stopped, which
+	 * hold a merge back, by `mergeHeld`. */
+	link: LinkState;
+	stopped: boolean;
 	/** Whether an action on #number is under way. */
 	busy: (number: number) => boolean;
 	/** The line a card shows, or the state a lane says, while an action on
@@ -727,7 +793,9 @@ function BoardMenu({
 	const acting = useActing();
 	const offered = MENU_ACTIONS.filter(
 		([action]) =>
-			actions.includes(action) && (action !== "merge" || merge !== undefined),
+			actions.includes(action) &&
+			(action !== "merge" || merge !== undefined) &&
+			(action !== "send_back" || canSendBack(acting.link)),
 	);
 	const choose = (action: string) => {
 		if (action === "merge") merge?.();
@@ -812,8 +880,6 @@ function Lane({
 			</svg>
 		</button>
 	);
-	// A finished feature folded: one line, its title, Merged and its date.
-	const folded = !open && lane.state === "merged";
 	// With no card in the chosen column, the phone shows the lane as one
 	// line in place of its header and its cells.
 	const nothing = !lane.cards.some((card) => card.column === chosen);
@@ -822,22 +888,7 @@ function Lane({
 		.join(" ");
 	return (
 		<section className={classes} aria-label={name}>
-			{folded ? (
-				<header className={`${styles.laneHeader} ${styles.folded}`}>
-					{chevron}
-					<span className={styles.laneNumber}>{name}</span>
-					<LaneTitle
-						project={project}
-						lane={lane}
-						className={styles.foldedTitle}
-					/>
-					<span className={styles.mergedOn}>
-						{lane.merged_on === null ? "Merged" : `Merged · ${lane.merged_on}`}
-					</span>
-				</header>
-			) : (
-				<LaneHeader project={project} lane={lane} chevron={chevron} />
-			)}
+			<LaneHeader project={project} lane={lane} chevron={chevron} />
 			{nothing ? (
 				<p className={styles.nothingHere}>{`${lane.title} has nothing here`}</p>
 			) : null}
@@ -936,6 +987,44 @@ function LaneHeader({
 	);
 }
 
+/** "Finished features (<n>)", folded and closed, under the lanes: each
+ * merged or closed feature a row, its title opening its page, and when it
+ * merged. Nothing when none is. */
+function FinishedFeatures({
+	project,
+	lanes,
+}: {
+	project: string;
+	lanes: BoardLane[];
+}) {
+	if (lanes.length === 0) return null;
+	return (
+		<details className={styles.finished}>
+			<summary className={styles.finishedSummary}>
+				Finished features ({lanes.length})
+			</summary>
+			<ul className={styles.finishedList} aria-label="Finished features">
+				{lanes.map((lane) => (
+					<li key={lane.number} className={styles.finishedRow}>
+						<LaneTitle
+							project={project}
+							lane={lane}
+							className={styles.finishedTitle}
+						/>
+						<span className={styles.mergedOn}>
+							{lane.state === "closed"
+								? "Closed"
+								: lane.merged_on === null
+									? "Merged"
+									: `Merged · ${lane.merged_on}`}
+						</span>
+					</li>
+				))}
+			</ul>
+		</details>
+	);
+}
+
 /** A feature's title, linking to the feature's page. */
 function LaneTitle({
 	project,
@@ -1018,19 +1107,22 @@ function Cell({
 	]
 		.filter(Boolean)
 		.join(" ");
-	const folds = !NEVER_FOLDED.has(column) && cards.length > FOLDED_CARDS;
+	// Done shows its newest two, any other cell that folds its first ten.
+	const most = column === "done" ? FOLDED_DONE : FOLDED_CARDS;
+	const folds = !NEVER_FOLDED.has(column) && cards.length > most;
 	// Folded, a card past the first ones still shows while its start or move
 	// back is shown at once, so it never seems to vanish.
 	const shown =
 		folds && !unfolded
 			? cards.filter(
-					(card, at) =>
-						at < FOLDED_CARDS || acting.pending(card.number) !== null,
+					(card, at) => at < most || acting.pending(card.number) !== null,
 				)
 			: cards;
 	const words = unfolded
 		? "Show less"
-		: `Show ${cards.length - shown.length} more`;
+		: column === "done"
+			? `Show all ${cards.length}`
+			: `Show ${cards.length - shown.length} more`;
 	const fold = () => {
 		// Drawn at once, so the button, which keeps the focus, is brought into
 		// view where the folded cell leaves it.
@@ -1090,7 +1182,7 @@ function Cell({
  * feature is not started and has no page, and its line. Told apart from the
  * cards by its stronger border; one in Needs you still takes the accent
  * outline. It offers nothing, so it has no menu and is never dragged: the
- * owner merges a feature from "Waiting for you" or its page. */
+ * owner merges a feature from "Needs you" or its page. */
 function WholeFeatureItem({
 	project,
 	card,
@@ -1179,7 +1271,11 @@ function CardItem({
 					actions={card.actions}
 					tags={card.tags}
 					webUrl={card.web_url}
-					merge={merge === null ? undefined : () => acting.confirm(card, merge)}
+					merge={
+						merge === null || !canMerge(acting.link, acting.stopped)
+							? undefined
+							: () => acting.confirm(card, merge)
+					}
 				/>
 			</div>
 			<CardLink
@@ -1207,7 +1303,7 @@ function CardItem({
 			<CardButtons project={project} card={card} />
 			{acting.writing === card.number ? (
 				<CommentBox
-					label={`What should the developer change in #${card.number}?`}
+					label={SEND_BACK_PROMPT}
 					busyLabel={WORDS.send_back}
 					cancel={() => acting.write(null)}
 					send={(comment) => acting.sendBack(card.number, comment)}
@@ -1262,61 +1358,89 @@ function useDrag(
 
 /** A card that needs the owner's main action as a button, at every width:
  * Merge, primary on the first such card of the page and secondary after it,
- * or Done for a step of the owner, secondary; each beside a secondary Open.
+ * held with why under it by the rules Needs you holds it by, or Mark as
+ * done for a step of the owner, secondary; then Send back, secondary, for a
+ * card that can be sent back, held with why under it while the owner's
+ * GitHub link is missing or expired, and gone while its box is open; each
+ * beside a secondary Open. They are the components Needs you, a card's page,
+ * a feature's page and a step's page draw.
  * Both act through the same code as the menu. While Merge or Done is under
  * way, from the button or the menu, its button is busy and says what the
  * card's line says, "Merging…" or "Closing…", then "Updating…"; while any
  * other action is, they are disabled. Nothing for any other card. */
 function CardButtons({ project, card }: { project: string; card: BoardCard }) {
 	const acting = useActing();
+	const heldId = useId();
+	const sendHeldId = useId();
 	if (card.column !== "needs_you") return null;
 	const merge = mergeOf(card);
 	const done = card.actions.includes("done");
-	if (merge === null && !done) return null;
+	const sendBack = card.actions.includes("send_back");
+	if (merge === null && !done && !sendBack) return null;
 	const busy = acting.busy(card.number);
 	const doing = acting.doing(card.number);
 	const words = acting.pending(card.number) ?? undefined;
+	// Why each is held; one line when both are held for the same reason.
+	const mergeLine =
+		merge === null ? null : mergeHeld(acting.link, acting.stopped);
+	const sendLine = sendBack ? linkHeld(acting.link) : null;
 	const open = card.card
 		? () => navigate(cardPath(project, card.number))
 		: linkable(card.web_url)
 			? () => window.open(card.web_url, "_blank", "noreferrer")
 			: null;
 	return (
-		<div className={styles.cardButtons}>
-			{merge === null ? null : (
-				<Button
-					kind={acting.primaryMerge === card.number ? "primary" : "secondary"}
-					aria-label={`Merge #${card.number}`}
-					busy={doing === "merge"}
-					busyLabel={words}
-					disabled={busy && doing !== "merge"}
-					onClick={() => acting.confirm(card, merge)}
-				>
-					Merge
-				</Button>
+		<>
+			<div className={styles.cardButtons}>
+				{merge === null ? null : (
+					<MergeButton
+						primary={acting.primaryMerge === card.number}
+						link={acting.link}
+						stopped={acting.stopped}
+						heldId={heldId}
+						label={`Merge #${card.number}`}
+						busy={doing === "merge"}
+						busyLabel={words}
+						locked={busy && doing !== "merge"}
+						onPress={() => acting.confirm(card, merge)}
+					/>
+				)}
+				{sendBack && acting.writing !== card.number ? (
+					<SendBackButton
+						link={acting.link}
+						heldId={sendLine === mergeLine ? heldId : sendHeldId}
+						label={`Send back #${card.number}`}
+						busy={doing === "send_back"}
+						busyLabel={words}
+						locked={busy && doing !== "send_back"}
+						onPress={() => acting.write(card.number)}
+					/>
+				) : null}
+				{done ? (
+					<MarkDoneButton
+						kind="secondary"
+						label={`Mark as done #${card.number}`}
+						busy={doing === "done"}
+						busyLabel={words}
+						locked={busy && doing !== "done"}
+						onPress={() => acting.act(card.number, "done")}
+					/>
+				) : null}
+				{open === null ? null : (
+					<Button
+						kind="secondary"
+						aria-label={`Open #${card.number}`}
+						onClick={open}
+					>
+						Open
+					</Button>
+				)}
+			</div>
+			<HeldLine id={heldId} line={mergeLine} />
+			{sendLine === mergeLine ? null : (
+				<HeldLine id={sendHeldId} line={sendLine} />
 			)}
-			{done ? (
-				<Button
-					kind="secondary"
-					aria-label={`Done #${card.number}`}
-					busy={doing === "done"}
-					busyLabel={words}
-					disabled={busy && doing !== "done"}
-					onClick={() => acting.act(card.number, "done")}
-				>
-					Done
-				</Button>
-			) : null}
-			{open === null ? null : (
-				<Button
-					kind="secondary"
-					aria-label={`Open #${card.number}`}
-					onClick={open}
-				>
-					Open
-				</Button>
-			)}
-		</div>
+		</>
 	);
 }
 

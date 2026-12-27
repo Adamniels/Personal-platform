@@ -23,7 +23,7 @@ namespace DevFlow.Tests.Readings;
 /// <summary>
 /// Questions before starting: with the setting on, a card its reading found questions in is
 /// <c>needs_answers</c>, posts nothing on GitHub, and waits under "Questions before starting" on
-/// "Waiting for you"; with it off, the card goes on the reader's recommendations. Against the fake
+/// "Needs you"; with it off, the card goes on the reader's recommendations. Against the fake
 /// code host and a real Postgres, with the fake worker. See "Reading a card" under "Jobs" in
 /// devflow/README.md and in devflow/docs/devflow-architecture.md.
 /// </summary>
@@ -100,7 +100,7 @@ public sealed class QuestionsTests
             asked["questions"]!.AsArray().Select(question => ((string)question!["question"]!, (string)question["recommendation"]!, (string)question["why"]!)));
         Assert.Equal((int)before!["count"]! + 1, (int)list["count"]!);
         Assert.True((bool)(await Built.Get(jobs, "/devflow/api/attention")).Body!["attention"]!);
-        Assert.Equal((int)display!["waiting"]! + 1, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["waiting"]!);
+        Assert.Equal((int)display!["needs"]!["count"]! + 1, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["needs"]!["count"]!);
 
         // Its page says it waits for the answers, and shows the recommendations, not yet answers.
         var story = (await Story(jobs, 1))["reading"]!;
@@ -182,7 +182,7 @@ public sealed class QuestionsTests
         Assert.Equal(writes, jobs.Fake.Writes(User).Count);
     }
 
-    /// <summary>The card waiting for answers, as "Waiting for you" lists it.</summary>
+    /// <summary>The card waiting for answers, as "Needs you" lists it.</summary>
     internal static async Task<JsonNode> Asked(Jobs.Jobs jobs)
     {
         var (_, list) = await Built.Get(jobs, "/devflow/api/waiting");

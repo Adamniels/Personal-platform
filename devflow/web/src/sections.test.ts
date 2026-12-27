@@ -10,17 +10,17 @@ import {
 const ID = "0190a8f0-0000-7000-8000-000000000001";
 
 describe("the sections", () => {
-	test("the tabs are Waiting for you, Running now, Projects, Usage and history, Machines", () => {
+	test("the pages are Needs you, Running now, Projects, Usage, Machines", () => {
 		expect(
 			SECTIONS.map((section) => [section.key, section.label, section.path]),
 		).toEqual([
-			["waiting", "Waiting for you", "/devflow"],
+			["waiting", "Needs you", "/devflow"],
 			["running", "Running now", "/devflow/running"],
 			["projects", "Projects", "/devflow/projects"],
-			["usage", "Usage and history", "/devflow/usage"],
+			["usage", "Usage", "/devflow/usage"],
 			["machines", "Machines", "/devflow/machines"],
 		]);
-		// Usage and history has its own address, its period in the query.
+		// Usage has its own address, its period in the query.
 		expect(sectionAt("/devflow/usage")?.key).toBe("usage");
 		expect(sectionAt("/devflow/usage/")?.key).toBe("usage");
 		// Running now has its own address, a trailing slash aside.

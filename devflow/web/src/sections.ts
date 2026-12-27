@@ -1,7 +1,8 @@
 // Dev flow's sections, in the order of their tabs, each with its own address, and each showing its
-// own content, and a project's page, its settings page, and a card's page and a feature's page under
-// it, which sit under the Projects tab at their own addresses. The addresses the service answers with
-// the page are in src/DevFlow/Pages/PageEndpoints.cs, and the two change together.
+// own content; a project's page in three parts, its board, its workers and its settings, each at
+// its own address; and a card's page and a feature's page under it, all under the Projects page.
+// The addresses the service answers with the page are in src/DevFlow/Pages/PageEndpoints.cs, and
+// the two change together.
 
 export type Section = {
 	/** The tab's value. */
@@ -14,7 +15,7 @@ export type Section = {
 export const SECTIONS: readonly Section[] = [
 	{
 		key: "waiting",
-		label: "Waiting for you",
+		label: "Needs you",
 		path: "/devflow",
 	},
 	{
@@ -29,7 +30,7 @@ export const SECTIONS: readonly Section[] = [
 	},
 	{
 		key: "usage",
-		label: "Usage and history",
+		label: "Usage",
 		path: "/devflow/usage",
 	},
 	{
@@ -72,6 +73,54 @@ export function settingsAt(pathname: string): string | undefined {
 /** A project's settings page's address, under its project's. */
 export function settingsPath(id: string): string {
 	return `${projectPath(id)}/settings`;
+}
+
+const WORKERS_PAGE =
+	/^\/devflow\/projects\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/workers\/*$/i;
+
+/** The id of the project whose workers an address names, a trailing slash
+ * aside, or undefined when it names none. */
+export function workersAt(pathname: string): string | undefined {
+	return WORKERS_PAGE.exec(pathname)?.[1]?.toLowerCase();
+}
+
+/** A project's workers' address, under its project's. */
+export function workersPath(id: string): string {
+	return `${projectPath(id)}/workers`;
+}
+
+/** The three parts of a project's page, each a tab under its header with
+ * its own address: the board at the project's own, its workers and its
+ * settings under it. */
+export type ProjectTab = "board" | "workers" | "settings";
+
+export const PROJECT_TABS: readonly { key: ProjectTab; label: string }[] = [
+	{ key: "board", label: "Board" },
+	{ key: "workers", label: "Workers" },
+	{ key: "settings", label: "Settings" },
+];
+
+/** The project and the part of its page an address names, or undefined when
+ * it names none. */
+export function projectTabAt(
+	pathname: string,
+): { id: string; tab: ProjectTab } | undefined {
+	const board = projectAt(pathname);
+	if (board) return { id: board, tab: "board" };
+	const workers = workersAt(pathname);
+	if (workers) return { id: workers, tab: "workers" };
+	const settings = settingsAt(pathname);
+	if (settings) return { id: settings, tab: "settings" };
+	return undefined;
+}
+
+/** The address of a part of a project's page. */
+export function projectTabPath(id: string, tab: ProjectTab): string {
+	return tab === "board"
+		? projectPath(id)
+		: tab === "workers"
+			? workersPath(id)
+			: settingsPath(id);
 }
 
 const CARD_PAGE =

@@ -42,6 +42,7 @@ public sealed class AgentLevelTests
         "GET /devflow/api/projects/{id:guid}/runs/{run:guid}/log",
         "GET /devflow/api/projects/{id:guid}/schedules",
         "GET /devflow/api/projects/{id:guid}/settings",
+        "GET /devflow/api/projects/{id:guid}/steps/{number:int}",
         "GET /devflow/api/projects/{id:guid}/workers",
         "GET /devflow/api/running",
         "GET /devflow/api/status",

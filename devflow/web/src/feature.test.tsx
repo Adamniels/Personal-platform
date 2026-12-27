@@ -10,10 +10,11 @@ import {
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "./api/client";
 import { App } from "./app";
-import type { DecisionAnswer, FeatureApi, FeatureStory } from "./feature";
-import { checkout, NOT_ANSWERED } from "./feature";
+import type { FeatureApi, FeatureStory } from "./feature";
+import { checkout } from "./feature";
 import own from "./feature.module.css";
 import type { FeatureMergeConfirmation } from "./feature-merge";
+import { path } from "./menu.testing";
 import type { RunLogPage } from "./run-log";
 import { cardPath, featureAt, featurePath } from "./sections";
 import type { Status } from "./status";
@@ -62,6 +63,7 @@ function story(overrides: Partial<FeatureStory> = {}): FeatureStory {
 					{
 						run_id: RUN,
 						position: 1,
+						question: null,
 						chosen: "Round amounts to `0.5 kg`",
 						alternative: "0.1 kg, as the old plan showed",
 						why: "A scale in a stable is not finer than that",
@@ -90,6 +92,7 @@ function story(overrides: Partial<FeatureStory> = {}): FeatureStory {
 		runs: [],
 		tokens: 0,
 		cache_reads: 0,
+		owner_steps: [],
 		reviews: [],
 		run_now: { outside_schedule: false, something_to_run: true, on: false },
 		...overrides,
@@ -108,17 +111,10 @@ function open(api: Partial<FeatureApi> = {}) {
 	window.history.pushState(null, "", featurePath(PROJECT, 38));
 	const feature: FeatureApi = {
 		loadFeature: vi.fn(() => Promise.resolve(story())),
-		answerFine: vi.fn(() =>
-			Promise.resolve<DecisionAnswer>({
-				answer: "fine",
-				answered_at: "2026-11-20T09:30:00+00:00",
-			}),
-		),
 		loadFeatureMerge: vi.fn(() => Promise.reject(new Error("not offered"))),
 		mergeFeature: vi.fn(() => Promise.resolve()),
 		sendBack: vi.fn(() => Promise.resolve()),
 		sendBackCard: vi.fn(() => Promise.resolve()),
-		sendBackDecision: vi.fn(() => Promise.resolve()),
 		runFeatureAgain: vi.fn(() => Promise.resolve()),
 		runNow: vi.fn(() => Promise.resolve()),
 		backToSchedule: vi.fn(() => Promise.resolve()),
@@ -169,7 +165,7 @@ async function everyReviewAndRound(): Promise<HTMLElement> {
  * caption, its title, its reason and its links. */
 async function header(): Promise<HTMLElement> {
 	const title = await screen.findByRole("heading", {
-		level: 2,
+		level: 1,
 		name: "Feeding plan, version 2",
 	});
 	const found = title.closest("header");
@@ -178,7 +174,7 @@ async function header(): Promise<HTMLElement> {
 }
 
 describe("a feature's page", () => {
-	test("is under the Projects tab, at its own address", () => {
+	test("is under the Projects page, at its own address", () => {
 		expect(featureAt(`/devflow/projects/${PROJECT}/features/38`)).toEqual({
 			project: PROJECT,
 			number: 38,
@@ -202,9 +198,6 @@ describe("a feature's page", () => {
 			await screen.findByRole("heading", { name: "Feeding plan, version 2" }),
 		).toBeTruthy();
 		expect(api.loadFeature).toHaveBeenCalledWith(PROJECT, 38);
-		expect(
-			screen.getByRole("tab", { name: "Projects", selected: true }),
-		).toBeTruthy();
 		expect(within(await header()).getByText("Building")).toBeTruthy();
 		expect(screen.queryByRole("link", { name: /Pull request/ })).toBeNull();
 
@@ -219,13 +212,11 @@ describe("a feature's page", () => {
 		expect(decision.textContent).toContain("#39 · Plan model and its rules");
 		expect(decision.textContent).toContain("Round amounts to 0.5 kg");
 		expect(within(decision).getByText("0.5 kg").tagName).toBe("CODE");
-		expect(decision.textContent).toContain(
-			"Instead of 0.1 kg, as the old plan showed",
+		// One row that opens its page under Needs you, where it is answered.
+		expect(within(decision).getByRole("link").getAttribute("href")).toBe(
+			`/devflow?item=decision/${PROJECT}/39/${RUN}/1`,
 		);
-		expect(decision.textContent).toContain(
-			"Because A scale in a stable is not finer than that",
-		);
-		expect(decision.textContent).toContain("Reviewer: Agrees.");
+		expect(within(decision).queryByRole("button")).toBeNull();
 
 		// The branch with the command to check it out.
 		const branch = screen.getByRole("region", { name: "Check out the branch" });
@@ -233,7 +224,11 @@ describe("a feature's page", () => {
 		expect(checkout(BRANCH)).toBe(
 			`git fetch origin ${BRANCH} && git switch ${BRANCH}`,
 		);
-		expect(screen.getByText("head abc1234")).toBeTruthy();
+		expect(
+			within(
+				screen.getByRole("article", { name: "Issue, pull request and head" }),
+			).getByText("abc1234"),
+		).toBeTruthy();
 
 		// The screenshots by card, read through the card's route.
 		const shots = screen.getByRole("region", { name: "Screenshots of #39" });
@@ -269,35 +264,18 @@ describe("a feature's page", () => {
 		expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
 	});
 
-	test("answers a decision fine as it is", async () => {
-		const api = open();
-		fireEvent.click(
-			await screen.findByRole("button", { name: /^Fine as it is/ }),
-		);
-
-		await waitFor(() =>
-			expect(api.answerFine).toHaveBeenCalledWith(PROJECT, 38, RUN, 1),
-		);
-		const wants = screen.getByRole("article", {
+	test("a decision opens its page under Needs you, the one place it is answered", async () => {
+		open();
+		const wants = await screen.findByRole("article", {
 			name: "What the agents want you to know",
 		});
-		await waitFor(() => expect(within(wants).queryByRole("button")).toBeNull());
-		expect(within(wants).getByText("Fine as it is")).toBeTruthy();
-		expect(within(wants).queryByText("Needs you")).toBeNull();
-	});
+		expect(within(wants).queryAllByRole("button")).toHaveLength(0);
 
-	test("an answer that fails says so and reads the page again", async () => {
-		const loadFeature = vi.fn(() => Promise.resolve(story()));
-		open({
-			loadFeature,
-			answerFine: () => Promise.reject(new Error("409")),
-		});
-		fireEvent.click(
-			await screen.findByRole("button", { name: /^Fine as it is/ }),
+		fireEvent.click(within(wants).getByRole("link", { name: /Round amounts/ }));
+		expect(window.location.pathname).toBe("/devflow");
+		expect(new URLSearchParams(window.location.search).get("item")).toBe(
+			`decision/${PROJECT}/39/${RUN}/1`,
 		);
-
-		expect((await screen.findByRole("alert")).textContent).toBe(NOT_ANSWERED);
-		expect(loadFeature).toHaveBeenCalledTimes(2);
 	});
 
 	test("an answered decision shows its answer and asks nothing", async () => {
@@ -315,7 +293,7 @@ describe("a feature's page", () => {
 		});
 		expect(within(wants).queryByRole("button")).toBeNull();
 		expect(within(wants).queryByText("Needs you")).toBeNull();
-		expect(within(wants).getByText("Fine as it is")).toBeTruthy();
+		expect(within(wants).getByText("Kept")).toBeTruthy();
 	});
 
 	test("a feature before its branch, with a pull request, and without decisions", async () => {
@@ -693,7 +671,7 @@ describe("a feature's page", () => {
 		expect(await screen.findByText("There is no such feature")).toBeTruthy();
 		expect(
 			screen
-				.getByRole("link", { name: "Back to the project" })
+				.getByRole("link", { name: "Go to the project" })
 				.getAttribute("href"),
 		).toBe(`/devflow/projects/${PROJECT}`);
 	});
@@ -877,7 +855,12 @@ describe("running a feature outside its schedule", () => {
 					}),
 				),
 		});
-		expect(await screen.findByText("Feeding plan, version 2")).toBeTruthy();
+		expect(
+			await screen.findByRole("heading", {
+				level: 1,
+				name: "Feeding plan, version 2",
+			}),
+		).toBeTruthy();
 		expect(screen.queryByRole("button", { name: "Run now anyway" })).toBeNull();
 		cleanup();
 
@@ -893,7 +876,12 @@ describe("running a feature outside its schedule", () => {
 					}),
 				),
 		});
-		expect(await screen.findByText("Feeding plan, version 2")).toBeTruthy();
+		expect(
+			await screen.findByRole("heading", {
+				level: 1,
+				name: "Feeding plan, version 2",
+			}),
+		).toBeTruthy();
 		expect(screen.queryByRole("button", { name: "Run now anyway" })).toBeNull();
 		expect(
 			screen.queryByText(
@@ -995,7 +983,7 @@ describe("sending a card back", () => {
 			await screen.findByRole("button", { name: "Send back #39" }),
 		);
 		fireEvent.change(
-			screen.getByLabelText("What should the developer change in #39?"),
+			screen.getByLabelText("What should the developer change?"),
 			{ target: { value: "Round to 0.25 kg." } },
 		);
 		fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -1010,7 +998,7 @@ describe("sending a card back", () => {
 		// The page is read again, so it shows the card queued.
 		await waitFor(() => expect(loadFeature).toHaveBeenCalledTimes(2));
 		expect(
-			screen.queryByLabelText("What should the developer change in #39?"),
+			screen.queryByLabelText("What should the developer change?"),
 		).toBeNull();
 	});
 
@@ -1035,9 +1023,7 @@ describe("sending a card back", () => {
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Send back #39" }),
 		);
-		const box = screen.getByLabelText(
-			"What should the developer change in #39?",
-		);
+		const box = screen.getByLabelText("What should the developer change?");
 		fireEvent.change(box, { target: { value: "Round to 0.25 kg." } });
 		fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
@@ -1047,54 +1033,10 @@ describe("sending a card back", () => {
 		expect(
 			(
 				screen.getByLabelText(
-					"What should the developer change in #39?",
+					"What should the developer change?",
 				) as HTMLTextAreaElement
 			).value,
 		).toBe("Round to 0.25 kg.");
-	});
-
-	test("sends a decision's card back with my comment", async () => {
-		const sendBackDecision = vi.fn(() => Promise.resolve());
-		open({ sendBackDecision });
-
-		const wants = await screen.findByRole("article", {
-			name: "What the agents want you to know",
-		});
-		fireEvent.click(
-			within(wants).getByRole("button", { name: /^Send back #39:/ }),
-		);
-		fireEvent.change(
-			within(wants).getByLabelText("What should the developer change in #39?"),
-			{ target: { value: "Keep 0.1 kg." } },
-		);
-		fireEvent.click(within(wants).getByRole("button", { name: "Send" }));
-
-		await waitFor(() =>
-			expect(sendBackDecision).toHaveBeenCalledWith(
-				PROJECT,
-				38,
-				RUN,
-				1,
-				"Keep 0.1 kg.",
-			),
-		);
-	});
-
-	test("a decision of a card not landed is only answered fine", async () => {
-		const building = story();
-		const first = building.cards[0];
-		if (first) first.can_send_back = false;
-		open({ loadFeature: () => Promise.resolve(building) });
-
-		const wants = await screen.findByRole("article", {
-			name: "What the agents want you to know",
-		});
-		expect(
-			within(wants).getByRole("button", { name: /^Fine as it is/ }),
-		).toBeTruthy();
-		expect(
-			within(wants).queryByRole("button", { name: /^Send back/ }),
-		).toBeNull();
 	});
 
 	test("a decision sent back says so", async () => {
@@ -1200,7 +1142,7 @@ describe("merging the feature", () => {
 		});
 
 		const feature = within(
-			await screen.findByRole("article", { name: "Merging into main" }),
+			await screen.findByRole("article", { name: "The way to done" }),
 		);
 		fireEvent.click(feature.getByRole("button", { name: "Merge into main" }));
 
@@ -1354,12 +1296,10 @@ describe("merging the feature", () => {
 				}}
 				feature={{
 					loadFeature: () => Promise.resolve(ready()),
-					answerFine: () => new Promise(() => {}),
 					loadFeatureMerge: () => Promise.resolve(confirmation()),
 					mergeFeature: () => Promise.resolve(),
 					sendBack: () => new Promise(() => {}),
 					sendBackCard: () => new Promise(() => {}),
-					sendBackDecision: () => new Promise(() => {}),
 					runFeatureAgain: () => new Promise(() => {}),
 					runNow: () => Promise.resolve(),
 					backToSchedule: () => Promise.resolve(),
@@ -1377,15 +1317,22 @@ describe("merging the feature", () => {
 			lineId === null ? null : document.getElementById(lineId),
 		).toHaveProperty(
 			"textContent",
-			"Link GitHub on the Projects tab to merge or comment as yourself.",
+			"Link GitHub on the Projects page to merge or comment as yourself.",
 		);
-		// Sending the feature back, beside it, points at the same line rather
-		// than saying it twice.
+		// Sending the feature back, beside the way to done rather than beside
+		// the merge, says the same line under itself.
 		const sendBack = screen.getByRole("button", {
 			name: "Send the whole feature back",
 		});
 		expect(sendBack).toHaveProperty("disabled", true);
-		expect(sendBack.getAttribute("aria-describedby")).toBe(lineId);
+		const backLine = sendBack.getAttribute("aria-describedby");
+		expect(backLine).not.toBe(lineId);
+		expect(
+			backLine === null ? null : document.getElementById(backLine),
+		).toHaveProperty(
+			"textContent",
+			"Link GitHub on the Projects page to merge or comment as yourself.",
+		);
 	});
 
 	test("a decision confirmed by merging says so", async () => {
@@ -1467,116 +1414,552 @@ function run(overrides: Partial<Run> = {}): Run {
 	};
 }
 
-describe("the page puts merging and the decisions first", () => {
-	test("the merge card shows CI, the review and the decisions as tiles with Merge into main as the primary", async () => {
+/** Every card of the feature in, its decision still open unless answered. */
+function allIn(overrides: Partial<FeatureStory> = {}): FeatureStory {
+	const built = story(overrides);
+	for (const card of built.cards) {
+		card.state = "done";
+		card.can_send_back = true;
+	}
+	return built;
+}
+
+/** The feature's decision answered. */
+function answered(feature: FeatureStory): FeatureStory {
+	const decision = feature.cards[0]?.decisions[0];
+	if (decision)
+		decision.answer = {
+			answer: "fine",
+			answered_at: "2026-11-20T09:30:00+00:00",
+		};
+	return feature;
+}
+
+/** Ready to merge, every card in and the whole feature approved. */
+const offered = (overrides: Partial<FeatureStory> = {}) =>
+	allIn({
+		state: "ready",
+		pull_request: {
+			number: 51,
+			url: "https://github.com/Adamniels/Fodr/pull/51",
+		},
+		merge: { into: "main", head_commit: COMMIT },
+		reviews: [review()],
+		...overrides,
+	});
+
+/** The way to done as the page draws it: each step's state, who has it
+ * while it is current, and what it says. */
+async function way(): Promise<{
+	list: HTMLElement;
+	steps: HTMLElement[];
+	marks: [string | undefined, string | undefined, string][];
+}> {
+	const list = await screen.findByRole("list", { name: "The way to done" });
+	const steps = within(list).getAllByRole("listitem");
+	return {
+		list,
+		steps,
+		marks: steps.map((step) => [
+			step.dataset.state,
+			step.dataset.holder,
+			step.textContent ?? "",
+		]),
+	};
+}
+
+/** The current step. */
+async function current(): Promise<HTMLElement> {
+	const { steps } = await way();
+	const found = steps.find((step) => step.dataset.state === "current");
+	if (found === undefined) throw new Error("a step is current");
+	return found;
+}
+
+describe("the way to done", () => {
+	test("the way to done names each step and marks the current one", async () => {
+		const cases: {
+			name: string;
+			feature: FeatureStory;
+			steps: [string, string | undefined, string][];
+			line: string;
+		}[] = [
+			{
+				name: "being built",
+				feature: story(),
+				steps: [
+					["current", "agent", "Built"],
+					["to-come", undefined, "Checked and reviewed"],
+					["to-come", undefined, "Your decisions"],
+					["to-come", undefined, "Merge into main"],
+				],
+				line: "Being built. 1 of 2 cards are in. Building: #40 The plan page.",
+			},
+			{
+				name: "being reviewed",
+				feature: allIn({ state: "reviewing" }),
+				steps: [
+					["done", undefined, "Built"],
+					["current", "agent", "Checked and reviewed"],
+					["to-come", undefined, "Your decisions"],
+					["to-come", undefined, "Merge into main"],
+				],
+				line: "Built, and being checked. CI has not passed on its head yet, and the whole feature is not reviewed yet.",
+			},
+			{
+				name: "with open decisions",
+				feature: offered(),
+				steps: [
+					["done", undefined, "Built"],
+					["done", undefined, "Checked and reviewed"],
+					["current", "you", "Your decisions"],
+					["to-come", undefined, "Merge into main"],
+				],
+				line: "Built and approved. 1 decision is left before you can merge it.",
+			},
+			{
+				name: "ready",
+				feature: answered(offered()),
+				steps: [
+					["done", undefined, "Built"],
+					["done", undefined, "Checked and reviewed"],
+					["done", undefined, "Your decisions"],
+					["current", "you", "Merge into main"],
+				],
+				line: "Built and approved. It is ready for you to merge into main.",
+			},
+			{
+				name: "merged with a step left",
+				feature: answered(
+					allIn({
+						state: "merged",
+						reviews: [review()],
+						owner_steps: [
+							{ number: 77, title: "Tell the family", done: false },
+						],
+					}),
+				),
+				steps: [
+					["done", undefined, "Built"],
+					["done", undefined, "Checked and reviewed"],
+					["done", undefined, "Your decisions"],
+					["done", undefined, "Merge into main"],
+					["current", "you", "Tell the family"],
+				],
+				line: "Merged into main. One step is left for you: Tell the family.",
+			},
+			{
+				name: "done",
+				feature: answered(
+					allIn({
+						state: "merged",
+						reviews: [review()],
+						owner_steps: [{ number: 77, title: "Tell the family", done: true }],
+					}),
+				),
+				steps: [
+					["done", undefined, "Built"],
+					["done", undefined, "Checked and reviewed"],
+					["done", undefined, "Your decisions"],
+					["done", undefined, "Merge into main"],
+					["done", undefined, "Tell the family"],
+				],
+				line: "Merged into main, and every step is done.",
+			},
+		];
+		for (const each of cases) {
+			open({ loadFeature: () => Promise.resolve(each.feature) });
+			const { marks } = await way();
+			expect(
+				marks.map(([state, holder]) => [state, holder]),
+				each.name,
+			).toEqual(each.steps.map(([state, holder]) => [state, holder]));
+			marks.forEach(([, , text], at) => {
+				expect(text, each.name).toContain(each.steps[at]?.[2]);
+			});
+			// The header's line says what the current step is about.
+			expect(
+				within(await header()).getByText(each.line),
+				each.name,
+			).toBeTruthy();
+			// The current step's aria and its status; the others say theirs.
+			const now = (await way()).steps.filter(
+				(step) => step.getAttribute("aria-current") === "step",
+			);
+			expect(now, each.name).toHaveLength(each.name === "done" ? 0 : 1);
+			cleanup();
+		}
+	});
+
+	test("says how many cards are in, CI and the review in one sentence, and how many decisions are left", async () => {
 		open({
 			loadFeature: () =>
-				Promise.resolve({
-					...ready(),
-					reason: "Every card has landed, and the review approved it.",
-					reviews: [review()],
-				}),
+				Promise.resolve(
+					offered({
+						reviews: [
+							review({
+								verdict: "changes",
+								findings: [
+									{
+										blocking: true,
+										file: "src/plan.ts",
+										line: 3,
+										what: "Rounds twice",
+										why: "",
+									},
+								],
+							}),
+						],
+					}),
+				),
 		});
-
-		// The header: the state and the mono caption, the title as the page
-		// title, the reason, and the links.
-		const title = await screen.findByRole("heading", {
-			level: 2,
-			name: "Feeding plan, version 2",
-		});
-		const header = title.closest("header") as HTMLElement;
-		expect(within(header).getByText("Ready for you")).toBeTruthy();
+		const { steps } = await way();
+		expect(steps[0]?.textContent).toContain("2 of 2 cards are in");
+		expect(steps[1]?.textContent).toContain(
+			"CI passed, and the review asked for changes, 1 open finding.",
+		);
+		expect(steps[2]?.textContent).toContain("1 of 1 is left");
 		expect(
-			within(header).getByText("ADAMNIELS/FODR · FEATURE #38 · 2 CARDS"),
+			within(await header()).getByText(/^Built and checked\./),
 		).toBeTruthy();
-		expect(
-			within(header).getByText(
-				"Every card has landed, and the review approved it.",
-			),
-		).toBeTruthy();
-		expect(
-			within(header)
-				.getByRole("link", { name: "Pull request #51" })
-				.getAttribute("href"),
-		).toBe("https://github.com/Adamniels/Fodr/pull/51");
-		expect(
-			within(header).getByRole("link", { name: "Issue #38" }),
-		).toBeTruthy();
+	});
 
-		// The merge card, mine, with the head it merges and three tiles.
-		const merging = screen.getByRole("article", { name: "Merging into main" });
-		expect(within(merging).getByText("Needs you")).toBeTruthy();
-		expect(within(merging).getByText("head abc1234")).toBeTruthy();
-		const tiles = within(
-			within(merging).getByRole("list", { name: "At a glance" }),
-		).getAllByRole("listitem");
-		expect(tiles.map((tile) => tile.textContent)).toEqual([
-			"CIPassedon abc1234",
-			"The review of the whole featureApprovedcovers the head · 0 open",
-			"Decisions for you0 of 1 answeredbelow",
-		]);
+	test("a feature past its building has Built done, saying nothing of a card left behind", async () => {
+		open({ loadFeature: () => Promise.resolve(ready()) });
+		const { steps } = await way();
+		expect(steps[0]?.dataset.state).toBe("done");
+		expect(steps[0]?.textContent).toContain("1 of 2 cards are in");
+		expect(steps[0]?.textContent).not.toContain("#40");
+	});
 
-		// Merge into main, the page's one primary, then the whole feature sent
-		// back as a secondary, and what merging confirms.
+	test("leaves out Your decisions when there never was one", async () => {
+		const none = offered();
+		for (const card of none.cards) card.decisions = [];
+		open({ loadFeature: () => Promise.resolve(none) });
+		const { marks } = await way();
+		expect(marks.map(([, , text]) => text)).not.toContainEqual(
+			expect.stringContaining("Your decisions"),
+		);
+		expect(marks.map(([state]) => state)).toEqual(["done", "done", "current"]);
+	});
+
+	test("only the current step has a button", async () => {
+		// Open decisions: "Answer the next one", the primary, to the first open
+		// decision's page.
+		open({ loadFeature: () => Promise.resolve(answered(offered())) });
+		const merging = await current();
+		const { steps } = await way();
+		for (const step of steps.filter((each) => each !== merging))
+			expect(within(step).queryAllByRole("button")).toEqual([]);
 		const merge = within(merging).getByRole("button", {
 			name: "Merge into main",
 		});
 		expect(merge.className).toMatch(/primary/);
+		expect(within(merging).getAllByRole("button")).toEqual([merge]);
+		cleanup();
+
+		// A step of the owner's after the merge: "Show me how", to its page.
+		open({
+			loadFeature: () =>
+				Promise.resolve(
+					answered(
+						allIn({
+							state: "merged",
+							owner_steps: [
+								{ number: 77, title: "Tell the family", done: false },
+							],
+						}),
+					),
+				),
+		});
+		const step = await current();
+		for (const each of (await way()).steps.filter((one) => one !== step))
+			expect(within(each).queryAllByRole("button")).toEqual([]);
+		fireEvent.click(within(step).getByRole("button", { name: "Show me how" }));
+		expect(window.location.pathname).toBe("/devflow");
+		expect(new URLSearchParams(window.location.search).get("item")).toBe(
+			`step/${PROJECT}/77`,
+		);
+	});
+
+	test("with decisions open, Answer the next one is the primary and the merge a secondary beside what it confirms", async () => {
+		open({ loadFeature: () => Promise.resolve(offered()) });
+		const decisions = await current();
+		const answer = within(decisions).getByRole("button", {
+			name: "Answer the next one",
+		});
+		expect(answer.className).toMatch(/primary/);
 		expect(
 			screen
 				.getAllByRole("button")
 				.filter((button) => /primary/.test(button.className)),
-		).toEqual([merge]);
-		const back = within(merging).getByRole("button", {
-			name: "Send the whole feature back",
+		).toEqual([answer]);
+		const { steps } = await way();
+		const mergeStep = steps[3] as HTMLElement;
+		const merge = within(mergeStep).getByRole("button", {
+			name: "Merge into main",
 		});
-		expect(back.className).not.toMatch(/primary/);
-		expect(merge.compareDocumentPosition(back)).toBe(
-			Node.DOCUMENT_POSITION_FOLLOWING,
-		);
+		expect(merge.className).toMatch(/secondary/);
 		expect(
-			within(merging).getByText(
+			within(mergeStep).getByText(
 				"Merging confirms 1 decision you have not answered.",
 			),
 		).toBeTruthy();
 
-		// The merge card comes before the decisions and the cards.
+		fireEvent.click(answer);
+		expect(window.location.pathname).toBe("/devflow");
+		expect(new URLSearchParams(window.location.search).get("item")).toBe(
+			`decision/${PROJECT}/39/${RUN}/1`,
+		);
+	});
+
+	test("a feature that waits for an agent has no button", async () => {
+		for (const feature of [
+			story(),
+			allIn({ state: "reviewing" }),
+			allIn({ state: "fixing" }),
+		]) {
+			open({ loadFeature: () => Promise.resolve(feature) });
+			const step = await current();
+			expect(step.dataset.holder).toBe("agent");
+			expect(
+				within(step).getByText(/^(Building|Reviewing|Fixing)$/),
+			).toBeTruthy();
+			expect(within((await way()).list).queryAllByRole("button")).toEqual([]);
+			cleanup();
+		}
+	});
+
+	test("a failed CI or a stopped card shows on its step", async () => {
+		// CI that failed for good on the head: on "Checked and reviewed", in
+		// the danger colours, with why in words and the item that acts on it.
+		open({
+			loadFeature: () =>
+				Promise.resolve(
+					allIn({
+						state: "waiting_for_owner",
+						reason: "CI failed on its head",
+						ci_failures: [
+							{
+								commit: COMMIT,
+								read_at: "2026-11-21T09:00:00+00:00",
+								current: true,
+								jobs: [
+									{
+										name: "web",
+										url: null,
+										lines: "src/plan.ts: Expected 0.5\n",
+										recognised: true,
+										answer: null,
+									},
+								],
+							},
+						],
+					}),
+				),
+		});
+		let step = await current();
+		expect(step.textContent).toContain("Checked and reviewed");
+		expect(step.dataset.holder).toBe("stopped");
+		expect(within(step).getByText("CI failed")).toBeTruthy();
+		expect(
+			within(step).getByRole("region", { name: "Why CI failed" }).textContent,
+		).toContain("src/plan.ts: Expected 0.5");
+		expect(
+			within(step)
+				.getByRole("link", { name: "Open it under Needs you" })
+				.getAttribute("href"),
+		).toBe(`/devflow?item=feature/${PROJECT}/38`);
+		expect(
+			within(await header()).getByText("Built, but CI failed on its head."),
+		).toBeTruthy();
+		cleanup();
+
+		// A stopped card: on "Built", with its reason and its item.
+		const stopped = story();
+		const second = stopped.cards[1];
+		if (second) {
+			second.state = "stopped";
+			second.reason = "The worker ran out of time";
+		}
+		open({ loadFeature: () => Promise.resolve(stopped) });
+		step = await current();
+		expect(step.textContent).toContain("Built");
+		expect(step.dataset.holder).toBe("stopped");
+		expect(step.textContent).toContain(
+			"#40 The plan page stopped: The worker ran out of time",
+		);
+		expect(
+			within(step).getByRole("link", { name: "Open #40" }).getAttribute("href"),
+		).toBe(`/devflow?item=card/${PROJECT}/40`);
+	});
+
+	test("a held card holds Built back without asking for the owner", async () => {
+		// A held card is no item under Needs you, so the way says it is held
+		// and neither says "Needs you" nor links to an item that is not there.
+		const held = story();
+		const second = held.cards[1];
+		if (second) {
+			second.state = "held";
+			second.reason = "It carries the label devflow-hold";
+		}
+		open({ loadFeature: () => Promise.resolve(held) });
+		const step = await current();
+		expect(step.textContent).toContain("Built");
+		expect(step.dataset.holder).toBe("agent");
+		expect(step.textContent).toContain(
+			"#40 The plan page is held: It carries the label devflow-hold",
+		);
+		expect(within(step).getByText("Held")).toBeTruthy();
+		expect(within(step).queryByText("Needs you")).toBeNull();
+		expect(within(step).queryAllByRole("link")).toEqual([]);
+		expect(within(step).queryAllByRole("button")).toEqual([]);
+	});
+
+	test("an owner's step between the cards is current on Built, with Show me how", async () => {
+		const between = story();
+		const second = between.cards[1];
+		if (second) second.state = "owner_step";
+		open({ loadFeature: () => Promise.resolve(between) });
+		const step = await current();
+		expect(step.dataset.holder).toBe("you");
+		expect(step.textContent).toContain(
+			"#40 The plan page is your step before the next card.",
+		);
+		fireEvent.click(within(step).getByRole("button", { name: "Show me how" }));
+		expect(window.location.pathname).toBe("/devflow");
+		expect(new URLSearchParams(window.location.search).get("item")).toBe(
+			`step/${PROJECT}/40`,
+		);
+	});
+
+	test("the technical details are folded and hold what the page had", async () => {
+		open({
+			loadFeature: () =>
+				Promise.resolve(
+					offered({
+						tokens: 2307,
+						cache_reads: 90000,
+						runs: [run()],
+						rounds: [],
+						ci_failures: [
+							{
+								commit: `def5678${"0".repeat(33)}`,
+								read_at: "2026-11-20T09:00:00+00:00",
+								current: false,
+								jobs: [
+									{
+										name: "web",
+										url: null,
+										lines: "an older failure\n",
+										recognised: true,
+										answer: null,
+									},
+								],
+							},
+						],
+					}),
+				),
+		});
+		await way();
+		const fold = screen
+			.getByText("Technical details")
+			.closest("details") as HTMLDetailsElement;
+		expect(fold.open).toBe(false);
+		const details = within(fold);
+		// The issue and the pull request, the head, and the tokens.
+		expect(
+			details.getByRole("link", { name: "Issue #38" }).getAttribute("href"),
+		).toBe("https://github.com/Adamniels/Fodr/issues/38");
+		expect(
+			details
+				.getByRole("link", { name: "Pull request #51" })
+				.getAttribute("href"),
+		).toBe("https://github.com/Adamniels/Fodr/pull/51");
+		expect(
+			within(
+				details.getByRole("article", { name: "Issue, pull request and head" }),
+			).getByText("abc1234"),
+		).toBeTruthy();
+		expect(details.getByText("2,307 tokens · 90,000 cache reads")).toBeTruthy();
+		// The branch with its command, the reviews and rounds, its own runs
+		// with their logs, and why CI failed on an older head.
+		expect(
+			details.getByRole("region", { name: "Check out the branch" }).textContent,
+		).toContain(checkout(BRANCH));
+		expect(
+			details.getByRole("article", { name: "Reviews and rounds" }),
+		).toBeTruthy();
+		const runs = details.getByRole("article", { name: "Its own runs" });
+		expect(within(runs).getByText("Review of the feature")).toBeTruthy();
+		expect(
+			within(runs).getByRole("button", { name: "Show why CI failed" }),
+		).toBeTruthy();
+		// None of it stands outside the fold.
+		const outside = (name: string) =>
+			screen
+				.queryAllByRole("article", { name })
+				.filter((panel) => !fold.contains(panel));
+		expect(outside("The branch")).toEqual([]);
+		expect(outside("Reviews and rounds")).toEqual([]);
+		expect(outside("Its own runs")).toEqual([]);
+	});
+
+	test("beside the way to done: the cards, the decisions, the pictures, and Send the whole feature back, a ghost, last", async () => {
+		open({
+			loadFeature: () =>
+				Promise.resolve({
+					...offered(),
+					reason: "Every card has landed, and the review approved it.",
+				}),
+		});
+		const header = (
+			await screen.findByRole("heading", {
+				level: 1,
+				name: "Feeding plan, version 2",
+			})
+		).closest("header") as HTMLElement;
+		expect(within(header).getByText("Ready for you")).toBeTruthy();
+		expect(path()).toEqual([
+			["Projects", "/devflow/projects"],
+			["Fodr", `/devflow/projects/${PROJECT}`],
+			["Feeding plan, version 2", null],
+		]);
+		const reason = screen.getByText(
+			"Every card has landed, and the review approved it.",
+		);
+		expect(
+			header.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+
+		const wayPanel = screen.getByRole("article", { name: "The way to done" });
+		const cards = screen.getByRole("article", { name: "Cards" });
 		const wants = screen.getByRole("article", {
 			name: "What the agents want you to know",
 		});
-		const cards = screen.getByRole("article", { name: "Cards" });
-		expect(merging.compareDocumentPosition(wants)).toBe(
-			Node.DOCUMENT_POSITION_FOLLOWING,
-		);
-		expect(wants.compareDocumentPosition(cards)).toBe(
-			Node.DOCUMENT_POSITION_FOLLOWING,
-		);
-	});
-
-	test("without the offer the merge card shows its tiles and no Merge", async () => {
-		open();
-
-		const merging = await screen.findByRole("article", {
-			name: "Merging into main",
+		const shots = screen.getByRole("article", { name: "Screenshots" });
+		const back = screen.getByRole("button", {
+			name: "Send the whole feature back",
 		});
-		expect(within(merging).queryByText("Needs you")).toBeNull();
-		expect(within(merging).getByText("head abc1234")).toBeTruthy();
-		const tiles = within(
-			within(merging).getByRole("list", { name: "At a glance" }),
-		).getAllByRole("listitem");
-		expect(tiles.map((tile) => tile.textContent)).toEqual([
-			"CINot passedmerging waits for it",
-			"The review of the whole featureNot reviewednot yet",
-			"Decisions for you0 of 1 answeredbelow",
-		]);
-		expect(screen.queryByRole("button", { name: /^Merge into/ })).toBeNull();
+		expect(back.className).toMatch(/ghost/);
+		const order = [wayPanel, cards, wants, shots, back];
+		order.slice(1).forEach((each, at) => {
+			expect(
+				(order[at] as HTMLElement).compareDocumentPosition(each) &
+					Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
+		});
+		// Nothing the page shows comes after it but the fold.
 		expect(
-			screen.queryByRole("button", { name: "Send the whole feature back" }),
-		).toBeNull();
-		expect(screen.queryByText(/^Merging confirms/)).toBeNull();
+			(back.compareDocumentPosition(screen.getByText("Technical details")) &
+				Node.DOCUMENT_POSITION_FOLLOWING) >
+				0,
+		).toBe(true);
 	});
+});
 
-	test("an open decision shows its card, the chosen, instead, because and the reviewer, with Fine as it is and Send back; an answered one is one line", async () => {
+describe("the decisions, the cards and the side column", () => {
+	test("an open decision is an inset row with its card, what heads it and Decide, opening its page; an answered one is a plain row with its answer", async () => {
 		const both = story();
 		both.cards.push({
 			number: 41,
@@ -1592,6 +1975,7 @@ describe("the page puts merging and the decisions first", () => {
 				{
 					run_id: "01a3185c-5000-7000-8000-000000000041",
 					position: 0,
+					question: null,
 					chosen: "Refuse the merge when the head moved",
 					alternative: "Merge the newer head",
 					why: "Nothing unseen is merged",
@@ -1616,39 +2000,100 @@ describe("the page puts merging and the decisions first", () => {
 			within(wants).getByRole("list", { name: "Decisions for you" }),
 		).getAllByRole("listitem") as [HTMLElement, HTMLElement];
 
-		// The open one: its card in mono, the chosen, instead of, because and
-		// the reviewer's view, then the two answers.
+		// The open one: an inset row that opens its page, its card in mono,
+		// what heads it, and Decide; what was chosen against and why are on its
+		// page, with the answers.
+		const row = within(waiting).getByRole("link");
+		expect(row.classList.contains(own.decision as string)).toBe(true);
+		expect(row.getAttribute("href")).toBe(
+			`/devflow?item=decision/${PROJECT}/39/${RUN}/1`,
+		);
 		const card = within(waiting).getByText("#39 · Plan model and its rules");
 		expect(card.classList.contains(own.cardLine as string)).toBe(true);
 		const chosen = within(waiting).getByText(/^Round amounts to/);
 		expect(chosen.classList.contains(own.chosen as string)).toBe(true);
 		expect(within(chosen).getByText("0.5 kg").tagName).toBe("CODE");
-		expect(waiting.textContent).toContain(
-			"Instead of 0.1 kg, as the old plan showed",
-		);
-		expect(waiting.textContent).toContain(
-			"Because A scale in a stable is not finer than that",
-		);
-		expect(waiting.textContent).toContain("Reviewer: Agrees.");
-		const fine = within(waiting).getByRole("button", {
-			name: /^Fine as it is/,
-		});
-		const sendBack = within(waiting).getByRole("button", {
-			name: /^Send back #39/,
-		});
-		expect(sendBack.textContent).toBe("Send back #39");
-		expect(fine.className).not.toMatch(/primary/);
-		expect(sendBack.className).not.toMatch(/primary/);
+		expect(within(waiting).getByText("Decide")).toBeTruthy();
+		expect(waiting.textContent).not.toContain("Instead of");
+		expect(within(wants).queryAllByRole("button")).toHaveLength(0);
 
-		// The answered one: one line, its answer as a status label and when.
-		expect(within(answered).queryByRole("button")).toBeNull();
+		// The answered one: a plain row, its answer as a status label and
+		// when, which opens its page too.
+		const done = within(answered).getByRole("link");
+		expect(done.classList.contains(own.answered as string)).toBe(true);
+		expect(done.getAttribute("href")).toBe(
+			`/devflow?item=decision/${PROJECT}/41/01a3185c-5000-7000-8000-000000000041/0`,
+		);
 		expect(answered.textContent).toContain("#41 · Merging a plan");
 		expect(answered.textContent).toContain(
 			"Refuse the merge when the head moved",
 		);
-		expect(answered.textContent).not.toContain("Instead of");
-		expect(within(answered).getByText("Fine as it is")).toBeTruthy();
+		expect(within(answered).getByText("Kept")).toBeTruthy();
 		expect(within(answered).getByText(/^answered/)).toBeTruthy();
+	});
+
+	/** The decision of the first card, open, and a second, answered. */
+	function twoDecisions(question: string | null): FeatureStory {
+		const both = story();
+		const first = both.cards[0]?.decisions[0];
+		if (!first) throw new Error("a decision");
+		first.question = question;
+		first.answer = null;
+		both.cards[0]?.decisions.push({
+			...first,
+			position: 2,
+			answer: { answer: "fine", answered_at: "2026-11-21T10:12:00+00:00" },
+		});
+		return both;
+	}
+
+	async function decisionItems(): Promise<[HTMLElement, HTMLElement]> {
+		const wants = await screen.findByRole("article", {
+			name: "What the agents want you to know",
+		});
+		return within(
+			within(wants).getByRole("list", { name: "Decisions for you" }),
+		).getAllByRole("listitem") as [HTMLElement, HTMLElement];
+	}
+
+	test("a decision is headed by its question", async () => {
+		open({
+			loadFeature: () =>
+				Promise.resolve(
+					twoDecisions("How finely should a plan round its amounts?"),
+				),
+		});
+		const [waiting, answered] = await decisionItems();
+
+		// The question in body large where what was chosen stood; what was
+		// chosen is on its page.
+		const heading = within(waiting).getByText(
+			"How finely should a plan round its amounts?",
+		);
+		expect(heading.classList.contains(own.chosen as string)).toBe(true);
+		expect(waiting.textContent).not.toContain("Round amounts to");
+		expect(
+			within(waiting).getByRole("link", {
+				name: /How finely should a plan round its amounts\?/,
+			}),
+		).toBeTruthy();
+		// An answered one is one line, headed by the question too.
+		expect(answered.textContent).toContain(
+			"How finely should a plan round its amounts?",
+		);
+		expect(answered.textContent).not.toContain("Round amounts to");
+	});
+
+	test("a decision without a question is headed by what was chosen", async () => {
+		open({ loadFeature: () => Promise.resolve(twoDecisions(null)) });
+		const [waiting, answered] = await decisionItems();
+
+		// From a report stored before decisions had a question: what was chosen
+		// heads it, as before.
+		const heading = within(waiting).getByText(/^Round amounts to/);
+		expect(heading.classList.contains(own.chosen as string)).toBe(true);
+		expect(waiting.textContent).not.toContain("Chosen:");
+		expect(answered.textContent).toContain("Round amounts to 0.5 kg");
 	});
 
 	test("the cards are in order with a steps bar, Landed and Send back on each that can be sent back", async () => {
@@ -1718,7 +2163,7 @@ describe("the page puts merging and the decisions first", () => {
 		// Send back opens the comment box under its row.
 		fireEvent.click(sendBack);
 		fireEvent.change(
-			within(landed).getByLabelText("What should the developer change in #39?"),
+			within(landed).getByLabelText("What should the developer change?"),
 			{ target: { value: "Round to 0.25 kg." } },
 		);
 		fireEvent.click(within(landed).getByRole("button", { name: "Send" }));
@@ -1931,7 +2376,7 @@ describe("merging and sending back say what they do until the page shows it", ()
 		});
 
 		const panel = within(
-			await screen.findByRole("article", { name: "Merging into main" }),
+			await screen.findByRole("article", { name: "The way to done" }),
 		);
 		fireEvent.click(panel.getByRole("button", { name: "Merge into main" }));
 		const dialog = await screen.findByRole("dialog", {
@@ -1950,7 +2395,7 @@ describe("merging and sending back say what they do until the page shows it", ()
 		expect(screen.getByRole("dialog")).toBe(dialog);
 		expect(
 			pressable(
-				panel.getByRole("button", { name: "Send the whole feature back" }),
+				screen.getByRole("button", { name: "Send the whole feature back" }),
 			),
 		).toBe(false);
 
@@ -1962,7 +2407,7 @@ describe("merging and sending back say what they do until the page shows it", ()
 		expect(pressable(updating)).toBe(false);
 		expect(
 			pressable(
-				panel.getByRole("button", { name: "Send the whole feature back" }),
+				screen.getByRole("button", { name: "Send the whole feature back" }),
 			),
 		).toBe(false);
 		fireEvent.click(updating);
@@ -1978,9 +2423,14 @@ describe("merging and sending back say what they do until the page shows it", ()
 		expect(
 			await screen.findByText("Merged feature #38", {}, READ),
 		).toBeTruthy();
-		expect(
-			await screen.findByRole("article", { name: "Merged into main" }),
-		).toBeTruthy();
+		// Its step on the way to done is done.
+		await waitFor(async () =>
+			expect(
+				(await way()).steps.find((step) =>
+					step.textContent?.includes("Merge into main"),
+				)?.dataset.state,
+			).toBe("done"),
+		);
 		expect(api.mergeFeature).toHaveBeenCalledTimes(1);
 	});
 
@@ -2047,22 +2497,14 @@ describe("merging and sending back say what they do until the page shows it", ()
 			false,
 		);
 
-		// A card at the same time: its own words, and its decision's send
-		// back locked, since it is the same card.
+		// A card at the same time: its own words.
 		fireEvent.click(screen.getByRole("button", { name: "Send back #39" }));
 		fireEvent.change(
-			screen.getByLabelText("What should the developer change in #39?"),
+			screen.getByLabelText("What should the developer change?"),
 			{ target: { value: "Round to 0.25 kg." } },
 		);
 		fireEvent.click(screen.getByRole("button", { name: "Send" }));
 		expect(screen.getByRole("button", { name: "Sending back…" })).toBeTruthy();
-		expect(
-			pressable(
-				screen.getByRole("button", {
-					name: "Send back #39: Round amounts to `0.5 kg`",
-				}),
-			),
-		).toBe(false);
 		card.answer();
 		await waitFor(() =>
 			expect(screen.getAllByRole("button", { name: "Updating…" })).toHaveLength(

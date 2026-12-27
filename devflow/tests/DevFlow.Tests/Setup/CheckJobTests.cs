@@ -186,7 +186,7 @@ public sealed class CheckJobTests
         Assert.Equal("line 51", shown[0]);
         Assert.Equal("line 250", shown[^1]);
 
-        // "Waiting for you" lists the project under "Setup", and counts it.
+        // "Needs you" lists the project under "Setup", and counts it.
         var waiting = JsonNode.Parse(await Harness.Body(await jobs.Routes.App.Get(Routes.WaitingPath, Contract.Token)))!;
         var listed = Assert.Single(waiting["setup_projects"]!.AsArray())!;
         Assert.Equal(jobs.Project, (Guid)listed["project_id"]!);

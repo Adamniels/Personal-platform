@@ -1,4 +1,4 @@
-// A card of Dev flow's own whose pull request waits for the owner, as "Waiting for you" shows it
+// A card of Dev flow's own whose pull request waits for the owner, as "Needs you" shows it
 // under "Pull requests waiting", in the detail's frame: where it is, its title,
 // the report's summary, the tiles of the check Dev flow ran, the reviewer's verdict on the commit
 // and the decisions, then why it waits, each decision the agent marked for him, what the reviewer
@@ -7,7 +7,7 @@
 // commit shown, the one the run built and the check passed on, travels with the merge, so a pull
 // request that moved on is refused, never merged. Every text came from the code host or the agent
 // and is shown as text. See "The pages" and "What waits" in devflow/README.md.
-import { Button, Dialog, Status } from "@platform/ui";
+import { Dialog, Status } from "@platform/ui";
 import { useId, useState } from "react";
 import {
 	type Acting,
@@ -16,7 +16,7 @@ import {
 	SaidLine,
 	SENDING_BACK,
 } from "./acting";
-import { type ActionsApi, EXPIRED, type LinkState, UNLINKED } from "./actions";
+import type { ActionsApi, LinkState } from "./actions";
 import { WhyCiFailed } from "./ci-failure";
 import { CommentBox } from "./comment-box";
 import {
@@ -30,6 +30,16 @@ import {
 	Tiles,
 } from "./detail";
 import { Inline } from "./format";
+import {
+	HeldLine,
+	linkHeld,
+	MergeButton,
+	merged,
+	mergeHeld,
+	SEND_BACK_PROMPT,
+	SendBackButton,
+	sentBack,
+} from "./owner-actions";
 import { cardScreenshot, Screenshots } from "./screenshots";
 import {
 	type CardItem,
@@ -38,9 +48,6 @@ import {
 	type WaitingList,
 } from "./waiting";
 import styles from "./waiting.module.css";
-
-export const STOPPED_PROJECT =
-	"The project is stopped: resume it before you merge.";
 
 export type WaitingCardProps = {
 	card: CardItem;
@@ -90,7 +97,7 @@ export function cardTiles(card: CardItem): Tile[] {
 export const mergeConfirms = (decisions: number) =>
 	`Merging confirms the ${count(decisions, "decision")}`;
 
-/** The confirmation before a card's merge, on "Waiting for you" and on the
+/** The confirmation before a card's merge, on "Needs you" and on the
  * board: the question, the card's title and the commit merged, and how many
  * decisions merging confirms when that is known. */
 export function CardMergeDialog({
@@ -136,8 +143,7 @@ export function CardMergeDialog({
 }
 
 /** One waiting card: its frame, what the owner needs to judge it, and its
- * Merge, while it is offered or only the project's stop hides it, Send back
- * and Open on GitHub. */
+ * actions, `WaitingCardActions`. */
 export function WaitingCard({
 	card,
 	primary,
@@ -145,58 +151,8 @@ export function WaitingCard({
 	api,
 	acting,
 }: WaitingCardProps) {
-	const lineId = useId();
-	const on = cardKey(card);
-	const [confirming, setConfirming] = useState(false);
-	const [writing, setWriting] = useState(false);
-	// While one of its actions is under way, the button pressed says so and
-	// the other is locked.
-	const doing = acting.doing(on);
-	const merging = pressed(doing, "merge");
-	const sendingBack = pressed(doing, "send-back");
-	const linkLine =
-		link === "none" ? UNLINKED : link === "needs_relink" ? EXPIRED : null;
-	// Merge is shown while it is offered, and, disabled with its line, while only
-	// the project's stop hides it; otherwise Send back is the first button.
-	const mergeShown = card.can_merge || card.ci_passed;
-	const line = card.can_merge || !mergeShown ? linkLine : STOPPED_PROJECT;
-
-	/** Merges the card: the dialog stays, saying "Merging…", until the
-	 * request answers, then closes; Merge says "Updating…" until the list no
-	 * longer holds the card. */
-	async function merge() {
-		acting.forget(on, "send-back");
-		await acting.act(on, {
-			what: "merge",
-			number: card.number,
-			words: MERGING,
-			request: () =>
-				api.mergeCard(card.project_id, card.number, card.head_commit),
-			shows: gone(on),
-			toast: `Merged #${card.pull_request_number}`,
-		});
-		setConfirming(false);
-	}
-
-	/** Sends the card back with the owner's words: the box stays, locked,
-	 * until the request answers, and closes on a success. */
-	async function send(comment: string): Promise<boolean> {
-		acting.forget(on, "merge");
-		const sent = await acting.act(on, {
-			what: "send-back",
-			number: card.number,
-			words: SENDING_BACK,
-			request: () => api.sendBackCard(card.project_id, card.number, comment),
-			shows: gone(on),
-			toast: `Sent back #${card.pull_request_number}`,
-		});
-		if (sent) setWriting(false);
-		return sent;
-	}
-
 	return (
 		<Detail
-			title={card.title}
 			where={[
 				`${card.owner}/${card.project_name}`,
 				`pull request #${card.pull_request_number}`,
@@ -206,74 +162,13 @@ export function WaitingCard({
 			needsYou
 			lede={card.summary === "" ? null : <Inline text={card.summary} />}
 			actions={
-				<>
-					<SaidLine said={acting.said(on, "merge")} />
-					<SaidLine said={acting.said(on, "send-back")} />
-					{writing ? (
-						<CommentBox
-							label="What should the developer change?"
-							send={send}
-							busyLabel={SENDING_BACK}
-							locked={sendingBack.locked}
-							cancel={() => setWriting(false)}
-						/>
-					) : null}
-					<div className={styles.actions}>
-						{mergeShown ? (
-							<Button
-								kind={primary ? "primary" : "secondary"}
-								busy={merging.busy}
-								busyLabel={merging.busyLabel}
-								disabled={line !== null || link !== "linked" || merging.locked}
-								aria-describedby={line === null ? undefined : lineId}
-								onClick={() => setConfirming(true)}
-							>
-								Merge
-							</Button>
-						) : null}
-						{writing ? null : (
-							<Button
-								busy={sendingBack.busy}
-								busyLabel={sendingBack.busyLabel}
-								disabled={link !== "linked" || sendingBack.locked}
-								aria-describedby={linkLine === null ? undefined : lineId}
-								onClick={() => setWriting(true)}
-							>
-								Send back
-							</Button>
-						)}
-						{linkable(card.pull_request_url) ? (
-							<a
-								className={styles.open}
-								href={card.pull_request_url}
-								target="_blank"
-								rel="noreferrer"
-							>
-								Open on GitHub
-							</a>
-						) : null}
-						{mergeShown && card.decisions.length > 0 ? (
-							<ActionNote>{mergeConfirms(card.decisions.length)}</ActionNote>
-						) : null}
-					</div>
-					{line === null ? null : (
-						<p id={lineId} className={styles.why}>
-							{line}
-						</p>
-					)}
-					{/* Rendered only while asked for, so a card holds no hidden text. */}
-					{confirming ? (
-						<CardMergeDialog
-							question={`Merge #${card.pull_request_number} into ${card.base}?`}
-							title={card.title}
-							headCommit={card.head_commit}
-							decisions={card.decisions.length}
-							busyLabel={MERGING}
-							onConfirm={merge}
-							onCancel={() => setConfirming(false)}
-						/>
-					) : null}
-				</>
+				<WaitingCardActions
+					card={card}
+					primary={primary}
+					link={link}
+					api={api}
+					acting={acting}
+				/>
 			}
 		>
 			<Tiles tiles={cardTiles(card)} />
@@ -305,5 +200,136 @@ export function WaitingCard({
 				/>
 			)}
 		</Detail>
+	);
+}
+
+/** What the owner can do with a waiting card, on its item and on its own
+ * page alike, so the two cannot differ: Merge, while it is offered or only
+ * the project's stop hides it, Send back and Open on GitHub. */
+export function WaitingCardActions({
+	card,
+	primary,
+	link,
+	api,
+	acting,
+}: WaitingCardProps) {
+	const lineId = useId();
+	const sendLineId = useId();
+	const on = cardKey(card);
+	const [confirming, setConfirming] = useState(false);
+	const [writing, setWriting] = useState(false);
+	// While one of its actions is under way, the button pressed says so and
+	// the other is locked.
+	const doing = acting.doing(on);
+	const merging = pressed(doing, "merge");
+	const sendingBack = pressed(doing, "send-back");
+	const linkLine = linkHeld(link);
+	// Merge is shown while it is offered, and, disabled with its line, while only
+	// the project's stop hides it; otherwise Send back is the first button.
+	const mergeShown = card.can_merge || card.ci_passed;
+	const stopped = mergeShown && !card.can_merge;
+	const line = mergeShown ? mergeHeld(link, stopped) : linkLine;
+	// Send back is held only by the link: when Merge is held for another
+	// reason, its own line says why, as on the board.
+	const sendLine = linkLine === line ? null : linkLine;
+
+	/** Merges the card: the dialog stays, saying "Merging…", until the
+	 * request answers, then closes; Merge says "Updating…" until the list no
+	 * longer holds the card. */
+	async function merge() {
+		acting.forget(on, "send-back");
+		await acting.act(on, {
+			what: "merge",
+			number: card.number,
+			words: MERGING,
+			request: () =>
+				api.mergeCard(card.project_id, card.number, card.head_commit),
+			shows: gone(on),
+			toast: merged(card.pull_request_number),
+		});
+		setConfirming(false);
+	}
+
+	/** Sends the card back with the owner's words: the box stays, locked,
+	 * until the request answers, and closes on a success. */
+	async function send(comment: string): Promise<boolean> {
+		acting.forget(on, "merge");
+		const sent = await acting.act(on, {
+			what: "send-back",
+			number: card.number,
+			words: SENDING_BACK,
+			request: () => api.sendBackCard(card.project_id, card.number, comment),
+			shows: gone(on),
+			toast: sentBack(card.pull_request_number),
+		});
+		if (sent) setWriting(false);
+		return sent;
+	}
+
+	return (
+		<>
+			<SaidLine said={acting.said(on, "merge")} />
+			<SaidLine said={acting.said(on, "send-back")} />
+			{writing ? (
+				<CommentBox
+					label={SEND_BACK_PROMPT}
+					send={send}
+					busyLabel={SENDING_BACK}
+					locked={sendingBack.locked}
+					cancel={() => setWriting(false)}
+				/>
+			) : null}
+			<div className={styles.actions}>
+				{mergeShown ? (
+					<MergeButton
+						primary={primary}
+						link={link}
+						stopped={stopped}
+						heldId={lineId}
+						busy={merging.busy}
+						busyLabel={merging.busyLabel}
+						locked={merging.locked}
+						onPress={() => setConfirming(true)}
+					/>
+				) : null}
+				{writing ? null : (
+					<SendBackButton
+						link={link}
+						heldId={sendLine === null ? lineId : sendLineId}
+						busy={sendingBack.busy}
+						busyLabel={sendingBack.busyLabel}
+						locked={sendingBack.locked}
+						onPress={() => setWriting(true)}
+					/>
+				)}
+				{linkable(card.pull_request_url) ? (
+					<a
+						className={styles.open}
+						href={card.pull_request_url}
+						target="_blank"
+						rel="noreferrer"
+					>
+						Open on GitHub
+					</a>
+				) : null}
+				{mergeShown && card.decisions.length > 0 ? (
+					<ActionNote>{mergeConfirms(card.decisions.length)}</ActionNote>
+				) : null}
+			</div>
+			<HeldLine id={lineId} line={line} />
+			<HeldLine id={sendLineId} line={sendLine} />
+			{/* Rendered only while asked for, so a card holds no hidden text. */}
+			{confirming ? (
+				<CardMergeDialog
+					question={`Merge #${card.pull_request_number} into ${card.base}?`}
+					title={card.title}
+					headCommit={card.head_commit}
+					decisions={card.decisions.length}
+					busyLabel={MERGING}
+					onConfirm={merge}
+					onCancel={() => setConfirming(false)}
+				/>
+			) : null}
+		</>
 	);
 }

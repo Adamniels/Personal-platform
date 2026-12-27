@@ -1,10 +1,4 @@
-import {
-	cleanup,
-	render,
-	screen,
-	waitFor,
-	within,
-} from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 import { App } from "./app";
 import type { DecisionItem } from "./decision-issue";
@@ -32,6 +26,7 @@ function decision(overrides: Partial<DecisionItem> = {}): DecisionItem {
 		pull_request_url: "https://github.com/Adamniels/Fodr/pull/7",
 		issue_number: 9,
 		issue_url: "https://github.com/Adamniels/Fodr/issues/9",
+		question: null,
 		chosen: "Show it on every list",
 		alternative: "Only on habits",
 		why: "The lists look the same",
@@ -64,6 +59,9 @@ function list(decisions: DecisionItem[]): WaitingList {
 		failing_projects: [],
 		setup_projects: [],
 		setup_runs: [],
+		feature_decisions: [],
+		steps: [],
+		later: [],
 		features: [],
 		decisions,
 	};
@@ -103,15 +101,13 @@ function open(decisions: DecisionItem[]) {
 afterEach(cleanup);
 
 describe("a decision to look at", () => {
-	test("is under Decisions to look at, counted, with what was decided and where", async () => {
+	test("is a row to look at, counted, with what was decided and where", async () => {
 		open([decision()]);
 
-		const region = await screen.findByRole("region", {
-			name: /Decisions to look at/,
-		});
+		const region = await screen.findByRole("navigation", { name: "The queue" });
 		expect(within(region).getAllByRole("link")).toHaveLength(1);
+		expect(within(region).getByText("Look")).toBeTruthy();
 		const shown = within(await choose("Show it on every list"));
-		expect(screen.getByRole("tab", { name: "Waiting for you 1" })).toBeTruthy();
 		expect(shown.getByText("To look at")).toBeTruthy();
 		expect(shown.getByText("Adamniels/Fodr")).toBeTruthy();
 		expect(shown.getByText("Only on habits")).toBeTruthy();
@@ -130,9 +126,7 @@ describe("a decision to look at", () => {
 	test("says when the reviewer gave no view, and leaves out what the agent did not write", async () => {
 		open([decision({ reviewer_view: null, alternative: null, why: null })]);
 
-		const shown = within(
-			await screen.findByRole("article", { name: "Show it on every list" }),
-		);
+		const shown = within(await choose("Show it on every list"));
 		expect(shown.getByText("The reviewer gave no view on it.")).toBeTruthy();
 		expect(shown.queryByText("Instead of")).toBeNull();
 		expect(shown.queryByText("Because")).toBeNull();
@@ -146,11 +140,7 @@ describe("a decision to look at", () => {
 			}),
 		]);
 
-		await waitFor(() =>
-			expect(
-				screen.getByRole("article", { name: '<img src=x onerror="alert(1)">' }),
-			).toBeTruthy(),
-		);
+		expect(await choose('<img src=x onerror="alert(1)">')).toBeTruthy();
 		expect(document.querySelector("img[onerror]")).toBeNull();
 		expect(
 			screen.queryByRole("link", { name: "Open the issue on GitHub" }),

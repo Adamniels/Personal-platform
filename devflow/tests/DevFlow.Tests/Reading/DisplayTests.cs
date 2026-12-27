@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+using Dapper;
+
 using DevFlow.Reading;
 
 using Microsoft.AspNetCore.Http;
@@ -30,18 +32,37 @@ public sealed class DisplayTests
         return JsonNode.Parse(await Harness.Body(response))!.AsObject();
     }
 
-    private static JsonObject Expected(int waiting, int stopped, int projects, bool stale = false, bool needsRelink = false) => new()
+    /// <summary>The display data expected, with <paramref name="stopped"/> projects stopped, each an
+    /// item of its own, and <paramref name="others"/> more counted; the items are compared by their
+    /// kind, see <see cref="AssertDisplay"/>. A needed relink is counted, as the list counts it, but
+    /// is no item.</summary>
+    private static JsonObject Expected(int others, int stopped, int projects, bool stale = false, bool needsRelink = false) => new()
     {
-        ["waiting"] = waiting,
-        ["stopped"] = stopped,
+        ["needs"] = new JsonObject
+        {
+            ["count"] = others + stopped + (needsRelink ? 1 : 0),
+            ["first"] = new JsonArray([.. Enumerable.Range(0, stopped).Select(_ => (JsonNode?)"project_stopped")]),
+        },
         ["projects"] = projects,
         ["stale"] = stale,
         ["needs_relink"] = needsRelink,
         ["claude_login"] = "none",
     };
 
-    private static void AssertDisplay(JsonObject expected, JsonObject actual) =>
-        Assert.True(JsonNode.DeepEquals(expected, actual), actual.ToJsonString());
+    /// <summary>The answer is the one expected, each of its items named by its kind, with a box of
+    /// workers for each project; what the boxes hold is WorkerStatesTests', and what happened and
+    /// the week WhatHappenedTests'.</summary>
+    private static void AssertDisplay(JsonObject expected, JsonObject actual)
+    {
+        var shown = actual.DeepClone().AsObject();
+        Assert.Equal((int)expected["projects"]!, shown["workers"]!.AsArray().Count);
+        shown.Remove("workers");
+        Assert.Equal(7, shown["week"]!.AsArray().Count);
+        shown.Remove("recent");
+        shown.Remove("week");
+        shown["needs"]!["first"] = new JsonArray([.. actual["needs"]!["first"]!.AsArray().Select(item => (JsonNode?)(string)item!["kind"]!)]);
+        Assert.True(JsonNode.DeepEquals(expected, shown), actual.ToJsonString());
+    }
 
     [Fact]
     public async Task TheDisplayDataCountsWhatWaits()
@@ -56,11 +77,11 @@ public sealed class DisplayTests
         await routes.Stop(bobs, Routes.Bob);
 
         // The runner's pull requests are counted in neither.
-        AssertDisplay(Expected(waiting: 0, stopped: 0, projects: 1), await Displayed(routes));
+        AssertDisplay(Expected(others: 0, stopped: 0, projects: 1), await Displayed(routes));
 
         // The caller's project stopped is.
         await routes.Stop(mine, Routes.User);
-        AssertDisplay(Expected(waiting: 0, stopped: 1, projects: 1), await Displayed(routes));
+        AssertDisplay(Expected(others: 0, stopped: 1, projects: 1), await Displayed(routes));
     }
 
     [Fact]
@@ -133,7 +154,7 @@ public sealed class DisplayTests
             await TestDatabaseExtensions.Execute(admin, "UPDATE github_accounts SET state = 'needs_relink'");
         }
 
-        // Said on its own, and not counted among what waits.
+        // Said on its own, and counted, as the list and the menu count it, though it is no item.
         AssertDisplay(Expected(0, 0, 1, needsRelink: true), await Displayed(routes));
     }
 
@@ -146,6 +167,26 @@ public sealed class DisplayTests
         var project = await routes.Project(Routes.User);
         routes.Fake.Replace(Routes.User, Reading.Staging(RunnersPulls));
         Assert.Equal(ReadResult.Read, await routes.Read(project, Routes.User));
+        // A project stopped, so the list has an item, of no feature, as the fixture's first.
+        await routes.Stop(project, Routes.User);
+        // A worker slot its machine has not reported, as the fixture's first row: a problem, never
+        // heard from.
+        await Machines.Slots.WorkerKey(routes, Routes.User, project);
+        // A card of a feature merged into its branch, as the fixture's first line of what happened.
+        await using (var admin = await routes.Database.OpenAdmin(Reading.Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO features (id, project_id, user_id, number, title, web_url, state, priority, issue_created_at, changed_at, read_at, picked_body_sha256, picked_title, picked_body)
+                SELECT gen_random_uuid(), id, user_id, 701, 'Find your way around', 'https://github.com/o/r/issues/701', 'building', 'none', now(), now(), now(), sha256('b'::bytea), 'Find your way around', 'b'
+                FROM projects WHERE id = @project;
+                INSERT INTO cards (id, project_id, user_id, number, title, web_url, state, priority, issue_created_at, changed_at, read_at, feature_id, position, picked_body_sha256, picked_title, pull_request_number, pull_request_url, merged_at)
+                SELECT gen_random_uuid(), f.project_id, f.user_id, 702, 'Settings', 'https://github.com/o/r/issues/702', 'done', 'none', now(), @now, now(), f.id, 1, sha256('b'::bytea), 'Settings', 800, 'https://github.com/o/r/pull/800', @now
+                FROM features f WHERE f.project_id = @project
+                """,
+                new { project, now = routes.Time.GetUtcNow() },
+                cancellationToken: Reading.Ct));
+        }
 
         var display = await Displayed(routes);
 

@@ -1,4 +1,4 @@
-"""Review's pages in the platform's look: the crumb in the top bar, the page
+"""Review's pages in the platform's look: the page marked in the menu, the page
 header, the links drawn as buttons, the inset rows of the due lists and the
 deck list, the topic picker, the card table's edit row, the grade bar on
 phone, and the three look checks of look.py. See "The page" in
@@ -15,7 +15,7 @@ from itertools import pairwise
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import VIEWPORTS, open_section, register_and_log_in, sections
+from conftest import VIEWPORTS, expect_menu_drawn, go_to_page, register_and_log_in
 from look import (
     assert_active_is_inverted,
     assert_headings_are_capitals,
@@ -23,7 +23,6 @@ from look import (
 )
 
 THEMES = ["light", "dark"]
-LABEL = "Review sections"
 STORAGE_KEY = "platform-theme"
 TRANSPARENT = "rgba(0, 0, 0, 0)"
 
@@ -149,7 +148,7 @@ def stage(page: Page) -> dict[str, str]:
 def open_review(page: Page, invite_code: str, base_url: str) -> None:
     register_and_log_in(page, invite_code, base_url)
     page.goto("/review")
-    expect(sections(page, LABEL)).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
 
 
 def rows(scope: Locator) -> Locator:
@@ -184,25 +183,30 @@ def open_card_form(page: Page) -> Locator:
     return page.get_by_role("form", name="New card")
 
 
-def test_the_top_bar_names_the_section(page: Page, invite_code: str, base_url: str):
+def test_the_page_names_itself_and_the_menu_marks_it(
+    page: Page, invite_code: str, base_url: str
+):
     open_review(page, invite_code, base_url)
-    crumb = page.locator("platform-nav .crumb")
-    expect(crumb).to_have_text("Review / Study")
+    nav = page.locator("platform-nav")
+    # The title says where the page is, and the menu marks it: no crumb.
+    expect(page.get_by_role("heading", level=1)).to_have_text("Study")
+    expect(nav).to_have_attribute("section", "/review")
 
-    # Opening a section moves the crumb with it, without a reload: the mark
+    # Opening a section moves the mark with it, without a reload: the mark
     # set on the window survives.
     page.evaluate("window.notReloaded = true")
-    open_section(page, LABEL, "Cards")
+    go_to_page(page, "Cards")
     expect(page).to_have_url(f"{base_url}/review/cards")
-    expect(crumb).to_have_text("Review / Cards")
-    open_section(page, LABEL, "Decks")
-    expect(crumb).to_have_text("Review / Decks")
+    expect(nav).to_have_attribute("section", "/review/cards")
+    go_to_page(page, "Decks")
+    expect(nav).to_have_attribute("section", "/review/decks")
     assert page.evaluate("window.notReloaded === true")
 
     # A study session is Study's.
     page.goto("/review/study")
     expect(page.get_by_text("Nothing due")).to_be_visible()
-    expect(crumb).to_have_text("Review / Study")
+    expect(nav).to_have_attribute("section", "/review")
+    assert nav.get_attribute("crumb") is None
 
 
 def test_the_page_header_follows_the_layout(
@@ -219,8 +223,8 @@ def test_the_page_header_follows_the_layout(
 
     header = page.locator("main > header")
     header_box = header.bounding_box()
-    tabs_box = sections(page, LABEL).bounding_box()
-    gap = tabs_box["y"] - (header_box["y"] + header_box["height"])
+    content_box = page.locator("main > header + *").bounding_box()
+    gap = content_box["y"] - (header_box["y"] + header_box["height"])
     assert abs(gap - px(page, "--space-4")) < 0.5, gap
 
 
@@ -273,7 +277,7 @@ def test_the_start_page_cards_are_a_wrapping_row(
     open_review(page, invite_code, base_url)
     stage(page)
     page.goto("/review")
-    cards = page.get_by_role("tabpanel", name="Study").get_by_role("article")
+    cards = page.get_by_role("main").get_by_role("article")
     expect(cards).to_have_count(2)
     row = cards.first.locator("xpath=..")
 
@@ -430,8 +434,8 @@ def test_the_grade_bar_sits_above_the_tab_bar(
 
 
 def assert_the_look(page: Page, where: str) -> None:
-    # The bar has drawn with the account.
-    expect(page.get_by_role("button", name=re.compile("@"))).to_be_visible()
+    # The menu has drawn with /api/nav's answer.
+    expect_menu_drawn(page)
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (
         assert_headings_are_capitals,

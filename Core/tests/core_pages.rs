@@ -125,7 +125,7 @@ async fn a_valid_token_shows_the_page() {
     let (status, _, body) = get(addr, "/", Some(&token)).await;
 
     assert_eq!(status, 200, "{body}");
-    assert!(body.contains("<h1>Platform</h1>"), "{body}");
+    assert!(body.contains("<h1>Home</h1>"), "{body}");
 
     db.close().await;
 }

@@ -71,7 +71,7 @@ public static class DailyBudget
         (await Read(transaction, projectId, now, cancellationToken)).SingleOrDefault()?.Reached;
 
     /// <summary>Every project of the user <paramref name="transaction"/> runs as whose runs used its
-    /// budget today at <paramref name="now"/>, by owner and name, as "Waiting for you" lists
+    /// budget today at <paramref name="now"/>, by owner and name, as "Needs you" lists
     /// them.</summary>
     public static async Task<IReadOnlyList<BudgetReachedProject>> AllReachedIn(NpgsqlTransaction transaction, DateTimeOffset now, CancellationToken cancellationToken) =>
         await Read(transaction, null, now, cancellationToken);

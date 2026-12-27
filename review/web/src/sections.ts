@@ -1,23 +1,26 @@
-// Review's sections, in the order of their tabs, each with its own address. What each one shows is
-// in src/app.tsx.
+// Review's sections, in the order of their pages in the menu, each with its own address. What each
+// one shows is in src/app.tsx.
 
 export type Section = {
-	/** The tab's value. */
+	/** The section's key. */
 	key: "study" | "cards" | "decks";
 	label: string;
-	/** The address a tab goes to. */
+	/** The section's own address, its page in the menu's. */
 	path: string;
 	/** Other addresses that show the section, as /review/study, a study
 	 * session, shows Study. */
 	aliases?: readonly string[];
 };
 
+/** A study session's address, a page under Study. */
+export const STUDY_SESSION_PATH = "/review/study";
+
 export const SECTIONS: readonly Section[] = [
 	{
 		key: "study",
 		label: "Study",
 		path: "/review",
-		aliases: ["/review/study"],
+		aliases: [STUDY_SESSION_PATH],
 	},
 	{
 		key: "cards",

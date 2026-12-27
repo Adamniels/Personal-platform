@@ -70,7 +70,7 @@ public static class CardCiFailures
         return [.. rows.Select(row => Shown(row, string.Equals(row.HeadCommit, head, StringComparison.Ordinal)))];
     }
 
-    /// <summary>Why CI failed on <paramref name="head"/> of the project, as "Waiting for you" shows
+    /// <summary>Why CI failed on <paramref name="head"/> of the project, as "Needs you" shows
     /// it for an item that waits on it; null when its logs were not read.</summary>
     internal static async Task<CardCiFailure?> AtHead(NpgsqlTransaction transaction, Guid projectId, string head, CancellationToken cancellationToken)
     {

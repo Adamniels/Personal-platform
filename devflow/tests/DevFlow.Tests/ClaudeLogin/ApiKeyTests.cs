@@ -14,7 +14,7 @@ using PlatformData.Testing;
 namespace DevFlow.Tests.ClaudeLogin;
 
 /// <summary>
-/// The Anthropic API key: given once on the Projects tab, sealed in the vault under
+/// The Anthropic API key: given once on the Projects page, sealed in the vault under
 /// <c>anthropic-api-key</c>, never answered by a route, and opened only for one of its user's runs
 /// on a project that runs on it. See "The API key" in devflow/README.md.
 /// </summary>

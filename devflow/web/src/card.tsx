@@ -1,24 +1,29 @@
-// A card's page, /devflow/projects/{project}/cards/{number}, under the Projects tab, opened from the
+// A card's page, /devflow/projects/{project}/cards/{number}, under the Projects page, opened from the
 // project's Cards panel and from its feature's page: the card's whole story so far, read from GET
-// /devflow/api/projects/{id}/cards/{number}, what Dev flow stored and never the code host. Its
-// header, a Needs you banner linking to its item on Waiting for you when it needs the owner, what it
-// was read as, what the agent did from its latest report, how it got here, its runs, reviews and fix
-// rounds as one timeline, oldest first, and at a glance beside them. It holds no action.
-// Every text came from the code host, a worker or an agent and is shown as text. See "The pages"
-// and "A card's page" in devflow/README.md.
+// /devflow/api/projects/{id}/cards/{number}, what Dev flow stored and never the code host. What
+// matters comes first, in plain words, by the card's state: what the agent did, what is done to it
+// now, why it stopped and what was tried, what is asked of the owner, or what it waits for. A card
+// that needs the owner has the actions its item under "Needs you" has, the same component, read
+// from the list the frame reads, so the two cannot differ. Then the decisions, how it got here, one
+// line per run and review that opens its details in place, and its pictures; and under "Technical
+// details", closed, the reading, the tasks and tests, the check with its output, the commits, the
+// fix rounds and the tokens. Every text came from the code host, a worker or an agent and is shown
+// as text. See "The pages" and "A card's page" in devflow/README.md.
 import {
 	EmptyState,
-	NeedsYouBanner,
 	Card as Panel,
 	Status,
 	type StatusTone,
 	Timeline,
 	TimelineEntry,
 } from "@platform/ui";
-import { useCallback, useEffect, useId, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
+import { useActing } from "./acting";
+import type { ActionsApi, LinkState } from "./actions";
 import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import styles from "./card.module.css";
+import { CardActions, needOf } from "./card-actions";
 import { StepsBar, stateWord } from "./cards";
 import {
 	CiFailureLine,
@@ -27,13 +32,18 @@ import {
 	WhyCiFailed,
 } from "./ci-failure";
 import { CiRerunLine } from "./ci-rerun";
+import { asked, headingOf } from "./decision";
+import { decisionKey } from "./decision-page";
 import { Inline } from "./format";
+import { type StepApi, StepOfCard } from "./needs-you-item";
+import { DevflowHeader, nameOf, projectSteps, ToProject } from "./page-header";
 import { FinishedLog, KEPT_90_DAYS, type LoadRunLog } from "./run-log";
 import { RunNowAnyway, type RunNowApi } from "./run-now";
 import { cardScreenshot, Screenshots } from "./screenshots";
 import { featurePath } from "./sections";
 import { sentence } from "./sentence";
-import { itemPath, linkable } from "./waiting";
+import { TechnicalFold } from "./technical-fold";
+import { itemPath, linkable, type WaitingList } from "./waiting";
 
 export type CardStory = components["schemas"]["CardStoryView"];
 export type Run = CardStory["runs"][number];
@@ -52,13 +62,27 @@ export type CardApi = RunNowApi & {
 	loadRunLog: LoadRunLog;
 };
 
+/** What the page acts with on a card that needs the owner: the list of what
+ * needs him, which holds the card's item, the frame's own read, and the
+ * actions its items take. */
+export type NeedsYouSource = {
+	/** The list, undefined before it arrives. */
+	list: WaitingList | undefined;
+	/** Reads the list again. */
+	reload: () => Promise<unknown>;
+	/** The caller's GitHub link, which merging and commenting need. */
+	link: LinkState;
+	actions: ActionsApi;
+};
+
 export type CardPageProps = CardApi & {
 	project: string;
 	number: number;
-	/** Goes back to the project's page. */
-	back: () => void;
-	/** The project page's address, for the way back. */
-	backPath: string;
+	/** How a card in owner_step, one of the owner's steps, is read and marked
+	 * done on its page; without it, its page is any card's. */
+	steps?: StepApi;
+	/** Where its actions come from; without it, the page holds none. */
+	needsYou?: NeedsYouSource;
 };
 
 /** A run's result as a word and a tone; one the page does not know yet is
@@ -142,34 +166,54 @@ export function took(ms: number): string {
 	return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-/** The card states that need the owner, each with the key of its item on
- * Waiting for you, where every action on it is. */
-const ITEM_KEYS: Record<string, string> = {
-	waiting_for_owner: "card",
-	stopped: "card",
-	refused: "refused",
-	needs_answers: "questions",
-};
+/** The card states that need the owner, whose item on Needs you holds the
+ * same actions as its page. */
+const NEEDS_OWNER = new Set([
+	"waiting_for_owner",
+	"ready",
+	"stopped",
+	"refused",
+	"needs_answers",
+]);
 
-/** The page: the header, the Needs you banner when the card needs the owner,
- * then the main column, what it was read as, what the agent did and how it
- * got here, beside the side column, at a glance and its screenshots, which
- * stacks under it on phone; or a not found state. Nothing before the card is
- * read. The page holds no action: all are on Waiting for you. */
+/** The states in which something is done to the card now. */
+const UNDER_WAY = new Set([
+	"reading",
+	"building",
+	"bringing_in",
+	"resolving",
+	"checking",
+	"reviewing",
+	"fixing",
+]);
+
+/** The states before anything is done to it, which wait for something. */
+const NOT_STARTED = new Set(["queued", "held"]);
+
+/** The states in which it was built and nothing is asked of the owner. */
+const BUILT = new Set(["done", "merged"]);
+
+/** The page: the header, then, in the main column, what matters first by
+ * the card's state, why CI failed while it stands, what the agent did and
+ * how it got here, beside the side column, what the owner can do with a
+ * stopped card and its pictures, which stacks under it on phone; then
+ * "Technical details", closed. Or a not found state. Nothing before the
+ * card is read. */
 export function CardPage({
 	project,
 	number,
-	back,
-	backPath,
 	loadCard,
 	loadRunLog,
 	runNow,
 	backToSchedule,
+	steps,
+	needsYou,
 }: CardPageProps) {
 	const [story, setStory] = useState<CardStory | null>();
 	const [failed, setFailed] = useState(false);
 
-	// Read again after "Run now anyway" or "Back to the schedule".
+	// Read again after "Run now anyway" or "Back to the schedule", and after
+	// an action on it, with the list.
 	const load = useCallback(
 		() =>
 			loadCard(project, number).then(
@@ -181,6 +225,17 @@ export function CardPage({
 			),
 		[project, number, loadCard],
 	);
+	const listReload = needsYou?.reload;
+	// The card is read once the list has been, never beside it: the read of
+	// the project an action asks for may end between the two, and an action
+	// is followed until the list shows it, so a card read first could still
+	// say what it was before, with nothing to read it again.
+	const reloadAll = useCallback(async () => {
+		await listReload?.();
+		await load();
+	}, [listReload, load]);
+	// What is under way on its item, kept by the page, as Needs you keeps it.
+	const acting = useActing<WaitingList>(needsYou?.list, reloadAll);
 
 	useEffect(() => {
 		let current = true;
@@ -197,55 +252,136 @@ export function CardPage({
 		};
 	}, [project, number, loadCard]);
 
-	const backLink = (
-		<a
-			className={styles.back}
-			href={backPath}
-			onClick={(event) => {
-				if (plainClick(event)) {
-					event.preventDefault();
-					back();
-				}
-			}}
-		>
-			Back to the project
-		</a>
+	// Why CI failed on the head, which stands with it while it is the one that
+	// failed.
+	const failing =
+		story === undefined || story === null
+			? undefined
+			: currentCiFailure(story.ci_failures);
+	const state = story ? stateWord(story.state) : undefined;
+	// The header comes first in every state, so its title, where the focus
+	// goes when the page opens, stays the same element as the card loads.
+	const header = (
+		<DevflowHeader
+			kind="item"
+			path={[
+				...projectSteps(project, story ? nameOf(story.repository) : undefined),
+				...(story?.feature
+					? [
+							{
+								label: story.feature.title,
+								href: featurePath(project, story.feature.number),
+							},
+						]
+					: []),
+			]}
+			here={`Card #${number}`}
+			title={story?.title ?? `Card #${number}`}
+			status={
+				state ? <Status tone={state.tone}>{state.word}</Status> : undefined
+			}
+			lede={
+				story ? (
+					<span className={styles.links}>
+						<Link url={story.web_url} label={`Issue #${story.number}`} />
+						{story.pull_request === null ? null : (
+							<Link
+								url={story.pull_request.url}
+								label={`Pull request #${story.pull_request.number}`}
+							/>
+						)}
+					</span>
+				) : undefined
+			}
+		/>
 	);
 
 	if (failed) {
 		return (
-			<p className={styles.error} role="alert">
-				{NOT_READ}
-			</p>
+			<>
+				{header}
+				<p className={styles.error} role="alert">
+					{NOT_READ}
+				</p>
+			</>
 		);
 	}
-	if (story === undefined) return null;
+	if (story === undefined) return header;
 	if (story === null) {
 		return (
-			<EmptyState
-				title="There is no such card"
-				detail="It may have left its project, or the project was disconnected."
-				action={backLink}
-			/>
+			<>
+				{header}
+				<EmptyState
+					title="There is no such card"
+					detail="It may have left its project, or the project was disconnected."
+					action={<ToProject project={project} className={styles.link} />}
+				/>
+			</>
 		);
 	}
 
-	// Why CI failed on the head, which stands with it while it is the one that
-	// failed.
-	const failing = currentCiFailure(story.ci_failures);
-	const { word, tone } = stateWord(story.state);
-	const caption = `${story.repository} · Card #${story.number} · ${
-		story.feature === null ? "No feature" : `Feature #${story.feature.number}`
-	}`.toUpperCase();
+	// One of the owner's steps: what to do and Mark as done, and none of a
+	// card's runs, fix rounds or tokens, since no agent works on it.
+	if (story.state === "owner_step" && steps !== undefined) {
+		return (
+			<>
+				{header}
+				<StepOfCard
+					project={project}
+					number={number}
+					title={story.title}
+					webUrl={story.web_url}
+					owner={story.repository.slice(0, story.repository.lastIndexOf("/"))}
+					name={nameOf(story.repository)}
+					api={steps}
+				/>
+			</>
+		);
+	}
+
+	const log: LogSource = { project, load: loadRunLog };
+	// Its item on Needs you, whose actions it shares, while it needs him.
+	const need =
+		needsYou?.list === undefined || !NEEDS_OWNER.has(story.state)
+			? undefined
+			: needOf(needsYou.list, project, number);
+	const actions =
+		need === undefined || needsYou === undefined ? null : (
+			<CardActions
+				need={need}
+				link={needsYou.link}
+				api={needsYou.actions}
+				reload={reloadAll}
+				acting={acting}
+			/>
+		);
+	const built = BUILT.has(story.state) && story.report !== null;
+	const stopped = story.state === "stopped";
+	const whatNow = (
+		<Panel title="What now?">
+			<div className={styles.body}>
+				{actions ?? (
+					<p className={styles.muted}>
+						{needsYou?.list === undefined
+							? "Reading what you can do…"
+							: "Nothing is offered on it now."}
+					</p>
+				)}
+			</div>
+		</Panel>
+	);
+	const did =
+		story.report === null ? null : (
+			<WhatItDid
+				report={story.report}
+				pageOf={decisionPages(project, story, needsYou?.list)}
+			/>
+		);
+
 	return (
 		<>
-			<header className={styles.header}>
-				{backLink}
-				<div className={styles.captionRow}>
-					<Status tone={tone}>{word}</Status>
-					<p className={styles.caption}>{caption}</p>
-				</div>
-				<h2 className={`${styles.name} ${styles.title}`}>{story.title}</h2>
+			{header}
+			<div className={styles.afterHeader}>
 				<RunNowAnyway
 					projectId={project}
 					kind="cards"
@@ -254,35 +390,27 @@ export function CardPage({
 					api={{ runNow, backToSchedule }}
 					reload={load}
 				/>
-				<p className={styles.links}>
-					<Link url={story.web_url} label={`Issue #${story.number}`} />
-					{story.pull_request === null ? null : (
-						<Link
-							url={story.pull_request.url}
-							label={`Pull request #${story.pull_request.number}`}
-						/>
-					)}
-					{story.feature === null ? null : (
-						<a
-							className={styles.link}
-							href={featurePath(project, story.feature.number)}
-							onClick={(event) => {
-								if (plainClick(event) && story.feature) {
-									event.preventDefault();
-									navigate(featurePath(project, story.feature.number));
-								}
-							}}
-						>
-							Feature #{story.feature.number}: {story.feature.title}
-						</a>
-					)}
-				</p>
-			</header>
-			<Banner story={story} project={project} />
+			</div>
+			{/* A stopped card's first row: why it stopped beside what now, which
+			    stacks right under it on phone, so the owner reads what he can do
+			    before the story. */}
+			{stopped ? (
+				<div className={`${styles.columns} ${styles.firstRow}`}>
+					<div className={styles.main}>
+						<First story={story} log={log} actions={actions} />
+					</div>
+					<div className={styles.side}>{whatNow}</div>
+				</div>
+			) : null}
 			{/* The main column, then the side column, which stacks under it on
 			    phone. */}
 			<div className={styles.columns}>
 				<div className={styles.main}>
+					{built ? (
+						did
+					) : stopped ? null : (
+						<First story={story} log={log} actions={actions} />
+					)}
 					{failing === undefined ? null : (
 						<Panel title="Why CI failed">
 							<div className={styles.body}>
@@ -290,18 +418,10 @@ export function CardPage({
 							</div>
 						</Panel>
 					)}
-					{story.reading === null ? null : (
-						<Reading
-							reading={story.reading}
-							earlier={story.earlier_readings}
-							state={story.state}
-						/>
-					)}
-					{story.report === null ? null : <WhatItDid report={story.report} />}
-					<HowItGotHere story={story} log={{ project, load: loadRunLog }} />
+					{built ? null : did}
+					<HowItGotHere story={story} log={log} />
 				</div>
 				<div className={styles.side}>
-					<AtAGlance story={story} />
 					{story.screenshots === null ? null : (
 						<Panel title="Screenshots">
 							<div className={styles.body}>
@@ -323,6 +443,7 @@ export function CardPage({
 					)}
 				</div>
 			</div>
+			<TechnicalDetails story={story} />
 		</>
 	);
 }
@@ -332,41 +453,182 @@ function count(n: number, one: string, many = `${one}s`): string {
 	return `${n} ${n === 1 ? one : many}`;
 }
 
-/** The Needs you banner, for a card that needs the owner: what it needs, and
- * its one link, to its item on Waiting for you; none in any other state. */
-function Banner({ story, project }: { story: CardStory; project: string }) {
-	const kind = ITEM_KEYS[story.state];
-	if (kind === undefined) return null;
-	const { message, detail } = bannerWords(story);
-	const to = itemPath(`${kind}/${project}/${story.number}`);
+/** What comes first on the page of a card not yet built or done, by its
+ * state: why it stopped and what was tried; what is asked of the owner,
+ * with its actions; what is done to it now; what it waits for; or, in any
+ * other state, where it is and why. */
+function First({
+	story,
+	log,
+	actions,
+}: {
+	story: CardStory;
+	log: LogSource;
+	/** Its item's actions, while it needs the owner and the list holds it. */
+	actions: ReactNode;
+}) {
+	if (story.state === "stopped") {
+		return (
+			<Panel title="Why it stopped">
+				<div className={styles.body}>
+					<p className={styles.lead}>
+						{story.reason === null
+							? "It stopped, and nothing more runs on it until you run it again."
+							: sentence(story.reason)}
+					</p>
+					<WhatWasTried runs={story.runs} />
+				</div>
+			</Panel>
+		);
+	}
+	if (NEEDS_OWNER.has(story.state)) {
+		const { message, detail } = askedWords(story, actions !== null);
+		return (
+			<Panel title="What is asked of you">
+				<div className={styles.body}>
+					<p className={styles.lead}>{message}</p>
+					{detail === undefined ? null : (
+						<p className={styles.text}>
+							<Inline text={detail} />
+						</p>
+					)}
+					{actions}
+				</div>
+			</Panel>
+		);
+	}
+	if (UNDER_WAY.has(story.state)) {
+		return <UnderWay story={story} log={log} />;
+	}
+	const { word } = stateWord(story.state);
+	if (NOT_STARTED.has(story.state)) {
+		return (
+			<Panel title="What it waits for">
+				<div className={styles.body}>
+					<p className={styles.lead}>
+						{story.reason === null
+							? `${word}: it waits for its turn.`
+							: sentence(story.reason)}
+					</p>
+				</div>
+			</Panel>
+		);
+	}
 	return (
-		<NeedsYouBanner
-			data-banner=""
-			className={styles.banner}
-			message={message}
-			detail={detail}
-			action={
-				<a
-					className={styles.primary}
-					href={to}
-					onClick={(event) => {
-						if (plainClick(event)) {
-							event.preventDefault();
-							navigate(to);
-						}
-					}}
-				>
-					Decide in Waiting for you
-				</a>
-			}
-		/>
+		<Panel title="Where it is">
+			<div className={styles.body}>
+				<p className={styles.lead}>
+					{story.reason === null ? `${word}.` : sentence(story.reason)}
+				</p>
+			</div>
+		</Panel>
 	);
 }
 
-/** What the banner says for each state that needs the owner. */
-function bannerWords(story: CardStory): { message: string; detail?: string } {
+/** What is done to the card now, since when, as the run under way started,
+ * and "Show the log", which opens that run's log under it. */
+function UnderWay({ story, log }: { story: CardStory; log: LogSource }) {
+	const { word } = stateWord(story.state);
+	const running = story.runs.find((run) => run.result === null);
+	return (
+		<Panel title="What is done now">
+			<div className={styles.body}>
+				<p className={styles.lead}>
+					{word}
+					{running === undefined ? null : (
+						<>
+							{" "}
+							since{" "}
+							<time dateTime={running.started_at}>
+								{DATE_TIME.format(new Date(running.started_at))}
+							</time>
+						</>
+					)}
+					.
+				</p>
+				{story.reason === null ? null : (
+					<p className={styles.text}>{sentence(story.reason)}</p>
+				)}
+				{running === undefined ? null : (
+					<RunLog
+						run={running}
+						title={KINDS[running.kind] ?? running.kind}
+						source={log}
+						show="Show the log"
+						hide="Hide the log"
+						always
+					/>
+				)}
+			</div>
+		</Panel>
+	);
+}
+
+/** A run's kind as what was tried, in words. */
+const TRIED: Record<string, string> = {
+	build: "Built it",
+	fix: "Fixed what the review found",
+	review: "Reviewed it",
+	read: "Read the card",
+};
+
+/** The runs since the card last succeeded, or since it started, oldest
+ * first: the runs are newest first, so those before the newest that
+ * succeeded. */
+export function triedSince(runs: Run[]): Run[] {
+	const last = runs.findIndex((run) => run.result === "succeeded");
+	return [...(last === -1 ? runs : runs.slice(0, last))].reverse();
+}
+
+/** "What was tried": one row per run since the card last succeeded or
+ * started, oldest first, its kind in words, how it ended, when, and its
+ * reason when it failed; nothing the runs do not hold. */
+function WhatWasTried({ runs }: { runs: Run[] }) {
+	const id = useId();
+	const tried = triedSince(runs);
+	return (
+		<div className={styles.section}>
+			<h3 id={id} className={styles.label}>
+				What was tried
+			</h3>
+			{tried.length === 0 ? (
+				<p className={styles.muted}>No run since it last succeeded.</p>
+			) : (
+				<ul aria-labelledby={id} className={styles.tried}>
+					{tried.map((run) => {
+						const { word, tone } = resultOf(run.result);
+						return (
+							<li key={run.id} className={styles.triedRow}>
+								<span className={styles.head}>
+									<span className={styles.kind}>
+										{TRIED[run.kind] ?? KINDS[run.kind] ?? run.kind}
+									</span>
+									<Status tone={tone}>{word}</Status>
+								</span>
+								<time className={styles.when} dateTime={run.started_at}>
+									{DATE_TIME.format(new Date(run.started_at))}
+								</time>
+								{run.reason === null ? null : (
+									<span className={styles.text}>{sentence(run.reason)}</span>
+								)}
+							</li>
+						);
+					})}
+				</ul>
+			)}
+		</div>
+	);
+}
+
+/** What is asked of the owner, by the state that needs him. With its
+ * actions shown, what merging confirms is said once, beside Merge. */
+function askedWords(
+	story: CardStory,
+	withActions: boolean,
+): { message: string; detail?: string } {
 	switch (story.state) {
-		case "waiting_for_owner": {
+		case "waiting_for_owner":
+		case "ready": {
 			const mine =
 				story.report?.decisions.filter((decision) => decision.for_owner)
 					.length ?? 0;
@@ -375,14 +637,11 @@ function bannerWords(story: CardStory): { message: string; detail?: string } {
 				detail:
 					mine === 0
 						? "Merging lands it; it marked no decision for you."
-						: `Merging confirms the ${count(mine, "decision")} it marked for you.`,
+						: withActions
+							? undefined
+							: `Merging confirms the ${count(mine, "decision")} it marked for you.`,
 			};
 		}
-		case "stopped":
-			return {
-				message: "It stopped, and runs again on your comment.",
-				detail: story.reason ?? undefined,
-			};
 		case "refused": {
 			const missing = story.reading?.missing ?? [];
 			return {
@@ -402,12 +661,54 @@ function bannerWords(story: CardStory): { message: string; detail?: string } {
 	}
 }
 
-/** What the agent did, from the latest report: its summary, then Tasks and
- * Tests side by side, its Pages, its Decisions, those for the owner first and
- * the rest behind a button, and its Follow ups. An empty list is not shown. */
-function WhatItDid({ report }: { report: Report }) {
-	const done = report.tasks.filter((task) => task.done).length;
-	const passed = report.tests.filter((test) => test.result === "passed").length;
+/** Where each of the latest report's decisions for the owner is decided,
+ * by its place in the report: a card of a feature's on its own page under
+ * Needs you; a card on its own's on its item while it waits, since merging
+ * it confirms them, and once merged on its decision issue's page under Needs
+ * you while the issue is open, found on the list by the card, its pull
+ * request and the choice, as an answer finds its decision; otherwise none. */
+function decisionPages(
+	project: string,
+	story: CardStory,
+	list: WaitingList | undefined,
+): (position: number) => string | null {
+	const run = story.report_run_id ?? null;
+	if (story.feature !== null && run !== null)
+		return (position) =>
+			itemPath(decisionKey(project, story.number, run, position));
+	if (story.feature !== null) return () => null;
+	if (story.state === "waiting_for_owner" || story.state === "ready")
+		return () => itemPath(`card/${project}/${story.number}`);
+	const pull = story.pull_request?.number;
+	const decisions = story.report?.decisions ?? [];
+	if (list === undefined || pull === undefined) return () => null;
+	const same = (one: string, other: string) =>
+		one.trim().toLowerCase() === other.trim().toLowerCase();
+	return (position) => {
+		const decision = decisions[position];
+		if (decision === undefined) return null;
+		const issue = list.decisions.find(
+			(each) =>
+				each.project_id === project &&
+				each.card_number === story.number &&
+				each.pull_request_number === pull &&
+				same(each.chosen, decision.chosen),
+		);
+		return issue === undefined ? null : itemPath(`decision/${issue.id}`);
+	};
+}
+
+/** What the agent did, from the latest report: its summary, its Decisions,
+ * those for the owner as rows that open their page and the rest behind a
+ * button, and its Follow ups. Its tasks, tests and pages are under
+ * "Technical details". An empty list is not shown. */
+function WhatItDid({
+	report,
+	pageOf,
+}: {
+	report: Report;
+	pageOf: (position: number) => string | null;
+}) {
 	return (
 		<Panel
 			title="What the agent did"
@@ -419,66 +720,7 @@ function WhatItDid({ report }: { report: Report }) {
 						<Inline text={report.summary} />
 					</p>
 				)}
-				{report.tasks.length === 0 &&
-				report.tests.length === 0 &&
-				report.pages.length === 0 ? null : (
-					<div className={styles.pair}>
-						<Section
-							label="Tasks"
-							count={`${done} of ${report.tasks.length} done`}
-							items={report.tasks}
-							plain
-						>
-							{(task) => (
-								<span className={styles.task}>
-									<span className={task.done ? styles.done : styles.notDone}>
-										{task.done ? "Done" : "Not done"}
-									</span>
-									<Inline text={task.text} />
-								</span>
-							)}
-						</Section>
-						<div className={styles.stack}>
-							<Section
-								label="Tests"
-								count={`${passed} passed`}
-								items={report.tests}
-								plain
-							>
-								{(test) => (
-									<span className={styles.test}>
-										<Inline text={test.what} />
-										<span
-											className={
-												test.result === "passed" ? styles.done : styles.notDone
-											}
-										>
-											{test.result}
-										</span>
-									</span>
-								)}
-							</Section>
-							<Section label="Pages" items={report.pages} plain>
-								{(page) => (
-									<>
-										<code className={styles.code}>{page.path}</code>{" "}
-										<span className={styles.mark}>
-											{page.looked
-												? "Looked at"
-												: "The agent did not look at this page"}
-										</span>
-										{page.why.trim() === "" ? null : (
-											<span className={styles.sub}>
-												<Inline text={page.why} />
-											</span>
-										)}
-									</>
-								)}
-							</Section>
-						</div>
-					</div>
-				)}
-				<Decisions decisions={report.decisions} />
+				<Decisions decisions={report.decisions} pageOf={pageOf} />
 				<Section label="Follow ups" items={report.follow_ups} plain>
 					{(followUp) => <Inline text={followUp} />}
 				</Section>
@@ -487,16 +729,122 @@ function WhatItDid({ report }: { report: Report }) {
 	);
 }
 
+/** The report's tasks and tests side by side, and its pages, under
+ * "Technical details". */
+function TasksAndTests({ report }: { report: Report }) {
+	const done = report.tasks.filter((task) => task.done).length;
+	const passed = report.tests.filter((test) => test.result === "passed").length;
+	if (
+		report.tasks.length === 0 &&
+		report.tests.length === 0 &&
+		report.pages.length === 0
+	)
+		return null;
+	return (
+		<Panel title="Tasks and tests">
+			<div className={styles.body}>
+				<div className={styles.pair}>
+					<Section
+						label="Tasks"
+						count={`${done} of ${report.tasks.length} done`}
+						items={report.tasks}
+						plain
+					>
+						{(task) => (
+							<span className={styles.task}>
+								<span className={task.done ? styles.done : styles.notDone}>
+									{task.done ? "Done" : "Not done"}
+								</span>
+								<Inline text={task.text} />
+							</span>
+						)}
+					</Section>
+					<div className={styles.stack}>
+						<Section
+							label="Tests"
+							count={`${passed} passed`}
+							items={report.tests}
+							plain
+						>
+							{(test) => (
+								<span className={styles.test}>
+									<Inline text={test.what} />
+									<span
+										className={
+											test.result === "passed" ? styles.done : styles.notDone
+										}
+									>
+										{test.result}
+									</span>
+								</span>
+							)}
+						</Section>
+						<Section label="Pages" items={report.pages} plain>
+							{(page) => (
+								<>
+									<code className={styles.code}>{page.path}</code>{" "}
+									<span className={styles.mark}>
+										{page.looked
+											? "Looked at"
+											: "The agent did not look at this page"}
+									</span>
+									{page.why.trim() === "" ? null : (
+										<span className={styles.sub}>
+											<Inline text={page.why} />
+										</span>
+									)}
+								</>
+							)}
+						</Section>
+					</div>
+				</div>
+			</div>
+		</Panel>
+	);
+}
+
+/** "Technical details", folded and closed as the page opens: the reading,
+ * the tasks and tests, and at a glance, the check with its output, the
+ * commits, the runs, the tokens and cache reads and the fix rounds. Nothing
+ * in it is taken away from the page; it is only out of the way. */
+function TechnicalDetails({ story }: { story: CardStory }) {
+	return (
+		<TechnicalFold className={styles.technical}>
+			<AtAGlance story={story} />
+			{story.report === null ? null : <TasksAndTests report={story.report} />}
+			{story.reading === null ? null : (
+				<Reading
+					reading={story.reading}
+					earlier={story.earlier_readings}
+					state={story.state}
+				/>
+			)}
+		</TechnicalFold>
+	);
+}
+
 /** The report's decisions: those marked for the owner first, each on an inset
- * marked "For you", and the others behind "Show the n it did not need you
+ * marked "For you", each headed by its question, or by what was chosen in a
+ * report stored before decisions had one, a link to the page it is decided on
+ * where it has one; and the others behind "Show the n it did not need you
  * for". */
-function Decisions({ decisions }: { decisions: Report["decisions"] }) {
+function Decisions({
+	decisions,
+	pageOf,
+}: {
+	decisions: Report["decisions"];
+	pageOf: (position: number) => string | null;
+}) {
 	const [all, setAll] = useState(false);
 	const listId = useId();
 	const labelId = useId();
 	if (decisions.length === 0) return null;
-	const mine = decisions.filter((decision) => decision.for_owner);
-	const rest = decisions.filter((decision) => !decision.for_owner);
+	const placed = decisions.map((decision, position) => ({
+		decision,
+		position,
+	}));
+	const mine = placed.filter((each) => each.decision.for_owner);
+	const rest = placed.filter((each) => !each.decision.for_owner);
 	const shown = all ? [...mine, ...rest] : mine;
 	return (
 		<div className={styles.section}>
@@ -508,29 +856,49 @@ function Decisions({ decisions }: { decisions: Report["decisions"] }) {
 			</h3>
 			{shown.length === 0 ? null : (
 				<ul id={listId} aria-labelledby={labelId} className={styles.items}>
-					{shown.map((decision, index) => (
-						// A report's decisions have no id of their own, and the list
-						// is read whole.
-						// biome-ignore lint/suspicious/noArrayIndexKey: see above
-						<li key={index} className={styles.item}>
-							{decision.for_owner ? (
-								<span className={styles.forYou}>For you</span>
-							) : null}{" "}
-							<span className={styles.chosen}>
-								<Inline text={decision.chosen} />
-							</span>
-							{decision.alternative.trim() === "" ? null : (
-								<span className={styles.sub}>
-									Instead of <Inline text={decision.alternative} />
+					{shown.map(({ decision, position }) => {
+						const page = decision.for_owner ? pageOf(position) : null;
+						return (
+							<li key={position} className={styles.item}>
+								{decision.for_owner ? (
+									<span className={styles.forYou}>For you</span>
+								) : null}{" "}
+								<span className={styles.chosen}>
+									{page === null ? (
+										<Inline text={headingOf(decision)} />
+									) : (
+										<a
+											className={styles.link}
+											href={page}
+											onClick={(event) => {
+												if (plainClick(event)) {
+													event.preventDefault();
+													navigate(page);
+												}
+											}}
+										>
+											<Inline text={headingOf(decision)} />
+										</a>
+									)}
 								</span>
-							)}
-							{decision.why.trim() === "" ? null : (
-								<span className={styles.sub}>
-									Because <Inline text={decision.why} />
-								</span>
-							)}
-						</li>
-					))}
+								{asked(decision) ? (
+									<span className={styles.sub}>
+										Chosen: <Inline text={decision.chosen} />
+									</span>
+								) : null}
+								{decision.alternative.trim() === "" ? null : (
+									<span className={styles.sub}>
+										Instead of <Inline text={decision.alternative} />
+									</span>
+								)}
+								{decision.why.trim() === "" ? null : (
+									<span className={styles.sub}>
+										Because <Inline text={decision.why} />
+									</span>
+								)}
+							</li>
+						);
+					})}
 				</ul>
 			)}
 			{rest.length === 0 ? null : (
@@ -669,7 +1037,7 @@ function HowItGotHere({ story, log }: { story: CardStory; log: LogSource }) {
 						time="Now"
 						title="Now"
 						status={{ tone, word }}
-						attention={ITEM_KEYS[story.state] !== undefined}
+						attention={NEEDS_OWNER.has(story.state)}
 						detail={story.reason ?? undefined}
 					/>
 				</Timeline>
@@ -687,11 +1055,10 @@ export function tokensLine(run: Pick<Run, "tokens" | "cache_reads">) {
 		: `${COUNT.format(run.tokens)} tokens · ${COUNT.format(run.cache_reads ?? 0)} cache reads`;
 }
 
-/** A run's facts on its entry's mono line: when, where it ran, how long it
- * took, what it used and how it logged in. */
-function runLine(run: Run): string {
+/** A run's facts at the top of its line's details: where it ran, how long
+ * it took, what it used and how it logged in. */
+function runFacts(run: Run): string {
 	return [
-		when(run.started_at),
 		run.worker,
 		run.duration_ms === null ? null : `took ${took(run.duration_ms)}`,
 		tokensLine(run),
@@ -718,10 +1085,16 @@ function RunEntry({ run, log }: { run: Run; log: LogSource }) {
 	const { word, tone } = resultOf(run.result);
 	const title = KINDS[run.kind] ?? run.kind;
 	return (
-		<TimelineEntry time={runLine(run)} title={title} status={{ tone, word }}>
-			<Failure run={run} />
-			<CheckLine run={run} />
-			<RunLog run={run} title={title} source={log} />
+		<TimelineEntry
+			time={when(run.started_at)}
+			title={title}
+			status={{ tone, word }}
+		>
+			<LineDetails facts={runFacts(run)}>
+				<Failure run={run} />
+				<CheckLine run={run} />
+				<RunLog run={run} title={title} source={log} />
+			</LineDetails>
 		</TimelineEntry>
 	);
 }
@@ -809,8 +1182,37 @@ function CheckOutput({
 	);
 }
 
-/** A run's check, its exit code and the commit it ran on, with its output
- * behind Show output; nothing when no check ran. */
+/** A check's exit code in words, as the page says it outside "Technical
+ * details", where the code itself is. */
+export function checkWord(exitCode: number): "Passed" | "Failed" {
+	return exitCode === 0 ? "Passed" : "Failed";
+}
+
+/** A line's details in place, closed as the page opens: its facts in the
+ * mono font, then what the line holds. */
+function LineDetails({
+	facts,
+	children,
+}: {
+	facts?: string;
+	children?: ReactNode;
+}) {
+	return (
+		<details className={styles.lineDetails}>
+			<summary className={styles.lineSummary}>Details</summary>
+			<div className={styles.lineBody}>
+				{facts === undefined || facts === "" ? null : (
+					<p className={styles.lineFacts}>{facts}</p>
+				)}
+				{children}
+			</div>
+		</details>
+	);
+}
+
+/** A run's check, whether it passed and the commit it ran on, with its
+ * output behind Show output; nothing when no check ran. Its exit code is
+ * under "Technical details". */
 function CheckLine({ run }: { run: Run }) {
 	const [showing, setShowing] = useState(false);
 	const id = useId();
@@ -819,7 +1221,7 @@ function CheckLine({ run }: { run: Run }) {
 		<>
 			<p className={styles.text}>
 				<span>
-					Check exit {run.check.exit_code}
+					Check {checkWord(run.check.exit_code).toLowerCase()}
 					{run.head_commit === null ? null : (
 						<>
 							{" "}
@@ -862,8 +1264,7 @@ function ReviewEntry({
 	const findings = [...review.findings].sort(
 		(one, other) => Number(other.blocking) - Number(one.blocking),
 	);
-	const line = [
-		when(review.reviewed_at),
+	const facts = [
 		run?.worker ?? null,
 		review.current
 			? "for the pull request's head"
@@ -874,7 +1275,7 @@ function ReviewEntry({
 		.join(" · ");
 	return (
 		<TimelineEntry
-			time={line}
+			time={when(review.reviewed_at)}
 			title={
 				<>
 					Review of{" "}
@@ -883,52 +1284,56 @@ function ReviewEntry({
 			}
 			status={verdict}
 		>
-			<Section level={4} label="Findings" items={findings}>
-				{(finding) => (
-					<>
-						<span className={finding.blocking ? styles.blocking : styles.mark}>
-							{finding.blocking ? "Blocking" : "Not blocking"}
-						</span>{" "}
-						{finding.file.trim() === "" ? null : (
-							<>
-								<code className={styles.code}>
-									{finding.line > 0
-										? `${finding.file}:${finding.line}`
-										: finding.file}
-								</code>{" "}
-							</>
-						)}
-						<Inline text={finding.what} />
-						{finding.why.trim() === "" ? null : (
+			<LineDetails facts={facts}>
+				<Section level={4} label="Findings" items={findings}>
+					{(finding) => (
+						<>
+							<span
+								className={finding.blocking ? styles.blocking : styles.mark}
+							>
+								{finding.blocking ? "Blocking" : "Not blocking"}
+							</span>{" "}
+							{finding.file.trim() === "" ? null : (
+								<>
+									<code className={styles.code}>
+										{finding.line > 0
+											? `${finding.file}:${finding.line}`
+											: finding.file}
+									</code>{" "}
+								</>
+							)}
+							<Inline text={finding.what} />
+							{finding.why.trim() === "" ? null : (
+								<span className={styles.sub}>
+									Because <Inline text={finding.why} />
+								</span>
+							)}
+						</>
+					)}
+				</Section>
+				{review.summary.trim() === "" ? null : (
+					<p className={styles.text}>
+						<Inline text={review.summary} />
+					</p>
+				)}
+				<Section level={4} label="For the owner" items={review.for_owner}>
+					{(view) => (
+						<>
+							<Inline text={view.decision} />
 							<span className={styles.sub}>
-								Because <Inline text={finding.why} />
+								<Inline text={view.view} />
 							</span>
-						)}
-					</>
+						</>
+					)}
+				</Section>
+				{run === undefined ? null : (
+					<RunLog
+						run={run}
+						title={`Review of ${review.commit.slice(0, 7)}`}
+						source={log}
+					/>
 				)}
-			</Section>
-			{review.summary.trim() === "" ? null : (
-				<p className={styles.text}>
-					<Inline text={review.summary} />
-				</p>
-			)}
-			<Section level={4} label="For the owner" items={review.for_owner}>
-				{(view) => (
-					<>
-						<Inline text={view.decision} />
-						<span className={styles.sub}>
-							<Inline text={view.view} />
-						</span>
-					</>
-				)}
-			</Section>
-			{run === undefined ? null : (
-				<RunLog
-					run={run}
-					title={`Review of ${review.commit.slice(0, 7)}`}
-					source={log}
-				/>
-			)}
+			</LineDetails>
 		</TimelineEntry>
 	);
 }
@@ -967,38 +1372,50 @@ function RoundEntry({
 			? "Fix, for your comment"
 			: `Fix, round ${round.round} of ${most}`;
 	return (
-		<TimelineEntry time={runLine(run)} title={title} status={{ tone, word }}>
-			{round.round === null ? (
-				<p className={styles.text}>You sent it back with a comment.</p>
-			) : asked === undefined ? null : (
-				<p className={styles.text}>
-					The review of{" "}
-					<code className={styles.code}>{asked.commit.slice(0, 7)}</code> asked
-					for changes.
-				</p>
-			)}
-			<Section level={4} label="What you wrote" items={round.comments}>
-				{(comment) => <span className={styles.said}>{comment}</span>}
-			</Section>
-			<Section level={4} label="The developer's replies" items={round.replies}>
-				{(reply) => <Reply reply={reply} />}
-			</Section>
-			<Failure run={run} />
-			{round.fixed_commit === null ? null : (
-				<p className={styles.text}>
-					It left{" "}
-					<code className={styles.code}>{round.fixed_commit.slice(0, 7)}</code>
-					{round.result !== "succeeded"
-						? "."
-						: after === undefined
-							? approved === undefined
-								? ", not reviewed yet."
-								: ", which the review already approved."
-							: `, and the review of it ${AFTER[after.verdict] ?? `said ${after.verdict}`}.`}
-				</p>
-			)}
-			<CheckLine run={run} />
-			<RunLog run={run} title={title} source={log} />
+		<TimelineEntry
+			time={when(run.started_at)}
+			title={title}
+			status={{ tone, word }}
+		>
+			<LineDetails facts={runFacts(run)}>
+				{round.round === null ? (
+					<p className={styles.text}>You sent it back with a comment.</p>
+				) : asked === undefined ? null : (
+					<p className={styles.text}>
+						The review of{" "}
+						<code className={styles.code}>{asked.commit.slice(0, 7)}</code>{" "}
+						asked for changes.
+					</p>
+				)}
+				<Section level={4} label="What you wrote" items={round.comments}>
+					{(comment) => <span className={styles.said}>{comment}</span>}
+				</Section>
+				<Section
+					level={4}
+					label="The developer's replies"
+					items={round.replies}
+				>
+					{(reply) => <Reply reply={reply} />}
+				</Section>
+				<Failure run={run} />
+				{round.fixed_commit === null ? null : (
+					<p className={styles.text}>
+						It left{" "}
+						<code className={styles.code}>
+							{round.fixed_commit.slice(0, 7)}
+						</code>
+						{round.result !== "succeeded"
+							? "."
+							: after === undefined
+								? approved === undefined
+									? ", not reviewed yet."
+									: ", which the review already approved."
+								: `, and the review of it ${AFTER[after.verdict] ?? `said ${after.verdict}`}.`}
+					</p>
+				)}
+				<CheckLine run={run} />
+				<RunLog run={run} title={title} source={log} />
+			</LineDetails>
 		</TimelineEntry>
 	);
 }
@@ -1013,16 +1430,24 @@ export function RunLog({
 	run,
 	title,
 	source,
+	show = "Log",
+	hide = "Hide log",
+	always = false,
 }: {
 	run: Run;
 	/** What the run is called where it is shown, which names its log. */
 	title: string;
 	source: LogSource;
+	/** What the button says while the log is closed, and while it is open. */
+	show?: string;
+	hide?: string;
+	/** Offered even before its first line, as for a run under way. */
+	always?: boolean;
 }) {
 	const [showing, setShowing] = useState(false);
 	const id = useId();
 	if (run.log_pruned) return <p className={styles.muted}>{KEPT_90_DAYS}</p>;
-	if (!run.has_log) return null;
+	if (!run.has_log && !always) return null;
 	return (
 		<>
 			<p className={styles.text}>
@@ -1033,7 +1458,7 @@ export function RunLog({
 					aria-controls={id}
 					onClick={() => setShowing((shown) => !shown)}
 				>
-					{showing ? "Hide log" : "Log"}
+					{showing ? hide : show}
 				</button>
 			</p>
 			{showing ? (
@@ -1152,6 +1577,7 @@ function AtAGlance({ story }: { story: CardStory }) {
 						</dd>
 					</div>
 				</dl>
+				{built?.check == null ? null : <HeadCheckOutput check={built.check} />}
 				<RoundSteps rounds={story.rounds} most={story.most_rounds} />
 			</div>
 		</Panel>
@@ -1600,11 +2026,11 @@ function EarlierReading({ reading }: { reading: CardReading }) {
 }
 
 /** What the questions are to the card: waiting for the owner's answers under
- * Waiting for you, answered by him, or built on the reader's recommendations
+ * Needs you, answered by him, or built on the reader's recommendations
  * that Dev flow posts on it. */
 function questionsLine(reading: CardReading, state: string): string {
 	if (state === "needs_answers")
-		return "The card leaves choices open that it does not settle. It waits for your answers under Questions before starting on Waiting for you, and nothing is posted on it until you send them.";
+		return "The card leaves choices open that it does not settle. It waits for your answers on Needs you, and nothing is posted on it until you send them.";
 	if (reading.answered)
 		return "The card leaves choices open that it does not settle, and it is built on your answers, posted on it as your comment.";
 	return `The card leaves choices open that it does not settle, so it is built on the reader's recommendations. ${
@@ -1663,5 +2089,28 @@ function Section<T>({
 				))}
 			</ul>
 		</div>
+	);
+}
+
+/** The head's check's output under at a glance, behind "Show the check's
+ * output". */
+function HeadCheckOutput({ check }: { check: NonNullable<Run["check"]> }) {
+	const [showing, setShowing] = useState(false);
+	const id = useId();
+	return (
+		<>
+			<p className={styles.text}>
+				<button
+					type="button"
+					className={styles.show}
+					aria-expanded={showing}
+					aria-controls={id}
+					onClick={() => setShowing((shown) => !shown)}
+				>
+					{showing ? "Hide the check's output" : "Show the check's output"}
+				</button>
+			</p>
+			{showing ? <CheckOutput id={id} check={check} /> : null}
+		</>
 	);
 }

@@ -282,7 +282,7 @@ describe("the settings page's form", () => {
 			["The API key only", true],
 		]);
 		expect(
-			card.getByText("Give an API key on the Projects tab first"),
+			card.getByText("Give an API key on the Projects page first"),
 		).toBeTruthy();
 		cleanup();
 
@@ -297,7 +297,7 @@ describe("the settings page's form", () => {
 			),
 		);
 		expect(
-			card.queryByText("Give an API key on the Projects tab first"),
+			card.queryByText("Give an API key on the Projects page first"),
 		).toBeNull();
 		fireEvent.change(runsOn, { target: { value: "api_key" } });
 		expect(settings.getByText("1 unsaved change")).toBeTruthy();
@@ -1158,10 +1158,9 @@ function renderPage(
 			),
 		),
 		disconnect: vi.fn(() => Promise.resolve()),
-		back: vi.fn(),
 		disconnected: vi.fn(),
 	};
-	render(<SettingsPage id={ID} {...calls} />);
+	render(<SettingsPage project={PLATFORM} {...calls} />);
 	return calls;
 }
 
@@ -1186,15 +1185,8 @@ describe("the settings page", () => {
 				}),
 		});
 
-		// The header: the way back to the project, its repository, the title
-		// and what the page is for.
-		expect(
-			await screen.findByRole("heading", { name: "Settings" }),
-		).toBeTruthy();
-		expect(
-			screen.getByRole("link", { name: "Personal-platform" }),
-		).toBeTruthy();
-		expect(screen.getByText("Adamniels/Personal-platform")).toBeTruthy();
+		// The form, under the project's header, which project.test.tsx tests.
+		expect(await screen.findByRole("form", { name: "Settings" })).toBeTruthy();
 
 		// The four sections, in order.
 		const names = [
@@ -1488,29 +1480,5 @@ describe("the settings page", () => {
 			NOT_DISCONNECTED,
 		);
 		expect(disconnected).not.toHaveBeenCalled();
-	});
-
-	test("a project the caller does not have is not found", async () => {
-		render(
-			<SettingsPage
-				id="0190a8f0-0000-7000-8000-0000000000ff"
-				loadProjects={() => Promise.resolve([PLATFORM])}
-				loadSettings={() => Promise.resolve(DEFAULTS)}
-				saveSettings={() => new Promise(() => {})}
-				loadValues={() => new Promise(() => {})}
-				loadSchedules={() => new Promise(() => {})}
-				saveSchedules={() => new Promise(() => {})}
-				saveTimeZone={() => new Promise(() => {})}
-				giveValue={() => Promise.resolve()}
-				removeValue={() => Promise.resolve()}
-				loadApiKey={() => Promise.resolve({ set: false, given_at: null })}
-				disconnect={() => Promise.resolve()}
-				back={() => {}}
-				disconnected={() => {}}
-			/>,
-		);
-
-		expect(await screen.findByText("There is no such project")).toBeTruthy();
-		expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 	});
 });

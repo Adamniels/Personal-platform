@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ActionsApi } from "./actions";
 import { ApiError } from "./api/client";
 import { App } from "./app";
-import { choose, tiles } from "./inbox.testing";
+import { backToList, choose, tiles } from "./inbox.testing";
 import type { Status } from "./status";
 import type { CardItem, WaitingApi, WaitingList } from "./waiting";
 
@@ -34,6 +34,7 @@ function card(overrides: Partial<CardItem> = {}): CardItem {
 		summary: "Added the `empty state` to the habits list.",
 		decisions: [
 			{
+				question: null,
 				chosen: "Show it on every list",
 				alternative: "Only on habits",
 				why: "The lists look the same",
@@ -63,6 +64,9 @@ function list(cards: CardItem[]): WaitingList {
 		failing_projects: [],
 		setup_projects: [],
 		setup_runs: [],
+		feature_decisions: [],
+		steps: [],
+		later: [],
 		features: [],
 		projects: [
 			{
@@ -150,11 +154,7 @@ function open(
 }
 
 async function item() {
-	return within(
-		await within(screen.getByRole("tabpanel")).findByRole("article", {
-			name: TITLE,
-		}),
-	);
+	return within(await choose(TITLE));
 }
 
 // jsdom has HTMLDialogElement but neither showModal nor close.
@@ -170,17 +170,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("a card of Dev flow's that waits", () => {
-	test("is under Pull requests waiting, counted, with what to judge it by", async () => {
+	test("is a row to merge, counted, with what to judge it by", async () => {
 		open([card()]);
 
-		const shown = await item();
-		const region = screen.getByRole("region", {
-			name: /Pull requests waiting/,
-		});
+		const region = await screen.findByRole("navigation", { name: "The queue" });
 		expect(
-			within(region).getByRole("link", { name: new RegExp(`^${TITLE} `) }),
+			within(region).getByRole("link", {
+				name: new RegExp(`^${TITLE} .* Merge$`),
+			}),
 		).toBeTruthy();
-		expect(screen.getByRole("tab", { name: "Waiting for you 1" })).toBeTruthy();
+		const shown = await item();
 		expect(shown.getByText("Waiting for you", { exact: true })).toBeTruthy();
 		expect(shown.getByText("Adamniels/Fodr")).toBeTruthy();
 		expect(shown.getByText("pull request #7")).toBeTruthy();
@@ -224,11 +223,10 @@ describe("a card of Dev flow's that waits", () => {
 			}),
 		]);
 
-		const shown = await screen.findByRole("article", { name: TITLE });
-		// The frame: the title as the detail's heading, then the tiles.
-		expect(
-			within(shown).getByRole("heading", { level: 2, name: TITLE }),
-		).toBeTruthy();
+		const shown = await choose(TITLE);
+		// The frame: the title as the page's heading, over the item, then the
+		// tiles.
+		expect(screen.getByRole("heading", { level: 1, name: TITLE })).toBeTruthy();
 		expect(tiles(shown)).toEqual([
 			["The check", "Passed", "npm ci && npm test · exit 0"],
 			["CI", "Passed", "on abc1234"],
@@ -258,7 +256,7 @@ describe("a card of Dev flow's that waits", () => {
 			}),
 		]);
 
-		const shown = await screen.findByRole("article", { name: TITLE });
+		const shown = await choose(TITLE);
 		expect(tiles(shown)).toEqual([
 			["The check", "Failed", "the project's check · exit 2"],
 			["CI", "Passed", "on abc1234"],
@@ -343,6 +341,7 @@ describe("a card of Dev flow's that waits", () => {
 		expect(
 			approved.queryByRole("heading", { name: "The reviewer" }),
 		).toBeNull();
+		await backToList();
 		const unreviewed = within(await choose("Count the habits"));
 		expect(unreviewed.getByText("Not reviewed")).toBeTruthy();
 		expect(
@@ -355,7 +354,12 @@ describe("a card of Dev flow's that waits", () => {
 			card({
 				summary: '<img src=x onerror="alert(1)"> **done**',
 				decisions: [
-					{ chosen: "<script>x</script>", alternative: null, why: null },
+					{
+						question: null,
+						chosen: "<script>x</script>",
+						alternative: null,
+						why: null,
+					},
 				],
 			}),
 		]);
@@ -385,7 +389,7 @@ describe("a card of Dev flow's that waits", () => {
 
 		const shown = await item();
 		expect(shown.queryByRole("button", { name: "Merge" })).toBeNull();
-		const article = await screen.findByRole("article", { name: TITLE });
+		const article = await choose(TITLE);
 		expect(tiles(article)[1]).toEqual(["CI", "Not passed", "on abc1234"]);
 		// Send back is the first button, and Open on GitHub stays, as today.
 		const buttons = shown.getAllByRole("button");
@@ -410,7 +414,7 @@ describe("a card of Dev flow's that waits", () => {
 		open([card()]);
 
 		const shown = await item();
-		const article = await screen.findByRole("article", { name: TITLE });
+		const article = await choose(TITLE);
 		expect(tiles(article)[1]).toEqual(["CI", "Passed", "on abc1234"]);
 		await waitFor(() =>
 			expect(shown.getByRole("button", { name: "Merge" })).toHaveProperty(
@@ -475,7 +479,7 @@ describe("a card of Dev flow's that waits", () => {
 		await waitFor(() => expect(merges).toHaveBeenCalledWith(PROJECT, 4, HEAD));
 		await waitFor(() =>
 			expect(
-				within(screen.getByRole("tabpanel")).queryByRole("article", {
+				within(screen.getByRole("main")).queryByRole("article", {
 					name: TITLE,
 				}),
 			).toBeNull(),
@@ -526,7 +530,7 @@ describe("a card of Dev flow's that waits", () => {
 		);
 		await waitFor(() =>
 			expect(
-				within(screen.getByRole("tabpanel")).queryByRole("article", {
+				within(screen.getByRole("main")).queryByRole("article", {
 					name: TITLE,
 				}),
 			).toBeNull(),

@@ -133,7 +133,7 @@ public sealed class FeatureMergeCheckTests
         var built = await Approved(jobs);
         var head = (string)built["head_commit"]!;
 
-        // Approved, it waits for the owner on Waiting for you, saying why, with its feature's branch
+        // Approved, it waits for the owner on Needs you, saying why, with its feature's branch
         // as its base, and the app merges nothing.
         Assert.Equal(("waiting_for_owner", MergeCheck.Always), await State(jobs));
         Assert.Empty(Merged.AppMerges(jobs));

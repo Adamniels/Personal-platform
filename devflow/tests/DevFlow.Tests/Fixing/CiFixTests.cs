@@ -158,7 +158,7 @@ public sealed class CiFixTests
         Assert.Equal(1, await Runs(jobs, "review"));
         Assert.Equal(("waiting_for_owner", "CI failed: ci-ok; the developer changed nothing"), await Merged.State(jobs));
 
-        // Its page and "Waiting for you" show the answer under the job it answers.
+        // Its page and "Needs you" show the answer under the job it answers.
         var (_, story) = await Built.Get(jobs, $"/devflow/api/projects/{jobs.Project}/cards/{Merged.Card}");
         var shown = Assert.Single(story!["ci_failures"]!.AsArray())!;
         Assert.Equal(

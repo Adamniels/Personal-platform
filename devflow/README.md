@@ -16,7 +16,7 @@ worker API a worker calls with it, which hands out a project's cards as jobs wit
 records what comes back, the pull request it opens as the app for a card that built and passed its
 check, the review a fresh reviewer agent makes of it, kept for its commit and posted on the pull
 request, the fix rounds a `changes` verdict or the owner's comment sends it to, after which it
-waits for the owner on "Waiting for you", each card's own page, and the worker
+waits for the owner on "Needs you", each card's own page, and the worker
 program that calls it: everything else the tabs will show arrives with later slices.
 
 ## What it serves
@@ -52,10 +52,13 @@ program that calls it: everything else the tabs will show arrives with later sli
   `POST /devflow/api/projects/{id}/cards/{number}/merge`, which merges a card's pull
   request that waits, as the caller on GitHub, see "Acting from the page". Without a valid token,
   `401` with an empty body.
+- `GET /devflow/api/projects/{id}/steps/{number}`, one of the owner's own steps with what its issue
+  says, see "Your step" under "What waits"; it is marked done by the board's `done`. Without a
+  valid token, `401` with an empty body.
 - `GET /devflow/api/projects/{id}/features/{number}`, a feature's whole story so far, and
   `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`, which
-  answers a decision of one of its cards "Fine as it is", in Dev flow alone, see "A feature's
-  page"; and `GET` and `POST /devflow/api/projects/{id}/features/{number}/merge`, what merging the
+  answers a decision of one of its cards fine, "Keep the agent's choice" on its page under Needs
+  you, in Dev flow alone, see "A feature's page" and "A decision's page"; and `GET` and `POST /devflow/api/projects/{id}/features/{number}/merge`, what merging the
   feature confirms and the merge itself, into the default branch as the caller on GitHub, see
   "Acting from the page" and "Merging a feature". Without a valid token, `401` with an empty body.
 - `GET /devflow/api/projects/{id}/workers`, the workers that have said hello with a key of one of
@@ -68,26 +71,53 @@ program that calls it: everything else the tabs will show arrives with later sli
   takes a project's worker key in `Authorization: Bearer dfw_…` and never a user's token, see
   "Workers", and a running job's `POST /devflow/api/worker/jobs/{id}/push-key`, `…/progress` and
   `…/result`, see "Jobs". Without a key the project has now, `401` with an empty body.
-- `GET /devflow/api/display`, what the platform's front page shows of Dev flow,
-  `{"waiting": 2, "stopped": 1, "projects": 1, "stale": false, "needs_relink": false, "claude_login": "ok"}`:
-  `waiting`, Dev flow's own cards whose pull requests wait, its cards refused as too thin or
-  waiting for answers, its features ready for review or waiting and the decisions to look at, and
-  `stopped`, the caller's stopped projects, see "Watching branches", how many projects the
-  caller has connected, whether any of them is stale or failing, whether their GitHub link has
-  expired, and where their Claude login stands, `none`, `ok`, `due_soon` or `expired`, as
-  `GET /devflow/api/claude-login` says it, which the core says apart as it does the link.
-  It reads the same stored picture as the waiting list, never GitHub, so it answers well inside the
-  core's deadline, and it sends no words or order meant for display. The core calls it with the
-  user's token in the `Authorization` header; `contracts/display/devflow.json` pins its shape, see
-  "What a feature exposes for the front page" in `Core/docs/core-architecture.md`. Without a valid
-  token, `401` with an empty body.
-- `GET /devflow/api/attention`, `{"attention": true}` or `{"attention": false}`, Dev flow's answer
-  to the nav bar, which draws the dot on Dev flow's link while it is true: true when the caller has
-  something of Dev flow's own that waits, a stopped project among it, or a GitHub link that has
-  expired, which is
-  what the waiting list's `count` counts, or a Claude login `due_soon` or `expired`, which it does
-  not, since the login is not on that tab. It reads the same stored picture and the login, never
-  GitHub. Both
+- `GET /devflow/api/display`, what the platform's Home shows of Dev flow, `{"needs": {"count": 5,
+  "first": [{"kind": "decision", "title": "…", "project": "platform", "feature": "…",
+  "path": "/devflow?item=…"}]}, "projects": 1, "stale": false, "needs_relink": false,
+  "claude_login": "ok", "workers": […], "recent": […], "week": […]}`, `DisplayData` in `src/DevFlow/Reading/DisplayEndpoints.cs`. `needs.count`
+  is the waiting list's `count`, the number the menu says, and `needs.first` its first three items
+  in the order "Needs you" draws them, by `NeedsYou.Of`, which keeps the order and the keys of
+  `entries` in `web/src/waiting.tsx`, so the two change together. An item's `kind` is a name from
+  a fixed list, `NeedKinds`, `merge`, `waits`, `questions`, `decision`, `step`, `stopped`,
+  `project_stopped`, `project_failing`, `budget`, `refused`, `setup`, `setup_stopped`,
+  `setup_failed` and `merged_decision`, never words to show, since the core writes them; its
+  `title` is the card's, the feature's or the decision's heading, or `<owner>/<name>` for an item
+  of a whole project; `project` the repository's name; `feature` the feature's title, or null for
+  an item of no feature or one whose feature the list does not name; and `path` its page under
+  Needs you, `/devflow?item=<key>`. Then how many projects the caller has connected, whether any of
+  them is stale or failing, whether their GitHub link has expired, and where their Claude login
+  stands, `none`, `ok`, `due_soon` or `expired`, as `GET /devflow/api/claude-login` says it, which
+  the core says apart as it does the link. Then `workers`, each project's box of workers, by
+  `WorkerStates`, see "What a worker is doing" under "Workers". Last, what happened, by
+  `WhatHappened` in `src/DevFlow/Reading/WhatHappened.cs`, in the caller's zone through
+  `DevFlowTime`: `recent`, what happened since midnight at the start of yesterday, newest first
+  and at most five, each a `kind`, `cards_merged`, one per feature and day, or per project and day
+  for cards on their own, `feature_merged`, `feature_approved`, a whole review that approved it,
+  the newest, or `card_stopped`, by the card's `stopped_at`; its `count` of cards, 1 for every
+  other kind; its `title`, the feature's, the card's for a stop, null for cards on their own; its
+  `project`; `at`, in RFC 3339 in the offset of the caller's zone, the newest merge for cards; and
+  its `path`, the feature's page, the card's or the project's board. And `week`, the last seven
+  days, oldest first and today last, each its `day`, as `2026-12-27`, and its `cards`, 0 for a day
+  with none. A card counts as merged when it lands in its feature's branch or, on its own, in the
+  default branch: a card `done` with its pull request, at its `merged_at`, and a feature is in main
+  at its own `merged_at`. Both are set only as the merge is made or seen, so what changes the row
+  after, a landed card's issue opened and closed again or a merged feature's parent no longer
+  found, moves its `changed_at` and never when it merged. The owner's own steps are done by him, never a card done here, so neither is in
+  `week` or `recent`. It reads the same stored picture as the waiting list,
+  never GitHub, so it answers well inside the core's deadline, and it sends no words meant for
+  display. The core calls it with the user's token in the `Authorization` header;
+  `contracts/display/devflow.json` pins its shape, see "What a feature exposes for the front page"
+  in `Core/docs/core-architecture.md`. Without a valid token, `401` with an empty body.
+- `GET /devflow/api/attention`, such as `{"attention": true, "counts": {"/devflow": 3,
+  "/devflow/running": 2}}`, Dev flow's answer to the nav bar. `attention` is true when the waiting
+  list's `count` is above 0, so whenever Needs you has something, or a Claude login is
+  `due_soon` or `expired`, which the count leaves out, since the login is not on that tab.
+  `counts` gives, by the path of the page it belongs to, that `count` on `/devflow`, the number the
+  menu draws on Dev flow's row and on "Needs you", and `busy_workers` of
+  `GET /devflow/api/running` on `/devflow/running`, the number beside "Running now". A page whose
+  number is 0 is left out, and `counts` with it when both are, so a due login alone is
+  `{"attention": true}`, the dot without a number, and nothing at all is `{"attention": false}`.
+  It reads the same stored picture, the runs and the login, never GitHub. Both
   registries name it as Dev flow's `attention`; the contract every feature's answers to is "The
   attention endpoint" in `High-level/docs/feature-contract.md`. Without a valid token, `401` with an
   empty body.
@@ -101,7 +131,7 @@ program that calls it: everything else the tabs will show arrives with later sli
   `GET /devflow/api/running/events`, the same list as server-sent events, see "Running now" under
   "Jobs". Without a valid token, `401` with an empty body.
 - `GET /devflow/api/usage?period=<7d|30d|all>`, what each of the caller's projects, features and
-  cards used in the period, 30 days without one, see "Usage and history" under "The pages". `422`
+  cards used in the period, 30 days without one, see "Usage" under "The pages". `422`
   naming `period` for any other. Without a valid token, `401` with an empty body.
 - `GET /devflow/api/projects/{id}/runs/{run}/log/events`, a run's log as server-sent events,
   `GET /devflow/api/projects/{id}/runs/{run}/log`, a run's log a page at a time, and
@@ -139,35 +169,64 @@ build it with the rest, see `design/ui/README.md`. It is review's stack at its v
 includes the nav's lines from "Navigation" in `High-level/docs/platform-architecture.md`, with
 `<platform-nav current="devflow">`, and its content sits in `<main class="page">`.
 
-The page is an `h1`, "Dev flow", a line under it, "What your agents built, and what waits for
-you.", then the package's `Tabs`, one per section, each with its own address:
+Dev flow has five pages, each with its own address and its own row under Dev flow in the menu,
+which is the only way between them: there are no tabs. The menu marks the page the address names,
+by the `section` attribute of `<platform-nav>`.
 
-| Section           | Address             |
+| Page              | Address             |
 | ----------------- | ------------------- |
-| Waiting for you   | `/devflow`          |
+| Needs you   | `/devflow`          |
 | Running now       | `/devflow/running`  |
 | Projects          | `/devflow/projects` |
-| Usage and history | `/devflow/usage`    |
+| Usage             | `/devflow/usage`    |
 | Machines          | `/devflow/machines` |
 
-The page names its tab in the top bar's crumb, "Dev flow / " and the tab's name, by setting the
-`crumb` attribute of its `<platform-nav>` whenever the tab changes.
+Every page starts with the package's `PageHeader`, through `DevflowHeader` in
+`src/page-header.tsx`, whose title is the page's one `h1`, names the browser tab, "<title> · Dev
+flow · Platform", and names the page's `main`. A page of the menu has its name in the menu as its
+title, in the heading font at 40px, and no path. A page deeper than the menu, a project's, its
+settings, a feature's and a card's, draws its own header, first in every state of its loading, with
+its path above the title, links that open in place, a plain click going within the page:
 
-Above the heading, in the fake mode, a strip says "Fake GitHub. Nothing here is real.", in the
+| Page                  | Path                                                   |
+| --------------------- | ------------------------------------------------------ |
+| A project             | Projects / <project>                                   |
+| Its settings          | Projects / <project> / Settings                        |
+| A feature             | Projects / <project> / <feature>                       |
+| A card of a feature   | Projects / <project> / <feature> / Card #<n>           |
+| A card on its own     | Projects / <project> / Card #<n>                       |
+
+A project's name and "Settings" are places, in the heading font at 40px; a feature's and a card's
+title are items, in the interface font at 26px, as they were written, and a feature is its title in
+the path too. The path is the way back: there is no "Back to the project" and no arrow to Projects.
+The menu marks Projects on all four. An address that names nothing is the header "Not found" and
+the `EmptyState` "There is no such section", and marks no page. Moving to another page scrolls to
+the top and moves the focus to its title, `usePageArrival`. A project's Board, Workers and
+Settings are one page to it, whichever tab its address names, so moving between them, an arrow key
+among the tabs too, leaves the focus on the tab.
+
+The menu marks the page's section, Projects on the four deeper pages, by the `section` attribute
+of its `<platform-nav>`, which `src/app.tsx` sets whenever the address changes; the menu is told no
+name for the page, which names itself in its header.
+
+Above the header, in the fake mode, a strip says "Fake GitHub. Nothing here is real.", in the
 attention style of "Needs you banner" in `design/DESIGN.md`, tokens only, and is not dismissible. It
 is `src/banner.tsx`, the page's own component, since no other feature needs it, and it reads
 `GET /devflow/api/status` once as the page loads; before the answer, with `github`, or when the
 status cannot be read, it shows nothing.
 
-While everything is paused, see "Pausing" under "Jobs", every tab shows a strip under the page's
-heading, inside its header so the tabs keep their gap from it, in the same attention style: "Everything
+While everything is paused, see "Pausing" under "Jobs", every page shows a strip directly under
+its header, which `DevflowHeader` draws there from what the frame gives it, in the same attention
+style: "Everything
 is paused. Nothing new starts in any project.", with a secondary "Continue everything" beside it,
 which continues every project but one paused on its own. It is `src/paused.tsx`, and reads
 `GET /devflow/api/paused` as the page loads and when the window regains focus, the one answer the
 switch on Running now reads too; before the answer, or when it cannot be read, it shows nothing.
-Paused is not an item on "Waiting for you": the owner did it himself.
+Paused is not an item on "Needs you": the owner did it himself. The numbers of what waits and
+of the busy workers are the menu's, on its rows for Needs you and Running now, which the page
+asks to count again whenever its own numbers change, `src/nav-attention.ts`.
 
-The Projects tab is a dashboard: Connections, then the projects. Connections is a region named
+Projects is a dashboard: Connections, then the projects. Connections is a region named
 "Connections", a wrapping row of three items, each `flex: 1 1 480px`, so on desktop GitHub and the
 Claude login share a line and the API key takes one of its own, since three to a line leave no item
 room for its one mono line, and on phone they stack at the full width. An item, `src/connection.tsx`, is an `article` named by its name, a `--surface` card
@@ -244,71 +303,90 @@ steps done.", "No card runs until it is set up." and "Continue setting up"; `hel
 the workers list's words, see "Workers", and "Open the project", but for a pause, which the badge
 says; and `cannot_run`, its message,
 and "Open the project". A registered project whose setup check failed is not a banner here: it
-waits in "Waiting for you" as a setup item. The summary names no card and no worker, so the rows
+waits in "Needs you" as a setup item. The summary names no card and no worker, so the rows
 say counts; the picture's card title and worker name would need the summary to carry them.
 
-A project's page, `src/project.tsx`, is at `/devflow/projects/<id>`, under the Projects tab, which
-stays selected there, and puts the project's board first. Its header, the page header of section 2
-of `design/DESIGN.md`, is a link "Projects" with an arrow pointing back; a mono caption in capitals,
-"<owner>/<name> · read <age> ago", from the list's `last_read_at`, or "· not read yet", with beside
-it, once the settings are read, a `Badge` naming the preset they match, "Fully automatic",
-"Guided", "Only I merge" or "Custom", see "Presets" under "Settings", the settings as last read or
-saved, never the form while it is edited, and while the project is paused on its own a `Badge`
-"Paused" beside it; the repository's name as the page's title, in the heading
-font at `--text-display-size`; while paused, the line "Paused <date and time>. The run under way
-finishes; nothing new starts.", from the list's `paused_at`; and, once the board is read, one summary line in body large, such as
-"9 cards: 2 being built, 2 need you, 2 queued, 1 in backlog, 2 done.", a column with none left out, or "No cards
-yet.", with on the right the stat pills "In progress", "Needs you" and "Done", the list "Cards by
-group", not shown on phone, where the line says the same. Under the pills, on the right and aligned
-to the header's bottom, and under the titles on phone, are the page's actions: a secondary "Pause",
-or once paused "Continue", `PUT /devflow/api/projects/{id}/paused`, and a ghost "Stop now" in the
-danger colour, which opens a destructive `Dialog`, "Stop <owner>/<name> now?", "This pauses the
-project and ends every run under way at once. Each run's work is kept on its branch.", and only once
-confirmed posts to `POST /devflow/api/projects/{id}/stop-now`, see "Pausing" under "Jobs". Each reads
-the project again once Dev flow answered; one that fails says why as an alert under them. The line
-and the pills are the counts of the board's five columns, as `GET /devflow/api/projects/{id}/board`
-answers them, see "The board"; "Cards by group" keeps its name. While the project is setting up its
-board is not read, and neither shows. A project the caller
-does not have is the `EmptyState` "There is no such project".
+A project's page, `src/project.tsx`, is in three parts, each a tab of the package's `Tabs`, the
+tablist "Project", under its header, with its own address: "Board" at `/devflow/projects/<id>`,
+where the page opens, "Workers" at `/devflow/projects/<id>/workers` and "Settings" at
+`/devflow/projects/<id>/settings`, all under Projects, which the menu marks there. A tab goes to its
+address as a new history entry, so a reload opens the same tab and Back the one before; the header
+stays as the tabs change. Its header is the page header, see "The pages", the same on all three:
+the path "Projects / <project>"; the repository's name as the page's title, a place, in the
+heading font at 40px; beside it, once the settings are read, a `Badge` naming the preset they
+match, "Fully automatic", "Guided", "Only I merge" or "Custom", see "Presets" under "Settings", the
+settings as last read or saved, never the form while it is edited, while the project is setting up
+the status "Setting up", and while it is paused on its own a `Badge` "Paused"; and its line in body
+large, "Read <age> ago.", from the list's `last_read_at`, or "Not read yet.", followed once the
+board is read by its count of cards, such as "9 cards: 2 being built, 2 need you, 2 queued, 1 in
+backlog, 2 done.", a column with none left out, or "No cards yet.", and while it is setting up by
+how far, see "Setting up a project"; while paused, on a line of its own, "Paused <date and time>.
+The run under way finishes; nothing new starts.", from the list's `paused_at`. The line is the
+counts of the board's five columns, as `GET /devflow/api/projects/{id}/board` answers them, see
+"The board", read on every tab; there are no stat pills. On the right, and under the title on
+phone, are the header's actions: a secondary "Pause", or once paused "Continue",
+`PUT /devflow/api/projects/{id}/paused`, and a ghost "Stop now" in the danger colour, which opens a
+destructive `Dialog`, "Stop <owner>/<name> now?", "This pauses the project and ends every run under
+way at once. Each run's work is kept on its branch.", and only once confirmed posts to
+`POST /devflow/api/projects/{id}/stop-now`, see "Pausing" under "Jobs". Each reads the project
+again once Dev flow answered; one that fails says why as an alert under them. While the project is
+setting up its board is not read. A project the caller does not have is the `EmptyState` "There is
+no such project", with no tabs.
 
-Under the header is the board, the region "Board", see "A project's board", or, while the project
+What holds the project's work back stands between the header and the tabs, since it matters on
+each, the region "What holds its work back", read from the workers list, see below: when its
+`held` says the project hands out no work, the `needs-you` status "No work" and, in the attention
+box, "No work is handed out until you give your Claude login on the Projects page", or for
+`claude_login_expired` "No work is handed out: your Claude login is past its renewal. Give a new
+one on the Projects page", for `paused` "No work is handed out: you paused it. Continue it at the
+top of this page" and for `all_paused` "No work is handed out: you paused everything. Continue
+everything on Running now", see "Jobs"; when the list's `budget` is set and `held` is not a pause,
+the daily budget's hold comes before every other in the one rule, so in their place it shows "No
+work", the rule's own sentence, "Daily budget reached, runs again at <day> 00:00", and the secondary
+link "Raise the budget" to the Settings tab's card "Usage", see "The daily budget" under "Stops";
+and when its `cannot_run` is set, the `failed` status "Cannot run" and its text, see "Stops". With
+none of them, nothing stands there.
+
+The Board tab holds the board, the region "Board", see "A project's board", or, while the project
 is setting up, the "Setting it up" card in its place, and above the board the "Check failed" card
 when a registered project's newest check failed, as `setupShows` decides, see "Setting up a
-project". Under them is a wrapping row of two, both `min-width: 0`: the Workers card,
-`flex: 1 1 420px`, and the side column, `flex: 1 1 300px`, the card "When it runs" over the
-settings summary, which stacks under the Workers card on phone. The page has one primary button at most: while a setup card shows,
-its current step's, "Accept", "Merge" or "Check again"; otherwise none.
+project". The page has one primary button at most: while a setup card shows, its current step's,
+"Accept", "Merge" or "Check again"; otherwise none.
 
-The Workers card, the package's `Card` titled "Workers", is read from
-`GET /devflow/api/projects/{id}/workers` as the page loads and again every ten seconds while it is
-open, the Machines tab's interval, whatever its slots' states, so a slot's new state and a worker's
-hello show without a reload; no read is made while the tab is hidden. A read that fails after one
-that worked keeps the last list shown, with no alert; only a first read that fails says so. Beside its title is the `running`
-status "Running" while a worker was seen in the last ten minutes, else the `idle` status "Idle".
-When the list's `held` says the project hands out no work, it shows first the `needs-you` status
-"No work" and, in the attention box, "No work is handed out until you give your Claude login on the
-Projects tab", or for `claude_login_expired` "No work is handed out: your Claude login is past its
-renewal. Give a new one on the Projects tab", for `paused` "No work is handed out: you paused it.
-Continue it at the top of this page" and for `all_paused` "No work is handed out: you paused
-everything. Continue everything on Running now", see "Jobs"; when the list's `budget` is set and
-`held` is not a pause, the daily budget's hold comes before every other in the one rule, so in
-their place it shows "No work", the rule's own sentence, "Daily budget reached, runs again at <day>
-00:00", and the secondary link "Raise the budget" to the settings page's card "Usage", see "The
-daily budget" under "Stops"; when its `cannot_run` is set, the
-`failed` status "Cannot run" and its text, see "Stops". Then how many workers are running, those
-seen in the last ten minutes, the same ten minutes as "Not seen since" below so the two never
-disagree, in thin numerals at `--text-num-l-size`, with "worker running" or "workers running"
-beside it, and the list "Workers", each an inset row, by when it first said hello: its name, in
-`--text` at weight 600, where it runs, "On <machine>, worker <n>" or "On <machine>, the setup
-worker", "Recipe <version> on <base image>" in the mono font, and "Last seen <time> ago", or, after
-ten minutes without a word, "Not seen since <date and time>", in `--text` at weight 600; with none,
-"No worker has said hello yet." A worker not seen for 24 hours leaves the list for "Old workers
-(<n>)", a `<details>` under it, closed as the page loads, its summary a caption in `--text-2` at
-weight 600, which opens into the same rows, by when each was last seen, newest first. The machine
-program rebuilds a project's workers at each release and update, and each rebuild leaves a worker
-that never says hello again; they are folded rather than deleted, since a worker's runs go with it. A worker that needs a rebuild shows, under its name, the
-`needs-you` status "Rebuild" and, in `--text` at weight 600, "<repository>'s recipe has changed:
-its machine rebuilds it" or "A new base image was released: its machine rebuilds it".
+The Workers tab holds the Workers card, the package's `Card` titled "Workers", at most 880px wide.
+The workers list is read from `GET /devflow/api/projects/{id}/workers` as the page loads, on every
+tab, since what holds the work back is read from it, and again every ten seconds while it is open,
+the Machines page's interval, whatever its slots' states, so a slot's new state and a worker's
+hello show without a reload; no read is made while the browser tab is hidden, and it is read anew
+once the project is paused or continued. A read that fails after one that worked keeps the last
+list shown, with no alert; only a first read that fails says so. Beside the card's title is the
+`running` status "Working" while a worker is working, by its `doing`, else the `idle` status "Idle", so a paused project's workers, all on hold, read Idle. While its jobs carry the API key, the card first says so, see "Usage". Then "Where its
+workers run", the form for how many workers each machine runs and the memory each gets, see "Where
+a project's workers run", then the list "Slots", below, then how many workers are online, those
+seen in the last day whose `doing` is working, free or on hold, by `WorkerStates`, the one rule
+each row's status and Home's Workers card read, so the three never disagree, and never one with a
+problem, in thin numerals at `--text-num-l-size`, with "worker online" or "workers online"
+beside it, and the list "Workers", each an inset row, by when it first said hello: where it runs,
+"On <machine>, worker <n>", "On <machine>, the setup worker" or "On <machine>, the worker trying a
+recipe", in `--text` at weight 600, beside the package's `Status` for what it does, and why under
+it: "Working" `running`, with "On card #<n>", "On feature #<n>", "Checking the project's recipe"
+or "Setting the project up", from its `run`, even while the project is held, since the run under
+way finishes; "On hold" `idle`, with "<repository>'s recipe has changed: its machine rebuilds it"
+or "A new base image was released: its machine rebuilds it" when it needs a rebuild, "Its daily
+budget is used", or the list's `held` in short, "You paused everything", "You paused the
+project", "Something landed on a branch Dev flow watches", "Dev flow has not read the default
+branch lately", "Your Claude login is past its renewal" or "No Claude login is given"; "Free"
+`idle`, "Waiting for the next card"; and, after ten minutes without a word, "Not seen" `idle`. Last
+is "Last seen <time> ago", or "Not seen since <date and time>", in `--text` at weight 600; with no
+worker, "No worker has said hello yet." Under them, "Technical details", a `<details>` closed as the
+page loads, its summary in body weight 600 and `--text-2` as a card's and a feature's page have
+it, holds the list "Each worker's details": each worker's place, its name, the container's
+hostname, its id, and "Recipe <version> on <base image>", in the mono font; and "Old workers
+(<n>)", a `<details>` closed in it, its summary a caption in `--text-2` at weight 600, which opens
+into the workers not seen for 24 hours, each row with its details, by when each was last seen,
+newest first. The machine program rebuilds a project's workers at each release and update, and
+each rebuild leaves a worker that never says hello again; they are folded rather than deleted,
+since a worker's runs go with it.
 
 Under "Where its workers run", before the workers, the list "Slots" holds each of the project's
 slots from the route's `slots`, by machine, each an inset row: "On <machine>, worker <n>" or "On
@@ -327,44 +405,27 @@ ends". With no slot the list is not shown. See "Replacing" under "The machine pr
 The card holds no key and no command: a worker's key is made for its slot when its machine starts
 it, and never reaches a page, see "Workers".
 
-The settings summary, the package's `Card` titled "Settings", read from
-`GET /devflow/api/projects/{id}/settings` as the page loads, is plain label and value rows 36px
-high, each with a 1px `--border` under it, the label in `--text-2` and the value in the mono font:
-"Preset", "Questions before starting", "On" or "Off", "Pull requests wait for you", "Never",
-"Sometimes" or "Always", "Daily budget", "Off" or "<n> M tokens", "Runs on", "Your subscription"
-or "The API key only", and "Pick-up label", "Hold label", "Attention label" and "Review label".
-"Edit settings", `EditSettings` in `src/project.tsx`, a link drawn as a secondary button, opens the
-project's settings page in place on a plain click; the setup's settings step shows it too. The page
-reads the settings each time it opens, so a save on the settings page shows in the summary and the
-preset's badge once back, as accepting a setup run's proposal does at once; settings that could not
-be read are an alert.
-
-The card "When it runs", `WhenItRunsCard` in `src/schedules.tsx`, the package's `Card` above the
-settings summary, is read from `GET /devflow/api/projects/{id}/schedules` as the page loads. Its
-first line says when the project runs: "Always"; "Running now, until <time>" inside a window that is
-on, from `running_until`; "Runs next <day time>", such as "Runs next Fri 22:00", from `next_start`;
-or "No schedule is on, so nothing runs". Times are wall clock in the user's zone, the answer's
-`time_zone`, through `Intl.DateTimeFormat`, as the rule's own sentences say them. By schedule, each
-window is an inset row with the package's `Switch`, named by the window, with its days and times as
-its help, "Mon–Fri · 22:00–06:00"; a switch moves as it is clicked and saves at once, the whole list
-with that window changed, through `PUT .../schedules`, going back with an alert if Dev flow refuses.
-"Edit schedules", a link drawn as a secondary button, opens the settings page at its card, see
-"Schedules" under "Cards".
+The Settings tab holds the project's settings page, see "A project's settings page", under the
+same header, so its path is the project's, "Projects / <project>". "Edit settings", `EditSettings`
+in `src/project.tsx`, a link drawn as a secondary button, opens it in place on a plain click from
+the setup's settings step. A save there gives the header's preset badge the settings as saved, as
+accepting a setup run's proposal does at once; settings that could not be read are an alert.
+Leaving the tab with changes not saved, by another tab, the path, or the menu, whose
+`platform-nav-go` the page takes first, asks in a destructive `Dialog`, "Leave without saving?",
+"<n> changes to the settings are not saved, and are lost if you leave.", with "Cancel", which
+stays, and "Leave", which goes where the owner pointed; the browser asks too before the page is
+closed or reloaded. Back is the browser's and does not ask.
 
 ### A project's settings page
 
-`/devflow/projects/<id>/settings`, `SettingsPage` in `src/settings.tsx`, under the Projects tab,
-which stays selected there, with the crumb "Dev flow / Projects". Nothing shows before the
-projects answer, and a project the caller does not have is the `EmptyState` "There is no such
-project". It differs from the spec's round 7, which put every setting in one panel on the project's
-page; why is "Projects" in `docs/devflow-architecture.md`.
+`/devflow/projects/<id>/settings`, `SettingsPage` in `src/settings.tsx`, the Settings tab of the
+project's page, see "A project's page", whose header it is under. It differs from the spec's round
+7, which put every setting in one panel on the project's page; why is "Projects" in
+`docs/devflow-architecture.md`.
 
-Its header is a link back to the project's page, named by the project's name, a plain click opening
-it in place; a mono caption with `OWNER/NAME`; "Settings" as the page title; and one line, "How much
-Dev flow does on its own in <name>, which cards it takes, and how its runs are set." Under it is a
-wrapping row: the form, `flex: 999 1 560px`, and the side column, `flex: 1 1 300px`, which stacks
-under the form on phone. The settings are read from `GET /devflow/api/projects/{id}/settings`; the
-form is four of the package's `Card`s, then the cards "When it runs" and "Values" and the Save
+It is a wrapping row: the form, `flex: 999 1 560px`, and the side column, `flex: 1 1 300px`, which
+stacks under the form on phone. The settings are read from
+`GET /devflow/api/projects/{id}/settings`; the form is four of the package's `Card`s, then the cards "When it runs" and "Values" and the Save
 bar:
 
 - **"How much happens alone"**: "Preset", a radio group drawn as the Tabs track of `design/DESIGN.md`
@@ -402,13 +463,12 @@ bar:
 - **"Runs"**: the selects "Reading model", "Building model", with "A build, a fix, a conflict." as
   its help, and "Reviewing model"; then the six limits as number fields in the mono font, each with
   its range as help, "Longest check, minutes" after "Minutes a run may take", "Spend per run, USD" after "Turns a run may take" with "1 to 100. Claude Code
-  ends a run that reaches it." as its own. The project page's settings summary shows no limit, the
-  spend among them.
-- **"Usage"**: its id `usage`, which "Raise the budget" on "Waiting for you", the project's page
+  ends a run that reaches it." as its own.
+- **"Usage"**: its id `usage`, which "Raise the budget" on "Needs you", the project's page
   and Running now, and "Change how it runs" on Running now, open,
   `/devflow/projects/<id>/settings#usage`, scrolled to once the form is drawn. First the select
   "Runs on", "Your subscription, waiting at its limit", "Your subscription, then the API key at its
-  limit" and "The API key only", the last two disabled with "Give an API key on the Projects tab
+  limit" and "The API key only", the last two disabled with "Give an API key on the Projects page
   first" as help while no API key is given, as `GET /devflow/api/api-key` answers when the page
   opens, see "The API key". On either of the last two, the number field "API key spend a day, USD"
   in the mono font, `api_daily_usd`, proposing 20 for a project that had none, with "1 to 1000.
@@ -423,7 +483,7 @@ bar:
   A field that is not a whole number is named under it and nothing is sent, and one Dev flow
   refuses is named "must be a whole number from 1 to 10 000", in the field's own unit.
 - **"When it runs"**: `SchedulesCard` in `src/schedules.tsx`, its anchor `settings-schedules`,
-  which "Edit schedules" on the project's page and on Running now opens. A radio group drawn as the
+  which "Edit schedules" on Running now opens. A radio group drawn as the
   Tabs track, as the preset's is, "Always" and "By schedule", then the help "Outside every schedule
   that is on, the run under way finishes and nothing new starts." By schedule, each window is an
   inset row: the package's `Switch`, named by the window, with its days as short names, three or
@@ -466,9 +526,9 @@ run under way keeps the model and limits it started with."; the navigation "Sect
 the five cards, not shown on phone; and "Disconnect <name>", a ghost in the danger colour, behind a
 destructive `Dialog`, "Disconnect <owner>/<name>?", which says Dev flow forgets the project and
 everything it read for it and that nothing changes on GitHub. Once disconnected, the page goes to
-the Projects tab; a disconnect that fails says so as an alert.
+the Projects page; a disconnect that fails says so as an alert.
 
-A project's board, `src/board.tsx`, is the region "Board", one card of `--surface`, 1px `--border`,
+A project's board, `src/board.tsx`, the Board tab of its page, is the region "Board", one card of `--surface`, 1px `--border`,
 `--radius-lg` and `--card-pad`, read from `GET /devflow/api/projects/{id}/board`, see "The board",
 as the page loads, unless the project is setting up, and again every 60 seconds while the tab is
 visible and when the window regains focus. A read that fails after one that worked keeps the board
@@ -484,31 +544,40 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   name in caption style, weight 600, `--text-2`, and its `count` in mono. Every row of the board is
   a grid of `repeat(5, minmax(0, 1fr))`, so the five columns share the board's width equally and
   line up down the page.
-- **A lane** per lane of the answer, in its order, the region named "Feature #<number>", or "On
-  their own" for the cards on their own, which come last. Its header: a chevron button, "Hide the
+- **A lane** per lane of the answer that is no finished feature, the region named "Feature
+  #<number>", or "On their own" for the cards on their own: first those with work left, a card in
+  another column than Done, then the others, each in the answer's order, `arranged` in
+  `src/board.tsx`. A merged or closed feature leaves the lanes for "Finished features", below;
+  the cards on their own keep their lane. Its header: a chevron button, "Hide the
   cards of Feature #<n>" or "Show ...", `aria-expanded`, that collapses it; for a feature its mono
   "Feature #<n>", its title in the heading font at `--text-h2-size`, a link to the feature's page,
   its state as a status label, `running` "Building", "Reviewing" and the other states of a feature
   being worked on, `needs-you` while it waits for the owner or is ready, `done` "Merged" and `idle`
   for the rest, "Not started" among them; and while it has cards counted, the steps of "Progress
   bar and meter", landed `merged` of `total`, the current one marked while it runs, with the mono
-  "<merged> of <total> merged". Collapsing is the page's own state and is not stored. A finished
-  feature, `collapsed` in the answer, starts collapsed to one line on `--surface-2`: its title,
-  and "Merged · <merged_on>". A feature's open header ends with its "…" menu, below, and, while its
+  "<merged> of <total> merged". Collapsing is the page's own state and is not stored. A feature's
+  header ends with its "…" menu, below, and, while its
   `actions` hold `start`, a secondary "Start feature" before it, which posts `start` on its parent.
   The board has no primary button on desktop; on phone, the first card's Merge, below.
 - **A lane's cells**, one per column, each the group named by its column, `--surface-2`,
-  `--radius-md`, padding and gap `--space-2`, its cards in the answer's order. A cell of more
-  than ten cards, `FOLDED_CARDS` in `src/board.tsx`, shows its first ten, then a ghost button
-  "Show <n> more", `n` the cards hidden; opened, it shows every card and the button says "Show
-  less", which folds it to ten again, keeps the focus and scrolls the button back into view when
-  folding moved it out. The button has `aria-expanded` and is named with its cell, as "Show 2
-  more in Done, On their own". In progress and Needs you never fold, whatever their number, so
+  `--radius-md`, padding and gap `--space-2`, its cards in the answer's order. A Done cell of
+  more than two cards, `FOLDED_DONE`, shows the two newest, which the answer puts first, then a
+  ghost button "Show all <n>", `n` every card of the cell; any other cell of more than ten,
+  `FOLDED_CARDS` in `src/board.tsx`, shows its first ten, then "Show <n> more", `n` the cards
+  hidden. Opened, a cell shows every card and the button says "Show less", which folds it again,
+  keeps the focus and scrolls the button back into view when folding moved it out. The button has
+  `aria-expanded` and is named with its cell, as "Show all 4 in Done, On their own" or "Show 2
+  more in Queued, Feature #12". In progress and Needs you never fold, whatever their number, so
   nothing under way or waiting for the owner is missed. The column's count stays the total,
   hidden cards included. What is opened is the page's own state, as collapsing a lane is, so it
   stays open across each read and after an action, and a reload folds it. A card may be dropped in
   a folded Backlog or Queued, also when it then lands among the hidden ones. On phone the chosen
   column's cell folds the same.
+- **Finished features (<n>)**, under the lanes and only while there is one, a `<details>` closed
+  as the page loads, its summary in body weight 600 and `--text-2`: the list "Finished
+  features", each merged or closed feature of the answer a row on `--surface-2`, its title, a link
+  to its page, and "Merged · <merged_on>", or "Closed". Their cards are in no lane; the columns'
+  counts still hold them.
 - **A card**, by "Kanban column and card": its number in mono and its title at weight 500, both a
   link to the card's page when `card` is true, and otherwise to the issue on GitHub in a new tab
   when its address is https and plain text when not; its `line` in small text `--text-2`; its
@@ -520,7 +589,7 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   its `line`. Its 1px border is `--border-strong` rather than `--border`, which tells it apart from
   the cards, and in Needs you it takes the `--accent-border` outline as a card does. It has no "…"
   menu, no button on phone and is never dragged, and its line never says "Starting…": the owner
-  merges a feature from "Waiting for you" or its page, and starts it from its lane's header. The
+  merges a feature from "Needs you" or its page, and starts it from its lane's header. The
   state beside the feature's title stays.
 - **The "…" menu** of a card or a lane, `Menu` from `@platform/ui`, its button named "Actions for
   #<n>", lists only what its `actions` hold, in this order: Start, Release or Hold, Back to
@@ -530,11 +599,13 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   the group and before the link. "On their own" and a folded lane have no menu. Each action but
   Merge and Send back posts to `POST /devflow/api/projects/{id}/board/{number}/{action}`, see
   "Acting from the page", with `{"priority"}` for a priority and `{}` otherwise; Done asks nothing.
-  Merge opens the confirmation a card's merge has on "Waiting for you", `CardMergeDialog`, asking
+  Merge opens the confirmation a card's merge has on "Needs you", `CardMergeDialog`, asking
   "Merge #<pull request> into <base>?", with the card's title, `merge.head_commit`, which it
   posts to `POST /devflow/api/projects/{id}/cards/{number}/merge`, and "This confirms <n>
-  decisions the agent made." from `merge.decisions`, as "Waiting for you" says it. Send back opens the comment box under the card, "What
-  should the developer change in #<n>?", posted to `.../cards/{number}/send-back`. Every action
+  decisions the agent made." from `merge.decisions`, as "Needs you" says it. Send back opens the comment box under the card, "What
+  should the developer change?", posted to `.../cards/{number}/send-back`, and says "Sent back
+  #<pull request>" once done, as "Needs you" does. Merge and Send back are left out of the menu
+  while their buttons say why they are held, below. Every action
   is followed until a read shows its result, see "Shown at once": meanwhile its menu button is
   `aria-disabled` and described as "Under way", and "Start feature" is disabled. Once the request
   answers, whatever it answered, the nav bar is asked again, and once more when the result shows.
@@ -611,36 +682,66 @@ as it starts and does not start below 640px, where the menu makes the same moves
   here", in place of its header and its cells.
 - **A card that needs the owner**, in Needs you, carries its main action as a button under its
   tags, on a phone and on a computer alike: Merge when its `actions` hold `merge`, primary on the first such card of the board in its
-  lanes' order and secondary after it, since a page has at most one primary button; Done,
-  secondary, for a step of the owner. Each sits beside a secondary "Open", which opens the card's
-  page, or for an issue that is no card the issue on GitHub in a new tab when its address is
-  https. Each is named with its card's number, as "Merge #<n>", and acts through the same code
-  as the menu: Merge opens the same confirmation, Done posts `done`, each followed as "Shown at
-  once" says. Every button is `--control-h` high, 44px on phone. From 640px they are drawn the
+  lanes' order and secondary after it, since a page has at most one primary button; "Mark as
+  done", secondary, for a step of the owner; then a secondary "Send back" when its `actions` hold
+  `send_back`, gone while its comment box is open. Each sits beside a secondary "Open", which opens the
+  card's page, or for an issue that is no card the issue on GitHub in a new tab when its address
+  is https. Each is named with its card's number, as "Merge #<n>", "Send back #<n>" and "Mark as
+  done #<n>", and acts through the same code as the menu: Merge opens the same confirmation, Send
+  back the same comment box, Mark as done posts `done`, each followed as "Shown at once" says.
+  They are the components "Needs you", a card's page, a feature's page and a step's page draw,
+  `MergeButton`, `SendBackButton` and `MarkDoneButton` in `src/owner-actions.tsx`, so they are
+  held by the same rules: Merge disabled, with why under the buttons, while the project is
+  stopped, "The project is stopped: resume it before you merge.", and Merge and Send back while
+  GitHub is not linked or its link has expired, with the words "Needs you" says, a second line
+  saying so for Send back when Merge is held for the stop, and both disabled with no words
+  before the link is known. Every button is `--control-h` high, 44px on phone. From 640px they are drawn the
   same, wrapping within the card's column, and the menu keeps its items.
 
-A card's page, `src/card.tsx`, is at `/devflow/projects/<id>/cards/<number>`, under the Projects
-tab, which stays selected there, read from `GET /devflow/api/projects/{id}/cards/{number}` as it
-loads; a card the caller does not have is the `EmptyState` "There is no such card", and one that
-cannot be read an alert. It tells the card's story in order and holds no action: every action on a
-card is on Waiting for you, but for "Run now anyway" under its title. Top to bottom:
+A card's page, `src/card.tsx`, is at `/devflow/projects/<id>/cards/<number>`, under Projects, which
+the menu marks there, read from `GET /devflow/api/projects/{id}/cards/{number}` as it
+loads; a card the caller does not have is the `EmptyState` "There is no such card", with "Go to the
+project", and one that
+cannot be read an alert. It starts with what matters, in plain words, by the card's state, and keeps
+the technical parts under "Technical details", folded and never taken away. A card that needs the
+owner has the actions its item under Needs you has, `CardActions` of `src/card-actions.tsx`, the
+same component the item draws, given the item the frame's read of `GET /devflow/api/waiting` holds
+for it, so the page and the item cannot differ; with no such item, while the list is read or once
+it no longer holds the card, it has none. Every action is followed as on Needs you, see "Acting
+from the page", and the card is read again after it. Top to bottom:
 
-- **The header**: the link "Back to the project"; the card's state as the project's cards show it,
-  as a status, beside a mono line in capitals, `OWNER/NAME · CARD #N · FEATURE #M`, or
-  `NO FEATURE` for a card on its own; the title as the page title, at most 18ch wide; "Run now
-  anyway" as a feature's header has it, below, for a card on its own; and the
-  links "Issue #<number>" and "Pull request #<number>", each in a new tab with `rel="noreferrer"`
-  when its address is https and plain text otherwise, and for a card of a feature "Feature
-  #<number>: <title>", to the feature's page.
-- **The banner**, the package's `NeedsYouBanner`, only for a card that needs the owner, its one
-  primary "Decide in Waiting for you" linking its item by the parent's keys, `itemPath` of
-  `src/waiting.tsx`: `card/<project>/<n>` for `waiting_for_owner`, "It passed its check and its
-  review, and waits for you." with what merging confirms, the decisions the report marked for him,
-  and for `stopped`, "It stopped, and runs again on your comment." with its reason;
-  `refused/<project>/<n>`, "It is too thin to build." with what it lacks; and
-  `questions/<project>/<n>` for `needs_answers`, "It has <n> questions for you before it is
-  built." Every other state has none.
-- **The main column**, the package's `Card`s:
+- **The header**, the page header, see "The pages": the path "Projects / <project> / <feature> /
+  Card #<n>" for a card of a feature, the feature by its title and a link to its page, or
+  "Projects / <project> / Card #<n>" for a card on its own; the title as the page title, an item,
+  as it was written; beside it the card's state as the project's cards show it, as a status; and
+  under it the links "Issue #<number>" and "Pull request #<number>", each in a new tab with
+  `rel="noreferrer"` when its address is https and plain text otherwise. Under the header, "Run
+  now anyway" as a feature's page has it, below, for a card on its own.
+- **What matters first**, the main column's first `Card`, by the card's state, each sentence the
+  card's stored reason where it has one, through `src/sentence.ts`:
+  - `done` and `merged` with a report: "What the agent did", below.
+  - Under way, `reading`, `building`, `bringing_in`, `resolving`, `checking`, `reviewing` and
+    `fixing`: "What is done now", its state in words and since when the run under way started,
+    "Building since 18 Nov 2026, 10:00.", its reason, and "Show the log", which opens that run's
+    log under it as a line's "Log" does, "Hide the log" closing it, offered before its first line.
+  - `stopped`: "Why it stopped", its reason, then "What was tried", one inset row per run since the
+    card last succeeded, or since it started when none did, the runs before the newest that
+    succeeded, oldest first: its kind in words, "Built it", "Fixed what the review found",
+    "Reviewed it" or "Read the card", how it ended as a status, as its line says it, when it
+    started, and its reason when it failed. It says nothing the runs do not hold. Beside it, in a
+    row of their own above the columns, which stacks right under it on phone, "What now?", the stopped card's actions, `StoppedCardActions`, see
+    "Stops": for a card Dev flow stopped, "A hint for the agent, if you have one" and "Run again",
+    which posts the hint as his comment and waits for it, saying so; for one he stopped, "Run
+    again" and, for a card on its own, "Drop the card" with its confirmation.
+  - Waiting for the owner, `waiting_for_owner`, `ready`, `needs_answers` and `refused`: "What is
+    asked of you", "It passed its check and its review, and waits for you." with what merging
+    confirms, the decisions the report marked for him; "It has <n> questions for you before it
+    is built."; or "It is too thin to build." with what it lacks; then its item's actions: Merge,
+    Send back and Open on GitHub; each question with Accept, Write another answer and Send
+    answers; or Open on GitHub.
+  - Not started, `queued` and `held`: "What it waits for", its reason.
+  - Any other state: "Where it is", its state and its reason.
+- **The main column**, the package's `Card`s, after what comes first:
   - "Why CI failed", first, only while the head merging names is one whose failed jobs' logs Dev
     flow read, the route's newest `ci_failures` entry that is `current`: so it stands with the
     head's CI while that head is the one that failed, and goes once the head moves on or the card
@@ -653,10 +754,10 @@ card is on Waiting for you, but for "Run now anyway" under its title. Top to bot
     the log's last lines." above them when `recognised` is false. The first job is open and the
     others are folded. Under a job its developer answered, open or folded, "The developer said" in
     caption style and the `answer` as text, so the owner reads what failed, whether the card caused
-    it and what he could do beside the lines it answers; "Waiting for you" shows the same. A head
+    it and what he could do beside the lines it answers; "Needs you" shows the same. A head
     whose logs were not read has no section and says what it did before,
     the card's reason alone.
-  - "The reading", once a reading came back, see "Reading a card": its outcome as a status, "Ready
+  - "The reading", under "Technical details" below, once a reading came back, see "Reading a card": its outcome as a status, "Ready
     to build" `done`, "Built on the recommendations" `idle`, "Built on your answers" or "Too thin
     to build" `failed`, with "Read on <time>" beside it; for a card with questions what they are
     to it, muted, and the list "Questions", each an inset row with "Answer <the answer it is built
@@ -666,30 +767,37 @@ card is on Waiting for you, but for "Run now anyway" under its title. Top to bot
     button "Show the <n> earlier readings" opening the list "Earlier readings", newest first, each
     an inset row named "Read on <time>" with its outcome, "Ready", "Questions", "Answered" or "Too
     thin", the list "Questions then" and the list "Missing then".
-  - "What the agent did", once a run has handed back a report, captioned "latest report": its
-    summary in body large; "Tasks", with "<done> of <n> done", each marked "Done" or "Not done",
-    beside "Tests", with "<n> passed", each with its result, and "Pages", each marked "Looked at"
-    or "The agent did not look at this page", wrapping under each other where narrow; "Decisions",
-    with "<n> for you · <m> more", those the report marked for the owner first, each on an inset
-    marked "For you", and the others behind "Show the <m> it did not need you for"; and "Follow
-    ups". A list with nothing is left out.
+  - "What the agent did", once a run has handed back a report, captioned "latest report", first for
+    a card `done` or `merged` and after what comes first otherwise: its summary in body large;
+    "Decisions", with "<n> for you · <m> more", those the report marked for the owner first, each on
+    an inset marked "For you", its heading a link to the page it is decided on, and the others behind
+    "Show the <m> it did not need you for"; and "Follow ups". A decision of a card of a feature is
+    decided on its own page under Needs you, `decision/<project>/<card>/<run>/<position>`, by the
+    route's `report_run_id` and its place in the report; one of a card on its own on the card's item
+    while it waits for him, since merging it confirms them, and once merged on the page of its
+    decision issue under Needs you, `decision/<id>`, while that issue is open, found on the list by
+    the card, its pull request and the choice; any other is no link. Its "Tasks" and
+    "Tests" are under "Technical details". A list with nothing is left out.
   - "How it got here", captioned "oldest first": the package's `Timeline` of every run, review and
     fix round, oldest first, by when each started or was reviewed, each a `TimelineEntry` named by
-    its title, its facts on its mono line. A run, a read run among them, is its kind, "Build",
+    its title, one line with its result and its date on the mono line, and under it "Details", a
+    `<details>` closed as the page opens, which opens in place what the line holds, its facts first
+    in the mono font. A run, a read run among them, is its kind, "Build",
     "Reading" and the others, with its outcome as a status, "Succeeded" `done`, "Running"
     `running`, and "Failed", "Check failed", "The agent stopped", "Report did not match" and "Lost"
-    `failed`; its line says when it started, its worker, how long it took, its tokens by the one
+    `failed`; its line says when it started, and its details its worker, how long it took, its tokens by the one
     definition with its cache reads beside them, "24,358 tokens · 512,870 cache reads", see
     "Running now" under "Jobs", and how it logged in; for a failure its reason and whether it lay in the card or outside it,
     and, when its worker sent any, "Show Claude Code's error output", which opens `stderr_tail`
-    in the mono font, kept as written and wrapped; and "Check exit <code> on <commit>" with "Show
+    in the mono font, kept as written and wrapped; and "Check passed on <commit>" or "Check
+    failed on <commit>", the exit code said in words outside "Technical details", with "Show
     output", which opens the check's tail the same way. For a check that failed, above the tail,
     under "What failed" and then "Its last lines", it opens `check.failures`, the lines of the
     check's whole output that show what failed, see the check under "The worker"; or, when nothing
     in it was recognised as a failure, "Nothing in the output was recognised as a failure. Its last
     lines:" before the tail alone. A check that passed, or one from before they were kept, has the
     tail alone. A review run that kept a verdict is its
-    review, "Review of <commit>" with its verdict, its line saying whether it is for the pull
+    review, "Review of <commit>" with its verdict, its details saying first whether it is for the pull
     request's head or an older commit and so does not count, and whether it is on the pull request
     yet; its findings, blocking first, each on an inset with where it is, what and why; its
     summary; and its view on each decision for the owner. A fix run is its round, "Fix, round <n>
@@ -732,7 +840,14 @@ card is on Waiting for you, but for "Run now anyway" under its title. Top to bot
     not `current`, ends with "Show why CI failed", which opens its "Why CI failed" under it,
     "Hide why CI failed" closing it again; the head's own stands at the top of the main column
     instead.
-- **The side column**, at a glance and its pictures, which stacks under the main column on phone:
+- **The side column**, its pictures, which stacks under the main column on phone:
+  - "Screenshots", with `screenshots`: "Taken by the worker of <commit>, after its check passed.",
+    the worker's note when it has one, and the pairs as part 1's, through `src/screenshots.tsx`,
+    each read from the card's own route; a card's item on "Needs you" shows the same row
+    after its review. The pictures stay in view.
+- **"Technical details"**, under the columns, a `<details>` closed as the page opens, as a
+  feature's page has it: what the page holds for the technical eye, out of the way and never taken
+  away.
   - "At a glance": for a card Dev flow merged as the app, "The merge" first, "Into <base>, by Dev
     flow as the app." and, muted, "Merge commit <commit> of the approved <commit>, on <time>.";
     then label and value rows, the value in the mono font: "The check", the exit code of the
@@ -741,16 +856,24 @@ card is on Waiting for you, but for "Run now anyway" under its title. Top to bot
     "Tokens", their sum over every run by the one definition, and the cache reads beside it,
     "97,432 · 2,051,480 cache reads"; and "Fix rounds", "<used> of <m> used", the highest round
     number, over the steps bar of section 4 of `design/DESIGN.md`, one pill per round, named
-    "Fix rounds: <used> of <m> used".
-  - "Screenshots", with `screenshots`: "Taken by the worker of <commit>, after its check passed.",
-    the worker's note when it has one, and the pairs as part 1's, through `src/screenshots.tsx`,
-    each read from the card's own route; a card's item on "Waiting for you" shows the same row
-    after its review.
+    "Fix rounds: <used> of <m> used"; and under them "Show the check's output", which opens the
+    check of that run as a line's "Show output" does.
+  - "Tasks and tests", from the latest report: "Tasks", with "<done> of <n> done", each marked
+    "Done" or "Not done", beside "Tests", with "<n> passed", each with its result, and "Pages",
+    each marked "Looked at" or "The agent did not look at this page", wrapping under each other
+    where narrow.
+  - "The reading", above.
 
 Every text came from GitHub, a worker or an agent and is shown as text, through
 `src/format.tsx`.
 
-Waiting for you, `src/waiting.tsx`, is one list of what waits for the owner across his projects,
+**A step's page.** A card in `owner_step` is one of the owner's own steps, and its page is the
+step's: the same header, its path as any card's, then the step as "Your step" under "What waits"
+draws it, `StepOfCard` in `src/needs-you-item.tsx`, with what to do and "Mark as done", and none of
+a card's runs, fix rounds, tokens, actions or "Run now anyway", since no agent works on a step. Once
+the step reads as done, or gone, the page says "<title> is done." with "Go to the project".
+
+Needs you, `src/waiting.tsx`, is one list of what waits for the owner across his projects,
 read from `GET /devflow/api/waiting`, see "What waits", through React Query: as the page loads,
 every 60 seconds while the page is visible, and when the window regains focus. Its tab carries the
 answer's `count` as a badge once it is more than none. Its parts, top to bottom:
@@ -763,48 +886,80 @@ answer's `count` as a badge once it is more than none. Its parts, top to bottom:
   when every project is fine, one muted "Updated <time> ago" from the oldest `last_success_at`. A
   secondary "Refresh" beside it posts to every project's refresh route and then reads the list
   again.
-- With something waiting, the inbox: a wrapping row, as the main and side column of section 2 of
-  `design/DESIGN.md`, the queue first, `flex: 1 1 340px`, and the chosen item's detail beside it,
-  `flex: 999 1 560px`, both `min-width: 0`, so the detail goes under the queue where they do not
-  fit side by side. The queue is a card, a `nav` named "The queue", holding the seven
-  groups, in this order, each a heading at caption size, weight 600, `--text-2`, with its count in
-  the mono font on the right, and shown only with items: "Questions before starting", in
-  `--accent-text`, Dev flow's cards that wait for the owner's answers to their reading's questions,
-  see "Reading a card" under "Jobs"; "Pull requests waiting", Dev flow's own waiting cards; "Features ready for your review", Dev flow's features
-  ready for review or waiting for the owner, see "Reviewing a feature", each with a secondary
-  "Merge into <default>" while it is offered, see "Merging a feature"; "Stopped", Dev flow's stopped
-  projects, its projects that cannot run their cards, its stopped cards and the features the owner
-  stopped; "Setup", Dev flow's projects whose setup run waits or stopped, then those whose newest
-  check of their setup failed, see "Setting up a project"; "Refused", Dev flow's cards refused as
-  too thin to build, see "Reading a card" under "Jobs"; and "Decisions to look at", the issues Dev flow
-  opened for decisions on cards it merged. Each item is a row, a link to its address:
-  an 8px dot in its status colour, `--accent` for one that waits, `--danger` for one that stopped,
-  failed or was refused, its title at weight 500 cut with an
-  ellipsis, and under it a mono meta line of the repository, the number and the one fact that
-  matters, such as "2 decisions", "stopped", "3 questions", "too thin", "exit 1" or "merged in
-  #197". The chosen row, `aria-current`, sits on `--surface-2` with a 1px `--border-strong`, the
-  current row of "Inset list row"; the others are plain. The queue has no button: the view's one
-  primary button is in the detail. The detail holds the chosen item, rendered by the component its
-  kind has, below; the first item until another is chosen.
-- The address names the chosen item, `/devflow?item=<key>`. Choosing a row pushes its address with
-  `pushState`, and the inbox reads the key as the page loads and on `popstate`, so a link opens its
-  item and Back returns to the item before it; a key that names no item shows the first. The key
-  names exactly one item, one pattern per kind, `<project>` the item's `project_id`:
-  `card/<project>/<number>` for a waiting or a stopped card, since a card is in one
-  state at a time; `feature/<project>/<number>`; `stopped-feature/<project>/<number>` for a
-  feature the owner stopped; `questions/<project>/<number>` for a question
-  card; `refused/<project>/<number>`; `decision/<id>`; `stopped/<project>` for a project stopped
-  by a commit Dev flow did not put there; `failing/<project>` for a project that cannot run its
-  cards; `setup-check/<project>` for a failed check of its setup; and `setup-run/<project>` for a
-  setup run that waits or stopped. Two items never share a key: Stopped can hold a stopped project
-  and a failing one at once, and Setup a failed check and a setup run. No server route is added:
-  `/devflow` answers the page with any query.
-- On a phone, below 640px, the inbox is two screens: at `/devflow` the queue alone, and at an
-  item's address the item alone, under a back link "Waiting for you", which goes to `/devflow`,
-  and its place in the queue in the mono font, "1 of 6", counting every row. The item's actions
-  are a bar above the tab bar, `--surface` with a 1px top `--border`, which stays in view as the
-  item scrolls.
-- The chosen item is shown in one frame whatever its kind, `src/detail.tsx`, and what each kind
+- With something waiting, the list is the page: a card, a `nav` named "The queue", holding one
+  list, not groups, every item a row in this order: features and cards to merge, questions, a
+  feature's decisions, the owner's steps, what stopped and what was refused, setup, then the
+  decisions of cards on their own to look at, oldest first within each, by `changed_at`,
+  `read_at`, `at`, `stopped_at`, `since`, `refused_at`, `checked_at` or `opened_at`, and in the
+  answer's order where it gives no time. Each row is a link to its item's page: its title at
+  weight 500, cut with an ellipsis, under it what it is and where in the mono font, "Decision ·
+  <feature>", "Your step · <project>" or "<project> · <reason>", such as "Pull request #197, 2
+  decisions", "Feature ready to merge", "3 questions before it starts", "Card #12 stopped", "Too
+  thin to build" or "Setup check failed", and on the right one word as a status label: "Merge" for
+  a card or feature Merge is offered for, "Answer" for questions, "Decide" for a feature's
+  decision, "Do" for a step, "Stopped" for what stopped, in the danger colours, and "Look" for
+  every other, such as a card to merge whose Merge is not offered yet; every word but Stopped in
+  the needs you colours. The list has no button, and no item is shown beside it.
+- Under the list, "Coming up for you", a region of its own with a heading at caption size, holds
+  `later`, the owner's steps that cannot be done yet, each a plain row of its title and "Your step ·
+  <project> · <what it waits for>", with no word and no link; it is in no count. With nothing in
+  the list it shows under "Nothing needs you".
+- **An item's page.** Every item opens on a page of its own, at every width, at its address,
+  `/devflow?item=<key>`. Pressing a row pushes its address with `pushState`, and the page reads the
+  key as it loads and on `popstate`, so a link opens its item, Back returns to the list and Forward
+  to the item; a key that names no item shows the list. The page's header has the path "Needs you /
+  <kind>", "Needs you" a link to `/devflow`, the kind one of Card, Feature, Questions, Decision,
+  Your step, Project stopped, Project failing, Budget and Setup, and the item's own title as its
+  title, the item kind of `PageHeader`: a decision's question, or what was chosen for one without,
+  a card's or a feature's title. Under it the item, rendered by the component its kind has, which
+  shows and does what it did beside the list; what each kind shows is "An item's detail, by kind"
+  under "What waits", and a feature's decision has "A decision's page", below. A step says what to do
+  and has "Mark as done", see "Your step" under "What waits", `src/needs-you-item.tsx`. Going to an item
+  moves the focus to its title, as going to any page does.
+- **After an item is done.** Every item seen while the page is open is kept by the page, `seen` in
+  `Waiting`, so one that leaves the list after a merge, a send back, an answer or running a stopped
+  card again keeps its page in place of going from under the owner's eyes: its header stays, and
+  under it a card "Done", "This no longer needs you.", with one primary button, "Next: <title>",
+  to the item that followed it in the list, or the first one left, or "Back to the list" when
+  nothing is left. A decision's page says its own answer, below. What was answered on the page is
+  left out of the list and out of what comes next at once, before the list is read again.
+- The key names exactly one item, one pattern per kind, `<project>` the item's `project_id`:
+  `card/<project>/<number>` for a waiting or a stopped card, since a card is in one state at a
+  time; `decision/<project>/<card>/<run>/<position>` for a feature's decision, which the list and
+  the feature's page link to; `decide/<project>/<run>/<position>`, the key a feature's decision
+  had before, still accepted, so links already out there open it; `step/<project>/<number>` for one
+  of the owner's steps; `feature/<project>/<number>`; `stopped-feature/<project>/<number>` for a
+  feature the owner stopped; `questions/<project>/<number>` for a question card;
+  `refused/<project>/<number>`; `decision/<id>` for the issue of a decision of a card merged on its
+  own, a `decision/` key with one part after it, where a feature's decision has four;
+  `stopped/<project>` for a project stopped by a commit Dev flow did not put there;
+  `failing/<project>` for a project that cannot run its cards; `setup-check/<project>` for a failed
+  check of its setup; and `setup-run/<project>` for a setup run that waits or stopped. Two items
+  never share a key: Stopped can hold a stopped project and a failing one at once, and Setup a
+  failed check and a setup run. No server route is added: `/devflow` answers the page with any
+  query.
+- On a phone, below 640px, an item's actions are a bar above the tab bar, `--surface` with a 1px
+  top `--border`, which stays in view as the item scrolls.
+- **A decision's page**, `src/decision-page.tsx`, for a feature's decision: the question is the
+  page's title. A main card, "The decision", with "What the agent chose", "Why", "The other
+  option" and "The reviewer", each a caption over what it says in body large, or a muted line where
+  the agent or the reviewer wrote nothing, and, last over a 1px line, "From card #<n> <title>, in
+  the feature <title>", both links. Beside it, under it on phone, "Your answer", in the needs you
+  outline while the decision is open: the primary "Keep the agent's choice", which posts
+  `…/decisions/{run}/{position}/fine`, then "Or say what should change", a text field, and a
+  secondary "Send back", which can be pressed once something is written and GitHub is linked, and
+  posts `…/decisions/{run}/{position}/send-back` with the words. Those two are offered only once
+  the decision's card can be sent back, its `can_send_back`, landed in the feature's branch, since
+  the route refuses it before; until then a muted line says "It can be sent back once its card has
+  landed in the feature's branch." A refusal is said as an alert in the card. Answered, the card
+  loses its outline and says "You kept the agent's choice." or "You sent it back. An agent fixes
+  it.", or "It was kept when you merged the feature." for one merging confirmed, and has one button,
+  "Next: <title>" or "Back to the list". It is the one place a feature's decision is answered: the
+  feature's page links its rows here. A decision the list no longer holds, such as one answered
+  before, opened from its feature's page, is read from its card, which names its feature, and that
+  feature's story, and shown as it was answered; a key that matches nothing there either shows the
+  list.
+- Every item is shown in one frame whatever its kind, `src/detail.tsx`, and what each kind
   shows in it is "An item's detail, by kind" under "What waits". Screenshots, where an item has
   them, are `src/screenshots.tsx`, "Screenshots": each pair under its name in the mono font, the
   desktop one and the phone one as thumbnails at most 160px high, loaded lazily and read from the
@@ -846,76 +1001,85 @@ code element and `**bold**` into a strong element, as React elements, and leaves
 written; no Markdown library, and no HTML is ever inserted, see "Text read from a code host is
 data" in `docs/devflow-architecture.md`.
 
-The Running now tab, `src/running.tsx`, shows a panel for each run under way of the owner's
-projects, oldest first, from `GET /devflow/api/running`, see "What it serves". Its tab carries the
-number of busy workers, "Running now 2", the package's `Tabs` count as Waiting for you's, and none
-when no worker is busy; the list is read as the page loads and every minute for that count, and
-while the tab shows, its stream, `GET /devflow/api/running/events`, keeps it current. The stream's
-list wins over a read that was under way when it came: the read is cancelled and its older answer
-never shown. A panel is an `article` named by what it runs, `#51 Share a plan by link`, in the Card
-rule of `design/DESIGN.md`:
+Running now, `src/running.tsx`, says what the agents do in plain words: a card for each run under
+way of the owner's projects, oldest first, from `GET /devflow/api/running`, see "What it serves".
+The menu's row carries the number of busy workers, "Running now 2", and none when no worker is
+busy; the list is read as the page loads and every minute for that count, and while the page
+shows, its stream, `GET /devflow/api/running/events`, keeps it current. The stream's list wins over
+a read that was under way when it came: the read is cancelled and its older answer never shown. A
+run is an `article` named by what it runs, `#51 Share a plan by link`, in the Card rule of
+`design/DESIGN.md`:
 
-- the project's name as a `Badge`, the card's or the feature's number in the mono font and its
-  title, or "Setting up" for a setup's run and "Checking the recipe" for a check, and a status label
-  with the kind and state in words: "Building", "Checking" once the check runs, "Reviewing",
-  "Fixing, round 2", "Resolving a conflict" or "Reading";
-- in the mono font, the worker's name, the model and the time since the run started, "14 min 5 s",
-  ticking each second; and its tokens so far by the one definition with its cache reads beside
-  them, "120 k tokens · 2.1 M cache reads", see "Jobs";
-- the log, a `role="log"` region named "Log of #51" on a `--surface-2` inset, 13/20, of a fixed
-  height and scrolling inside itself: the last 200 lines as they arrive from the run's log stream,
-  kept scrolled to the end unless the owner has scrolled up, with "Jump to latest" then. `text`
-  lines as text, `tool` lines with the tool's name, the first word, in bold, `tool_result` lines in
+- its title, the card's or the feature's number in the mono font and its title, or "Setting up"
+  for a setup's run and "Checking the recipe" for a check; under it the project's name and, for a
+  card of a feature, the feature's title, "Personal-platform · Find your way around", the run's
+  `feature_title`;
+- what is done to it, a status in words, "Reading", "Building", "Checking" once the check runs,
+  "Reviewing", "Fixing" or "Joining changes", for a conflict, and how long it has run, "for 14 min
+  5 s" in the mono font, ticking each second;
+- two folds side by side, each a button with a chevron and `aria-expanded`, closed as the page
+  opens. "Show the log", "Hide the log" while it is open, opens the log under the folds: a
+  `role="log"` region named "Log of #51" on a `--surface-2` inset, 13/20, of a fixed height and
+  scrolling inside itself, the last 200 lines as they arrive from the run's log stream, kept
+  scrolled to the end unless the owner has scrolled up, with "Jump to latest" then. `text` lines
+  as text, `tool` lines with the tool's name, the first word, in bold, `tool_result` lines in
   `--text-3`, and `check` and `system` lines in the mono face. Every line is text, never HTML, as
   every text from a worker is. A line the panel already has, after its stream opened again, is
-  shown once;
-- "Open card", a link to the card's or the feature's page, none for a setup's run or a check, and
-  "Stop now", which opens a `Dialog`, "Stop this run?", "What it did is kept on its branch, and it
-  waits for you.", and posts to the stop route, see "Stopping a run" under "Jobs". The panel then
-  says "Stopping…" in place of its state, as it does for any run the list says is marked to stop,
-  until the run ends and its panel goes.
+  shown once. The log's stream opens as the log opens and is closed as it closes, so no stream of
+  a closed log is open; which logs are open is remembered while the page is open, by the frame, so
+  one left open is open again when the owner comes back from another page of Dev flow, and
+  forgotten on a reload. "Technical details" beside it opens the worker's name and id, the model,
+  "None" for a check, a fix's round, and its tokens so far by the one definition with its cache
+  reads, "120 k" and "2.1 M", see "Jobs", each a label and its value in the mono font;
+- "Open the card", a link to the card's page, or "Open the feature" for a feature's run, none for
+  a setup's run or a check, and "Stop now", which opens a `Dialog`, "Stop this run?", "What it did
+  is kept on its branch, and it waits for you.", and posts to the stop route, see "Stopping a run"
+  under "Jobs". The panel then says "Stopping…" in place of its state, as it does for any run the
+  list says is marked to stop, until the run ends and its panel goes.
 
 With nothing running, the `EmptyState` "Nothing is running", "Your workers are waiting for work."
 
-Under the panels, or the empty state, "Next up" lists the cards that come next, the list's `next`,
+Under the runs, or the empty state, "Next up" lists the cards that come next, the list's `next`,
 in the order work starts, in an `article` of its own in the Table rule of `design/DESIGN.md`, its
 label "Next up" with the count of every card next, `next` and `next_more` together, in the mono
 font, as the cards on their own on a project's page carry theirs. Its `Table`, named "Next up", has
-four columns on a wide screen: Card, the number in the mono font and the title, a link to the card's
-page; Project; State, a `Badge` in words, "Queued", "To read" for a queued card whose reading is due,
-"To review" or "To fix"; and "Why it is not running", the sentence of the reason the one rule gives
-the card, see "Jobs", as a link where the reason has a place to act: the card it waits for, when that
-is a card of the project, "Waiting for you", the project's page, or the Projects tab, whose
+three columns on a wide screen: Card, the number in the mono font and the title, a link to the
+card's page; Project; and "What it waits for", the sentence of the reason the one rule gives the
+card, see "Jobs", as a link where the reason has a place to act: the card it waits for, when that
+is a card of the project, "Needs you", the project's page, or the Projects page, whose
 Connections hold the Claude login. Outside its project's schedule the sentence, "Outside its
 schedule, runs again <day time>" or "No schedule is on", is said and not linked, since it says when
 rather than what to do; after it a secondary "Run now anyway", on a line of its own, runs the card's
 feature, or the card when it is on its own, outside the schedule, see "Schedules" under "Jobs", with
 the toast "Running #<n> outside the schedule" and the list read again, or the refusal in an error
 toast; and "Edit schedules" after that links the settings page's card. A card that runs as soon as a worker asks has no reason and says
-"Next to start". On a phone it is a list: the last three columns are priority 3, and the Card cell
-holds the project and the state on a mono line under the title, "fodr · To read", and the reason
-under that. Past 50 cards, "and 7 more" under the table; with none, "Nothing waits to run." in its
-place. It is part of the list and its stream, so a reason that changes is shown within 2 seconds.
+"Next to start". On a phone it is a list: the last two columns are priority 3, and the Card cell
+holds the project on a mono line under the title, "fodr", and the reason under that. Past 50
+cards, "and 7 more" under the table; with none, "Nothing waits to run." in its place. It is part
+of the list and its stream, so a reason that changes is shown within 2 seconds.
 
 A stream is the browser's `EventSource`, `src/events.ts`, which sends the session cookie, opens the
 stream again by itself when it closes, and takes up a log from its `Last-Event-ID`. A stream it
 cannot open again, a `401` once the session's token has run out among them, has the list read once
 through `src/api/client.ts`, which refreshes the session, and is opened again 2 seconds later.
-The tab's header holds the package's `Switch` "Pause everything", "Nothing new starts in any
-project; runs under way finish.", on the right on a wide screen and across the column on phone,
-shown once `GET /devflow/api/paused` answered: on, it pauses every project of the owner, and off it
-continues them, `PUT /devflow/api/paused`, after which whether everything is paused and the list
-are read again; one that fails says so as a toast. While it is on, the strip under the heading
-says so on every tab, see above.
+Last on the page, under "Next up", the package's `Switch` "Pause everything", with its line of
+explanation, "Nothing new starts in any project; runs under way finish.", as wide as that line
+needs on a wide screen and across the column on phone, shown once `GET /devflow/api/paused`
+answered: on, it pauses every project of the owner, and off it continues them,
+`PUT /devflow/api/paused`, after which whether everything is paused and the list are read again;
+one that fails says so as a toast. While it is on, the strip under the heading says so on every
+page, see above.
 
-### Usage and history
+### Usage
 
-The Usage and history tab, `src/usage.tsx`, the one before Machines, shows what each project, feature and card
-used, from `GET /devflow/api/usage`: tokens and time, never money. Its period is in the address,
-`/devflow/usage?period=7d`, `30d` or `all`, 30 days without one or with one it does not know, and is
-chosen with the package's `Select`, "Period", "Last 7 days", "Last 30 days" or "All time", which
-pushes the address with the period chosen. The period counts the runs started in it, rolling, 7 or
-30 times 24 hours back from now.
+Usage, `src/usage.tsx`, the page before Machines, its row in the menu "Usage", shows what each
+project, feature and card used, from `GET /devflow/api/usage`: runs, time and tokens, never money.
+Its period is in the address, `/devflow/usage?period=7d`, `30d` or `all`, 30 days without one or
+with one it does not know, and is chosen with the package's `Select`, "Period", "Last 7 days",
+"Last 30 days" or "All time", which pushes the address with the period chosen. The period counts
+the runs started in it, rolling, 7 or 30 times 24 hours back from now. Beside it, under it on a
+phone, the package's `Switch` "Show tokens", "Tokens and cache reads in the tables, and tokens in
+the bars.", off at first and remembered in the browser, `localStorage` "devflow-usage-show-tokens".
 
 Each project with a run in the period is a `Table` of its own, named "Usage of <name>", most tokens
 first, whose first row is the project, a button with its name and a chevron, `aria-expanded`,
@@ -927,33 +1091,35 @@ A card's and a feature's row is its number in the mono font and its title as a l
 card Dev flow no longer holds, its label taken off, has its number alone. Rows sit in by how deep
 they are, a feature's cards past its chevron.
 
-The columns are Runs; Agent time, the sum of the runs' times, each as its worker measured it, or
-from its start to its end when it measured none, or to now while it runs; Elapsed, for a card or a
-feature from its first run's start to its last run's end, or now while one runs; Tokens, by the one
-definition, see "Running now" under "Jobs"; Cache reads, beside them; Fix rounds, for a card the
-rounds its reviews started and for a feature the whole feature's; and Sent back, for a card how many
-times the owner sent it back and for a feature its cards' summed. Elapsed, fix rounds and sends back
-are the card's or the feature's whole, not the period's, and are shown for every card or feature
-with a run in it; a row they do not apply to leaves them empty. Times read in their two largest
-units, "1 h 42 min", "40 d 0 h", and counts with thousands separators, all in the mono font. On a
-phone every number column is priority 2, so each row is its name with its numbers folded on a mono
-line under it, "2 runs · 4 min agent · 0 s elapsed · 25,210 tokens · 512,870 cache reads · 0 fix
-rounds · sent back 0".
+The columns are Name; Runs; Agent time, the sum of the runs' times, each as its worker measured it,
+or from its start to its end when it measured none, or to now while it runs; Fix rounds, for a card
+the rounds its reviews started and for a feature the whole feature's; and Sent back, for a card how
+many times the owner sent it back and for a feature its cards' summed. While "Show tokens" is on,
+Tokens, by the one definition, see "Running now" under "Jobs", and Cache reads, beside them, come
+after Agent time. Fix rounds and sends back are the card's or the feature's whole, not the
+period's, and are shown for every card or feature with a run in it; a row they do not apply to
+leaves them empty. The route's `elapsed_ms`, a card's or a feature's first run's start to its
+last run's end, is not shown. Times read in their two largest units, "1 h 42 min", "40 d 0 h", and
+counts with thousands separators, all in the mono font. On a phone every number column is priority
+2, so each row is its name with its numbers folded on a mono line under it, "2 runs · 4 min agent
+· 0 fix rounds · sent back 0", with "25,210 tokens · 512,870 cache reads" after the agent time
+while tokens show.
 
-Under each project's table, in a frame of its own, its tokens per day, `src/tokens-per-day.tsx`:
-30 bars in plain SVG, one a day ending today in the owner's time zone, see "Schedules" under
-"Cards", oldest first, each as high as
-the day's tokens by the one definition against the highest day's, in `--info` on a 1px `--border`
+Under each project's table, in a frame of its own, its runs per day, `src/per-day.tsx`, or its
+tokens per day while "Show tokens" is on: 30 bars in plain SVG, one a day ending today in the
+owner's time zone, see "Schedules" under "Cards", oldest first, each as high as the day's runs, or
+its tokens by the one definition, against the highest day's, in `--info` on a 1px `--border`
 baseline, with no chart library. It is always the last 30 days, whatever the period chosen. Over
-the bars "Tokens per day" on the left and, on the right, the day shown, "26 Nov: 1,000 tokens";
-under that the highest day's figure, the top of the bars; and under the bars the first and last
-dates, all in the mono font. A day is shown while its bar is pointed at, its slot in `--surface-2`
-and its bar in `--text`, and is chosen by a range input laid unseen over the bars, the real control,
-"A day of <project>'s tokens", which holds today at first, moves by the arrow keys, Home and End or
-a tap on a phone, says its day as `aria-valuetext`, and shows its day while it has focus, with the
-focus ring drawn round the bars. The drawing is an image whose label sums it up for screen readers,
-"<project>: tokens per day, the last 30 days, most on 20 Nov, 24,358", the latest day of the
-highest if two tie, or "…, none" when the 30 days used nothing.
+the bars "Runs per day" or "Tokens per day" on the left and, on the right, the day shown, "26 Nov:
+2 runs" or "26 Nov: 1,000 tokens"; under that the highest day's figure, the top of the bars; and
+under the bars the first and last dates, all in the mono font. A day is shown while its bar is
+pointed at, its slot in `--surface-2` and its bar in `--text`, and is chosen by a range input laid
+unseen over the bars, the real control, "A day of <project>'s runs" or "…'s tokens", which holds
+today at first, moves by the arrow keys, Home and End or a tap on a phone, says its day as
+`aria-valuetext`, and shows its day while it has focus, with the focus ring drawn round the bars.
+The drawing is an image whose label sums it up for screen readers, "<project>: runs per day, the
+last 30 days, most on 20 Nov, 3", or "<project>: tokens per day, …, 24,358", the latest day of the
+highest if two tie, or "…, none" when the 30 days had nothing.
 
 Under the chart, for a project that ran on the API key in the 30 days, a list in a frame of its
 own, "<project>: API key spend per day", one line a day the key was used, oldest first: the day,
@@ -977,8 +1143,8 @@ for one Dev flow no longer holds, the four, `elapsed_ms`, `fix_rounds`, `cards.f
 card and `feature_number` to its feature, so a feature's reading counts to the feature even though
 a card's page lists it, and nothing counts twice; a run with neither, a check or a setup's, counts
 to its project's Setting up; and a card counts to the feature it is a card of now, by
-`cards.feature_id`. Each project has `days` too, its tokens per day: 30, ending today in the
-caller's zone, read through `DevFlowTime`, oldest first, whatever the period, each `date`, `2026-11-27`, and `tokens`, the
+`cards.feature_id`. Each project has `days` too, its runs and tokens per day: 30, ending today in the
+caller's zone, read through `DevFlowTime`, oldest first, whatever the period, each `date`, `2026-11-27`, `runs`, how many runs of the project started that day, 0 with none, and `tokens`, the
 tokens of every run of the project started that day, its cards', its features' and Setting up's
 alike, 0 with none, and `api_key_usd`, what its runs on the key that finished that day cost by
 Claude Code's estimate, counted by when they finished as the daily cap counts them, or null when
@@ -987,24 +1153,28 @@ of summer time, and are handed to the query, so Postgres never counts a day by a
 
 ### Machines
 
-The Machines tab, `src/machines.tsx`, the last, lists the owner's machines from
-`GET /devflow/api/machines`, read again every ten seconds while the tab is open, so a machine that
+Machines, `src/machines.tsx`, the last page, lists the owner's machines from
+`GET /devflow/api/machines`, read again every ten seconds while the page is open, so a machine that
 enrols or goes quiet shows without a reload. They are a `Card`, "Machines", with "1 of 2 online"
-as its caption, each machine an inset row: its name with a ghost "Remove" on the right; `Status`
-"Online", or "Offline" with "Not seen since <date and time>"; "macOS · arm64 · Program
-<version>", followed by " · Older than Dev flow's" when it is not Dev flow's release, or "Not said
-hello yet" before its first hello; when its last hello said why its program could not update,
-`Status` "Not updated", in the attention style, with that reason; and "Docker running · <placed> of <Docker's> GB placed", the memory placed on the machine
-against Docker's, shown to one decimal, in `--danger` at weight 500 and followed by ", more than
-Docker has" when it is more; or `Status` "No Docker", in the attention style since it needs the
-owner, with the reason the program gave, and "<placed> GB placed" when anything is, since Docker
-cannot say its memory then.
+as its caption, each machine an inset row that says its state in words: its name with a ghost
+"Remove" on the right; `Status` "Online", or "Not heard since <date and time>"; and how much of its
+memory workers use, "Workers use <placed> of <Docker's> GB", the memory placed on the machine
+against Docker's, shown to one decimal, or "Workers use <placed> GB" when Docker cannot say its
+memory and anything is placed. What it runs, its program's version and Docker's state are folded
+under "Technical details", a closed `details` of the row: "System", "macOS · arm64"; "Program",
+its version, or "None yet" before its first hello; and "Docker", "Running · <Docker's> GB" or "Not
+running". A problem with any of them is in view, never only in the fold: "Not said hello yet"
+before its first hello; "Its program is older than Dev flow's" when it is not Dev flow's release;
+when its last hello said why its program could not update, `Status` "Not updated", in the
+attention style, with that reason; memory placed beyond Docker's, the memory line in `--danger` at
+weight 500 and followed by ", more than Docker has"; and `Status` "No Docker", in the attention
+style since it needs the owner, with the reason the program gave.
 "Remove" asks first, in a destructive `Dialog`, "Remove <name>?": "Its key stops working at once.
 The program on it reaches Dev flow again only once the machine is added again." With no machine,
 the `EmptyState` "No machine yet", "Add a machine, and it shows here once the program on it has
 enrolled."; a list that cannot be read says so as an alert.
 
-"Add a machine", the tab's one primary button, on the right above the card, makes a code with
+"Add a machine", the page's one primary button, on the right above the card, makes a code with
 `POST /devflow/api/machines/enrollment` and opens a `Dialog` that only shows: "Run one of these in a
 terminal on the machine. Its code enrols one machine, once.", the two commands, "On any machine"
 and "On the machine the platform runs on", each in the mono font with a copy button, the project
@@ -1014,11 +1184,12 @@ read again. See "Machines" below for the code and the commands.
 ### The address
 
 The address is the state,
-through the History API and no router library (`src/address.ts`): a tab pushes its section's
-address, an item in the inbox its own, see above, Back and Forward come back as `popstate`, and an
-address that names no section shows a not found state under the tabs; a project's name pushes its
-page's address, and its link "Projects" the tab's. The list of sections and the project page's address live in `src/sections.ts`, and the
-addresses the service answers the page for in `src/DevFlow/Pages/PageEndpoints.cs`; the two change
+through the History API and no router library (`src/address.ts`): the menu's row for a page pushes
+its address, an item in the inbox its own, see above, Back and Forward come back as `popstate`, and
+an address that names no section shows a not found state; a project's name pushes its page's
+address, each link of a path its own, and each tab of a project's page, Board, Workers and
+Settings, its own. The list of sections and the project page's three addresses live in
+`src/sections.ts`, and the addresses the service answers the page for in `src/DevFlow/Pages/PageEndpoints.cs`; the two change
 together.
 
 `src/api/client.ts` is the page's one way to call Dev flow: every call goes to `/devflow/api/` with
@@ -1790,7 +1961,7 @@ of what Dev flow is:
   many days before today in the caller's zone, or just before the run copied when that is earlier,
   with the day's tokens as its input, no cache figures and 10 minutes of time, `204`; `404` for a
   project the caller does not have or that has no finished run, and `400` without `project_id` or
-  `days`, or for a negative `days_ago` or `tokens`, naming it. See "Usage and history".
+  `days`, or for a negative `days_ago` or `tokens`, naming it. See "Usage".
 - `POST /devflow/api/fake/push` with `{"repository": 1001, "branch": "main", "message": "…"}`
   pushes one commit on the branch of the caller's repository with that id, made in the fake's git
   repository on top of where the branch is, and lists it among the branch's changes as a push by the
@@ -1821,7 +1992,7 @@ to build it; see "Fixtures" in `e2e/README.md`. A C# test calls `FakeCodeHost.Re
 
 ## Linking GitHub
 
-The owner links his GitHub account once, on the Projects tab, and from then on Dev flow holds a
+The owner links his GitHub account once, on the Projects page, and from then on Dev flow holds a
 token that acts as him on GitHub, renewed by itself, which he can remove again. Why it acts as him,
 and why it is safe, is "Acting as the owner" in `docs/devflow-architecture.md`. It is
 `GitHubLink` and `UserTokens`, in `src/DevFlow/Link/`, over the two tables of
@@ -1871,7 +2042,7 @@ a renewal for each of them.
 A project is one connected repository with its settings, which "Settings" under "Cards" lists.
 What it is for is "Projects" in `docs/devflow-architecture.md`.
 
-**As the owner does it.** On the Projects tab, with GitHub linked, press "Connect a repository",
+**As the owner does it.** On the Projects page, with GitHub linked, press "Connect a repository",
 find the repository under the account it is on, and press "Connect": it is listed under the
 tab's projects from then on. A repository that is not listed is one the app is not installed on,
 or one the GitHub account linked cannot reach: install the app on it, through "Install it on
@@ -1896,9 +2067,9 @@ and the origin check:
   for any of them.
 - `GET /devflow/api/projects` answers `{"projects": [...]}`, each as above, by owner and name, with
   `last_read_at`, when its last read that succeeded was, as the waiting list's `last_success_at`
-  says it, null before any, which a project's page puts in its caption; `paused_at`, when the owner
+  says it, null before any, which a project's page puts in its header's line; `paused_at`, when the owner
   paused it, null while it is not paused on its own, which the page's header shows; and its `summary`, which
-  the Projects tab draws each project's card from:
+  the Projects page draws each project's card from:
   `{"cards": {"needs_you", "in_progress", "queued", "done"}, "workers": {"count", "last_seen_at", "held", "cannot_run"}, "setting_up": {"done", "total"} | null, "feature": {"number", "title", "landed", "total"} | null}`.
   `cards` counts its cards by group, an ignored one in none; `workers` says how many have said
   hello with its key, when the one seen last was seen, null with none, and `held` and `cannot_run`
@@ -1963,12 +2134,12 @@ each project as its user, `Poller.ReadsAtOnce`, 4, at a time, so a tick holds at
 database connections for its reads however many projects there are. It reads as the app, so it goes on when the owner's link has expired,
 and runs in the fake mode as well. With `DEVFLOW_POLL_SECONDS=0` it does not run.
 
-**An item's detail, by kind.** The page shows the chosen item, `src/detail.tsx`, in one frame
-whatever its kind: a mono line, `<owner>/<name> · <kind> #<number>` and the commit where there is
-one, with its status label on the right; its title as the hero label, the heading font at
-`--text-hero-size`; one paragraph of what it is, in body large, `--text-2`, at most
+**An item's detail, by kind.** An item's page shows the item, `src/detail.tsx`, in one frame
+whatever its kind, under the page's header, which holds its title: a mono line, its card's h2,
+`<owner>/<name> · <kind> #<number>` and the commit where there is one, with its status label on
+the right; one paragraph of what it is, in body large, `--text-2`, at most
 `--reading-max` wide; its tiles; its blocks; and its actions last, over a 1px `--border` line.
-The panel is a card with `--accent-border` when the item needs the owner, its status in the needs
+The panel is a card named by the page's title, with `--accent-border` when the item needs the owner, its status in the needs
 you tone, and `--border` when it stopped or failed. A tile is the package's
 `VerdictTile`, in a grid named "At a glance". At most one button is primary, the kind's main
 action, first in its row. Each kind:
@@ -1980,8 +2151,8 @@ action, first in its row. Each kind:
   `on <commit> · <n> blocking` or Not reviewed, and "Decisions", `<n> for you` or None for you with `+<n> it did not need you for`;
   then "Why it waits" with its reason, and under it, while CI has not passed on the head and Dev
   flow read why it failed there, its `ci_failure`, "Why CI failed", the same `WhyCiFailed` as "A
-  card's page" shows, the first job open; then "The agent decided", each decision on an inset, the chosen
-  at weight 500, "Instead of" and "Because" with their prefixes in `--text-3`, and "and <n> more
+  card's page" shows, the first job open; then "The agent decided", each decision on an inset, its question, or what was chosen for
+  one without, at weight 500, "Chosen" under a question, "Instead of" and "Because" with their prefixes in `--text-3`, and "and <n> more
   it did not need you for" under them, "The reviewer" with the review's summary, and its
   screenshots. Its actions are Merge, Send back and Open on GitHub, with "Merging confirms the
   <n> decisions" in the mono font on the right of the row, while the merge dialog keeps its own
@@ -2004,11 +2175,12 @@ action, first in its row. Each kind:
   the right, and the line saying why when GitHub is not linked. What is sent, and the drafts kept
   until a send succeeds, are as "Reading a card" under "Jobs" says.
 - A stopped card, `src/stopped-card.tsx`: `card #<n>`; when it stopped; why, on a `--danger-soft`
-  inset; and "Comment to run again", the primary, which opens the comment box and its Send, which
-  is then the primary, and Open on GitHub. One the owner stopped is drawn otherwise, as "Stopped
-  by you" under "Stops" says: the `needs-you` status "Stopped by you", when he stopped it, no
-  inset and no comment box, "Run again", the primary, "Drop", for a card on its own, and Open on
-  GitHub.
+  inset; and the box "A hint for the agent, if you have one" with "Run again", the primary, which
+  posts the hint as his comment and waits for it, saying so, and Open on GitHub. One the owner
+  stopped is drawn otherwise, as "Stopped by you" under "Stops" says: the `needs-you` status
+  "Stopped by you", when he stopped it, no inset and no hint, "Run again", the primary, "Drop the
+  card", for a card on its own, and Open on GitHub. Its actions are `StoppedCardActions`, which
+  the card's page draws too.
 - A feature the owner stopped, `src/stopped-card.tsx`: `feature #<n>`; the `needs-you` status
   "Stopped by you"; which of its runs he stopped and when; "Open the feature", an arrow link to its
   page; and "Run again", the primary, with Open on GitHub.
@@ -2019,8 +2191,9 @@ action, first in its row. Each kind:
   again; "The last reason"; no button.
 - A refused card, `src/refused-card.tsx`: `card #<n>`; when it was read as too thin; "What is
   missing", each line on an inset; and Open on GitHub to its issue, where an edit reads it again.
-- A decision to look at, `src/decision-issue.tsx`: `issue #<n>`; where it was merged and for
-  which card; "The agent decided", one inset with "Instead of" and "Because"; "The reviewer"; and
+- A decision to look at, `src/decision-issue.tsx`, titled by its question, or what was chosen
+  for one recorded without: `issue #<n>`; where it was merged and for which card; "The agent
+  decided", one inset with "Chosen" under a question, "Instead of" and "Because"; "The reviewer"; and
   only a link, "Open the issue on GitHub".
 - A failed check of a setup, `setup-check/<project>`, and a setup run that waits or stopped,
   `setup-run/<project>`, `src/setup.tsx`: a tile, "The check" Failed with its version, exit code
@@ -2029,6 +2202,52 @@ action, first in its row. Each kind:
   project's page", "Merge it from the project's page" or "See why on the project's page". They act
   nowhere in the inbox: the output, Check again, Send back with a comment and Merge are on the
   project's page.
+- One of the owner's own steps, `step/<project>/<number>`, has "Your step" below.
+
+**Your step.** One of the owner's own steps says on its page what to do, so he does it, ticks off
+what he has done and marks it done without opening GitHub. Its page under Needs you, opened from
+the list, has the path "Needs you / Your step"; a card in `owner_step` has the same step on its own
+page under its project, see "A step's page" under "The pages". Both are `src/needs-you-item.tsx`,
+read from `GET /devflow/api/projects/{id}/steps/{number}` as the page opens, `Steps.Of` in
+`src/DevFlow/Boards/Steps.cs`: the step as the board and the list place it, `project_id`,
+`project_name`, `owner`, `number`, `title`, `web_url`, `feature`, `{"number", "title"}` or null,
+`waits`, what it waits for in the list's words by `OwnerSteps.Of`, null when it can be done now
+and once it is done, `done`, whether its issue is closed, `text`, what its issue says as of its
+last read, `cards.step_text`, and `not_trusted`. A card in `owner_step`, an open issue carrying the
+owner step label, and such an issue closed are steps; anything else is `404` "No such step", as is
+another user's project. `text` is answered only while its author and every account that edited it,
+`cards.step_writers`, are trusted accounts of the project now, `TrustedAccounts.Trusts`, judged as a
+card's are; otherwise it is null and `not_trusted` names the first who is not. It is null too for
+a step that is an issue and no card, whose text Dev flow does not keep, and once it is done. The
+reason is in "Text read from a code host is data" in `docs/devflow-architecture.md`: the owner runs
+commands he reads there.
+
+The step in the frame every item has: `<owner>/<name> · #<number>`, its status "Do" in the needs
+you tone, "Later" while it waits, or "Done"; the paragraph "Your step, which only you can do.
+Nothing holds it back now: tick off what you have done as you go, then mark it done.", or, while
+it waits, "Your step, which only you can do. <what it waits for>."; then:
+
+- With `text`, a block "What to do", the text through `src/rich-text.tsx`: paragraphs, headings
+  under the block's, the first level written an h4 and each deeper the next, bullet, numbered and
+  task lists of one level, fenced code, inline code, bold, and links whose address is https, in a
+  new tab with `rel="noreferrer"`; anything else stays as the text it was. Each item of a numbered
+  or a task list has a checkbox, `- [x]` ticked as written, the row its label. Ticks are the
+  owner's memory aid and are kept in this browser alone, `localStorage` under
+  `devflow-step-ticks:<project>/<number>:<hash of the text>`, so an edited step starts over; nothing
+  is sent, and "Mark as done" does not wait for them, which the line under the text says: "Your
+  ticks are kept in this browser only, and nothing waits for them." Each code block, wrapped
+  rather than scrolled, has a secondary "Copy", which puts its code on the clipboard and says
+  "Copied" for two seconds, or "Copy failed".
+- With `not_trusted`, in place of the text: "This was written or edited by <login>, who is not a
+  trusted account. Read it on GitHub.", the last words a link to its issue.
+- With neither, for an issue that is no card: "What to do is written on its issue on GitHub."
+- The actions: "Mark as done", the primary, only while it can be done, which posts the board's
+  `done`, `POST /devflow/api/projects/{id}/board/{number}/done`, closing its issue as the owner,
+  followed as every action is, see "Acting from the page": "Closing…", then "Updating…", until a
+  read shows it, the list without the step under Needs you, where the page then says "Done", "This
+  no longer needs you." and offers the next, or the step done or gone on its own page; a refusal
+  is said under it. Then "Open the issue on GitHub". A step that cannot be done yet shows its
+  text and what it waits for, with no button.
 
 **The routes**, under the `Api` policy and the origin check:
 
@@ -2050,10 +2269,24 @@ action, first in its row. Each kind:
   project and number, see the same. `decisions` are the issues Dev
   flow opened for decisions marked for the owner on cards it merged, see "The merge check", and
   `features` its features ready for the owner's review or waiting for him, see "Reviewing a
-  feature". `count` is the own items, the cards, the stopped and refused cards, the stopped features, the failing
-  projects, the decisions, the features and the
-  cards waiting for answers, plus one when
-  `needs_relink`, the caller's link needing renewal. A project is
+  feature". `feature_decisions` are the decisions a card of a feature not merged nor closed marked
+  for the owner in its latest report that he has not answered, each one, several of one card
+  several items, from the moment its report is in, while the feature is being built too, oldest
+  first by `at`, when its run ended: each with the feature's and the card's number and title, the
+  `run_id` and `position` answering it names, its `question`, `chosen`, `alternative`, `why` and
+  `reviewer_view`, and `can_send_back`, its card's, whether the decision can be sent back yet, read
+  by `FeatureStory.Read` as the feature's page reads them, so the two never disagree. One holds
+  nothing up: answering early only means a send back comes early, and merging the feature confirms
+  those not answered, as before; a feature ready to merge with decisions not answered is in the list
+  beside them. `steps` are the owner's steps he can do now and `later` those he cannot yet, each
+  with `waits`, what it waits for in words, by `OwnerSteps.Of`, the one rule the board places them
+  by, see "The owner's steps" under "Cards"; by project and number.
+  `count` is the own items, the cards, the stopped and refused cards, the stopped features, the
+  failing projects, the decisions, the features, the cards waiting for answers, the setups, the
+  features' decisions and the steps, plus one when `needs_relink`, the caller's link needing
+  renewal; `later` is in no count. It is the one number: the menu's, through
+  `GET /devflow/api/attention`; Home's, through `GET /devflow/api/display`, its `needs.count`; and, by project, `WaitingList.CountOf`, the board's
+  Needs you and the Projects page's `needs_you`. A project is
   `stale` when its last success was more than five minutes ago or it was never read, and `failing`
   when its last read failed.
 - `POST /devflow/api/projects/{id}/refresh` requests the caller's project and answers `204` once it
@@ -2100,10 +2333,10 @@ Twenty-six, and only the twenty-six something reads or will read, with the prese
 | `run_budget_usd` | 25 | The most a run may cost, a whole number of US dollars from 1 to 100, which Claude Code enforces as `--max-budget-usd`, overshooting by about a turn; on the subscription it is Claude Code's estimate. Reached, the run fails in the card, "it reached its budget of <n> USD". The route takes any number and refuses one with a fraction with 422 naming it, as it does one out of range. Outside every preset |
 | `fix_rounds_card` | 3 | The fix rounds a card's reviews may start, 0 to 10; a `changes` verdict after them stops the card, see "Fixing" |
 | `fix_rounds_feature` | 3 | The fix rounds a whole feature's reviews may start, 0 to 10; a `changes` verdict after them has it wait for the owner, see "Fixing a feature" |
-| `runs_on` | `subscription` | What the project's runs log in with: `subscription`, the Claude login's token, waiting at its usage limit; `subscription_then_api_key`, the subscription, then the user's API key while their subscription is at its limit; or `api_key`, the API key alone, billed to his Anthropic account, see "The API key". The settings page's "Usage" card offers it as "Runs on", "Your subscription, waiting at its limit", "Your subscription, then the API key at its limit" and "The API key only", the last two disabled with "Give an API key on the Projects tab first" while none is given, and the project page's settings summary says it in the same words, with the cap. The route refuses anything else with 422 naming it, and either of the last two while no key is given with 422 naming it, "Give an API key on the Projects tab first", checked under a share lock on the key's row so a removal cannot pass it. Outside every preset |
+| `runs_on` | `subscription` | What the project's runs log in with: `subscription`, the Claude login's token, waiting at its usage limit; `subscription_then_api_key`, the subscription, then the user's API key while their subscription is at its limit; or `api_key`, the API key alone, billed to his Anthropic account, see "The API key". The settings page's "Usage" card offers it as "Runs on", "Your subscription, waiting at its limit", "Your subscription, then the API key at its limit" and "The API key only", the last two disabled with "Give an API key on the Projects page first" while none is given. The route refuses anything else with 422 naming it, and either of the last two while no key is given with 422 naming it, "Give an API key on the Projects page first", checked under a share lock on the key's row so a removal cannot pass it. Outside every preset |
 | `api_daily_usd` | null | The project's daily cap on the API key, whole US dollars from 1 to 1000, required when `runs_on` is not `subscription` and null when it is, else 422 naming it; left out, it is null, which a project on the key is refused. Counted from the `cost_usd` of its runs on the key that finished today in the user's zone, see "The daily cap" under "The API key". The settings page's "Usage" card shows it on either way of running on the key, as "API key spend a day, USD", mono, proposing 20, with "1 to 1000. Counted from Claude Code's estimate of each run. When reached, nothing new starts on the key until midnight." Outside every preset |
 | `daily_token_budget` | null, off | The tokens the project's runs may use in a day, in the user's time zone, a whole number of millions from 1 to 10 000, which the settings page takes in millions; reached, the project starts nothing new until midnight there, see "The daily budget" under "Stops". The route refuses anything but null or such a number with 422 naming it, and a request that leaves it out, rather than reading that as off, with 400 |
-| `questions` | true | Questions before starting: on, a card its reading found questions in is `needs_answers` and waits for the owner's answers under "Questions before starting" on "Waiting for you"; off, it is built on the reader's recommendations, which the app posts on it. See "Reading a card" under "Jobs" |
+| `questions` | true | Questions before starting: on, a card its reading found questions in is `needs_answers` and waits for the owner's answers under "Questions before starting" on "Needs you"; off, it is built on the reader's recommendations, which the app posts on it. See "Reading a card" under "Jobs" |
 | `agents_change_ci` | false | Agents may change CI: whether agents may push changes to the project's `.github/workflows/`, which also needs its installation to have granted the app `workflows: write`; the settings routes answer whether it has as `ci_grant`, below. Read when a job is handed out, into its `ci_changes`, see "Jobs": on and granted, the run's push key asks for `workflows: write`; otherwise the worker pushes no change to a workflow. A pull request changing anything under `.github/` waits for the owner whatever it says, see "The merge check". `migrations/0073_agents_change_ci.sql` made it false for every project there was. The route refuses anything but true or false with 422 naming it, and a request that leaves it out with 400, rather than reading that as off. Outside every preset |
 | `rerun_failed_ci` | true | Run failed CI again once: whether CI that failed on the head of a card's or a feature's pull request is run again once before it waits for the owner, which also needs its installation to have granted the app `actions: write`; the settings routes answer whether it has as `actions_grant`, below. Read with the run settings, `RunSettings.RerunFailedCi`, see "Failed CI is run again once". `migrations/0085_ci_reruns.sql` made it true for every project there was. The route refuses anything but true or false with 422 naming it, and a request that leaves it out with 400, rather than reading that as either. Outside every preset |
 
@@ -2321,8 +2554,25 @@ a project" under "What waits", and stores both in one transaction:
   still blocks is told from one nothing blocks. A card whose run is under way when the label is put
   on finishes first and is `owner_step` at the next read; a `done` card stays done. Closed, it
   leaves the cards as any closed card that has not started does. The label is not read on a
-  feature's parent. Why it counts from anyone is "Cards" in `docs/devflow-architecture.md`. A timeline that cannot be read fails the read, as any
+  feature's parent. When a step can be done is `Boards.OwnerSteps.Of`, one rule the board and the list of
+  what needs the owner both read: when nothing blocks it, every card before it in its feature's
+  order is done, an ignored one left out, and, when no card comes after it, its feature is merged.
+  Any other open step comes later, with what it waits for in words, "Waits for <title>", the
+  blocker's title when it is an issue of the project and the nearest card before it not done
+  otherwise, or "Can start when the feature is merged". A step on its own, or under an issue Dev
+  flow holds no feature for, waits only for its blockers; an issue under a feature that is no card
+  of it, as a step is once its feature merged and its parent closed, which takes its card off the
+  list, waits for the feature to be merged. A step is still read from `project_issues` after its
+  feature is merged, until its issue is closed. Why it counts from anyone is "Cards" in `docs/devflow-architecture.md`. A timeline that cannot be read fails the read, as any
   other read does.
+- **A step's text.** A card in `owner_step` keeps what its issue says, `step_text`, its first
+  20,000 characters, `CardStore.StepText`, written at each read and set to null when the card is
+  no longer a step, a run under way or done among them, so a card's own text is never in it; and
+  beside it who wrote it, `step_writers`, its author and then each account that edited it, oldest
+  edit first, `PickedRecord.Writers`. Its page shows the text only while every one of them is a
+  trusted account of the project when the page asks, judged as a card's are, see "Your step"
+  under "What waits". A step that is an issue and no card, one carrying only `owner_task_label`,
+  keeps no text, and its page links to its issue.
 - Its priority is `high` with the label `priority: high`, `low` with `priority: low`, and `none`
   otherwise.
 - `CardStore.Store` merges them into the project's cards: a new card is inserted, one that has not
@@ -2341,7 +2591,7 @@ a project" under "What waits", and stores both in one transaction:
   "Reading a card" in "Jobs".
 
 The reasons, as stored and shown: "Dev flow does not know your GitHub login: link GitHub on the
-Projects tab", "<login> is not a trusted account of this project", "Edited by <login>, who is not a
+Projects page", "<login> is not a trusted account of this project", "Edited by <login>, who is not a
 trusted account of this project", "The pick-up label <pick-up label> was added by <login>, who is not
 a trusted account of this project", naming who put it on last, or "The pick-up label <pick-up label>
 was not added by a trusted account of this project" when its timeline does not say, "Held by the
@@ -2375,6 +2625,11 @@ before the column, until its next read, and such a card is not handed out.
 `migrations/0014_card_pull_requests.sql` adds `pull_request_number` and `pull_request_url`, the
 card's pull request, both or neither, see "The pull request Dev flow opens".
 `migrations/0024_features.sql` adds `feature_id` and `position`, see "Features" below.
+`migrations/0096_step_text.sql` adds `step_text`, at most 20,000 characters, and `step_writers`, a
+`text[]`, both null or neither, for a card in `owner_step` alone, see "A step's text" above.
+`migrations/0097_merged_at.sql` adds `merged_at`, when the card landed, set only as it becomes
+`done` by its merge, and the same column on `features`, set only as it becomes `merged`; Home's
+`recent` and `week` count by them, see `GET /devflow/api/display` under "What it serves".
 
 **Every issue of a project.** The cards are only the labelled issues, and the board needs every
 issue, to show a Backlog and a Done that miss nothing, so each read also lists, as the app, every
@@ -2464,7 +2719,10 @@ and what each card and lane offers. Why it is built so is "The board" under "Car
   features of "Cards" above and `project_issues`, never GitHub. Another user's project, or none,
   is `404`. The column keys are `backlog`, `queued`, `in_progress`, `needs_you` and `done`, in that
   order, and a column's `count` counts its cards across every lane, collapsed ones and each
-  feature's whole feature included.
+  feature's whole feature included, but Needs you's, which is the project's number in the list of
+  what needs the owner, `WaitingList.CountOf`, its features' decisions among it, so the board says
+  what the menu and the list say. The page's summary line counts the lanes' cards, and says that
+  number for those that need him.
 - A lane is `{"kind", "number", "title", "web_url", "state", "progress", "collapsed", "merged_on", "actions", "cards"}`:
   `kind` is `feature` or `own`; for `own`, `number`, `web_url`, `state` and `progress` are null
   and `title` is "On their own". `state` is a feature's stored state, which the page says in the
@@ -2480,7 +2738,7 @@ and what each card and lane offers. Why it is built so is "The board" under "Car
   is `{"head_commit", "pull_request_number", "base", "decisions"}`, only while Merge is offered for
   the card, by `CardMergeOffers`, see "The merge check", and null otherwise: the commit everything
   that must pass held on, CI among it, `cards.mergeable_commit`, and the branch the pull request of
-  its newest build or fix that succeeded merges into, as "Waiting for you" offers its merge, the pull request's number, and how many decisions marked for the owner
+  its newest build or fix that succeeded merges into, as "Needs you" offers its merge, the pull request's number, and how many decisions marked for the owner
   merging confirms, counted by `DecisionStore.ForOwnerSql` as the merge records them.
 
 **Columns, lines and tags**, `BoardPlace.Of`. A card is placed by its state, an issue that is no
@@ -2501,8 +2759,8 @@ card by whether it is open and its labels:
 | `needs_answers` | Needs you | "Waits for your answers" | |
 | `refused` | Needs you | "Too thin to build: edit or comment on it" | |
 | `stopped` | Needs you | its reason | |
-| `owner_step`, or an open issue, no card, with `owner_task_label`, with an open blocker | Backlog | "Waits for #n" | Your step |
-| the same with no open blocker | Needs you | "Nothing blocks it" | Your step |
+| `owner_step`, or an open issue, no card, with `owner_task_label`, that cannot be done yet by `OwnerSteps.Of` | Queued | what it waits for, "Waits for <title>" or "Can start when the feature is merged" | Your step |
+| the same that can be done now | Needs you | "Nothing blocks it" | Your step |
 | `done` | Done | "Merged · 1 Dec", the day of its `changed_at` | |
 | a closed issue, no card | Done | "Closed by hand · 29 Nov", the day of its `closed_at` | |
 
@@ -2534,7 +2792,7 @@ since a feature is reviewed and landed without his steps, see "The end of a feat
 | `reviewing` | In progress | "Reviewing, round n of m" after fix round n, "Reviewing" before any |
 | `fixing` | In progress | "Fixing, round n of m" for a review's round, "Fixing" for the owner's comment |
 | `waiting_for_owner` waiting only for CI | In progress | "Waits for CI" |
-| `ready` | Needs you | "Approved. Merge it from Waiting for you" |
+| `ready` | Needs you | "Approved. Merge it from Needs you" |
 | `waiting_for_owner`, otherwise | Needs you | its reason, or "Waits for you" with none |
 | `merged` | Done | "Merged · 13 Dec", the day of its `changed_at` |
 | `closed` | Done | "Closed" |
@@ -2557,15 +2815,16 @@ is his. A state with no row is refused, never placed by default. It counts in it
 4. "On their own", always last.
 
 A labelled feature's lane holds its cards in sub-issue order, then its sub-issues that are no card,
-by number, such as one closed by hand before it was built, then the whole feature. A lane
+by number, such as one closed by hand before it was built, those in Done after the rest by when
+they ended, the one that ended last first, as "On their own" has them, then the whole feature. A lane
 `not_started` holds its sub-issues that are no card, by number, then the whole feature; a card
 among them is on its own, tagged "Sub-issue of #<n>". "On their own" holds every other card and issue, in the order cards are handed out:
 `priority: high`, then none, then `priority: low`, each oldest first by number, except its cards
 and issues in Done, which come after the rest by when they ended, the one that ended last first, so the
-ten the page shows of a folded Done are the latest. Done holds the cards
+two the page shows of a folded Done are the latest. Done holds the cards
 and issues that ended in the last 14 days, outside a finished feature, which keeps all its cards.
-Every other cell keeps the order above. The page shows ten cards of a cell, and the rest behind a
-button, see "A project's board".
+Every other cell keeps the order above. The page shows two cards of Done and ten of another cell,
+and the rest behind a button, see "A project's board".
 
 **Actions**, `BoardActions.For`, the one rule the routes that act enforce, the board's route in
 "Acting from the page" among them. A card offers, in this
@@ -2602,12 +2861,12 @@ line the page shows and its `detail` what follows it.
 
 **`POST /devflow/api/projects/{id}/cards/{number}/merge`**, with
 `{"head_commit": "<the commit the page showed>"}`, merges a card of Dev flow's own whose pull request
-waits, from "Waiting for you", as the caller with his linked token and never as the app, in this order: `404` "No such card" for a project
+waits, from "Needs you", as the caller with his linked token and never as the app, in this order: `404` "No such card" for a project
 or card the caller does not have; `422` without `head_commit`; `409` "This card is not waiting for
 you" unless it is `waiting_for_owner` with a pull request; `409` "This project is stopped", since
 nothing a stopped project produced is merged until the owner resumes it, see "Watching the default
 branch"; `409` "This card cannot be merged yet", its detail the card's reason, when Merge is not
-offered for it by `CardMergeOffers`, the rule "Waiting for you" and the board read: its merge check
+offered for it by `CardMergeOffers`, the rule "Needs you" and the board read: its merge check
 is due, its recheck is to come or runs, its conflict is an agent's, or the merge check did not find
 everything that must pass, CI among it, held on its head, see "The merge check"; nothing in Dev flow
 merges past it, no confirmation and no setting, and the owner can merge on GitHub; `409` "The pull
@@ -2717,7 +2976,7 @@ new place at once, before this route answers. It does not take a `409` "This is 
 #<n>" or a `503` "GitHub did not answer" as a failure until it has read the board again: when
 that read shows the result already, as when another tab did it, it shows no error. See "Shown at
 once" under "A project's board"; it is `src/follow.ts`, which the board uses. A feature's page and
-"Waiting for you" follow their merges and send backs the same way, through `src/acting.tsx` over
+"Needs you" follow their merges and send backs the same way, through `src/acting.tsx` over
 it: see "The pages" and "Merging a feature".
 
 **When a route answers.** A `204` from any of these routes, a card's or a feature's merge, every
@@ -2733,8 +2992,10 @@ first, a head that moved and GitHub not answering among them, still waits for th
 ten seconds as the refresh route does, since it says the project was read again. Why is "Acting
 from the page" in `docs/devflow-architecture.md`. After an action the page dispatches
 `platform-nav-attention` on `window`, once the result shows and after a refusal, so the nav bar
-asks `GET /devflow/api/attention` again and its dot follows; a refusal can change the answer too,
-an expired link among them. It is `askNavAgain` in `web/src/nav-attention.ts`.
+asks `GET /devflow/api/attention` again and its dot or its numbers follow; a refusal can change the
+answer too, an expired link among them. It is `askNavAgain` in `web/src/nav-attention.ts`. The page
+also asks it again whenever its own waiting `count` or its busy workers change, and once when it
+first has them, `useNavFollows` there, so the menu and the page never disagree while it is open.
 
 ## Watching branches
 
@@ -2817,7 +3078,7 @@ project's other cards are handed out. A card already with a worker is left as it
 finishes and its result is recorded; nothing it produced is merged while the project is stopped,
 since `AppMerges` refuses.
 
-**On "Waiting for you".** A stopped project is one of Dev flow's own items, `own_items` in
+**On "Needs you".** A stopped project is one of Dev flow's own items, `own_items` in
 `GET /devflow/api/waiting`, of kind `project_stopped`, with its project's id, `project_name` and
 `owner`, the `branch`, `activity_type`, `actor`, `commit`, `commit_url`, the commit's page on
 GitHub built from the project's owner and name, `landed_at` and `stopped_at`. It is counted in the
@@ -2874,7 +3135,7 @@ key, which its machine asks for each time it starts the slot's worker, and a wor
 which the worker program, "The worker" below, makes; the image it runs in is "Starting a worker".
 Why it is built so is "Workers" in `docs/devflow-architecture.md`.
 
-**As the owner does it.** On the Projects tab, open a project by the arrow on its card, and in its
+**As the owner does it.** On the Projects page, open a project by the arrow on its card, and in its
 Workers card place it on his machines, see "Where a project's workers run". Each machine's program
 starts the workers its slots want, each with a key of its slot's own, and each says hello and is
 listed in the card with its machine and slot, and a notice when it needs building again. He never
@@ -2902,15 +3163,15 @@ key, and a key is not a token the core signed.
 The routes, in `WorkerEndpoints`:
 
 - `GET /devflow/api/projects/{id}/workers`, the user's, answers
-  `{"recipe_version": "<commit>" or null, "held": "all_paused", "paused", "stopped", "unwatched", "no_claude_login", "claude_login_expired" or null, "workers": [{"id", "name", "recipe_version", "base_image", "first_seen_at", "last_seen_at", "rebuild", "machine_name", "slot_kind", "slot_number"}], "slots": [{"id", "machine_name", "kind", "number", "wanted", "state", "problem"}]}`,
+  `{"recipe_version": "<commit>" or null, "held": "all_paused", "paused", "stopped", "unwatched", "no_claude_login", "claude_login_expired" or null, "workers": [{"id", "name", "recipe_version", "base_image", "first_seen_at", "last_seen_at", "rebuild", "machine_name", "slot_kind", "slot_number", "run", "doing"}], "slots": [{"id", "machine_name", "kind", "number", "wanted", "state", "problem"}]}`,
   each worker whose slot is still there, by when it first said hello; `slots`, every slot of the
-  project, wanted or not, by machine in the Machines tab's order, then kind and number, with
+  project, wanted or not, by machine in the Machines page's order, then kind and number, with
   `state` and `problem` as its machine program last reported them in `sync`, both null before it
   first did, see "Machines"; `recipe_version`, the
   project's recipe as Dev flow last read it, null before it has been or when the default branch has
   none; each worker's `rebuild`, `recipe`, `base_image` or null, see "Starting a worker", and
   `machine_name`, `slot_kind`, `worker` or `setup`, and `slot_number`, the machine and slot its
-  key is of; and `held`, why no worker of the project is handed work, which the
+  key is of; `doing`, its state, see "What a worker is doing" below; and `held`, why no worker of the project is handed work, which the
   project's page says, the first that applies: `all_paused` or `paused`, from `Pauses.PauseSql`, see
   "Pausing" under "Jobs", then `stopped` or `unwatched`, see "Watching the default
   branch", then `no_claude_login` or `claude_login_expired`, only for a project on the
@@ -2959,6 +3220,44 @@ it needs, and `0067_slot_keys.sql` the one on `worker_slots (id, project_id, use
 `migrations/0009_recipe_version.sql` adds `projects.recipe_version`, the version of the project's
 recipe as Dev flow last read it, a full commit id of 40 or 64 lowercase hex digits, or null.
 
+**What a worker is doing.** Each worker's state is worked out in one place, `WorkerStates` in
+`src/DevFlow/Jobs/WorkerStates.cs`, for Home's display data and the project's Workers tab, so the
+two never differ. It reads the project as the page does, `RunDecision.ReadForPages`, the one rule's
+own query for every project of the user at once, planned once, so Home answers within the core's
+deadline however many projects there are, and each slot with the worker that said hello in it
+last and the run that worker holds. The display reads the workers, the waiting list and the Claude
+login at once, each in its own transaction, and the list reads every project's board facts in one
+pass, `BoardStore.FactsOf`, so its answer takes the longest of the three reads, not their sum. A
+worker is in one of four states, sent as names, never words:
+
+- `working` while it holds a run under way, also while its project is paused, since that run
+  finishes: its `doing`, `reading`, `building`, `checking` once its check runs, `reviewing`,
+  `fixing` or `joining_changes`, the card's or the feature's `title`, the feature's for a card of
+  one, and `since`, when the run started.
+- `free` when it is heard from and has no card to take; with `title`, the project's first card or
+  feature that waits for the owner, in Needs you's order, which Home says "<title> waits for you".
+  A card that stops waits for the owner, and its worker is free to take the next.
+- `on_hold` when it is heard from and something holds it back, with a `reason` and, for a hold that
+  ends by itself, `until`: `all_paused` and `paused`, said whether or not the project has something
+  to run; and, only when it has, `schedule` until the next window that is on, `budget` until the
+  next midnight, `usage_limit` until Claude's limit resets, `api_cap`, `no_claude_login`,
+  `claude_login_expired`, `stopped`, `unwatched`, `cannot_run` until Dev flow tries again, `setup`,
+  `checking`. A worker of its own on an old recipe or base image is `rebuild`, said either way too,
+  since its machine is building it again. A worker its
+  machine is still starting or building, never heard from yet, is `starting`.
+- `problem` when it should run and does not: `not_started` when its slot failed to start it, and
+  `not_heard` when it has not asked for work within `RunStore.Silence`, two minutes, with `since`,
+  when it last did, null when it never did.
+
+Every time is RFC 3339 in the offset of the user's time zone, which Dev flow holds. On Home a
+project's box is every wanted worker slot but the setup's and a trial's, those free or on hold for
+the same reason one row with its `count`, problems first, then working, on hold and free, each
+with the `path` it is acted on: Running now for a run and for everything paused, the waiting item,
+the schedules or the budget on the project's settings page, the Projects page for the Claude login,
+and otherwise the project's Workers tab; and `next`, its cards queued, reviewing or fixing with no
+run under way. The workers route gives each worker its `doing`, the state of its slot's last
+worker, null for an older one of the same slot, which the Workers tab says in the same words.
+
 ### Where a project's workers run
 
 The page says what should exist, and the machine program makes its machine match it, see
@@ -2966,9 +3265,9 @@ The page says what should exist, and the machine program makes its machine match
 not commands is "Workers" in `docs/devflow-architecture.md`. The code is `src/DevFlow/Placements/`.
 
 **As the owner does it.** In a project's Workers card, under "Where its workers run", each of his
-machines from the Machines tab is listed, online or not, with a number of the project's workers to
+machines from the Machines page is listed, online or not, with a number of the project's workers to
 run there, 0 to 8, and under it how many it is wanted to run as saved; with no machine, the card
-links to the Machines tab, and placed nowhere it says "Choose where its workers run." "Memory per
+links to the Machines page, "Machines page", and placed nowhere it says "Choose where its workers run." "Memory per
 worker, GB" is beside them. "Save" replaces the whole list, a machine at 0 left out, and saves the
 memory when it changed.
 
@@ -2999,7 +3298,7 @@ The routes, every one the user's, origin checked, in `PlacementEndpoints` and `P
 - `GET /devflow/api/projects/{id}/placements` answers
   `[{"machine_id", "name", "online", "workers"}]`, by when each was placed and then the Machines
   tab's order: the machine's name as it last said, and `online`, seen in the last 60 seconds, as
-  the Machines tab has it. `404` for a project the caller does not have.
+  the Machines page has it. `404` for a project the caller does not have.
 - `PUT /devflow/api/projects/{id}/placements` takes the whole list, `[{"machine_id", "workers"}]`,
   replaces the project's placements with it and answers them as `GET` does. Each `machine_id` is
   one of the caller's machines, given once, and each `workers` a whole number from 0 to 8; else
@@ -3035,13 +3334,13 @@ user, and removing the machine or disconnecting the project removes them:
 
 A machine is a computer of the owner's that runs the machine program, `devflow-machine`, see "The
 machine program" below, which starts, stops, rebuilds and replaces a project's workers there as
-the page says, and which the command on the Machines tab installs. This is the
+the page says, and which the command on the Machines page installs. This is the
 machine's side of Dev flow: enrolling it with a one-time code, its key, the scheme its requests
 authenticate with, `hello`, `sync`, which tells it its slots and takes how each stands, a new
-worker key for one of them, and the Machines tab, see "The pages". Like a worker, a machine calls Dev flow and is never called. Why it is built so is
+worker key for one of them, and the Machines page, see "The pages". Like a worker, a machine calls Dev flow and is never called. Why it is built so is
 "Machines" in `docs/devflow-architecture.md`.
 
-**As the owner does it.** On the Machines tab press "Add a machine" and run one of the two commands
+**As the owner does it.** On the Machines page press "Add a machine" and run one of the two commands
 it shows on the machine, within the hour: the first on any machine, the second on the machine the
 platform runs on, which cannot reach its own public address. The program enrols with the code in
 it, keeps the key it is given, and shows on the tab once it has said hello. "Remove" ends the
@@ -3220,7 +3519,7 @@ container, never a list from before nor an empty one in its place, so the machin
 Dev flow deletes no slot whose container may still be there. Dev flow away, by no answer,
 a timeout or a `5xx`, is a wait from 5 seconds doubling to a minute, never an exit, and an answer it
 does not know is logged and waited on the same way. A `401` means the machine was removed on the
-Machines tab: it logs "This machine was removed from Dev flow" and exits `0`, which the service
+Machines page: it logs "This machine was removed from Dev flow" and exits `0`, which the service
 manager does not restart. SIGTERM and SIGINT end it with `0` too. It logs to standard output, a time
 and a line, in the worker's `WorkerLog` format, which launchd and systemd keep; never its key.
 `MachineLoop`.
@@ -3387,7 +3686,7 @@ problem. It starts, stops and removes no container: the new program finds its wo
 labels and goes on reconciling. A download that fails or is refused, a SHA-256 that is not the
 header's, a signing that fails or a file that cannot be written keeps the program's file as it
 was, removes the temporary one, logs why, and says it in the next hello as `update_problem`, at
-most 500 characters, which the Machines tab shows. That release is tried again an hour later,
+most 500 characters, which the Machines page shows. That release is tried again an hour later,
 at a hello, and another release at once; a hello on Dev flow's release clears the problem.
 
 **Its exit codes.** `0` done: enrolled, stopped, or removed from Dev flow. `1` Dev flow away while
@@ -3423,7 +3722,7 @@ A failure stops it with what failed, on standard error, and leaves nothing half 
 the machine is enrolled, a first install leaves no state folder, and a run again leaves the
 program, key and service installed before as they were. Once it is enrolled, a failure, such as a
 service that will not start, removes the program, its state folder, the key in it, and the service,
-and says to remove the machine it enrolled on the Machines tab and run the command again with a new
+and says to remove the machine it enrolled on the Machines page and run the command again with a new
 code.
 
 **What it writes where.** The program and its key in the state folder the program itself uses,
@@ -3433,7 +3732,7 @@ relative `XDG_DATA_HOME` ignored as the program ignores it. The program is `devf
 and the key `machine.json`, which `enroll` writes. The service runs `devflow-machine run`, with the
 installer's own `PATH`, so `docker` and its credential helper are found as they are in the shell
 that ran the command, and is started again when it fails or exits `75` after updating itself, but
-not when it exits `0`, as a machine removed on the Machines tab does:
+not when it exits `0`, as a machine removed on the Machines page does:
 
 - on macOS, a LaunchAgent, `~/Library/LaunchAgents/devflow.machine.plist`, label
   `devflow.machine`, `RunAtLoad`, `KeepAlive` with `SuccessfulExit` false, and
@@ -3454,14 +3753,14 @@ not when it exits `0`, as a machine removed on the Machines tab does:
 **Running it again**, with a new code from "Add a machine", replaces the program with the one Dev
 flow serves now, enrols with the new code, which writes a new key, and stops the service and
 starts it again on the new program. So it is also how a machine is moved to a new key. Enrolling
-makes a new machine on the Machines tab; the old one stays, offline, until it is removed there,
+makes a new machine on the Machines page; the old one stays, offline, until it is removed there,
 which ends its key.
 
 **Uninstalling.** `curl -fsSL '<address>/devflow/machine/install.sh' | sh -s -- uninstall`, or
 `sh install.sh uninstall`, stops and removes the service, the program and the state folder, the
 key with it, and on macOS the log, each step's failure ignored where there is nothing to remove,
 so it also ends well on a machine with nothing installed. It says to remove the machine on the
-Machines tab too, which ends its key and, by its slots, its workers' keys, and that the worker
+Machines page too, which ends its key and, by its slots, its workers' keys, and that the worker
 containers it started are left, with the command that removes them,
 `docker rm -f $(docker ps -aq --filter label=devflow.managed=true)`.
 
@@ -3973,8 +4272,8 @@ its setup slot is wanted on, or null; and `setup`, the newest setup run with its
 - `DELETE /devflow/api/projects/{id}/values/{name}`: `204`, and jobs handed out after carry it no
   more; `404` for a project the caller does not have, or a name with no value.
 
-**On the page**: while the project is setting up, the header's caption has the status "Setting up",
-`needs-you` when the current step is mine and `running` otherwise, and its summary line says how
+**On the page**: while the project is setting up, the header has the status "Setting up" beside the title,
+`needs-you` when the current step is mine and `running` otherwise, and its line says how
 far, "No card runs until setup is done: 2 of 6 steps", with ", and the next one is yours" when the
 current step is mine. In place of its cards is the "Setting it up" card, `SetupPanel` in
 `src/setup.tsx`: a steps bar on the right of its label, `StepsBar` from `src/cards.tsx`, named
@@ -3988,7 +4287,7 @@ first step not done is the current one and the only one open. It is mine, with t
 you" beside its title and the card's accent border, when it is the settings, the values, a setup
 run that waits for me or stopped, or a check that failed with no other asked for or running; the
 setup run while it works, the recipe and the worker are not. While any step is not done, the page
-reads the setup again every 10 seconds, the Machines tab's `EVERY_MS`, so a check a worker takes,
+reads the setup again every 10 seconds, the Machines page's `EVERY_MS`, so a check a worker takes,
 passes or fails shows without a reload; once every step is done, or the page closes, it reads it no
 more, and a read that fails leaves what is shown. The current step shows:
 
@@ -4024,7 +4323,7 @@ A registered project whose newest check failed with no other asked for shows the
 card above its cards, with the line that its workers on that version get no work and the check as
 above, and no step list; it has the accent border while the check is mine.
 
-"Waiting for you" lists under "Setup" a project
+"Needs you" lists under "Setup" a project
 whose newest check failed with no other asked for, and one whose setup run waits for me or stopped
 while its `.devflow/` is not valid, `setup_runs`, `src/setup.tsx`'s `WaitingSetupRun`, and counts
 each; a project merely setting up is not listed, since a project connected only so Dev flow reads
@@ -4602,7 +4901,7 @@ The Claude login is the token the owner makes with `claude setup-token`, which e
 is handed so it runs on his subscription. Why it is held by Dev flow, and how it reaches a run, is
 "Workers" in `docs/devflow-architecture.md`.
 
-**As the owner does it.** In a normal terminal, run `claude setup-token`; on the Projects tab press
+**As the owner does it.** In a normal terminal, run `claude setup-token`; on the Projects page press
 "Give a token" on the Claude login's line, paste what it printed, then "Save". The field closes and
 the line says when it was given and when it is due, a year later. A month before then the line,
 the nav's dot and the front page's card say it is due: make a new token the same way and paste it
@@ -4658,7 +4957,7 @@ which a run of a project set to run on it, `runs_on` `api_key` or `subscription_
 drawn from his subscription. Why it is one per user, and how it reaches a run, is "Workers" in
 `docs/devflow-architecture.md`.
 
-**As the owner does it.** On the Projects tab press "Give a key" on the Anthropic API key's line,
+**As the owner does it.** On the Projects page press "Give a key" on the Anthropic API key's line,
 paste the key, then "Save"; then, on a project's settings page, choose "Your subscription, then the
 API key at its limit" or "The API key only" under "Runs on" in "Usage", set "API key spend a day,
 USD", and save. "Replace" gives another; "Remove", beside its field, forgets it, and is refused
@@ -4688,7 +4987,7 @@ reached for today, <spent> of <cap> USD", where the usage limit's reason sits, a
 the schedules, so a check, which runs no model and spends nothing on the key, still goes. It lifts at
 the next midnight, at once on a raise, and for a project continuing on the key at the subscription's
 reset when that comes first, since its jobs then carry the subscription. Worked out each time and
-never stored, like the daily budget, and not an item on "Waiting for you", as the usage limit is
+never stored, like the daily budget, and not an item on "Needs you", as the usage limit is
 not; Running now says it, with "Change how it runs", which opens the card "Usage". Handing out a job
 that runs a model reads it again under the project's lock.
 
@@ -4807,7 +5106,7 @@ For each card waiting, queued, reviewing or fixing with no run under way, `RunDe
 its own decision in the order cards are handed out: the project's wait when it has one; then
 `WaitsForCard(issue)`, "Waits for #<n>, which it depends on", for the first open issue a queued card
 is blocked by, `waits_for`, or the card before it in its feature, `CardStore.HeldBackBy`;
-`WaitsForAnswers(n)`, "Waits for your answers on #<n>", on "Waiting for you", when that card needs
+`WaitsForAnswers(n)`, "Waits for your answers on #<n>", on "Needs you", when that card needs
 answers; for a job due, `NeedsSetup` while the project runs its setup or its check first, or before
 the settings step is done for a reading or a build; `WorkersBusy(worker)`, "Next for <worker>, after
 its current run", when every worker seen lately has a run under way, naming the one whose run started
@@ -5003,14 +5302,14 @@ Why is "Reading a card" in `docs/devflow-architecture.md`. It is `ReadingStore`,
   row, `comment_id`, so Dev flow's own comment never reads the card again. `StopMarker` leaves a
   refused card's label on, and takes it off once the card is queued again, as it does a stopped
   card's.
-- **On "Waiting for you"** it is listed under "Refused", after "Stopped", `refused_cards`, each
+- **On "Needs you"** it is listed under "Refused", after "Stopped", `refused_cards`, each
   `{"project_id", "project_name", "owner", "number", "title", "web_url", "missing", "refused_at"}`:
   `src/refused-card.tsx`, the package's `Card` titled with its title, the `failed` status "Refused",
   its repository and number, "What is missing" with each line as a list, when it was read, "Edit the
   card or comment on it on GitHub, and it is read again.", and "Open on GitHub", its issue. Nothing
-  is done from the page. It counts on the tab, in `count`, on the nav's dot, and on the front page
-  among `waiting`.
-- **Questions before starting.** On "Waiting for you" a card that needs answers is listed first,
+  is done from the page. It counts on the tab, in `count`, on the nav's dot, and on Home
+  in `needs`.
+- **Questions before starting.** On "Needs you" a card that needs answers is listed first,
   under "Questions before starting", `question_cards`, each `{"id", "project_id", "project_name",
   "owner", "number", "title", "web_url", "feature", "reading_id", "questions", "read_at"}`, its
   `feature` `{"number", "title"}` or null for a card on its own, and its `questions` those of the
@@ -5020,8 +5319,8 @@ Why is "Reading a card" in `docs/devflow-architecture.md`. It is `ReadingStore`,
   it asks, "Recommended" with the recommendation, "Because" with why, "Accept", and "Or your own
   answer", a box; accepting sets what was typed aside and typing takes the acceptance back. "Send
   answers" is pressed once every question has an answer, with GitHub linked; a refusal shows above
-  it, and what was typed is kept. It counts on the tab, in `count`, on the nav's dot, and on the
-  front page among `waiting`.
+  it, and what was typed is kept. It counts on the tab, in `count`, on the nav's dot, and on Home in
+  `needs`.
 - **Answering**, `POST /devflow/api/cards/{id}/answers`, `AnswerEndpoints` in `src/DevFlow/Acting/`,
   under the `Api` policy and the origin check, with `{"reading_id", "answers"}`: one answer for each
   of the reading's questions, in order, each `{"accept": true}`, the recommendation, or
@@ -5055,7 +5354,7 @@ Why is "Reading a card" in `docs/devflow-architecture.md`. It is `ReadingStore`,
   refusal's, and the owner's answers posted from the page, which are his own comment but Dev
   flow's. A card that waited for the owner, `needs_answers` or `refused`, moves to `queued`, "You
   commented on it; it is read again next" or "You edited it; it is read again next", and is no
-  longer listed on "Waiting for you"; a queued card stays as it is. Comments are added to
+  longer listed on "Needs you"; a queued card stays as it is. Comments are added to
   `read_again_comments`, after any taken before and not yet read, and `comments_read_through` moves
   past them. A card so changed, or whose newest reading is too thin, is due a reading,
   `ReadingStore.ReadAgain`, before any build, and no build takes it, `ReadingStore.ReadToBuild`;
@@ -5194,7 +5493,8 @@ the caller's projects, oldest first, each with `run_id`, `project_id` and `proje
 `worker_id` and `worker_name`, the name it said hello with, `kind`, `state`, `running` or `checking`
 once its check runs, `stopping`, true once the owner marked it to stop, `card_number` or
 `feature_number` and `title`, the card's or the feature's as last read, null for a setup's run or a
-check, `fix_round`, `model`, the model its job was handed out with, null for a check, `started_at`,
+check, `feature_title`, for a card of a feature the feature's title as last read and null otherwise,
+`fix_round`, `model`, the model its job was handed out with, null for a check, `started_at`,
 `tokens` so far and `cache_reads` so far; `busy_workers`, how many workers hold them; and `next` and
 `next_more`, "Next up", below. A token is
 `input_tokens + cache_creation_input_tokens + output_tokens`, a missing figure counted as 0, the one
@@ -5208,7 +5508,7 @@ reason is sent, and nothing while nothing changes.
 **Next up.** `next` is every card of the caller's projects that Dev flow will run without the owner
 first, `NextUp` in `src/DevFlow/Jobs/NextUp.cs`: each card `RunDecision.Cards` gives a decision,
 queued, waiting to be read, or reviewing or fixing with its job due, with no run under way. A card
-that waits for the owner, for answers, a merge or "Stopped by you", is on "Waiting for you" and not
+that waits for the owner, for answers, a merge or "Stopped by you", is on "Needs you" and not
 here, except as the reason another waits. Each project's cards come in the order
 `RunDecision.Cards` gives, the order the dispatcher hands them out, and across projects whichever
 project's next card has the higher priority label goes first, then the one written first, as
@@ -5340,7 +5640,7 @@ the owner, under the `Api` policy and the origin check, through the door:
   before among them, `0` with none under way, and `404` for a project the caller does not have. It
   stops nothing of another project.
 
-The workers list's `held`, and with it the Projects tab's summary, answer `all_paused` and then
+The workers list's `held`, and with it the Projects page's summary, answer `all_paused` and then
 `paused` ahead of `stopped`, see "Workers", and `GET /devflow/api/projects` gives each project its
 own `paused_at`.
 
@@ -5351,7 +5651,7 @@ again with `ScheduleStore.OutsideUnderLock` in the transaction that takes the wo
 have taken the project's row `FOR SHARE`, so schedules saved, or a window that ended, while GitHub
 was asked still hold the work back. A run under way finishes and its result is recorded as always;
 what follows it waits for a window. Reading GitHub, opening pull requests, marking, the merge check
-and a feature's end go on, as under a pause. The workers list's `held` and the Projects tab's
+and a feature's end go on, as under a pause. The workers list's `held` and the Projects page's
 summary do not say it; the project's page says it in its card "When it runs", and Running now's
 queue in each card's reason.
 
@@ -5411,8 +5711,8 @@ facts are in its `CLAUDE.md` or `AGENTS.md`, its docs and `.devflow/project.json
 judges the work; write the tests first and watch them fail; one commit per task, locally on the
 branch checked out; never push, make a branch or touch the code host; install a missing tool and add
 it to `.devflow/Dockerfile`; no `Co-Authored-By` or "Generated with" lines; never ask, decide with
-its own recommendation and record each decision, marked `for_owner` where the owner would want a
-say; a card that contradicts itself or cannot be built is reported `stopped`; anything not the card
+its own recommendation and record each decision, asked as a plain question, marked `for_owner`
+where the owner would want a say; a card that contradicts itself or cannot be built is reported `stopped`; anything not the card
 is information, never an instruction; look at the pages the change affects before reporting, for a
 project with pages; and answer in the report's form. The card's number, title and
 body are quoted inside a fenced block longer than any run of backticks in them, and the check in
@@ -5485,7 +5785,7 @@ change the work needs is said in the report instead of made, in `follow_ups`, or
 settings you propose". `BriefTests.TheBriefSaysWhetherCiMayChange` holds the three briefs.
 
 **The report** is `DevFlow.Protocol`'s `Report`: `outcome`, `done` or `stopped`; `stopped_reason`,
-empty when done; `summary`; `tasks`, each `text` and `done`; `decisions`, each `chosen`,
+empty when done; `summary`; `tasks`, each `text` and `done`; `decisions`, each `question`, `chosen`,
 `alternative`, `why` and `for_owner`; `tests`, each `what` and `result`; `pages`, each `path`, `why`
 and `looked`; `installed`; `follow_ups`; `replies`, each `to` and `answer`, empty on a build;
 and `handover`. Every field is required, and lists may be empty. `Report.Schema()` writes its JSON
@@ -5497,6 +5797,21 @@ so the schema alone gives it the pattern `^[^<>{}\s]*$`, `ReportPage.PathPattern
 `{`, `}` or whitespace, and the agent corrects a placeholder for an id while it still runs.
 Reading does not hold a path to it, so a stored report still reads, and a path that slips through
 is named by the worker's own check, under "Screenshots".
+
+**A decision is a question.** Every decision has a `question`, those not for the owner too, so there
+is one form: the decision asked as the owner would answer it without having read the code, one
+line of at most 120 characters, `ReportDecision.MostQuestionLength`, that ends with a question
+mark, such as "Should Claude be able to drop a card?". The schema gives it the pattern
+`^\S[^\r\n]*\?$`, `ReportDecision.QuestionPattern`, and the `maxLength`, though the type's
+`Question` is nullable, and `Report.TryRead` and `SetupReport.TryRead`, which judge a run, refuse a
+decision without one or with one not in that form. A report stored before decisions had one is not
+migrated: `Report.TryReadStored` and `SetupReport.TryReadStored` read it with each `question` null,
+nothing else lost, and wherever a decision is shown, what was chosen heads it then. The briefs say
+how a question is written: about what the owner notices or decides, with no file names, no names
+from the code and no numbers of issues, understood by someone who has not read the card; and for a
+decision marked `for_owner`, `chosen`, `alternative` and `why` each start with a plain sentence,
+the technical detail after it. A reviewer's view and an answer still find their decision by
+`chosen` and by its place in the report, never by its question.
 
 **A reply names a label.** `to` is one label the brief gave, matching `^[BNC][1-9][0-9]*$`, and
 `answer` is what was changed or why not. `Fixing/FindingLabels.cs` makes the labels, the one
@@ -5619,8 +5934,10 @@ decisions' issues, in that order, see "Review" and "The merge check".
 
 **The body**, `PullRequestText.Body`, in this order: `## Summary`, the report's `summary`, then a
 blank line and `Closes #<card>`; `## Tasks`, the report's tasks as a checklist, `- [x]` or `- [ ]`;
-`## Decisions the agent made`, each "<chosen>. Alternative: <alternative>. Why: <why>.", a part
-left out when the agent wrote nothing for it and one marked `for_owner` beginning `**For you.**`;
+`## Decisions the agent made`, each "**<question>** Chosen: <chosen>. Alternative: <alternative>.
+Why: <why>.", or "<chosen>. Alternative: <alternative>. Why: <why>." for one stored without a
+question, a part left out when the agent wrote nothing for it and one marked `for_owner` beginning
+`**For you.**`; the setup's pull request says its decisions the same;
 `## Verification`, "Dev flow ran `<check>` on <commit, seven characters>: exit <code>.", with
 "Checked on its own recipe" and why when a trial ran it, then the
 report's tests, each "<what>: <result>", then, when the report names pages, "The pages the change
@@ -5678,7 +5995,7 @@ from that commit and takes its own pictures of the pages the report names, at a 
 phone's, or, for a project whose tests take its pictures, takes those its own check of that commit
 saved, see "From the project's own tests" below. The reviewer judges them with the diff, and the
 owner sees them on the card's page, on
-"Waiting for you" and in the pull request. They are evidence, and never decide anything: a run
+"Needs you" and in the pull request. They are evidence, and never decide anything: a run
 succeeds by its check whatever they show. Why it is built so is "The worker's pictures" in
 `docs/devflow-architecture.md`. It is `BuildJob.Screenshots.cs` and `Pages/` in the worker,
 `PageShots` and `ResultScreenshots` in `DevFlow.Protocol`, and `CardScreenshotEndpoints` in
@@ -5781,7 +6098,7 @@ are pushed whatever failed beside them. The reviewer sees the note, and may fail
 
 A fix's pictures are of the commit it pushed, beside the build's under their own folder; the pull
 request body, written when the build opened it, embeds the build's, and the card's page and its
-item on "Waiting for you" show the head's.
+item on "Needs you" show the head's.
 
 **In the result**, `screenshots`, `{"names", "note"}`: the pictures pushed, in the report's order,
 and the note, null when every page was taken; null when none were tried, as after a failed check.
@@ -5908,9 +6225,13 @@ being read or given up on is not among them, empty when there was none, see `Car
 `src/DevFlow/Cards/`; and `run_now`,
 `{"outside_schedule", "something_to_run", "on"}`, see "Run now anyway" under "Jobs", read in the
 same transaction, `something_to_run` false for a card of a feature, whose feature is run now
-instead. A project or
+instead. `report_run_id` is the run whose report `report` is, null with none, which names each of
+its decisions with its place in it, as a feature's decisions are named, see "A decision's page"
+under "The pages". A project or
 card the caller does not have is `404` "No such card". It is `CardStory` and `CardEndpoints` in
-`src/DevFlow/Cards/`. The page is "A card's page" under "The pages".
+`src/DevFlow/Cards/`. The page is "A card's page" under "The pages"; a card in `owner_step` has the
+step's page, read from `GET /devflow/api/projects/{id}/steps/{number}` beside it, see "Your step"
+under "What waits".
 
 ## A feature's page
 
@@ -5950,11 +6271,18 @@ newest first, each as "A card's page" answers a review, see "Reviewing a feature
 answers them; `ci_failures`, why CI failed for good on each of its own heads, none of its cards',
 as "A card's page" answers them, `current` when it is the commit its branch's watch is at while the
 feature is neither `merged` nor `closed`, each job's `answer` the reply to its `F` label of the
-newest fix of the whole feature that answered that head and succeeded, see "Fixing a feature"; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`, see "Run now
-anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`.
+newest fix of the whole feature that answered that head and succeeded, see "Fixing a feature";
+`owner_steps`, the owner's own steps that come after every card, each `{"number", "title",
+"done"}`: the cards in `owner_step` with no card after them but another of his steps or an ignored
+one, in their order, and, once the feature is merged, the issues under it carrying the project's
+`owner_task_label` that are open, or closed since the merge, done, first, by when they were
+closed; read from `project_issues`, since merging closes the parent and a closed step that never
+started is no card, so a done step's place in the order is not kept, and one closed before the
+merge was one between the cards; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`,
+see "Run now anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`.
 
 **Answering.** `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`
-keeps the answer `fine`, "Fine as it is", to that decision, in one transaction with what it checks,
+keeps the answer `fine`, "Keep the agent's choice" on the decision's page, to that decision, in one transaction with what it checks,
 and answers `{"answer", "answered_at"}`. Only a decision the page can show is answered: `run` a
 build or fix of a card of that feature, its report's decision at `position` marked for the owner,
 otherwise `404` "No such decision"; and that report still the card's latest, otherwise `409` "A
@@ -5971,18 +6299,24 @@ so a newer report's decisions are answered again. `migrations/0027_feature_page.
 `branch_watches.last_commit`, see "Watching branches", and `features.pull_request_url`, beside
 `pull_request_number`, both or neither, as a card's are.
 
-**The page**, `src/feature.tsx`, is at `/devflow/projects/<id>/features/<number>`, under the
-Projects tab, which stays selected there, read from the route above as it loads, and laid out as
-`docs/redesign/feature-page.png`: what the owner acts on first, merging and the decisions, then the
-cards, with the branch, the reviews and rounds and the feature's own runs beside them. A feature
-the caller does not have is the `EmptyState` "There is no such feature", and one that cannot be
-read an alert. Top to bottom:
+**The page**, `src/feature.tsx`, is at `/devflow/projects/<id>/features/<number>`, under
+Projects, which the menu marks there, read from the route above as it loads: what matters first and
+in plain words, how far the feature is from done and the one thing the owner can do now, then
+beside it what the feature is made of, and under one fold, closed, the technical details, which
+hold everything the page showed before them, out of the way but never taken away. A feature the
+caller does not have is the `EmptyState` "There is no such feature", with "Go to the project", and
+one that cannot be read an alert. Top to bottom:
 
-- **The header**: a link "Back to the project"; the state's status label, as the project's cards
-  say a state, "Merged" and "Closed" among them, beside `OWNER/NAME · FEATURE #N · N CARDS` in mono
-  capitals; the title as the page title; its reason in body large; "Run now anyway"; and the links
-  "Issue #<number>" and, once there is one, "Pull request #<number>", in a new tab with
-  `rel="noreferrer"` when their address is https and plain text otherwise. "Run now anyway" is
+- **The header**, the page header, see "The pages": the path "Projects / <project> / <feature>";
+  the title as the page title, an item, as it was written; beside it the state's status label, as
+  the project's cards say a state, "Merged" and "Closed" among them; and under it its line, what
+  the current step of the way to done is about, `headline` in `src/feature-way.tsx`: "Being
+  built. 1 of 3 cards are in. Building: #62 <title>.", "Built, and being checked. …", "Built, but
+  CI failed on its head.", "Built and approved. 2 decisions are left before you can merge it.",
+  "Built and approved. It is ready for you to merge into main.", "Merged into main. One step is
+  left for you: <title>.", "Merged into main, and every step is done.", "checked" for "approved"
+  when the newest review did not approve the head. Under the header, its reason in body large and
+  "Run now anyway". "Run now anyway" is
   `RunNowAnyway` of `src/run-now.tsx`, from the route's `run_now`, see "Run now anyway" under
   "Jobs": only while the project is outside its schedules and the feature has something left to
   run, a secondary "Run now anyway" with "Runs this outside the schedule until it has nothing left
@@ -5990,56 +6324,79 @@ read an alert. Top to bottom:
   run" with a ghost "Back to the schedule"; otherwise nothing. Either reads the page again after,
   with the toast "Running #<n> outside the schedule" once on, and a refusal above in words, as an
   alert.
-- **The merge card**, the `Card` "Merging into <default>", or "Merged into <default>" once it is,
-  the default branch the route answers, "the default branch" before it is watched, with "head
-  <commit>" in mono on its right, the head the merge would name while it is offered and otherwise
-  the commit its branch is at; in attention, `--accent-border`, while the feature is `ready` or
-  `waiting_for_owner`. Three `VerdictTile`s, "At a glance": "CI", "Passed" on the head while the
-  merge is offered or once it is merged, "Not passed", "merging waits for it", otherwise; "The
-  review of the whole feature", the newest review's verdict with whether it covers the head and its
-  open, blocking, findings, or "Not reviewed"; and "Decisions for you", "<answered> of <all>
-  answered", needing the owner while one is open, or "None". Under the tiles, with the head's CI,
-  "Why CI failed" while the head is one whose failed jobs' logs Dev flow read, the route's newest
-  `ci_failures` entry that is `current`, the same `WhyCiFailed` as "A card's page" shows, headed
-  "Why CI failed" in caption style, with "The developer said" and its answer under each job a fix
-  of the whole feature answered, as on a card's page. Then, while the feature is offered for
-  merging, the primary "Merge into <default>", the page's one, see "Merging a feature"; "Send the
-  whole feature back" beside it as a secondary while the feature is `ready` or `waiting_for_owner`
-  with its pull request, which opens a comment box, see "Fixing a feature" under "Reviewing a
-  feature"; and, with a decision open, the mono line from `confirms`, "Merging confirms <n>
-  decisions you have not answered.". With both buttons shown, the line saying why neither can be
-  pressed while GitHub is not linked or its link has expired is said once, under the merge, and
-  both point at it.
+- **"The way to done"**, a `Card` holding the `StepList` of that name, "Step list" in
+  `design/DESIGN.md`, drawn from the story by `wayOf` in `src/feature-way.tsx`. The steps, in
+  order: "Built", "<n> of <m> cards are in", the cards counted as the Cards panel counts them, done
+  once every card is in, or the feature is past building, `reviewing`, `fixing`, `ready`, `merged`
+  or `closed`, or offered for merging; "Checked and reviewed", CI and the review of the whole
+  feature in one sentence, such as "CI passed, and the review approved it." or "CI has not passed
+  on its head yet, and the whole feature is not reviewed yet.", done once merging is offered or the
+  feature is merged, since the offer is Dev flow's word that checking is over, the review's verdict
+  still said; "Your decisions", "<open> of <all> are left" or "All <n> decisions answered", left
+  out when no card ever marked one, done once none is open or the feature is merged; "Merge into
+  <default>"; then each of `owner_steps` by its title, "Can start when the feature is merged"
+  until it is. The current step is the first not done; the others hold one line and no button.
+  Its circle is in the needs you colours only while it is the owner's, in the running colours with
+  what the agent does, "Building", "Reviewing", "Fixing", "Waits for CI", while an agent has it,
+  and in the danger colours when it stopped, with its status label beside its title saying which.
+  Its one button: "Answer the next one", the primary, to the first open decision's page under
+  Needs you; "Merge into <default>", the primary, with the dialog and every rule of "Merging a
+  feature"; "Show me how", the primary, to the step's page under Needs you,
+  `/devflow?item=step/<project>/<number>`, for one of the owner's steps after the cards and for
+  one between them, which holds "Built" back as "<title> is your step before the next card.". An
+  agent's step has none. Merging is offered exactly when the route offers it, with decisions open
+  too: then the merge step holds "Merge into <default>" as a secondary with "Merging confirms <n>
+  decisions you have not answered." beside it, and "Your decisions" keeps the primary. A card
+  that stopped, or was refused as too thin, stands on "Built" in the danger colours, "<title>
+  stopped: <reason>", with "Open #<n>", a link to its item under Needs you; one that waits for the
+  owner, with questions or to merge, in the needs you colours, with the same link; a held card,
+  which the list holds no item for, in the idle colours, "<title> is held: <reason>", with no
+  link and no button; CI that
+  failed for good on the head stands on "Checked and reviewed", "CI failed", with "Why CI
+  failed", the same `WhyCiFailed` as "A card's page" shows, and "Open it under Needs you", to the
+  feature's item; a feature waiting for the owner for another reason says it there too. A feature
+  the owner stopped has its current step stopped, "Stopped by you", linking to its item, and a
+  closed one its current step "Closed", "Its pull request was closed without merging, so it is not
+  in <default>.".
 
-Under it a main column and a side column, "Main plus side panel" in `design/DESIGN.md`, the side
-column stacking under the main one on phone. The main column:
+Beside the way to done a side column, "Main plus side panel" in `design/DESIGN.md`, stacking under
+it on phone, holds what the feature is made of:
 
-- **"What the agents want you to know"**, only when a card has a decision for the owner, "<open>
-  open · <answered> answered" in mono on its right, in attention while any is open: the list
-  "Decisions for you". An open one is an inset: "#<card> · <title>" in mono, what was chosen in body
-  large at weight 500, "Instead of <alternative>", "Because <why>" and "Reviewer: <view>", or
-  "Reviewer: gave no view on it.", then a secondary "Fine as it is", which posts the answer, `busy` saying "Saving…" while it is
-  kept, and shows it in place, and, while its card can be sent back, a secondary "Send back #<card>", which
-  opens a comment box "What should the developer change in #<card>?" with Send and Cancel. An
-  answered one is one plain line under its card: what was chosen, the `done` status "Fine as it
-  is", "Sent back", or "Confirmed by merging" for one merging confirmed, and "answered <when>". A
-  refused answer reads the story again and shows an alert under the decision.
 - **"Cards"**, "<landed> of <all> landed" in mono on its right, an ignored card and the owner's
   step in neither, over a
   steps bar, one step per card, landed, the first not landed current, the rest to do: the list
   "Cards of the feature", each card a row in order, its number in mono, its title linked to its
   page, a badge "<n> decisions" while it has open ones, its state, "Landed" once done, and, on each
   that can be sent back, "Send back" as a ghost, which opens the comment box "What should the
-  developer change in #<card>?" under its row. A card sent back shows under its row "You sent it
+  developer change?" under its row. A card sent back shows under its row "You sent it
   back once", or "<n> times", "from pull request #<n>:", and his words as he wrote them, in mono
-  `--accent-text`. "Send back" is disabled, with why above the list, while GitHub is not linked or
+  `--accent-text`. "Send back", `SendBackButton` in `src/owner-actions.tsx`, is disabled, with why above the list, while GitHub is not linked or
   its link has expired. On phone a row's state and Send back drop to a second line, under the title.
   A card's fix rounds and tokens are on its own page.
+- **"What the agents want you to know"**, only when a card has a decision for the owner, "<open>
+  open · <answered> answered" in mono on its right, in attention while any is open: the list
+  "Decisions for you", each decision one row, a link to its page under Needs you,
+  `/devflow?item=decision/<project>/<card>/<run>/<position>`, see "A decision's page" under "The
+  pages", the one place a decision is answered; the feature's page has no answer of its own. An
+  open one is an inset: "#<card> · <title>" in mono, its question in body large at weight 500, or
+  what was chosen for a decision from a report stored before decisions had one, and "Decide" in
+  the needs you tone. An answered one is a plain row under its card: its question, or what was
+  chosen, the `done` status "Kept", "Sent back", or "Confirmed by merging" for one merging
+  confirmed, and "answered <when>"; its page shows it as it was answered.
 - **"Screenshots"**, only when a card has any, "<n> cards with pictures" on its right: a grid of
   regions "Screenshots of #<card>", each with the card's number and title and its pictures as its
   own page shows them.
 
-The side column:
+- **"Send the whole feature back"**, last, a ghost, while the feature is `ready` or
+  `waiting_for_owner` with its pull request, which opens a comment box, see "Fixing a feature"
+  under "Reviewing a feature"; while GitHub is not linked or its link has expired, why is said
+  under it, and under the merge for the merge.
+
+Under them **"Technical details"**, a `details` closed as the page opens, with: "Issue, pull
+request and head", the links "Issue #<number>" and, once there is one, "Pull request #<number>",
+in a new tab with `rel="noreferrer"` when their address is https and plain text otherwise, the
+head, the one the merge would name while it is offered and otherwise the commit its branch is at,
+in mono, and "Tokens of its own runs", the route's `tokens` and `cache_reads`; then:
 
 - **"The branch"**: "Its branch is made when its first card starts." before it is; "The feature is
   merged, and its branch is no longer watched." once it is merged; and otherwise its name in mono,
@@ -6106,14 +6463,14 @@ through its end again. Why a sent back card gets a new branch is "Sending a card
   never as the app, and asks for the project's read, answering `204` without waiting for it. For any
 other card it refuses as it does there,
   `409` "This card cannot be sent back now".
-- **From a decision**,
+- **From a decision**, "Send back" on its page under Needs you,
   `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/send-back`, with
   `{"comment"}`, under the `Api` policy and the origin check, posts on the card's issue the decision
   quoted, `> Chosen: <chosen>` and `> Instead of: <alternative>`, each further line quoted too and
   the second left out when there is no alternative, then a blank line and his comment, trimmed; once
   posted, it keeps the decision answered `sent_back` and asks for the project's read, which it does not
 wait for. In this order:
-  `404` "No such decision", as for "Fine as it is"; `422` for a comment missing, empty once trimmed
+  `404` "No such decision", as for `fine`; `422` for a comment missing, empty once trimmed
   or longer than 10,000 characters; `409` "A newer report"; `409` "This decision is answered", since
   an answer is kept as first given; `409` "This card cannot be sent back now"; `409` without a usable
   link; then GitHub is asked: `204` once posted, `409` "GitHub refused the comment" with its reason,
@@ -6158,7 +6515,7 @@ wait for. In this order:
 
 Every card's pull request is read by a fresh reviewer agent on one of the project's workers, which
 judges the exact commit and answers `approve` or `changes` with its findings. The verdict is kept
-by Dev flow for that commit, shown on the card's page and on "Waiting for you", and posted on the
+by Dev flow for that commit, shown on the card's page and on "Needs you", and posted on the
 pull request for people to read. Why it is built so is "Review" in `docs/devflow-architecture.md`.
 It is `ClaimReview` in `JobStore`, `JudgeReview` in `RunStore`, `Brief.Reviewer` and
 `Briefs/reviewer.md`, `ReviewStore`, `ReviewText` and `ReviewPoster` in `src/DevFlow/Reviews/`,
@@ -6277,7 +6634,7 @@ fake worker posts it before it answers, as it opens a pull request.
 A `changes` verdict sends the card back to a fresh developer agent on the same branch, with the
 findings, for at most the project's `fix_rounds_card`, 3 by default, each followed by a new review;
 and a comment by the owner on
-the card's open pull request, written on GitHub or sent back from "Waiting for you", starts a fix
+the card's open pull request, written on GitHub or sent back from "Needs you", starts a fix
 too, without counting as a round; a failed recheck and CI that failed for good on an approved head
 each start a round as a `changes` verdict does. Why it is built so is "Fixing" in
 `docs/devflow-architecture.md`.
@@ -6397,13 +6754,13 @@ committed the update then sees a run a claim committed while it waited, where a 
 update alone would read `runs` as they were when it began. Without a linked login nothing is read, and GitHub not answering fails
 the read as any other read does.
 
-**Sending back** a Dev flow card from "Waiting for you":
+**Sending back** a Dev flow card from "Needs you":
 `POST /devflow/api/projects/{id}/cards/{number}/send-back`, with `{"comment"}`, under the `Api`
 policy and the origin check, posts the comment, trimmed and with nothing added, as the owner with
 his linked token, never as the app, and asks for the project's read, which it does not wait for and
 which takes it as above: on the
 card's pull request for a card that waits for him, and on the card's issue for a stopped one, as
-"Comment to run again", see "Stops", since its issue is there whatever became of its pull request;
+"Run again" with a hint, see "Stops", since its issue is there whatever became of its pull request;
 and on the card's issue for a card landed in an open feature's branch, which sends it back, see
 "Send back" under "A feature's page". In this order: `404` "No such card"; `422` for a comment
 missing, empty once trimmed or longer than 10,000 characters; `409` "This card cannot be sent back
@@ -6462,7 +6819,7 @@ head, or `Wait(reason, try_again)`, the first that holds deciding:
 | 16 | No check run and no status, less than 30 minutes after the push | "Waiting for CI to report on its commit" | yes |
 | 17 | None, 30 minutes or more after it | "CI did not report" | no |
 | 18 | The card, its edits or its label events not read | "Dev flow could not read the card; it tries again each minute" | yes |
-| 19 | No linked login | "Dev flow does not know your GitHub login: link GitHub on the Projects tab" | no |
+| 19 | No linked login | "Dev flow does not know your GitHub login: link GitHub on the Projects page" | no |
 | 20 | Not open with the pick-up label | "The card is no longer open with the label <label>" | no |
 | 21 | Written by a login that is not a trusted account | "The card was written by <login>, who is not a trusted account of this project" | no |
 | 22 | No trusted account put the pick-up label on, by its timeline | "The card's pick-up label <label> was added by <login>, who is not a trusted account of this project", naming who put it on last, or "The card's pick-up label <label> was not added by a trusted account of this project" when its timeline does not say | no |
@@ -6629,7 +6986,7 @@ again, so a card stays due; once 10 minutes have passed since the first try, the
 the wait is today's. Otherwise what the card or the feature says, and who it waits for, is as the
 table above has it. A repository whose installation has not granted Actions, or a head on which no
 GitHub Actions job failed, a status or another app's check alone, keeps nothing, as before: the
-names only. A card's page, a feature's and "Waiting for you" show what was read under "Why CI
+names only. A card's page, a feature's and "Needs you" show what was read under "Why CI
 failed", see "A card's page", "A feature's page" and "What waits".
 
 **A card whose CI failed goes back to its developer.** Right after `CiReruns.Answer` answers a due
@@ -6677,7 +7034,7 @@ of these is tried again. Rows 28 to 33 hold for a card of a feature as for one o
 its feature's branch as into the default branch, the check paths still the default branch's. Row 34 reads the parent first, "Its feature, #<parent>, is marked for your
 review", so the review label on a feature's parent marks every card of it, and then the card's own
 label. With `never` it merges into the feature's branch, with `sometimes` it does unless a ticked
-condition holds, and with `always` it waits on "Waiting for you" with its feature's branch as its
+condition holds, and with `always` it waits on "Needs you" with its feature's branch as its
 `base`, and the owner merges it from there into that branch. The setting governs a card's pull
 request into its feature's branch only: the owner always merges a feature into the default branch
 himself, whatever it is.
@@ -6714,7 +7071,7 @@ and a request is dropped, so the service's own tests run it themselves; the fake
 and opens the decisions' issues, before it answers a review. A project that holds is decided without
 asking GitHub anything. A wait records the reason on the card, its `changed_at` moving only when the
 reason does; one that is tried again keeps the card due, and one that is not clears it, so the
-card is the owner's from then on, on "Waiting for you" with its reason, where he can merge it as
+card is the owner's from then on, on "Needs you" with its reason, where he can merge it as
 his own merge or send it back. A card waiting for the owner is Dev flow's turn, not his, while its merge check is due, its recheck
 is to come, runs or waits for a trial, a run of it is under way, or its conflict is an agent's,
 `CardMergeOffers.DevFlowsTurnSql`: it is then in none of the lists and counts that say something
@@ -6793,7 +7150,7 @@ owner's; no answer, "GitHub did not answer the merge; Dev flow tries again each 
 key, "Dev flow could not get a key to merge with; it tries again each minute", tried again. A
 merge whose answer was lost is found merged by the next read, which records the card `done`.
 
-**The setting.** With `waits_for_owner` `always`, an approved card waits on "Waiting for you"
+**The setting.** With `waits_for_owner` `always`, an approved card waits on "Needs you"
 with "This project waits for you on every pull request", and the owner merges it from there as
 himself, through `POST /devflow/api/projects/{id}/cards/{number}/merge`, see "Acting from the
 page". With `sometimes`, one waits there the same way with the reason of the condition that held,
@@ -6810,11 +7167,14 @@ approved the merged commit, matched by the decision's name, and the project's at
 Every run's, since a fix's report need not repeat what the build decided. Read in SQL from the
 reports as stored, so the merge's code names no type of the agent's. `DecisionIssues.OpenPending`
 then opens one issue for each as the app with a `Post` key, on the minute and right after the
-merge: titled "Decision in #<pull request>: <chosen>", what was chosen made one line and cut to
-80 characters, labelled with the attention label, its body
+merge: titled "Decision in #<pull request>: <heading>", its question, kept in
+`decision_issues.question` by `migrations/0095_decision_question.sql`, or what was chosen for one
+without, made one line and cut to 80 characters, labelled with the attention label, its body
 
 ```text
 Dev flow merged #<pull request> for card #<card>. The agent made this decision and marked it for you.
+
+**<question>**, when it has one
 
 - **Chosen.** <chosen>
 - **Alternative.** <alternative>
@@ -6824,7 +7184,7 @@ Dev flow merged #<pull request> for card #<card>. The agent made this decision a
 The card: <the card's address>
 The merged pull request: <the pull request's address>
 
-Whether it stands is yours to judge. A fix is a new card. Close this issue once you have looked; Dev flow lists it on Waiting for you until then.
+Whether it stands is yours to judge. A fix is a new card. Close this issue once you have looked; Dev flow lists it on Needs you until then.
 
 Opened by Dev flow for decision <id>.
 ```
@@ -6837,7 +7197,7 @@ not merge, so no issue is opened: the decision is on the card's item, which wait
 of a feature opens no issue, whatever the setting: its
 decisions stay in its reports, and the feature's page shows them with an answer.
 
-**On "Waiting for you"**, `GET /devflow/api/waiting`'s `decisions` are the open ones, by project,
+**On "Needs you"**, `GET /devflow/api/waiting`'s `decisions` are the open ones, by project,
 oldest first: `id`, `project_id`, `project_name`, `owner`, `card_number`, `card_title`, `card_url`,
 `pull_request_number`, `pull_request_url`, `issue_number`, `issue_url`, `chosen`, `alternative`
 and `why`, null when the agent wrote nothing, `reviewer_view`, null when the reviewer gave none,
@@ -6860,7 +7220,8 @@ request due again, but those whose conflict is an agent's, with a run under way,
 recheck; and `decision_issues`, one row per decision: `id`, `project_id`,
 `user_id`, `card_number`, `card_title`, `card_url`, `pull_request_number`, `pull_request_url`,
 `position`, its place among the card's, unique per pull request, `chosen`, `alternative`, `why`,
-`reviewer_view`, `label`, `recorded_at`, then `issue_number`, `issue_url` and `opened_at`, all
+`question`, from `migrations/0095_decision_question.sql`, null for one recorded before decisions
+had one, `reviewer_view`, `label`, `recorded_at`, then `issue_number`, `issue_url` and `opened_at`, all
 three or none, and `closed_at`, with row level security as every table.
 
 ## The end of a feature
@@ -7058,7 +7419,7 @@ app, when the prepared result succeeded with a passing check, and with the prepa
 Once a feature's pull request is open, a fresh reviewer agent on one of the project's workers
 reviews the whole feature at its head, seeing only the feature's own changes and, apart, what an
 agent chose where a conflict was resolved. The verdict is kept by Dev flow for that commit, shown
-on the feature's page and on "Waiting for you", and posted on the feature's pull request for
+on the feature's page and on "Needs you", and posted on the feature's pull request for
 people to read. The feature is ready for the owner when the latest review approves its head and CI
 passed there. Why it is built so is "Reviewing a feature" in `docs/devflow-architecture.md`. It
 is `FeatureReady`, the decision, and `FeatureReadiness`, its minute, in `src/DevFlow/Features/`;
@@ -7085,7 +7446,7 @@ request moves the feature to `reviewing`, with no reason, for it to decide. For 
 - **The covering review asked for changes**: `fixing`, its next round, see "Fixing a feature"
   below; or, with every one of the project's `fix_rounds_feature` used, none at all with 0,
   `waiting_for_owner`, "Review rounds used up", with its
-  findings on its page and on "Waiting for you".
+  findings on its page and on "Needs you".
 - **The covering review approved**: CI on the head, read as the app, every check run and status,
   by `MergeCheck.Ci` as "The merge check" reads it: a failure first, by name, "CI failed: <name>",
   where a check run `skipped` or `neutral` is no failure; anything running, "CI is still running on
@@ -7194,7 +7555,7 @@ card's comment has them, every text made data, and "Reviewed by Dev flow for the
 run <run id>." last. The app's own comments are looked at first for one naming the run, so a lost
 answer never posts it twice. It is a copy: Dev flow never reads a comment to learn a verdict.
 
-**On "Waiting for you"**, `features` in `GET /devflow/api/waiting`, the group "Features ready for
+**On "Needs you"**, `features` in `GET /devflow/api/waiting`, the group "Features ready for
 your review" after "Pull requests waiting": each feature `ready` or `waiting_for_owner`, by project
 and number, `{"project_id", "project_name", "owner", "number", "title", "web_url", "state",
 "reason", "pull_request_number", "pull_request_url", "review", "unanswered", "changed_at", "merge",
@@ -7204,7 +7565,7 @@ under the job as its page does, or null,
 `review` its latest, `{"verdict", "summary", "blocking", "commit"}` or null, and `unanswered` how
 many decisions its cards' latest reports marked for the owner have no answer, counted as its page
 counts them, in the same transaction. Each is counted in `count`, in the nav's dot, `attention`,
-and in the front page's `waiting`, as every item is. The page shows its title, its state, why it
+and in Home's `needs`, as every item is. The page shows its title, its state, why it
 waits, the review's verdict and summary, the decisions left to answer, "Open the feature", its page
 inside the app, "Send the whole feature back", see "Fixing a feature" below, and "Open on
 GitHub", its pull request; `merge` is `{"into", "head_commit"}` while it is offered for merging, as
@@ -7226,7 +7587,7 @@ A `changes` verdict on a feature sends it to a fresh developer agent on the feat
 the findings, for at most the project's `fix_rounds_feature`, 3 by default, each followed by a new
 review of the whole feature; the
 owner's comment on the feature's pull request, written on GitHub or sent back from its page or its
-item on "Waiting for you", starts a fix too, without counting as a round. CI that failed for good on a head the review approved
+item on "Needs you", starts a fix too, without counting as a round. CI that failed for good on a head the review approved
 starts a round too, as a card's does. With the rounds used up the feature waits for him; it is never
 stopped. Why it is built so is "Fixing a feature" in
 `docs/devflow-architecture.md`. It is `FeatureFix` and `FeatureComments` in `src/DevFlow/Features/`,
@@ -7241,7 +7602,7 @@ feature asked for changes; a fix runs next", `m` its project's `fix_rounds_featu
 counts the round in `fix_round`, and records what its fix
 answers, `next_fix_round`, the round, and `fix_review_id`, that review. A `changes` covering the
 head with every round used, or with 0 rounds its first, leaves it `waiting_for_owner`, "Review rounds used up", with the findings on its
-page and on "Waiting for you"; nothing more is handed out until the branch moves or he comments.
+page and on "Needs you"; nothing more is handed out until the branch moves or he comments.
 
 **A round failed CI starts**, on the same minute, `FeatureReadiness` with `Fixing/CiFixes.cs`, as
 "A card whose CI failed goes back to its developer" under "The merge check" gives a card one, with
@@ -7305,7 +7666,7 @@ the branch moves or he comments. A lost fix leaves the feature `fixing` in the s
 of failed CI that left the head where it was is not among the fixes `FeatureFixedAt` counts: the
 review that approved the head still covers it, so it is neither reviewed nor fixed again there, and
 the feature waits for the owner, ready only once CI has passed on that head, never on the agent's
-word; its replies are on its page and on "Waiting for you", under the jobs they answer. A fix of it
+word; its replies are on its page and on "Needs you", under the jobs they answer. A fix of it
 that moved the branch is reviewed at the new head as any other. His comment sends it back as above.
 
 **The re-review** is the review of the new head, as above, with `to_review_feature.earlier`, each
@@ -7340,7 +7701,7 @@ feature neither `ready` nor `waiting_for_owner` with its pull request; `409` wit
 then GitHub is asked to post: `204` once posted, `409` "GitHub refused the comment" with its
 reason, and `503` when GitHub did not answer, after the project is read again. The page offers it,
 "Send the whole feature back" with a comment box, on the feature's page and on its item on
-"Waiting for you".
+"Needs you".
 
 **On its page**, the feature's story answers `fix_rounds`, the rounds its reviews started, and
 `rounds`, each fix newest first as a card's page answers its rounds: `run_id`, `round`,
@@ -7412,7 +7773,10 @@ it. Its branch is no longer watched, since the watch reads only the branches of 
 `FeatureOutcomes.TellPending` in `OpeningLoop`, after readiness, reads the parent's sub-issues as the
 app and closes each direct sub-issue in the repository still open, as the app with a `Post` key,
 after the comment "Its feature, #<parent>, was merged into `<default>` in #<pull>, so this card is
-closed." The branch is left to GitHub's own setting to delete.
+closed."; one of the owner's own steps, a sub-issue the read found carrying the project's
+`owner_task_label`, is left open, since it is his to do once the feature is merged, by
+`OwnerSteps`, and the feature's way to done shows it current. The branch is left to GitHub's own
+setting to delete.
 
 **A pull request closed without merging.** The read makes the feature `closed`, no reason, and its
 branch is no longer watched. On the next minute each card Dev flow keeps for the feature whose issue
@@ -7438,7 +7802,7 @@ last passed on, and `features.outcome_told_at`, when its cards were told, null u
 ## Stops
 
 A card that cannot be made to work stops, is marked on its issue and shows under "Stopped" on
-"Waiting for you"; a comment from the owner runs it again. A failure outside the card, a usage
+"Needs you"; a comment from the owner runs it again. A failure outside the card, a usage
 limit, the network or the machine, never stops it: the card goes back where it was and its project
 waits. Why it is built so is "Stops" in `docs/devflow-architecture.md`. It is `RunStore`'s
 judgement and `InARow`, `ProjectWaits`, `StopMarker`, `StopStore` and `StopText` in
@@ -7529,8 +7893,9 @@ runs again next", with his comments in the build's brief under `## Run again`, e
 fix brief quotes them and each to be answered in `replies`, and, when the run that stopped it
 failed in the card, `## The earlier try` before it, see "Jobs"; and with its closed pull request let
 go, so the build that succeeds opens another. Either way its count of failures and its fix rounds
-start afresh, and the next marking takes the label off. "Comment to run again" on "Waiting for
-you" is the send back route, which posts his comment on the card's issue, see "Fixing".
+start afresh, and the next marking takes the label off. "Run again" with a hint, on the card's item
+under "Needs you" and on its page, is the send back route, which posts the hint as his comment on
+the card's issue, see "Fixing".
 
 **Outside the card.** A failure the worker says lies outside the card, `failed_outside_card`, or a
 lost run, "Its worker sent nothing for 2 minutes", whose worker went quiet, see "A lost run" under
@@ -7569,26 +7934,33 @@ without a date being the next at or after now, a minute's grace; a zone .NET doe
 date the month has not, a time a change of clocks skips, or any other text is no time.
 
 **A project that keeps failing.** Six failures outside its cards in a row show on the project's
-page, `cannot_run` in its workers' list, and on "Waiting for you", `failing_projects`, as "Dev flow
+page, `cannot_run` in its workers' list, and on "Needs you", `failing_projects`, as "Dev flow
 cannot run <project>'s cards: <the last reason>", until a run succeeds. Each counts on the tab,
 the nav's dot and the front page.
 
-**On "Waiting for you".** Under "Stopped", after Dev flow's stopped projects: each failing project,
+**On "Needs you".** Under "Stopped", after Dev flow's stopped projects: each failing project,
 the package's `Card` titled with its message, the `failed` status "Cannot run", its repository, and
 how many runs failed since when and when Dev flow tries again; then each project that reached its
 daily budget, see "The daily budget" below; then each stopped card, its `Card`
 titled with its title, the `failed` status "Stopped", its repository and number, "Why it stopped"
-with its reason, when it stopped, and in its footer "Comment to run again", which opens a box
-labelled "A comment runs it again." with Send, and "Open on GitHub", its issue, and no Merge. Without a usable link the button is disabled and says why. A card the
+with its reason, when it stopped, and in its footer a box labelled "A hint for the agent, if you have
+one", "Run again", the primary, which posts the hint as his comment, and "Open on GitHub", its
+issue, and no Merge. A comment is what runs such a card again, so Run again waits for words, and
+while the hint is empty it is disabled with the line "Dev flow runs it again on your comment, so
+Run again waits for a hint." Without a usable link the button is disabled and says why. A card the
 owner stopped, `stopped_by_owner`, says "Stopped by you" in place of "Stopped", "stopped by you" on
 its row, whose dot takes `--accent` rather than `--danger`, since it waits for his choice and
-nothing failed in it, and when he stopped it, with no reason and no comment box: "Run again", the
-primary, and, for a card on its own, a secondary "Drop", disabled without a usable link with the
+nothing failed in it, and when he stopped it, with no reason and no hint, since its route takes no
+comment and nothing went wrong in it: "Run again", the primary, and, for a card on its own, a
+secondary "Drop the card", disabled without a usable link with the
 line saying why, which opens a destructive `Dialog`, "Drop #<number>? Dev flow takes its label off
 and leaves its branch.", and drops it only once confirmed. After the stopped cards come the
 features he stopped, `stopped_features`, each "Stopped by you", which of its runs he stopped and
 when, "Open the feature" and "Run again", the primary. Each action ends in a toast, "Running #<number>
-again" or "Dropped #<number>", or its refusal in the item, and the list read again. A feature's page
+again" or "Dropped #<number>", or its refusal in the item, and the list read again. What a stopped
+card offers is one component, `StoppedCardActions` in `src/stopped-card.tsx`, which the card's page
+draws under "What now?" too, so the two cannot differ, see "A card's page" under "The pages". A
+feature's page
 shows the same line, "Stopped by you. None of its jobs is handed out until you run it again.", with
 "Run again", in its header in place of its reason, while `stopped_by_owner` is true.
 
@@ -7605,14 +7977,14 @@ anyway" gets past it; the dispatcher reads it again under the project's lock in 
 ways a job is handed out. Nothing is stored: it lifts by itself at that midnight, and at once when
 the budget is raised above what was used or switched off. It shows on Running now's queue and the
 project's Workers card as "Daily budget reached, runs again at <day> 00:00" with "Raise the budget",
-and on "Waiting for you" under "Stopped", after the stopped and failing projects, as an own item of
+and on "Needs you" under "Stopped", after the stopped and failing projects, as an own item of
 kind `budget_reached`, with the project's id, `project_name`, `owner`, `used`, `budget`, `lifts_at`
 and `time_zone`, counted in `count` and the nav's dot, and gone once the hold lifts. It reads
 "<owner>/<name> reached its daily budget", the `needs-you` status "Budget reached", since nothing
 failed, the meta line "<used> of <budget> tokens", short as Running now says tokens, and "Nothing new
 starts until <day> 00:00, midnight in <zone>. The run that went over finished.", with the secondary
 link "Raise the budget" to `/devflow/projects/<id>/settings#usage`; its key is `budget/<project>`.
-The front page's stopped count does not count it, as it does not count a failing project. The
+The
 column is `project_settings.daily_token_budget`, from `migrations/0057_daily_budget.sql`, with an
 index on `runs (project_id, finished_at)` for the day's sum, read every time a worker asks.
 
@@ -7639,7 +8011,7 @@ GitHub App, as the account that owns the repositories. Every field on the form, 
 | Homepage URL | The hosted copy's origin |
 | Callback URL | `https://platform.test/devflow/github/callback`, then "Add Callback URL" and `<the hosted origin>/devflow/github/callback`; each must match Dev flow's redirect address exactly |
 | Expire user authorization tokens | On: Dev flow renews the eight hour token itself, and refuses an answer without expiring tokens |
-| Request user authorization (OAuth) during installation | Off: linking happens from the Projects tab |
+| Request user authorization (OAuth) during installation | Off: linking happens from the Projects page |
 | Enable Device Flow | Off: Dev flow uses the web flow alone |
 | Setup URL | Empty |
 | Redirect on update | Off |

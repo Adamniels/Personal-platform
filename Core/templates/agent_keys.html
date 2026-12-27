@@ -2,9 +2,8 @@
 
 {% block title %}Agent keys{% endblock %}
 
-{#- No `current`: the page is neither home nor a feature, so it names its own
-    crumb in the top bar, as /settings/password does. #}
-{% block nav %}<platform-nav crumb="Settings / Agents"></platform-nav>{% endblock %}
+{#- Under Settings, which the menu marks, with the path back to it. #}
+{% block nav %}<platform-nav current="settings"></platform-nav>{% endblock %}
 
 {#- Next to `everything`, in the list and on the form. #}
 {%- macro everything_hint(id) -%}
@@ -12,6 +11,8 @@
 {%- endmacro %}
 
 {% block content %}
+{%- let here = "Agent keys" %}
+{% include "settings_path.html" %}
 <h1>Agent keys</h1>
 
 {#- The one answer that shows a key: to the making of it. Nothing else can,

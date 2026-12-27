@@ -1,4 +1,4 @@
-// "Why CI failed", shared by a card's page, a feature's page and "Waiting for you": the GitHub
+// "Why CI failed", shared by a card's page, a feature's page and "Needs you": the GitHub
 // Actions jobs that failed for good on a head, as Dev flow read them from their logs, each a row
 // with its name, "Open on GitHub" and its lines in the mono font, the first open and the others
 // folded, and under a job the developer's answer to it when failed CI sent the card back. Every

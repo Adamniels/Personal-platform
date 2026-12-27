@@ -1,6 +1,6 @@
 namespace DevFlow.Features;
 
-/// <summary>"Merge into &lt;default&gt;", as a feature's page and its item on "Waiting for you"
+/// <summary>"Merge into &lt;default&gt;", as a feature's page and its item on "Needs you"
 /// offer it.</summary>
 /// <param name="Into">The default branch, as its watch names it, which the button is named
 /// with.</param>

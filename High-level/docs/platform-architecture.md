@@ -269,11 +269,14 @@ The proxy serves the script with the rest of `design/`, and the core serves the 
 
 ```
 GET /design/nav.js  ->  defines <platform-nav>, which fetches /api/nav and renders
-GET /api/nav        ->  { "features": [ {"name": "Wiki", "path": "/wiki", "icon": "book-open", "attention_url": "/wiki/api/attention"} ], "user": {"email": "..."} }
+GET /api/nav        ->  { "features": [ {"name": "Wiki", "path": "/wiki", "icon": "book-open", "attention_url": "/wiki/api/attention",
+                            "sections": [ {"name": "Pages", "path": "/wiki"}, {"name": "Recent", "path": "/wiki/recent"} ]} ] }
 ```
 
-`/api/nav` lists the features in registry order, each by its display name, its prefix and, when
-its registry entry names them, its `icon` and its `attention_url`, and the logged in account's email; the account id is not in it. It needs a valid access token and answers
+`/api/nav` lists the features in the menu in registry order, each by its display name, its prefix
+and, when its registry entry names them, its `icon`, its `attention_url` and its `sections`, its
+pages in the menu's order. Nothing about the account is in it: the menu shows no account, and who is
+logged in is read on Settings, which the core renders. A feature whose entry says `menu = false`, as Canary's does, is left out. It needs a valid access token and answers
 anything else with 401 and an empty body, never a redirect, since a script cannot follow one.
 `/design/nav.js`, with `theme.js` and `page.css` beside it, is a plain file the proxy serves like
 the rest of the design folder, revalidated on every load, see "The design folder" in
@@ -288,73 +291,124 @@ A feature includes these lines and nothing else, in whatever it is written in:
 <script src="/design/theme.js"></script>
 <script src="/design/nav.js" defer></script>
 ...
-<platform-nav current="wiki"></platform-nav>
+<platform-nav current="wiki" section="/wiki/recent" sections></platform-nav>
 ```
 
 The bar's styles live in its shadow root and use the tokens, which the page's root defines and the
 shadow root inherits, so a page that includes the bar links `tokens.css` and `fonts.css`.
 `page.css` holds the page shell of section 2 of `design/DESIGN.md` around the bar, for a page
 that includes `<platform-nav>` as a direct child of `body`: on desktop the whole window, with the
-room for the rail at its left edge and the top bar's height, the bar running to the window's right
-edge and the content column centred in the room beside the rail, and on phone the room for the tab
-bar at the bottom. The room is held before the script runs, so nothing moves when the bar
-draws, and no page changes its markup for it. It also holds the page container
+room for the menu at its left edge and the content column centred in the room beside it, and on
+phone the room for the tab bar at the bottom and, on a page of a part with pages, for the page
+select at the top. The element takes no other room in the page's flow, so every page starts at the
+top of the window with its own path and title. The room is held before the script runs, so nothing
+moves when the bar draws, and no page changes its markup for it. It also holds the page container
 from section 2 of `design/DESIGN.md`, with its headings and the mono font for ids, which a page
 opts into with `<main class="page">`, so a page written without a stylesheet of its own still
 has the platform's layout. `theme.js` runs in the head,
 before the page paints, and applies the theme the person chose, if any.
 
-What the bar holds: on desktop a rail on the left with the mark, linking to `/`, then Home,
-Memory, and one item per feature in the order `/api/nav` gives, each an icon named by its link,
-and the theme toggle at the bottom. Home has Lucide's `house` icon, Memory `database`, and a
-feature the icon its registry entry names. The icons live in `nav.js`, in `ICONS`, as path data
-copied from `lucide-react`, and a feature's planning adds its icon there in the same slice as its
-registry entry; a feature whose icon `ICONS` does not hold, or that names none, gets the fallback
-`box`. Memory, to `/brain`, opens the brain's memory centre. The brain is not
-a feature and has no registry entry, so the link is fixed in `nav.js`, as Home and the link to
-change a password are, rather than coming from `/api/nav`. The element itself is the top bar above
-the page: the crumb on the left, and on the right the account pill, the first letter of the email
-and the email, opening a menu with "Change password", to the core's `/settings/password`, and "Log
-out", to its logout page `/auth/logout`, with "Agent keys" between them, to `/settings/agents`: links rather than forms, so the bar still only renders and
-links, and both work from every feature's page without any of them changing. On phone the rail
-goes: the top bar gains the mark, the pill shows the letter alone, the theme toggle moves into its
-menu, and the links move to a tab bar at the bottom, where past five the first four show and More
-holds the rest. How each of these looks is section 3 of `design/DESIGN.md`.
+What the bar holds: from 640px up the menu, 240px wide and fixed to the window's left edge from its
+top to its bottom. At its top the mark, linking to `/`, and "Platform"; then Home, one part per
+feature in the order `/api/nav` gives, and Memory, each with its icon and its name; and at its
+bottom, which stays while the middle scrolls, Settings, to the core's `/settings`, and the theme
+button. Home has Lucide's `house` icon, Memory `database`, Settings `settings`, and a feature the
+icon its registry entry names. The icons live in `nav.js`, in `ICONS`, as path data copied from
+`lucide-react`, and a feature's planning adds its icon there in the same slice as its registry
+entry; a feature whose icon `ICONS` does not hold, or that names none, gets the fallback `box`.
+Memory, to `/brain`, opens the brain's memory centre. The brain is not a feature and has no
+registry entry, so the link and its pages are fixed in `nav.js`, as Home and Settings are, rather
+than coming from `/api/nav`; they change with `Brain/web/src/sections.ts`.
 
-**The attention dot.** A feature's link gets the dot that marks something needing the person,
-with the words ", needs you" added to its name for a screen reader, while the feature says so. The
-bar draws its links from `/api/nav` first, and only then, for each entry with an `attention_url`
-that is a path under the feature's own, asks it with `credentials: "same-origin"` and
-`redirect: "error"`, without waiting on one to ask another, and adds the dot when the answer is
-`{"attention": true}`. Any failure, a status other than `200`, a redirect, a body that is not
-exactly that shape, or no answer within 5 seconds, is no dot and nothing shown. An answer is
-remembered per address in `sessionStorage`, under `platform-nav-attention:<path>` with when it was
-asked, and used without asking again for 60 seconds, so moving between pages does not ask every
-feature on every load. `sessionStorage` rather than `localStorage`, so it ends with the tab and
-another account on the same browser never sees it; a failure is not remembered, so the next page
-asks again. A page that has just changed what needs the person dispatches a
-`platform-nav-attention` event on `window`, and the bar forgets what it remembered and asks each
-address again, so the dot follows what the person did: Dev flow's page does after a merge and
-after sending back. An answer that arrives changes only the links it is about, in place, so an
-open menu or the focus is not lost under the person. Otherwise the dot updates when a page loads,
-at most a minute late; nothing pushes a change to an open page. The contract a feature answers, and
-why the browser asks and not the core, is "The attention endpoint" in
-`High-level/docs/feature-contract.md`.
+A part with pages, Dev flow, Review and Memory, is a button with `aria-expanded`, its pages listed
+under it, each a link, so it can be opened in a new tab; Home and Settings are links. Several
+parts can be open at once. Pressing a closed part opens it and goes to its first page, unless the
+page is already in that part; pressing an open one closes it and the page stays. What is pressed
+never moves, only what is below it: what is open is kept in `localStorage`, the menu's scroll in
+the tab's `sessionStorage`, and drawing the bar again keeps the focus and the scroll where they
+were. Coming into a part from another opens it, and a part the person closed stays closed while
+they are in it; storage that is blocked means only that nothing is remembered. A part's pages open
+in 180ms when it is pressed, and nothing moves when a page loads, the bar draws again, or the
+person asks for reduced motion.
+
+`current` names the part the page is in, `home`, `brain`, `settings` or a feature's prefix without
+its slash, whose row is inverted. Which page is marked, with `aria-current="page"`, is the
+`section` attribute, a path, which each application sets to the page of the menu the address
+belongs to, so a card's page marks Dev flow's Projects; without it, the page whose path is the
+address. A plain press on a page's link, the main button with no key held, dispatches
+`platform-nav-go` on `window`, cancelable, with the path as `detail.path`. An application that
+shows that path itself calls `preventDefault` and goes there through the History API, so a page of
+the same part opens without a reload; otherwise the link works as any link. Dev flow, Review and
+Memory each do so with `useMenuLinks` in their `address.ts`.
+
+There is no bar above the page: the menu is the only thing the bar draws on desktop, and every page
+starts at the top of the window with its own path and title, which the page draws itself. The path
+is links, above the title, only on pages deeper than the menu reaches, such as a card's or the
+core's `/settings/agents`; a page of the menu has none, and a page the menu does not hold, as
+Canary's and the logout page, has none either. A React application draws both with `PageHeader`
+from `@platform/ui`; a page with no React, as the core's under Settings, draws the same path with
+the `page-path` class in `page.css`. Who is logged in, the password, the agent keys, the theme and
+logging out are all on Settings. On phone the menu goes: its parts move to a tab bar at the bottom
+in the menu's order, Home, the features, Memory and Settings, which with Dev flow and Review are
+five tabs, each named in full; past five the first four show and More holds the rest, Settings
+last, and the theme button is the one on Settings. A part's pages are a native select at the top
+of the page, labelled "Page", full width by the field rule, shown only below 640px and only where
+the part the page is in has pages, with the page's path and title right under it. It lists them with the page `section` marks chosen, or,
+without it, the page the address is under, and choosing one goes as a press on the page's link in
+the menu does, `platform-nav-go` first. A page of a part with pages carries the attribute
+`sections`, a flag, on its `<platform-nav>` in its HTML, as Dev flow's, Review's and Memory's
+`index.html` do, so `page.css` holds the select's room before the script runs and the content does
+not move when it draws; `section`, the path the menu marks, is a different attribute. Settings
+leads to the account's pages, `/settings/password` and `/settings/agents`, shows the platform's
+own state, and links to Canary, which is not in the menu;
+its theme button is `<platform-theme>`, which `nav.js` defines from the code of the bar's own, so
+a page can hold the button without the bar. How each of these looks is section 3 of
+`design/DESIGN.md`.
+
+**The attention dot and the numbers.** A feature's row in the menu, and its tab on phone, is marked
+while the feature says something needs the person: with the amber number of the feature's own
+path, its first page, where its answer counts one, and otherwise with the dot, as for a Claude login
+that is due. The number is `--accent` fill and `--on-accent` text, 22px high, in the mono font,
+"99+" past 99, before the row's chevron, and on the tab's icon's corner; a screen reader hears the
+part's name and ", 3 need you", or ", needs you" with the dot. The feature's pages in the menu each
+carry their own number after the name, plain mono text in `--text-3`, read as "Needs you, 3
+need you" on the first page and "Running now, 2 busy" on any other, and the phone's select says
+"Needs you (3)". The bar draws its links from `/api/nav` first, and only then, for each entry
+with an `attention_url` that is a path under the feature's own, asks it with
+`credentials: "same-origin"` and `redirect: "error"`, without waiting on one to ask another. An
+answer counts when it is `{"attention": true|false}` with, optionally, `counts`; of those counts it
+keeps only the entries whose path is the feature's own and whose number is whole and from 1. Any
+failure, a status other than `200`, a redirect, a body with another shape, or no answer within 5
+seconds, is no dot, no number and nothing shown. An answer is remembered per address in
+`sessionStorage`, under `platform-nav-attention:<path>` with its counts and when it was asked, and
+used without asking again for 60 seconds, so moving between pages does not ask every feature on
+every load. `sessionStorage` rather than `localStorage`, so it ends with the tab and another account
+on the same browser never sees it; a failure is not remembered, so the next page asks again. A page
+that has just changed what needs the person dispatches a `platform-nav-attention` event on
+`window`, and the bar forgets what it remembered and asks each address again, so the dot and the
+numbers follow what the person did: Dev flow's page does after a merge and after sending back, and
+whenever its own waiting count or its busy workers change, so the menu and the page never disagree
+while it is open. An answer that arrives changes only the rows, tabs, pages and options it is
+about, in place, so an open menu or the focus is not lost under the person. Otherwise they update
+when a page loads, at most a minute late; nothing pushes a change to a page of another part. The
+contract a feature answers, and why the browser asks and not the core, is "The attention
+endpoint" in `High-level/docs/feature-contract.md`.
 
 `current` names what the page is: `home` on the core's front page, `brain` in the memory centre,
-otherwise the feature's prefix without the slash. The matching link is marked `aria-current="page"`, and changing the attribute
-re-renders the bar. The optional `crumb` attribute names the page in the top bar, such as
-`crumb="Memory / Rules"`, and is observed like `current`; without it the crumb is the name of the
-link `current` names, and with neither it is empty. It writes every name, the crumb and the email
-as text, and links only to a path that
-starts with `/` and not `//`. When `/api/nav` fails, a 401 or a network error, it shows the mark,
-Home and Memory alone, the links it holds itself: it never redirects and never refreshes the
-session. The core's own pages use it
+`settings` on the settings page, otherwise the feature's prefix without the slash. Its part is
+marked, its row inverted and, for Home and Settings, the link `aria-current="page"`, and changing
+the attribute, or `section`, re-renders the bar. The core's pages under Settings carry
+`current="settings"`, so Settings is marked on them; a page in no part, as Canary's and the logout
+page, carries no `current`, and nothing is marked. The bar is never told a name for the page: the
+page names itself. It writes every name as text, and links only to a path that starts with `/` and
+not `//`. When `/api/nav` fails, a 401 or a network error, it shows Home, Memory and Settings, the
+links it holds itself: it never redirects and never refreshes the session. The core's own pages use it
 too, see "The core's frontend" in `Core/docs/core-architecture.md`, and leave it off the login and
 registration pages, where nobody is logged in.
 
-The theme is the one piece of state the bar keeps for good, and it is the person's, not the
-platform's; the attention answers above are kept only for a minute and only in the tab. The
+The theme and what the menu has open are the state the bar keeps for good, and both are the
+person's, not the platform's; the menu's scroll is kept only in the tab, and the attention answers
+above only for a minute and only in the tab. The
 toggle writes `light` or `dark` to `localStorage["platform-theme"]` and sets `data-theme` on the
 root, which `tokens.css` reads. With nothing stored, the system setting applies.
 

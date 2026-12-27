@@ -5,7 +5,7 @@
 // an alert, and the page read again unless the refusal already was; after a minute without the
 // result, a note there instead, which is no alert. The toast is said once the result shows, and the
 // nav bar is asked again then and after a refusal. What is under way and what each said are kept by
-// the page, never by the item, since an item on "Waiting for you" goes away when its action
+// the page, never by the item, since an item on "Needs you" goes away when its action
 // succeeds, and is drawn anew when it is chosen again. See "Acting from the page" in
 // devflow/README.md.
 import { useToast } from "@platform/ui";

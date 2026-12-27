@@ -38,8 +38,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Whether something needs the caller, for the nav bar
-         * @description Read from what Dev flow stored and never from GitHub. attention is true when the caller has a stopped project, a card of Dev flow's whose pull request waits, a card of Dev flow's refused as too thin, a card of Dev flow's waiting for the caller's answers to its questions, a feature of Dev flow's ready for review or waiting for the caller, a GitHub link that has expired, or a Claude login due for renewal within a month or past it, and false otherwise. The nav bar asks it with the session's cookie. Without a valid token, 401 with an empty body.
+         * Whether something needs the caller, and how many, for the nav bar
+         * @description Read from what Dev flow stored and never from GitHub. attention is true when count of GET /devflow/api/waiting is above 0, what waits for the caller there, or the caller's Claude login is due for renewal within a month or past it, and false otherwise. counts, left out when it holds nothing, gives a whole number from 1 by the path of the page it belongs to: /devflow, Needs you, that same count, and /devflow/running, Running now, busy_workers of GET /devflow/api/running; a page with none is left out, so a Claude login that is due alone is attention true without counts. The nav bar asks it with the session's cookie. Without a valid token, 401 with an empty body.
          */
         get: operations["getAttention"];
         put?: never;
@@ -106,8 +106,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What waits, for the front page
-         * @description Read from what Dev flow stored and never from GitHub. waiting, Dev flow's own cards whose pull requests wait for the caller, with Dev flow's own cards refused as too thin, its cards waiting for the caller's answers to their questions and its features ready for review or waiting for the caller, and the decisions to look at; stopped, the caller's projects stopped because something landed on their default branch that Dev flow did not put there; projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.
+         * What needs the caller, for the front page
+         * @description Read from what Dev flow stored and never from GitHub. needs: count, the count of GET /devflow/api/waiting, the number the menu says, and first, at most its first three items in the order Needs you draws them, each with kind, one of merge, waits, questions, decision, step, stopped, project_stopped, project_failing, budget, refused, setup, setup_stopped, setup_failed and merged_decision, a name and never words to show; title, as the code host or an agent gave it, or the repository's full name for an item of a whole project; project, the repository's name; feature, its feature's title, or null for an item of no feature or one whose feature the list does not name; and path, its page under Needs you, /devflow?item=<key>. projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. workers: each project of the caller's, in the order they were connected, with project, the repository's name, path, its board, next, how many of its cards come next, queued, reviewing or fixing with no run under way, and rows, one per wanted worker slot, the setup's and a trial's left out, those free or on hold for the same reason as one, problems first, then working, on hold and free: state, working, free, on_hold or problem; count, how many workers the row is; reason, on hold all_paused, paused, schedule, budget, usage_limit, api_cap, no_claude_login, claude_login_expired, stopped, unwatched, cannot_run, setup, checking, rebuild or starting, and with a problem not_heard or not_started, null otherwise; doing, working reading, building, checking, reviewing, fixing or joining_changes, null otherwise; title, working the card's or the feature's title, null for a check or a setup's run, free the title of the project's first card or feature that waits for the caller or null; feature, working on a card of a feature its title, null otherwise; since, working when the run started, not_heard when the worker was last heard from or null; until, when a hold ends by itself, or null; both RFC 3339 in the offset of the caller's time zone; and path, where it is acted on. recent: what happened since midnight at the start of yesterday in the caller's zone, newest first, at most five: kind, cards_merged, one per feature and day, or per project and day for cards on their own, feature_merged, feature_approved or card_stopped; count, how many cards were merged, 1 for every other kind; title, the feature's title, the card's for card_stopped, null for cards merged on their own; project, the repository's name; at, when, the newest merge of a cards_merged, RFC 3339 in the offset of the caller's zone; and path, the feature's page, the card's, or the project's board. A card is merged when it lands in its feature's branch or, on its own, in the default branch; the owner's own steps are none. week: the last seven days in the caller's zone, oldest first and today last, each with day, as 2026-12-27, and cards, how many were merged on it, 0 for a day with none. Names, titles, times and numbers, never words to show. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.
          */
         get: operations["getDisplay"];
         put?: never;
@@ -415,7 +415,7 @@ export interface paths {
         };
         /**
          * The caller's projects
-         * @description Each connected repository, by owner and name, with last_read_at, when its last read that succeeded was, null before any; paused_at, when the caller paused it, null while it is not paused on its own, a pause of everything being in held; and its summary, computed from what Dev flow stored: cards, its cards counted by group, needs_you (needs_answers, waiting_for_owner, stopped and refused), in_progress (reading, building, checking, reviewing and fixing), queued (queued and held) and done, an ignored card in none; workers, how many have said hello, last_seen_at, when the one seen last was seen, null with none, and held and cannot_run, the values listWorkers answers; setting_up, its setup steps done of total, six, while its state is setting_up, null once it is registered; and feature, its open feature, neither merged, closed nor ignored, with the most cards landed, the lowest number among equals, its number, title, landed, its cards in done, and total, its cards but an ignored one, null with none open. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Each connected repository, by owner and name, with last_read_at, when its last read that succeeded was, null before any; paused_at, when the caller paused it, null while it is not paused on its own, a pause of everything being in held; and its summary, computed from what Dev flow stored: cards, its cards counted by group, needs_you, the project's number in GET /devflow/api/waiting, every item of it that is the project's, as its board's Needs you says it, in_progress (reading, building, checking, reviewing and fixing), queued (queued and held) and done, an ignored card in none; workers, how many have said hello, last_seen_at, when the one seen last was seen, null with none, and held and cannot_run, the values listWorkers answers; setting_up, its setup steps done of total, six, while its state is setting_up, null once it is registered; and feature, its open feature, neither merged, closed nor ignored, with the most cards landed, the lowest number among equals, its number, title, landed, its cards in done, and total, its cards but an ignored one, null with none open. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         get: operations["listProjects"];
         put?: never;
@@ -459,7 +459,7 @@ export interface paths {
         };
         /**
          * The project's board
-         * @description The project's board as its last read found it: columns, each column's key, backlog, queued, in_progress, needs_you and done in that order, and count, its cards across every lane, collapsed ones included; and lanes, started features first by when they started, then features not started, newest issue first, then finished features, merged, collapsed, until 14 days after they merged, then the lane on their own, always last. A lane has its kind, feature or own, number, title and web_url, its parent's, null for own, whose title is "On their own", state, the feature's stored state, not_started for an unlabelled issue with sub-issues, null for own, progress, merged and total of a labelled feature's cards, null otherwise, collapsed, merged_on, the day a finished feature merged in the user's zone, as 2 Dec, null otherwise, actions, and cards: a feature's in sub-issue order, then its sub-issues that are no card; on their own in the order cards are handed out, high, none, low, each oldest first. A card has its number, title and web_url, card, whether Dev flow holds a card for it, false for an issue that is no card, column, its column's key, line, one sentence of where it is, tags, actions, what it offers, of start, back_to_backlog, hold, release, review, unreview, priority, merge, send_back and done, and merge, with head_commit, the commit merging it names, only while it waits for the owner's merge, null otherwise. Done holds cards and issues of the last 14 days. Read from what Dev flow stored, never from GitHub; every text from GitHub is to be shown as text. 404 for a project the caller does not have. Without a valid token, 401 with an empty body.
+         * @description The project's board as its last read found it: columns, each column's key, backlog, queued, in_progress, needs_you and done in that order, and count, its cards across every lane, collapsed ones included, except needs_you's, which is the project's number in GET /devflow/api/waiting, every item of it that is the project's, its features' decisions and the owner's steps among them, so the board says what the menu and the list say; and lanes, started features first by when they started, then features not started, newest issue first, then finished features, merged, collapsed, until 14 days after they merged, then the lane on their own, always last. A lane has its kind, feature or own, number, title and web_url, its parent's, null for own, whose title is "On their own", state, the feature's stored state, not_started for an unlabelled issue with sub-issues, null for own, progress, merged and total of a labelled feature's cards, null otherwise, collapsed, merged_on, the day a finished feature merged in the user's zone, as 2 Dec, null otherwise, actions, and cards: a feature's in sub-issue order, then its sub-issues that are no card; on their own in the order cards are handed out, high, none, low, each oldest first. A card has its number, title and web_url, card, whether Dev flow holds a card for it, false for an issue that is no card, column, its column's key, line, one sentence of where it is, tags, actions, what it offers, of start, back_to_backlog, hold, release, review, unreview, priority, merge, send_back and done, and merge, with head_commit, the commit merging it names, only while it waits for the owner's merge, null otherwise. Done holds cards and issues of the last 14 days. Read from what Dev flow stored, never from GitHub; every text from GitHub is to be shown as text. 404 for a project the caller does not have. Without a valid token, 401 with an empty body.
          */
         get: operations["getBoard"];
         put?: never;
@@ -561,7 +561,7 @@ export interface paths {
         put?: never;
         /**
          * Merge a card's pull request that waits, as the caller
-         * @description Merges a card of Dev flow's own, from Waiting for you, with a merge commit, as the caller's linked GitHub account and never as the app, only while Merge is offered for it and its pull request's head is head_commit, the commit everything that must pass held on, its CI among them, and the page showed. In order: 404 for a project or card the caller does not have; 422 without head_commit; 409 when the card is not waiting for the caller with a pull request; 409 when the project is stopped, since something landed on its default branch that Dev flow did not put there; 409 This card cannot be merged yet, its detail the card's reason, when Merge is not offered for it: its merge check is due, its recheck waits or runs, its conflict is being resolved, or something that must pass, CI among it, has not passed on its head; 409 when head_commit is not the commit that passed, after the project is read again; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once merged, as soon as GitHub has: the project read that makes the card done is asked for and not waited for, so it may not be stored yet. 409 when GitHub says the head moved, after the project is read again, and when GitHub will not merge it or refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Merges a card of Dev flow's own, from Needs you, with a merge commit, as the caller's linked GitHub account and never as the app, only while Merge is offered for it and its pull request's head is head_commit, the commit everything that must pass held on, its CI among them, and the page showed. In order: 404 for a project or card the caller does not have; 422 without head_commit; 409 when the card is not waiting for the caller with a pull request; 409 when the project is stopped, since something landed on its default branch that Dev flow did not put there; 409 This card cannot be merged yet, its detail the card's reason, when Merge is not offered for it: its merge check is due, its recheck waits or runs, its conflict is being resolved, or something that must pass, CI among it, has not passed on its head; 409 when head_commit is not the commit that passed, after the project is read again; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once merged, as soon as GitHub has: the project read that makes the card done is asked for and not waited for, so it may not be stored yet. 409 when GitHub says the head moved, after the project is read again, and when GitHub will not merge it or refuses, with its reason; 503 when GitHub did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         post: operations["mergeCard"];
         delete?: never;
@@ -1004,7 +1004,7 @@ export interface paths {
         get: operations["getProjectSettings"];
         /**
          * Change a project's settings
-         * @description Takes all twenty-six, never a preset, ci_grant or actions_grant, and answers them as saved with the preset they match and ci_grant and actions_grant as getProjectSettings reads them. A label is written, at most 50 characters, with no space at either end and no comma, and the four are different names whatever their case; waits_for_owner is never, sometimes or always, and sometimes has at least one of wait_when_marked, wait_when_paths and wait_when_decision; wait_paths is at most 100 glob patterns of at most 200 characters, none starting with ! or /, and a pattern given twice is kept once; trusted_logins is a list of GitHub logins that holds the caller's linked login, and a login given twice whatever its case is kept once; each model is opus, sonnet or haiku, and each limit within its range, run_budget_usd a whole number of US dollars from 1 to 100; questions is true or false; daily_token_budget is null for off or a whole number of millions of tokens from 1 000 000 to 10 000 000 000, and is never left out, which is refused with 400 rather than read as off; runs_on is subscription, subscription_then_api_key or api_key, and either of the last two only while the caller has given an API key, else 422 naming runs_on, "Give an API key on the Projects tab first"; api_daily_usd is null on subscription and on either of the other two a whole number of US dollars from 1 to 1000, else 422 naming it; agents_change_ci is true or false, anything else 422 naming it, and is never left out, which is refused with 400 rather than read as off; check_minutes, the longest the project's check may take, is a whole number of minutes from 5 to 120, and is never left out, which is refused with 400; rerun_failed_ci is true or false, anything else 422 naming it, and is never left out, which is refused with 400 rather than read as either. worker_memory_gb is not among them: it is left as it is, whatever the body holds, and answered as stored. The first save also does the project's setup step settings, as accepting a setup run's proposal does. 422 naming each field that breaks a rule, 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Takes all twenty-six, never a preset, ci_grant or actions_grant, and answers them as saved with the preset they match and ci_grant and actions_grant as getProjectSettings reads them. A label is written, at most 50 characters, with no space at either end and no comma, and the four are different names whatever their case; waits_for_owner is never, sometimes or always, and sometimes has at least one of wait_when_marked, wait_when_paths and wait_when_decision; wait_paths is at most 100 glob patterns of at most 200 characters, none starting with ! or /, and a pattern given twice is kept once; trusted_logins is a list of GitHub logins that holds the caller's linked login, and a login given twice whatever its case is kept once; each model is opus, sonnet or haiku, and each limit within its range, run_budget_usd a whole number of US dollars from 1 to 100; questions is true or false; daily_token_budget is null for off or a whole number of millions of tokens from 1 000 000 to 10 000 000 000, and is never left out, which is refused with 400 rather than read as off; runs_on is subscription, subscription_then_api_key or api_key, and either of the last two only while the caller has given an API key, else 422 naming runs_on, "Give an API key on the Projects page first"; api_daily_usd is null on subscription and on either of the other two a whole number of US dollars from 1 to 1000, else 422 naming it; agents_change_ci is true or false, anything else 422 naming it, and is never left out, which is refused with 400 rather than read as off; check_minutes, the longest the project's check may take, is a whole number of minutes from 5 to 120, and is never left out, which is refused with 400; rerun_failed_ci is true or false, anything else 422 naming it, and is never left out, which is refused with 400 rather than read as either. worker_memory_gb is not among them: it is left as it is, whatever the body holds, and answered as stored. The first save also does the project's setup step settings, as accepting a setup run's proposal does. 422 naming each field that breaks a rule, 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         put: operations["saveProjectSettings"];
         post?: never;
@@ -1154,6 +1154,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/projects/{id}/steps/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One of the caller's own steps, with what to do
+         * @description One of the caller's own steps as the board and GET /devflow/api/waiting place it: a card in owner_step, an open issue carrying the owner step label, or such an issue closed, which is done. Its project_id, project_name and owner, its number, title and web_url, its feature, number and title, null for one on its own, waits, what it waits for in words, null when it can be done now and once it is done, done, whether its issue is closed, text, what its issue says, at most 20,000 characters, as of its last read, null for an issue that is no card, once it is done, and while not_trusted names someone, and not_trusted, the first of its author and its editors that is not a trusted account of the project now, null while all are. Read from what Dev flow stored, never from GitHub; text and title are to be shown as text. Marking it done is actOnBoard's done. 404 for a project the caller does not have, or an issue that is none of the caller's steps. Without a valid token, 401 with an empty body.
+         */
+        get: operations["getStep"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/projects/{id}/stop-now": {
         parameters: {
             query?: never;
@@ -1247,7 +1267,7 @@ export interface paths {
         };
         /**
          * The project's workers
-         * @description Every worker that has said hello with a key of one of the project's slots and whose slot is still there, by when it first did, with what it reported, when it was last seen, machine_name, the name of the machine its slot is on, slot_kind, worker, setup or trial, and slot_number, and rebuild: recipe when it runs another version of the recipe than Dev flow last read, base_image when it runs on another base image than the one released, or null; slots, every slot of the project, wanted or not, by machine in the Machines tab's order, then kind and number, each with id, machine_name, kind, worker, setup or trial, number, wanted, and state and problem as its machine program last reported them in sync, state starting, building, rebuilding, replacing, running, waiting or failed and problem what is wrong, both null before the machine first reported the slot; recipe_version, the recipe's version as last read, null before then or when the default branch has none; and held, why the project hands out no work whichever worker asks, the first that applies: all_paused, when the caller paused everything, paused, when the caller paused the project, stopped, when something landed on its default branch that Dev flow did not put there, unwatched, when its default branch has not been read for five minutes, no_claude_login when its user has given no Claude login, claude_login_expired when it is past its renewal, both only for a project whose jobs carry the subscription, on it alone, or continuing on the API key while the caller's subscription is not at its usage limit, or null; cannot_run, once six runs in a row have failed outside their cards, "Dev flow cannot run <project>'s cards: <the last reason>", until a run succeeds, or null; and budget, once the project's runs that finished today in the caller's time zone used its daily budget, with used, budget, lifts_at, the next midnight there in its own offset, and sentence, "Daily budget reached, runs again at <day time>", the one rule's own, which holds it after a pause and before every other hold in held, or null; and on_the_key, while the project's jobs carry the API key, on it alone or continuing on it while the caller's subscription is at its usage limit, with until, the subscription's reset in the caller's time zone's own offset, null on the key alone, spent, what its runs on the key that finished today cost in US dollars by Claude Code's estimate, cap, its daily cap, sentence, "Running on the API key until <day time>" or "Running on the API key", and spend, "<spent> of <cap> USD today", or null. No key is ever in it. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Every worker that has said hello with a key of one of the project's slots and whose slot is still there, by when it first did, with what it reported, when it was last seen, machine_name, the name of the machine its slot is on, slot_kind, worker, setup or trial, and slot_number, and rebuild: recipe when it runs another version of the recipe than Dev flow last read, base_image when it runs on another base image than the one released, or null; run, the run it holds under way, with kind, card_number, null for a feature's run, a check or a setup's, and feature_number, null for a card's run, a check or a setup's, or null when it holds none; doing, its state as Home says it, worked out in one place, for the last worker of its slot, with state, working, free, on_hold or problem, reason, doing, title, feature, since, until and waiting, the page of the item a free worker says waits for the caller, as GET /devflow/api/display's rows have them, or null for an older worker of the same slot; slots, every slot of the project, wanted or not, by machine in the Machines page's order, then kind and number, each with id, machine_name, kind, worker, setup or trial, number, wanted, and state and problem as its machine program last reported them in sync, state starting, building, rebuilding, replacing, running, waiting or failed and problem what is wrong, both null before the machine first reported the slot; recipe_version, the recipe's version as last read, null before then or when the default branch has none; and held, why the project hands out no work whichever worker asks, the first that applies: all_paused, when the caller paused everything, paused, when the caller paused the project, stopped, when something landed on its default branch that Dev flow did not put there, unwatched, when its default branch has not been read for five minutes, no_claude_login when its user has given no Claude login, claude_login_expired when it is past its renewal, both only for a project whose jobs carry the subscription, on it alone, or continuing on the API key while the caller's subscription is not at its usage limit, or null; cannot_run, once six runs in a row have failed outside their cards, "Dev flow cannot run <project>'s cards: <the last reason>", until a run succeeds, or null; and budget, once the project's runs that finished today in the caller's time zone used its daily budget, with used, budget, lifts_at, the next midnight there in its own offset, and sentence, "Daily budget reached, runs again at <day time>", the one rule's own, which holds it after a pause and before every other hold in held, or null; and on_the_key, while the project's jobs carry the API key, on it alone or continuing on it while the caller's subscription is at its usage limit, with until, the subscription's reset in the caller's time zone's own offset, null on the key alone, spent, what its runs on the key that finished today cost in US dollars by Claude Code's estimate, cap, its daily cap, sentence, "Running on the API key until <day time>" or "Running on the API key", and spend, "<spent> of <cap> USD today", or null. No key is ever in it. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         get: operations["listWorkers"];
         put?: never;
@@ -1566,6 +1586,9 @@ export interface components {
         };
         Attention: {
             attention: boolean;
+            counts?: null | {
+                [key: string]: number;
+            };
         };
         Board: {
             columns: components["schemas"]["BoardColumn"][];
@@ -1821,6 +1844,8 @@ export interface components {
             reading: null | components["schemas"]["CardReadingView"];
             reason: null | string;
             report: null | components["schemas"]["Report"];
+            /** Format: uuid */
+            report_run_id?: null | string;
             repository: string;
             reviews: components["schemas"]["CardReview"][];
             rounds: components["schemas"]["CardRound"][];
@@ -1917,6 +1942,7 @@ export interface components {
             pull_request_number: number;
             /** Format: uri */
             pull_request_url: string;
+            question: null | string;
             reviewer_view: null | string;
             why: null | string;
         };
@@ -1926,14 +1952,63 @@ export interface components {
         };
         DisplayData: {
             claude_login: components["schemas"]["ClaudeLoginState"];
+            needs: components["schemas"]["DisplayNeeds"];
             needs_relink: boolean;
             /** Format: int32 */
             projects: number;
+            recent: components["schemas"]["DisplayHappening"][];
             stale: boolean;
+            week: components["schemas"]["DisplayDay"][];
+            workers: components["schemas"]["DisplayProject"][];
+        };
+        DisplayDay: {
             /** Format: int32 */
-            stopped: number;
+            cards: number;
+            /** Format: date */
+            day: string;
+        };
+        DisplayHappening: {
+            /** Format: date-time */
+            at: string;
             /** Format: int32 */
-            waiting: number;
+            count: number;
+            kind: string;
+            path: string;
+            project: string;
+            title: null | string;
+        };
+        DisplayNeed: {
+            feature: null | string;
+            kind: string;
+            path: string;
+            project: string;
+            title: string;
+        };
+        DisplayNeeds: {
+            /** Format: int32 */
+            count: number;
+            first: components["schemas"]["DisplayNeed"][];
+        };
+        DisplayProject: {
+            /** Format: int32 */
+            next: number;
+            path: string;
+            project: string;
+            rows: components["schemas"]["DisplayWorker"][];
+        };
+        DisplayWorker: {
+            /** Format: int32 */
+            count: number;
+            doing: null | string;
+            feature: null | string;
+            path: string;
+            reason: null | string;
+            /** Format: date-time */
+            since: null | string;
+            state: string;
+            title: null | string;
+            /** Format: date-time */
+            until: null | string;
         };
         EnrollAnswer: {
             key: string;
@@ -1988,10 +2063,35 @@ export interface components {
             chosen: string;
             /** Format: int32 */
             position: number;
+            question: null | string;
             reviewer_view: null | string;
             /** Format: uuid */
             run_id: string;
             why: string;
+        };
+        FeatureDecisionItem: {
+            alternative: null | string;
+            /** Format: date-time */
+            at: string;
+            can_send_back: boolean;
+            /** Format: int32 */
+            card_number: number;
+            card_title: string;
+            chosen: string;
+            /** Format: int32 */
+            feature_number: number;
+            feature_title: string;
+            owner: string;
+            /** Format: int32 */
+            position: number;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            question: null | string;
+            reviewer_view: null | string;
+            /** Format: uuid */
+            run_id: string;
+            why: null | string;
         };
         FeatureItem: {
             /** Format: date-time */
@@ -2040,6 +2140,12 @@ export interface components {
             head_commit: string;
             into: string;
         };
+        FeatureOwnerStep: {
+            done: boolean;
+            /** Format: int32 */
+            number: number;
+            title: string;
+        };
         FeatureProgress: {
             /** Format: int32 */
             landed: number;
@@ -2064,6 +2170,7 @@ export interface components {
             most_rounds: number;
             /** Format: int32 */
             number: number;
+            owner_steps: components["schemas"]["FeatureOwnerStep"][];
             pull_request: null | components["schemas"]["CardPullRequest"];
             reason: null | string;
             repository: string;
@@ -2280,6 +2387,20 @@ export interface components {
             /** Format: date-time */
             until: null | string;
         };
+        LaterStep: {
+            /** Format: int32 */
+            feature_number: null | number;
+            /** Format: int32 */
+            number: number;
+            owner: string;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            title: string;
+            waits: string;
+            /** Format: uri */
+            web_url: string;
+        };
         LinkStarted: {
             /** Format: uri */
             authorize_url: string;
@@ -2468,6 +2589,7 @@ export interface components {
         OwnerDecision: {
             alternative: null | string;
             chosen: string;
+            question: null | string;
             why: null | string;
         };
         PauseRequest: {
@@ -2688,6 +2810,7 @@ export interface components {
             alternative: string;
             chosen: string;
             for_owner: boolean;
+            question: null | string;
             why: string;
         };
         /** @enum {unknown} */
@@ -2809,6 +2932,7 @@ export interface components {
             card_number: null | number;
             /** Format: int32 */
             feature_number: null | number;
+            feature_title: null | string;
             /** Format: int32 */
             fix_round: null | number;
             kind: string;
@@ -3046,6 +3170,40 @@ export interface components {
             event_type?: null | string;
             reconnection_interval?: null | string;
         };
+        StepFeature: {
+            /** Format: int32 */
+            number: number;
+            title: string;
+        };
+        StepItem: {
+            /** Format: int32 */
+            feature_number: null | number;
+            /** Format: int32 */
+            number: number;
+            owner: string;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            title: string;
+            /** Format: uri */
+            web_url: string;
+        };
+        StepView: {
+            done: boolean;
+            feature: null | components["schemas"]["StepFeature"];
+            not_trusted: null | string;
+            /** Format: int32 */
+            number: number;
+            owner: string;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            text: null | string;
+            title: string;
+            waits: null | string;
+            /** Format: uri */
+            web_url: string;
+        };
         StopNowAnswer: {
             /** Format: int32 */
             stopped: number;
@@ -3123,6 +3281,8 @@ export interface components {
             api_key_usd?: null | number;
             /** Format: date */
             date: string;
+            /** Format: int32 */
+            runs: number;
             /** Format: int64 */
             tokens: number;
         };
@@ -3184,7 +3344,9 @@ export interface components {
             count: number;
             decisions: components["schemas"]["DecisionItem"][];
             failing_projects: components["schemas"]["FailingProject"][];
+            feature_decisions: components["schemas"]["FeatureDecisionItem"][];
             features: components["schemas"]["FeatureItem"][];
+            later: components["schemas"]["LaterStep"][];
             needs_relink: boolean;
             own_items: components["schemas"]["OwnItem"][];
             projects: components["schemas"]["ProjectFreshness"][];
@@ -3192,6 +3354,7 @@ export interface components {
             refused_cards: components["schemas"]["RefusedCard"][];
             setup_projects: components["schemas"]["SetupProject"][];
             setup_runs: components["schemas"]["SetupRunItem"][];
+            steps: components["schemas"]["StepItem"][];
             stopped_cards: components["schemas"]["StoppedCard"][];
             stopped_features: components["schemas"]["StoppedFeature"][];
         };
@@ -3201,6 +3364,7 @@ export interface components {
         };
         Worker: {
             base_image: string;
+            doing?: null | components["schemas"]["WorkerDoing"];
             /** Format: date-time */
             first_seen_at: string;
             /** Format: uuid */
@@ -3211,9 +3375,22 @@ export interface components {
             name: string;
             rebuild: null | string;
             recipe_version: string;
+            run: null | components["schemas"]["WorkerRun"];
             slot_kind: string;
             /** Format: int32 */
             slot_number: number;
+        };
+        WorkerDoing: {
+            doing?: null | string;
+            feature?: null | string;
+            reason?: null | string;
+            /** Format: date-time */
+            since?: null | string;
+            state: string;
+            title?: null | string;
+            /** Format: date-time */
+            until?: null | string;
+            waiting?: null | string;
         };
         WorkerList: {
             budget?: null | components["schemas"]["BudgetHold"];
@@ -3231,6 +3408,13 @@ export interface components {
         WorkerMemoryRequest: {
             /** Format: double */
             worker_memory_gb: null | number;
+        };
+        WorkerRun: {
+            /** Format: int32 */
+            card_number: null | number;
+            /** Format: int32 */
+            feature_number: null | number;
+            kind: string;
         };
         WorkersHealth: {
             cannot_run: null | string;
@@ -6248,6 +6432,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepView"];
+                };
             };
             /** @description Unauthorized */
             401: {

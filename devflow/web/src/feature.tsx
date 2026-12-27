@@ -1,25 +1,18 @@
-// A feature's page, /devflow/projects/{project}/features/{number}, under the Projects tab, opened
+// A feature's page, /devflow/projects/{project}/features/{number}, under the Projects page, opened
 // from the project's page and from each of its cards' pages: the feature's whole story so far, read
 // from GET /devflow/api/projects/{id}/features/{number}, what Dev flow stored and never the code
 // host. What the owner acts on comes first: its header, with its state, its caption, its reason
 // and its links; the merge card, CI, the review of the whole feature and the decisions as tiles,
 // "Merge into <default>" while it is offered, the page's one primary, and "Send the whole feature
 // back" while it is ready or waits for him. Then the main column, the decisions its cards' latest
-// reports marked for him, each answered "Fine as it is" here and nowhere else, sent back with its
-// card, or confirmed by merging the feature; its cards in order as rows, "Send back" on each that
+// reports marked for him, each a row that opens its page under Needs you, where it is answered,
+// the one place it is; its cards in order as rows, "Send back" on each that
 // has landed while the feature is open, and what he wrote under one he sent back; and every card's
 // screenshots. Beside it the side column, stacking under it on phone: the branch with the command
 // to check it out, the reviews and fix rounds of the whole feature, and its own runs. Every text
 // came from the code host or an agent and is shown as text. See "A feature's page", "Sending a card
 // back" and "Merging a feature" in devflow/README.md.
-import {
-	Badge,
-	Button,
-	EmptyState,
-	Card as Panel,
-	Status,
-	type StatusTone,
-} from "@platform/ui";
+import { Badge, EmptyState, Card as Panel, Status } from "@platform/ui";
 import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import {
 	type Acting,
@@ -28,7 +21,7 @@ import {
 	SENDING_BACK,
 	useActing,
 } from "./acting";
-import { EXPIRED, type LinkState, UNLINKED } from "./actions";
+import type { LinkState } from "./actions";
 import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import {
@@ -45,19 +38,18 @@ import {
 } from "./card";
 import styles from "./card.module.css";
 import { countsTowardItsFeature, StepsBar, stateWord } from "./cards";
-import {
-	type CiFailure,
-	CiFailureLine,
-	currentCiFailure,
-	ShowWhyCiFailed,
-	WhyCiFailed,
-} from "./ci-failure";
+import { type CiFailure, CiFailureLine, ShowWhyCiFailed } from "./ci-failure";
 import { type CiRerun, CiRerunLine } from "./ci-rerun";
 import { CommentBox } from "./comment-box";
-import { short, type Tile, Tiles } from "./detail";
+import { headingOf } from "./decision";
+import { decisionKey } from "./decision-page";
+import { short } from "./detail";
 import own from "./feature.module.css";
-import { confirms, type FeatureMergeApi, MergeFeature } from "./feature-merge";
+import { type FeatureMergeApi, MergeFeature } from "./feature-merge";
+import { headline, WayToDone, wayOf } from "./feature-way";
 import { Inline } from "./format";
+import { linkHeld, SEND_BACK_PROMPT, SendBackButton } from "./owner-actions";
+import { DevflowHeader, nameOf, projectSteps, ToProject } from "./page-header";
 import { Command } from "./project";
 import { type RunAgainApi, RunFeatureAgain, STOPPED_BY_YOU } from "./run-again";
 import type { LoadRunLog } from "./run-log";
@@ -69,7 +61,8 @@ import {
 	SendBack,
 	type SendBackFeature,
 } from "./send-back-feature";
-import { linkable } from "./waiting";
+import { TechnicalFold } from "./technical-fold";
+import { itemPath, linkable } from "./waiting";
 
 export type FeatureStory = components["schemas"]["FeatureStoryView"];
 type FeatureCard = FeatureStory["cards"][number];
@@ -77,8 +70,6 @@ type Decision = FeatureCard["decisions"][number];
 export type DecisionAnswer = components["schemas"]["DecisionAnswer"];
 
 export const NOT_READ = "The feature could not be read. Try again.";
-export const NOT_ANSWERED =
-	"The answer could not be kept. Read the page again and try once more.";
 
 /** How the page reads a feature, answers a decision and merges the feature,
  * Dev flow's API in the page and a test's own in a test. */
@@ -90,13 +81,6 @@ export type FeatureApi = FeatureMergeApi &
 			project: string,
 			number: number,
 		) => Promise<FeatureStory | null>;
-		/** Answers the decision "Fine as it is", answering the answer kept. */
-		answerFine: (
-			project: string,
-			number: number,
-			run: string,
-			position: number,
-		) => Promise<DecisionAnswer>;
 		/** Sends the whole feature back with the owner's comment, posted as him
 		 * on its pull request. */
 		sendBack: SendBackFeature;
@@ -105,15 +89,6 @@ export type FeatureApi = FeatureMergeApi &
 		sendBackCard: (
 			project: string,
 			card: number,
-			comment: string,
-		) => Promise<void>;
-		/** Sends a decision's card back with the owner's comment, the decision
-		 * quoted above it, posted as him on the card's issue. */
-		sendBackDecision: (
-			project: string,
-			number: number,
-			run: string,
-			position: number,
 			comment: string,
 		) => Promise<void>;
 		/** Copies text to the clipboard, the browser's by default. */
@@ -125,10 +100,6 @@ export type FeatureApi = FeatureMergeApi &
 export type FeaturePageProps = FeatureApi & {
 	project: string;
 	number: number;
-	/** Goes back to the project's page. */
-	back: () => void;
-	/** The project page's address, for the way back. */
-	backPath: string;
 	/** The caller's GitHub link, which merging and commenting as him need;
 	 * undefined until read. */
 	link?: LinkState;
@@ -158,10 +129,7 @@ export function checkout(branch: string): string {
 export function FeaturePage({
 	project,
 	number,
-	back,
-	backPath,
 	loadFeature,
-	answerFine,
 	loadFeatureMerge,
 	mergeFeature,
 	runFeatureAgain,
@@ -169,7 +137,6 @@ export function FeaturePage({
 	backToSchedule,
 	sendBack,
 	sendBackCard,
-	sendBackDecision,
 	link,
 	copy = clipboard,
 	loadRunLog,
@@ -209,40 +176,45 @@ export function FeaturePage({
 		};
 	}, [project, number, loadFeature]);
 
-	const backLink = (
-		<a
-			className={styles.back}
-			href={backPath}
-			onClick={(event) => {
-				if (plainClick(event)) {
-					event.preventDefault();
-					back();
-				}
-			}}
-		>
-			Back to the project
-		</a>
+	const state = story ? stateWord(story.state) : undefined;
+	// The header comes first in every state, so its title, where the focus
+	// goes when the page opens, stays the same element as the feature loads.
+	const header = (
+		<DevflowHeader
+			kind="item"
+			path={projectSteps(project, story ? nameOf(story.repository) : undefined)}
+			title={story?.title ?? `Feature #${number}`}
+			status={
+				state ? <Status tone={state.tone}>{state.word}</Status> : undefined
+			}
+			lede={story ? headline(story, wayOf(project, story)) : undefined}
+		/>
 	);
 
 	if (failed && !story) {
 		return (
-			<p className={styles.error} role="alert">
-				{NOT_READ}
-			</p>
+			<>
+				{header}
+				<p className={styles.error} role="alert">
+					{NOT_READ}
+				</p>
+			</>
 		);
 	}
-	if (story === undefined) return null;
+	if (story === undefined) return header;
 	if (story === null) {
 		return (
-			<EmptyState
-				title="There is no such feature"
-				detail="Its label may have been taken off, or the project was disconnected."
-				action={backLink}
-			/>
+			<>
+				{header}
+				<EmptyState
+					title="There is no such feature"
+					detail="Its label may have been taken off, or the project was disconnected."
+					action={<ToProject project={project} className={styles.link} />}
+				/>
+			</>
 		);
 	}
 
-	const { word, tone } = stateWord(story.state);
 	const decisions = story.cards.flatMap((card) =>
 		card.decisions.map((decision) => ({ card, decision })),
 	);
@@ -251,42 +223,34 @@ export function FeaturePage({
 			card.screenshots !== null &&
 			(card.screenshots.groups.length > 0 || card.screenshots.note !== null),
 	);
-	const caption = `${story.repository} · Feature #${story.number} · ${count(
-		story.cards.length,
-		"card",
-	)}`.toUpperCase();
-	// Why CI failed on the head, which stands with its CI in the merge card
-	// while it is the one that failed.
-	const failing = currentCiFailure(story.ci_failures);
 	const unanswered = decisions.filter(
 		({ decision }) => decision.answer === null,
 	).length;
-	const sendBackWhole = canSendBack(
-		story.state,
-		story.pull_request?.number ?? null,
-	) ? (
-		<SendBack
-			projectId={project}
-			number={number}
-			link={link}
-			send={sendBack}
-			acting={acting}
-			on={FEATURE}
-			sentBack={(read: FeatureStory) =>
-				!canSendBack(read.state, read.pull_request?.number ?? null)
-			}
-			lineShownAt={story.merge === null ? undefined : linkLineId}
-		/>
-	) : null;
+	const way = wayOf(project, story);
+	const offer = story.merge;
+	// The merge, with today's dialog and all its rules, where the way to done
+	// offers it: primary on its own step, secondary beside open decisions.
+	const merge = (primary: boolean, after?: ReactNode) =>
+		offer === null ? null : (
+			<MergeFeature
+				project={project}
+				number={number}
+				offer={offer}
+				link={link}
+				api={{ loadFeatureMerge, mergeFeature }}
+				reload={load}
+				acting={acting}
+				on={FEATURE}
+				merged={(read: FeatureStory) => read.state === "merged"}
+				primary={primary}
+				lineId={linkLineId}
+				after={after}
+			/>
+		);
 	return (
 		<>
-			<header className={styles.header}>
-				{backLink}
-				<div className={styles.captionRow}>
-					<Status tone={tone}>{word}</Status>
-					<p className={styles.caption}>{caption}</p>
-				</div>
-				<h2 className={`${styles.name} ${styles.title}`}>{story.title}</h2>
+			{header}
+			<div className={styles.afterHeader}>
 				{story.stopped_by_owner ? (
 					// Held by the owner's stop: his line and his button, whatever the
 					// reason says, since a read may have moved it while it was held.
@@ -313,64 +277,21 @@ export function FeaturePage({
 					api={{ runNow, backToSchedule }}
 					reload={load}
 				/>
-				<p className={styles.links}>
-					<Link url={story.web_url} label={`Issue #${story.number}`} />
-					{story.pull_request === null ? null : (
-						<Link
-							url={story.pull_request.url}
-							label={`Pull request #${story.pull_request.number}`}
-						/>
-					)}
-				</p>
-			</header>
-			<Panel
-				title={`${story.state === "merged" ? "Merged" : "Merging"} into ${
-					story.merge?.into ?? story.default_branch ?? "the default branch"
-				}`}
-				aside={
-					headOf(story) === null ? undefined : (
-						<span className={styles.aside}>
-							head {short(headOf(story) ?? "")}
-						</span>
-					)
-				}
-				attention={MINE.includes(story.state)}
-				className={styles.panel}
-			>
-				<div className={styles.body}>
-					<Tiles tiles={mergeTiles(story)} />
-					{failing === undefined ? null : <WhyCiFailed failure={failing} />}
-					{story.merge === null ? (
-						sendBackWhole
-					) : (
-						<MergeFeature
-							project={project}
-							number={number}
-							offer={story.merge}
-							link={link}
-							api={{ loadFeatureMerge, mergeFeature }}
-							reload={load}
-							acting={acting}
-							on={FEATURE}
-							merged={(read: FeatureStory) => read.state === "merged"}
-							primary
-							lineId={linkLineId}
-							after={
-								<>
-									{sendBackWhole}
-									{unanswered === 0 ? null : (
-										<span className={own.confirms}>{confirms(unanswered)}</span>
-									)}
-								</>
-							}
-						/>
-					)}
-				</div>
-			</Panel>
-			{/* The main column, then the side column, which stacks under it on
-			    phone. */}
+			</div>
+			{/* The way to done, then beside it what it is made of, which stacks
+			    under it on phone. */}
 			<div className={styles.columns}>
 				<div className={styles.main}>
+					<WayToDone way={way} merge={merge} unanswered={unanswered} />
+				</div>
+				<div className={styles.side}>
+					<CardsPanel
+						project={project}
+						cards={story.cards}
+						link={link}
+						sendBack={(card, comment) => sendBackCard(project, card, comment)}
+						acting={acting}
+					/>
 					{decisions.length === 0 ? null : (
 						<Panel
 							title="What the agents want you to know"
@@ -385,48 +306,14 @@ export function FeaturePage({
 								{decisions.map(({ card, decision }) => (
 									<DecisionRow
 										key={`${decision.run_id}/${decision.position}`}
+										project={project}
 										card={card}
 										decision={decision}
-										link={link}
-										sendBack={
-											card.can_send_back
-												? (comment) =>
-														sendBackDecision(
-															project,
-															number,
-															decision.run_id,
-															decision.position,
-															comment,
-														)
-												: null
-										}
-										acting={acting}
-										answer={async () => {
-											try {
-												const kept = await answerFine(
-													project,
-													number,
-													decision.run_id,
-													decision.position,
-												);
-												setStory((shown) => answered(shown, decision, kept));
-											} catch (error) {
-												await load();
-												throw error;
-											}
-										}}
 									/>
 								))}
 							</ul>
 						</Panel>
 					)}
-					<CardsPanel
-						project={project}
-						cards={story.cards}
-						link={link}
-						sendBack={(card, comment) => sendBackCard(project, card, comment)}
-						acting={acting}
-					/>
 					{pictured.length === 0 ? null : (
 						<Panel
 							title="Screenshots"
@@ -459,9 +346,88 @@ export function FeaturePage({
 							</div>
 						</Panel>
 					)}
+					{canSendBack(story.state, story.pull_request?.number ?? null) ? (
+						<SendBack
+							projectId={project}
+							number={number}
+							link={link}
+							send={sendBack}
+							acting={acting}
+							on={FEATURE}
+							kind="ghost"
+							sentBack={(read: FeatureStory) =>
+								!canSendBack(read.state, read.pull_request?.number ?? null)
+							}
+						/>
+					) : null}
 				</div>
-				<div className={styles.side}>
-					<TheBranch story={story} copy={copy} />
+			</div>
+			<TechnicalDetails
+				story={story}
+				copy={copy}
+				log={{ project, load: loadRunLog }}
+			/>
+		</>
+	);
+}
+
+/** "Technical details", folded and closed as the page opens: the issue and
+ * the pull request, the head and the feature's own tokens, then the branch
+ * with its command, the reviews and rounds, and its own runs with their logs
+ * and why CI failed on older heads. Nothing in it is taken away from the page;
+ * it is only out of the way. */
+function TechnicalDetails({
+	story,
+	copy,
+	log,
+}: {
+	story: FeatureStory;
+	copy: (text: string) => Promise<void>;
+	log: LogSource;
+}) {
+	const head = headOf(story);
+	return (
+		<TechnicalFold className={own.technical}>
+			<Panel title="Issue, pull request and head">
+				<dl className={styles.facts}>
+					<div className={styles.fact}>
+						<dt>Issue</dt>
+						<dd>
+							<Link url={story.web_url} label={`Issue #${story.number}`} />
+						</dd>
+					</div>
+					{story.pull_request === null ? null : (
+						<div className={styles.fact}>
+							<dt>Pull request</dt>
+							<dd>
+								<Link
+									url={story.pull_request.url}
+									label={`Pull request #${story.pull_request.number}`}
+								/>
+							</dd>
+						</div>
+					)}
+					{head === null ? null : (
+						<div className={styles.fact}>
+							<dt>Head</dt>
+							<dd>
+								<code className={styles.code}>{short(head)}</code>
+							</dd>
+						</div>
+					)}
+					<div className={styles.fact}>
+						<dt>Tokens of its own runs</dt>
+						<dd>
+							{tokensLine({
+								tokens: story.tokens,
+								cache_reads: story.cache_reads,
+							}) ?? "None yet"}
+						</dd>
+					</div>
+				</dl>
+			</Panel>
+			<div className={styles.columns}>
+				<div className={styles.main}>
 					<ReviewsAndRounds story={story} />
 					{story.runs.length === 0 &&
 					story.ci_reruns.length === 0 &&
@@ -470,26 +436,25 @@ export function FeaturePage({
 							runs={story.runs}
 							reruns={story.ci_reruns}
 							failures={story.ci_failures}
-							log={{ project, load: loadRunLog }}
+							log={log}
 						/>
 					)}
 				</div>
+				<div className={styles.side}>
+					<TheBranch story={story} copy={copy} />
+				</div>
 			</div>
-		</>
+		</TechnicalFold>
 	);
 }
 
 /** The feature's own key among what is under way on its page; each card's
- * is cardKey's. */
+ * is cardUnderWay's. */
 const FEATURE = "feature";
 
 /** A card's key among what is under way on the feature's page, which its
  * decisions' send backs share. */
-const cardKey = (number: number) => `card/${number}`;
-
-/** The states in which the feature is the owner's turn, its merge card in
- * attention. */
-const MINE = ["ready", "waiting_for_owner"];
+const cardUnderWay = (number: number) => `card/${number}`;
 
 /** "n things", or "1 thing". */
 function count(n: number, one: string, many = `${one}s`): string {
@@ -500,107 +465,6 @@ function count(n: number, one: string, many = `${one}s`): string {
  * offered, otherwise the commit its branch is at; null without either. */
 function headOf(story: FeatureStory): string | null {
 	return story.merge?.head_commit ?? story.branch?.commit ?? null;
-}
-
-/** The merge card's tiles: CI on the head, the review of the whole feature,
- * and the decisions its cards marked for the owner. Merging is offered only
- * once CI passed on the head, so an offer, or a merge made, is CI passing. */
-function mergeTiles(story: FeatureStory): Tile[] {
-	const head = headOf(story);
-	const ci: Tile =
-		story.merge !== null
-			? {
-					label: "CI",
-					tone: "done",
-					status: "Passed",
-					line: `on ${short(story.merge.head_commit)}`,
-				}
-			: story.state === "merged"
-				? {
-						label: "CI",
-						tone: "done",
-						status: "Passed",
-						line: head === null ? "before the merge" : `on ${short(head)}`,
-					}
-				: {
-						label: "CI",
-						tone: "idle",
-						status: "Not passed",
-						line: "merging waits for it",
-					};
-	const newest = story.reviews[0];
-	const review: Tile =
-		newest === undefined
-			? {
-					label: "The review of the whole feature",
-					tone: "idle",
-					status: "Not reviewed",
-					line: "not yet",
-				}
-			: {
-					label: "The review of the whole feature",
-					...toned(verdictWord(newest.verdict)),
-					line: `${newest.current ? "covers the head" : "an older commit"} · ${
-						newest.findings.filter((finding) => finding.blocking).length
-					} open`,
-				};
-	const all = story.cards.flatMap((card) => card.decisions);
-	const answered = all.filter((decision) => decision.answer !== null).length;
-	const decisions: Tile =
-		all.length === 0
-			? {
-					label: "Decisions for you",
-					tone: "done",
-					status: "None",
-					line: "none marked for you",
-				}
-			: {
-					label: "Decisions for you",
-					tone: answered < all.length ? "needs-you" : "done",
-					status: `${answered} of ${all.length} answered`,
-					line: "below",
-				};
-	return [ci, review, decisions];
-}
-
-/** A verdict's word and tone as a tile's status and tone. */
-function toned({ word, tone }: { word: string; tone: StatusTone }): {
-	status: string;
-	tone: StatusTone;
-} {
-	return { status: word, tone };
-}
-
-/** The story with the decision's answer as kept. */
-function answered(
-	story: FeatureStory | null | undefined,
-	decision: Decision,
-	kept: DecisionAnswer,
-): FeatureStory | null | undefined {
-	if (!story) return story;
-	return {
-		...story,
-		cards: story.cards.map((card) => ({
-			...card,
-			decisions: card.decisions.map((each) =>
-				each.run_id === decision.run_id && each.position === decision.position
-					? { ...each, answer: kept }
-					: each,
-			),
-		})),
-	};
-}
-
-/** Whether the feature, as read, shows the decision answered. */
-function answeredIn(story: FeatureStory, decision: Decision): boolean {
-	return story.cards.some((card) =>
-		card.decisions.some(
-			(each) =>
-				each.run_id === decision.run_id &&
-				each.position === decision.position &&
-				each.answer !== null,
-		),
-	);
 }
 
 /** The branch: its name in mono, when it is watched and the command that
@@ -945,166 +809,69 @@ function CardLink({ project, card }: { project: string; card: FeatureCard }) {
 	);
 }
 
-/** One decision. Open, an inset: its card's number and title in mono, what
- * was chosen in body large, the alternative and why, the reviewer's view,
- * and "Fine as it is" and, while its card can be sent back, "Send back #N"
- * with a comment box. Answered, one plain line: its card, what was chosen,
- * the answer as a status label and when. */
+/** One decision, a row that opens its page under Needs you, the one place
+ * it is answered: its card's number and title in mono, its question, or what
+ * was chosen for one stored without, and on the right Decide while it is
+ * open, or its answer and when. Open, an inset; answered, a plain row. */
 function DecisionRow({
+	project,
 	card,
 	decision,
-	answer,
-	sendBack,
-	link,
-	acting,
 }: {
+	project: string;
 	card: FeatureCard;
 	decision: Decision;
-	answer: () => Promise<void>;
-	/** Sends its card back with the owner's comment; null while the card
-	 * cannot be sent back. */
-	sendBack: ((comment: string) => Promise<void>) | null;
-	link: LinkState;
-	/** How the page acts, which follows the send back until the decision
-	 * shows its answer. */
-	acting: Acting<FeatureStory>;
 }) {
-	const lineId = useId();
-	const [busy, setBusy] = useState(false);
-	const [failed, setFailed] = useState(false);
-	const [writing, setWriting] = useState(false);
-	// Its send back shares its card's key, so a send back of the card, from
-	// here or its row, locks the other.
-	const on = cardKey(card.number);
-	const what = `decision/${decision.run_id}/${decision.position}`;
-	const mine = pressed(acting.doing(on), what);
-	const line = linkLine(link);
-	const of = `#${card.number} · ${card.title}`;
-	if (decision.answer) {
-		const word =
-			decision.answer.answer === "sent_back"
-				? "Sent back"
-				: decision.answer.answer === "merged"
-					? "Confirmed by merging"
-					: "Fine as it is";
-		return (
-			<li className={own.answered}>
-				<span className={own.cardLine}>{of}</span>
-				<span className={own.answeredLine}>
-					<span className={own.answeredChosen}>
-						<Inline text={decision.chosen} />
-					</span>
-					<Status tone="done">{word}</Status>
-					<span className={own.when}>
-						answered{" "}
-						<time dateTime={decision.answer.answered_at}>
-							{DATE_TIME.format(new Date(decision.answer.answered_at))}
-						</time>
-					</span>
-				</span>
-			</li>
-		);
-	}
+	const page = itemPath(
+		decisionKey(project, card.number, decision.run_id, decision.position),
+	);
+	const answer = decision.answer;
 	return (
-		<li className={own.decision}>
-			<span className={own.cardLine}>{of}</span>
-			<p className={own.chosen}>
-				<Inline text={decision.chosen} />
-			</p>
-			{decision.alternative.trim() === "" ? null : (
-				<p className={own.because}>
-					Instead of <Inline text={decision.alternative} />
-				</p>
-			)}
-			{decision.why.trim() === "" ? null : (
-				<p className={own.because}>
-					Because <Inline text={decision.why} />
-				</p>
-			)}
-			<p className={own.because}>
-				<span className={styles.mark}>Reviewer:</span>{" "}
-				{decision.reviewer_view === null ? (
-					"gave no view on it."
-				) : (
-					<Inline text={decision.reviewer_view} />
-				)}
-			</p>
-			{failed ? (
-				<p className={styles.error} role="alert">
-					{NOT_ANSWERED}
-				</p>
-			) : null}
-			<SaidLine said={acting.said(on, what)} />
-			{writing && sendBack !== null ? (
-				<CommentBox
-					label={`What should the developer change in #${card.number}?`}
-					busyLabel={SENDING_BACK}
-					locked={mine.locked}
-					cancel={() => setWriting(false)}
-					send={async (comment) => {
-						const sent = await acting.act(on, {
-							what,
-							number: card.number,
-							words: SENDING_BACK,
-							request: () => sendBack(comment),
-							shows: (read) => answeredIn(read, decision),
-							toast: `Sent back #${card.number}`,
-						});
-						if (sent) setWriting(false);
-						return sent;
-					}}
-				/>
-			) : (
-				<div className={own.actions}>
-					<Button
-						kind="secondary"
-						busy={busy}
-						busyLabel="Saving…"
-						disabled={mine.busy}
-						aria-label={`Fine as it is: #${card.number}, ${decision.chosen}`}
-						onClick={async () => {
-							setBusy(true);
-							setFailed(false);
-							try {
-								await answer();
-							} catch {
-								setFailed(true);
-							} finally {
-								setBusy(false);
-							}
-						}}
-					>
-						Fine as it is
-					</Button>
-					{sendBack === null ? null : (
-						<Button
-							kind="secondary"
-							busy={mine.busy}
-							busyLabel={mine.busyLabel}
-							disabled={busy || link !== "linked" || mine.locked}
-							aria-label={`Send back #${card.number}: ${decision.chosen}`}
-							aria-describedby={line === null ? undefined : lineId}
-							onClick={() => setWriting(true)}
-						>
-							Send back #{card.number}
-						</Button>
+		<li>
+			<a
+				className={answer === null ? own.decision : own.answered}
+				href={page}
+				onClick={(event) => {
+					if (plainClick(event)) {
+						event.preventDefault();
+						navigate(page);
+					}
+				}}
+			>
+				<span className={own.cardLine}>
+					#{card.number} · {card.title}
+				</span>
+				<span className={own.answeredLine}>
+					<span className={answer === null ? own.chosen : own.answeredChosen}>
+						<Inline text={headingOf(decision)} />
+					</span>
+					{answer === null ? (
+						<Status tone="needs-you">Decide</Status>
+					) : (
+						<>
+							<Status tone="done">
+								{ANSWER_WORDS[answer.answer] ?? "Kept"}
+							</Status>
+							<span className={own.when}>
+								answered{" "}
+								<time dateTime={answer.answered_at}>
+									{DATE_TIME.format(new Date(answer.answered_at))}
+								</time>
+							</span>
+						</>
 					)}
-				</div>
-			)}
-			{sendBack === null || line === null ? null : (
-				<p id={lineId} className={styles.sub}>
-					{line}
-				</p>
-			)}
+				</span>
+			</a>
 		</li>
 	);
 }
 
-/** Why commenting as the owner cannot be done now, or null; nothing while
- * the link's state is still being read. */
-function linkLine(link: LinkState): string | null {
-	return link === "none" ? UNLINKED : link === "needs_relink" ? EXPIRED : null;
-}
+/** An answer's word on its row. */
+const ANSWER_WORDS: Record<string, string> = {
+	fine: "Kept",
+	sent_back: "Sent back",
+	merged: "Confirmed by merging",
+};
 
 /**
  * The Cards panel: how many landed of those counted, an ignored card and the
@@ -1130,7 +897,7 @@ function CardsPanel({
 }) {
 	const lineId = useId();
 	const [writing, setWriting] = useState<number | null>(null);
-	const line = linkLine(link);
+	const line = linkHeld(link);
 	const counted = cards.filter(countsTowardItsFeature);
 	const landed = counted.filter((card) => card.state === "done").length;
 	const progress = `${landed} of ${counted.length} landed`;
@@ -1162,22 +929,18 @@ function CardsPanel({
 				) : null}
 				<ol className={own.rows} aria-label="Cards of the feature">
 					{cards.map((card) => {
-						const on = cardKey(card.number);
+						const on = cardUnderWay(card.number);
 						const mine = pressed(acting.doing(on), "send-back");
 						return (
 							<CardRow
 								key={card.number}
 								project={project}
 								card={card}
-								canPress={
-									link === "linked" && writing !== card.number && !mine.locked
-								}
-								busyLabel={
-									mine.busy && writing !== card.number
-										? mine.busyLabel
-										: undefined
-								}
-								lineId={line === null ? undefined : lineId}
+								link={link}
+								heldId={lineId}
+								busy={mine.busy && writing !== card.number}
+								busyLabel={mine.busyLabel}
+								locked={writing === card.number || mine.locked}
 								open={() => {
 									acting.forget(on, "send-back");
 									setWriting(card.number);
@@ -1186,7 +949,7 @@ function CardsPanel({
 								<SaidLine said={acting.said(on, "send-back")} />
 								{writing !== card.number ? null : (
 									<CommentBox
-										label={`What should the developer change in #${card.number}?`}
+										label={SEND_BACK_PROMPT}
 										busyLabel={SENDING_BACK}
 										locked={mine.locked}
 										cancel={() => setWriting(null)}
@@ -1225,21 +988,26 @@ function CardsPanel({
 function CardRow({
 	project,
 	card,
-	canPress,
+	link,
+	heldId,
+	busy,
 	busyLabel,
-	lineId,
+	locked,
 	open,
 	children,
 }: {
 	project: string;
 	card: FeatureCard;
-	/** Whether Send back can be pressed now. */
-	canPress: boolean;
-	/** What Send back says while its send back is under way, such as
-	 * "Updating…"; nothing otherwise. */
+	/** The owner's GitHub link, which Send back needs. */
+	link: LinkState;
+	/** The line saying why Send back cannot be pressed. */
+	heldId: string;
+	/** Whether its send back is under way, and what Send back says then,
+	 * such as "Updating…". */
+	busy: boolean;
 	busyLabel?: string;
-	/** The line saying why Send back cannot be pressed, when there is one. */
-	lineId?: string;
+	/** Whether another action holds Send back, or its box is open. */
+	locked: boolean;
 	/** Opens the comment box under the row. */
 	open: () => void;
 	children?: ReactNode;
@@ -1263,17 +1031,16 @@ function CardRow({
 				<span className={own.rowEnd}>
 					<Status tone={tone}>{word}</Status>
 					{card.can_send_back ? (
-						<Button
+						<SendBackButton
 							kind="ghost"
-							busy={busyLabel !== undefined}
+							link={link}
+							heldId={heldId}
+							label={`Send back #${card.number}`}
+							busy={busy}
 							busyLabel={busyLabel}
-							disabled={busyLabel === undefined && !canPress}
-							aria-label={`Send back #${card.number}`}
-							aria-describedby={lineId}
-							onClick={open}
-						>
-							Send back
-						</Button>
+							locked={locked}
+							onPress={open}
+						/>
 					) : null}
 				</span>
 			</div>

@@ -15,7 +15,7 @@ namespace DevFlow.Projects;
 /// <param name="Summary">How it is doing, computed as it is listed.</param>
 public sealed record ListedProject(Guid Id, long InstallationId, long RepositoryId, string Owner, string Name, DateTimeOffset CreatedAt, DateTimeOffset? LastReadAt, DateTimeOffset? PausedAt, ProjectSummary Summary);
 
-/// <summary>How a project is doing, for its card on the Projects tab, computed from what Dev flow
+/// <summary>How a project is doing, for its card on the Projects page, computed from what Dev flow
 /// stored and never stored itself. See "Projects" in devflow/docs/devflow-architecture.md.</summary>
 /// <param name="Cards">Its cards, counted by group, <see cref="ProjectSummaries.Groups"/>.</param>
 /// <param name="Workers">Its workers' health.</param>

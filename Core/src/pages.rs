@@ -1,6 +1,6 @@
 //! The core's own HTML: askama templates in templates/, checked at compile
-//! time and escaped by default, through one base layout, and the one asset
-//! the core serves, its stylesheet. The nav bar and the design files every
+//! time and escaped by default, through one base layout, and the two assets
+//! the core serves, its stylesheet and Home's one script. The nav bar and the design files every
 //! page links are served by the proxy from design/. No build step, see
 //! "The core's frontend" in docs/core-architecture.md.
 
@@ -12,6 +12,10 @@ use std::sync::LazyLock;
 const STYLESHEET: &str = include_str!("../assets/core.css");
 
 static STYLESHEET_ETAG: LazyLock<HeaderValue> = LazyLock::new(|| etag_of(STYLESHEET));
+
+const HOME_SCRIPT: &str = include_str!("../assets/home.js");
+
+static HOME_SCRIPT_ETAG: LazyLock<HeaderValue> = LazyLock::new(|| etag_of(HOME_SCRIPT));
 
 // A strong validator from an asset's contents, so a browser checking back
 // gets 304 until the file changes and the new one at once after.
@@ -67,6 +71,17 @@ pub async fn stylesheet(headers: HeaderMap) -> Response {
         STYLESHEET,
         "text/css; charset=utf-8",
         &STYLESHEET_ETAG,
+    )
+}
+
+/// `GET /assets/home.js`, the one script of Home, which reads the page again
+/// when the person comes back to it.
+pub async fn home_script(headers: HeaderMap) -> Response {
+    asset(
+        &headers,
+        HOME_SCRIPT,
+        "text/javascript; charset=utf-8",
+        &HOME_SCRIPT_ETAG,
     )
 }
 
@@ -214,6 +229,33 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(header::IF_NONE_MATCH, "\"stale\"".parse().unwrap());
         assert_eq!(stylesheet(headers).await.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn homes_script_is_served_with_a_validator() {
+        let response = home_script(HeaderMap::new()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/javascript; charset=utf-8"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+        let etag = response.headers()[header::ETAG].clone();
+        assert_ne!(etag, *STYLESHEET_ETAG);
+        let script = body(response).await;
+        // It reloads on coming back, a minute after it was drawn, and never
+        // on a timer while the person looks at it.
+        assert!(script.contains("visibilitychange"), "{script}");
+        assert!(script.contains("60_000"), "{script}");
+        assert!(!script.contains("setInterval"), "{script}");
+        assert!(!script.contains("setTimeout"), "{script}");
+
+        let mut headers = HeaderMap::new();
+        headers.insert(header::IF_NONE_MATCH, etag);
+        assert_eq!(
+            home_script(headers).await.status(),
+            StatusCode::NOT_MODIFIED
+        );
     }
 
     #[test]

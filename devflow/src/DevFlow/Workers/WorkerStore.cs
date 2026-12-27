@@ -22,7 +22,21 @@ namespace DevFlow.Workers;
 /// <param name="SlotKind">Its slot's kind, <c>worker</c> or <c>setup</c>.</param>
 /// <param name="SlotNumber">Its slot's number among the project's slots of that kind on the
 /// machine.</param>
-public sealed record Worker(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTimeOffset FirstSeenAt, DateTimeOffset LastSeenAt, string? Rebuild, string MachineName, string SlotKind, int SlotNumber);
+/// <param name="Run">The run it holds under way, its project's page saying it works on it; null
+/// when it holds none, and is free or on hold.</param>
+/// <param name="Doing">Its state by <see cref="Jobs.WorkerStates"/>, as Home says it: the state of
+/// its slot's last worker; null for an older worker of the same slot, which said hello there
+/// before it.</param>
+public sealed record Worker(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTimeOffset FirstSeenAt, DateTimeOffset LastSeenAt, string? Rebuild, string MachineName, string SlotKind, int SlotNumber, WorkerRun? Run, Jobs.WorkerDoing? Doing = null);
+
+/// <summary>A run a worker holds under way, as its project's page names it.</summary>
+/// <param name="Kind">The run's kind, <c>build</c>, <c>review</c>, <c>fix</c>, a feature's, a
+/// <c>check</c> or a setup's.</param>
+/// <param name="CardNumber">The card it is for, null for a feature's run, a check or a
+/// setup's.</param>
+/// <param name="FeatureNumber">The feature it is for, null for a card's run, a check or a
+/// setup's.</param>
+public sealed record WorkerRun(string Kind, int? CardNumber, int? FeatureNumber);
 
 /// <summary>A slot of the project's, the place of one of its workers on a machine, and how it
 /// stands there as the machine program last reported it.</summary>
@@ -42,7 +56,7 @@ public sealed record SlotStatus(Guid Id, string MachineName, string Kind, int Nu
 /// commit; null before it has been read, or when the default branch has none.</param>
 /// <param name="Workers">Every worker that has said hello whose slot is still there, by when it
 /// first did.</param>
-/// <param name="Slots">Every slot of the project, wanted or not, by machine in the Machines tab's
+/// <param name="Slots">Every slot of the project, wanted or not, by machine in the Machines page's
 /// order, then kind and number, with how each stands on its machine.</param>
 /// <param name="Held">Why the project hands out no work whichever worker asks, the first that
 /// applies: <c>all_paused</c> when its user paused everything, <c>paused</c> when its user paused
@@ -294,10 +308,15 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
                 $"""
                 SELECT w.id AS Id, w.name AS Name, w.recipe_version AS RecipeVersion, w.base_image AS BaseImage,
                        w.first_seen_at AS FirstSeenAt, w.last_seen_at AS LastSeenAt, {RebuildSql},
-                       m.name AS MachineName, s.kind AS SlotKind, s.number AS SlotNumber
+                       m.name AS MachineName, s.kind AS SlotKind, s.number AS SlotNumber,
+                       r.kind AS RunKind, r.card_number AS RunCard, r.feature_number AS RunFeature
                 FROM workers w JOIN projects p ON p.id = w.project_id
                 JOIN worker_slots s ON s.id = w.slot_id
                 JOIN machines m ON m.id = s.machine_id
+                LEFT JOIN LATERAL (
+                    SELECT u.kind, u.card_number, u.feature_number FROM runs u
+                    WHERE u.project_id = w.project_id AND u.worker_id = w.id AND u.finished_at IS NULL
+                    ORDER BY u.started_at DESC LIMIT 1) r ON true
                 WHERE w.project_id = @projectId
                 ORDER BY w.first_seen_at, w.id
                 """,
@@ -317,7 +336,7 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
                 cancellationToken: cancellationToken));
             return new WorkerList(
                 project.RecipeVersion,
-                [.. rows.Select(row => new Worker(row.Id, row.Name, row.RecipeVersion, row.BaseImage, GitHubLink.Utc(row.FirstSeenAt), GitHubLink.Utc(row.LastSeenAt), row.Rebuild, row.MachineName, row.SlotKind, row.SlotNumber))],
+                [.. rows.Select(row => new Worker(row.Id, row.Name, row.RecipeVersion, row.BaseImage, GitHubLink.Utc(row.FirstSeenAt), GitHubLink.Utc(row.LastSeenAt), row.Rebuild, row.MachineName, row.SlotKind, row.SlotNumber, row.RunKind is null ? null : new WorkerRun(row.RunKind, row.RunCard, row.RunFeature)))],
                 [.. slots],
                 project.Held,
                 Budget: BudgetHold.Of(budget),
@@ -331,7 +350,7 @@ public sealed class WorkerStore(UserDb database, TimeProvider time)
         return now.AddTicks(-(now.Ticks % 10));
     }
 
-    private sealed record Row(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTime FirstSeenAt, DateTime LastSeenAt, string? Rebuild, string MachineName, string SlotKind, int SlotNumber);
+    private sealed record Row(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTime FirstSeenAt, DateTime LastSeenAt, string? Rebuild, string MachineName, string SlotKind, int SlotNumber, string? RunKind, int? RunCard, int? RunFeature);
 
     private sealed record SeenRow(string? Rebuild, bool Wanted);
 

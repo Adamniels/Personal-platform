@@ -6,39 +6,51 @@
  * without the bar, such as login, gets the page container alone.
  *
  * On desktop body is the shell, the window's full width: padded --page-pad
- * on every side and, on the left, by the rail's width and a gap either side
- * of it. nav.js fixes the rail to the window in that room, --page-pad from
- * its left edge; the element, in the page's flow, is the top bar, so it runs
- * from right of the rail to --page-pad from the window's right edge. The
- * page container centres itself in the room beside the rail.
- * On phone body keeps room for the tab bar at the bottom, and the top bar
- * and the content have --page-pad at their sides. All of it is held before
- * /design/nav.js runs, so nothing moves when the bar draws. The bar's own
- * look is in nav.js, see section 3 of DESIGN.md.
+ * on every side and, on the left, by the menu's width as well. nav.js fixes
+ * the menu to the window in that room, from its top to its bottom and flush
+ * with its left edge, and the element itself takes no room in the page's
+ * flow, so the page starts at the top of the window with its own path and
+ * title. The page container centres itself in the room beside the menu.
+ * On phone body keeps room for the tab bar at the bottom, and the content has
+ * --page-pad at its sides; on a page of a part with pages the element is the
+ * select of its pages, at the top. All of it is held before /design/nav.js
+ * runs, so nothing moves when the menu draws. The menu's own look is in
+ * nav.js, see section 3 of DESIGN.md.
  *
  * It also holds the page container of section 2, which a page opts into by
  * class, and its headings.
  */
 
-/* The top bar's height, held before the script renders it. */
+/* The element is in the page's flow, and holds nothing there but the
+   phone's select of a part's pages, whose room is held below. */
 platform-nav {
   display: block;
-  min-height: var(--top-bar-h);
 }
 
-/* Desktop: the whole window, with the rail's room on the left. */
+/* Desktop: the whole window, with the menu's room on the left. */
 body:has(> platform-nav) {
   box-sizing: border-box;
   margin: 0;
   padding: var(--page-pad) var(--page-pad) var(--page-pad)
-    calc(var(--rail-w) + 2 * var(--page-pad));
+    calc(var(--menu-w) + var(--page-pad));
 }
 
-/* Phone: no rail, and the page ends that far above the bottom edge, so the
+/* Phone: no menu, and the page ends that far above the bottom edge, so the
    tab bar fixed there covers nothing. */
 @media (max-width: 639.98px) {
   body:has(> platform-nav) {
     padding: 0 0 calc(var(--tab-bar-h) + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* A page of a part with pages, Dev flow, Review and Memory, carries the
+     flag sections: at the top nav.js draws the select of the part's pages,
+     --page-pad, its label's line and --space-1 above a field --control-h
+     high, and that room is held here before the script runs. */
+  platform-nav[sections] {
+    min-height: calc(
+      var(--page-pad) + var(--text-caption-line) + var(--space-1) +
+        var(--control-h)
+    );
   }
 }
 
@@ -55,7 +67,7 @@ body:has(> platform-nav) {
 }
 
 /* Inside the shell the shell holds the content column's sides and the
-   container its width, centred in the room beside the rail, so on desktop
+   container its width, centred in the room beside the menu, so on desktop
    the container adds no sides of its own. */
 body:has(> platform-nav) .page {
   padding: var(--space-4) 0 var(--space-6);
@@ -76,12 +88,74 @@ body:has(> platform-nav) .page {
   margin: 0;
 }
 
-/* The page title, one per page. */
+/* The page title, one per page: a page of the menu's name, 40 on 40, and 34
+   on 34 on phone. */
 :where(.page) :where(h1) {
   font-size: var(--text-display-size);
   line-height: var(--text-display-line);
   letter-spacing: var(--tracking-display);
   margin-bottom: var(--space-6);
+}
+
+/* The title of a thing somebody wrote a title for, a card, a feature, a
+   topic: the interface font at 600, as it was written, since a long title in
+   capitals is hard to read, 26 on 32, and 22 on 28 on phone, at most
+   --item-title-max wide where there is room. A page opts in by class,
+   <h1 class="item-title">; PageHeader in @platform/ui draws the same. */
+:where(.page) :where(h1.item-title) {
+  max-width: var(--item-title-max);
+  font-family: var(--font-ui);
+  font-size: var(--text-item-size);
+  line-height: var(--text-item-line);
+  letter-spacing: normal;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+/* The path above the title of a page deeper than the menu reaches, for a
+   page with no React, such as the core's pages under Settings: the same look
+   as PageHeader's in @platform/ui, links with "/" between them, the current
+   page last, in small text, wrapping rather than cut. The markup is
+   <nav class="page-path" aria-label="Where you are"><ol><li><a>…</a></li>
+   <li aria-current="page"><span class="slash" aria-hidden="true">/</span>…</li></ol></nav>. */
+.page-path {
+  margin: 0 0 var(--space-1);
+}
+
+.page-path ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+}
+
+.page-path li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.page-path .slash {
+  margin: 0 var(--space-2);
+  color: var(--text-3);
+}
+
+.page-path a {
+  border-radius: var(--radius-xs);
+  color: var(--info);
+}
+
+.page-path a:hover {
+  color: var(--text);
+}
+
+.page-path a:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 :where(.page) :where(h2) {

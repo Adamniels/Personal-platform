@@ -14,7 +14,7 @@
 
   /* Colour: surfaces */
   --bg: #F1F2F4;            /* app ground behind everything */
-  --surface: #FFFFFF;       /* cards, rail, top bar, dialogs, fields */
+  --surface: #FFFFFF;       /* cards, menu, tab bar, dialogs, fields */
   --surface-2: #F3F4F6;     /* inset blocks inside cards, hover rows */
   --surface-3: #E6E8EC;     /* badges, meter tracks, sprite tiles */
   --border: #E2E4E9;        /* card outlines and dividers */
@@ -41,7 +41,7 @@
   --danger-soft: #FBE4E1;   /* error pill and destructive button fill */
   --focus: #2B55C7;         /* focus ring */
 
-  /* Elevation. Cards, the rail and the top bar use a 1px border and no shadow. */
+  /* Elevation. Cards, the menu and the tab bar use a 1px border and no shadow. */
   --shadow-1: 0 2px 8px rgba(17, 19, 23, 0.10);   /* menus, toasts */
   --shadow-2: 0 16px 40px rgba(17, 19, 23, 0.18); /* dialogs, sheets */
 
@@ -51,7 +51,8 @@
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
   /* Type scale: size / line height. Minimum text size is 12px. */
-  --text-display-size: 88px;  --text-display-line: 76px;  /* heading font. The page title, one per page */
+  --text-display-size: 40px;  --text-display-line: 40px;  /* heading font. The title of a page in the menu, one per page */
+  --text-item-size: 26px;     --text-item-line: 32px;     /* ui font, 600, as written. The title of a thing somebody titled */
   --text-hero-size: 48px;     --text-hero-line: 44px;     /* heading font. The current thing inside a card */
   --text-h2-size: 26px;       --text-h2-line: 25px;       /* heading font. Sections in notes, specs, dialogs */
   --text-num-xl-size: 112px;  --text-num-xl-line: 92px;   /* ui font, 300. The one number a card is about */
@@ -89,13 +90,13 @@
   /* Sizes */
   --control-h: 40px;     /* buttons, fields, selects, segments */
   --row-h: 44px;         /* table and list rows */
-  --rail-w: 76px;        /* the nav rail on desktop */
-  --top-bar-h: 56px;     /* the top bar */
+  --menu-w: 240px;       /* the menu on desktop, from the top of the window to its bottom */
   --tab-bar-h: 72px;     /* the bottom tab bar on phone */
   --content-max: 1232px; /* the content column, centred */
   --page-pad: 16px;      /* padding around the page shell */
   --card-pad: 20px;      /* padding inside a card */
   --reading-max: 68ch;   /* notes, lessons, briefings */
+  --item-title-max: 32ch; /* an item's title, per line, where there is room */
   --input-font-size: 14px;
 
   /* Focus ring: outline: var(--focus-ring); outline-offset: var(--focus-offset); */
@@ -168,7 +169,8 @@
     --row-h: 48px;
     --card-pad: 16px;
     --input-font-size: 16px;
-    --text-display-size: 60px;  --text-display-line: 54px;
+    --text-display-size: 34px;  --text-display-line: 34px;
+    --text-item-size: 22px;     --text-item-line: 28px;
     --text-num-xl-size: 88px;   --text-num-xl-line: 74px;
     --text-num-l-size: 56px;    --text-num-l-line: 48px;
   }

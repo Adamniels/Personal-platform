@@ -9,6 +9,9 @@
     -->
     <UseMicrosoftTestingPlatformRunner>false</UseMicrosoftTestingPlatformRunner>
     <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+    <!-- A test a card names may be named with underscores, so its name reads as the sentence it
+         checks. -->
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />

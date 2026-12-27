@@ -11,8 +11,9 @@ import type { ActionsApi } from "./actions";
 import { UNLINKED } from "./actions";
 import { ApiError } from "./api/client";
 import { App } from "./app";
+import { choose } from "./inbox.testing";
 import type { Status } from "./status";
-import { RUN_AGAIN } from "./stopped-card";
+import { HINT, HINT_NEEDED, RUN_AGAIN } from "./stopped-card";
 import type {
 	FailingProjectItem,
 	StoppedCardItem,
@@ -113,6 +114,9 @@ function list(
 		failing_projects: failingProjects,
 		setup_projects: [],
 		setup_runs: [],
+		feature_decisions: [],
+		steps: [],
+		later: [],
 		decisions: [],
 	};
 }
@@ -192,11 +196,15 @@ function primaries(within_: ReturnType<typeof within>) {
 		.filter((button: HTMLElement) => /primary/.test(button.className));
 }
 
-/** The tab, once the Stopped group is in its queue; its first item is
- * open. */
+/** The page, once the stopped item is a row of its list, Stopped its word,
+ * and its first item opened from it, on its own page. */
 async function stoppedTab() {
-	const tab = within(screen.getByRole("tabpanel"));
-	await tab.findByRole("region", { name: "Stopped" });
+	const tab = within(screen.getByRole("main"));
+	const queue = await tab.findByRole("navigation", { name: "The queue" });
+	await within(queue).findAllByText("Stopped");
+	const [first] = within(queue).getAllByRole("link");
+	if (first) fireEvent.click(first);
+	await tab.findByRole("navigation", { name: "Where you are" });
 	return tab;
 }
 
@@ -234,7 +242,7 @@ describe("a stopped card", () => {
 		expect(card.queryByRole("button", { name: "Merge" })).toBeNull();
 	});
 
-	test("a stopped card shows why on a danger inset and Comment to run again as the primary", async () => {
+	test("a stopped card shows why on a danger inset, the hint, and Run again as the primary", async () => {
 		open(list([stopped()]));
 
 		const group = await stoppedTab();
@@ -243,39 +251,36 @@ describe("a stopped card", () => {
 		const why = within(card).getByText(REASON).parentElement as HTMLElement;
 		expect(why.className).toMatch(/danger/);
 		expect(within(why).getByText("Why it stopped")).toBeTruthy();
-		// The comment is the one primary; pressing it opens the box and its
-		// Send, as today, and Send takes its place as the primary.
-		const comment = within(card).getByRole("button", { name: RUN_AGAIN });
-		await waitFor(() => expect(comment).toHaveProperty("disabled", false));
-		expect(comment.className).toMatch(/primary/);
+		// The hint is in view, and Run again is the one primary, waiting for
+		// it and saying so, since a comment is what runs it again.
+		expect(within(card).getByLabelText(HINT)).toBeTruthy();
+		const again = within(card).getByRole("button", { name: RUN_AGAIN });
+		expect(again.className).toMatch(/primary/);
 		expect(
 			within(card)
 				.getAllByRole("button")
 				.filter((button) => /primary/.test(button.className)),
 		).toHaveLength(1);
-		fireEvent.click(comment);
-		expect(
-			within(card).getByLabelText("A comment runs it again."),
-		).toBeTruthy();
-		expect(within(card).queryByRole("button", { name: RUN_AGAIN })).toBeNull();
-		const send = within(card).getByRole("button", { name: "Send" });
-		expect(send.className).toMatch(/primary/);
-		expect(
-			within(card)
-				.getAllByRole("button")
-				.filter((button) => /primary/.test(button.className)),
-		).toHaveLength(1);
+		await waitFor(() =>
+			expect(within(card).getByText(HINT_NEEDED)).toBeTruthy(),
+		);
+		expect(again).toHaveProperty("disabled", true);
+		fireEvent.change(within(card).getByLabelText(HINT), {
+			target: { value: "Leave the sorting out." },
+		});
+		expect(again).toHaveProperty("disabled", false);
 	});
 
-	test("Comment to run again posts the owner's comment on the card, and the list is read again", async () => {
+	test("Run again posts the hint as the owner's comment on the card, and the list is read again", async () => {
 		const { sendBackCard } = open(list([stopped()]), { after: list([]) });
 
 		const group = await stoppedTab();
-		fireEvent.click(group.getByRole("button", { name: RUN_AGAIN }));
-		fireEvent.change(group.getByLabelText("A comment runs it again."), {
+		fireEvent.change(group.getByLabelText(HINT), {
 			target: { value: "Leave the sorting out." },
 		});
-		fireEvent.click(group.getByRole("button", { name: "Send" }));
+		const again = group.getByRole("button", { name: RUN_AGAIN });
+		await waitFor(() => expect(again).toHaveProperty("disabled", false));
+		fireEvent.click(again);
 
 		await waitFor(() =>
 			expect(sendBackCard).toHaveBeenCalledWith(
@@ -288,7 +293,9 @@ describe("a stopped card", () => {
 			await screen.findByText("Commented on #12; it runs again"),
 		).toBeTruthy();
 		await waitFor(() =>
-			expect(screen.queryByRole("region", { name: "Stopped" })).toBeNull(),
+			expect(
+				screen.queryByRole("navigation", { name: "The queue" }),
+			).toBeNull(),
 		);
 	});
 
@@ -317,7 +324,7 @@ describe("a stopped card", () => {
 });
 
 describe("a card or a feature stopped by me", () => {
-	test("a card stopped by me offers Run again and Drop, not a comment", async () => {
+	test("a card stopped by me offers Run again and Drop the card, no hint", async () => {
 		const { dropCard, sendBackCard, runCardAgain, loadWaiting } = open(
 			list([mine()]),
 			{ after: list([]) },
@@ -328,8 +335,7 @@ describe("a card or a feature stopped by me", () => {
 			group.getByRole("article", { name: "Show the empty state" }),
 		);
 		expect(card.getByText("Stopped by you")).toBeTruthy();
-		expect(card.queryByRole("button", { name: RUN_AGAIN })).toBeNull();
-		expect(card.queryByLabelText("A comment runs it again.")).toBeNull();
+		expect(card.queryByLabelText(HINT)).toBeNull();
 		expect(card.queryByText("Why it stopped")).toBeNull();
 		expect(card.queryByRole("button", { name: "Merge" })).toBeNull();
 		const run = card.getByRole("button", { name: "Run again" });
@@ -339,7 +345,7 @@ describe("a card or a feature stopped by me", () => {
 		).toBe("https://github.com/Adamniels/Fodr/issues/12");
 
 		// Drop asks first, and sends nothing until it is confirmed.
-		const drop = card.getByRole("button", { name: "Drop" });
+		const drop = card.getByRole("button", { name: "Drop the card" });
 		await waitFor(() => expect(drop).toHaveProperty("disabled", false));
 		fireEvent.click(drop);
 		const dialog = within(screen.getByRole("dialog", { name: "Drop #12?" }));
@@ -373,7 +379,11 @@ describe("a card or a feature stopped by me", () => {
 		await waitFor(() =>
 			expect(loadWaiting.mock.calls.length).toBeGreaterThan(reads),
 		);
-		expect(await screen.findByText("Nothing waits for you")).toBeTruthy();
+		// Gone from the list, its page offers the way back to it.
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Back to the list" }),
+		);
+		expect(await screen.findByText("Nothing needs you")).toBeTruthy();
 	});
 
 	test("a card of a feature I stopped offers Run again and no Drop", async () => {
@@ -384,7 +394,7 @@ describe("a card or a feature stopped by me", () => {
 			group.getByRole("article", { name: "Show the empty state" }),
 		);
 		expect(card.getByRole("button", { name: "Run again" })).toBeTruthy();
-		expect(card.queryByRole("button", { name: "Drop" })).toBeNull();
+		expect(card.queryByRole("button", { name: "Drop the card" })).toBeNull();
 	});
 
 	test("without a usable link, Drop is disabled and says why, and Run again is not", async () => {
@@ -395,7 +405,7 @@ describe("a card or a feature stopped by me", () => {
 			group.getByRole("article", { name: "Show the empty state" }),
 		);
 		await waitFor(() => expect(card.getByText(UNLINKED)).toBeTruthy());
-		expect(card.getByRole("button", { name: "Drop" })).toHaveProperty(
+		expect(card.getByRole("button", { name: "Drop the card" })).toHaveProperty(
 			"disabled",
 			true,
 		);
@@ -444,7 +454,7 @@ describe("a card or a feature stopped by me", () => {
 				.getByRole("link", { name: /Open the feature/ })
 				.getAttribute("href"),
 		).toBe(`/devflow/projects/${PROJECT}/features/38`);
-		expect(feature.queryByRole("button", { name: "Drop" })).toBeNull();
+		expect(feature.queryByRole("button", { name: /^Drop/ })).toBeNull();
 		const run = feature.getByRole("button", { name: "Run again" });
 		expect(primaries(feature)).toEqual([run]);
 
@@ -457,27 +467,29 @@ describe("a card or a feature stopped by me", () => {
 });
 
 describe("a project that cannot run its cards", () => {
-	test("shows under Stopped with its message, counted with the stopped cards", async () => {
+	test("is a row that says Stopped, with its message, beside the stopped cards", async () => {
 		open(list([stopped()], [failing()]));
 
-		const group = await stoppedTab();
+		// A row each, beside the stopped card, both Stopped.
+		const queue = await screen.findByRole("navigation", { name: "The queue" });
+		await waitFor(() =>
+			expect(within(queue).getAllByText("Stopped")).toHaveLength(2),
+		);
 		const project = within(
-			group.getByRole("article", {
-				name: "Dev flow cannot run Fodr's cards: Claude Code is not logged in with the token",
-			}),
+			await choose(
+				"Dev flow cannot run Fodr's cards: Claude Code is not logged in with the token",
+			),
 		);
 		expect(project.getByText("Cannot run")).toBeTruthy();
 		expect(
 			project.getByText(/6 runs in a row failed outside their cards/),
 		).toBeTruthy();
-		const heading = screen.getByRole("heading", { name: /Stopped/ });
-		expect(heading.textContent).toContain("2");
 	});
 
 	test("alone, the list is not empty", async () => {
 		open(list([], [failing()]));
 
 		expect(await stoppedTab()).toBeTruthy();
-		expect(screen.queryByText("Nothing waits for you")).toBeNull();
+		expect(screen.queryByText("Nothing needs you")).toBeNull();
 	});
 });

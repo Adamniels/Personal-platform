@@ -89,7 +89,7 @@ jobs again once, and its Merge in Dev flow is offered only on the commit everyth
 while Dev flow still checks it, runs CI again or brings its base in, it is in progress, not his.
 One whose CI failed for good waits with why and no Merge: he can run CI again on GitHub, which
 makes Dev flow check it again, send it back, or merge it on GitHub himself.
-What waits shows on Dev flow's "Waiting for you", where he merges it or sends it back with a
+What waits shows on Dev flow's "Needs you", where he merges it or sends it back with a
 comment, which starts a fix round. A whole feature always waits for him, since he merges every
 feature into `main`.
 

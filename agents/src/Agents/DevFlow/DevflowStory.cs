@@ -22,6 +22,11 @@ internal static class DevflowStory
 
     private static string? S(JsonNode? node, string key) => node?[key] is JsonValue value ? (string?)value : null;
 
+    /// <summary>", asked as 'the question'", the decision's question as the agent wrote it, or
+    /// nothing for one stored before decisions had one.</summary>
+    internal static string Asked(JsonNode decision) =>
+        S(decision, "question") is { Length: > 0 } question ? $", asked as {Said(question)}" : "";
+
     private static long? L(JsonNode? node, string key) => node?[key] is JsonValue value ? (long?)value : null;
 
     private static bool B(JsonNode? node, string key) => node?[key] is JsonValue value && (bool)value;
@@ -110,7 +115,7 @@ internal static class DevflowStory
             foreach (var decision in Each(card, "decisions"))
             {
                 var answer = decision["answer"] is JsonObject answered ? $"answered {S(answered, "answer")} on {Time(answered["answered_at"])}" : "not answered yet";
-                text.Append(CultureInfo.InvariantCulture, $"   A decision marked for the owner, {answer}: chose {Said(S(decision, "chosen"))} over {Said(S(decision, "alternative"))}, because {Said(S(decision, "why"))}");
+                text.Append(CultureInfo.InvariantCulture, $"   A decision marked for the owner, {answer}{Asked(decision)}: chose {Said(S(decision, "chosen"))} over {Said(S(decision, "alternative"))}, because {Said(S(decision, "why"))}");
                 if (S(decision, "reviewer_view") is { } view)
                 {
                     text.Append(CultureInfo.InvariantCulture, $"; the reviewer's view: {Said(view)}");
@@ -267,7 +272,7 @@ internal static class DevflowStory
         var decisions = Each(report, "decisions").ToList();
         foreach (var decision in decisions)
         {
-            text.Append(CultureInfo.InvariantCulture, $"   A decision{(B(decision, "for_owner") ? " marked for the owner" : "")}: chose {Said(S(decision, "chosen"))} over {Said(S(decision, "alternative"))}, because {Said(S(decision, "why"))}.\n");
+            text.Append(CultureInfo.InvariantCulture, $"   A decision{(B(decision, "for_owner") ? " marked for the owner" : "")}{Asked(decision)}: chose {Said(S(decision, "chosen"))} over {Said(S(decision, "alternative"))}, because {Said(S(decision, "why"))}.\n");
         }
 
         if (decisions.Count == 0)

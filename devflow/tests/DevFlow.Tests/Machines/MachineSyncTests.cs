@@ -223,7 +223,7 @@ public sealed class MachineSyncTests
         var project = await routes.Project(user, repository: 9001, name: "Fodr");
         await WorkerStore.RecipeRead(routes.Door, user, project, Recipe, Ct);
         var (mini, miniKey) = await Slots.Machine(routes, user, "mac-mini");
-        // Enrolled a second later, so the Machines tab's order, by when each enrolled, puts it
+        // Enrolled a second later, so the Machines page's order, by when each enrolled, puts it
         // second; on the frozen clock the two would tie and fall to their ids.
         routes.Time.Advance(TimeSpan.FromSeconds(1));
         var (box, boxKey) = await Slots.Machine(routes, user, "build-box");
@@ -254,7 +254,7 @@ public sealed class MachineSyncTests
             Assert.Equal(["id", "machine_name", "kind", "number", "wanted", "state", "problem"], slot.Select(pair => pair.Key));
         }
 
-        // By machine as the Machines tab orders them, then kind and number.
+        // By machine as the Machines page orders them, then kind and number.
         Assert.Equal(
             [
                 (first.ToString(), "mac-mini", 1, "running", null),

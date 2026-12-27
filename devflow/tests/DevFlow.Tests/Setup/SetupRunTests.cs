@@ -542,7 +542,7 @@ public sealed class SetupRunTests
         await Stop(jobs, stop);
 
         // Stopped before its pull request opened, by any of them: nothing is handed out, no pull
-        // request is opened, and it shows on its step and on "Waiting for you" with why.
+        // request is opened, and it shows on its step and on "Needs you" with why.
         Assert.Equal(StatusCodes.Status204NoContent, (await jobs.Next(SetupWorker)).Response.StatusCode);
         await Tend(jobs);
         Assert.DoesNotContain(jobs.Fake.Writes(Jobs.User), write => write.Kind == "pull_request");
@@ -671,7 +671,7 @@ public sealed class SetupRunTests
         Assert.DoesNotContain(jobs.Fake.Writes(Jobs.User), write => write.Kind == "merge");
         Assert.Equal("waiting_for_owner", (await Setup(jobs)).State);
 
-        // On "Waiting for you", under Setup, counted.
+        // On "Needs you", under Setup, counted.
         var waiting = JsonNode.Parse(await Harness.Body(await jobs.Routes.App.Get("/devflow/api/waiting", Contract.Token)))!;
         var listed = Assert.Single(waiting["setup_runs"]!.AsArray())!;
         Assert.Equal(jobs.Project.ToString(), (string)listed["project_id"]!);

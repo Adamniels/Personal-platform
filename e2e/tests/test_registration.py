@@ -24,6 +24,6 @@ def test_register_then_log_in(
     page.fill("[name=password]", password)
     page.click("button[type=submit]")
     expect(page).to_have_url(f"{base_url}/")
-    expect(page.get_by_role("heading", name="Platform")).to_be_visible()
+    expect(page.get_by_role("heading", name="Home")).to_be_visible()
 
     capture(page, "front-signed-in")

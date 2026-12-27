@@ -122,7 +122,7 @@ function renderProjects(
 	return actions;
 }
 
-describe("the projects on the Projects tab", () => {
+describe("the projects on the Projects page", () => {
 	test("the heading says Projects, with Connect a repository as the view's one primary", async () => {
 		renderProjects({ projects: [PLATFORM] });
 
@@ -261,7 +261,7 @@ describe("the projects on the Projects tab", () => {
 			[noWorker, "No worker yet, so no card can run.", "Set up a worker"],
 			[
 				held,
-				"No work is handed out until you give your Claude login on the Projects tab.",
+				"No work is handed out until you give your Claude login on the Projects page.",
 				"Open the project",
 			],
 			[

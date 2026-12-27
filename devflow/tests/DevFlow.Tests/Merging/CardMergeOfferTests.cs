@@ -17,7 +17,7 @@ namespace DevFlow.Tests.Merging;
 
 /// <summary>
 /// A card comes to the owner only when Dev flow has nothing left to do with it, and its Merge is
-/// offered, on "Waiting for you", on the board and by the merge route alike, only when everything
+/// offered, on "Needs you", on the board and by the merge route alike, only when everything
 /// that must pass, CI among it, has passed on exactly the commit it names, by
 /// <see cref="CardMergeOffers"/>. Against real Postgres and the fake code host. See "The merge
 /// check" and "What waits" in devflow/README.md.
@@ -26,7 +26,7 @@ public sealed class CardMergeOfferTests
 {
     private static CancellationToken Ct => Jobs.Jobs.Ct;
 
-    /// <summary>The cards on "Waiting for you".</summary>
+    /// <summary>The cards on "Needs you".</summary>
     internal static async Task<List<JsonObject>> Waiting(Jobs.Jobs jobs) =>
         [.. (await Built.Get(jobs, "/devflow/api/waiting")).Body!["cards"]!.AsArray().Select(card => card!.AsObject())];
 
@@ -247,7 +247,7 @@ public sealed class CardMergeOfferTests
         Assert.Empty(list!["cards"]!.AsArray());
         Assert.Equal(0, (int)list["count"]!);
         Assert.False((bool)(await Built.Get(jobs, "/devflow/api/attention")).Body!["attention"]!);
-        Assert.Equal(0, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["waiting"]!);
+        Assert.Equal(0, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["needs"]!["count"]!);
 
         var placed = await OnTheBoard(jobs);
         Assert.Equal("in_progress", (string)placed["column"]!);

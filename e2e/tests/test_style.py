@@ -13,7 +13,14 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import VIEWPORTS, capture, log_in, register, register_and_log_in
+from conftest import (
+    VIEWPORTS,
+    capture,
+    expect_menu_drawn,
+    log_in,
+    register,
+    register_and_log_in,
+)
 from look import (
     assert_active_is_inverted,
     assert_headings_are_capitals,
@@ -225,28 +232,34 @@ def test_the_home_page_cards_follow_the_card_rule(
     register_and_log_in(page, invite_code, base_url)
     use_theme(page, theme)
 
+    # A fresh account has nothing due, so Review is in the plain frame.
     card = page.get_by_role("article").filter(
-        has=page.get_by_role("heading", name="Canary", level=2)
+        has=page.get_by_role("heading", name="Review", level=2)
     )
     expect(card).to_have_count(1)
     assert_card_frame(page, card)
     look = style(card)
     assert look["padding"] == [resolve(page, "--card-pad", "padding-top")] * 4
+    assert look["gap"] == resolve(page, "--space-4", "row-gap")
 
-    # The card row: a wrapping flex row, each card 340px at its basis.
-    row = page.locator(".cards").evaluate(
-        """cards => {
-            const style = getComputedStyle(cards);
-            const card = getComputedStyle(cards.firstElementChild);
-            return [style.display, style.flexWrap, style.rowGap, card.flexBasis,
-                    card.flexGrow, card.flexShrink];
+    # The first row: a grid of Needs you, wide, then Review, narrow, apart by
+    # --space-4.
+    row = page.locator(".home-row").evaluate(
+        """row => {
+            const style = getComputedStyle(row);
+            return [style.display, style.columnGap,
+                    [...row.children].map(child => child.querySelector("h2").textContent)];
         }"""
     )
     gap = resolve(page, "--space-4", "row-gap")
-    assert row == ["flex", "wrap", gap, "340px", "1", "1"]
-    assert look["gap"] == resolve(page, "--space-4", "row-gap")
+    assert row == ["grid", gap, ["Needs you", "Review"]]
+    needs = page.get_by_role("article").filter(
+        has=page.get_by_role("heading", name="Needs you", level=2)
+    )
+    assert needs.bounding_box()["width"] > card.bounding_box()["width"] * 1.5
 
-    # The title is the card's label: plain text in the UI font, not a link.
+    # The title is the card's label: plain text in the UI font, not a link,
+    # and no arrow beside it: the menu and the card's action open the part.
     heading = card.get_by_role("heading", level=2)
     title = style(heading)
     assert first_family(title["fontFamily"]) == "Inter"
@@ -255,32 +268,20 @@ def test_the_home_page_cards_follow_the_card_rule(
     assert title["color"] == resolve(page, "--text-2", "color")
     assert title["textTransform"] == "none"
     expect(heading.get_by_role("link")).to_have_count(0)
+    expect(page.locator("main .open")).to_have_count(0)
 
-    # On its right, the arrow link that opens the feature: a 36px circle.
-    arrow = card.get_by_role("link", name="Open Canary", exact=True)
-    expect(arrow).to_have_attribute("href", "/canary")
-    look = style(arrow)
-    assert look["height"] == 36
-    assert arrow.bounding_box()["width"] == 36
-    full = resolve(page, "--radius-full", "border-top-left-radius")
-    assert look["radii"] == [full] * 4
-    assert look["background"] == resolve(page, "--surface-2", "background-color")
-    assert look["color"] == resolve(page, "--text-2", "color")
-    title_box = heading.bounding_box()
-    arrow_box = arrow.bounding_box()
-    assert arrow_box["x"] >= title_box["x"] + title_box["width"]
-    # Flush with the card's padding on the right, inside its 1px border.
-    card_box = card.bounding_box()
-    inner_right = card_box["x"] + card_box["width"] - 1 - px(page, "--card-pad")
-    assert abs(arrow_box["x"] + arrow_box["width"] - inner_right) <= 1
+    # Start review, with nothing due, is there and disabled, in faint text.
+    start = card.get_by_role("button", name="Start review")
+    expect(start).to_be_disabled()
+    assert style(start)["color"] == resolve(page, "--text-3", "color")
 
-    # A feature the core could not reach. The e2e stack cannot take canary
+    # A feature the core could not reach. The e2e stack cannot take a feature
     # away from one test, so the placeholder is the markup the core renders
     # for it, which Core/tests/front_page.rs pins, added to the real page.
-    page.locator(".cards").evaluate(
-        """cards => cards.insertAdjacentHTML("beforeend",
-            '<article class="card unavailable"><h2>Desk</h2>'
-            + '<p>Desk could not be reached.</p></article>')"""
+    page.locator(".home-row").evaluate(
+        """row => row.insertAdjacentHTML("afterend",
+            '<div class="cards"><article class="card unavailable"><h2>Desk</h2>'
+            + '<p>Desk could not be reached.</p></article></div>')"""
     )
     placeholder = page.get_by_role("article").filter(
         has=page.get_by_role("heading", name="Desk", level=2)
@@ -310,17 +311,26 @@ def test_the_home_page_cards_follow_the_card_rule(
     assert line["color"] == resolve(page, "--text-2", "color")
 
 
-def test_core_pages_name_their_crumb(page: Page, invite_code: str, base_url: str):
+def test_core_pages_name_no_crumb(page: Page, invite_code: str, base_url: str):
+    """Each of the core's pages says where it is itself, under Settings with
+    its path; none names a crumb for the menu, which draws none."""
     register_and_log_in(page, invite_code, base_url)
-    crumb = page.locator("platform-nav .crumb")
-    for path, name in [
-        ("/settings/password", "Settings / Password"),
-        ("/settings/agents", "Settings / Agents"),
-        ("/auth/logout", "Log out"),
-        ("/", "Home"),
+    nav = page.locator("platform-nav")
+    where = page.get_by_role("main").get_by_role("navigation", name="Where you are")
+    for path, said in [
+        ("/settings/password", "Settings/Change password"),
+        ("/settings/agents", "Settings/Agent keys"),
+        ("/settings", None),
+        ("/auth/logout", None),
+        ("/", None),
     ]:
         open_page(page, path)
-        expect(crumb).to_have_text(name)
+        assert nav.get_attribute("crumb") is None, path
+        expect(page.locator("platform-nav .crumb")).to_have_count(0)
+        if said is None:
+            expect(where).to_have_count(0)
+        else:
+            expect(where).to_have_text(said)
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -404,28 +414,6 @@ def test_a_card_that_needs_you_has_one_accent_border(
     assert look["borderStyles"] == ["solid"] * 4
     assert look["borderColors"] == [resolve(page, "--accent-border", "color")] * 4
     assert look["boxShadow"] == "none"
-
-
-@pytest.mark.parametrize("theme", THEMES)
-def test_the_cards_rows_are_label_and_value(
-    page: Page, invite_code: str, base_url: str, theme: str
-):
-    card = review_card_with_cards_due(page, invite_code, base_url)
-    use_theme(page, theme)
-
-    rows = card.get_by_role("listitem")
-    expect(rows).to_have_count(1)
-    border = resolve(page, "--border", "color")
-    for row in rows.all():
-        look = style(row)
-        assert look["height"] == 36
-        assert look["borderWidths"] == ["0px", "0px", "1px", "0px"]
-        assert look["borderColors"][2] == border
-        name = style(row.locator(".name"))
-        assert name["color"] == resolve(page, "--text-2", "color")
-        number = style(row.locator(".number"))
-        assert first_family(number["fontFamily"]) == "JetBrains Mono"
-        assert number["color"] == resolve(page, "--text", "color")
 
 
 def test_every_core_page_has_one_primary_button_at_most(
@@ -519,7 +507,14 @@ def test_canary_page_uses_the_platform_values(
     heading = style(page.get_by_role("heading", name="Canary", level=1))
     assert first_family(heading["fontFamily"]) == "Barlow Condensed"
     assert heading["fontSize"] == resolve(page, "--text-display-size", "font-size")
+    # The title of a page in the menu, 40 on 40, and 34 on 34 on a phone; see
+    # "Page header" in section 2 of design/DESIGN.md.
+    assert (heading["fontSize"], heading["lineHeight"]) == ("40px", "40px")
     assert heading["fontWeight"] == "600"
+    page.set_viewport_size(VIEWPORTS["phone"])
+    small = style(page.get_by_role("heading", name="Canary", level=1))
+    assert (small["fontSize"], small["lineHeight"]) == ("34px", "34px")
+    page.set_viewport_size(VIEWPORTS["desktop"])
 
     account = style(page.get_by_role("main").locator("code"))
     assert first_family(account["fontFamily"]) == "JetBrains Mono"
@@ -616,7 +611,7 @@ def test_the_core_pages_follow_the_look(
     register_and_log_in(page, invite_code, base_url)
     for name, path in SIGNED_IN_PAGES.items():
         open_page(page, path)
-        expect(page.get_by_role("navigation").first).to_be_visible()
+        expect_menu_drawn(page)
         assert_the_look(page, name)
 
     # The front page with a card that needs the person.
@@ -648,5 +643,5 @@ def test_each_page_in_each_theme(
     expect(page).to_have_url(f"{base_url}/")
     for name, path in {**SIGNED_IN_PAGES, "canary": "/canary"}.items():
         open_page(page, path)
-        expect(page.get_by_role("navigation").first).to_be_visible()
+        expect_menu_drawn(page)
         shoot(name)

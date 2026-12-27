@@ -39,6 +39,11 @@
       "items": {
         "type": "object",
         "properties": {
+          "question": {
+            "type": "string",
+            "pattern": "^\\S[^\\r\\n]*\\?$",
+            "maxLength": 120
+          },
           "chosen": {
             "type": "string"
           },
@@ -53,6 +58,7 @@
           }
         },
         "required": [
+          "question",
           "chosen",
           "alternative",
           "why",

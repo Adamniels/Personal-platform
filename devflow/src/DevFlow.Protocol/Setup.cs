@@ -81,30 +81,36 @@ public sealed partial record SetupReport(
     /// <summary>The setup report's JSON Schema, written from this type with <see cref="Json"/>:
     /// every object closed, every field required, and nothing nullable but
     /// <c>proposed.check_minutes</c>, an integer or null.</summary>
-    public static JsonObject Schema() => Form.Schema<SetupReport>("Dev flow's setup report");
+    public static JsonObject Schema()
+    {
+        var schema = Form.Schema<SetupReport>("Dev flow's setup report");
+        ReportDecision.AskQuestion(schema["properties"]!["decisions"]!);
+        return schema;
+    }
 
     /// <summary>
     /// Reads <paramref name="report"/> as a setup report. False, with <paramref name="error"/>
     /// saying what is wrong, when it is not an object; a field is missing, unknown, null or of
     /// another type; a list holds a null; the summary, the proposal's why, a path, a variable's why
-    /// or something unsettled is blank; a variable's name is not one a shell takes; or a reply's
-    /// <c>to</c> is not a label's form. This is the read a run is judged by.
+    /// or something unsettled is blank; a variable's name is not one a shell takes; a reply's
+    /// <c>to</c> is not a label's form; or a decision's <c>question</c> is missing or not a question's
+    /// form, as a card's report holds it. This is the read a run is judged by.
     /// </summary>
     public static bool TryRead(JsonElement report, [NotNullWhen(true)] out SetupReport? read, [NotNullWhen(false)] out string? error) =>
-        TryRead(report, new Dictionary<int, string>(), out read, out error);
+        TryRead(report, new Dictionary<int, string>(), stored: false, out read, out error);
 
     /// <summary>
     /// Reads a setup report as it was stored, for showing it or acting on it later, never for
     /// judging a run: as <see cref="TryRead(JsonElement, out SetupReport?, out string?)"/>, except
     /// that one stored before setup reports had <c>replies</c> reads with none, one stored before its
     /// proposal had <c>check_minutes</c> reads with null, and an old reply,
-    /// <c>{finding, answer}</c>, reads as <see cref="Report.TryReadStored"/> reads one. Nothing
+    /// <c>{finding, answer}</c>, and a decision without a question read as <see cref="Report.TryReadStored"/> reads them. Nothing
     /// stored is rewritten.
     /// </summary>
     public static bool TryReadStored(JsonElement stored, [NotNullWhen(true)] out SetupReport? read)
     {
-        var (current, old) = Form.Stored(WithCheckMinutes(stored), addReplies: true);
-        if (!TryRead(current, old, out var parsed, out _))
+        var (current, old) = Form.Stored(ReportDecision.WithQuestions(WithCheckMinutes(stored)), addReplies: true);
+        if (!TryRead(current, old, stored: true, out var parsed, out _))
         {
             read = null;
             return false;
@@ -114,7 +120,7 @@ public sealed partial record SetupReport(
         return true;
     }
 
-    private static bool TryRead(JsonElement report, IReadOnlyDictionary<int, string> old, [NotNullWhen(true)] out SetupReport? read, [NotNullWhen(false)] out string? error)
+    private static bool TryRead(JsonElement report, IReadOnlyDictionary<int, string> old, bool stored, [NotNullWhen(true)] out SetupReport? read, [NotNullWhen(false)] out string? error)
     {
         read = null;
         if (!Form.TryRead<SetupReport>(report, "setup report", out var parsed, out error))
@@ -122,7 +128,7 @@ public sealed partial record SetupReport(
             return false;
         }
 
-        error = Problem(parsed) ?? Form.ReplyProblem(parsed.Replies, old);
+        error = Problem(parsed) ?? Form.ReplyProblem(parsed.Replies, old) ?? (stored ? null : ReportDecision.QuestionProblem(parsed.Decisions));
         if (error is not null)
         {
             return false;

@@ -1,4 +1,5 @@
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -396,7 +397,15 @@ describe("in the card form", () => {
 		expect(descriptionOf(save)).toBe(message);
 		expect(screen.queryByRole("alert")).toBeNull();
 
-		fireEvent.click(screen.getByRole("tab", { name: "Decks" }));
+		// To Decks from the menu, as <platform-nav> asks.
+		act(() => {
+			window.dispatchEvent(
+				new CustomEvent("platform-nav-go", {
+					cancelable: true,
+					detail: { path: "/review/decks" },
+				}),
+			);
+		});
 		expect(
 			await within(
 				await screen.findByRole("list", { name: "Decks" }),

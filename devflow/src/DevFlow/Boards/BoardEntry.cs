@@ -97,6 +97,11 @@ public sealed record BoardEntry
     /// closed; null while neither.</summary>
     public DateTimeOffset? EndedAt { get; init; }
 
+    /// <summary>What the owner's step waits for before it can be done, in words, by
+    /// <see cref="OwnerSteps.Of"/>, which <see cref="BoardLanes.Build"/> sets; null when it can be
+    /// done now, and for everything that is no step.</summary>
+    public string? StepWaits { get; init; }
+
     /// <summary>Whether it is the owner's step: a card in <c>owner_step</c>, or an open issue, no
     /// card, carrying the owner step label.</summary>
     public bool IsOwnerStep => State == Cards.CardStore.OwnerStep || (State is null && Open && OwnerStepLabelled);

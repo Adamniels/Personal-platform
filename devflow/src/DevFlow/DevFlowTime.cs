@@ -12,7 +12,7 @@ namespace DevFlow;
 /// Time zones, the one place Dev flow reads one, and the days and wall clock times counted in them.
 /// Each user has one zone, <c>user_settings.time_zone</c>, Europe/Stockholm until they set another,
 /// an IANA id read with .NET's own <see cref="TimeZoneInfo"/>; every day Dev flow counts, the tokens
-/// per day on "Usage and history" among them, and every schedule is read in it, never in UTC or in
+/// per day on "Usage" among them, and every schedule is read in it, never in UTC or in
 /// the server's own zone. See "Days" in devflow/docs/devflow-architecture.md.
 /// </summary>
 public static partial class DevFlowTime

@@ -22,7 +22,20 @@ namespace DevFlow.Projects;
 public sealed record Project(Guid Id, long InstallationId, long RepositoryId, string Owner, string Name, DateTimeOffset CreatedAt);
 
 /// <summary>What <c>GET /devflow/api/projects</c> answers.</summary>
-public sealed record ProjectList(IReadOnlyList<ListedProject> Projects);
+public sealed record ProjectList(IReadOnlyList<ListedProject> Projects)
+{
+    /// <summary>The projects, each with its cards' <c>needs_you</c> the project's number in the list of
+    /// what needs the owner, <see cref="Reading.WaitingList.CountOf"/>, the one its board says.</summary>
+    public static ProjectList NeedingYou(IReadOnlyList<ListedProject> projects, Reading.WaitingList list)
+    {
+        ArgumentNullException.ThrowIfNull(projects);
+        ArgumentNullException.ThrowIfNull(list);
+        return new([.. projects.Select(project => project with
+        {
+            Summary = project.Summary with { Cards = project.Summary.Cards with { NeedsYou = list.CountOf(project.Id) } },
+        })]);
+    }
+}
 
 /// <summary>A repository the person can reach, and whether it is one of their projects.</summary>
 public sealed record ConnectableRepository(long Id, string Owner, string Name, bool Connected);

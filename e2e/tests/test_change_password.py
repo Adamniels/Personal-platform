@@ -1,7 +1,7 @@
-"""Changing a password while logged in, from "Change password" in the nav's
-user menu: the password changes, every other session ends, and the one it
-was changed in keeps working. See "Password reset, and changing a password" in
-Core/docs/core-architecture.md.
+"""Changing a password while logged in, from "Change password" on Settings,
+which the nav's user menu leads to: the password changes, every other
+session ends, and the one it was changed in keeps working. See "Password
+reset, and changing a password" in Core/docs/core-architecture.md.
 
 The other session's access token keeps working until it expires, so the test
 deletes that cookie, as expiry does, to see that it can no longer refresh.
@@ -12,7 +12,7 @@ import uuid
 
 from playwright.sync_api import Browser, Page, expect
 
-from conftest import capture, log_in, register
+from conftest import capture, log_in, open_settings, register
 
 ACCESS = "__Host-access"
 
@@ -30,9 +30,8 @@ def test_change_password_keeps_this_session_and_ends_the_other(
     log_in(elsewhere, email, old_password)
     expect(elsewhere).to_have_url(f"{base_url}/")
 
-    nav = page.get_by_role("navigation")
-    nav.get_by_role("button", name=email, exact=True).click()
-    nav.get_by_role("link", name="Change password", exact=True).click()
+    open_settings(page, base_url)
+    page.get_by_role("main").get_by_role("link", name="Change password").click()
 
     expect(page).to_have_url(f"{base_url}/settings/password")
     expect(page.get_by_role("heading", name="Change your password")).to_be_visible()
@@ -55,11 +54,11 @@ def test_change_password_keeps_this_session_and_ends_the_other(
     # gone, since its family was kept.
     page.goto("/")
     expect(page).to_have_url(f"{base_url}/")
-    expect(page.get_by_role("heading", name="Platform")).to_be_visible()
+    expect(page.get_by_role("heading", name="Home")).to_be_visible()
     page.context.clear_cookies(name=ACCESS)
     page.goto("/")
     expect(page).to_have_url(f"{base_url}/")
-    expect(page.get_by_role("heading", name="Platform")).to_be_visible()
+    expect(page.get_by_role("heading", name="Home")).to_be_visible()
 
     # The other cannot refresh, so without its access token it ends up
     # logging in, where the old password is refused and the new one works.

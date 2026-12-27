@@ -18,7 +18,7 @@ namespace DevFlow.Tests.Readings;
 
 /// <summary>
 /// A card read as too thin is refused: the app marks it on its issue with the attention label and
-/// one comment listing what is missing, "Waiting for you" lists it under "Refused", and a trusted
+/// one comment listing what is missing, "Needs you" lists it under "Refused", and a trusted
 /// account's edit of it, or comment on it, after the refusal reads it again, alone. Against the fake
 /// code host and a real Postgres, with the fake worker. See "Reading a card" under "Jobs" in
 /// devflow/README.md and in devflow/docs/devflow-architecture.md.
@@ -155,7 +155,7 @@ public sealed class RefusalTests
         Assert.Empty(list["stopped_cards"]!.AsArray());
         Assert.Equal((int)before!["count"]! + 1, (int)list["count"]!);
         Assert.True((bool)(await Built.Get(jobs, "/devflow/api/attention")).Body!["attention"]!);
-        Assert.Equal((int)display!["waiting"]! + 1, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["waiting"]!);
+        Assert.Equal((int)display!["needs"]!["count"]! + 1, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["needs"]!["count"]!);
 
         // Once his edit reads it again, it is no longer listed.
         jobs.Routes.Time.Advance(TimeSpan.FromMinutes(1));

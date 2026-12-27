@@ -12,7 +12,7 @@ public static class NextLink
     /// <summary>The page of the card it waits for, <see cref="NextCard.LinkCard"/>.</summary>
     public const string Card = "card";
 
-    /// <summary>"Waiting for you".</summary>
+    /// <summary>"Needs you".</summary>
     public const string WaitingForYou = "waiting_for_you";
 
     /// <summary>The card's project's page.</summary>

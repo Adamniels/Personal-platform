@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import VIEWPORTS, capture
+from conftest import SCREENSHOTS, VIEWPORTS, capture
 from look import assert_nothing_scrolls_sideways
 
 GALLERY = "/design/gallery/"
@@ -1154,6 +1154,57 @@ def test_the_empty_state_title_is_in_capitals(page: Page, theme: str):
     # The other example has no action.
     bare = region.get_by_text("Nothing in review", exact=True).locator("..")
     expect(bare.get_by_role("button")).to_have_count(0)
+
+
+def test_the_page_header_reads_its_values(page: Page, viewport: str):
+    """ "Page header" in section 2 of design/DESIGN.md: a page of the menu's
+    title in the heading font in capitals, a written title in the interface
+    font as written, the path's links with "/" between them, and on a phone
+    the actions under the title."""
+    open_gallery(page, "light")
+    region = page.get_by_role("region", name="Page header")
+    region.scroll_into_view_if_needed()
+
+    menu_title = region.get_by_role("heading", name="Profile", exact=True)
+    look = menu_title.evaluate(BOX_STYLE)
+    assert look["fontFamily"] == resolve(page, "--font-heading", "font-family")
+    assert look["fontSize"] == resolve(page, "--text-display-size", "font-size")
+    assert look["lineHeight"] == resolve(page, "--text-display-line", "line-height")
+    assert look["textTransform"] == "uppercase"
+    assert look["weight"] == "600"
+
+    item = region.get_by_role("heading", name="Compilers", exact=True)
+    look = item.evaluate(BOX_STYLE)
+    assert look["fontFamily"] == resolve(page, "--font-ui", "font-family")
+    assert look["fontSize"] == resolve(page, "--text-item-size", "font-size")
+    assert look["lineHeight"] == resolve(page, "--text-item-line", "line-height")
+    assert look["textTransform"] == "none"
+    assert look["weight"] == "600"
+    if viewport == "desktop":
+        assert (look["fontSize"], look["lineHeight"]) == ("26px", "32px")
+    else:
+        assert (look["fontSize"], look["lineHeight"]) == ("22px", "28px")
+
+    where = region.get_by_role("navigation", name="Where you are")
+    expect(where.get_by_role("link")).to_have_text(["Knowledge"])
+    expect(where.get_by_role("listitem")).to_have_text(["Knowledge", "/Compilers"])
+
+    # The actions: on the right on desktop, under the title on a phone.
+    promote = region.get_by_role("button", name="Promote").bounding_box()
+    title = item.bounding_box()
+    assert promote and title
+    if viewport == "desktop":
+        assert promote["x"] > title["x"] + title["width"]
+    else:
+        assert promote["y"] >= title["y"] + title["height"]
+
+    # A long title wraps, at most 32 characters wide, and nothing is cut.
+    long = region.get_by_role("heading", name=re.compile("^Keep the review queue"))
+    assert long.evaluate("e => e.getBoundingClientRect().height") > 32
+    assert_nothing_scrolls_sideways(page)
+
+    SCREENSHOTS.mkdir(exist_ok=True)
+    region.screenshot(path=str(SCREENSHOTS / f"gallery-page-header-{viewport}.png"))
 
 
 @pytest.mark.parametrize("theme", THEMES)

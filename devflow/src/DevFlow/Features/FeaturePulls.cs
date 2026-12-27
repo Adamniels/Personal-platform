@@ -66,7 +66,7 @@ public static class FeaturePulls
 
         var user = await transaction.Connection!.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
             """
-            UPDATE features SET state = 'merged', reason = NULL, changed_at = @now
+            UPDATE features SET state = 'merged', reason = NULL, changed_at = @now, merged_at = @now
             WHERE project_id = @projectId AND number = @feature AND pull_request_number = @pullRequest AND state NOT IN ('merged', 'closed')
             RETURNING user_id
             """,
