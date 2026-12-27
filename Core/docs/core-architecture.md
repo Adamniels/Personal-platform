@@ -308,7 +308,13 @@ away, each with its name, level, when it was made and when it was last used, "ne
 then. Making a key takes a name, a level and the current password, verified as changing the
 password verifies it, and a refused form comes back empty. The key is shown on the answer to the
 making and never again, since only its hash is kept: that answer is a `200` with
-`Cache-Control: no-store`, not a redirect, as there is nowhere to redirect the key to. Taking a key
+`Cache-Control: no-store`, not a redirect, as there is nowhere to redirect the key to. The same
+answer shows, under the key, the one line that connects Claude Code with it, `claude mcp remove
+platform --scope user 2>/dev/null; claude mcp add --transport http --scope user platform
+<origin>/mcp --header "Authorization: Bearer <key>"`, at the core's public origin, which `app`
+hands the page, with a Copy button: it holds the key, so it too is shown there only. The key alone
+stays above it, for any other client. Taking a key
+
 away asks for no password and posts to `/settings/agents/{id}/take-away`, scoped by the account.
 The page says that `everything` is only for a chat the owner sits in himself, that a copied key
 works until it is taken away, and that a token already exchanged lives at most five more minutes.
@@ -723,6 +729,13 @@ when the page becomes visible again more than a minute after it was drawn, and w
 brings it back from its cache by the back button after that long. It never reloads while the person
 looks at it, so nothing moves under them, and it does nothing else: no framework, and the page
 works without it.
+
+**The Copy button has one too, `/assets/copy.js`**, served the same way from `assets/copy.js`, and
+loaded only by the answer to making an agent key. A button with `data-copy` copies the text of the
+element it names with `navigator.clipboard.writeText` and says "Copied"; where the browser refuses,
+it says "Select and copy it", and the command stays selectable text in its `<pre>`. No inline
+script, and the page works without it.
+
 
 **Where this stops being the right tool**, written down now so it is recognised rather than
 discovered. It holds while the front page is something you read and click through. The moment you

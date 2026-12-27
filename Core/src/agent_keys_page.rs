@@ -3,7 +3,8 @@
 //! when it was made and when it was last used, a form to make one, which
 //! asks for the current password as changing it does, and a button per key
 //! to take it away, which asks for nothing. A made key is shown once, on the
-//! answer to the making, and is stored nowhere but as its hash, so no later
+//! answer to the making, with the command that connects Claude Code with it
+//! and a Copy button, and is stored nowhere but as its hash, so no later
 //! page can show it. The page takes a `Session`, which only a user's token
 //! opens, so an agent token never reaches it. See "Agent keys" in
 //! docs/core-architecture.md, and src/agent_keys.rs for the store.
@@ -11,10 +12,12 @@
 use crate::agent_keys::{self, Key, Row};
 use crate::change_password::INCORRECT_CURRENT;
 use crate::claims::Level;
+use crate::origin::PublicOrigin;
 use crate::pages::{FormError, Page};
 use crate::session::Session;
 use crate::{AppState, accounts, password, relative};
 use askama::Template;
+use axum::Extension;
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Form, Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
@@ -116,10 +119,29 @@ struct Listed {
     expired: bool,
 }
 
-/// The key just made, on the one answer that shows it.
+/// The key just made, on the one answer that shows it, and the command that
+/// connects Claude Code with it, which holds the key and so is shown only
+/// there too.
 struct Shown {
     name: String,
     key: String,
+    command: String,
+}
+
+/// The one line that connects Claude Code to the platform at `origin` with
+/// `key`, as a server called `platform` in the user's scope: the remove
+/// first, its failure where there is none silenced, and `;` rather than
+/// `&&`, so the add runs either way and a new key replaces an older one
+/// rather than adding a second server. A key is `pak_` and base64url, so
+/// nothing in it needs quoting beyond the double quotes. See "Connecting
+/// Claude Code" in agents/README.md.
+pub fn connect_command(origin: &PublicOrigin, key: &str) -> String {
+    let origin = origin.as_str();
+    format!(
+        "claude mcp remove platform --scope user 2>/dev/null; \
+         claude mcp add --transport http --scope user platform {origin}/mcp \
+         --header \"Authorization: Bearer {key}\""
+    )
 }
 
 #[derive(Template)]
@@ -227,9 +249,11 @@ async fn show(
 // redirect, since the key exists nowhere else to redirect to; `no-store`
 // keeps it out of the browser's cache and history. A refusal is 422 and the
 // form again, never filled in. `Session` comes before the form, so a request
-// without one is sent away before its body is read.
+// without one is sent away before its body is read. The origin is the
+// core's public one, which `app` hands every route of this page.
 async fn submit(
     State(state): State<AppState>,
+    Extension(origin): Extension<PublicOrigin>,
     session: Session,
     Form(form): Form<MakeForm>,
 ) -> Response {
@@ -248,6 +272,7 @@ async fn submit(
             None,
             Some(Shown {
                 name: form.name.trim().to_owned(),
+                command: connect_command(&origin, &made.key),
                 key: made.key,
             }),
         ),

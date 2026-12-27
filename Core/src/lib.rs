@@ -36,6 +36,7 @@ pub mod settings_page;
 pub mod signing_key;
 pub mod verifier;
 
+use axum::Extension;
 use axum::extract::{FromRef, State};
 use axum::{Router, routing::get};
 use cards::{Card, Home};
@@ -184,12 +185,13 @@ pub fn app(state: AppState, origin: PublicOrigin) -> Router {
         .route("/", get(root))
         .route("/assets/core.css", get(pages::stylesheet))
         .route("/assets/home.js", get(pages::home_script))
+        .route("/assets/copy.js", get(pages::copy_script))
         .merge(jwks::routes())
         .merge(nav::routes())
         .merge(registration::routes())
         .merge(reset::routes())
         .merge(change_password::routes())
-        .merge(agent_keys_page::routes())
+        .merge(agent_keys_page::routes().layer(Extension(origin.clone())))
         .merge(settings_page::routes())
         .merge(login::routes())
         .merge(refresh::routes())
