@@ -6,6 +6,7 @@ reads the request and shapes the answer. A feature is never a subject, so
 nothing here names one.
 The routes are listed in "What it serves" in Brain/README.md."""
 
+import re
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -27,7 +28,7 @@ from brain.edge import (
     open_to_agents_at,
     path_id,
 )
-from brain.errors import Refused
+from brain.errors import NotFound, Refused
 
 router = APIRouter(prefix="/brain/api")
 
@@ -68,6 +69,16 @@ class Topic(BaseModel):
     # The topic this one is read as: alias_of when it is an alias, else id.
     resolves_to: UUID
     created_at: datetime
+    # When it was retired, or null. A retired topic is left out of every list
+    # and search of topics, and read only by its id or its slug.
+    retired_at: datetime | None
+    # The agent key whose token retired it, or null when the owner's app did,
+    # or it never was; kept when it comes back.
+    retired_agent_key_id: UUID | None
+    # Whether anything is about it: an item, active or inactive, a relation
+    # that holds, an alias of it, or its being an alias. Only a topic not in
+    # use may be retired.
+    in_use: bool
 
     @classmethod
     def of(cls, topic: topics.Topic) -> Topic:
@@ -79,6 +90,9 @@ class Topic(BaseModel):
             alias_of=topic.alias_of,
             resolves_to=topic.resolves_to,
             created_at=topic.created_at,
+            retired_at=topic.retired_at,
+            retired_agent_key_id=topic.retired_agent_key_id,
+            in_use=topic.in_use,
         )
 
 
@@ -115,7 +129,8 @@ def answer(
 @router.get("/topics", response_model=list[Topic], responses=UNAUTHORIZED)
 @open_to_agents_at(Level.READ)
 async def list_topics(request: Request, claims: Claims) -> Response:
-    """Every topic the user has, aliases included, by slug."""
+    """Every topic the user has, aliases included, by slug. A retired topic
+    is left out."""
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
         found = await topics.everything(conn)
     return answer([Topic.of(topic) for topic in found])
@@ -131,7 +146,9 @@ async def list_topics(request: Request, claims: Claims) -> Response:
 @open_to_agents_at(Level.CHANGE)
 async def create_topic(request: Request, claims: Claims) -> Response:
     """A new canonical topic. A slug that is not given is made from the name;
-    one the user already has is 409."""
+    one the user already has is 409, unless its topic is retired: then that
+    topic comes back, with its id and its own name, canonical, and nothing
+    new is made."""
     body = await body_as(request, NewTopic)
     now = datetime.now(UTC)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
@@ -149,6 +166,66 @@ async def create(
     if slug is None:
         raise Refused("the name has no letters or digits to make a slug from")
     return await topics.create(conn, body.name, slug, now=now)
+
+
+@router.get(
+    "/topics/{id}",
+    response_model=Topic,
+    responses={**UNAUTHORIZED, **NOT_FOUND},
+    openapi_extra=documented(path=("id",)),
+)
+@open_to_agents_at(Level.READ)
+async def read_topic(request: Request, claims: Claims) -> Response:
+    """One topic by its id, a retired one included, which says when it was
+    retired."""
+    topic_id = path_id(request)
+    async with db.transaction(request.app.state.pool, claims.account_id) as conn:
+        topic = await topics.get(conn, topic_id)
+    if topic is None:
+        raise NotFound
+    return answer(Topic.of(topic))
+
+
+@router.get(
+    "/topics/slug/{slug}",
+    response_model=Topic,
+    responses={**UNAUTHORIZED, **NOT_FOUND},
+    openapi_extra=documented(path=("slug",)),
+)
+@open_to_agents_at(Level.READ)
+async def read_topic_by_slug(request: Request, claims: Claims) -> Response:
+    """One topic by its slug, a retired one included, which says when it was
+    retired. A slug that is not one is 404, as one the user has no topic
+    by."""
+    slug = request.path_params["slug"]
+    if re.fullmatch(topics.SLUG_PATTERN, slug) is None:
+        raise NotFound
+    async with db.transaction(request.app.state.pool, claims.account_id) as conn:
+        topic = await topics.by_slug(conn, slug)
+    if topic is None:
+        raise NotFound
+    return answer(Topic.of(topic))
+
+
+@router.post(
+    "/topics/{id}/retire",
+    status_code=204,
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **CONFLICT},
+    openapi_extra=documented(path=("id",)),
+)
+@open_to_agents_at(Level.CHANGE)
+async def retire_topic(request: Request, claims: Claims) -> Response:
+    """Retires a topic nothing is about: it is left out of every list and
+    search of topics, and stays, read by its id or slug, until anything names
+    its slug again and brings it back. Through an agent it is marked with the
+    agent's key. 409 when anything is about it, saying what: an item, active
+    or inactive, a relation that holds, an alias of it, or its being an
+    alias. One already retired is answered the same, 204."""
+    topic_id = path_id(request)
+    now = datetime.now(UTC)
+    async with db.transaction(request.app.state.pool, claims.account_id) as conn:
+        await topics.retire(conn, topic_id, now=now, agent_key_id=claims.agent_key_id)
+    return Response(status_code=204)
 
 
 @router.post(

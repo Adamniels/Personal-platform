@@ -2344,6 +2344,10 @@
             "title": "Id",
             "type": "string"
           },
+          "in_use": {
+            "title": "In Use",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -2352,6 +2356,30 @@
             "format": "uuid",
             "title": "Resolves To",
             "type": "string"
+          },
+          "retired_agent_key_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired Agent Key Id"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
           },
           "slug": {
             "title": "Slug",
@@ -2373,7 +2401,10 @@
           "state",
           "alias_of",
           "resolves_to",
-          "created_at"
+          "created_at",
+          "retired_at",
+          "retired_agent_key_id",
+          "in_use"
         ],
         "title": "Topic",
         "type": "object"
@@ -4866,7 +4897,7 @@
     },
     "/brain/api/topics": {
       "get": {
-        "description": "Every topic the user has, aliases included, by slug.",
+        "description": "Every topic the user has, aliases included, by slug. A retired topic\nis left out.",
         "operationId": "list_topics_brain_api_topics_get",
         "responses": {
           "200": {
@@ -4890,7 +4921,7 @@
         "summary": "List Topics"
       },
       "post": {
-        "description": "A new canonical topic. A slug that is not given is made from the name;\none the user already has is 409.",
+        "description": "A new canonical topic. A slug that is not given is made from the name;\none the user already has is 409, unless its topic is retired: then that\ntopic comes back, with its id and its own name, canonical, and nothing\nnew is made.",
         "operationId": "create_topic_brain_api_topics_post",
         "requestBody": {
           "content": {
@@ -4952,6 +4983,78 @@
           }
         },
         "summary": "Create Topic"
+      }
+    },
+    "/brain/api/topics/slug/{slug}": {
+      "get": {
+        "description": "One topic by its slug, a retired one included, which says when it was\nretired. A slug that is not one is 404, as one the user has no topic\nby.",
+        "operationId": "read_topic_by_slug_brain_api_topics_slug__slug__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Topic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
+          },
+          "404": {
+            "description": "Nothing of this user's at that address."
+          }
+        },
+        "summary": "Read Topic By Slug"
+      }
+    },
+    "/brain/api/topics/{id}": {
+      "get": {
+        "description": "One topic by its id, a retired one included, which says when it was\nretired.",
+        "operationId": "read_topic_brain_api_topics__id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Topic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
+          },
+          "404": {
+            "description": "Nothing of this user's at that address."
+          }
+        },
+        "summary": "Read Topic"
       }
     },
     "/brain/api/topics/{id}/broader": {
@@ -5126,6 +5229,41 @@
           }
         },
         "summary": "Add Related"
+      }
+    },
+    "/brain/api/topics/{id}/retire": {
+      "post": {
+        "description": "Retires a topic nothing is about: it is left out of every list and\nsearch of topics, and stays, read by its id or slug, until anything names\nits slug again and brings it back. Through an agent it is marked with the\nagent's key. 409 when anything is about it, saying what: an item, active\nor inactive, a relation that holds, an alias of it, or its being an\nalias. One already retired is answered the same, 204.",
+        "operationId": "retire_topic_brain_api_topics__id__retire_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries."
+          },
+          "403": {
+            "description": "An agent's token below the level this route takes. The body is plain text naming the level."
+          },
+          "404": {
+            "description": "Nothing of this user's at that address."
+          },
+          "409": {
+            "description": "It would be the user's second of something unique."
+          }
+        },
+        "summary": "Retire Topic"
       }
     },
     "/brain/api/topics/{id}/same-as": {
