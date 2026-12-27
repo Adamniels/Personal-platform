@@ -7,7 +7,7 @@ namespace DevFlow.Tests.Usage;
 /// The API key's spend in <c>GET /devflow/api/usage</c>: per project and per day of its last 30,
 /// what its runs on the key cost by Claude Code's estimate, counted by when each finished, as the
 /// daily cap counts them; and none for a day, or a project, the key was not used. Against real
-/// Postgres, through the door as the user. See "Usage and history" and "The API key" in
+/// Postgres, through the door as the user. See "Usage" and "The API key" in
 /// devflow/README.md.
 /// </summary>
 public sealed partial class UsageTests

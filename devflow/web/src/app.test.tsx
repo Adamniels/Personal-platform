@@ -153,7 +153,7 @@ describe("each page has its own name, and the menu is the way between them", () 
 		["/devflow", "Needs you"],
 		["/devflow/running", "Running now"],
 		["/devflow/projects", "Projects"],
-		["/devflow/usage", "Usage and history"],
+		["/devflow/usage", "Usage"],
 		["/devflow/machines", "Machines"],
 	])("each section has its own h1 and no tabs: %s", (address, name) => {
 		openAt(address);

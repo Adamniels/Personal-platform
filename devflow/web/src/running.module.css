@@ -1,4 +1,4 @@
-/* The "Running now" tab. Tokens only, design/DESIGN.md. */
+/* "Running now". Tokens only, design/DESIGN.md. */
 
 /* The panels in a grid, two to a row on desktop and one on a phone, as the
  * mockup's "Running now" has them. */
@@ -31,13 +31,11 @@
 	background: var(--surface);
 }
 
-/* The project's badge, the card's number and title, and the state on the
- * right, wrapping under them where the panel is narrow. */
-.header {
+/* The card's title and, under it, the project and the feature. */
+.heading {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--space-2);
+	flex-direction: column;
+	gap: var(--space-1);
 	min-width: 0;
 }
 
@@ -45,7 +43,6 @@
  * page's h2 the heading font, so this class says the face and the transform
  * outright. */
 .title {
-	flex: 1 1 200px;
 	min-width: 0;
 	margin: 0;
 	overflow-wrap: anywhere;
@@ -63,19 +60,118 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.where {
+	margin: 0;
+	overflow-wrap: anywhere;
+	color: var(--text-2);
+	font-size: var(--text-small-size);
+	line-height: var(--text-small-line);
+}
+
+/* What is done to it and for how long, on one line where it fits. */
+.doing {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+	margin: 0;
+}
+
 .state {
 	flex: none;
 }
 
-/* Who runs it, the model and the time; and the tokens: mono, hard rule 8. */
-.meta {
-	margin: 0;
-	overflow-wrap: anywhere;
+/* The time: mono, hard rule 8. */
+.time {
 	color: var(--text-2);
 	font-family: var(--font-mono);
 	font-size: var(--text-small-size);
 	line-height: var(--text-small-line);
 	font-variant-numeric: tabular-nums;
+}
+
+/* The log's fold and "Technical details" beside it, as the summary of a
+ * fold elsewhere: body weight 600 in --text-2, a chevron that turns. */
+.folds {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2) var(--space-5);
+}
+
+.fold {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-1);
+	min-height: var(--control-h);
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--text-2);
+	font: inherit;
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.fold:hover {
+	color: var(--text);
+}
+
+.fold:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+}
+
+.chevron {
+	flex: none;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	transition: transform 120ms ease;
+}
+
+.chevron[data-open="true"] {
+	transform: rotate(90deg);
+}
+
+/* "Technical details", open: the worker, the model and the tokens, each a
+ * label and its value in the mono font. */
+.details {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: var(--space-1) var(--space-4);
+	margin: 0;
+	padding: var(--space-3);
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+	font-size: var(--text-small-size);
+	line-height: var(--text-small-line);
+}
+
+.fact {
+	display: contents;
+}
+
+.fact dt {
+	color: var(--text-2);
+}
+
+.fact dd {
+	min-width: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+	color: var(--text);
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
+}
+
+.quiet {
+	color: var(--text-3);
 }
 
 .actions {
@@ -87,7 +183,7 @@
 	margin-top: auto;
 }
 
-/* "Open card", a link that looks like the ghost button of "Button" in
+/* "Open the card", a link that looks like the ghost button of "Button" in
  * section 4, since it opens an address rather than doing something. */
 .open {
 	display: inline-flex;
@@ -112,7 +208,8 @@
 	outline-offset: var(--focus-offset);
 }
 
-/* The tab: the panels, or the empty state, and "Next up" under them. */
+/* The page: the runs, or the empty state, "Next up" under them, and
+ * "Pause everything" last. */
 .running {
 	display: flex;
 	flex-direction: column;
@@ -120,11 +217,10 @@
 	min-width: 0;
 }
 
-/* The tab's header: the switch that pauses everything, at the right of the
- * column on a wide screen and across it on phone. */
-.tabHeader {
+/* "Pause everything", last on the page, with its line of explanation, as wide
+ * as that line needs on a wide screen and across the column on phone. */
+.pause {
 	display: flex;
-	justify-content: flex-end;
 	min-width: 0;
 }
 

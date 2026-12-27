@@ -150,7 +150,7 @@ PAGES = [
     # A fresh account has used nothing; the tab with a project open on its
     # feature and cards is held to the look in test_devflow.py.
     Entry(
-        "dev flow: usage and history",
+        "dev flow: usage",
         "/devflow/usage",
         True,
         text("Nothing used in the last 30 days"),

@@ -92,6 +92,7 @@ public sealed class RunningTests
         Assert.Equal((int)first["card"]!["number"]!, (int)building["card_number"]!);
         Assert.Null(building["feature_number"]);
         Assert.Equal((string)first["card"]!["title"]!, (string)building["title"]!);
+        Assert.Null(building["feature_title"]);
         Assert.Null(building["fix_round"]);
         Assert.Equal("opus", (string)building["model"]!);
         Assert.Equal(firstStarted, (DateTimeOffset)building["started_at"]!);
@@ -116,6 +117,24 @@ public sealed class RunningTests
         var refused = await jobs.Routes.App.Get(Path);
         Assert.Equal(StatusCodes.Status401Unauthorized, refused.Response.StatusCode);
         Assert.Equal("", await Harness.Body(refused));
+    }
+
+    [Fact]
+    public async Task ACardOfAFeatureSaysItsFeature()
+    {
+        await using var jobs = await Jobs.Start([
+            FeatureJobs.Parent(10, "Find your way around", [11]),
+            FeatureJobs.Sub(11, "Running now in plain words"),
+        ]);
+
+        var job = await jobs.Job();
+        Assert.Equal(11, (int)job["card"]!["number"]!);
+
+        // The card's title, and under it the feature's, which a card on its own has none of.
+        var run = (await List(jobs))["runs"]!.AsArray().Single()!;
+        Assert.Equal(11, (int)run["card_number"]!);
+        Assert.Equal("Running now in plain words", (string)run["title"]!);
+        Assert.Equal("Find your way around", (string)run["feature_title"]!);
     }
 
     [Fact]

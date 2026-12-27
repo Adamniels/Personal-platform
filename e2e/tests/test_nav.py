@@ -675,7 +675,7 @@ PARTS_WITH_PAGES = [
             "Needs you",
             "Running now",
             "Projects",
-            "Usage and history",
+            "Usage",
             "Machines",
         ],
         ("Running now", "/devflow/running"),

@@ -95,7 +95,7 @@ def test_each_devflow_page_has_its_address(page: Page, invite_code: str, base_ur
         ("/devflow/projects", "Projects", "No project connected yet"),
         ("/devflow/running", "Running now", "Nothing is running"),
         ("/devflow", "Needs you", "Nothing needs you"),
-        ("/devflow/usage", "Usage and history", None),
+        ("/devflow/usage", "Usage", None),
         ("/devflow/machines", "Machines", "No machine yet"),
     ]:
         page.goto(path)
@@ -4258,7 +4258,7 @@ def _running_panel(page: Page, number: int, title: str) -> Locator:
     return page.get_by_role("article", name=f"#{number} {title}")
 
 
-def test_running_now_shows_the_log(
+def test_running_now_opens_and_closes_a_log(
     page: Page,
     invite_code: str,
     base_url: str,
@@ -4378,28 +4378,46 @@ def test_running_now_shows_the_log(
         expect_page_count(page, "/devflow/running", "Running now", 2)
         sharing = _running_panel(page, SHARING, SHARING_TITLE)
         decks = _running_panel(page, DECKS, DECKS_TITLE)
+        # Each run says its card, its project, what is done to it and for how
+        # long; its log and the technical parts are folded, closed.
         expect(sharing.get_by_text("Building")).to_be_visible()
-        expect(sharing.get_by_text("devflow-fake-worker")).to_be_visible()
+        expect(sharing.get_by_text("Personal-platform", exact=True)).to_be_visible()
+        expect(sharing.get_by_text(re.compile(r"^for \d"))).to_be_visible()
+        expect(sharing.get_by_role("log")).to_have_count(0)
+        expect(sharing.get_by_text("devflow-fake-worker")).to_have_count(0)
+        expect(sharing.get_by_role("link", name="Open the card")).to_be_visible()
+        _looks_right(page)
+        capture(page, "running-now")
+
+        # The worker, its id, the model and the tokens are under Technical
+        # details.
+        decks.get_by_role("button", name="Technical details").click()
+        expect(decks.get_by_text("platform-2")).to_be_visible()
+        expect(decks.get_by_text("85 k", exact=True)).to_be_visible()
+        expect(decks.get_by_text("2.1 M", exact=True)).to_be_visible()
+
+        # A log opened shows its lines, and a line the fake's run posts now
+        # arrives while it is open.
+        decks_log = decks.get_by_role("log", name=f"Log of #{DECKS}")
+        decks.get_by_role("button", name="Show the log").click()
+        expect(decks_log.get_by_text("Tests: 12 passed, 1 failed")).to_be_visible()
+        sharing.get_by_role("button", name="Show the log").click()
         sharing_log = sharing.get_by_role("log", name=f"Log of #{SHARING}")
         expect(
             sharing_log.get_by_text("Reading the card and the code it touches.")
         ).to_be_visible()
-        expect(decks.get_by_text("platform-2")).to_be_visible()
-        expect(decks.get_by_text("85 k tokens · 2.1 M cache reads")).to_be_visible()
-        expect(
-            decks.get_by_role("log", name=f"Log of #{DECKS}").get_by_text(
-                "Tests: 12 passed, 1 failed"
-            )
-        ).to_be_visible()
-
-        # A line the fake's run posts now arrives while the page is open.
         log(run, FAKE_WORKER, [line(4, "text", "Writing the failing test first.")])
         expect(
             sharing_log.get_by_text("Writing the failing test first.")
         ).to_be_visible()
-
         _looks_right(page)
-        capture(page, "devflow-running-now")
+        page.evaluate("window.scrollTo(0, 0)")
+        capture(page, "running-now-log")
+
+        # Closed again, the log goes; the other stays open.
+        sharing.get_by_role("button", name="Hide the log").click()
+        expect(sharing.get_by_role("log")).to_have_count(0)
+        expect(decks_log).to_be_visible()
 
         # Stop now asks first; then the panel says it is stopping.
         sharing.get_by_role("button", name="Stop now").click()
@@ -4595,12 +4613,14 @@ def test_next_up_says_why(
     expect(no_worker).to_have_attribute("href", f"/devflow/projects/{fodr}")
     if viewport == "desktop":
         expect(table.get_by_role("columnheader")).to_have_text(
-            ["Card", "Project", "State", "Why it is not running"]
+            ["Card", "Project", "What it waits for"]
         )
     else:
-        # On a phone a list: the card, its project and state, then why.
+        # On a phone a list: the card, its project, then what it waits for.
         expect(table.get_by_role("columnheader")).to_have_text(["Card"])
-        expect(table.get_by_text("fodr · To read").filter(visible=True)).to_be_visible()
+        expect(
+            table.get_by_text("fodr", exact=True).filter(visible=True)
+        ).to_be_visible()
 
     _looks_right(page)
     capture(page, "devflow-next-up")
@@ -9349,8 +9369,10 @@ def test_usage_and_history(
 
     # The page, at its own address, over the last 30 days.
     page.goto("/devflow/usage")
-    expect(page.get_by_role("heading", level=1)).to_have_text("Usage and history")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Usage")
     expect(page.get_by_label("Period")).to_have_value("30d")
+    show_tokens = page.get_by_role("switch", name="Show tokens")
+    expect(show_tokens).not_to_be_checked()
 
     # The project's table, closed, then open with its feature, which opens into
     # its cards and its own runs, the reading among them.
@@ -9365,19 +9387,41 @@ def test_usage_and_history(
     expect(rows.nth(4)).to_contain_text("#62 Close a landed card's issue")
     expect(rows.nth(5)).to_contain_text("The feature's own runs")
 
-    # Tokens by the one definition, cache reads beside them: the feature its
-    # cards' and its own together, each card its own runs, the build and its
-    # review for the first.
+    # Runs, agent time, fix rounds and sent back; no tokens until they are
+    # asked for.
+    expect(table).not_to_contain_text("25,210")
+    if viewport == "desktop":
+        expect(table.get_by_role("columnheader")).to_have_text(
+            ["Name", "Runs", "Agent time", "Fix rounds", "Sent back"]
+        )
+        expect(rows.nth(3).get_by_role("cell").nth(1)).to_have_text("2")
+    else:
+        expect(rows.nth(3)).to_contain_text("2 runs")
+    expect(page.get_by_text("Runs per day").first).to_be_visible()
+    _looks_right(page)
+    page.get_by_role("heading", level=1).hover()
+    capture(page, "usage")
+
+    # Tokens by the one definition, cache reads beside them, once shown: the
+    # feature its cards' and its own together, each card its own runs, the
+    # build and its review for the first. The browser remembers the switch.
+    show_tokens.click()
+    expect(show_tokens).to_be_checked()
+    page.reload()
+    expect(show_tokens).to_be_checked()
+    table.locator("tbody tr").first.get_by_role("button").click()
+    table.get_by_role("button", name="Open #60 The feature's branch").click()
+    expect(page.get_by_text("Tokens per day").first).to_be_visible()
     expect(rows.nth(2)).to_contain_text("26,210")
     expect(rows.nth(2)).to_contain_text("512,870")
     expect(rows.nth(3)).to_contain_text("25,210")
     expect(rows.nth(3)).to_contain_text("512,870")
     expect(rows.nth(4)).to_contain_text("1,000")
     if viewport == "desktop":
-        # Runs, then agent time, on desktop each in its own column.
+        # Runs, agent time, then tokens, on desktop each in its own column.
         cells = rows.nth(3).get_by_role("cell")
         expect(cells.nth(1)).to_have_text("2")
-        expect(cells.nth(4)).to_have_text("25,210")
+        expect(cells.nth(3)).to_have_text("25,210")
     else:
         # On a phone, each row's numbers fold under its name.
         expect(rows.nth(3)).to_contain_text("2 runs")
@@ -9400,7 +9444,7 @@ def test_usage_and_history(
     assert _axe_violations(page) == []
     # The pointer off the rows, on the page's title, so no row shows hovered.
     page.get_by_role("heading", level=1).hover()
-    capture(page, "devflow-usage")
+    capture(page, "devflow-usage-tokens")
 
     # The period is in the address, and the last 7 days still has them.
     page.get_by_label("Period").select_option("7d")
@@ -9411,10 +9455,10 @@ def test_usage_and_history(
 def test_tokens_per_day(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
-    """Under each project's table on Usage and history, its tokens per day
-    over the last 30 days: two projects with a month of use, each day's
-    tokens shown on hover and from the keyboard. See "Usage and history" in
-    devflow/README.md."""
+    """Under each project's table on Usage, its runs per day over the last 30
+    days, and its tokens while "Show tokens" is on: two projects with a month
+    of use, each day's tokens shown on hover and from the keyboard. See
+    "Usage" in devflow/README.md."""
     register_and_log_in(page, invite_code, base_url)
     world = one_repository()
     add_issue(world, 61, "Make the feature's branch", labels=["devflow"])
@@ -9513,6 +9557,11 @@ def test_tokens_per_day(
     page.goto("/devflow/usage")
     platform_table = page.get_by_role("region", name="Usage of Personal-platform")
     expect(platform_table).to_be_visible()
+    # The bars count runs until the page shows tokens.
+    expect(
+        page.get_by_role("img", name=re.compile(r"^Personal-platform: runs per day"))
+    ).to_be_visible()
+    page.get_by_role("switch", name="Show tokens").click()
 
     # A chart under each project's table, named for screen readers with its
     # highest day, 30 bars each, the first and last dates under them.
@@ -9926,7 +9975,7 @@ def test_a_project_continues_on_the_key_at_the_limit(
     """A project on "then the API key" whose build finds Claude's usage limit
     goes on on the key: its page says "Running on the API key until <time>",
     with what the key cost today of its cap, and the run on the key shows its
-    spend on Usage and history. See "The API key" and "Stops" in
+    spend on Usage. See "The API key" and "Stops" in
     devflow/README.md."""
     register_and_log_in(page, invite_code, base_url)
     world = one_repository()
@@ -10031,7 +10080,7 @@ def test_a_project_continues_on_the_key_at_the_limit(
     expect(page.get_by_label("Runs on")).to_have_value("subscription_then_api_key")
     expect(page.get_by_label("API key spend a day, USD")).to_have_value("20")
 
-    # Usage and history shows the day's spend on the key.
+    # Usage shows the day's spend on the key.
     page.goto("/devflow/usage")
     spend = page.get_by_role("list", name=f"{NAME}: API key spend per day")
     expect(spend).to_contain_text("API key: 3.25 USD")
@@ -10557,13 +10606,20 @@ def test_i_add_a_machine(
     dialog.get_by_role("button", name="Close").click()
     expect(dialog).to_be_hidden()
 
-    # A machine enrolled with the code shows as online, with its version.
+    # A machine enrolled with the code shows as online; what it runs, its
+    # version and Docker are under Technical details.
     _enroll(playwright, base_url, code, "mac-mini", "macos", "arm64")
     machines = page.get_by_role("list", name="Machines")
     mini = machines.get_by_role("listitem").filter(has_text="mac-mini")
     expect(mini.get_by_text("Online", exact=True)).to_be_visible(timeout=15_000)
-    expect(mini).to_contain_text("macOS · arm64 · Program 4f2a9c1b7e30")
-    expect(mini.get_by_text("Docker running")).to_be_visible()
+    mini_details = mini.locator("details")
+    expect(mini_details).not_to_have_attribute("open", "")
+    expect(mini.get_by_text("4f2a9c1b7e30")).to_be_hidden()
+    mini_details.locator("summary").click()
+    expect(mini_details).to_contain_text("macOS · arm64")
+    expect(mini_details).to_contain_text("4f2a9c1b7e30")
+    expect(mini_details).to_contain_text("Running")
+    mini_details.locator("summary").click()
 
     # A second, quiet for ten minutes, shows since when it was not seen.
     second = CODE.findall(
@@ -10586,8 +10642,8 @@ def test_i_add_a_machine(
     rows = page.get_by_role("list", name="Machines").get_by_role("listitem")
     expect(rows).to_have_count(2)
     quiet = rows.filter(has_text="build-box")
-    expect(quiet.get_by_text("Offline", exact=True)).to_be_visible()
-    expect(quiet.get_by_text(re.compile(r"^Not seen since"))).to_be_visible()
+    expect(quiet.get_by_text(re.compile(r"^Not heard since"))).to_be_visible()
+    expect(quiet.get_by_text("Online", exact=True)).to_have_count(0)
     expect(rows.filter(has_text="mac-mini").get_by_text("Online")).to_be_visible()
     expect(page.get_by_role("article", name="Machines")).to_contain_text(
         "1 of 2 online"
@@ -10599,7 +10655,7 @@ def test_i_add_a_machine(
         assert_nothing_active_is_amber,
     ):
         check(page)
-    capture(page, "devflow-machines")
+    capture(page, "machines")
 
     # Removed, after asking, it is gone.
     quiet.get_by_role("button", name="Remove build-box").click()
@@ -10669,12 +10725,12 @@ def test_a_machine_shows_docker_and_memory_placed(
     rows = page.get_by_role("list", name="Machines").get_by_role("listitem")
     expect(rows).to_have_count(2)
     mini = rows.filter(has_text="mac-mini")
-    expect(mini).to_contain_text("Docker running · 4 of 8 GB placed")
+    expect(mini.get_by_text("Workers use 4 of 8 GB", exact=True)).to_be_visible()
     expect(mini).not_to_contain_text("more than Docker has")
     box = rows.filter(has_text="build-box")
     expect(box.get_by_text("No Docker", exact=True)).to_be_visible()
     expect(box.get_by_text(no_daemon)).to_be_visible()
-    expect(box).not_to_contain_text("GB placed")
+    expect(box).not_to_contain_text("Workers use")
     for check in (
         assert_headings_are_capitals,
         assert_nothing_scrolls_sideways,
@@ -10737,10 +10793,13 @@ def test_a_machine_on_an_older_version_shows_why_it_could_not_update(
     rows = page.get_by_role("list", name="Machines").get_by_role("listitem")
     expect(rows).to_have_count(2)
     mini = rows.filter(has_text="mac-mini")
-    expect(mini).to_contain_text(f"Program {release}")
-    expect(mini).not_to_contain_text("Older than Dev flow's")
+    expect(mini.locator("details")).to_contain_text(release)
+    expect(mini).not_to_contain_text("older than Dev flow's")
     box = rows.filter(has_text="build-box")
-    expect(box).to_contain_text("Program 2026.11.28 · Older than Dev flow's")
+    expect(
+        box.get_by_text("Its program is older than Dev flow's", exact=True)
+    ).to_be_visible()
+    expect(box.locator("details")).to_contain_text("2026.11.28")
     expect(box.get_by_text("Not updated", exact=True)).to_be_visible()
     expect(box.get_by_text(problem)).to_be_visible()
     for check in (

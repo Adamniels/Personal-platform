@@ -26,7 +26,7 @@ PAGES = {
         ("Needs you", "/devflow"),
         ("Running now", "/devflow/running"),
         ("Projects", "/devflow/projects"),
-        ("Usage and history", "/devflow/usage"),
+        ("Usage", "/devflow/usage"),
         ("Machines", "/devflow/machines"),
     ],
     "Review": [
@@ -725,7 +725,7 @@ def test_the_menu_shows_the_number_on_the_part_and_its_page(
                 "Needs you (3)",
                 "Running now (2)",
                 "Projects",
-                "Usage and history",
+                "Usage",
                 "Machines",
             ]
         )

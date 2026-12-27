@@ -1638,7 +1638,7 @@ and a stream refused with a `401`, which `EventSource` cannot refresh, has the p
 the session first. A stream's headers go out with its first event, so each sends one at once, the
 list, or a log's `start`, and the page and any proxy between see it open.
 
-**Usage counts each run once, where its own columns put it.** Usage and history sums a run into
+**Usage counts each run once, where its own columns put it.** Usage sums a run into
 its card by `card_number`, its feature by `feature_number`, or, with neither, its project's
 "Setting up", and a card into the feature it is a card of now. A card's page lists its feature's
 readings too, since they read it, but counting them there as well would count one run twice; the
@@ -1655,7 +1655,7 @@ request from `runs`, grouped by card, feature and project, with no table of thei
 runs are few enough, and a stored sum would be one more thing to keep right.
 
 **Days are counted in one zone, read through `DevFlowTime`.** A day Dev flow counts, the tokens per
-day on Usage and history and part 8's daily budget next, is a day in the user's zone,
+day on Usage and part 8's daily budget next, is a day in the user's zone,
 `DevFlowTime.ZoneOf` in `src/DevFlow/DevFlowTime.cs`, Europe/Stockholm until he sets another, never
 a day in UTC or in the server's own zone, which would put a run at 00:30 in the owner's night on the
 day before. It is the one place a zone is read, through .NET's own IANA zones with no dependency;

@@ -10,7 +10,7 @@ namespace DevFlow.Tests.Usage;
 /// <summary>
 /// Each project's tokens per day in <c>GET /devflow/api/usage</c>: the last 30 days ending today in
 /// the user's zone, Europe/Stockholm until they set another, whatever the period. Against real Postgres, through the door as
-/// the user. See "Usage and history" in devflow/README.md.
+/// the user. See "Usage" in devflow/README.md.
 /// </summary>
 public sealed partial class UsageTests
 {
@@ -66,6 +66,16 @@ public sealed partial class UsageTests
             }),
             Days(projects[1]!));
         Assert.Equal(Expected(today, new() { [DevFlowTime.DayOf(world.Now - Days(3), DevFlowTime.DefaultZone)] = 2_000 }), Days(projects[0]!));
+
+        // And how many runs started each day, which the bars count while the page shows no tokens.
+        Assert.Equal(
+            Expected(today, new()
+            {
+                [DevFlowTime.DayOf(world.Now - Hours(2), DevFlowTime.DefaultZone)] = 1,
+                [DevFlowTime.DayOf(world.Now - Days(1), DevFlowTime.DefaultZone)] = 2,
+                [today.AddDays(-29)] = 1,
+            }),
+            [.. projects[1]!["days"]!.AsArray().Select(day => (DateOnly.Parse((string)day!["date"]!, CultureInfo.InvariantCulture), (long)(int)day["runs"]!))]);
 
         // The days are always the last 30, whatever the period: the last 7 days still has the
         // build 29 days ago among them.

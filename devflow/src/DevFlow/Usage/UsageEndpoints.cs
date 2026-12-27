@@ -10,8 +10,8 @@ using PlatformData;
 namespace DevFlow.Usage;
 
 /// <summary>
-/// "Usage and history" over HTTP, the owner's, under the <c>Api</c> policy, through the door as the
-/// caller: what each of their projects, features and cards used in a period. See "Usage and history"
+/// "Usage" over HTTP, the owner's, under the <c>Api</c> policy, through the door as the
+/// caller: what each of their projects, features and cards used in a period. See "Usage"
 /// in devflow/README.md.
 /// </summary>
 public static class UsageEndpoints

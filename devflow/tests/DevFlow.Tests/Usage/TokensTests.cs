@@ -4,7 +4,7 @@ namespace DevFlow.Tests.Usage;
 
 /// <summary>
 /// The one definition of a token, <see cref="Tokens"/>, which every page and count of Dev flow
-/// reads. Pure. See "Usage and history" in devflow/README.md.
+/// reads. Pure. See "Usage" in devflow/README.md.
 /// </summary>
 public sealed partial class UsageTests
 {

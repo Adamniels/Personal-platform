@@ -26,6 +26,8 @@ namespace DevFlow.Jobs;
 /// <param name="StartedAt">When it was handed out.</param>
 /// <param name="Tokens">Its tokens so far by the one definition, <see cref="Usage.Tokens"/>.</param>
 /// <param name="CacheReads">Its cache reads so far, shown beside the tokens, never in them.</param>
+/// <param name="FeatureTitle">For a card of a feature, the feature's title as last read, which the panel
+/// says under the card's; null for a card on its own and for a run that is not a card's.</param>
 public sealed record RunningRun(
     Guid RunId,
     Guid ProjectId,
@@ -42,7 +44,8 @@ public sealed record RunningRun(
     string? Model,
     DateTimeOffset StartedAt,
     long Tokens,
-    long CacheReads);
+    long CacheReads,
+    string? FeatureTitle);
 
 /// <summary>What <c>GET /devflow/api/running</c> answers, and each <c>running</c> event of its
 /// stream.</summary>
@@ -71,19 +74,21 @@ public static class RunningStore
                    r.kind AS Kind, CASE WHEN r.checking_at IS NULL THEN 'running' ELSE 'checking' END AS State,
                    r.stop_requested_at IS NOT NULL AS Stopping, r.card_number AS CardNumber, r.feature_number AS FeatureNumber,
                    coalesce(c.title, f.title) AS Title, r.fix_round AS FixRound, r.model AS Model, r.started_at AS StartedAt,
-                   {Usage.Tokens.Sql("r")} AS Tokens, {Usage.Tokens.CacheReadsSql("r")} AS CacheReads
+                   {Usage.Tokens.Sql("r")} AS Tokens, {Usage.Tokens.CacheReadsSql("r")} AS CacheReads,
+                   cf.title AS FeatureTitle
             FROM runs r
             JOIN projects p ON p.id = r.project_id
             JOIN workers w ON w.project_id = r.project_id AND w.id = r.worker_id
             LEFT JOIN cards c ON c.project_id = r.project_id AND c.number = r.card_number
             LEFT JOIN features f ON f.project_id = r.project_id AND f.number = r.feature_number
+            LEFT JOIN features cf ON cf.project_id = c.project_id AND cf.id = c.feature_id
             WHERE r.finished_at IS NULL
             ORDER BY r.started_at, r.id
             """,
             transaction: transaction,
             cancellationToken: cancellationToken)), cancellationToken);
         var runs = rows
-            .Select(row => new RunningRun(row.RunId, row.ProjectId, row.ProjectName, row.WorkerId, row.WorkerName, row.Kind, row.State, row.Stopping, row.CardNumber, row.FeatureNumber, row.Title, row.FixRound, row.Model, GitHubLink.Utc(row.StartedAt), row.Tokens, row.CacheReads))
+            .Select(row => new RunningRun(row.RunId, row.ProjectId, row.ProjectName, row.WorkerId, row.WorkerName, row.Kind, row.State, row.Stopping, row.CardNumber, row.FeatureNumber, row.Title, row.FixRound, row.Model, GitHubLink.Utc(row.StartedAt), row.Tokens, row.CacheReads, row.FeatureTitle))
             .ToList();
         var next = await NextUp.For(database, userId, image, now, cancellationToken);
         return new RunningList(runs, runs.Select(run => (run.ProjectId, run.WorkerId)).Distinct().Count(), next.Cards, next.More);
@@ -107,5 +112,5 @@ public static class RunningStore
             cancellationToken: cancellationToken)), cancellationToken);
     }
 
-    private sealed record Row(Guid RunId, Guid ProjectId, string ProjectName, Guid WorkerId, string WorkerName, string Kind, string State, bool Stopping, int? CardNumber, int? FeatureNumber, string? Title, int? FixRound, string? Model, DateTime StartedAt, long Tokens, long CacheReads);
+    private sealed record Row(Guid RunId, Guid ProjectId, string ProjectName, Guid WorkerId, string WorkerName, string Kind, string State, bool Stopping, int? CardNumber, int? FeatureNumber, string? Title, int? FixRound, string? Model, DateTime StartedAt, long Tokens, long CacheReads, string? FeatureTitle);
 }

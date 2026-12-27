@@ -38,7 +38,7 @@ fn the_committed_registry_holds_devflow_review_and_canary() {
                     ("Needs you", "/devflow"),
                     ("Running now", "/devflow/running"),
                     ("Projects", "/devflow/projects"),
-                    ("Usage and history", "/devflow/usage"),
+                    ("Usage", "/devflow/usage"),
                     ("Machines", "/devflow/machines"),
                 ]),
                 menu: true,

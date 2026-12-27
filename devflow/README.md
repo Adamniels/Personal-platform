@@ -107,7 +107,7 @@ program that calls it: everything else the tabs will show arrives with later sli
   `GET /devflow/api/running/events`, the same list as server-sent events, see "Running now" under
   "Jobs". Without a valid token, `401` with an empty body.
 - `GET /devflow/api/usage?period=<7d|30d|all>`, what each of the caller's projects, features and
-  cards used in the period, 30 days without one, see "Usage and history" under "The pages". `422`
+  cards used in the period, 30 days without one, see "Usage" under "The pages". `422`
   naming `period` for any other. Without a valid token, `401` with an empty body.
 - `GET /devflow/api/projects/{id}/runs/{run}/log/events`, a run's log as server-sent events,
   `GET /devflow/api/projects/{id}/runs/{run}/log`, a run's log a page at a time, and
@@ -154,7 +154,7 @@ by the `section` attribute of `<platform-nav>`.
 | Needs you   | `/devflow`          |
 | Running now       | `/devflow/running`  |
 | Projects          | `/devflow/projects` |
-| Usage and history | `/devflow/usage`    |
+| Usage             | `/devflow/usage`    |
 | Machines          | `/devflow/machines` |
 
 Every page starts with the package's `PageHeader`, through `DevflowHeader` in
@@ -965,76 +965,85 @@ code element and `**bold**` into a strong element, as React elements, and leaves
 written; no Markdown library, and no HTML is ever inserted, see "Text read from a code host is
 data" in `docs/devflow-architecture.md`.
 
-The Running now tab, `src/running.tsx`, shows a panel for each run under way of the owner's
-projects, oldest first, from `GET /devflow/api/running`, see "What it serves". Its tab carries the
-number of busy workers, "Running now 2", the package's `Tabs` count as Needs you's, and none
-when no worker is busy; the list is read as the page loads and every minute for that count, and
-while the tab shows, its stream, `GET /devflow/api/running/events`, keeps it current. The stream's
-list wins over a read that was under way when it came: the read is cancelled and its older answer
-never shown. A panel is an `article` named by what it runs, `#51 Share a plan by link`, in the Card
-rule of `design/DESIGN.md`:
+Running now, `src/running.tsx`, says what the agents do in plain words: a card for each run under
+way of the owner's projects, oldest first, from `GET /devflow/api/running`, see "What it serves".
+The menu's row carries the number of busy workers, "Running now 2", and none when no worker is
+busy; the list is read as the page loads and every minute for that count, and while the page
+shows, its stream, `GET /devflow/api/running/events`, keeps it current. The stream's list wins over
+a read that was under way when it came: the read is cancelled and its older answer never shown. A
+run is an `article` named by what it runs, `#51 Share a plan by link`, in the Card rule of
+`design/DESIGN.md`:
 
-- the project's name as a `Badge`, the card's or the feature's number in the mono font and its
-  title, or "Setting up" for a setup's run and "Checking the recipe" for a check, and a status label
-  with the kind and state in words: "Building", "Checking" once the check runs, "Reviewing",
-  "Fixing, round 2", "Resolving a conflict" or "Reading";
-- in the mono font, the worker's name, the model and the time since the run started, "14 min 5 s",
-  ticking each second; and its tokens so far by the one definition with its cache reads beside
-  them, "120 k tokens · 2.1 M cache reads", see "Jobs";
-- the log, a `role="log"` region named "Log of #51" on a `--surface-2` inset, 13/20, of a fixed
-  height and scrolling inside itself: the last 200 lines as they arrive from the run's log stream,
-  kept scrolled to the end unless the owner has scrolled up, with "Jump to latest" then. `text`
-  lines as text, `tool` lines with the tool's name, the first word, in bold, `tool_result` lines in
+- its title, the card's or the feature's number in the mono font and its title, or "Setting up"
+  for a setup's run and "Checking the recipe" for a check; under it the project's name and, for a
+  card of a feature, the feature's title, "Personal-platform · Find your way around", the run's
+  `feature_title`;
+- what is done to it, a status in words, "Reading", "Building", "Checking" once the check runs,
+  "Reviewing", "Fixing" or "Joining changes", for a conflict, and how long it has run, "for 14 min
+  5 s" in the mono font, ticking each second;
+- two folds side by side, each a button with a chevron and `aria-expanded`, closed as the page
+  opens. "Show the log", "Hide the log" while it is open, opens the log under the folds: a
+  `role="log"` region named "Log of #51" on a `--surface-2` inset, 13/20, of a fixed height and
+  scrolling inside itself, the last 200 lines as they arrive from the run's log stream, kept
+  scrolled to the end unless the owner has scrolled up, with "Jump to latest" then. `text` lines
+  as text, `tool` lines with the tool's name, the first word, in bold, `tool_result` lines in
   `--text-3`, and `check` and `system` lines in the mono face. Every line is text, never HTML, as
   every text from a worker is. A line the panel already has, after its stream opened again, is
-  shown once;
-- "Open card", a link to the card's or the feature's page, none for a setup's run or a check, and
-  "Stop now", which opens a `Dialog`, "Stop this run?", "What it did is kept on its branch, and it
-  waits for you.", and posts to the stop route, see "Stopping a run" under "Jobs". The panel then
-  says "Stopping…" in place of its state, as it does for any run the list says is marked to stop,
-  until the run ends and its panel goes.
+  shown once. The log's stream opens as the log opens and is closed as it closes, so no stream of
+  a closed log is open; which logs are open is remembered while the page is open, by the frame, so
+  one left open is open again when the owner comes back from another page of Dev flow, and
+  forgotten on a reload. "Technical details" beside it opens the worker's name and id, the model,
+  "None" for a check, a fix's round, and its tokens so far by the one definition with its cache
+  reads, "120 k" and "2.1 M", see "Jobs", each a label and its value in the mono font;
+- "Open the card", a link to the card's page, or "Open the feature" for a feature's run, none for
+  a setup's run or a check, and "Stop now", which opens a `Dialog`, "Stop this run?", "What it did
+  is kept on its branch, and it waits for you.", and posts to the stop route, see "Stopping a run"
+  under "Jobs". The panel then says "Stopping…" in place of its state, as it does for any run the
+  list says is marked to stop, until the run ends and its panel goes.
 
 With nothing running, the `EmptyState` "Nothing is running", "Your workers are waiting for work."
 
-Under the panels, or the empty state, "Next up" lists the cards that come next, the list's `next`,
+Under the runs, or the empty state, "Next up" lists the cards that come next, the list's `next`,
 in the order work starts, in an `article` of its own in the Table rule of `design/DESIGN.md`, its
 label "Next up" with the count of every card next, `next` and `next_more` together, in the mono
 font, as the cards on their own on a project's page carry theirs. Its `Table`, named "Next up", has
-four columns on a wide screen: Card, the number in the mono font and the title, a link to the card's
-page; Project; State, a `Badge` in words, "Queued", "To read" for a queued card whose reading is due,
-"To review" or "To fix"; and "Why it is not running", the sentence of the reason the one rule gives
-the card, see "Jobs", as a link where the reason has a place to act: the card it waits for, when that
-is a card of the project, "Needs you", the project's page, or the Projects tab, whose
+three columns on a wide screen: Card, the number in the mono font and the title, a link to the
+card's page; Project; and "What it waits for", the sentence of the reason the one rule gives the
+card, see "Jobs", as a link where the reason has a place to act: the card it waits for, when that
+is a card of the project, "Needs you", the project's page, or the Projects page, whose
 Connections hold the Claude login. Outside its project's schedule the sentence, "Outside its
 schedule, runs again <day time>" or "No schedule is on", is said and not linked, since it says when
 rather than what to do; after it a secondary "Run now anyway", on a line of its own, runs the card's
 feature, or the card when it is on its own, outside the schedule, see "Schedules" under "Jobs", with
 the toast "Running #<n> outside the schedule" and the list read again, or the refusal in an error
 toast; and "Edit schedules" after that links the settings page's card. A card that runs as soon as a worker asks has no reason and says
-"Next to start". On a phone it is a list: the last three columns are priority 3, and the Card cell
-holds the project and the state on a mono line under the title, "fodr · To read", and the reason
-under that. Past 50 cards, "and 7 more" under the table; with none, "Nothing waits to run." in its
-place. It is part of the list and its stream, so a reason that changes is shown within 2 seconds.
+"Next to start". On a phone it is a list: the last two columns are priority 3, and the Card cell
+holds the project on a mono line under the title, "fodr", and the reason under that. Past 50
+cards, "and 7 more" under the table; with none, "Nothing waits to run." in its place. It is part
+of the list and its stream, so a reason that changes is shown within 2 seconds.
 
 A stream is the browser's `EventSource`, `src/events.ts`, which sends the session cookie, opens the
 stream again by itself when it closes, and takes up a log from its `Last-Event-ID`. A stream it
 cannot open again, a `401` once the session's token has run out among them, has the list read once
 through `src/api/client.ts`, which refreshes the session, and is opened again 2 seconds later.
-The tab's header holds the package's `Switch` "Pause everything", "Nothing new starts in any
-project; runs under way finish.", on the right on a wide screen and across the column on phone,
-shown once `GET /devflow/api/paused` answered: on, it pauses every project of the owner, and off it
-continues them, `PUT /devflow/api/paused`, after which whether everything is paused and the list
-are read again; one that fails says so as a toast. While it is on, the strip under the heading
-says so on every tab, see above.
+Last on the page, under "Next up", the package's `Switch` "Pause everything", with its line of
+explanation, "Nothing new starts in any project; runs under way finish.", as wide as that line
+needs on a wide screen and across the column on phone, shown once `GET /devflow/api/paused`
+answered: on, it pauses every project of the owner, and off it continues them,
+`PUT /devflow/api/paused`, after which whether everything is paused and the list are read again;
+one that fails says so as a toast. While it is on, the strip under the heading says so on every
+page, see above.
 
-### Usage and history
+### Usage
 
-The Usage and history tab, `src/usage.tsx`, the one before Machines, shows what each project, feature and card
-used, from `GET /devflow/api/usage`: tokens and time, never money. Its period is in the address,
-`/devflow/usage?period=7d`, `30d` or `all`, 30 days without one or with one it does not know, and is
-chosen with the package's `Select`, "Period", "Last 7 days", "Last 30 days" or "All time", which
-pushes the address with the period chosen. The period counts the runs started in it, rolling, 7 or
-30 times 24 hours back from now.
+Usage, `src/usage.tsx`, the page before Machines, its row in the menu "Usage", shows what each
+project, feature and card used, from `GET /devflow/api/usage`: runs, time and tokens, never money.
+Its period is in the address, `/devflow/usage?period=7d`, `30d` or `all`, 30 days without one or
+with one it does not know, and is chosen with the package's `Select`, "Period", "Last 7 days",
+"Last 30 days" or "All time", which pushes the address with the period chosen. The period counts
+the runs started in it, rolling, 7 or 30 times 24 hours back from now. Beside it, under it on a
+phone, the package's `Switch` "Show tokens", "Tokens and cache reads in the tables, and tokens in
+the bars.", off at first and remembered in the browser, `localStorage` "devflow-usage-show-tokens".
 
 Each project with a run in the period is a `Table` of its own, named "Usage of <name>", most tokens
 first, whose first row is the project, a button with its name and a chevron, `aria-expanded`,
@@ -1046,33 +1055,35 @@ A card's and a feature's row is its number in the mono font and its title as a l
 card Dev flow no longer holds, its label taken off, has its number alone. Rows sit in by how deep
 they are, a feature's cards past its chevron.
 
-The columns are Runs; Agent time, the sum of the runs' times, each as its worker measured it, or
-from its start to its end when it measured none, or to now while it runs; Elapsed, for a card or a
-feature from its first run's start to its last run's end, or now while one runs; Tokens, by the one
-definition, see "Running now" under "Jobs"; Cache reads, beside them; Fix rounds, for a card the
-rounds its reviews started and for a feature the whole feature's; and Sent back, for a card how many
-times the owner sent it back and for a feature its cards' summed. Elapsed, fix rounds and sends back
-are the card's or the feature's whole, not the period's, and are shown for every card or feature
-with a run in it; a row they do not apply to leaves them empty. Times read in their two largest
-units, "1 h 42 min", "40 d 0 h", and counts with thousands separators, all in the mono font. On a
-phone every number column is priority 2, so each row is its name with its numbers folded on a mono
-line under it, "2 runs · 4 min agent · 0 s elapsed · 25,210 tokens · 512,870 cache reads · 0 fix
-rounds · sent back 0".
+The columns are Name; Runs; Agent time, the sum of the runs' times, each as its worker measured it,
+or from its start to its end when it measured none, or to now while it runs; Fix rounds, for a card
+the rounds its reviews started and for a feature the whole feature's; and Sent back, for a card how
+many times the owner sent it back and for a feature its cards' summed. While "Show tokens" is on,
+Tokens, by the one definition, see "Running now" under "Jobs", and Cache reads, beside them, come
+after Agent time. Fix rounds and sends back are the card's or the feature's whole, not the
+period's, and are shown for every card or feature with a run in it; a row they do not apply to
+leaves them empty. The route's `elapsed_ms`, a card's or a feature's first run's start to its
+last run's end, is not shown. Times read in their two largest units, "1 h 42 min", "40 d 0 h", and
+counts with thousands separators, all in the mono font. On a phone every number column is priority
+2, so each row is its name with its numbers folded on a mono line under it, "2 runs · 4 min agent
+· 0 fix rounds · sent back 0", with "25,210 tokens · 512,870 cache reads" after the agent time
+while tokens show.
 
-Under each project's table, in a frame of its own, its tokens per day, `src/tokens-per-day.tsx`:
-30 bars in plain SVG, one a day ending today in the owner's time zone, see "Schedules" under
-"Cards", oldest first, each as high as
-the day's tokens by the one definition against the highest day's, in `--info` on a 1px `--border`
+Under each project's table, in a frame of its own, its runs per day, `src/per-day.tsx`, or its
+tokens per day while "Show tokens" is on: 30 bars in plain SVG, one a day ending today in the
+owner's time zone, see "Schedules" under "Cards", oldest first, each as high as the day's runs, or
+its tokens by the one definition, against the highest day's, in `--info` on a 1px `--border`
 baseline, with no chart library. It is always the last 30 days, whatever the period chosen. Over
-the bars "Tokens per day" on the left and, on the right, the day shown, "26 Nov: 1,000 tokens";
-under that the highest day's figure, the top of the bars; and under the bars the first and last
-dates, all in the mono font. A day is shown while its bar is pointed at, its slot in `--surface-2`
-and its bar in `--text`, and is chosen by a range input laid unseen over the bars, the real control,
-"A day of <project>'s tokens", which holds today at first, moves by the arrow keys, Home and End or
-a tap on a phone, says its day as `aria-valuetext`, and shows its day while it has focus, with the
-focus ring drawn round the bars. The drawing is an image whose label sums it up for screen readers,
-"<project>: tokens per day, the last 30 days, most on 20 Nov, 24,358", the latest day of the
-highest if two tie, or "…, none" when the 30 days used nothing.
+the bars "Runs per day" or "Tokens per day" on the left and, on the right, the day shown, "26 Nov:
+2 runs" or "26 Nov: 1,000 tokens"; under that the highest day's figure, the top of the bars; and
+under the bars the first and last dates, all in the mono font. A day is shown while its bar is
+pointed at, its slot in `--surface-2` and its bar in `--text`, and is chosen by a range input laid
+unseen over the bars, the real control, "A day of <project>'s runs" or "…'s tokens", which holds
+today at first, moves by the arrow keys, Home and End or a tap on a phone, says its day as
+`aria-valuetext`, and shows its day while it has focus, with the focus ring drawn round the bars.
+The drawing is an image whose label sums it up for screen readers, "<project>: runs per day, the
+last 30 days, most on 20 Nov, 3", or "<project>: tokens per day, …, 24,358", the latest day of the
+highest if two tie, or "…, none" when the 30 days had nothing.
 
 Under the chart, for a project that ran on the API key in the 30 days, a list in a frame of its
 own, "<project>: API key spend per day", one line a day the key was used, oldest first: the day,
@@ -1096,8 +1107,8 @@ for one Dev flow no longer holds, the four, `elapsed_ms`, `fix_rounds`, `cards.f
 card and `feature_number` to its feature, so a feature's reading counts to the feature even though
 a card's page lists it, and nothing counts twice; a run with neither, a check or a setup's, counts
 to its project's Setting up; and a card counts to the feature it is a card of now, by
-`cards.feature_id`. Each project has `days` too, its tokens per day: 30, ending today in the
-caller's zone, read through `DevFlowTime`, oldest first, whatever the period, each `date`, `2026-11-27`, and `tokens`, the
+`cards.feature_id`. Each project has `days` too, its runs and tokens per day: 30, ending today in the
+caller's zone, read through `DevFlowTime`, oldest first, whatever the period, each `date`, `2026-11-27`, `runs`, how many runs of the project started that day, 0 with none, and `tokens`, the
 tokens of every run of the project started that day, its cards', its features' and Setting up's
 alike, 0 with none, and `api_key_usd`, what its runs on the key that finished that day cost by
 Claude Code's estimate, counted by when they finished as the daily cap counts them, or null when
@@ -1106,24 +1117,28 @@ of summer time, and are handed to the query, so Postgres never counts a day by a
 
 ### Machines
 
-The Machines tab, `src/machines.tsx`, the last, lists the owner's machines from
-`GET /devflow/api/machines`, read again every ten seconds while the tab is open, so a machine that
+Machines, `src/machines.tsx`, the last page, lists the owner's machines from
+`GET /devflow/api/machines`, read again every ten seconds while the page is open, so a machine that
 enrols or goes quiet shows without a reload. They are a `Card`, "Machines", with "1 of 2 online"
-as its caption, each machine an inset row: its name with a ghost "Remove" on the right; `Status`
-"Online", or "Offline" with "Not seen since <date and time>"; "macOS · arm64 · Program
-<version>", followed by " · Older than Dev flow's" when it is not Dev flow's release, or "Not said
-hello yet" before its first hello; when its last hello said why its program could not update,
-`Status` "Not updated", in the attention style, with that reason; and "Docker running · <placed> of <Docker's> GB placed", the memory placed on the machine
-against Docker's, shown to one decimal, in `--danger` at weight 500 and followed by ", more than
-Docker has" when it is more; or `Status` "No Docker", in the attention style since it needs the
-owner, with the reason the program gave, and "<placed> GB placed" when anything is, since Docker
-cannot say its memory then.
+as its caption, each machine an inset row that says its state in words: its name with a ghost
+"Remove" on the right; `Status` "Online", or "Not heard since <date and time>"; and how much of its
+memory workers use, "Workers use <placed> of <Docker's> GB", the memory placed on the machine
+against Docker's, shown to one decimal, or "Workers use <placed> GB" when Docker cannot say its
+memory and anything is placed. What it runs, its program's version and Docker's state are folded
+under "Technical details", a closed `details` of the row: "System", "macOS · arm64"; "Program",
+its version, or "None yet" before its first hello; and "Docker", "Running · <Docker's> GB" or "Not
+running". A problem with any of them is in view, never only in the fold: "Not said hello yet"
+before its first hello; "Its program is older than Dev flow's" when it is not Dev flow's release;
+when its last hello said why its program could not update, `Status` "Not updated", in the
+attention style, with that reason; memory placed beyond Docker's, the memory line in `--danger` at
+weight 500 and followed by ", more than Docker has"; and `Status` "No Docker", in the attention
+style since it needs the owner, with the reason the program gave.
 "Remove" asks first, in a destructive `Dialog`, "Remove <name>?": "Its key stops working at once.
 The program on it reaches Dev flow again only once the machine is added again." With no machine,
 the `EmptyState` "No machine yet", "Add a machine, and it shows here once the program on it has
 enrolled."; a list that cannot be read says so as an alert.
 
-"Add a machine", the tab's one primary button, on the right above the card, makes a code with
+"Add a machine", the page's one primary button, on the right above the card, makes a code with
 `POST /devflow/api/machines/enrollment` and opens a `Dialog` that only shows: "Run one of these in a
 terminal on the machine. Its code enrols one machine, once.", the two commands, "On any machine"
 and "On the machine the platform runs on", each in the mono font with a copy button, the project
@@ -1910,7 +1925,7 @@ of what Dev flow is:
   many days before today in the caller's zone, or just before the run copied when that is earlier,
   with the day's tokens as its input, no cache figures and 10 minutes of time, `204`; `404` for a
   project the caller does not have or that has no finished run, and `400` without `project_id` or
-  `days`, or for a negative `days_ago` or `tokens`, naming it. See "Usage and history".
+  `days`, or for a negative `days_ago` or `tokens`, naming it. See "Usage".
 - `POST /devflow/api/fake/push` with `{"repository": 1001, "branch": "main", "message": "…"}`
   pushes one commit on the branch of the caller's repository with that id, made in the fake's git
   repository on top of where the branch is, and lists it among the branch's changes as a push by the
@@ -5402,7 +5417,8 @@ the caller's projects, oldest first, each with `run_id`, `project_id` and `proje
 `worker_id` and `worker_name`, the name it said hello with, `kind`, `state`, `running` or `checking`
 once its check runs, `stopping`, true once the owner marked it to stop, `card_number` or
 `feature_number` and `title`, the card's or the feature's as last read, null for a setup's run or a
-check, `fix_round`, `model`, the model its job was handed out with, null for a check, `started_at`,
+check, `feature_title`, for a card of a feature the feature's title as last read and null otherwise,
+`fix_round`, `model`, the model its job was handed out with, null for a check, `started_at`,
 `tokens` so far and `cache_reads` so far; `busy_workers`, how many workers hold them; and `next` and
 `next_more`, "Next up", below. A token is
 `input_tokens + cache_creation_input_tokens + output_tokens`, a missing figure counted as 0, the one
