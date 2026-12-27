@@ -227,9 +227,9 @@ of the busy workers are the menu's, on its rows for Needs you and Running now, w
 asks to count again whenever its own numbers change, `src/nav-attention.ts`.
 
 Projects is a dashboard: Connections, then the projects. Connections is a region named
-"Connections", a wrapping row of three items, each `flex: 1 1 480px`, so on desktop GitHub and the
-Claude login share a line and the API key takes one of its own, since three to a line leave no item
-room for its one mono line, and on phone they stack at the full width. An item, `src/connection.tsx`, is an `article` named by its name, a `--surface` card
+"Connections", a wrapping row of four items, each `flex: 1 1 480px`, so on desktop two share each
+line, GitHub and the Claude login, then the API key and the Tailscale key, since three to a line
+leave no item room for its one mono line, and on phone they stack at the full width. An item, `src/connection.tsx`, is an `article` named by its name, a `--surface` card
 64px high on desktop: an icon, the name over a mono line, a status label and its one action. On
 phone the status and the action take a line of their own under the name. An item that needs the
 owner takes `--accent-border`, with "Needs you" for assistive technology.
@@ -265,6 +265,16 @@ Claude Console.", with "Save", "Cancel" and, once one is set, "Remove" behind a 
 in the Claude Console and paste all of it." on the field; a removal refused while a project runs
 on the key shows its `409`'s detail, "These projects run on it: <names>", as an alert under the
 line. See "The API key".
+
+The fourth is the Tailscale key, "Tailscale, for trying features", `src/tailscale-key.tsx`, read from
+`GET /devflow/api/tailscale-key`, drawn as the API key is: not set, "gives a copy an address of its
+own" and "Not set"; set, "given <date>" and "Given". "Give a key" or "Replace" opens a password
+field labelled "OAuth client secret", its help the one line saying what the key may do, "It may only
+add nodes tagged tag:try to your network.", with "Save", "Cancel" and, once one is set, "Remove"
+behind a destructive `Dialog`, "Remove the Tailscale key?". Anything the service refuses says
+"That is not an OAuth client's secret. Make one in Tailscale whose tag is tag:try and paste all of
+it, tskey-client-…" on the field. The page never reads the key back. See "The Tailscale key" under
+"Trying a feature".
 
 Under Connections are the projects, `src/projects.tsx`, a region named by its heading,
 "Projects", with a primary "Connect a repository" on its right, the view's one primary, enabled
@@ -1457,6 +1467,11 @@ secret is only ever touched as its user:
 A purpose is a short fixed name the caller chooses, such as `github.access` or `claude-login`,
 matching `^[a-z][a-z0-9.-]*$`; anything else is an `ArgumentException`. The hyphen arrived with
 `claude-login`, in `migrations/0008_claude_logins.sql`, which changes the table's check with it.
+
+`tailscale-key` is the secret of the owner's Tailscale OAuth client, sealed as `anthropic-api-key` is,
+see "Trying a feature": opened by `TailscaleKeys.ForNode` alone, for a machine with a copy to start,
+and from there given to the Tailscale node beside the copy alone, never to a worker or the copy's
+own code.
 
 A project's values are sealed the same way but kept in their own table, so they go with their
 project: `SealProjectValue(userId, projectId, name, value)` answers a `SealedValue`, the key's id,
@@ -3674,6 +3689,30 @@ and the slot is `failed`, "A container named devflow-fodr-1 that Dev flow starte
 is in the way"; when that slot is gone from Dev flow, the next reconcile removes it and this slot
 starts after it.
 
+**The node beside a copy.** Once a `try` slot's container is listed running, the program asks Dev
+flow for its Tailscale key, see "Its address" under "Trying a feature", and starts the node beside
+it, `TailscaleNode` and `DockerWorkerHost.StartNode`:
+`docker run -d --name devflow-<project>-try-tailscale --label devflow.managed=true --label devflow.node_for=<slot id> --network container:devflow-<project>-try --restart unless-stopped --memory 256m --volume devflow-try-tailscale:/var/lib/tailscale -e TS_AUTHKEY -e TS_USERSPACE=true -e TS_HOSTNAME=try -e TS_EXTRA_ARGS=--advertise-tags=tag:try -e TS_STATE_DIR=/var/lib/tailscale -e TS_SOCKET=/tmp/tailscaled.sock -e TS_SERVE_CONFIG=/tmp/serve.json -e DEVFLOW_SERVE_CONFIG=<the serve configuration> --entrypoint /bin/sh <TailscaleNode.Image> -c '<write it to /tmp/serve.json, then exec containerboot>'`.
+The image is `tailscale/tailscale`, named by version and digest in that one constant, pulled with
+`docker pull` when it is not there; a new release is taken by changing it. The node shares the
+copy's network and nothing else: no port is published, by it or by the copy, so the node is the only
+way in, and no file of the machine's is shared, only its state's volume. In userspace it makes no
+network device, so the copy's own code gets no route into the owner's network. The serve
+configuration, given in the environment and written inside the node, serves HTTPS on 443 at the
+node's own name to the copy's `url` on the loopback the two share, `http://127.0.0.1:<its port>`, or
+`https+insecure://` for a project on `https`, and never allows funnel. The key is only in the
+`docker` process's environment, as a worker's, never in an argument, label, file or the log, and a
+failure's lines have every key in them put as `tskey-…`. The node has `devflow.node_for` and no
+`devflow.slot`, so it is never taken for a worker; the program lists the nodes with
+`docker ps --all --filter label=devflow.node_for`, while a copy is about, asks each running one
+`docker exec <node> tailscale --socket=/tmp/tailscaled.sock status --json` until it has a name,
+reads `docker logs --tail 12` of one that failed, and removes it with `docker rm -f`, before its
+copy's container whenever that is removed, and whenever its copy is not wanted or its container does
+not run, so the copy's container starting again starts the node again too. The state's volume,
+`devflow-try-tailscale`, one for the machine, is never removed: it keeps the node's name and its
+certificate from one copy to the next, since Let's Encrypt limits the certificates of one name each
+week and a new node for every copy could run out of them.
+
 **The worker's address**, its `DEVFLOW_URL`, is the program's own Dev flow address from
 `machine.json`, with a loopback host, `127.0.0.1`, `localhost` or `::1`, replaced by
 `host.docker.internal` on the same scheme and port, which `--add-host` makes the machine on Linux
@@ -4449,8 +4488,8 @@ taking another. The fake tends the setup after a trial's end, as after a setup's
 
 A copy of a feature is its branch, at one commit, run with made up data on one of the owner's
 machines, so he tries it before he merges it. This part decides where a copy runs, builds and
-starts it and keeps it running until it is closed; its address and showing it are later cards of
-"Try a feature before it is merged". Why memory
+starts it, gives it an address of its own and keeps it running until it is closed; showing it is a later
+card of "Try a feature before it is merged". Why memory
 decides, and why a worker's place is lent only when it must be, is "Trying a feature" in
 `docs/devflow-architecture.md`. The code is `src/DevFlow/Copies/`.
 
@@ -4501,13 +4540,56 @@ does not build, its recipe's failure, is reported at
 `POST /devflow/api/machine/copies/{id}/build-failed`, `{"output"}`, as a trial's is, and ends the copy
 `failed`, "Its image did not build: " and the build's start and end within 500 characters.
 
+**The Tailscale key.** A copy has an address of its own on the owner's Tailscale network, never
+another port of the platform's name, see "Trying a feature" in `docs/devflow-architecture.md`. For
+it the owner gives Dev flow, once, the secret of an OAuth client he makes in Tailscale: under
+Connections on the Projects page, "Tailscale, for trying features", "Give a key", "Replace" and
+"Remove", with the one line "It may only add nodes tagged tag:try to your network." Making it is his
+step, in Tailscale's admin console:
+
+1. In the access controls, a tag owned by him, `"tagOwners": {"tag:try": ["autogroup:admin"]}`, and
+   a rule that lets his own devices reach `tag:try` on 443 and lets `tag:try` reach nothing, such as
+   `{"action": "accept", "src": ["autogroup:member"], "dst": ["tag:try:443"]}` and no rule with
+   `tag:try` as its `src`. Tailscale's rules allow only what one names, so a node of `tag:try` can
+   be reached and can reach nothing.
+2. Under Settings, OAuth clients, a new client with the scope to write auth keys, its tag
+   `tag:try`. Its secret, `tskey-client-…`, shown once, is the key.
+
+`PUT /devflow/api/tailscale-key`, `{"key"}`, origin checked, takes only `tskey-client-` followed by
+letters, digits and dashes, at most 256 characters, the space around it dropped, else `422` naming
+`key` and nothing stored, an auth key, `tskey-auth-…`, among the refused; Dev flow does not ask
+Tailscale whether it works. It is sealed in the vault under `tailscale-key`, as the API key is, and
+`tailscale_keys` holds only that there is one and when, which `GET` answers as `{"set", "given_at"}`;
+`DELETE` forgets both, `204`. None of them ever answers the key. Without it a copy is refused, `409`
+saying where to give it, and nothing changes. The code is `src/DevFlow/Tailscale/`.
+
+**Its address.** Once the copy's container runs, its machine asks for the key with its own key,
+`POST /devflow/api/machine/slots/{id}/tailscale`, which answers it only for a wanted `try` slot of
+that machine whose copy has not ended, `{"key", "url"}` with `Cache-Control: no-store`: the secret
+with `?ephemeral=false&preauthorized=true` added, so the node stays and needs no approval, and the
+`url` of the commit's `.devflow/project.json`, kept on the copy when it was asked for. `404` for any
+other slot, another machine's among them, and `409` with where to give one when the owner gave none,
+which fails the copy saying so. The program starts the node beside the copy, see "The machine
+program", reads its name, and reports it with `sync` as the slot's `address`, `https://` and the
+node's `Self.DNSName` from `tailscale status --json`, without its last dot: `try`, or `try-1` and so
+on when Tailscale gave the name a number at its end. Dev flow keeps it as the copy's `origin`, once,
+only when it is `https`, its host ends in `.ts.net` and it has no port or path, else the `sync` is a
+`422` naming it; an address is shown and opened only when it is such a one. The job is then handed
+out with it as `to_try.origin`. A node that stops, Tailscale refusing the key among the reasons, or
+that has no name two minutes after it started, fails the copy at
+`POST /devflow/api/machine/copies/{id}/node-failed`, `{"reason"}`, in words first, "Tailscale refused
+the key, so the copy has no address. Make an OAuth client whose tag is tag:try and give its secret
+under Connections on the Projects page.", "The Tailscale node beside the copy had no name after two
+minutes, so the copy has no address." or "The Tailscale node beside the copy stopped, so the copy
+has no address.", then its last lines with every key in them put as `tskey-…`, within 500
+characters, and gives its place back.
+
 **Running it.** The try slot's worker, said hello with the copy's commit as its version and judged
 for a rebuild by its base image alone, is handed the copy's one run, a job of kind `try`, see "A
-copy's run" under "Jobs", once the copy has an `origin`, where people open it, which its machine's
-address sets, the next card; until then nothing is handed out, and `CopyStore.Origin` sets it in the
-tests. The commit's own `.devflow/project.json` is read as the app for its `start` and `url`; one
+copy's run" under "Jobs", once the copy has an `origin`, where people open it, the address of the Tailscale node beside it,
+see "Its address"; until then nothing is handed out, and `CopyStore.Origin` sets it in some tests. The commit's own `.devflow/project.json` is read as the app for its `start` and `url`; one
 missing, not valid or with no `start` or no `url` ends the copy `failed` saying so. Handing it out
-moves the copy to `starting` and records the `url` on it. The worker:
+moves the copy to `starting` and records the `url` on it again, as asking for it did. The worker:
 
 - clones the repository with the job's key, which only fetches, names the commit as the feature's
   branch in its own repository, and the agent clones that afresh, exactly the commit;
@@ -4552,7 +4634,9 @@ The routes, the user's, in `CopyEndpoints`:
 
 - `POST /devflow/api/projects/{id}/features/{number}/copy`, origin checked, asks for a copy and
   answers it as `GET` does, `200`. `404` for a project or feature the caller does not have; `409`
-  with why, as `detail`, for a feature that cannot be tried, "It has no branch yet", "Its branch has
+  with why, as `detail`, while the caller has given no Tailscale key, "Give Dev flow a Tailscale key
+  under Connections on the Projects page, 'Tailscale, for trying features', so a copy has an address
+  of its own", for a feature that cannot be tried, "It has no branch yet", "Its branch has
   nothing on it yet", "It is merged already" or "It is closed", for a `.devflow/project.json` at the
   commit that is missing, not valid, or has no `start` or no `url`, and for no place, nothing
   changed then; `503` when the code host did not answer.

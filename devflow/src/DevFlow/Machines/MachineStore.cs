@@ -204,6 +204,28 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
                     cancellationToken: cancellationToken));
             }
 
+            // The address of the node beside a copy, which its job waits for: kept once, so where the
+            // copy is opened never moves under it. Only a try slot of the machine's own.
+            var addressed = reports.Where(report => report.Address is not null).ToList();
+            if (addressed.Count > 0)
+            {
+                await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                    $"""
+                    UPDATE copies c SET origin = r.address
+                    FROM unnest(@ids, @addresses) AS r(id, address)
+                    JOIN worker_slots s ON s.id = r.id AND s.machine_id = @machineId AND s.kind = '{Placements.WorkerSlots.Try}'
+                    WHERE c.project_id = s.project_id AND c.machine_id = s.machine_id AND c.ended_at IS NULL AND c.origin IS NULL
+                    """,
+                    new
+                    {
+                        caller.MachineId,
+                        ids = addressed.Select(report => report.SlotId!.Value).ToArray(),
+                        addresses = addressed.Select(report => report.Address!).ToArray(),
+                    },
+                    transaction,
+                    cancellationToken: cancellationToken));
+            }
+
             // A slot wanted again meanwhile is not deleted: the delete reads each row as it is once
             // it may take it. A worker slot lent to a copy is kept, so its worker's state says so
             // and it is the same row when the copy gives it back; once its worker is gone, the

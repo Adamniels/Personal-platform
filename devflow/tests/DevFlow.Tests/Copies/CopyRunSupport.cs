@@ -68,7 +68,7 @@ internal static class CopyRuns
         Assert.Equal(StatusCodes.Status200OK, (await MachineSupport.SayHello(routes, hello.ToJsonString(), MachineSupport.Bearer(jobs.MachineKey))).Response.StatusCode);
 
         var store = routes.App.Services.GetRequiredService<CopyStore>();
-        var asked = Assert.IsType<CopyAsked.Asked>(await store.Ask(Jobs.Jobs.User, jobs.Project, feature, commit, Ct));
+        var asked = Assert.IsType<CopyAsked.Asked>(await store.Ask(Jobs.Jobs.User, jobs.Project, feature, commit, Ct, url));
         if (origin is not null)
         {
             Assert.True(await store.Origin(Jobs.Jobs.User, asked.Copy.Id, origin, Ct));
