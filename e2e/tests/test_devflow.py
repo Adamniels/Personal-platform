@@ -6416,9 +6416,7 @@ def test_i_send_a_card_back_from_the_features_page(
     )
     cards.get_by_role("button", name="Send back #61", exact=True).click()
     said = "Read the sub-issues a hundred at a time, not all at once."
-    cards.get_by_role("textbox", name="What should the developer change?").fill(
-        said
-    )
+    cards.get_by_role("textbox", name="What should the developer change?").fill(said)
     cards.get_by_role("button", name="Send", exact=True).click()
     expect(page.get_by_text("Sent back #61")).to_be_visible()
 
