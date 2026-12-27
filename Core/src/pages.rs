@@ -1,8 +1,9 @@
 //! The core's own HTML: askama templates in templates/, checked at compile
-//! time and escaped by default, through one base layout, and the two assets
-//! the core serves, its stylesheet and Home's one script. The nav bar and the design files every
-//! page links are served by the proxy from design/. No build step, see
-//! "The core's frontend" in docs/core-architecture.md.
+//! time and escaped by default, through one base layout, and the assets the
+//! core serves: its stylesheet, Home's one script and the Copy button's. The
+//! nav bar and the design files every page links are served by the proxy
+//! from design/. No build step, see "The core's frontend" in
+//! docs/core-architecture.md.
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
@@ -16,6 +17,10 @@ static STYLESHEET_ETAG: LazyLock<HeaderValue> = LazyLock::new(|| etag_of(STYLESH
 const HOME_SCRIPT: &str = include_str!("../assets/home.js");
 
 static HOME_SCRIPT_ETAG: LazyLock<HeaderValue> = LazyLock::new(|| etag_of(HOME_SCRIPT));
+
+const COPY_SCRIPT: &str = include_str!("../assets/copy.js");
+
+static COPY_SCRIPT_ETAG: LazyLock<HeaderValue> = LazyLock::new(|| etag_of(COPY_SCRIPT));
 
 // A strong validator from an asset's contents, so a browser checking back
 // gets 304 until the file changes and the new one at once after.
@@ -82,6 +87,17 @@ pub async fn home_script(headers: HeaderMap) -> Response {
         HOME_SCRIPT,
         "text/javascript; charset=utf-8",
         &HOME_SCRIPT_ETAG,
+    )
+}
+
+/// `GET /assets/copy.js`, the Copy button of a command a page shows, such
+/// as the one that connects Claude Code on the answer to making a key.
+pub async fn copy_script(headers: HeaderMap) -> Response {
+    asset(
+        &headers,
+        COPY_SCRIPT,
+        "text/javascript; charset=utf-8",
+        &COPY_SCRIPT_ETAG,
     )
 }
 

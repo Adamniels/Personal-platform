@@ -496,6 +496,31 @@ async fn the_made_key_comes_with_the_command_that_connects_claude_code() {
 }
 
 #[tokio::test]
+async fn the_copy_script_is_served_with_a_validator() {
+    let db = common::TestDb::new().await;
+    let (addr, _) = serve(db.pool.clone()).await;
+    let script = get(addr, "/assets/copy.js", None).await;
+    assert_eq!(script.status, 200, "{}", script.body);
+    assert_eq!(
+        script.header("content-type"),
+        Some("text/javascript; charset=utf-8")
+    );
+    assert_eq!(script.header("cache-control"), Some("no-cache"));
+    assert!(script.header("etag").is_some());
+    assert!(
+        script.body.contains("navigator.clipboard.writeText"),
+        "{}",
+        script.body
+    );
+    assert!(
+        script.body.contains("Select and copy it"),
+        "{}",
+        script.body
+    );
+    db.close().await;
+}
+
+#[tokio::test]
 async fn taking_a_key_away_stops_its_exchange() {
     let db = common::TestDb::new().await;
     let (addr, state) = serve(db.pool.clone()).await;
