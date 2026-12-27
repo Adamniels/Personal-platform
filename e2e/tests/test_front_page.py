@@ -10,7 +10,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from conftest import capture, link_github, register_and_log_in, registered
+from conftest import (
+    SCREENSHOTS,
+    capture,
+    link_github,
+    register_and_log_in,
+    registered,
+)
 from devflow_worlds import (
     INSTALLATION,
     NAME,
@@ -604,7 +610,7 @@ def test_home_shows_the_workers(
     assert look["amber"] not in (look["working"], look["idle"], look["problem"]), look
     no_sideways_scroll(page)
     page.evaluate("window.scrollTo(0, 0)")
-    capture(page, "home-workers")
+    _capture_tall(page, "home-workers", viewport)
 
     # The working row leads to Running now.
     row("habits").get_by_role("link").click()
@@ -642,3 +648,18 @@ def test_home_leaves_the_workers_out_with_no_project(
     page.goto("/")
     expect(page.get_by_role("heading", name="Home", level=1)).to_be_visible()
     expect(workers_card(page)).to_have_count(0)
+
+
+def _capture_tall(page: Page, name: str, viewport: str) -> None:
+    """A full page picture, as capture takes it, with the window as tall as
+    the page, so the phone's fixed tab bar is at its foot in the picture
+    rather than over a project's workers."""
+    size = page.viewport_size
+    assert size is not None
+    tall = page.evaluate("() => document.documentElement.scrollHeight")
+    page.set_viewport_size(
+        {"width": size["width"], "height": max(size["height"], tall)}
+    )
+    SCREENSHOTS.mkdir(exist_ok=True)
+    page.screenshot(path=str(SCREENSHOTS / f"{name}-{viewport}.png"), full_page=True)
+    page.set_viewport_size(size)
