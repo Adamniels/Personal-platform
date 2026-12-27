@@ -297,6 +297,35 @@ public sealed partial class CopyStore
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// The machine of <paramref name="caller"/> says the Tailscale node beside the copy
+    /// <paramref name="copyId"/> failed, for <paramref name="reason"/>, in words with its last lines:
+    /// the copy, not ended, ends failed with it, and gives its place back. Only a copy on that
+    /// machine; one already ended keeps how it ended. False for no such copy on the machine.
+    /// </summary>
+    public async Task<bool> NodeFailed(MachineCaller caller, Guid copyId, string reason, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(reason);
+        var now = Now();
+        return await database.InUserTransaction(caller.UserId, async transaction =>
+        {
+            await LockAll(transaction, cancellationToken);
+            var projectId = await transaction.Connection!.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
+                "SELECT project_id FROM copies WHERE id = @copyId AND machine_id = @machineId",
+                new { copyId, caller.MachineId },
+                transaction,
+                cancellationToken: cancellationToken));
+            if (projectId is not { } project)
+            {
+                return false;
+            }
+
+            await EndIn(transaction, copyId, project, CopyStates.Failed, Problem(reason), now, cancellationToken);
+            return true;
+        }, cancellationToken);
+    }
+
     /// <summary>Ends the user's copy <paramref name="copyId"/>, not handed out, failed with
     /// <paramref name="why"/>: its commit's <c>.devflow/project.json</c> is missing or not valid, or
     /// has nothing to start, which starting it again finds the same. Gives its place back.</summary>

@@ -91,12 +91,31 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
     /// <summary>The last try at removing the old base images, while one was kept.</summary>
     private CleanTry? _cleanTried;
 
+    /// <summary>The Tailscale nodes beside copies, by slot, as listed at the start of this reconcile;
+    /// null when the host could not list them, and then none is started or removed.</summary>
+    private Dictionary<Guid, HostedNode>? _nodes;
+
+    /// <summary>The slots whose worker this reconcile removed.</summary>
+    private readonly HashSet<Guid> _removed = [];
+
+    /// <summary>When each try slot's node was started, or first seen, and for which copy.</summary>
+    private readonly Dictionary<Guid, (Guid Copy, DateTimeOffset At)> _nodeSince = [];
+
+    /// <summary>The address each try slot's node answered, for which copy, which the next <c>sync</c>
+    /// reports. Locked with <see cref="_reports"/>.</summary>
+    private readonly Dictionary<Guid, (Guid Copy, string Address)> _addresses = [];
+
+    /// <summary>The copies whose node's failure Dev flow took, which end, so their node is not
+    /// started again.</summary>
+    private readonly HashSet<Guid> _nodeFailed = [];
+
     /// <summary>How each slot stands, for the next <c>sync</c>.</summary>
     public IReadOnlyList<MachineSlotReport> Report()
     {
         lock (_reports)
         {
-            return [.. _reports.Values];
+            // A try slot's address, once its node has a name, goes with how it stands.
+            return [.. _reports.Values.Select(report => _addresses.TryGetValue(report.SlotId!.Value, out var address) ? report with { Address = address.Address } : report)];
         }
     }
 
@@ -108,7 +127,13 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
         ArgumentNullException.ThrowIfNull(workers);
         // First, so starting a worker is the last a reconcile does.
         await RemoveOldBaseImages(answer.BaseImage, workers, cancellationToken);
+        // Only while a copy is about, its slot, its container or a node this program started.
+        _nodes = answer.Slots.Any(slot => slot.Kind == "try") || workers.Any(worker => worker.Name.EndsWith("-try", StringComparison.Ordinal)) || _nodeSince.Count > 0
+            ? await ListNodes(cancellationToken)
+            : [];
+        _removed.Clear();
         await ReconcileSlots(answer, workers, cancellationToken);
+        await ReconcileNodes(answer, workers, cancellationToken);
     }
 
     /// <summary>Starts, replaces and removes the workers as <paramref name="answer"/> says.</summary>
@@ -530,6 +555,14 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
     /// <summary>Removes the worker, logging why; null when it did, else why it could not.</summary>
     private async Task<string?> TryRemove(HostedWorker worker, string why, CancellationToken cancellationToken)
     {
+        // A copy's node goes first, as it lives in the copy's network, and is started again with
+        // the copy's next container.
+        if (_nodes?.GetValueOrDefault(worker.Slot) is { } node)
+        {
+            await TryRemoveNode(node, "its copy's container goes", cancellationToken);
+        }
+
+        _removed.Add(worker.Slot);
         try
         {
             await host.Remove(worker, cancellationToken);
@@ -559,6 +592,202 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
         return null;
     }
 
+    /// <summary>The Tailscale nodes beside copies, by slot; null when the host could not say.</summary>
+    private async Task<Dictionary<Guid, HostedNode>?> ListNodes(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var nodes = new Dictionary<Guid, HostedNode>();
+            foreach (var node in await host.Nodes(cancellationToken))
+            {
+                // Two of one slot cannot be, being named after its copy; the first is kept.
+                nodes.TryAdd(node.Slot, node);
+            }
+
+            return nodes;
+        }
+        catch (HostFailedException e)
+        {
+            log.Write($"Could not list the Tailscale nodes beside copies ({e.Message}); trying again at the next sync.");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The Tailscale node beside each copy, once its container runs: started with the key Dev flow
+    /// gives for its try slot alone, its name then read from it at every reconcile until it has
+    /// one, which the next <c>sync</c> reports as the copy's address, and the copy failed, with the
+    /// node's last lines scrubbed of the key, when the node stops, Tailscale refusing the key among
+    /// the reasons, or has no name within <see cref="TailscaleNode.NameWithin"/>. A node whose copy
+    /// is not wanted, or whose copy's container does not run, is removed, its state's volume left.
+    /// </summary>
+    private async Task ReconcileNodes(MachineSyncAnswer answer, IReadOnlyList<HostedWorker> workers, CancellationToken cancellationToken)
+    {
+        if (_nodes is not { } nodes)
+        {
+            return;
+        }
+
+        var slots = answer.Slots.ToDictionary(slot => slot.Id);
+        var running = workers.Where(worker => worker.State == HostedWorker.Running && !_removed.Contains(worker.Slot)).Select(worker => worker.Slot).ToHashSet();
+        bool Wanted(Guid id) => slots.TryGetValue(id, out var slot) && slot is { Kind: "try", Wanted: true, Copy: not null } && running.Contains(id);
+        foreach (var node in nodes.Values.Where(node => !Wanted(node.Slot)).ToList())
+        {
+            await TryRemoveNode(node, "its copy is not wanted or its container does not run", cancellationToken);
+        }
+
+        foreach (var slot in answer.Slots.Where(slot => Wanted(slot.Id)))
+        {
+            var copy = slot.Copy!.Value;
+            if (_nodeFailed.Contains(copy))
+            {
+                continue;
+            }
+
+            if (!nodes.TryGetValue(slot.Id, out var node))
+            {
+                await StartNode(slot, copy, cancellationToken);
+                continue;
+            }
+
+            if (!_nodeSince.TryGetValue(slot.Id, out var since) || since.Copy != copy)
+            {
+                // Started before this program was, or for the copy before: timed from now.
+                since = (copy, time.GetUtcNow());
+                _nodeSince[slot.Id] = since;
+            }
+
+            if (node.Dead)
+            {
+                await NodeFailed(slot, copy, node, timedOut: false, cancellationToken);
+                continue;
+            }
+
+            lock (_reports)
+            {
+                if (_addresses.TryGetValue(slot.Id, out var known) && known.Copy == copy)
+                {
+                    continue;
+                }
+            }
+
+            if (await host.NodeAddress(node, cancellationToken) is { } address)
+            {
+                lock (_reports)
+                {
+                    _addresses[slot.Id] = (copy, address);
+                }
+
+                log.Write($"{slot.ProjectName}'s copy of a feature has its address, {address}.");
+            }
+            else if (time.GetUtcNow() - since.At >= TailscaleNode.NameWithin)
+            {
+                await NodeFailed(slot, copy, node, timedOut: true, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>Starts the node beside the copy of <paramref name="slot"/>, with the key Dev flow
+    /// gives for it. Without a key given, or a node that did not start, the copy fails saying so; Dev
+    /// flow away, it is tried again at the next sync.</summary>
+    private async Task StartNode(MachineSlot slot, Guid copy, CancellationToken cancellationToken)
+    {
+        var answer = await keys.TailscaleKey(slot.Id, cancellationToken);
+        TailscaleKeyAnswer? key = null;
+        if (answer.Kind == AnswerKind.Answered)
+        {
+            try
+            {
+                key = answer.Read<TailscaleKeyAnswer>();
+            }
+            catch (JsonException)
+            {
+                // Said below as no key.
+            }
+        }
+
+        if (answer.Kind == AnswerKind.Conflict)
+        {
+            await ReportNodeFailed(slot, copy, $"The copy has no address: {answer.Detail}.", cancellationToken);
+            return;
+        }
+
+        if (key is not { Key.Length: > 0, Url.Length: > 0 })
+        {
+            log.Write($"Dev flow gave no Tailscale key for {slot.ProjectName}'s copy of a feature ({answer.Detail}); trying again at the next sync.");
+            return;
+        }
+
+        switch (await host.StartNode(slot, key, cancellationToken))
+        {
+            case StartOutcome.Problem { Text: var text }:
+                await ReportNodeFailed(slot, copy, $"The Tailscale node beside the copy did not start, so the copy has no address: {TailscaleNode.Scrub(text, key.Key)}", cancellationToken);
+                return;
+            default:
+                _nodeSince[slot.Id] = (copy, time.GetUtcNow());
+                log.Write($"Started the Tailscale node beside {slot.ProjectName}'s copy of a feature.");
+                return;
+        }
+    }
+
+    /// <summary>The node beside the copy failed: the copy fails with what it came to and its last
+    /// lines, and the node goes.</summary>
+    private async Task NodeFailed(MachineSlot slot, Guid copy, HostedNode node, bool timedOut, CancellationToken cancellationToken)
+    {
+        var reason = TailscaleNode.Failure(await host.NodeLines(node, cancellationToken), timedOut);
+        if (await ReportNodeFailed(slot, copy, reason, cancellationToken))
+        {
+            await TryRemoveNode(node, "its copy failed", cancellationToken);
+        }
+    }
+
+    /// <summary>Reports to Dev flow that the copy fails for <paramref name="reason"/>, scrubbed of any
+    /// key; true once Dev flow took it, when the copy ends and its node is not started again.</summary>
+    private async Task<bool> ReportNodeFailed(MachineSlot slot, Guid copy, string reason, CancellationToken cancellationToken)
+    {
+        reason = TailscaleNode.Scrub(reason);
+        if (reason.Length > CopyNodeFailedRequest.MostReason)
+        {
+            reason = reason[..CopyNodeFailedRequest.MostReason];
+        }
+
+        log.Write($"{slot.ProjectName}'s copy of a feature fails: {reason}");
+        if (trials is null)
+        {
+            return false;
+        }
+
+        var reported = await trials.CopyNodeFailed(copy, reason, cancellationToken);
+        if (reported.Kind != AnswerKind.Answered)
+        {
+            log.Write($"Could not report that copy {copy} failed ({reported.Detail}); trying again at the next sync.");
+            return false;
+        }
+
+        _nodeFailed.Add(copy);
+        return true;
+    }
+
+    /// <summary>Removes the node, logging why, never its state's volume, and forgets it.</summary>
+    private async Task TryRemoveNode(HostedNode node, string why, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await host.RemoveNode(node, cancellationToken);
+            log.Write($"Removed {node.Name}: {why}.");
+            _nodes?.Remove(node.Slot);
+            _nodeSince.Remove(node.Slot);
+            lock (_reports)
+            {
+                _addresses.Remove(node.Slot);
+            }
+        }
+        catch (HostFailedException e)
+        {
+            log.Write($"Could not remove {node.Name} ({e.Message}); trying again at the next sync.");
+        }
+    }
+
     /// <summary>Forgets the slots Dev flow no longer lists, and those not wanted with no worker
     /// left, whose state means nothing now, and their failures.</summary>
     private void Forget(Dictionary<Guid, MachineSlot> slots, Dictionary<Guid, HostedWorker> live)
@@ -571,6 +800,22 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
                 _reports.Remove(id);
             }
         }
+
+        lock (_reports)
+        {
+            foreach (var id in _addresses.Keys.Where(Gone).ToList())
+            {
+                _addresses.Remove(id);
+            }
+        }
+
+        foreach (var id in _nodeSince.Keys.Where(Gone).ToList())
+        {
+            _nodeSince.Remove(id);
+        }
+
+        var copies = slots.Values.Select(slot => slot.Copy).OfType<Guid>().ToHashSet();
+        _nodeFailed.RemoveWhere(copy => !copies.Contains(copy));
 
         foreach (var id in _failedAt.Keys.Where(Gone).ToList())
         {
