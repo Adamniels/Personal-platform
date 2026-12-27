@@ -74,9 +74,10 @@ exposes for the front page" in `Core/docs/core-architecture.md`.
 
 - `canary.json`: canary's data, an example response, pretty printed, with a trailing newline.
   Canary's `tests/test_display.py` checks that its real response has the same keys, each with the
-  same JSON type; the values differ per request, so they are not compared. The core reads it into
-  the type canary's card renders, `CanaryCard`, in `the_committed_canary_fixture_reads_into_the_card`
-  in `Core/src/cards.rs`.
+  same JSON type; the values differ per request, so they are not compared. Home no longer shows
+  canary, and the registry names no display endpoint for it, so the core has no card for it:
+  `a_feature_the_core_has_no_card_for_is_unavailable` in `Core/src/cards.rs` reads it as a
+  feature with none.
 - `review.json`: review's data, an example response, pretty printed, with a trailing newline.
   Review's `DisplayTests.TheResponseMatchesTheCommittedFixture` checks that its real response has
   the same keys, each with the same JSON type, those of a deck in `decks` included. The core reads
@@ -87,11 +88,14 @@ exposes for the front page" in `Core/docs/core-architecture.md`.
   projects and the flags, then `workers`, a box per project, its `project`, `path` and `next`, and
   its `rows`, each a `state` from a fixed list, its `count`, a `reason` and what it is `doing` by
   name, a `title` and `feature` as given, `since` and `until` in RFC 3339 in the offset of the
-  user's zone, and the `path` it leads to. Dev flow's `DisplayTests.TheResponseMatchesTheCommittedFixture` checks
+  user's zone, and the `path` it leads to. Last `recent`, each line a `kind` from a fixed list, its
+  `count`, its `title`, null for cards merged on their own, its `project`, `at` in RFC 3339 in the
+  offset of the user's zone and its `path`; and `week`, seven days, each its `day` as `2026-12-27`
+  and its `cards`. Dev flow's `DisplayTests.TheResponseMatchesTheCommittedFixture` checks
   that its real response has the same keys, each with the same JSON type, those of an item in
-  `needs.first` and of the first box's first row included, a worker never heard from, so its
-  times are null. The core reads it into `DevFlowCard` in `the_fixture_reads_into_the_card`
-  in `Core/src/cards.rs`, and refuses a kind or a state that is not on its list, while a reason
+  `needs.first`, of the first box's first row, a worker never heard from, so its times are null,
+  and of the first line of `recent`, cards merged in a feature, included. The core reads it into `DevFlowCard` in `the_fixture_reads_into_the_card`
+  in `Core/src/cards.rs`, and refuses a kind, a kind of what happened or a state that is not on its list, while a reason
   it does not know yet still reads, as a hold it cannot name.
 
 Each file is written by hand and changed together with the feature that serves it.

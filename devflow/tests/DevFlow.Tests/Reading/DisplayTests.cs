@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+using Dapper;
+
 using DevFlow.Reading;
 
 using Microsoft.AspNetCore.Http;
@@ -48,12 +50,16 @@ public sealed class DisplayTests
     };
 
     /// <summary>The answer is the one expected, each of its items named by its kind, with a box of
-    /// workers for each project; what the boxes hold is WorkerStatesTests'.</summary>
+    /// workers for each project; what the boxes hold is WorkerStatesTests', and what happened and
+    /// the week WhatHappenedTests'.</summary>
     private static void AssertDisplay(JsonObject expected, JsonObject actual)
     {
         var shown = actual.DeepClone().AsObject();
         Assert.Equal((int)expected["projects"]!, shown["workers"]!.AsArray().Count);
         shown.Remove("workers");
+        Assert.Equal(7, shown["week"]!.AsArray().Count);
+        shown.Remove("recent");
+        shown.Remove("week");
         shown["needs"]!["first"] = new JsonArray([.. actual["needs"]!["first"]!.AsArray().Select(item => (JsonNode?)(string)item!["kind"]!)]);
         Assert.True(JsonNode.DeepEquals(expected, shown), actual.ToJsonString());
     }
@@ -166,6 +172,21 @@ public sealed class DisplayTests
         // A worker slot its machine has not reported, as the fixture's first row: a problem, never
         // heard from.
         await Machines.Slots.WorkerKey(routes, Routes.User, project);
+        // A card of a feature merged into its branch, as the fixture's first line of what happened.
+        await using (var admin = await routes.Database.OpenAdmin(Reading.Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                """
+                INSERT INTO features (id, project_id, user_id, number, title, web_url, state, priority, issue_created_at, changed_at, read_at, picked_body_sha256, picked_title, picked_body)
+                SELECT gen_random_uuid(), id, user_id, 701, 'Find your way around', 'https://github.com/o/r/issues/701', 'building', 'none', now(), now(), now(), sha256('b'::bytea), 'Find your way around', 'b'
+                FROM projects WHERE id = @project;
+                INSERT INTO cards (id, project_id, user_id, number, title, web_url, state, priority, issue_created_at, changed_at, read_at, feature_id, position, picked_body_sha256, picked_title, pull_request_number, pull_request_url, merged_at)
+                SELECT gen_random_uuid(), f.project_id, f.user_id, 702, 'Settings', 'https://github.com/o/r/issues/702', 'done', 'none', now(), @now, now(), f.id, 1, sha256('b'::bytea), 'Settings', 800, 'https://github.com/o/r/pull/800', @now
+                FROM features f WHERE f.project_id = @project
+                """,
+                new { project, now = routes.Time.GetUtcNow() },
+                cancellationToken: Reading.Ct));
+        }
 
         var display = await Displayed(routes);
 

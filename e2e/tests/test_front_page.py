@@ -6,9 +6,11 @@ Core/docs/core-architecture.md."""
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from playwright.sync_api import Locator, Page, expect
+from test_devflow import _axe_violations, _reviewed_feature, _verdict
 
 from conftest import (
     SCREENSHOTS,
@@ -663,3 +665,117 @@ def _capture_tall(page: Page, name: str, viewport: str) -> None:
     SCREENSHOTS.mkdir(exist_ok=True)
     page.screenshot(path=str(SCREENSHOTS / f"{name}-{viewport}.png"), full_page=True)
     page.set_viewport_size(size)
+
+
+FEATURE_CARDS = ("Settings is a page", "A menu with names", "The phone gets the menu")
+
+
+def _token(page: Page, name: str) -> str:
+    """The colour a design token resolves to, as the browser computes it."""
+    return page.evaluate(
+        """name => {
+            const probe = document.createElement("span");
+            probe.style.background = `var(${name})`;
+            document.body.append(probe);
+            const colour = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return colour;
+        }""",
+        name,
+    )
+
+
+def test_home_as_a_whole(
+    page: Page, invite_code: str, viewport: str, base_url: str, devflow_world
+):
+    """Home with everything on it: what needs me, Review, the workers, and
+    last what happened since yesterday beside the week's cards done. It
+    passes the accessibility check in both themes, and scrolls nowhere
+    sideways on a phone."""
+    register_and_log_in(page, invite_code, base_url)
+    # A feature of three cards, each landed in its branch, its whole review
+    # approving it, and then merged into main by me.
+    project, _pull, head = _reviewed_feature(
+        page, base_url, devflow_world, _verdict("approve"), titles=FEATURE_CARDS
+    )
+    merged = page.request.post(
+        f"/devflow/api/projects/{project}/features/60/merge",
+        data={"head_commit": head},
+        headers={"Origin": base_url},
+    )
+    assert merged.ok, merged.text()
+    read(page, base_url, project)
+
+    page.goto("/")
+    expect(page.get_by_role("heading", name="Home", level=1)).to_be_visible()
+    expect(workers_card(page)).to_be_visible()
+
+    # Since yesterday: newest first, each its time today and what happened,
+    # leading to the feature's page.
+    recent = page.get_by_role("article", name="Since yesterday", exact=True)
+    lines = recent.get_by_role("listitem")
+    expect(lines.locator(".line")).to_have_text(
+        [
+            "The feature's branch is in main",
+            "The feature's branch was approved",
+            "3 cards were merged in The feature's branch",
+        ]
+    )
+    expect(lines.locator("time")).to_have_text([re.compile(r"^\d\d:\d\d$")] * 3)
+    for at in range(3):
+        expect(lines.nth(at).get_by_role("link")).to_have_attribute(
+            "href", f"/devflow/projects/{project}/features/60"
+        )
+
+    # The week: its finding as its heading, seven bars, today last, each its
+    # number over it and its day under it, and both in words.
+    week = page.get_by_role("article", name="3 cards done in 7 days", exact=True)
+    bars = week.get_by_role("listitem")
+    expect(bars).to_have_count(7)
+    expect(bars.locator(".number")).to_have_text(["0"] * 6 + ["3"])
+    today = datetime.now(UTC).astimezone(ZoneInfo("Europe/Stockholm"))
+    expect(bars.last.locator(".day")).to_have_text(today.strftime("%a")[:2])
+    expect(bars.last.locator(".said")).to_have_text(
+        re.compile(rf"^{today.strftime('%A')} \d+ \w+, 3 cards$")
+    )
+    # The bars in secondary text, never amber; today's the tallest, a day
+    # with none a line.
+    look = bars.evaluate_all(
+        """bars => bars.map(bar => {
+            const drawn = bar.querySelector(".bar");
+            return {colour: getComputedStyle(drawn).backgroundColor,
+                    height: drawn.getBoundingClientRect().height};
+        })"""
+    )
+    assert {each["colour"] for each in look} == {_token(page, "--text-2")}, look
+    assert look[-1]["height"] > look[0]["height"] > 0, look
+
+    # The two side by side as the last row on desktop, stacked on a phone.
+    recent_box = recent.bounding_box()
+    week_box = week.bounding_box()
+    workers_box = workers_card(page).bounding_box()
+    assert recent_box["y"] >= workers_box["y"] + workers_box["height"]
+    if viewport == "desktop":
+        assert abs(recent_box["y"] - week_box["y"]) <= 1
+        assert recent_box["x"] < week_box["x"]
+    else:
+        assert recent_box["y"] + recent_box["height"] <= week_box["y"]
+    no_sideways_scroll(page)
+    page.evaluate("document.fonts.ready.then(() => null)")
+    assert _axe_violations(page) == []
+    page.evaluate("window.scrollTo(0, 0)")
+    _capture_tall(page, "home", viewport)
+
+    # And in the dark.
+    page.evaluate("localStorage.setItem('platform-theme', 'dark')")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(week).to_be_visible()
+    no_sideways_scroll(page)
+    page.evaluate("document.fonts.ready.then(() => null)")
+    assert _axe_violations(page) == []
+    _capture_tall(page, "home-dark", viewport)
+
+    # A line opens its page.
+    lines.first.get_by_role("link").click()
+    expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/features/60")

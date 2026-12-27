@@ -14,7 +14,8 @@ namespace DevFlow.Reading;
 /// <summary>
 /// <c>GET /devflow/api/display</c>, what Dev flow offers the core's front page: how many things
 /// need the caller and the first three of them, how many projects they have, and whether the
-/// picture is stale or their GitHub link needs renewing. Read from the stored snapshot alone, as
+/// picture is stale or their GitHub link needs renewing, what every worker does, and what happened
+/// since yesterday and how many cards were done each day of the week. Read from the stored snapshot alone, as
 /// <c>GET /devflow/api/waiting</c> is, so it answers well inside the core's deadline. Data about
 /// Dev flow's own domain and nothing meant for display: the core decides what to show and how.
 /// Pinned by contracts/display/devflow.json. See "What it serves" in devflow/README.md, and "What
@@ -28,20 +29,22 @@ public static class DisplayEndpoints
 
         routes.MapGet("/devflow/api/display", async (HttpContext context, [FromServices] WaitingStore store, [FromServices] ClaudeLogins logins, [FromServices] UserDb database, [FromServices] WorkerImage image, [FromServices] TimeProvider time) =>
             {
-                // The list, the workers and the login are read at once, each in its own transaction,
+                // The list, the workers, the login and what happened are read at once, each in its own transaction,
                 // so the answer takes the longest of them rather than their sum: the core waits for it
                 // at most 500 ms. The workers wait for the list only to name what a free one says
                 // waits for the owner.
                 var list = store.For(context.UserId(), context.RequestAborted);
                 var workers = WorkerStates.For(database, context.UserId(), image.Name, time.GetUtcNow(), DisplayData.WaitingOf(list), context.RequestAborted);
                 var login = logins.Status(context.UserId(), context.RequestAborted);
-                await Task.WhenAll(list, workers, login);
-                return TypedResults.Ok(DisplayData.From(await list, await login, await workers));
+                var happened = WhatHappened.For(database, context.UserId(), time.GetUtcNow(), context.RequestAborted);
+                await Task.WhenAll(list, workers, login, happened);
+                var (recent, week) = await happened;
+                return TypedResults.Ok(DisplayData.From(await list, await login, await workers, recent, week));
             })
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .WithName("getDisplay")
             .WithSummary("What needs the caller, for the front page")
-            .WithDescription("Read from what Dev flow stored and never from GitHub. needs: count, the count of GET /devflow/api/waiting, the number the menu says, and first, at most its first three items in the order Needs you draws them, each with kind, one of merge, waits, questions, decision, step, stopped, project_stopped, project_failing, budget, refused, setup, setup_stopped, setup_failed and merged_decision, a name and never words to show; title, as the code host or an agent gave it, or the repository's full name for an item of a whole project; project, the repository's name; feature, its feature's title, or null for an item of no feature or one whose feature the list does not name; and path, its page under Needs you, /devflow?item=<key>. projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. workers: each project of the caller's, in the order they were connected, with project, the repository's name, path, its board, next, how many of its cards come next, queued, reviewing or fixing with no run under way, and rows, one per wanted worker slot, the setup's and a trial's left out, those free or on hold for the same reason as one, problems first, then working, on hold and free: state, working, free, on_hold or problem; count, how many workers the row is; reason, on hold all_paused, paused, schedule, budget, usage_limit, api_cap, no_claude_login, claude_login_expired, stopped, unwatched, cannot_run, setup, checking, rebuild or starting, and with a problem not_heard or not_started, null otherwise; doing, working reading, building, checking, reviewing, fixing or joining_changes, null otherwise; title, working the card's or the feature's title, null for a check or a setup's run, free the title of the project's first card or feature that waits for the caller or null; feature, working on a card of a feature its title, null otherwise; since, working when the run started, not_heard when the worker was last heard from or null; until, when a hold ends by itself, or null; both RFC 3339 in the offset of the caller's time zone; and path, where it is acted on. Names and titles, never words to show. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.")
+            .WithDescription("Read from what Dev flow stored and never from GitHub. needs: count, the count of GET /devflow/api/waiting, the number the menu says, and first, at most its first three items in the order Needs you draws them, each with kind, one of merge, waits, questions, decision, step, stopped, project_stopped, project_failing, budget, refused, setup, setup_stopped, setup_failed and merged_decision, a name and never words to show; title, as the code host or an agent gave it, or the repository's full name for an item of a whole project; project, the repository's name; feature, its feature's title, or null for an item of no feature or one whose feature the list does not name; and path, its page under Needs you, /devflow?item=<key>. projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. workers: each project of the caller's, in the order they were connected, with project, the repository's name, path, its board, next, how many of its cards come next, queued, reviewing or fixing with no run under way, and rows, one per wanted worker slot, the setup's and a trial's left out, those free or on hold for the same reason as one, problems first, then working, on hold and free: state, working, free, on_hold or problem; count, how many workers the row is; reason, on hold all_paused, paused, schedule, budget, usage_limit, api_cap, no_claude_login, claude_login_expired, stopped, unwatched, cannot_run, setup, checking, rebuild or starting, and with a problem not_heard or not_started, null otherwise; doing, working reading, building, checking, reviewing, fixing or joining_changes, null otherwise; title, working the card's or the feature's title, null for a check or a setup's run, free the title of the project's first card or feature that waits for the caller or null; feature, working on a card of a feature its title, null otherwise; since, working when the run started, not_heard when the worker was last heard from or null; until, when a hold ends by itself, or null; both RFC 3339 in the offset of the caller's time zone; and path, where it is acted on. recent: what happened since midnight at the start of yesterday in the caller's zone, newest first, at most five: kind, cards_merged, one per feature and day, or per project and day for cards on their own, feature_merged, feature_approved or card_stopped; count, how many cards were merged, 1 for every other kind; title, the feature's title, the card's for card_stopped, null for cards merged on their own; project, the repository's name; at, when, the newest merge of a cards_merged, RFC 3339 in the offset of the caller's zone; and path, the feature's page, the card's, or the project's board. A card is merged when it lands in its feature's branch or, on its own, in the default branch; the owner's own steps are none. week: the last seven days in the caller's zone, oldest first and today last, each with day, as 2026-12-27, and cards, how many were merged on it, 0 for a day with none. Names, titles, times and numbers, never words to show. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.")
             .Produces(StatusCodes.Status401Unauthorized);
 
         return routes;
@@ -58,7 +61,10 @@ public static class DisplayEndpoints
 /// <param name="ClaudeLogin">Where the caller's Claude login stands.</param>
 /// <param name="Workers">Each project's workers, by <see cref="WorkerStates"/>, in the order the
 /// projects were connected.</param>
-public sealed record DisplayData(DisplayNeeds Needs, int Projects, bool Stale, bool NeedsRelink, ClaudeLoginState ClaudeLogin, IReadOnlyList<DisplayProject> Workers)
+/// <param name="Recent">What happened since yesterday, newest first, by
+/// <see cref="WhatHappened"/>.</param>
+/// <param name="Week">The cards done on each of the last seven days, today last.</param>
+public sealed record DisplayData(DisplayNeeds Needs, int Projects, bool Stale, bool NeedsRelink, ClaudeLoginState ClaudeLogin, IReadOnlyList<DisplayProject> Workers, IReadOnlyList<DisplayHappening> Recent, IReadOnlyList<DisplayDay> Week)
 {
     /// <summary>How many of the list's items Home is sent.</summary>
     public const int Shown = 3;
@@ -66,18 +72,22 @@ public sealed record DisplayData(DisplayNeeds Needs, int Projects, bool Stale, b
     /// <summary>The display data of a waiting list, the Claude login and each project's workers:
     /// the list's count, as the menu says it, and its first <see cref="Shown"/> items, as Needs you
     /// draws them. A login that is due is said apart, by its state, and never counted.</summary>
-    public static DisplayData From(WaitingList list, ClaudeLoginStatus login, IReadOnlyList<ProjectWorkers> workers)
+    public static DisplayData From(WaitingList list, ClaudeLoginStatus login, IReadOnlyList<ProjectWorkers> workers, IReadOnlyList<DisplayHappening> recent, IReadOnlyList<DisplayDay> week)
     {
         ArgumentNullException.ThrowIfNull(list);
         ArgumentNullException.ThrowIfNull(login);
         ArgumentNullException.ThrowIfNull(workers);
+        ArgumentNullException.ThrowIfNull(recent);
+        ArgumentNullException.ThrowIfNull(week);
         return new(
             new(list.Count, [.. NeedsYou.Of(list).Take(Shown)]),
             list.Projects.Count,
             list.Projects.Any(project => project.Stale || project.Failing),
             list.NeedsRelink,
             login.State,
-            [.. workers.Select(DisplayProject.Of)]);
+            [.. workers.Select(DisplayProject.Of)],
+            recent,
+            week);
     }
 
     /// <summary>Each project's first item that waits for the owner, a card's or a feature's, its

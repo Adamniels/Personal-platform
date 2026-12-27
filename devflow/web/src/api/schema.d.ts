@@ -107,7 +107,7 @@ export interface paths {
         };
         /**
          * What needs the caller, for the front page
-         * @description Read from what Dev flow stored and never from GitHub. needs: count, the count of GET /devflow/api/waiting, the number the menu says, and first, at most its first three items in the order Needs you draws them, each with kind, one of merge, waits, questions, decision, step, stopped, project_stopped, project_failing, budget, refused, setup, setup_stopped, setup_failed and merged_decision, a name and never words to show; title, as the code host or an agent gave it, or the repository's full name for an item of a whole project; project, the repository's name; feature, its feature's title, or null for an item of no feature or one whose feature the list does not name; and path, its page under Needs you, /devflow?item=<key>. projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. workers: each project of the caller's, in the order they were connected, with project, the repository's name, path, its board, next, how many of its cards come next, queued, reviewing or fixing with no run under way, and rows, one per wanted worker slot, the setup's and a trial's left out, those free or on hold for the same reason as one, problems first, then working, on hold and free: state, working, free, on_hold or problem; count, how many workers the row is; reason, on hold all_paused, paused, schedule, budget, usage_limit, api_cap, no_claude_login, claude_login_expired, stopped, unwatched, cannot_run, setup, checking, rebuild or starting, and with a problem not_heard or not_started, null otherwise; doing, working reading, building, checking, reviewing, fixing or joining_changes, null otherwise; title, working the card's or the feature's title, null for a check or a setup's run, free the title of the project's first card or feature that waits for the caller or null; feature, working on a card of a feature its title, null otherwise; since, working when the run started, not_heard when the worker was last heard from or null; until, when a hold ends by itself, or null; both RFC 3339 in the offset of the caller's time zone; and path, where it is acted on. Names and titles, never words to show. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.
+         * @description Read from what Dev flow stored and never from GitHub. needs: count, the count of GET /devflow/api/waiting, the number the menu says, and first, at most its first three items in the order Needs you draws them, each with kind, one of merge, waits, questions, decision, step, stopped, project_stopped, project_failing, budget, refused, setup, setup_stopped, setup_failed and merged_decision, a name and never words to show; title, as the code host or an agent gave it, or the repository's full name for an item of a whole project; project, the repository's name; feature, its feature's title, or null for an item of no feature or one whose feature the list does not name; and path, its page under Needs you, /devflow?item=<key>. projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. workers: each project of the caller's, in the order they were connected, with project, the repository's name, path, its board, next, how many of its cards come next, queued, reviewing or fixing with no run under way, and rows, one per wanted worker slot, the setup's and a trial's left out, those free or on hold for the same reason as one, problems first, then working, on hold and free: state, working, free, on_hold or problem; count, how many workers the row is; reason, on hold all_paused, paused, schedule, budget, usage_limit, api_cap, no_claude_login, claude_login_expired, stopped, unwatched, cannot_run, setup, checking, rebuild or starting, and with a problem not_heard or not_started, null otherwise; doing, working reading, building, checking, reviewing, fixing or joining_changes, null otherwise; title, working the card's or the feature's title, null for a check or a setup's run, free the title of the project's first card or feature that waits for the caller or null; feature, working on a card of a feature its title, null otherwise; since, working when the run started, not_heard when the worker was last heard from or null; until, when a hold ends by itself, or null; both RFC 3339 in the offset of the caller's time zone; and path, where it is acted on. recent: what happened since midnight at the start of yesterday in the caller's zone, newest first, at most five: kind, cards_merged, one per feature and day, or per project and day for cards on their own, feature_merged, feature_approved or card_stopped; count, how many cards were merged, 1 for every other kind; title, the feature's title, the card's for card_stopped, null for cards merged on their own; project, the repository's name; at, when, the newest merge of a cards_merged, RFC 3339 in the offset of the caller's zone; and path, the feature's page, the card's, or the project's board. A card is merged when it lands in its feature's branch or, on its own, in the default branch; the owner's own steps are none. week: the last seven days in the caller's zone, oldest first and today last, each with day, as 2026-12-27, and cards, how many were merged on it, 0 for a day with none. Names, titles, times and numbers, never words to show. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.
          */
         get: operations["getDisplay"];
         put?: never;
@@ -1956,8 +1956,26 @@ export interface components {
             needs_relink: boolean;
             /** Format: int32 */
             projects: number;
+            recent: components["schemas"]["DisplayHappening"][];
             stale: boolean;
+            week: components["schemas"]["DisplayDay"][];
             workers: components["schemas"]["DisplayProject"][];
+        };
+        DisplayDay: {
+            /** Format: int32 */
+            cards: number;
+            /** Format: date */
+            day: string;
+        };
+        DisplayHappening: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int32 */
+            count: number;
+            kind: string;
+            path: string;
+            project: string;
+            title: null | string;
         };
         DisplayNeed: {
             feature: null | string;

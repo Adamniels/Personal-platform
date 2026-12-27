@@ -1655,7 +1655,7 @@ request from `runs`, grouped by card, feature and project, with no table of thei
 runs are few enough, and a stored sum would be one more thing to keep right.
 
 **Days are counted in one zone, read through `DevFlowTime`.** A day Dev flow counts, the tokens per
-day on Usage and part 8's daily budget next, is a day in the user's zone,
+day on Usage, part 8's daily budget and the week of cards done on Home, is a day in the user's zone,
 `DevFlowTime.ZoneOf` in `src/DevFlow/DevFlowTime.cs`, Europe/Stockholm until he sets another, never
 a day in UTC or in the server's own zone, which would put a run at 00:30 in the owner's night on the
 day before. It is the one place a zone is read, through .NET's own IANA zones with no dependency;

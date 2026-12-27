@@ -144,6 +144,41 @@
 </article>
 {%- endif %}
 {%- endif %}
+{#- The last row: what happened since yesterday, at most five lines newest
+    first, each its time and the line, leading to its page; and the week,
+    seven bars, today last, each its number over it and its day under it,
+    with the day and the number in words for a screen reader. Each is left
+    out with nothing to say, and the row with both. See src/cards.rs. #}
+{%- if let Some(devflow) = home.devflow() %}
+{%- if !devflow.recent_shown().is_empty() || devflow.week_total() > 0 %}
+<div class="home-row history">
+{%- if !devflow.recent_shown().is_empty() %}
+  <article class="card recent" aria-labelledby="recent-title">
+    <header><h2 id="recent-title">Since yesterday</h2></header>
+    <ol class="recent-list">
+    {%- for line in devflow.recent_shown() %}
+      <li>
+      {%- if let Some(href) = line.href() %}<a class="happened" href="{{ href }}">
+      {%- else %}<div class="happened">
+      {%- endif %}<time datetime="{{ line.datetime() }}">{{ line.time(*now) }}</time><span class="line">{{ line.line() }}</span>
+      {%- if line.href().is_some() %}</a>{% else %}</div>{% endif %}</li>
+    {%- endfor %}
+    </ol>
+  </article>
+{%- endif %}
+{%- if devflow.week_total() > 0 %}
+  <article class="card week" aria-labelledby="week-title">
+    <header><h2 id="week-title">{{ devflow.week_heading() }}</h2></header>
+    <ol class="week-bars">
+    {%- for bar in devflow.week_bars() %}
+      <li><span class="number" aria-hidden="true">{{ bar.cards }}</span><span class="bar" style="--share: {{ bar.height }}"></span><span class="day" aria-hidden="true">{{ bar.letters }}</span><span class="said">{{ bar.said }}</span></li>
+    {%- endfor %}
+    </ol>
+  </article>
+{%- endif %}
+</div>
+{%- endif %}
+{%- endif %}
 {#- Any other feature with display data is one the core has no card for:
     its placeholder, in a row of its own under the first. #}
 {%- if !home.others.is_empty() %}

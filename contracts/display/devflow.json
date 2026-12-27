@@ -88,5 +88,77 @@
         }
       ]
     }
+  ],
+  "recent": [
+    {
+      "kind": "cards_merged",
+      "count": 7,
+      "title": "Find your way around",
+      "project": "platform",
+      "at": "2026-12-27T07:40:00+01:00",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000011/features/701"
+    },
+    {
+      "kind": "card_stopped",
+      "count": 1,
+      "title": "Show the habits list",
+      "project": "habits",
+      "at": "2026-12-27T06:15:00+01:00",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000010/cards/42"
+    },
+    {
+      "kind": "feature_approved",
+      "count": 1,
+      "title": "Usage in plain words",
+      "project": "platform",
+      "at": "2026-12-26T21:05:00+01:00",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000011/features/650"
+    },
+    {
+      "kind": "feature_merged",
+      "count": 1,
+      "title": "Settings is a page",
+      "project": "platform",
+      "at": "2026-12-26T18:30:00+01:00",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000011/features/640"
+    },
+    {
+      "kind": "cards_merged",
+      "count": 2,
+      "title": null,
+      "project": "habits",
+      "at": "2026-12-26T09:10:00+01:00",
+      "path": "/devflow/projects/01900000-0000-7000-8000-000000000010"
+    }
+  ],
+  "week": [
+    {
+      "day": "2026-12-21",
+      "cards": 2
+    },
+    {
+      "day": "2026-12-22",
+      "cards": 0
+    },
+    {
+      "day": "2026-12-23",
+      "cards": 1
+    },
+    {
+      "day": "2026-12-24",
+      "cards": 0
+    },
+    {
+      "day": "2026-12-25",
+      "cards": 0
+    },
+    {
+      "day": "2026-12-26",
+      "cards": 3
+    },
+    {
+      "day": "2026-12-27",
+      "cards": 7
+    }
   ]
 }

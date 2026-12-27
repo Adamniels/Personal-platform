@@ -115,6 +115,8 @@ fn devflow_data(count: u32, first: Value) -> Value {
         "needs_relink": false,
         "claude_login": "ok",
         "workers": [],
+        "recent": [],
+        "week": [],
     })
 }
 
@@ -800,4 +802,127 @@ async fn home_draws_each_projects_workers() {
     data["projects"] = json!(0);
     let body = home(&db, data, review_data()).await;
     assert!(!body.contains("card workers"), "{body}");
+}
+
+fn history_row(body: &str) -> &str {
+    let at = body
+        .find(r#"<div class="home-row history">"#)
+        .unwrap_or_else(|| panic!("no history row: {body}"));
+    let to = at + body[at..].find("</div>\n").unwrap() + "</div>".len();
+    &body[at..to]
+}
+
+// Dev flow's data with the fixture's lines of what happened and its week.
+fn with_history() -> Value {
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../contracts/display/devflow.json")).unwrap();
+    let mut data = devflow_data(0, json!([]));
+    data["recent"] = fixture["recent"].clone();
+    data["week"] = fixture["week"].clone();
+    data
+}
+
+#[tokio::test]
+async fn home_says_what_happened_since_yesterday() {
+    let db = common::TestDb::new().await;
+    let body = home(&db, with_history(), review_data()).await;
+    let row = history_row(&body);
+
+    // Each line its time and what happened, the whole line a link to its
+    // page, newest first; the cards merged on their own lead to the board.
+    let card = &row[row.find(r#"<article class="card recent""#).unwrap()..];
+    assert!(
+        card.contains(r#"<h2 id="recent-title">Since yesterday</h2>"#),
+        "{card}"
+    );
+    assert!(card.contains(r#"<a class="happened" href="/devflow/projects/01900000-0000-7000-8000-000000000011/features/701"><time datetime="2026-12-27T07:40:00+01:00">"#), "{card}");
+    assert!(
+        card.contains(
+            r#"<span class="line">7 cards were merged in Find your way around</span></a>"#
+        ),
+        "{card}"
+    );
+    for line in [
+        "Show the habits list stopped",
+        "Usage in plain words was approved",
+        "Settings is a page is in main",
+        "2 cards were merged in habits",
+    ] {
+        assert!(
+            card.contains(&format!(r#"<span class="line">{line}</span>"#)),
+            "{card}"
+        );
+    }
+    assert!(card.find("Find your way around").unwrap() < card.find("2 cards were").unwrap());
+    // Before today a line has its date, as "26 Dec".
+    assert!(
+        card.contains(r#"<time datetime="2026-12-26T09:10:00+01:00">26 Dec</time>"#),
+        "{card}"
+    );
+}
+
+#[tokio::test]
+async fn the_week_can_be_read_without_seeing_it() {
+    let db = common::TestDb::new().await;
+    let body = home(&db, with_history(), review_data()).await;
+    let row = history_row(&body);
+    let card = &row[row.find(r#"<article class="card week""#).unwrap()..];
+
+    // The heading is the finding.
+    assert!(
+        card.contains(r#"<h2 id="week-title">13 cards done in 7 days</h2>"#),
+        "{card}"
+    );
+    // Seven bars, today last, each its number and its day as text, and both
+    // in words for a screen reader.
+    assert_eq!(card.matches("<li>").count(), 7, "{card}");
+    assert!(card.contains(r#"<li><span class="number" aria-hidden="true">2</span><span class="bar" style="--share: 28"></span><span class="day" aria-hidden="true">Mo</span><span class="said">Monday 21 Dec, 2 cards</span></li>"#), "{card}");
+    assert!(
+        card.contains(r#"<span class="said">Tuesday 22 Dec, 0 cards</span>"#),
+        "{card}"
+    );
+    assert!(
+        card.contains(r#"<span class="said">Wednesday 23 Dec, 1 card</span>"#),
+        "{card}"
+    );
+    assert!(card.contains(r#"<li><span class="number" aria-hidden="true">7</span><span class="bar" style="--share: 100"></span><span class="day" aria-hidden="true">Su</span><span class="said">Sunday 27 Dec, 7 cards</span></li>"#), "{card}");
+    assert!(card.find("Monday").unwrap() < card.find("Sunday").unwrap());
+    // No amber: nothing here needs the person.
+    assert!(!row.contains("needs-you"), "{row}");
+}
+
+#[tokio::test]
+async fn home_leaves_out_both_when_there_is_nothing() {
+    let db = common::TestDb::new().await;
+
+    // Nothing since yesterday and no card in seven days: no row at all.
+    let mut data = devflow_data(0, json!([]));
+    data["week"] = json!(
+        (21..=27)
+            .map(|day| json!({ "day": format!("2026-12-{day}"), "cards": 0 }))
+            .collect::<Vec<_>>()
+    );
+    let body = home(&db, data, review_data()).await;
+    assert!(!body.contains("history"), "{body}");
+    assert!(!body.contains("Since yesterday"), "{body}");
+    assert!(!body.contains("cards done in"), "{body}");
+
+    // Cards done this week but nothing since yesterday: the week alone,
+    // taking the row.
+    let mut data = with_history();
+    data["recent"] = json!([]);
+    let body = home(&db, data, review_data()).await;
+    let row = history_row(&body);
+    assert!(!row.contains("Since yesterday"), "{row}");
+    assert!(row.contains("13 cards done in 7 days"), "{row}");
+
+    // Something since yesterday and no card done: the list alone.
+    let mut data = with_history();
+    data["recent"] = json!([with_history()["recent"][1].clone()]);
+    data["week"] = json!([]);
+    let body = home(&db, data, review_data()).await;
+    let row = history_row(&body);
+    assert!(row.contains("Show the habits list stopped"), "{row}");
+    assert!(!row.contains("cards done in"), "{row}");
+    db.close().await;
 }

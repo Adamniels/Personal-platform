@@ -668,7 +668,9 @@ field it is about, which is marked `aria-invalid` and shows the message under it
 "Error". Home, `templates/front.html`, is the title "Home" and one line under it, how many things
 need the person, "3 things need you." or "Nothing needs you right now.", then a row of two cards,
 `.home-row`: "Needs you", wide, in the needs you outline while anything needs the person, and
-"Review", narrow, one column on a phone; the Workers card under it, then any later row. Needs you lists at most three
+"Review", narrow, one column on a phone; the Workers card under it; and last a row of what
+happened, "Since yesterday", wide, and the week beside it, which stack on a phone too, with the
+placeholder of any feature the core has no card for under them. Needs you lists at most three
 things by name, each a row that links to its page under Dev flow's Needs you, its title, what it
 is and where, and the one word on the right, then "Open the whole list"; with none, "Everything is
 done. New things show up here and as a number in the menu." The lines for a stale picture, an
@@ -683,7 +685,16 @@ and its status on the right: working in the running colours, free and on hold in
 problem in the failed ones, never amber, since a worker never needs the person. Several idle for
 the same reason are one row, "2 workers". At most six boxes show, those with a problem first, then
 those working, and "All projects" leads to the rest; with no project the card is left out. Each
-row leads where it is acted on. A feature that could not be shown is the empty state in its own
+row leads where it is acted on. "Since yesterday" lists at most five things Dev flow did since
+midnight yesterday in the person's zone, newest first, each a row that links to its page, its time,
+"07:40" today and "25 Dec" before, and what happened: "7 cards were merged in Find your way
+around", one row per feature and day, "Find your way around is in main", "Find your way around was
+approved" and "Show the habits list stopped". The week is seven bars, today last, its heading the
+finding, "13 cards done in 7 days", each bar its number over it and its day's two letters under it,
+in secondary text, never amber, drawn as plain elements as high as their share of the busiest
+day's, with the day and the number in words for a screen reader, "Monday 21 Dec, 2 cards". With
+nothing since yesterday the list is left out, with no card done in seven days the week is, and
+the row with both; either alone takes the whole row. A feature that could not be shown is the empty state in its own
 place, the rest of the page as it is. A card's first child is a `header` holding its title, an
 `h2` in the label style rather than a link. The checks every page shares, in `e2e/look.py`, run on each
 of these pages, see "The look checks" in `e2e/README.md`.
@@ -791,7 +802,8 @@ logged once with the feature's name and the reason, never the token, and the use
 placeholder whatever the reason. The fetching is `display::fetch_all` in `src/display.rs`, with
 the deadline, `DISPLAY_DEADLINE`, as a parameter so the tests can pass a short one.
 
-**Dev flow and review are the features on Home.** Dev flow's data is "Needs you": `needs`, the
+**Dev flow and review are the features on Home.** Dev flow's data is "Needs you", the workers and
+what happened: `needs`, the
 count of what needs the person, the one number the menu says too, and the first three items of
 its list in the list's order, each a `kind` from a fixed list, its title, project, feature and the
 `path` of its page, with the flags for a stale picture, an expired link and the Claude login. Its
@@ -800,7 +812,15 @@ its list in the list's order, each a `kind` from a fixed list, its title, projec
 offset of the user's zone, which Dev flow holds, and titles, never sentences. The core writes the
 words and says a time as wall clock in the offset it came in, "today 18:00", `WorkerRow` in
 `src/cards.rs`; a state it does not know makes the data not fit, and a reason it does not know
-still shows the worker, on hold. A
+still shows the worker, on hold. Last, `recent`, what happened since midnight yesterday in the
+user's zone, newest first and at most five, each a `kind` from a fixed list, `cards_merged`,
+`feature_merged`, `feature_approved` or `card_stopped`, how many cards, the title it is about, the
+project, a time and its page, and `week`, the last seven days, today last, each a day and how many
+cards were done on it, as `WhatHappened` in Dev flow's `src/DevFlow/Reading/` counts them: a card
+is done when it is merged into its feature's branch or, on its own, into the default branch, and
+the owner's own steps are none. The core writes the words, `Happening` and `WeekDay` in
+`src/cards.rs`, says a time as wall clock in the offset it came in today and as its date before,
+and counts the week's total for its heading. A
 kind is a name, never words to show: the core writes what it is and the word on the right,
 `NeedKind` in `src/cards.rs`, and a kind it does not know makes the data not fit, so the
 placeholder, until both sides learn it. A path not under `/devflow` is drawn without a link, so a

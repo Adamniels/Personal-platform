@@ -74,7 +74,7 @@ program that calls it: everything else the tabs will show arrives with later sli
 - `GET /devflow/api/display`, what the platform's Home shows of Dev flow, `{"needs": {"count": 5,
   "first": [{"kind": "decision", "title": "…", "project": "platform", "feature": "…",
   "path": "/devflow?item=…"}]}, "projects": 1, "stale": false, "needs_relink": false,
-  "claude_login": "ok"}`, `DisplayData` in `src/DevFlow/Reading/DisplayEndpoints.cs`. `needs.count`
+  "claude_login": "ok", "workers": […], "recent": […], "week": […]}`, `DisplayData` in `src/DevFlow/Reading/DisplayEndpoints.cs`. `needs.count`
   is the waiting list's `count`, the number the menu says, and `needs.first` its first three items
   in the order "Needs you" draws them, by `NeedsYou.Of`, which keeps the order and the keys of
   `entries` in `web/src/waiting.tsx`, so the two change together. An item's `kind` is a name from
@@ -87,8 +87,23 @@ program that calls it: everything else the tabs will show arrives with later sli
   Needs you, `/devflow?item=<key>`. Then how many projects the caller has connected, whether any of
   them is stale or failing, whether their GitHub link has expired, and where their Claude login
   stands, `none`, `ok`, `due_soon` or `expired`, as `GET /devflow/api/claude-login` says it, which
-  the core says apart as it does the link. Last, `workers`, each project's box of workers, by
-  `WorkerStates`, see "What a worker is doing" under "Workers". It reads the same stored picture as the waiting list,
+  the core says apart as it does the link. Then `workers`, each project's box of workers, by
+  `WorkerStates`, see "What a worker is doing" under "Workers". Last, what happened, by
+  `WhatHappened` in `src/DevFlow/Reading/WhatHappened.cs`, in the caller's zone through
+  `DevFlowTime`: `recent`, what happened since midnight at the start of yesterday, newest first
+  and at most five, each a `kind`, `cards_merged`, one per feature and day, or per project and day
+  for cards on their own, `feature_merged`, `feature_approved`, a whole review that approved it,
+  the newest, or `card_stopped`, by the card's `stopped_at`; its `count` of cards, 1 for every
+  other kind; its `title`, the feature's, the card's for a stop, null for cards on their own; its
+  `project`; `at`, in RFC 3339 in the offset of the caller's zone, the newest merge for cards; and
+  its `path`, the feature's page, the card's or the project's board. And `week`, the last seven
+  days, oldest first and today last, each its `day`, as `2026-12-27`, and its `cards`, 0 for a day
+  with none. A card counts as merged when it lands in its feature's branch or, on its own, in the
+  default branch: a card `done` with its pull request, at its `merged_at`, and a feature is in main
+  at its own `merged_at`. Both are set only as the merge is made or seen, so what changes the row
+  after, a landed card's issue opened and closed again or a merged feature's parent no longer
+  found, moves its `changed_at` and never when it merged. The owner's own steps are done by him, never a card done here, so neither is in
+  `week` or `recent`. It reads the same stored picture as the waiting list,
   never GitHub, so it answers well inside the core's deadline, and it sends no words meant for
   display. The core calls it with the user's token in the `Authorization` header;
   `contracts/display/devflow.json` pins its shape, see "What a feature exposes for the front page"
@@ -2600,6 +2615,9 @@ card's pull request, both or neither, see "The pull request Dev flow opens".
 `migrations/0024_features.sql` adds `feature_id` and `position`, see "Features" below.
 `migrations/0096_step_text.sql` adds `step_text`, at most 20,000 characters, and `step_writers`, a
 `text[]`, both null or neither, for a card in `owner_step` alone, see "A step's text" above.
+`migrations/0097_merged_at.sql` adds `merged_at`, when the card landed, set only as it becomes
+`done` by its merge, and the same column on `features`, set only as it becomes `merged`; Home's
+`recent` and `week` count by them, see `GET /devflow/api/display` under "What it serves".
 
 **Every issue of a project.** The cards are only the labelled issues, and the board needs every
 issue, to show a Backlog and a Done that miss nothing, so each read also lists, as the app, every
