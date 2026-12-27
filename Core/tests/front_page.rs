@@ -115,6 +115,8 @@ fn devflow_data(count: u32, first: Value) -> Value {
         "needs_relink": false,
         "claude_login": "ok",
         "workers": [],
+        "recent": [],
+        "week": [],
     })
 }
 

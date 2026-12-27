@@ -186,6 +186,10 @@ pub struct DevFlowCard {
     pub claude_login: ClaudeLogin,
     /// Each project's workers, in the order the projects were connected.
     pub workers: Vec<WorkerBox>,
+    /// What happened since midnight yesterday, newest first.
+    pub recent: Vec<Happening>,
+    /// The cards done on each of the last seven days, today last.
+    pub week: Vec<WeekDay>,
 }
 
 /// What needs the person, as Dev flow counts it: the number the menu says,
@@ -692,6 +696,172 @@ impl WorkerRow {
     }
 }
 
+/// How many lines of what happened Home shows, whatever Dev flow sent.
+const HAPPENED_SHOWN: usize = 5;
+
+impl DevFlowCard {
+    /// The lines "Since yesterday" shows: at most five, in the order Dev
+    /// flow sent, newest first.
+    pub fn recent_shown(&self) -> &[Happening] {
+        &self.recent[..self.recent.len().min(HAPPENED_SHOWN)]
+    }
+
+    /// How many cards were done in the week.
+    pub fn week_total(&self) -> u32 {
+        self.week.iter().map(|day| day.cards).sum()
+    }
+
+    /// The week's heading, its finding: "13 cards done in 7 days".
+    pub fn week_heading(&self) -> String {
+        let days = self.week.len();
+        match self.week_total() {
+            1 => format!("1 card done in {days} days"),
+            total => format!("{total} cards done in {days} days"),
+        }
+    }
+
+    /// The week's bars, in the order sent, each its height as a share of
+    /// the busiest day's, in whole percent; a day with none is 0.
+    pub fn week_bars(&self) -> Vec<Bar> {
+        let most = self.week.iter().map(|day| day.cards).max().unwrap_or(0);
+        self.week
+            .iter()
+            .map(|day| Bar {
+                letters: day.letters(),
+                said: day.said(),
+                cards: day.cards,
+                height: (day.cards * 100).checked_div(most).unwrap_or(0),
+            })
+            .collect()
+    }
+}
+
+/// One line of what happened, as Dev flow sends it: its kind, how many
+/// cards, the title it is about, its project, when and its page. The words
+/// are written here.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Happening {
+    pub kind: HappenedKind,
+    pub count: u32,
+    /// The feature's or the card's title; null for cards merged on their
+    /// own, which are said by their project.
+    #[serde(deserialize_with = "present_or_null")]
+    pub title: Option<String>,
+    pub project: String,
+    #[serde(deserialize_with = "rfc3339")]
+    pub at: OffsetDateTime,
+    pub path: String,
+}
+
+/// The kinds of what happened, a fixed list, as `NeedKind` is: a kind not
+/// on it does not read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HappenedKind {
+    CardsMerged,
+    FeatureMerged,
+    FeatureApproved,
+    CardStopped,
+}
+
+impl Happening {
+    /// What happened, in words: "7 cards were merged in Find your way
+    /// around", "Usage is in main", "Usage was approved", "Show the habits
+    /// list stopped".
+    pub fn line(&self) -> String {
+        let about = self.title.as_deref().unwrap_or(&self.project);
+        match self.kind {
+            HappenedKind::CardsMerged if self.count == 1 => {
+                format!("1 card was merged in {about}")
+            }
+            HappenedKind::CardsMerged => {
+                format!("{} cards were merged in {about}", self.count)
+            }
+            HappenedKind::FeatureMerged => format!("{about} is in main"),
+            HappenedKind::FeatureApproved => format!("{about} was approved"),
+            HappenedKind::CardStopped => format!("{about} stopped"),
+        }
+    }
+
+    /// When, from `now`, both in the time's own offset: "07:40" today and
+    /// "25 Dec" before.
+    pub fn time(&self, now: OffsetDateTime) -> String {
+        if now.to_offset(self.at.offset()).date() == self.at.date() {
+            clock(self.at)
+        } else {
+            day_month(self.at.date())
+        }
+    }
+
+    /// The time as a machine reads it, for the `datetime` attribute.
+    pub fn datetime(&self) -> String {
+        self.at.format(&Rfc3339).unwrap_or_default()
+    }
+
+    /// The line's link, its page, by the rule of `Need::href`.
+    pub fn href(&self) -> Option<&str> {
+        devflow_href(&self.path)
+    }
+}
+
+/// One day of the week, as Dev flow sends it: the day in the person's zone
+/// and how many cards were done on it.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeekDay {
+    #[serde(deserialize_with = "plain_date")]
+    pub day: time::Date,
+    pub cards: u32,
+}
+
+const DAY_LETTERS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+const DAY_NAMES: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+
+impl WeekDay {
+    /// The day's two letters, under its bar: "Mo".
+    pub fn letters(&self) -> &'static str {
+        DAY_LETTERS[usize::from(self.day.weekday().number_days_from_monday())]
+    }
+
+    /// The bar in words, for a screen reader: "Monday 21 Dec, 3 cards".
+    pub fn said(&self) -> String {
+        let name = DAY_NAMES[usize::from(self.day.weekday().number_days_from_monday())];
+        let cards = match self.cards {
+            1 => "1 card".to_string(),
+            cards => format!("{cards} cards"),
+        };
+        format!("{name} {}, {cards}", day_month(self.day))
+    }
+}
+
+/// One bar of the week as Home draws it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Bar {
+    pub letters: &'static str,
+    pub said: String,
+    pub cards: u32,
+    /// Its height, as a share of the busiest day's, 0 to 100.
+    pub height: u32,
+}
+
+/// A day as "25 Dec".
+fn day_month(date: time::Date) -> String {
+    format!(
+        "{} {}",
+        date.day(),
+        MONTHS[usize::from(u8::from(date.month())) - 1]
+    )
+}
+
 /// A time's wall clock in its own offset, the person's zone as Dev flow
 /// sent it: "10:26".
 fn clock(at: OffsetDateTime) -> String {
@@ -751,6 +921,19 @@ fn rfc3339_or_null<'de, D: Deserializer<'de>>(
     let text = Option::<String>::deserialize(deserializer)?;
     text.map(|text| OffsetDateTime::parse(&text, &Rfc3339).map_err(serde::de::Error::custom))
         .transpose()
+}
+
+fn rfc3339<'de, D: Deserializer<'de>>(deserializer: D) -> Result<OffsetDateTime, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    OffsetDateTime::parse(&text, &Rfc3339).map_err(serde::de::Error::custom)
+}
+
+// A day as "2026-12-27", and nothing else.
+fn plain_date<'de, D: Deserializer<'de>>(deserializer: D) -> Result<time::Date, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    let format = time::format_description::parse_borrowed::<2>("[year]-[month]-[day]")
+        .map_err(serde::de::Error::custom)?;
+    time::Date::parse(&text, &format).map_err(serde::de::Error::custom)
 }
 
 // A value or null, which with `deserialize_with` must be there: serde lets
@@ -833,6 +1016,8 @@ mod tests {
             needs_relink: false,
             claude_login: ClaudeLogin::Ok,
             workers: Vec::new(),
+            recent: Vec::new(),
+            week: Vec::new(),
         }
     }
 
@@ -882,6 +1067,222 @@ mod tests {
                 }],
             },
         ]
+    }
+
+    // The fixture's lines of what happened, as contracts/display/devflow.json
+    // has them.
+    fn fixture_recent() -> Vec<Happening> {
+        let habits = "/devflow/projects/01900000-0000-7000-8000-000000000010";
+        let platform = "/devflow/projects/01900000-0000-7000-8000-000000000011";
+        vec![
+            happening(
+                HappenedKind::CardsMerged,
+                7,
+                Some("Find your way around"),
+                "platform",
+                "2026-12-27T07:40:00+01:00",
+                &format!("{platform}/features/701"),
+            ),
+            happening(
+                HappenedKind::CardStopped,
+                1,
+                Some("Show the habits list"),
+                "habits",
+                "2026-12-27T06:15:00+01:00",
+                &format!("{habits}/cards/42"),
+            ),
+            happening(
+                HappenedKind::FeatureApproved,
+                1,
+                Some("Usage in plain words"),
+                "platform",
+                "2026-12-26T21:05:00+01:00",
+                &format!("{platform}/features/650"),
+            ),
+            happening(
+                HappenedKind::FeatureMerged,
+                1,
+                Some("Settings is a page"),
+                "platform",
+                "2026-12-26T18:30:00+01:00",
+                &format!("{platform}/features/640"),
+            ),
+            happening(
+                HappenedKind::CardsMerged,
+                2,
+                None,
+                "habits",
+                "2026-12-26T09:10:00+01:00",
+                habits,
+            ),
+        ]
+    }
+
+    fn fixture_week() -> Vec<WeekDay> {
+        [2, 0, 1, 0, 0, 3, 7]
+            .into_iter()
+            .enumerate()
+            .map(|(at, cards)| WeekDay {
+                day: time::Date::from_calendar_date(2026, time::Month::December, 21 + at as u8)
+                    .unwrap(),
+                cards,
+            })
+            .collect()
+    }
+
+    fn happening(
+        kind: HappenedKind,
+        count: u32,
+        title: Option<&str>,
+        project: &str,
+        at_: &str,
+        path: &str,
+    ) -> Happening {
+        Happening {
+            kind,
+            count,
+            title: title.map(Into::into),
+            project: project.into(),
+            at: at(at_),
+            path: path.into(),
+        }
+    }
+
+    #[test]
+    fn home_says_what_happened_in_words() {
+        let now = at("2026-12-27T10:00:00+01:00");
+        let card = DevFlowCard {
+            recent: fixture_recent(),
+            ..devflow(0, Vec::new())
+        };
+        let said: Vec<(String, String)> = card
+            .recent_shown()
+            .iter()
+            .map(|line| (line.time(now), line.line()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("07:40", "7 cards were merged in Find your way around"),
+                ("06:15", "Show the habits list stopped"),
+                ("26 Dec", "Usage in plain words was approved"),
+                ("26 Dec", "Settings is a page is in main"),
+                ("26 Dec", "2 cards were merged in habits"),
+            ]
+            .map(|(time, line)| (time.to_string(), line.to_string()))
+        );
+
+        // Every kind reads from its name, one card is said as one, and a
+        // card merged on its own is said by its project.
+        for (name, kind) in [
+            ("cards_merged", HappenedKind::CardsMerged),
+            ("feature_merged", HappenedKind::FeatureMerged),
+            ("feature_approved", HappenedKind::FeatureApproved),
+            ("card_stopped", HappenedKind::CardStopped),
+        ] {
+            let read: HappenedKind = serde_json::from_value(json!(name)).unwrap();
+            assert_eq!(read, kind, "{name}");
+        }
+        let one = happening(
+            HappenedKind::CardsMerged,
+            1,
+            None,
+            "habits",
+            "2026-12-27T00:00:00+01:00",
+            "/devflow/projects/x",
+        );
+        assert_eq!(one.line(), "1 card was merged in habits");
+        // Midnight is today; a minute before is yesterday's date.
+        assert_eq!(one.time(now), "00:00");
+        let late = happening(
+            HappenedKind::CardStopped,
+            1,
+            Some("Late"),
+            "habits",
+            "2026-12-26T23:59:00+01:00",
+            "/devflow",
+        );
+        assert_eq!(late.time(now), "26 Dec");
+        // Today is the day in the time's own offset: 00:30 there is today
+        // though it is still the 26th in UTC.
+        let early = happening(
+            HappenedKind::CardStopped,
+            1,
+            Some("Early"),
+            "habits",
+            "2026-12-27T00:30:00+01:00",
+            "/devflow",
+        );
+        assert_eq!(early.time(at("2026-12-26T23:45:00Z")), "00:30");
+        // An unknown kind does not read, so the card is the placeholder.
+        let mut data = devflow_fixture();
+        data["recent"][0]["kind"] = json!("card_built");
+        assert!(serde_json::from_value::<DevFlowCard>(data).is_err());
+        // At most five, whatever was sent.
+        let mut more = fixture_recent();
+        more.extend(fixture_recent());
+        let card = DevFlowCard {
+            recent: more,
+            ..devflow(0, Vec::new())
+        };
+        assert_eq!(card.recent_shown().len(), 5);
+        // Each line leads to its page, only Dev flow's own.
+        assert_eq!(
+            fixture_recent()[0].href(),
+            Some("/devflow/projects/01900000-0000-7000-8000-000000000011/features/701")
+        );
+        let elsewhere = happening(
+            HappenedKind::FeatureMerged,
+            1,
+            Some("X"),
+            "p",
+            "2026-12-27T07:40:00+01:00",
+            "https://evil.test/devflow",
+        );
+        assert_eq!(elsewhere.href(), None);
+    }
+
+    #[test]
+    fn the_week_is_its_bars_and_its_finding() {
+        let card = DevFlowCard {
+            week: fixture_week(),
+            ..devflow(0, Vec::new())
+        };
+        assert_eq!(card.week_heading(), "13 cards done in 7 days");
+        let bars = card.week_bars();
+        assert_eq!(
+            bars.iter()
+                .map(|bar| (bar.letters, bar.cards, bar.height))
+                .collect::<Vec<_>>(),
+            [
+                ("Mo", 2, 28),
+                ("Tu", 0, 0),
+                ("We", 1, 14),
+                ("Th", 0, 0),
+                ("Fr", 0, 0),
+                ("Sa", 3, 42),
+                ("Su", 7, 100),
+            ]
+        );
+        assert_eq!(bars[0].said, "Monday 21 Dec, 2 cards");
+        assert_eq!(bars[2].said, "Wednesday 23 Dec, 1 card");
+        assert_eq!(bars[1].said, "Tuesday 22 Dec, 0 cards");
+        // One card is said as one, and a week of none has no bar higher
+        // than another.
+        let mut week = fixture_week();
+        for day in &mut week {
+            day.cards = 0;
+        }
+        week[6].cards = 1;
+        let card = DevFlowCard {
+            week,
+            ..devflow(0, Vec::new())
+        };
+        assert_eq!(card.week_heading(), "1 card done in 7 days");
+        // A day of any other shape does not read.
+        let mut data = devflow_fixture();
+        data["week"][0]["day"] = json!("21 Dec");
+        assert!(serde_json::from_value::<DevFlowCard>(data).is_err());
     }
 
     fn row(state: WorkerState) -> WorkerRow {
@@ -1353,6 +1754,8 @@ mod tests {
                 needs_relink: false,
                 claude_login: ClaudeLogin::Ok,
                 workers: fixture_workers(),
+                recent: fixture_recent(),
+                week: fixture_week(),
             }
         );
 
