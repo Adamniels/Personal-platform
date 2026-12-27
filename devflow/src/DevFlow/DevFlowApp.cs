@@ -7,6 +7,7 @@ using DevFlow.Cards;
 using DevFlow.ClaudeLogin;
 using DevFlow.CodeHost;
 using DevFlow.CodeHost.GitHub;
+using DevFlow.Copies;
 using DevFlow.Decisions;
 using DevFlow.Features;
 using DevFlow.Health;
@@ -145,6 +146,7 @@ public static class DevFlowApp
         // Where each project's workers run, and the slots that follow. See "Workers" in
         // devflow/README.md.
         builder.Services.AddSingleton(provider => new PlacementStore(database, provider.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(provider => new Copies.CopyStore(database, provider.GetRequiredService<TimeProvider>()));
         // The lines of each run's log as they are stored, which the live pages read. See "Jobs" in
         // devflow/README.md.
         builder.Services.AddSingleton(new RunLogFeed());
