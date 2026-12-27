@@ -107,7 +107,7 @@ export interface paths {
         };
         /**
          * What needs the caller, for the front page
-         * @description Read from what Dev flow stored and never from GitHub. needs: count, the count of GET /devflow/api/waiting, the number the menu says, and first, at most its first three items in the order Needs you draws them, each with kind, one of merge, waits, questions, decision, step, stopped, project_stopped, project_failing, budget, refused, setup, setup_stopped, setup_failed and merged_decision, a name and never words to show; title, as the code host or an agent gave it, or the repository's full name for an item of a whole project; project, the repository's name; feature, its feature's title, or null for an item of no feature or one whose feature the list does not name; and path, its page under Needs you, /devflow?item=<key>. projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.
+         * @description Read from what Dev flow stored and never from GitHub. needs: count, the count of GET /devflow/api/waiting, the number the menu says, and first, at most its first three items in the order Needs you draws them, each with kind, one of merge, waits, questions, decision, step, stopped, project_stopped, project_failing, budget, refused, setup, setup_stopped, setup_failed and merged_decision, a name and never words to show; title, as the code host or an agent gave it, or the repository's full name for an item of a whole project; project, the repository's name; feature, its feature's title, or null for an item of no feature or one whose feature the list does not name; and path, its page under Needs you, /devflow?item=<key>. projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. workers: each project of the caller's, in the order they were connected, with project, the repository's name, path, its board, next, how many of its cards come next as Next up counts them, and rows, one per wanted worker slot, the setup's and a trial's left out, those free or on hold for the same reason as one, problems first, then working, on hold and free: state, working, free, on_hold or problem; count, how many workers the row is; reason, on hold all_paused, paused, schedule, budget, usage_limit, api_cap, no_claude_login, claude_login_expired, stopped, unwatched, cannot_run, setup, checking, rebuild or starting, and with a problem not_heard or not_started, null otherwise; doing, working reading, building, checking, reviewing, fixing or joining_changes, null otherwise; title, working the card's or the feature's title, null for a check or a setup's run, free the title of the project's first card or feature that waits for the caller or null; feature, working on a card of a feature its title, null otherwise; since, working when the run started, not_heard when the worker was last heard from or null; until, when a hold ends by itself, or null; both RFC 3339 in the offset of the caller's time zone; and path, where it is acted on. Names and titles, never words to show. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.
          */
         get: operations["getDisplay"];
         put?: never;
@@ -1267,7 +1267,7 @@ export interface paths {
         };
         /**
          * The project's workers
-         * @description Every worker that has said hello with a key of one of the project's slots and whose slot is still there, by when it first did, with what it reported, when it was last seen, machine_name, the name of the machine its slot is on, slot_kind, worker, setup or trial, and slot_number, and rebuild: recipe when it runs another version of the recipe than Dev flow last read, base_image when it runs on another base image than the one released, or null; run, the run it holds under way, with kind, card_number, null for a feature's run, a check or a setup's, and feature_number, null for a card's run, a check or a setup's, or null when it holds none; slots, every slot of the project, wanted or not, by machine in the Machines tab's order, then kind and number, each with id, machine_name, kind, worker, setup or trial, number, wanted, and state and problem as its machine program last reported them in sync, state starting, building, rebuilding, replacing, running, waiting or failed and problem what is wrong, both null before the machine first reported the slot; recipe_version, the recipe's version as last read, null before then or when the default branch has none; and held, why the project hands out no work whichever worker asks, the first that applies: all_paused, when the caller paused everything, paused, when the caller paused the project, stopped, when something landed on its default branch that Dev flow did not put there, unwatched, when its default branch has not been read for five minutes, no_claude_login when its user has given no Claude login, claude_login_expired when it is past its renewal, both only for a project whose jobs carry the subscription, on it alone, or continuing on the API key while the caller's subscription is not at its usage limit, or null; cannot_run, once six runs in a row have failed outside their cards, "Dev flow cannot run <project>'s cards: <the last reason>", until a run succeeds, or null; and budget, once the project's runs that finished today in the caller's time zone used its daily budget, with used, budget, lifts_at, the next midnight there in its own offset, and sentence, "Daily budget reached, runs again at <day time>", the one rule's own, which holds it after a pause and before every other hold in held, or null; and on_the_key, while the project's jobs carry the API key, on it alone or continuing on it while the caller's subscription is at its usage limit, with until, the subscription's reset in the caller's time zone's own offset, null on the key alone, spent, what its runs on the key that finished today cost in US dollars by Claude Code's estimate, cap, its daily cap, sentence, "Running on the API key until <day time>" or "Running on the API key", and spend, "<spent> of <cap> USD today", or null. No key is ever in it. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Every worker that has said hello with a key of one of the project's slots and whose slot is still there, by when it first did, with what it reported, when it was last seen, machine_name, the name of the machine its slot is on, slot_kind, worker, setup or trial, and slot_number, and rebuild: recipe when it runs another version of the recipe than Dev flow last read, base_image when it runs on another base image than the one released, or null; run, the run it holds under way, with kind, card_number, null for a feature's run, a check or a setup's, and feature_number, null for a card's run, a check or a setup's, or null when it holds none; doing, its state as Home says it, worked out in one place, for the last worker of its slot, with state, working, free, on_hold or problem, reason, doing, title, feature, since, until and waiting, the page of the item a free worker says waits for the caller, as GET /devflow/api/display's rows have them, or null for an older worker of the same slot; slots, every slot of the project, wanted or not, by machine in the Machines tab's order, then kind and number, each with id, machine_name, kind, worker, setup or trial, number, wanted, and state and problem as its machine program last reported them in sync, state starting, building, rebuilding, replacing, running, waiting or failed and problem what is wrong, both null before the machine first reported the slot; recipe_version, the recipe's version as last read, null before then or when the default branch has none; and held, why the project hands out no work whichever worker asks, the first that applies: all_paused, when the caller paused everything, paused, when the caller paused the project, stopped, when something landed on its default branch that Dev flow did not put there, unwatched, when its default branch has not been read for five minutes, no_claude_login when its user has given no Claude login, claude_login_expired when it is past its renewal, both only for a project whose jobs carry the subscription, on it alone, or continuing on the API key while the caller's subscription is not at its usage limit, or null; cannot_run, once six runs in a row have failed outside their cards, "Dev flow cannot run <project>'s cards: <the last reason>", until a run succeeds, or null; and budget, once the project's runs that finished today in the caller's time zone used its daily budget, with used, budget, lifts_at, the next midnight there in its own offset, and sentence, "Daily budget reached, runs again at <day time>", the one rule's own, which holds it after a pause and before every other hold in held, or null; and on_the_key, while the project's jobs carry the API key, on it alone or continuing on it while the caller's subscription is at its usage limit, with until, the subscription's reset in the caller's time zone's own offset, null on the key alone, spent, what its runs on the key that finished today cost in US dollars by Claude Code's estimate, cap, its daily cap, sentence, "Running on the API key until <day time>" or "Running on the API key", and spend, "<spent> of <cap> USD today", or null. No key is ever in it. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         get: operations["listWorkers"];
         put?: never;
@@ -1957,6 +1957,7 @@ export interface components {
             /** Format: int32 */
             projects: number;
             stale: boolean;
+            workers: components["schemas"]["DisplayProject"][];
         };
         DisplayNeed: {
             feature: null | string;
@@ -1969,6 +1970,27 @@ export interface components {
             /** Format: int32 */
             count: number;
             first: components["schemas"]["DisplayNeed"][];
+        };
+        DisplayProject: {
+            /** Format: int32 */
+            next: number;
+            path: string;
+            project: string;
+            rows: components["schemas"]["DisplayWorker"][];
+        };
+        DisplayWorker: {
+            /** Format: int32 */
+            count: number;
+            doing: null | string;
+            feature: null | string;
+            path: string;
+            reason: null | string;
+            /** Format: date-time */
+            since: null | string;
+            state: string;
+            title: null | string;
+            /** Format: date-time */
+            until: null | string;
         };
         EnrollAnswer: {
             key: string;
@@ -3324,6 +3346,7 @@ export interface components {
         };
         Worker: {
             base_image: string;
+            doing?: null | components["schemas"]["WorkerDoing"];
             /** Format: date-time */
             first_seen_at: string;
             /** Format: uuid */
@@ -3338,6 +3361,18 @@ export interface components {
             slot_kind: string;
             /** Format: int32 */
             slot_number: number;
+        };
+        WorkerDoing: {
+            doing?: null | string;
+            feature?: null | string;
+            reason?: null | string;
+            /** Format: date-time */
+            since?: null | string;
+            state: string;
+            title?: null | string;
+            /** Format: date-time */
+            until?: null | string;
+            waiting?: null | string;
         };
         WorkerList: {
             budget?: null | components["schemas"]["BudgetHold"];
