@@ -374,6 +374,25 @@ describe("a project's page in three parts", () => {
 			expect(screen.getByRole("tabpanel", { name })).toBeTruthy();
 		}
 
+		// An arrow key moves between the tabs and keeps the focus on them:
+		// a tab is a part of the project's page, not a page of its own, so it
+		// neither scrolls to the top nor moves the focus to the title.
+		cleanup();
+		openAt(PROJECT_PAGE);
+		const keyed = await screen.findByRole("tablist", { name: "Project" });
+		const board = within(keyed).getByRole("tab", { name: "Board" });
+		board.focus();
+		fireEvent.keyDown(board, { key: "ArrowRight" });
+		await waitFor(() =>
+			expect(window.location.pathname).toBe(`${PROJECT_PAGE}/workers`),
+		);
+		await waitFor(() =>
+			expect(document.activeElement).toBe(
+				within(keyed).getByRole("tab", { name: "Workers" }),
+			),
+		);
+		expect(document.activeElement).not.toBe(title());
+
 		// And Back returns to the part before.
 		cleanup();
 		openAt(PROJECT_PAGE);

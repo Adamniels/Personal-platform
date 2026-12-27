@@ -46,6 +46,7 @@ import type { ProjectSchedules } from "./schedules";
 import {
 	cardAt,
 	featureAt,
+	projectPath,
 	projectTabAt,
 	SECTIONS,
 	type Section,
@@ -599,9 +600,18 @@ function Frame({
 	useMenuSection(current);
 	useMenuLinks(isSection);
 	// An item of Needs you is a page of its own, at the list's path with
-	// ?item=, so going to one moves the focus to its title too.
+	// ?item=, so going to one moves the focus to its title too. A project's
+	// tabs are parts of one page, each at its own address, so moving between
+	// them, by an arrow key among them too, is no arrival: the page is the
+	// project's, whichever tab is chosen.
 	const item = new URLSearchParams(useSearch()).get("item");
-	usePageArrival(item === null ? pathname : `${pathname}?item=${item}`);
+	usePageArrival(
+		projectOf
+			? projectPath(projectOf.id)
+			: item === null
+				? pathname
+				: `${pathname}?item=${item}`,
+	);
 	const [status, reload] = useStatus(loadStatus);
 	const listed = useWaiting(waiting.loadWaiting);
 	const runs = useRunning(running.loadRunning);

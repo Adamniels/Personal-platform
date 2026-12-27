@@ -201,7 +201,9 @@ title are items, in the interface font at 26px, as they were written, and a feat
 the path too. The path is the way back: there is no "Back to the project" and no arrow to Projects.
 The menu marks Projects on all four. An address that names nothing is the header "Not found" and
 the `EmptyState` "There is no such section", and marks no page. Moving to another page scrolls to
-the top and moves the focus to its title, `usePageArrival`.
+the top and moves the focus to its title, `usePageArrival`. A project's Board, Workers and
+Settings are one page to it, whichever tab its address names, so moving between them, an arrow key
+among the tabs too, leaves the focus on the tab.
 
 The menu marks the page's section, Projects on the four deeper pages, by the `section` attribute
 of its `<platform-nav>`, which `src/app.tsx` sets whenever the address changes; the menu is told no
