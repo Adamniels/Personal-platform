@@ -374,7 +374,8 @@ public sealed class TailscaleNodeTests
         public async Task Round(TimeSpan? by = null)
         {
             Clock.Advance(by ?? Every);
-            Assert.Equal(Every, await Clock.NextWait());
+            var wait = await Clock.NextWait();
+            Assert.True(wait == Every, $"The program waited {wait}, not {Every}, as it does once Dev flow did not answer. It wrote:\n{Output}{Error}");
         }
 
         /// <summary>Where the copy opens, as Dev flow stored it.</summary>

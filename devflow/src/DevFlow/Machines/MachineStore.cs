@@ -175,6 +175,15 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
         var now = Now();
         var rows = await database.InUserTransaction<(List<SlotRow> Slots, HashSet<Guid> Retried, List<Guid> Freed)?>(caller.UserId, async transaction =>
         {
+            // The projects of the machine's slots first, shared, by id: every change to what is
+            // wanted holds its project's row before it changes a slot, ending a copy among them, so
+            // this sync waits for one under way rather than taking the same slots in another order,
+            // which Postgres ends as a deadlock, failing the sync. Syncs share them with each other.
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                "SELECT id FROM projects WHERE id IN (SELECT project_id FROM worker_slots WHERE machine_id = @machineId) ORDER BY id FOR SHARE",
+                new { caller.MachineId },
+                transaction,
+                cancellationToken: cancellationToken));
             if (await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                     "UPDATE machines SET last_seen_at = @now WHERE id = @machineId",
                     new { caller.MachineId, now },
