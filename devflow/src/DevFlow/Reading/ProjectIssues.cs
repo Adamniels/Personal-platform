@@ -8,7 +8,12 @@ namespace DevFlow.Reading;
 
 /// <summary>An issue as a read stores it: as the code host listed it, and the numbers of the open
 /// issues of the same repository it is blocked by, read only for an open owner's step.</summary>
-public sealed record ReadIssue(RepositoryIssue Issue, IReadOnlyList<int> WaitsFor);
+public sealed record ReadIssue(RepositoryIssue Issue, IReadOnlyList<int> WaitsFor)
+{
+    /// <summary>Whether it is an open owner's step: open, and carrying the project's owner step
+    /// label, whatever its case.</summary>
+    public bool OpenStep { get; init; }
+}
 
 /// <summary>
 /// Every open issue of a project and every one closed in the last <see cref="DaysBack"/> days,
@@ -73,10 +78,25 @@ public static class ProjectIssues
                 .Where(blocker => blocker.Open && IsHere(repository, blocker))
                 .Select(blocker => blocker.Number)
                 .Distinct()
-                .Order()]));
+                .Order()])
+            { OpenStep = true });
         }
 
         return new CodeHostResult<IReadOnlyList<ReadIssue>>.Found(read);
+    }
+
+    /// <summary>The open owner's steps among <paramref name="issues"/> whose parent is not among them
+    /// open, closed as a feature's merge closes it by its pull request's <c>Closes</c> line, and
+    /// listed while it closed in the last <see cref="DaysBack"/> days, each with the parent's
+    /// number. Their cards are kept while they stay open, so a step left for the owner after the
+    /// merge keeps what to do, see <see cref="Cards.CardStore.Store"/>.</summary>
+    public static IReadOnlyDictionary<int, int> StepsUnderClosedParents(IReadOnlyList<ReadIssue> issues)
+    {
+        ArgumentNullException.ThrowIfNull(issues);
+        var open = issues.Where(read => read.Issue.Open).Select(read => read.Issue.Number).ToHashSet();
+        return issues
+            .Where(read => read.OpenStep && read.Issue.Parent is { } parent && !open.Contains(parent))
+            .ToDictionary(read => read.Issue.Number, read => read.Issue.Parent!.Value);
     }
 
     private static bool IsHere(Repository repository, Dependency blocker) =>

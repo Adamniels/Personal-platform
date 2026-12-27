@@ -489,7 +489,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
                 return false;
             }
 
-            await CardStore.Store(transaction, projectId, userId, cards, readFrom, now, log, cancellationToken);
+            await CardStore.Store(transaction, projectId, userId, cards, readFrom, now, log, ProjectIssues.StepsUnderClosedParents(issues), cancellationToken);
             await ProjectIssues.Store(transaction, projectId, userId, issues, now, cancellationToken);
             foreach (var pull in followed)
             {

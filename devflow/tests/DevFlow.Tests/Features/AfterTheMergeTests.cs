@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 using DevFlow.CodeHost;
 using DevFlow.Features;
 using DevFlow.Tests.Jobs;
@@ -93,6 +95,13 @@ public sealed class AfterTheMergeTests
         return (jobs, await FeatureMerging.Pull(jobs));
     }
 
+    /// <summary>What needs the owner, as "Needs you" and Home read it.</summary>
+    private static async Task<JsonObject> Waiting(Jobs.Jobs jobs)
+    {
+        var (status, list) = await Built.Get(jobs, "/devflow/api/waiting");
+        Assert.Equal(StatusCodes.Status200OK, status);
+        return list!.AsObject();
+    }
 
     /// <summary>Merged, the app closes the two cards still open with its comment and leaves the
     /// owner's step as he left it, with neither a comment nor a closing, so a step he has not done
@@ -147,6 +156,68 @@ public sealed class AfterTheMergeTests
         Assert.False(FeatureMerging.Issue(jobs, Ending.Second).Open);
         Assert.True(FeatureMerging.Issue(jobs, late).Open);
         Assert.Empty(FeatureMerging.AppWritesTo(jobs, late));
+    }
+
+    /// <summary>After the merge the open step still needs the owner: it is among the steps he can
+    /// do now, with its feature, counted with everything that needs him, and its feature's page
+    /// names it, not done.</summary>
+    [Fact]
+    public async Task AMergedFeaturesOpenStepStillNeedsTheOwner()
+    {
+        var (jobs, _) = await MergedWithAStep();
+        await using var owned = jobs;
+
+        // Later minutes read the project again, with the parent closed by the merge.
+        await Reviewing.ReadAgain(jobs);
+        await Reviewing.ReadAgain(jobs);
+        Assert.False(FeatureMerging.Issue(jobs, Ending.Parent).Open);
+
+        var list = await Waiting(jobs);
+        var step = Assert.Single(list["steps"]!.AsArray())!;
+        Assert.Equal((jobs.Project.ToString(), Step, StepTitle, Ending.Parent),
+            ((string)step["project_id"]!, (int)step["number"]!, (string)step["title"]!, (int)step["feature_number"]!));
+        Assert.Empty(list["later"]!.AsArray());
+        Assert.Equal(1, (int)list["count"]!);
+        var (_, display) = await Built.Get(jobs, "/devflow/api/display");
+        Assert.Equal(1, (int)display!["needs"]!["count"]!);
+
+        // Its page still says what to do, as its issue says it, under its feature.
+        var (_, page) = await Built.Get(jobs, $"/devflow/api/projects/{jobs.Project}/steps/{Step}");
+        Assert.Equal((FeatureMerging.Issue(jobs, Step).Body, Ending.Parent, (string?)null),
+            ((string?)page!["text"], (int)page["feature"]!["number"]!, (string?)page["waits"]));
+
+        var story = await FeatureMerging.Story(jobs);
+        Assert.Equal("merged", (string)story["state"]!);
+        var listed = Assert.Single(story["owner_steps"]!.AsArray())!;
+        Assert.Equal((Step, StepTitle, false), ((int)listed["number"]!, (string)listed["title"]!, (bool)listed["done"]!));
+    }
+
+    /// <summary>Once the owner closes the step on GitHub it leaves what needs him, and its feature
+    /// counts it done; the app still writes nothing to it.</summary>
+    [Fact]
+    public async Task AStepClosedByTheOwnerAfterTheMergeIsDone()
+    {
+        var (jobs, _) = await MergedWithAStep();
+        await using var owned = jobs;
+        await Reviewing.ReadAgain(jobs);
+        Assert.Equal(1, (int)(await Waiting(jobs))["count"]!);
+
+        // I do the step, and close its issue.
+        jobs.Routes.Time.Advance(TimeSpan.FromMinutes(1));
+        Merged.Issue(jobs, Step, issue => issue with { Open = false, ClosedAt = jobs.Routes.Time.GetUtcNow() });
+        await Reviewing.ReadAgain(jobs);
+
+        var list = await Waiting(jobs);
+        Assert.Empty(list["steps"]!.AsArray());
+        Assert.Empty(list["later"]!.AsArray());
+        Assert.Equal(0, (int)list["count"]!);
+
+        var story = await FeatureMerging.Story(jobs);
+        var listed = Assert.Single(story["owner_steps"]!.AsArray())!;
+        Assert.Equal((Step, StepTitle, true), ((int)listed["number"]!, (string)listed["title"]!, (bool)listed["done"]!));
+
+        await FeatureMerging.Tell(jobs);
+        Assert.Empty(FeatureMerging.AppWritesTo(jobs, Step));
     }
 
     [Fact]
