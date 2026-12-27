@@ -4,6 +4,18 @@
       "AnswerItem": {
         "description": "An item as every answer gives it, with why it is believed. Nothing\nhere is stored: support, last_supported_at and stale are computed from\nthe evidence when the question is asked.",
         "properties": {
+          "agent_key_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Key Id"
+          },
           "category": {
             "anyOf": [
               {
@@ -170,6 +182,7 @@
           "occurred_at",
           "occurred_precision",
           "subjects",
+          "agent_key_id",
           "last_supported_at",
           "stale",
           "support",
@@ -2073,6 +2086,18 @@
       "SearchItem": {
         "description": "An item a search found, as every answer gives it, with where its\nwords are.",
         "properties": {
+          "agent_key_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Key Id"
+          },
           "category": {
             "anyOf": [
               {
@@ -2243,6 +2268,7 @@
           "occurred_at",
           "occurred_precision",
           "subjects",
+          "agent_key_id",
           "last_supported_at",
           "stale",
           "support",

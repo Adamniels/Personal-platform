@@ -712,6 +712,7 @@ export function answerItem(overrides: Partial<AnswerItem> = {}): AnswerItem {
 		occurred_at: null,
 		occurred_precision: null,
 		subjects: { topics: [], entities: [] },
+		agent_key_id: null,
 		last_supported_at: at,
 		stale: false,
 		support: {

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from brain import retrieval
-from tests.conftest import Caller, bearer, mint
+from tests.conftest import AgentCaller, Caller, bearer, mint
 from tests.test_corrections import act, edit
 from tests.test_items import (
     ALICE,
@@ -53,6 +53,7 @@ ITEM_FIELDS = {
     "occurred_at",
     "occurred_precision",
     "subjects",
+    "agent_key_id",
     "last_supported_at",
     "stale",
     "support",
@@ -357,6 +358,46 @@ def test_ask_now_returns_current_state(
     assert {i["status"] for i in answer["items"]} == {"active"}
     [rust] = answer["items"][1]["subjects"]["topics"]
     assert rust["slug"] == "rust"
+
+
+def test_ask_answers_carry_the_agent_mark(
+    calling: Callable[[uuid.UUID], Caller],
+    agent: Callable[[uuid.UUID, str], AgentCaller],
+) -> None:
+    """An item made through an agent's token says so in every answer, as
+    `agent_key_id`, the same mark an item's own route carries; one made in
+    the app carries null. See "Through an agent" in Brain/docs/trust-model.md."""
+    alice = calling(ALICE)
+    claude = agent(ALICE, "everything")
+
+    def through(body: dict[str, Any]) -> dict[str, Any]:
+        response = claude.post("/brain/api/items", body)
+        assert response.status_code == 201, response.text
+        made: dict[str, Any] = response.json()
+        return made
+
+    theirs = through(profile(category="preferences", content="Short answers."))
+    their_rule = through(rule(content="Say what you assume."))
+    mine = write(alice, profile(category="identity", content="A student."))
+    my_rule = write(alice, rule(content="Be direct."))
+    their_state = through(state(content="Reading about Postgres."))
+    my_state = write(alice, state(content="Building the brain."))
+    key = str(claude.key_id)
+
+    answer = ask(alice, PROFILE, {})
+    every = [i for g in answer["categories"] for i in g["items"]] + answer["rules"]
+    assert {i["id"]: i["agent_key_id"] for i in every} == {
+        theirs["id"]: key,
+        their_rule["id"]: key,
+        mine["id"]: None,
+        my_rule["id"]: None,
+    }
+
+    now = ask(alice, NOW, {})
+    assert {i["id"]: i["agent_key_id"] for i in now["items"]} == {
+        their_state["id"]: key,
+        my_state["id"]: None,
+    }
 
 
 def test_every_returned_item_carries_its_reasons(
