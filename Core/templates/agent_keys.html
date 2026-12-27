@@ -5,6 +5,12 @@
 {#- Under Settings, which the menu marks, with the path back to it. #}
 {% block nav %}<platform-nav current="settings"></platform-nav>{% endblock %}
 
+{#- The Copy button's script, only on the answer that shows a key. #}
+{% block scripts %}
+  {%- if shown.is_some() %}
+  <script src="/assets/copy.js" defer></script>
+  {%- endif %}{% endblock %}
+
 {#- Next to `everything`, in the list and on the form. #}
 {%- macro everything_hint(id) -%}
 <span class="hint"{% if !id.is_empty() %} id="{{ id }}"{% endif %}>Only for a chat you sit in yourself.</span>
@@ -16,15 +22,21 @@
 <h1>Agent keys</h1>
 
 {#- The one answer that shows a key: to the making of it. Nothing else can,
-    since only its hash is kept. #}
+    since only its hash is kept. The command under it holds the key, so it
+    is shown here only too, with its Copy button from /assets/copy.js. #}
 {%- if let Some(shown) = shown %}
 <section class="card new-key" aria-labelledby="new-key-title">
   <h2 id="new-key-title">Your new key</h2>
   <p class="notice" role="status">Key made for {{ shown.name }}.</p>
   <p><code class="key">{{ shown.key }}</code></p>
   <p class="muted">Copy it now and give it to the agent. It is not shown again. If you lose it, take it away and make a new one.</p>
+  <h3 id="connect-title">Connect Claude Code</h3>
+  <pre class="command" id="connect-command">{{ shown.command }}</pre>
+  <p class="copy-row"><button type="button" data-copy="connect-command">Copy</button></p>
+  <p class="muted">Paste it in a terminal on the computer where Claude Code runs, then start Claude Code again.</p>
 </section>
 {%- endif %}
+
 
 {%- if taken %}
 <p class="notice" role="status">Key taken away. It is no longer exchanged; a token it was already given works at most five more minutes.</p>
