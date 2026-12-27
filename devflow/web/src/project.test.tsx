@@ -2294,7 +2294,7 @@ describe("the workers", () => {
 			details.getByText("platform-hosted/devflow-worker:2026.11.17"),
 		).toBeTruthy();
 		expect(screen.queryByText(NO_WORKER)).toBeNull();
-		expect(countLine(await panel())).toBe("1 worker running");
+		expect(countLine(await panel())).toBe("1 worker online");
 	});
 
 	test("one quiet for ten minutes shows as not seen since then", async () => {
@@ -2320,7 +2320,7 @@ describe("the workers", () => {
 		).toBe("Last seen 9 minutes ago");
 		// The ten minutes say only how its last hello is written; neither is
 		// counted, since WorkerStates calls both a problem, unheard past two.
-		expect(countLine(await panel())).toBe("0 workers running");
+		expect(countLine(await panel())).toBe("0 workers online");
 	});
 
 	test("the Workers card counts only workers heard from, not those quiet past two minutes", async () => {
@@ -2336,8 +2336,9 @@ describe("the workers", () => {
 
 		const card = await panel();
 		await within(card).findByRole("list", { name: "Workers" });
-		expect(countLine(card)).toBe("1 worker running");
-		expect(within(card).getByText("Running")).toBeTruthy();
+		expect(countLine(card)).toBe("1 worker online");
+		// Online and free: idle, not working.
+		expect(within(card).getByText("Idle")).toBeTruthy();
 	});
 
 	test("the Workers card counts by each worker's state, as its rows and Home do", async () => {
@@ -2354,9 +2355,39 @@ describe("the workers", () => {
 		const card = await panel();
 		const rows = await within(card).findByRole("list", { name: "Workers" });
 		expect(within(rows).getByText("Problem")).toBeTruthy();
-		expect(countLine(card)).toBe("0 workers running");
+		expect(countLine(card)).toBe("0 workers online");
 		expect(within(card).getByText("Idle")).toBeTruthy();
 		expect(within(card).queryByText("Running")).toBeNull();
+	});
+
+	test("the Workers card says Working only while one works, and counts those online", async () => {
+		// A paused project: both heard from, both on hold. Online, not working.
+		const held = (name: string): Worker => ({
+			...seen(name, NOW),
+			doing: { state: "on_hold", reason: "paused" },
+		});
+		renderWorkers({ list: { workers: [held("first"), held("second")] } });
+
+		const card = await panel();
+		await within(card).findByRole("list", { name: "Workers" });
+		expect(countLine(card)).toBe("2 workers online");
+		expect(within(card).getByText("Idle")).toBeTruthy();
+		expect(within(card).queryByText("Running")).toBeNull();
+		expect(within(card).queryByText("Working")).toBeNull();
+		cleanup();
+
+		// One works: the card says Working, in the running colours.
+		const busy: Worker = {
+			...seen("busy", NOW),
+			doing: { state: "working", doing: "building", title: "A card" },
+		};
+		renderWorkers({ list: { workers: [busy, held("other")] } });
+		const working = await panel();
+		await within(working).findByRole("list", { name: "Workers" });
+		expect(countLine(working)).toBe("2 workers online");
+		expect(
+			within(working).getAllByText("Working").length,
+		).toBeGreaterThanOrEqual(2);
 	});
 
 	test("a worker quiet for under a day stays in the list, as not seen since then", async () => {
@@ -2446,7 +2477,7 @@ describe("the workers", () => {
 
 		const card = await panel();
 		await within(card).findByRole("list", { name: "Workers" });
-		expect(countLine(card)).toBe("0 workers running");
+		expect(countLine(card)).toBe("0 workers online");
 		expect(within(card).getByText("Idle")).toBeTruthy();
 		expect(
 			within(within(card).getByRole("list", { name: "Workers" })).getAllByRole(
@@ -2463,7 +2494,7 @@ describe("the workers", () => {
 		renderWorkers({ list: { workers: [seen("two-days", NOW - 2 * DAY_MS)] } });
 		const only = await panel();
 		await within(only).findByText("Old workers (1)");
-		expect(countLine(only)).toBe("0 workers running");
+		expect(countLine(only)).toBe("0 workers online");
 		expect(within(only).queryByRole("list", { name: "Workers" })).toBeNull();
 	});
 
@@ -2495,7 +2526,7 @@ describe("the workers", () => {
 			"Running",
 		);
 		expect(screen.queryByText("Waiting for the base image")).toBeNull();
-		expect(countLine(await panel())).toBe("1 worker running");
+		expect(countLine(await panel())).toBe("1 worker online");
 		await vi.advanceTimersByTimeAsync(EVERY_MS);
 		await waitFor(() => expect(loadWorkers).toHaveBeenCalledTimes(3));
 
@@ -3007,8 +3038,8 @@ describe("a project's page, cards first", () => {
 		const card = await panel();
 		const workers = within(card);
 
-		// Running, since a worker was seen in the last ten minutes.
-		expect(await workers.findByText("Running")).toBeTruthy();
+		// Idle, since its one worker, heard from, is free.
+		expect(await workers.findByText("Idle")).toBeTruthy();
 		// The count in thin numerals.
 		const count = workers.getByText("1", { selector: `.${styles.count}` });
 		expect(count).toBeTruthy();

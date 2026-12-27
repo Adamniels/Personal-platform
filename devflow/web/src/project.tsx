@@ -897,10 +897,10 @@ type WorkersPanelProps = Pick<ProjectPageProps, "id" | "now" | "retrySlot"> & {
 	where: ReactNode;
 };
 
-/** The Workers tab's card: Running while a worker runs by its state,
+/** The Workers tab's card: Working while a worker works by its state,
  * `WorkerStates` as its row and Home read it, else Idle; while its jobs carry the API key, until when and what
  * it cost; where its workers run, the form for how many and their memory;
- * each slot; how many workers are running, in thin numerals; and each worker
+ * each slot; how many workers are online, in thin numerals; and each worker
  * as an inset with its machine, whether it works, is free or is on hold, and
  * why. Each worker's id, recipe and base image, and the workers not seen for
  * a day, are folded under "Technical details". The machine program starts
@@ -916,10 +916,14 @@ function WorkersPanel({
 }: WorkersPanelProps) {
 	// Counted by each worker's state, the one rule its row and Home's Workers
 	// card read, so the number and the rows never disagree: working, free or
-	// on hold is running, a problem or an older worker of its slot is not.
+	// on hold is online, a problem or an older worker of its slot is not.
+	// Working alone is what the status beside the title calls Working.
 	const at = now();
 	const quietFor = (worker: Worker) => at - Date.parse(worker.last_seen_at);
-	const running =
+	const working = list?.workers.some(
+		(worker) => quietFor(worker) < OLD_MS && worker.doing?.state === "working",
+	);
+	const online =
 		list?.workers.filter(
 			(worker) =>
 				quietFor(worker) < OLD_MS &&
@@ -937,8 +941,8 @@ function WorkersPanel({
 			title="Workers"
 			className={styles.card}
 			aside={
-				list === undefined ? undefined : running > 0 ? (
-					<Status tone="running">Running</Status>
+				list === undefined ? undefined : working ? (
+					<Status tone="running">Working</Status>
 				) : (
 					<Status tone="idle">Idle</Status>
 				)
@@ -978,9 +982,9 @@ function WorkersPanel({
 				) : (
 					<>
 						<p className={styles.counted}>
-							<span className={styles.count}>{running}</span>
+							<span className={styles.count}>{online}</span>
 							<span className={styles.countCaption}>
-								{running === 1 ? "worker running" : "workers running"}
+								{online === 1 ? "worker online" : "workers online"}
 							</span>
 						</p>
 						{recent && recent.length > 0 ? (

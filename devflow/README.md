@@ -360,12 +360,12 @@ the Machines tab's interval, whatever its slots' states, so a slot's new state a
 hello show without a reload; no read is made while the browser tab is hidden, and it is read anew
 once the project is paused or continued. A read that fails after one that worked keeps the last
 list shown, with no alert; only a first read that fails says so. Beside the card's title is the
-`running` status "Running" while a worker is running, else the `idle` status "Idle". While its jobs carry the API key, the card first says so, see "Usage". Then "Where its
+`running` status "Working" while a worker is working, by its `doing`, else the `idle` status "Idle", so a paused project's workers, all on hold, read Idle. While its jobs carry the API key, the card first says so, see "Usage". Then "Where its
 workers run", the form for how many workers each machine runs and the memory each gets, see "Where
-a project's workers run", then the list "Slots", below, then how many workers are running, those
+a project's workers run", then the list "Slots", below, then how many workers are online, those
 seen in the last day whose `doing` is working, free or on hold, by `WorkerStates`, the one rule
 each row's status and Home's Workers card read, so the three never disagree, and never one with a
-problem, in thin numerals at `--text-num-l-size`, with "worker running" or "workers running"
+problem, in thin numerals at `--text-num-l-size`, with "worker online" or "workers online"
 beside it, and the list "Workers", each an inset row, by when it first said hello: where it runs,
 "On <machine>, worker <n>", "On <machine>, the setup worker" or "On <machine>, the worker trying a
 recipe", in `--text` at weight 600, beside the package's `Status` for what it does, and why under

@@ -783,7 +783,7 @@ def test_a_project_page_follows_the_look(
 
     page.route(f"**/devflow/api/projects/{project}/workers", with_old_workers)
     page.goto(f"/devflow/projects/{project}/workers")
-    expect(workers.get_by_text("worker running", exact=True)).to_be_visible()
+    expect(workers.get_by_text("worker online", exact=True)).to_be_visible()
     expect(listed.get_by_role("listitem")).to_have_count(2)
     expect(listed.get_by_text("Not seen since", exact=False)).to_have_count(1)
     # The old workers are folded in "Technical details", closed.
