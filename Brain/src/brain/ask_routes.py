@@ -158,6 +158,9 @@ class AnswerItem(BaseModel):
     occurred_at: datetime | None
     occurred_precision: Precision | None
     subjects: Subjects
+    # The agent key whose token made it, or made a version it supersedes,
+    # as on the item itself; null for what only the owner's app made.
+    agent_key_id: UUID | None
     # The newest occurred_at among the events supporting it.
     last_supported_at: datetime
     # A state last supported more than 60 days before the question, asked
@@ -194,6 +197,7 @@ class AnswerItem(BaseModel):
                     for entity in item.entities
                 ],
             ),
+            agent_key_id=item.agent_key_id,
             last_supported_at=answered.last_supported_at,
             stale=answered.stale,
             support=Support(

@@ -259,7 +259,9 @@ against a fictional person's memory on every change, see "Evaluating".
     version of an edited one.
   - Every item in every answer has one shape: `id`, `kind`, `store`, `nature`, `provenance`,
     `status`, `inactive_reason`, `content`, `value`, `category`, `details`, `occurred_at`,
-    `occurred_precision`, `subjects`, its `topics` and `entities`, `last_supported_at`, `stale`,
+    `occurred_precision`, `subjects`, its `topics` and `entities`, `agent_key_id`, as on an item
+    itself, the agent key whose token made it or a version it supersedes and `null` for what only
+    the owner's app made, see "Through an agent" in `docs/trust-model.md`, `last_supported_at`, `stale`,
     `support`, the events for it and against it, `supports` and `contradicts`, each counted per
     verb kind with every kind present, and `evidence`, every event behind it, oldest recorded
     first, each with its `verb`, `kind` (`supports` or `contradicts`), `text`, `origin`,
