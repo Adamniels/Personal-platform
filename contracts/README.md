@@ -84,10 +84,15 @@ exposes for the front page" in `Core/docs/core-architecture.md`.
   `Core/src/cards.rs`.
 - `devflow.json`: Dev flow's data, an example response, pretty printed, with a trailing newline:
   `needs`, its `count` and its `first` items, each with a `kind` from a fixed list, then the
-  projects and the flags. Dev flow's `DisplayTests.TheResponseMatchesTheCommittedFixture` checks
+  projects and the flags, then `workers`, a box per project, its `project`, `path` and `next`, and
+  its `rows`, each a `state` from a fixed list, its `count`, a `reason` and what it is `doing` by
+  name, a `title` and `feature` as given, `since` and `until` in RFC 3339 in the offset of the
+  user's zone, and the `path` it leads to. Dev flow's `DisplayTests.TheResponseMatchesTheCommittedFixture` checks
   that its real response has the same keys, each with the same JSON type, those of an item in
-  `needs.first` included. The core reads it into `DevFlowCard` in `the_fixture_reads_into_the_card`
-  in `Core/src/cards.rs`, and refuses a kind that is not on its list.
+  `needs.first` and of the first box's first row included, a worker never heard from, so its
+  times are null. The core reads it into `DevFlowCard` in `the_fixture_reads_into_the_card`
+  in `Core/src/cards.rs`, and refuses a kind or a state that is not on its list, while a reason
+  it does not know yet still reads, as a hold it cannot name.
 
 Each file is written by hand and changed together with the feature that serves it.
 

@@ -6,6 +6,8 @@ using DevFlow.ClaudeLogin;
 using DevFlow.Stops;
 using DevFlow.Watching;
 
+using Npgsql;
+
 using PlatformData;
 
 namespace DevFlow.Jobs;
@@ -508,12 +510,24 @@ public static class RunDecision
         ArgumentNullException.ThrowIfNull(projectIds);
         return await database.InUserTransaction(userId, async transaction =>
         {
-            // The one row's query, its project the one of each id in turn.
-            var rows = await transaction.Connection!.QueryAsync<SituationRow>(new CommandDefinition(
-                $"SELECT q.id AS ProjectId, s.* FROM unnest(@projectIds::uuid[]) AS q(id) CROSS JOIN LATERAL ({SituationSql.Replace("@projectId", "q.id", StringComparison.Ordinal)}) s",
-                new { projectIds = projectIds.ToArray(), workerId = (Guid?)null, image, watchedSince = WatchStore.WatchedSince(now), seenSince = now - RunStore.Silence },
-                transaction,
-                cancellationToken: cancellationToken));
+            // The one row's query, its project the one of each id in turn. Planning it costs far more
+            // than running it, so it is prepared, kept on the connection, with a generic plan, and
+            // planned once per connection rather than on every read of Home.
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                "SET LOCAL plan_cache_mode = force_generic_plan", transaction: transaction, cancellationToken: cancellationToken));
+            await using var command = new NpgsqlCommand(BatchSql, transaction.Connection, transaction);
+            command.Parameters.AddWithValue("projectIds", projectIds.ToArray());
+            command.Parameters.Add(new NpgsqlParameter("workerId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = DBNull.Value });
+            command.Parameters.AddWithValue("image", image);
+            command.Parameters.AddWithValue("watchedSince", WatchStore.WatchedSince(now));
+            command.Parameters.AddWithValue("seenSince", now - RunStore.Silence);
+            await command.PrepareAsync(cancellationToken);
+            List<SituationRow> rows;
+            await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            {
+                rows = [.. reader.Parse<SituationRow>()];
+            }
+
             var limited = await Stops.SubscriptionLimits.UntilIn(transaction, now, cancellationToken);
             var zone = await DevFlowTime.ZoneOf(transaction, cancellationToken);
             var situations = new Dictionary<Guid, ProjectSituation>();
@@ -580,6 +594,10 @@ public static class RunDecision
                 LEFT JOIN project_waits pw ON pw.project_id = p.id
                 WHERE p.id = @projectId AND (@workerId::uuid IS NULL OR w.id IS NOT NULL)
                 """;
+
+    /// <summary><see cref="SituationSql"/> for each id of <c>@projectIds</c> in turn, as one query.</summary>
+    private static readonly string BatchSql =
+        $"SELECT q.id AS ProjectId, s.* FROM unnest(@projectIds::uuid[]) AS q(id) CROSS JOIN LATERAL ({SituationSql.Replace("@projectId", "q.id", StringComparison.Ordinal)}) s";
 
     private static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
 

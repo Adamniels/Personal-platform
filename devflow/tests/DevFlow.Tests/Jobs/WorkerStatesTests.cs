@@ -140,8 +140,11 @@ public sealed class WorkerStatesTests
             Assert.True(new WorkerDoing(WorkerStateNames.OnHold, reason, Until: until) == state, $"{hold}: {state}");
         }
 
-        // A worker of its own that needs building again is on hold for that.
-        Assert.Equal(new WorkerDoing(WorkerStateNames.OnHold, WorkerReasons.Rebuild), StateOf(Ready, Heard with { Worker = Heard.Worker! with { Rebuild = "recipe" } }));
+        // A worker of its own that needs building again is on hold for that, as a pause is, with
+        // something to run or not, since its machine builds it again.
+        var old = Heard with { Worker = Heard.Worker! with { Rebuild = "recipe" } };
+        Assert.Equal(new WorkerDoing(WorkerStateNames.OnHold, WorkerReasons.Rebuild), StateOf(Ready, old));
+        Assert.Equal(new WorkerDoing(WorkerStateNames.OnHold, WorkerReasons.Rebuild), StateOf(Ready with { NextKind = null }, old));
 
         // Each row leads where its hold is acted on.
         var project = Guid.CreateVersion7();

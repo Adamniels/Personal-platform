@@ -173,9 +173,9 @@ public static class WorkerStates
     /// The state of the worker in <paramref name="slot"/> of a project the rule says
     /// <paramref name="project"/> of, at <paramref name="now"/>: working while it holds a run under
     /// way, whatever holds the project; a problem when its slot could not start it; for one heard
-    /// from within <see cref="RunStore.Silence"/>, on hold while the project is paused, and, when
-    /// the project has something to run, while it needs building again or the rule holds the
-    /// project, and free otherwise; one not heard from is starting while its machine starts or
+    /// from within <see cref="RunStore.Silence"/>, on hold while the project is paused or it needs building
+    /// again, which are said whatever there is to run, and, when the project has something to run,
+    /// while the rule holds the project, and free otherwise; one not heard from is starting while its machine starts or
     /// builds it, and else a problem.
     /// </summary>
     public static WorkerDoing Of(ProjectFacts project, SlotFacts slot, DateTimeOffset now)
@@ -206,7 +206,7 @@ public static class WorkerStates
             return new WorkerDoing(WorkerStateNames.OnHold, hold.Value.Reason, Until: hold.Value.Until);
         }
 
-        if (project.HasWork && worker.Rebuild is not null)
+        if (worker.Rebuild is not null)
         {
             return new WorkerDoing(WorkerStateNames.OnHold, WorkerReasons.Rebuild);
         }
