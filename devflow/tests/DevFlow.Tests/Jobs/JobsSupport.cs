@@ -107,7 +107,7 @@ internal sealed class Jobs : IAsyncDisposable
 
     /// <summary>The project ready to hand out <paramref name="cards"/>, one card unless given.
     /// With <paramref name="signIn"/>, the owner's GitHub is linked all the way, through the fake's
-    /// sign in as the Projects tab links it, so Dev flow holds a token that merges as him; otherwise
+    /// sign in as the Projects page links it, so Dev flow holds a token that merges as him; otherwise
     /// only the link's row is written, which is all reading and handing out need.</summary>
     /// <param name="configure">More, run after the harness's own, such as a service of a test's
     /// own.</param>
@@ -168,7 +168,7 @@ internal sealed class Jobs : IAsyncDisposable
         }
     }
 
-    /// <summary>Links the user's GitHub account all the way, as the Projects tab and the fake's
+    /// <summary>Links the user's GitHub account all the way, as the Projects page and the fake's
     /// page do, as the fake's default user, <see cref="Owner"/>.</summary>
     private static async Task SignIn(Routes routes)
     {

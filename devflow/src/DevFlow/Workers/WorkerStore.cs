@@ -56,7 +56,7 @@ public sealed record SlotStatus(Guid Id, string MachineName, string Kind, int Nu
 /// commit; null before it has been read, or when the default branch has none.</param>
 /// <param name="Workers">Every worker that has said hello whose slot is still there, by when it
 /// first did.</param>
-/// <param name="Slots">Every slot of the project, wanted or not, by machine in the Machines tab's
+/// <param name="Slots">Every slot of the project, wanted or not, by machine in the Machines page's
 /// order, then kind and number, with how each stands on its machine.</param>
 /// <param name="Held">Why the project hands out no work whichever worker asks, the first that
 /// applies: <c>all_paused</c> when its user paused everything, <c>paused</c> when its user paused

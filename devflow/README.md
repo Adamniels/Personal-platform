@@ -338,7 +338,7 @@ each, the region "What holds its work back", read from the workers list, see bel
 `held` says the project hands out no work, the `needs-you` status "No work" and, in the attention
 box, "No work is handed out until you give your Claude login on the Projects page", or for
 `claude_login_expired` "No work is handed out: your Claude login is past its renewal. Give a new
-one on the Projects tab", for `paused` "No work is handed out: you paused it. Continue it at the
+one on the Projects page", for `paused` "No work is handed out: you paused it. Continue it at the
 top of this page" and for `all_paused` "No work is handed out: you paused everything. Continue
 everything on Running now", see "Jobs"; when the list's `budget` is set and `held` is not a pause,
 the daily budget's hold comes before every other in the one rule, so in their place it shows "No
@@ -356,7 +356,7 @@ project". The page has one primary button at most: while a setup card shows, its
 The Workers tab holds the Workers card, the package's `Card` titled "Workers", at most 880px wide.
 The workers list is read from `GET /devflow/api/projects/{id}/workers` as the page loads, on every
 tab, since what holds the work back is read from it, and again every ten seconds while it is open,
-the Machines tab's interval, whatever its slots' states, so a slot's new state and a worker's
+the Machines page's interval, whatever its slots' states, so a slot's new state and a worker's
 hello show without a reload; no read is made while the browser tab is hidden, and it is read anew
 once the project is paused or continued. A read that fails after one that worked keeps the last
 list shown, with no alert; only a first read that fails says so. Beside the card's title is the
@@ -468,7 +468,7 @@ bar:
   and Running now, and "Change how it runs" on Running now, open,
   `/devflow/projects/<id>/settings#usage`, scrolled to once the form is drawn. First the select
   "Runs on", "Your subscription, waiting at its limit", "Your subscription, then the API key at its
-  limit" and "The API key only", the last two disabled with "Give an API key on the Projects tab
+  limit" and "The API key only", the last two disabled with "Give an API key on the Projects page
   first" as help while no API key is given, as `GET /devflow/api/api-key` answers when the page
   opens, see "The API key". On either of the last two, the number field "API key spend a day, USD"
   in the mono font, `api_daily_usd`, proposing 20 for a project that had none, with "1 to 1000.
@@ -526,7 +526,7 @@ run under way keeps the model and limits it started with."; the navigation "Sect
 the five cards, not shown on phone; and "Disconnect <name>", a ghost in the danger colour, behind a
 destructive `Dialog`, "Disconnect <owner>/<name>?", which says Dev flow forgets the project and
 everything it read for it and that nothing changes on GitHub. Once disconnected, the page goes to
-the Projects tab; a disconnect that fails says so as an alert.
+the Projects page; a disconnect that fails says so as an alert.
 
 A project's board, `src/board.tsx`, the Board tab of its page, is the region "Board", one card of `--surface`, 1px `--border`,
 `--radius-lg` and `--card-pad`, read from `GET /devflow/api/projects/{id}/board`, see "The board",
@@ -1992,7 +1992,7 @@ to build it; see "Fixtures" in `e2e/README.md`. A C# test calls `FakeCodeHost.Re
 
 ## Linking GitHub
 
-The owner links his GitHub account once, on the Projects tab, and from then on Dev flow holds a
+The owner links his GitHub account once, on the Projects page, and from then on Dev flow holds a
 token that acts as him on GitHub, renewed by itself, which he can remove again. Why it acts as him,
 and why it is safe, is "Acting as the owner" in `docs/devflow-architecture.md`. It is
 `GitHubLink` and `UserTokens`, in `src/DevFlow/Link/`, over the two tables of
@@ -2042,7 +2042,7 @@ a renewal for each of them.
 A project is one connected repository with its settings, which "Settings" under "Cards" lists.
 What it is for is "Projects" in `docs/devflow-architecture.md`.
 
-**As the owner does it.** On the Projects tab, with GitHub linked, press "Connect a repository",
+**As the owner does it.** On the Projects page, with GitHub linked, press "Connect a repository",
 find the repository under the account it is on, and press "Connect": it is listed under the
 tab's projects from then on. A repository that is not listed is one the app is not installed on,
 or one the GitHub account linked cannot reach: install the app on it, through "Install it on
@@ -2069,7 +2069,7 @@ and the origin check:
   `last_read_at`, when its last read that succeeded was, as the waiting list's `last_success_at`
   says it, null before any, which a project's page puts in its header's line; `paused_at`, when the owner
   paused it, null while it is not paused on its own, which the page's header shows; and its `summary`, which
-  the Projects tab draws each project's card from:
+  the Projects page draws each project's card from:
   `{"cards": {"needs_you", "in_progress", "queued", "done"}, "workers": {"count", "last_seen_at", "held", "cannot_run"}, "setting_up": {"done", "total"} | null, "feature": {"number", "title", "landed", "total"} | null}`.
   `cards` counts its cards by group, an ignored one in none; `workers` says how many have said
   hello with its key, when the one seen last was seen, null with none, and `held` and `cannot_run`
@@ -2591,7 +2591,7 @@ a project" under "What waits", and stores both in one transaction:
   "Reading a card" in "Jobs".
 
 The reasons, as stored and shown: "Dev flow does not know your GitHub login: link GitHub on the
-Projects tab", "<login> is not a trusted account of this project", "Edited by <login>, who is not a
+Projects page", "<login> is not a trusted account of this project", "Edited by <login>, who is not a
 trusted account of this project", "The pick-up label <pick-up label> was added by <login>, who is not
 a trusted account of this project", naming who put it on last, or "The pick-up label <pick-up label>
 was not added by a trusted account of this project" when its timeline does not say, "Held by the
@@ -3135,7 +3135,7 @@ key, which its machine asks for each time it starts the slot's worker, and a wor
 which the worker program, "The worker" below, makes; the image it runs in is "Starting a worker".
 Why it is built so is "Workers" in `docs/devflow-architecture.md`.
 
-**As the owner does it.** On the Projects tab, open a project by the arrow on its card, and in its
+**As the owner does it.** On the Projects page, open a project by the arrow on its card, and in its
 Workers card place it on his machines, see "Where a project's workers run". Each machine's program
 starts the workers its slots want, each with a key of its slot's own, and each says hello and is
 listed in the card with its machine and slot, and a notice when it needs building again. He never
@@ -3165,7 +3165,7 @@ The routes, in `WorkerEndpoints`:
 - `GET /devflow/api/projects/{id}/workers`, the user's, answers
   `{"recipe_version": "<commit>" or null, "held": "all_paused", "paused", "stopped", "unwatched", "no_claude_login", "claude_login_expired" or null, "workers": [{"id", "name", "recipe_version", "base_image", "first_seen_at", "last_seen_at", "rebuild", "machine_name", "slot_kind", "slot_number", "run", "doing"}], "slots": [{"id", "machine_name", "kind", "number", "wanted", "state", "problem"}]}`,
   each worker whose slot is still there, by when it first said hello; `slots`, every slot of the
-  project, wanted or not, by machine in the Machines tab's order, then kind and number, with
+  project, wanted or not, by machine in the Machines page's order, then kind and number, with
   `state` and `problem` as its machine program last reported them in `sync`, both null before it
   first did, see "Machines"; `recipe_version`, the
   project's recipe as Dev flow last read it, null before it has been or when the default branch has
@@ -3253,7 +3253,7 @@ Every time is RFC 3339 in the offset of the user's time zone, which Dev flow hol
 project's box is every wanted worker slot but the setup's and a trial's, those free or on hold for
 the same reason one row with its `count`, problems first, then working, on hold and free, each
 with the `path` it is acted on: Running now for a run and for everything paused, the waiting item,
-the schedules or the budget on the project's settings page, the Projects tab for the Claude login,
+the schedules or the budget on the project's settings page, the Projects page for the Claude login,
 and otherwise the project's Workers tab; and `next`, its cards queued, reviewing or fixing with no
 run under way. The workers route gives each worker its `doing`, the state of its slot's last
 worker, null for an older one of the same slot, which the Workers tab says in the same words.
@@ -3265,7 +3265,7 @@ The page says what should exist, and the machine program makes its machine match
 not commands is "Workers" in `docs/devflow-architecture.md`. The code is `src/DevFlow/Placements/`.
 
 **As the owner does it.** In a project's Workers card, under "Where its workers run", each of his
-machines from the Machines tab is listed, online or not, with a number of the project's workers to
+machines from the Machines page is listed, online or not, with a number of the project's workers to
 run there, 0 to 8, and under it how many it is wanted to run as saved; with no machine, the card
 links to the Machines page, "Machines page", and placed nowhere it says "Choose where its workers run." "Memory per
 worker, GB" is beside them. "Save" replaces the whole list, a machine at 0 left out, and saves the
@@ -3298,7 +3298,7 @@ The routes, every one the user's, origin checked, in `PlacementEndpoints` and `P
 - `GET /devflow/api/projects/{id}/placements` answers
   `[{"machine_id", "name", "online", "workers"}]`, by when each was placed and then the Machines
   tab's order: the machine's name as it last said, and `online`, seen in the last 60 seconds, as
-  the Machines tab has it. `404` for a project the caller does not have.
+  the Machines page has it. `404` for a project the caller does not have.
 - `PUT /devflow/api/projects/{id}/placements` takes the whole list, `[{"machine_id", "workers"}]`,
   replaces the project's placements with it and answers them as `GET` does. Each `machine_id` is
   one of the caller's machines, given once, and each `workers` a whole number from 0 to 8; else
@@ -3334,13 +3334,13 @@ user, and removing the machine or disconnecting the project removes them:
 
 A machine is a computer of the owner's that runs the machine program, `devflow-machine`, see "The
 machine program" below, which starts, stops, rebuilds and replaces a project's workers there as
-the page says, and which the command on the Machines tab installs. This is the
+the page says, and which the command on the Machines page installs. This is the
 machine's side of Dev flow: enrolling it with a one-time code, its key, the scheme its requests
 authenticate with, `hello`, `sync`, which tells it its slots and takes how each stands, a new
-worker key for one of them, and the Machines tab, see "The pages". Like a worker, a machine calls Dev flow and is never called. Why it is built so is
+worker key for one of them, and the Machines page, see "The pages". Like a worker, a machine calls Dev flow and is never called. Why it is built so is
 "Machines" in `docs/devflow-architecture.md`.
 
-**As the owner does it.** On the Machines tab press "Add a machine" and run one of the two commands
+**As the owner does it.** On the Machines page press "Add a machine" and run one of the two commands
 it shows on the machine, within the hour: the first on any machine, the second on the machine the
 platform runs on, which cannot reach its own public address. The program enrols with the code in
 it, keeps the key it is given, and shows on the tab once it has said hello. "Remove" ends the
@@ -3519,7 +3519,7 @@ container, never a list from before nor an empty one in its place, so the machin
 Dev flow deletes no slot whose container may still be there. Dev flow away, by no answer,
 a timeout or a `5xx`, is a wait from 5 seconds doubling to a minute, never an exit, and an answer it
 does not know is logged and waited on the same way. A `401` means the machine was removed on the
-Machines tab: it logs "This machine was removed from Dev flow" and exits `0`, which the service
+Machines page: it logs "This machine was removed from Dev flow" and exits `0`, which the service
 manager does not restart. SIGTERM and SIGINT end it with `0` too. It logs to standard output, a time
 and a line, in the worker's `WorkerLog` format, which launchd and systemd keep; never its key.
 `MachineLoop`.
@@ -3686,7 +3686,7 @@ problem. It starts, stops and removes no container: the new program finds its wo
 labels and goes on reconciling. A download that fails or is refused, a SHA-256 that is not the
 header's, a signing that fails or a file that cannot be written keeps the program's file as it
 was, removes the temporary one, logs why, and says it in the next hello as `update_problem`, at
-most 500 characters, which the Machines tab shows. That release is tried again an hour later,
+most 500 characters, which the Machines page shows. That release is tried again an hour later,
 at a hello, and another release at once; a hello on Dev flow's release clears the problem.
 
 **Its exit codes.** `0` done: enrolled, stopped, or removed from Dev flow. `1` Dev flow away while
@@ -3722,7 +3722,7 @@ A failure stops it with what failed, on standard error, and leaves nothing half 
 the machine is enrolled, a first install leaves no state folder, and a run again leaves the
 program, key and service installed before as they were. Once it is enrolled, a failure, such as a
 service that will not start, removes the program, its state folder, the key in it, and the service,
-and says to remove the machine it enrolled on the Machines tab and run the command again with a new
+and says to remove the machine it enrolled on the Machines page and run the command again with a new
 code.
 
 **What it writes where.** The program and its key in the state folder the program itself uses,
@@ -3732,7 +3732,7 @@ relative `XDG_DATA_HOME` ignored as the program ignores it. The program is `devf
 and the key `machine.json`, which `enroll` writes. The service runs `devflow-machine run`, with the
 installer's own `PATH`, so `docker` and its credential helper are found as they are in the shell
 that ran the command, and is started again when it fails or exits `75` after updating itself, but
-not when it exits `0`, as a machine removed on the Machines tab does:
+not when it exits `0`, as a machine removed on the Machines page does:
 
 - on macOS, a LaunchAgent, `~/Library/LaunchAgents/devflow.machine.plist`, label
   `devflow.machine`, `RunAtLoad`, `KeepAlive` with `SuccessfulExit` false, and
@@ -3753,14 +3753,14 @@ not when it exits `0`, as a machine removed on the Machines tab does:
 **Running it again**, with a new code from "Add a machine", replaces the program with the one Dev
 flow serves now, enrols with the new code, which writes a new key, and stops the service and
 starts it again on the new program. So it is also how a machine is moved to a new key. Enrolling
-makes a new machine on the Machines tab; the old one stays, offline, until it is removed there,
+makes a new machine on the Machines page; the old one stays, offline, until it is removed there,
 which ends its key.
 
 **Uninstalling.** `curl -fsSL '<address>/devflow/machine/install.sh' | sh -s -- uninstall`, or
 `sh install.sh uninstall`, stops and removes the service, the program and the state folder, the
 key with it, and on macOS the log, each step's failure ignored where there is nothing to remove,
 so it also ends well on a machine with nothing installed. It says to remove the machine on the
-Machines tab too, which ends its key and, by its slots, its workers' keys, and that the worker
+Machines page too, which ends its key and, by its slots, its workers' keys, and that the worker
 containers it started are left, with the command that removes them,
 `docker rm -f $(docker ps -aq --filter label=devflow.managed=true)`.
 
@@ -4287,7 +4287,7 @@ first step not done is the current one and the only one open. It is mine, with t
 you" beside its title and the card's accent border, when it is the settings, the values, a setup
 run that waits for me or stopped, or a check that failed with no other asked for or running; the
 setup run while it works, the recipe and the worker are not. While any step is not done, the page
-reads the setup again every 10 seconds, the Machines tab's `EVERY_MS`, so a check a worker takes,
+reads the setup again every 10 seconds, the Machines page's `EVERY_MS`, so a check a worker takes,
 passes or fails shows without a reload; once every step is done, or the page closes, it reads it no
 more, and a read that fails leaves what is shown. The current step shows:
 
@@ -4901,7 +4901,7 @@ The Claude login is the token the owner makes with `claude setup-token`, which e
 is handed so it runs on his subscription. Why it is held by Dev flow, and how it reaches a run, is
 "Workers" in `docs/devflow-architecture.md`.
 
-**As the owner does it.** In a normal terminal, run `claude setup-token`; on the Projects tab press
+**As the owner does it.** In a normal terminal, run `claude setup-token`; on the Projects page press
 "Give a token" on the Claude login's line, paste what it printed, then "Save". The field closes and
 the line says when it was given and when it is due, a year later. A month before then the line,
 the nav's dot and the front page's card say it is due: make a new token the same way and paste it
@@ -4957,7 +4957,7 @@ which a run of a project set to run on it, `runs_on` `api_key` or `subscription_
 drawn from his subscription. Why it is one per user, and how it reaches a run, is "Workers" in
 `docs/devflow-architecture.md`.
 
-**As the owner does it.** On the Projects tab press "Give a key" on the Anthropic API key's line,
+**As the owner does it.** On the Projects page press "Give a key" on the Anthropic API key's line,
 paste the key, then "Save"; then, on a project's settings page, choose "Your subscription, then the
 API key at its limit" or "The API key only" under "Runs on" in "Usage", set "API key spend a day,
 USD", and save. "Replace" gives another; "Remove", beside its field, forgets it, and is refused
@@ -5640,7 +5640,7 @@ the owner, under the `Api` policy and the origin check, through the door:
   before among them, `0` with none under way, and `404` for a project the caller does not have. It
   stops nothing of another project.
 
-The workers list's `held`, and with it the Projects tab's summary, answer `all_paused` and then
+The workers list's `held`, and with it the Projects page's summary, answer `all_paused` and then
 `paused` ahead of `stopped`, see "Workers", and `GET /devflow/api/projects` gives each project its
 own `paused_at`.
 
@@ -5651,7 +5651,7 @@ again with `ScheduleStore.OutsideUnderLock` in the transaction that takes the wo
 have taken the project's row `FOR SHARE`, so schedules saved, or a window that ended, while GitHub
 was asked still hold the work back. A run under way finishes and its result is recorded as always;
 what follows it waits for a window. Reading GitHub, opening pull requests, marking, the merge check
-and a feature's end go on, as under a pause. The workers list's `held` and the Projects tab's
+and a feature's end go on, as under a pause. The workers list's `held` and the Projects page's
 summary do not say it; the project's page says it in its card "When it runs", and Running now's
 queue in each card's reason.
 
@@ -6819,7 +6819,7 @@ head, or `Wait(reason, try_again)`, the first that holds deciding:
 | 16 | No check run and no status, less than 30 minutes after the push | "Waiting for CI to report on its commit" | yes |
 | 17 | None, 30 minutes or more after it | "CI did not report" | no |
 | 18 | The card, its edits or its label events not read | "Dev flow could not read the card; it tries again each minute" | yes |
-| 19 | No linked login | "Dev flow does not know your GitHub login: link GitHub on the Projects tab" | no |
+| 19 | No linked login | "Dev flow does not know your GitHub login: link GitHub on the Projects page" | no |
 | 20 | Not open with the pick-up label | "The card is no longer open with the label <label>" | no |
 | 21 | Written by a login that is not a trusted account | "The card was written by <login>, who is not a trusted account of this project" | no |
 | 22 | No trusted account put the pick-up label on, by its timeline | "The card's pick-up label <label> was added by <login>, who is not a trusted account of this project", naming who put it on last, or "The card's pick-up label <label> was not added by a trusted account of this project" when its timeline does not say | no |
@@ -8011,7 +8011,7 @@ GitHub App, as the account that owns the repositories. Every field on the form, 
 | Homepage URL | The hosted copy's origin |
 | Callback URL | `https://platform.test/devflow/github/callback`, then "Add Callback URL" and `<the hosted origin>/devflow/github/callback`; each must match Dev flow's redirect address exactly |
 | Expire user authorization tokens | On: Dev flow renews the eight hour token itself, and refuses an answer without expiring tokens |
-| Request user authorization (OAuth) during installation | Off: linking happens from the Projects tab |
+| Request user authorization (OAuth) during installation | Off: linking happens from the Projects page |
 | Enable Device Flow | Off: Dev flow uses the web flow alone |
 | Setup URL | Empty |
 | Redirect on update | Off |

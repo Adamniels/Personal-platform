@@ -15,7 +15,7 @@ namespace DevFlow.Pages;
 public static class PageEndpoints
 {
     /// <summary>The addresses of the application, as route templates: one per tab, as
-    /// web/src/sections.ts lists them, a project's page under the Projects tab, by its id, its
+    /// web/src/sections.ts lists them, a project's page under the Projects page, by its id, its
     /// workers and its settings under it, and a card's page and a feature's page under its project,
     /// by their numbers; the two change together. Anything else under /devflow is 404.</summary>
     public static readonly IReadOnlyList<string> Addresses = ["/devflow", "/devflow/running", "/devflow/projects", "/devflow/usage", "/devflow/machines", "/devflow/projects/{id:guid}", "/devflow/projects/{id:guid}/workers", "/devflow/projects/{id:guid}/settings", "/devflow/projects/{id:guid}/cards/{number:int}", "/devflow/projects/{id:guid}/features/{number:int}"];

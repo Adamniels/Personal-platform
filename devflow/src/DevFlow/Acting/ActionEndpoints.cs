@@ -521,8 +521,8 @@ public static class ActionEndpoints
     /// <summary>Why there is no token to act with.</summary>
     internal static ProblemHttpResult TokenProblem(UserToken token, HttpContext context, TimeProvider time) => token switch
     {
-        UserToken.NotLinked => Conflict("GitHub is not linked", "Link your GitHub account on the Projects tab to merge and comment as yourself."),
-        UserToken.NeedsRelink => Conflict("Your GitHub link has expired", "Link GitHub again on the Projects tab to merge and comment as yourself."),
+        UserToken.NotLinked => Conflict("GitHub is not linked", "Link your GitHub account on the Projects page to merge and comment as yourself."),
+        UserToken.NeedsRelink => Conflict("Your GitHub link has expired", "Link GitHub again on the Projects page to merge and comment as yourself."),
         UserToken.Unavailable { RetryAt: var retryAt } => Unavailable(context, time, retryAt, "Nothing was sent. Try again in a moment."),
         _ => throw new ArgumentException("a usable token is not a problem", nameof(token)),
     };

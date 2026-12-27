@@ -8,7 +8,7 @@ namespace DevFlow.Tests.Workers;
 
 /// <summary>
 /// The workers list's <c>held</c>, why a project hands out no work whichever worker asks, as the
-/// project's page and the project's card on the Projects tab say it: everything paused, then the
+/// project's page and the project's card on the Projects page say it: everything paused, then the
 /// project paused, ahead of every hold before them. Against real Postgres and the fake code host.
 /// See "Workers" in devflow/README.md.
 /// </summary>

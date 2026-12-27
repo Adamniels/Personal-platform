@@ -87,7 +87,7 @@ public static class FakeWorkerEndpoints
     /// <summary>Its name, as its project's workers list it.</summary>
     public const string Name = "devflow-fake-worker";
 
-    /// <summary>The name of its machine, one per user, as the Machines tab lists it.</summary>
+    /// <summary>The name of its machine, one per user, as the Machines page lists it.</summary>
     public const string MachineName = "devflow-fake-machine";
 
     /// <summary>The program version its machine is stored with. It tells the fake's machine apart

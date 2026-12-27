@@ -263,7 +263,7 @@ public sealed class InstallScriptTests
 
         Assert.True(run.Exit == 0, run.Error);
         Assert.False(Directory.Exists(machine.State(os)));
-        Assert.Contains("Machines tab", run.Output, StringComparison.Ordinal);
+        Assert.Contains("Machines page", run.Output, StringComparison.Ordinal);
         if (os == "Darwin")
         {
             Assert.False(File.Exists(Path.Combine(machine.Home, "Library", "LaunchAgents", "devflow.machine.plist")));

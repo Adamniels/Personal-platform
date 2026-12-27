@@ -96,7 +96,7 @@ public sealed record PickedProject(IReadOnlyList<PickedFeature> Features, IReadO
 public static class CardPicker
 {
     /// <summary>Why every card is ignored while the owner has not linked GitHub.</summary>
-    public const string NotLinked = "Dev flow does not know your GitHub login: link GitHub on the Projects tab";
+    public const string NotLinked = "Dev flow does not know your GitHub login: link GitHub on the Projects page";
 
     /// <summary>Why a sub-issue of a sub-issue, or one in another repository, is not a card of
     /// the feature.</summary>

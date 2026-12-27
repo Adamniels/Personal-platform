@@ -125,7 +125,7 @@ features" in `High-level/docs/platform-architecture.md`.
   means, a worker's key per slot, minted by its machine, the worker scheme and the worker API with their routes and
   tables, where a project's workers run, with its placements, its slots and the setup slot, memory per
   worker, their routes and tables, machines, with the code a machine enrols with, its key, the machine scheme, its routes,
-  its tables and the Machines tab, the machine program, `devflow-machine`, with `enroll`, `run`, its state, reconciling, building and starting workers, how each slot stands, the worker's address, its exit codes and its tests, the pull request Dev flow opens for a built card, with its body, the screenshots the worker
+  its tables and the Machines page, the machine program, `devflow-machine`, with `enroll`, `run`, its state, reconciling, building and starting workers, how each slot stands, the worker's address, its exit codes and its tests, the pull request Dev flow opens for a built card, with its body, the screenshots the worker
   takes of a built card's pages, with `start`, `url` and `DEVFLOW=1`, and the developer's own look at
   its pages before it reports, a card's page, a feature's page with sending a landed card back
   from it, and

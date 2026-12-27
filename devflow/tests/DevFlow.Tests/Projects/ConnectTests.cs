@@ -192,7 +192,7 @@ public sealed class ConnectTests
             var problem = await Json(response);
             Assert.Equal(409, (int)problem["status"]!);
             Assert.Equal("GitHub is not linked", (string)problem["title"]!);
-            Assert.Equal("Link your GitHub account on the Projects tab, then connect a repository.", (string)problem["detail"]!);
+            Assert.Equal("Link your GitHub account on the Projects page, then connect a repository.", (string)problem["detail"]!);
         }
 
         Assert.Empty(await Rows(linking));

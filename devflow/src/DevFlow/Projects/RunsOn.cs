@@ -3,7 +3,7 @@ namespace DevFlow.Projects;
 /// <summary>
 /// What a project runs on, its setting <c>runs_on</c>: the owner's subscription, through the Claude
 /// login; the subscription, then the API key while the user's subscription is at its usage limit;
-/// or the API key he gave on the Projects tab alone. Each job that runs an agent carries the one
+/// or the API key he gave on the Projects page alone. Each job that runs an agent carries the one
 /// credential <see cref="Carried"/> names, as <see cref="Protocol.JobCredential"/>, and each run
 /// records which. Outside every preset. See "Settings" under "Cards" and "The API key" in
 /// devflow/README.md.

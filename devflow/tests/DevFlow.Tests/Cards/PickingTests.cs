@@ -184,7 +184,7 @@ public sealed class PickingTests
 
         var card = Assert.Single(await Cards(reading, project));
         Assert.Equal("ignored", card.State);
-        Assert.Equal("Dev flow does not know your GitHub login: link GitHub on the Projects tab", card.Reason);
+        Assert.Equal("Dev flow does not know your GitHub login: link GitHub on the Projects page", card.Reason);
     }
 
     [Fact]

@@ -155,7 +155,7 @@ public sealed class DevflowBoardTools
         text.Append(OthersAreQuoted).Append('\n');
         if (waiting["needs_relink"] is JsonValue relink && (bool)relink)
         {
-            text.Append(CultureInfo.InvariantCulture, $"The owner's GitHub link has expired, so nothing is read until he links it again on the Projects tab: {Answers.Link(origin, ProjectsPath)}\n");
+            text.Append(CultureInfo.InvariantCulture, $"The owner's GitHub link has expired, so nothing is read until he links it again on the Projects page: {Answers.Link(origin, ProjectsPath)}\n");
         }
 
         foreach (var p in Each(waiting, "projects").Where(p => (bool)p["stale"]! || (bool)p["failing"]!))

@@ -14,7 +14,7 @@ using PlatformData.Testing;
 namespace DevFlow.Tests.ClaudeLogin;
 
 /// <summary>
-/// The Claude login: the token from <c>claude setup-token</c>, given once on the Projects tab,
+/// The Claude login: the token from <c>claude setup-token</c>, given once on the Projects page,
 /// sealed in the vault under <c>claude-login</c>, never answered by a route, opened only for one of
 /// its user's runs, and due for renewal a year after it was given, with a warning from a month
 /// before. See "Claude login" in devflow/README.md.
