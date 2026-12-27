@@ -108,6 +108,11 @@ const PLATFORM: Project = {
 /** When the header's Pause paused the project. */
 const PAUSED_AT = "2026-11-17T12:00:00+00:00";
 
+/** How long a worker may go unheard before WorkerStates calls it a problem. */
+const HEARD_MS = 2 * 60_000;
+
+/** A worker as the route gives it: free while heard from in the last two
+ * minutes of NOW, else a problem, not heard from since, as WorkerStates says. */
 const worker = (name: string, lastSeen: string): Worker => ({
 	id: `0190a8f0-0000-7000-8000-0000000000${name.length}${name.length}`,
 	name,
@@ -120,7 +125,10 @@ const worker = (name: string, lastSeen: string): Worker => ({
 	slot_kind: "worker",
 	slot_number: 1,
 	run: null,
-	doing: { state: "free" },
+	doing:
+		NOW - Date.parse(lastSeen) < HEARD_MS
+			? { state: "free" }
+			: { state: "problem", reason: "not_heard", since: lastSeen },
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -2245,7 +2253,7 @@ describe("the workers", () => {
 	});
 
 	test("each is listed with its machine and when it was last seen, its technical details folded", async () => {
-		const one = worker("fodr-worker-1", "2026-11-17T11:57:00+00:00");
+		const one = worker("fodr-worker-1", "2026-11-17T11:59:00+00:00");
 		renderWorkers({ list: { workers: [one] } });
 
 		const list = within(await screen.findByRole("list", { name: "Workers" }));
@@ -2253,7 +2261,7 @@ describe("the workers", () => {
 		expect(row.getByText("On mac-mini, worker 1")).toBeTruthy();
 		expect(row.getByText("Free")).toBeTruthy();
 		expect(row.getByText(/^Last seen/).textContent).toBe(
-			"Last seen 3 minutes ago",
+			"Last seen 1 minute ago",
 		);
 		// Its name, id, recipe and base image are not in its row, but folded
 		// under "Technical details", closed.
@@ -2302,11 +2310,12 @@ describe("the workers", () => {
 		expect(
 			within(recent as HTMLElement).getByText(/^Last seen/).textContent,
 		).toBe("Last seen 9 minutes ago");
-		// Only the recent one is counted, by the same ten minutes.
-		expect(countLine(await panel())).toBe("1 worker running");
+		// The ten minutes say only how its last hello is written; neither is
+		// counted, since WorkerStates calls both a problem, unheard past two.
+		expect(countLine(await panel())).toBe("0 workers running");
 	});
 
-	test("the Workers card counts only workers seen in the last ten minutes", async () => {
+	test("the Workers card counts only workers heard from, not those quiet past two minutes", async () => {
 		renderWorkers({
 			list: {
 				workers: [
@@ -2321,6 +2330,25 @@ describe("the workers", () => {
 		await within(card).findByRole("list", { name: "Workers" });
 		expect(countLine(card)).toBe("1 worker running");
 		expect(within(card).getByText("Running")).toBeTruthy();
+	});
+
+	test("the Workers card counts by each worker's state, as its rows and Home do", async () => {
+		// Heard from five minutes ago, within ten minutes but past the two
+		// after which WorkerStates calls it a problem: not running.
+		const silent = seen("silent", NOW - 5 * 60_000);
+		silent.doing = {
+			state: "problem",
+			reason: "not_heard",
+			since: silent.last_seen_at,
+		};
+		renderWorkers({ list: { workers: [silent] } });
+
+		const card = await panel();
+		const rows = await within(card).findByRole("list", { name: "Workers" });
+		expect(within(rows).getByText("Problem")).toBeTruthy();
+		expect(countLine(card)).toBe("0 workers running");
+		expect(within(card).getByText("Idle")).toBeTruthy();
+		expect(within(card).queryByText("Running")).toBeNull();
 	});
 
 	test("a worker quiet for under a day stays in the list, as not seen since then", async () => {

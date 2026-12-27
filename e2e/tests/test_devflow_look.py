@@ -771,6 +771,12 @@ def test_a_project_page_follows_the_look(
                     "id": f"{running['id'][: -len(name)]}{name}",
                     "name": name,
                     "last_seen_at": (now - ago).isoformat(),
+                    # Unheard past two minutes, WorkerStates calls it a problem.
+                    "doing": {
+                        "state": "problem",
+                        "reason": "not_heard",
+                        "since": (now - ago).isoformat(),
+                    },
                 }
             )
         route.fulfill(json=answer)

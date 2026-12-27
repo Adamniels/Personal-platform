@@ -891,8 +891,8 @@ type WorkersPanelProps = Pick<ProjectPageProps, "id" | "now" | "retrySlot"> & {
 	where: ReactNode;
 };
 
-/** The Workers tab's card: Running while a worker was seen in the last ten
- * minutes, else Idle; while its jobs carry the API key, until when and what
+/** The Workers tab's card: Running while a worker runs by its state,
+ * `WorkerStates` as its row and Home read it, else Idle; while its jobs carry the API key, until when and what
  * it cost; where its workers run, the form for how many and their memory;
  * each slot; how many workers are running, in thin numerals; and each worker
  * as an inset with its machine, whether it works, is free or is on hold, and
@@ -908,12 +908,18 @@ function WorkersPanel({
 	retrySlot,
 	where,
 }: WorkersPanelProps) {
-	// Counted by the same ten minutes "Not seen since" is, on each render's
-	// clock, so the number and the rows never disagree.
+	// Counted by each worker's state, the one rule its row and Home's Workers
+	// card read, so the number and the rows never disagree: working, free or
+	// on hold is running, a problem or an older worker of its slot is not.
 	const at = now();
 	const quietFor = (worker: Worker) => at - Date.parse(worker.last_seen_at);
 	const running =
-		list?.workers.filter((worker) => quietFor(worker) < QUIET_MS).length ?? 0;
+		list?.workers.filter(
+			(worker) =>
+				quietFor(worker) < OLD_MS &&
+				worker.doing != null &&
+				worker.doing.state !== "problem",
+		).length ?? 0;
 	// Those seen in the last day stay listed, by when they first said hello,
 	// as the route answers them; the rest are folded, newest first.
 	const recent = list?.workers.filter((worker) => quietFor(worker) < OLD_MS);
