@@ -773,6 +773,8 @@ export interface components {
          *     the evidence when the question is asked.
          */
         AnswerItem: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
@@ -1563,6 +1565,8 @@ export interface components {
          *     words are.
          */
         SearchItem: {
+            /** Agent Key Id */
+            agent_key_id: string | null;
             /** Category */
             category: string | null;
             /** Content */
