@@ -1238,8 +1238,8 @@ is "Installing it" in `devflow/README.md`.
 
 The owner tries a feature before he merges it, in a copy of it: its branch, at one commit, run with
 made up data on one of his machines. The feature "Try a feature before it is merged", #721, builds
-it card by card; its first, #724, decides where a copy runs and stores it, and the cards after it
-start it, give it an address and show it. The routes and the table are "Trying a feature" in
+it card by card; its first, #724, decides where a copy runs and stores it, #725 starts it and keeps
+it running, and the cards after it give it an address and show it. The routes and the table are "Trying a feature" in
 `devflow/README.md`.
 
 **Memory decides, not a rule about workers.** The owner's words were that a copy should "take turns
@@ -1274,6 +1274,32 @@ so two askings at once follow one another, and none waits on a placement the oth
 **A copy is not work.** It runs nothing of an agent and decides nothing, so no pause, schedule,
 daily budget or usage limit holds it, and it counts in none: the owner asks for it while he looks at
 the feature, whatever holds the project's cards.
+
+**It runs as a trial does, and as long as he tries it.** The second card, #725, starts it. Its
+worker is built from the commit's own `.devflow/`, as a trial's, since the feature's branch may have
+changed the recipe its `start` needs, and it is handed its copy's one job and nothing else, so no
+other worker ever runs unapproved code with a key it should not have. The job is one that lasts:
+the worker starts the project as the pictures do, as `agent` in a group of its own with an
+environment built from nothing, and keeps it until it hears stop the way "Stop now" is heard, in
+the answer to a post to the run's log, so nothing new was needed to end it, and a worker that goes
+quiet is lost by the sweep every run has. Its run is of a kind of its own so that nothing that reads
+runs as work, a card's story, usage, fix rounds or a project's wait, counts it. A first start
+compiles everything, so it is waited for 30 minutes rather than the pictures' 3. A copy runs while
+its `start` does: a start that exits is a copy that stopped, whatever its code, since a copy the
+owner opens and finds dead tells him nothing.
+
+**What a copy holds, and the risk accepted.** Its code is written by agents and approved by nobody,
+so it is given nothing it could misuse: no Claude login, no key that writes, a key that only fetches
+and is root's alone, the project's values, which its `start` needs as a check does, and made up
+data. Its `login` in `project.json` is the made up account its `start` creates, shown to whoever
+tries it, so it is no secret by construction. Its build cache is a volume of its own,
+`devflow-<project>-try-cache`, kept so a second copy does not compile everything again, and never
+mounted in a worker that builds cards, since unapproved code writes to it and a card's check must
+not read what it left. Like a card's check, a copy's code reaches the internet from its container:
+the same risk a worker already takes with every card it checks, accepted for the same reason, that
+the container holds nothing worth taking, and that cutting it off would break every `start` that
+installs its packages. What it may not reach is the owner's data and the platform, which its address,
+the next card, keeps apart.
 
 ## Setting up a project
 
