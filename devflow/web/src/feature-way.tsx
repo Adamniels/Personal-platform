@@ -59,8 +59,10 @@ export type WayStep = {
  * board says it, `OwnerSteps.WhenMerged`. */
 export const WHEN_MERGED = "Can start when the feature is merged";
 
-/** The states of a card that wait for the owner, beside his own step. */
-const HIS = ["needs_answers", "waiting_for_owner", "ready", "held"];
+/** The states of a card that wait for the owner, beside his own step: those
+ * the list under Needs you holds an item for. A held card is not among them,
+ * since the list holds none for it. */
+const HIS = ["needs_answers", "waiting_for_owner", "ready"];
 
 /** The states of a feature in which an agent works on it. */
 const RUNNING = ["building", "bringing_in", "resolving", "reviewing", "fixing"];
@@ -320,6 +322,12 @@ function builtHolder(
 			line: `${inLine}. ${named} stopped${card.reason === null ? "." : `: ${card.reason}`}`,
 			status: { word: stateWord(card.state).word, tone: "failed" },
 			link: { label: `Open #${card.number}`, path: cardItem(project, card) },
+		};
+	if (card.state === "held")
+		return {
+			holder: "agent",
+			line: `${inLine}. ${named} is held${card.reason === null ? "." : `: ${card.reason}`}`,
+			status: stateWord(card.state),
 		};
 	if (HIS.includes(card.state))
 		return {

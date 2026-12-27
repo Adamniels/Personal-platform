@@ -1796,6 +1796,28 @@ describe("the way to done", () => {
 		).toBe(`/devflow?item=card/${PROJECT}/40`);
 	});
 
+	test("a held card holds Built back without asking for the owner", async () => {
+		// A held card is no item under Needs you, so the way says it is held
+		// and neither says "Needs you" nor links to an item that is not there.
+		const held = story();
+		const second = held.cards[1];
+		if (second) {
+			second.state = "held";
+			second.reason = "It carries the label devflow-hold";
+		}
+		open({ loadFeature: () => Promise.resolve(held) });
+		const step = await current();
+		expect(step.textContent).toContain("Built");
+		expect(step.dataset.holder).toBe("agent");
+		expect(step.textContent).toContain(
+			"#40 The plan page is held: It carries the label devflow-hold",
+		);
+		expect(within(step).getByText("Held")).toBeTruthy();
+		expect(within(step).queryByText("Needs you")).toBeNull();
+		expect(within(step).queryAllByRole("link")).toEqual([]);
+		expect(within(step).queryAllByRole("button")).toEqual([]);
+	});
+
 	test("an owner's step between the cards is current on Built, with Show me how", async () => {
 		const between = story();
 		const second = between.cards[1];

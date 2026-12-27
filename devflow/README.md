@@ -6337,7 +6337,9 @@ one that cannot be read an alert. Top to bottom:
   decisions you have not answered." beside it, and "Your decisions" keeps the primary. A card
   that stopped, or was refused as too thin, stands on "Built" in the danger colours, "<title>
   stopped: <reason>", with "Open #<n>", a link to its item under Needs you; one that waits for the
-  owner, with questions, held or to merge, in the needs you colours, with the same link; CI that
+  owner, with questions or to merge, in the needs you colours, with the same link; a held card,
+  which the list holds no item for, in the idle colours, "<title> is held: <reason>", with no
+  link and no button; CI that
   failed for good on the head stands on "Checked and reviewed", "CI failed", with "Why CI
   failed", the same `WhyCiFailed` as "A card's page" shows, and "Open it under Needs you", to the
   feature's item; a feature waiting for the owner for another reason says it there too. A feature
