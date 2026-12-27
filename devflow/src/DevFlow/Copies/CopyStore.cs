@@ -144,7 +144,7 @@ public enum CopyMoved
 /// machine does, so two askings at once follow one another. See "Trying a feature" in
 /// devflow/README.md.
 /// </summary>
-public sealed class CopyStore(UserDb database, TimeProvider time)
+public sealed partial class CopyStore(UserDb database, TimeProvider time)
 {
     /// <summary>How long a copy is up before it closes by itself.</summary>
     public static readonly TimeSpan Lasts = TimeSpan.FromHours(2);
@@ -390,7 +390,11 @@ public sealed class CopyStore(UserDb database, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         return [.. await transaction.Connection!.QueryAsync<Guid>(new CommandDefinition(
-            "UPDATE copies SET state = 'ended', problem = @problem, ended_at = @now WHERE machine_id = @machineId AND ended_at IS NULL RETURNING project_id",
+            """
+            WITH ended AS (UPDATE copies SET state = 'ended', problem = @problem, ended_at = @now WHERE machine_id = @machineId AND ended_at IS NULL RETURNING id, project_id),
+                 stopping AS (UPDATE runs r SET stop_requested_at = coalesce(r.stop_requested_at, @now) FROM ended e WHERE r.project_id = e.project_id AND r.copy_id = e.id AND r.finished_at IS NULL)
+            SELECT project_id FROM ended
+            """,
             new { machineId, problem = MachineRemoved, now },
             transaction,
             cancellationToken: cancellationToken))];
@@ -406,12 +410,18 @@ public sealed class CopyStore(UserDb database, TimeProvider time)
 
     /// <summary>Ends the copy, <paramref name="state"/> ended or failed, and brings its project's
     /// slots up to date, so a slot it borrowed is wanted again as its placement says, or not, and
-    /// its own is not wanted.</summary>
+    /// its own is not wanted; and asks its run under way to stop, as "Stop now" asks, so
+    /// its worker ends the project at its next post to the run's log.</summary>
     private static async Task EndIn(NpgsqlTransaction transaction, Guid copyId, Guid projectId, string state, string? problem, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             "UPDATE copies SET state = @state, problem = coalesce(@problem, problem), ended_at = @now WHERE id = @copyId AND ended_at IS NULL",
             new { copyId, state, problem, now },
+            transaction,
+            cancellationToken: cancellationToken));
+        await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            "UPDATE runs SET stop_requested_at = coalesce(stop_requested_at, @now) WHERE project_id = @projectId AND copy_id = @copyId AND finished_at IS NULL",
+            new { copyId, projectId, now },
             transaction,
             cancellationToken: cancellationToken));
         await WorkerSlots.Sync(transaction, projectId, cancellationToken);

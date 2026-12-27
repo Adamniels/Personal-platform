@@ -226,6 +226,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/machine/copies/{id}/build-failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A machine reports that a copy's image failed to build
+         * @description output, the build's last lines, 1 to 100,000 characters. The copy of a feature, while it has not ended, ends failed, its problem saying its image did not build with the start and the end of them within 500 characters, and gives its place back. 204, also for a copy that had ended already, which keeps how it ended. 404 for a copy that is not on the machine, another machine's and another user's among them, the same as for none. 422 naming output when it is missing or breaks its rule. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         */
+        post: operations["machineCopyBuildFailed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/machine/enroll": {
         parameters: {
             query?: never;
@@ -2348,6 +2368,7 @@ export interface components {
             to_resolve?: null | components["schemas"]["JobConflict"];
             to_review?: null | components["schemas"]["JobReview"];
             to_review_feature?: null | components["schemas"]["JobFeatureReview"];
+            to_try?: null | components["schemas"]["JobTry"];
             /** @default  */
             url: string;
             values?: null | components["schemas"]["JobValue"][];
@@ -2460,6 +2481,10 @@ export interface components {
             line: number;
             what: string;
             why: string;
+        };
+        JobTry: {
+            commit: string;
+            origin: string;
         };
         JobValue: {
             name: string;
@@ -2591,6 +2616,8 @@ export interface components {
         };
         MachineSlot: {
             busy: boolean;
+            /** Format: uuid */
+            copy?: null | string;
             /** Format: uuid */
             id: string;
             kind: string;
@@ -4073,6 +4100,55 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    machineCopyBuildFailed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrialBuildFailedRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                 };
             };
         };

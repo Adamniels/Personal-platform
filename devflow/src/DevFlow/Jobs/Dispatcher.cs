@@ -80,7 +80,8 @@ public sealed partial class Dispatcher(
     TimeProvider time,
     ILogger<Dispatcher> log,
     Values.ProjectValues values,
-    Trials.TrialStore trials)
+    Trials.TrialStore trials,
+    Copies.CopyStore copies)
 {
     /// <summary>Where a project keeps its facts for Dev flow, on its default branch.</summary>
     public const string ProjectFilePath = ProjectFile.Path;
@@ -142,6 +143,16 @@ public sealed partial class Dispatcher(
             case WorkerState.NotWanted:
                 // Its slot is not wanted: no new work, as for a worker needing a rebuild, so its
                 // machine can remove it once a run it holds has ended.
+                return new NextJob.None();
+        }
+
+        // A try slot's worker is handed its copy's one run and nothing else, and no other worker
+        // ever reaches a copy, which no rule below hands out.
+        switch (await Copies.CopyStore.For(database, caller, workerId, cancellationToken))
+        {
+            case Copies.CopySlot.Due { Copy: var copy } when seen == WorkerState.Current:
+                return await HandOutTry(caller, workerId, copy, cancellationToken);
+            case Copies.CopySlot.Due or Copies.CopySlot.NoneDue:
                 return new NextJob.None();
         }
 

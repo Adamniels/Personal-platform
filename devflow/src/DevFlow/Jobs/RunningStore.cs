@@ -58,7 +58,7 @@ public sealed record RunningList(IReadOnlyList<RunningRun> Runs, int BusyWorkers
 
 /// <summary>
 /// The runs under way of a user's projects, read through the door as the user, so another user's
-/// run is never one. See "The pages" and "Jobs" in devflow/README.md.
+/// run is never one. A copy's run is no work, and is none of them: the copy shows itself. See "The pages" and "Jobs" in devflow/README.md.
 /// </summary>
 public static class RunningStore
 {
@@ -82,7 +82,7 @@ public static class RunningStore
             LEFT JOIN cards c ON c.project_id = r.project_id AND c.number = r.card_number
             LEFT JOIN features f ON f.project_id = r.project_id AND f.number = r.feature_number
             LEFT JOIN features cf ON cf.project_id = c.project_id AND cf.id = c.feature_id
-            WHERE r.finished_at IS NULL
+            WHERE r.finished_at IS NULL AND r.kind <> '{Protocol.Job.Try}'
             ORDER BY r.started_at, r.id
             """,
             transaction: transaction,
@@ -101,12 +101,12 @@ public static class RunningStore
     {
         ArgumentNullException.ThrowIfNull(database);
         return await database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteScalarAsync<int>(new CommandDefinition(
-            """
+            $"""
             SELECT count(DISTINCT (r.project_id, r.worker_id))::int
             FROM runs r
             JOIN projects p ON p.id = r.project_id
             JOIN workers w ON w.project_id = r.project_id AND w.id = r.worker_id
-            WHERE r.finished_at IS NULL
+            WHERE r.finished_at IS NULL AND r.kind <> '{Protocol.Job.Try}'
             """,
             transaction: transaction,
             cancellationToken: cancellationToken)), cancellationToken);

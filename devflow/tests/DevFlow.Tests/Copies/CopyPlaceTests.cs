@@ -91,10 +91,13 @@ public sealed class CopyPlaceTests
         Assert.Contains(await Slots(routes, project), each => each.Id == slot && !each.Wanted);
         Assert.False((bool)(await Read(routes))!["waits_for_place"]!);
 
-        // The machine's sync never answers the copy's slot, which the machine program does not run
-        // yet, and answers the lent one not wanted.
+        // The machine's sync answers the copy's slot, built from the copy's commit and naming the
+        // copy, and the lent one not wanted.
         var answer = await Sync(routes, key);
-        Assert.DoesNotContain(answer["slots"]!.AsArray(), each => (string)each!["kind"]! == Try);
+        var trySlot = Assert.Single(answer["slots"]!.AsArray(), each => (string)each!["kind"]! == Try)!;
+        Assert.True((bool)trySlot["wanted"]!);
+        Assert.Equal((string)(await Read(routes))!["commit"]!, (string)trySlot["recipe_version"]!);
+        Assert.Equal((Guid)(await Read(routes))!["id"]!, (Guid)trySlot["copy"]!);
         Assert.Contains(answer["slots"]!.AsArray(), each => (Guid)each!["id"]! == slot && !(bool)each["wanted"]!);
 
         // More memory, and a copy asked for anew borrows nothing.

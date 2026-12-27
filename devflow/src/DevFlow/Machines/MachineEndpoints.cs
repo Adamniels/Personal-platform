@@ -122,6 +122,11 @@ public static class MachineEndpoints
                 $"output, the build's last lines, 1 to {Trials.TrialStore.MostOutput:N0} characters. The trial, while it waits or builds, ends failed with them and no exit code, its last 200 lines kept, and its project's trial slot moves to its next trial or is no longer wanted. 204, also for a trial that had ended already, which keeps how it ended. 404 for a trial whose project has no trial slot on the machine, another machine's and another user's among them, the same as for none. 422 naming output when it is missing or breaks its rule.",
                 StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity);
 
+        routes.MapPost(MachineApi.CopyBuildFailedRoute, CopyBuildFailed)
+            .MachineRoute("machineCopyBuildFailed", "A machine reports that a copy's image failed to build",
+                $"output, the build's last lines, 1 to {Trials.TrialStore.MostOutput:N0} characters. The copy of a feature, while it has not ended, ends failed, its problem saying its image did not build with the start and the end of them within 500 characters, and gives its place back. 204, also for a copy that had ended already, which keeps how it ended. 404 for a copy that is not on the machine, another machine's and another user's among them, the same as for none. 422 naming output when it is missing or breaks its rule.",
+                StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity);
+
         routes.MapGet(MachineApi.BaseContextPath, (HttpContext context, [FromServices] BaseContext packed) => BaseContextAnswer(context, packed, image))
             .MachineRoute("machineBaseContext", "A machine fetches the base image's build context",
                 $"The build context of the base image every worker runs on: {MachineApi.BaseContextDockerfile} and every path it copies, at their paths in the repository, as a gzipped tarball packed into Dev flow's image at its release, so a machine that lacks the image builds it with docker build -f {MachineApi.BaseContextDockerfile} -t <image> - and the tarball on standard input. Answered as application/gzip with {MachineApi.BaseImageHeader}, the image it builds, DEVFLOW_WORKER_IMAGE, the same base_image sync answers; ETag, the tarball's SHA-256 in lowercase hex in double quotes, which the program checks what it read against; and Cache-Control: no-store. 404 when Dev flow has no packed context, as in a test build and on the dev stack, which build the base image themselves.",
@@ -258,7 +263,19 @@ public static class MachineEndpoints
             : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such trial", detail: "this machine has no trial slot for such a trial");
     }
 
-    private static async Task<Results<Ok<SlotKeyAnswer>, ProblemHttpResult>> SlotKey(Guid id, HttpContext context, [FromServices] WorkerKeys keys, [FromServices] Trials.TrialStore trials)
+    private static async Task<Results<NoContent, ProblemHttpResult>> CopyBuildFailed(Guid id, TrialBuildFailedRequest request, HttpContext context, [FromServices] Copies.CopyStore copies)
+    {
+        if (request.Output is not { } output || output.Trim().Length == 0 || output.Length > Trials.TrialStore.MostOutput)
+        {
+            return WorkerEndpoints.Invalid(new Dictionary<string, string[]> { ["output"] = [$"must be text of 1 to {Trials.TrialStore.MostOutput} characters, not only spaces"] });
+        }
+
+        return await copies.BuildFailed(context.Machine(), id, output, context.RequestAborted)
+            ? TypedResults.NoContent()
+            : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such copy", detail: "this machine has no such copy");
+    }
+
+    private static async Task<Results<Ok<SlotKeyAnswer>, ProblemHttpResult>> SlotKey(Guid id, HttpContext context, [FromServices] WorkerKeys keys, [FromServices] Trials.TrialStore trials, [FromServices] Copies.CopyStore copies)
     {
         switch (await keys.Make(context.Machine(), id, context.RequestAborted))
         {
@@ -266,6 +283,8 @@ public static class MachineEndpoints
                 // A trial slot's worker starting is its trial building, recorded apart, under the
                 // project's row, so it never waits on a trial's end the other way round.
                 await trials.Building(context.Machine(), id, context.RequestAborted);
+                // And a try slot's is its copy building.
+                await copies.Building(context.Machine(), id, context.RequestAborted);
                 // Sent once, and kept by no cache on the way.
                 context.Response.Headers.CacheControl = "no-store";
                 return TypedResults.Ok(new SlotKeyAnswer(key));
