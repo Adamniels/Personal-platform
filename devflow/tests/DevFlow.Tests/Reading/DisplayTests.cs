@@ -180,8 +180,8 @@ public sealed class DisplayTests
                 INSERT INTO features (id, project_id, user_id, number, title, web_url, state, priority, issue_created_at, changed_at, read_at, picked_body_sha256, picked_title, picked_body)
                 SELECT gen_random_uuid(), id, user_id, 701, 'Find your way around', 'https://github.com/o/r/issues/701', 'building', 'none', now(), now(), now(), sha256('b'::bytea), 'Find your way around', 'b'
                 FROM projects WHERE id = @project;
-                INSERT INTO cards (id, project_id, user_id, number, title, web_url, state, priority, issue_created_at, changed_at, read_at, feature_id, position, picked_body_sha256, picked_title, pull_request_number, pull_request_url)
-                SELECT gen_random_uuid(), f.project_id, f.user_id, 702, 'Settings', 'https://github.com/o/r/issues/702', 'done', 'none', now(), @now, now(), f.id, 1, sha256('b'::bytea), 'Settings', 800, 'https://github.com/o/r/pull/800'
+                INSERT INTO cards (id, project_id, user_id, number, title, web_url, state, priority, issue_created_at, changed_at, read_at, feature_id, position, picked_body_sha256, picked_title, pull_request_number, pull_request_url, merged_at)
+                SELECT gen_random_uuid(), f.project_id, f.user_id, 702, 'Settings', 'https://github.com/o/r/issues/702', 'done', 'none', now(), @now, now(), f.id, 1, sha256('b'::bytea), 'Settings', 800, 'https://github.com/o/r/pull/800', @now
                 FROM features f WHERE f.project_id = @project
                 """,
                 new { project, now = routes.Time.GetUtcNow() },

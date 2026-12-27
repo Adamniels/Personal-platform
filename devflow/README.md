@@ -99,8 +99,10 @@ program that calls it: everything else the tabs will show arrives with later sli
   its `path`, the feature's page, the card's or the project's board. And `week`, the last seven
   days, oldest first and today last, each its `day`, as `2026-12-27`, and its `cards`, 0 for a day
   with none. A card counts as merged when it lands in its feature's branch or, on its own, in the
-  default branch: a card `done` with its pull request, at its `changed_at`, which nothing moves once
-  it is done. The owner's own steps are done by him, never a card done here, so neither is in
+  default branch: a card `done` with its pull request, at its `merged_at`, and a feature is in main
+  at its own `merged_at`. Both are set only as the merge is made or seen, so what changes the row
+  after, a landed card's issue opened and closed again or a merged feature's parent no longer
+  found, moves its `changed_at` and never when it merged. The owner's own steps are done by him, never a card done here, so neither is in
   `week` or `recent`. It reads the same stored picture as the waiting list,
   never GitHub, so it answers well inside the core's deadline, and it sends no words meant for
   display. The core calls it with the user's token in the `Authorization` header;
@@ -2613,6 +2615,9 @@ card's pull request, both or neither, see "The pull request Dev flow opens".
 `migrations/0024_features.sql` adds `feature_id` and `position`, see "Features" below.
 `migrations/0096_step_text.sql` adds `step_text`, at most 20,000 characters, and `step_writers`, a
 `text[]`, both null or neither, for a card in `owner_step` alone, see "A step's text" above.
+`migrations/0097_merged_at.sql` adds `merged_at`, when the card landed, set only as it becomes
+`done` by its merge, and the same column on `features`, set only as it becomes `merged`; Home's
+`recent` and `week` count by them, see `GET /devflow/api/display` under "What it serves".
 
 **Every issue of a project.** The cards are only the labelled issues, and the board needs every
 issue, to show a Backlog and a Done that miss nothing, so each read also lists, as the app, every

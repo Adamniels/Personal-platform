@@ -3,11 +3,18 @@ using System.Text.Json.Nodes;
 
 using Dapper;
 
+using DevFlow.Features;
+using DevFlow.Merging;
 using DevFlow.Reading;
+using DevFlow.Tests.Features;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DevFlow.Tests.Reading;
+
+using Built = DevFlow.Tests.PullRequests.Built;
+using Merged = DevFlow.Tests.Merging.Merged;
 
 /// <summary>
 /// What happened, for Home, <see cref="WhatHappened"/>: since midnight yesterday in the user's zone,
@@ -107,6 +114,62 @@ public sealed class WhatHappenedTests
                 (HappenedKinds.CardsMerged, 1, "Find your way around", "platform", Utc("2026-12-26T15:00:00"), $"/devflow/projects/{platform}/features/701"),
             ],
             recent.Select(line => (line.Kind, line.Count, line.Title, line.Project, line.At, line.Path)).ToArray());
+    }
+
+    [Fact]
+    public async Task A_landed_card_opened_again_counts_on_the_day_it_landed()
+    {
+        // The first card of a feature lands in its branch through the merge check, and its issue is
+        // told; two days later its issue is opened again with no comment, and an hour on closed
+        // again. Both reads change the card's reason, and with it its changed_at, while it stays
+        // done with its pull request: it is still merged when it landed, and only then.
+        await using var jobs = await Ending.Feature();
+        await FeaturePage.Landed(jobs);
+        var landed = await MergedAt(jobs, Ending.First);
+        Assert.NotNull(landed);
+        await jobs.Routes.App.Services.GetRequiredService<LandedCards>().TellPending(jobs.Project, Routes.User, Ct);
+        jobs.Routes.Time.Advance(TimeSpan.FromDays(2));
+        Merged.Issue(jobs, Ending.First, issue => issue with { Open = true });
+        await jobs.Routes.Read(jobs.Project, Routes.User);
+        var opened = await Built.Card(jobs, Ending.First);
+        Assert.Equal(("done", SendingBack.OpenAgain), (opened.State, opened.Reason));
+        jobs.Routes.Time.Advance(TimeSpan.FromHours(1));
+        Merged.Issue(jobs, Ending.First, issue => issue with { Open = false });
+        await jobs.Routes.Read(jobs.Project, Routes.User);
+        Assert.Equal(landed, await MergedAt(jobs, Ending.First));
+
+        var now = jobs.Routes.Time.GetUtcNow();
+        var (recent, week) = await WhatHappened.For(jobs.Routes.Door, Routes.User, now, Ct);
+        Assert.DoesNotContain(recent, line => line.Kind == HappenedKinds.CardsMerged);
+        var day = DevFlowTime.DayOf(landed!.Value, DevFlowTime.DefaultZone);
+        Assert.Equal(1, week.Single(each => each.Day == day).Cards);
+        Assert.Equal(1, week.Sum(each => each.Cards));
+    }
+
+    [Fact]
+    public async Task A_feature_merged_stays_merged_when_it_merged()
+    {
+        // A feature merged three hours ago whose row changed since, as when its parent is no longer
+        // found and it is marked unlabelled, is in main at its merge.
+        await using var world = await World.Start();
+        var now = Utc("2026-12-27T09:00:00");
+        var project = await world.Project("platform");
+        await world.Feature(project, 701, "Find your way around", merged: Utc("2026-12-27T06:00:00"), changed: Utc("2026-12-27T08:30:00"));
+        var (recent, _) = await WhatHappened.For(world.Routes.Door, Routes.User, now, Ct);
+        var line = Assert.Single(recent);
+        Assert.Equal((HappenedKinds.FeatureMerged, Utc("2026-12-27T06:00:00")), (line.Kind, line.At));
+    }
+
+    /// <summary>When the card numbered <paramref name="number"/> landed, read past row level
+    /// security; null while it has not.</summary>
+    private static async Task<DateTimeOffset?> MergedAt(Jobs.Jobs jobs, int number)
+    {
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        var at = await admin.QuerySingleAsync<DateTime?>(new CommandDefinition(
+            "SELECT merged_at FROM cards WHERE project_id = @project AND number = @number",
+            new { project = jobs.Project, number },
+            cancellationToken: Ct));
+        return at is { } value ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null;
     }
 
     [Fact]
@@ -246,19 +309,20 @@ public sealed class WhatHappenedTests
         }
 
         /// <summary>A feature, building or merged at <paramref name="merged"/>.</summary>
-        public async Task<Guid> Feature(Guid project, int number, string title, DateTimeOffset? merged = null)
+        public async Task<Guid> Feature(Guid project, int number, string title, DateTimeOffset? merged = null, DateTimeOffset? changed = null)
         {
             var id = Guid.CreateVersion7();
             await Execute(
                 """
                 INSERT INTO features (id, project_id, user_id, number, title, web_url, state, priority, issue_created_at, changed_at, read_at,
-                                      picked_body_sha256, picked_title, picked_body)
+                                      picked_body_sha256, picked_title, picked_body, merged_at)
                 SELECT @id, @project, user_id, @number, @title, 'https://github.com/Adamniels/Personal-platform/issues/' || @number,
                        CASE WHEN @merged::timestamptz IS NULL THEN 'building' ELSE 'merged' END, 'none', now(),
-                       coalesce(@merged::timestamptz, now() - interval '30 days'), now(), sha256('body'::bytea), @title, 'body'
+                       coalesce(@changed::timestamptz, @merged::timestamptz, now() - interval '30 days'), now(), sha256('body'::bytea), @title, 'body',
+                       @merged::timestamptz
                 FROM projects WHERE id = @project
                 """,
-                new { id, project, number, title, merged });
+                new { id, project, number, title, merged, changed });
             return id;
         }
 
@@ -267,13 +331,13 @@ public sealed class WhatHappenedTests
         public Task Card(Guid project, int number, string title, DateTimeOffset? merged = null, DateTimeOffset? stopped = null, Guid? feature = null, int? position = null, string? state = null, bool pullRequest = true) => Execute(
             """
             INSERT INTO cards (id, project_id, user_id, number, title, web_url, state, priority, issue_created_at, changed_at, read_at, feature_id, position,
-                               picked_body_sha256, picked_title, picked_body, pull_request_number, pull_request_url, stopped_at)
+                               picked_body_sha256, picked_title, picked_body, pull_request_number, pull_request_url, stopped_at, merged_at)
             SELECT gen_random_uuid(), @project, user_id, @number, @title, 'https://github.com/Adamniels/Personal-platform/issues/' || @number,
                    @state, 'none', now(), coalesce(@merged::timestamptz, @stopped::timestamptz), now(), @feature, @position,
                    sha256('body'::bytea), @title, 'body',
                    CASE WHEN @pullRequest THEN @number + 1000 END,
                    CASE WHEN @pullRequest THEN 'https://github.com/Adamniels/Personal-platform/pull/' || (@number + 1000) END,
-                   @stopped
+                   @stopped, CASE WHEN @state = 'done' THEN @merged::timestamptz END
             FROM projects WHERE id = @project
             """,
             new { project, number, title, merged, stopped, feature, position, state = state ?? (stopped is null ? "done" : "stopped"), pullRequest });

@@ -263,7 +263,7 @@ public sealed class AppMerges(UserDb database, ICodeHost host, TimeProvider time
                 var now = time.GetUtcNow();
                 await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                     """
-                    UPDATE cards SET state = 'done', reason = NULL, merge_check_due = false, changed_at = @now
+                    UPDATE cards SET state = 'done', reason = NULL, merge_check_due = false, changed_at = @now, merged_at = @now
                     WHERE project_id = @projectId AND number = @done
                     """,
                     new { projectId, done, now = now.AddTicks(-(now.Ticks % 10)) },

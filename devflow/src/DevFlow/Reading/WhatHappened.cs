@@ -11,9 +11,10 @@ namespace DevFlow.Reading;
 /// many cards were done on each of the last seven days. Read from what Dev flow stored, never from
 /// GitHub, in the caller's zone through <see cref="DevFlowTime"/>. A card is done when it is merged,
 /// into its feature's branch or, on its own, into the default branch: a card <c>done</c> with its
-/// pull request, merged at its <c>changed_at</c>, which nothing moves once it is done. The owner's
-/// own steps are done by him, and never a card done here. See <c>GET /devflow/api/display</c> under
-/// "What it serves" in devflow/README.md.
+/// pull request, at its <c>merged_at</c>, which is set only as it lands, so nothing done to it after,
+/// such as its issue opened and closed again, moves it as it moves <c>changed_at</c>; a feature is in
+/// main at its own <c>merged_at</c>. The owner's own steps are done by him, and never a card done
+/// here. See <c>GET /devflow/api/display</c> under "What it serves" in devflow/README.md.
 /// </summary>
 public static class WhatHappened
 {
@@ -49,20 +50,20 @@ public static class WhatHappened
             var from = DevFlowTime.StartOf(week[0], zone);
             var merged = await transaction.Connection!.QueryAsync<MergedRow>(new CommandDefinition(
                 """
-                SELECT c.project_id AS ProjectId, p.name AS Project, c.changed_at AS At, f.number AS Feature, f.title AS FeatureTitle
+                SELECT c.project_id AS ProjectId, p.name AS Project, c.merged_at AS At, f.number AS Feature, f.title AS FeatureTitle
                 FROM cards c
                 JOIN projects p ON p.id = c.project_id
                 LEFT JOIN features f ON f.project_id = c.project_id AND f.id = c.feature_id
-                WHERE c.state = 'done' AND c.pull_request_number IS NOT NULL AND c.changed_at >= @from AND c.changed_at <= @now
+                WHERE c.state = 'done' AND c.pull_request_number IS NOT NULL AND c.merged_at >= @from AND c.merged_at <= @now
                 """,
                 new { from, now },
                 transaction,
                 cancellationToken: cancellationToken));
             var features = await transaction.Connection!.QueryAsync<FeatureRow>(new CommandDefinition(
                 """
-                SELECT f.project_id AS ProjectId, p.name AS Project, f.number AS Number, f.title AS Title, f.changed_at AS At, 'merged' AS Kind
+                SELECT f.project_id AS ProjectId, p.name AS Project, f.number AS Number, f.title AS Title, f.merged_at AS At, 'merged' AS Kind
                 FROM features f JOIN projects p ON p.id = f.project_id
-                WHERE f.state = 'merged' AND f.changed_at >= @since AND f.changed_at <= @now
+                WHERE f.state = 'merged' AND f.merged_at >= @since AND f.merged_at <= @now
                 UNION ALL
                 SELECT f.project_id, p.name, f.number, f.title, max(r.reviewed_at), 'approved'
                 FROM feature_reviews r

@@ -611,7 +611,7 @@ public static partial class CardStore
         if (pull.Merged)
         {
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
-                $"UPDATE cards SET state = 'done', reason = NULL, changed_at = @now WHERE {Where}",
+                $"UPDATE cards SET state = 'done', reason = NULL, changed_at = @now, merged_at = @now WHERE {Where}",
                 parameters,
                 transaction,
                 cancellationToken: cancellationToken));
