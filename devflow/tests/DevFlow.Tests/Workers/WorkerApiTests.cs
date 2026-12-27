@@ -66,7 +66,8 @@ public sealed class WorkerApiTests
                       "rebuild": "base_image",
                       "machine_name": "mac-mini",
                       "slot_kind": "worker",
-                      "slot_number": 1
+                      "slot_number": 1,
+                      "run": null
                     }
                   ]
                 }

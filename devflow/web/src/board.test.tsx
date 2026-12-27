@@ -436,7 +436,6 @@ describe("the board", () => {
 			}),
 		);
 		expect(within(laneOf("On their own")).queryAllByRole("group")).toEqual([]);
-
 	});
 
 	test("says why there is no board", () => {
@@ -1480,15 +1479,24 @@ describe("Done and finished features folded", () => {
 			name: "Feature title 620",
 			hidden: true,
 		});
-		expect(link.getAttribute("href")).toBe(`/devflow/projects/${ID}/features/620`);
+		expect(link.getAttribute("href")).toBe(
+			`/devflow/projects/${ID}/features/620`,
+		);
 		fireEvent.click(link);
-		expect(window.location.pathname).toBe(`/devflow/projects/${ID}/features/620`);
+		expect(window.location.pathname).toBe(
+			`/devflow/projects/${ID}/features/620`,
+		);
 		// Their cards are in no lane.
 		expect(within(board()).queryByRole("link", { name: "#621" })).toBeNull();
 	});
 
 	test("with nothing finished there is no list", () => {
-		renderBoard({ ...DONE, lanes: DONE.lanes.filter((each) => each.state !== "merged" && each.state !== "closed") });
+		renderBoard({
+			...DONE,
+			lanes: DONE.lanes.filter(
+				(each) => each.state !== "merged" && each.state !== "closed",
+			),
+		});
 		expect(screen.queryByText(/^Finished features/)).toBeNull();
 	});
 });
