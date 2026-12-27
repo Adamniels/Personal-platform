@@ -646,12 +646,10 @@ def test_the_projects_tab_follows_the_look(
     assert style(github)["borderColors"] == [accent] * 4
 
 
-def test_a_project_page_follows_the_look(
-    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
-):
-    register_and_log_in(page, invite_code, base_url)
-    # A feature of three cards, five cards on their own, and, once the fake
-    # worker has passed the setup's check, a worker.
+def _project_with_a_worker(page: Page, base_url: str, devflow_world) -> str:
+    """A feature of three cards and five cards on their own, and, once the
+    fake worker has passed the setup's check, a worker; answers the
+    project's id, read."""
     world = one_repository()
     add_issue(
         world,
@@ -676,42 +674,83 @@ def test_a_project_page_follows_the_look(
     project = connect_and_read(page, base_url)
     registered(page, base_url, project)
     read(page, base_url, project)
+    return project
 
+
+def _tab(page: Page, name: str) -> Locator:
+    """A tab of the project's page, Board, Workers or Settings."""
+    return page.get_by_role("tablist", name="Project").get_by_role(
+        "tab", name=name, exact=True
+    )
+
+
+def _selected(page: Page, name: str) -> None:
+    """The project's page shows its tab `name`, and only it."""
+    for each in ("Board", "Workers", "Settings"):
+        expect(_tab(page, each)).to_have_attribute(
+            "aria-selected", "true" if each == name else "false"
+        )
+    expect(page.get_by_role("tabpanel", name=name, exact=True)).to_be_visible()
+
+
+def test_a_project_page_follows_the_look(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project = _project_with_a_worker(page, base_url, devflow_world)
+
+    # It opens on its board, under the header and its three tabs.
     page.goto(f"/devflow/projects/{project}")
+    _selected(page, "Board")
     board = page.get_by_role("region", name="Board", exact=True)
     expect(board.get_by_role("region", name="Feature #40", exact=True)).to_be_visible()
     own = board.get_by_role("region", name="On their own", exact=True)
     expect(own.get_by_role("listitem", include_hidden=True)).to_have_count(5)
-    workers = page.get_by_role("article", name="Workers", exact=True)
-    expect(
-        workers.get_by_role("list", name="Workers").get_by_role("listitem")
-    ).to_have_count(1)
-    settings = page.get_by_role("article", name="Settings", exact=True)
-    when = page.get_by_role("article", name="When it runs", exact=True)
-    # The preset, questions, waiting, the daily budget, runs on and four labels.
-    expect(settings.get_by_role("term")).to_have_count(9)
-    # The feature's three cards, the whole feature and the five on their own.
+    # The feature's three cards, the whole feature and the five on their own,
+    # in the header's line; the stat pills are gone.
     expect(page.get_by_text("9 cards: 9 queued.")).to_be_visible()
+    expect(page.get_by_role("list", name="Cards by group")).to_have_count(0)
+    # Workers and the settings are one press away, not under the board.
+    expect(page.get_by_role("article", name="Workers", exact=True)).to_have_count(0)
+    expect(page.get_by_role("article", name="When it runs", exact=True)).to_have_count(
+        0
+    )
+    header = page.locator("main > header").first
+    tabs = page.get_by_role("tablist", name="Project")
+    assert (
+        tabs.bounding_box()["y"]
+        >= header.bounding_box()["y"] + header.bounding_box()["height"]
+    )
+    assert board.bounding_box()["y"] > tabs.bounding_box()["y"]
+    assert_the_look(page, "a project's board")
+    capture(page, "project-board")
 
-    # The board first, then under it Workers, with "When it runs" over the
-    # settings beside it on desktop and under it on phone, where the stat
-    # pills give way to the summary line.
-    above = board.bounding_box()
-    main = workers.bounding_box()
-    side = when.bounding_box()
-    pills = page.get_by_role("list", name="Cards by group")
-    assert main["y"] >= above["y"] + above["height"], (above, main)
-    if viewport == "desktop":
-        assert side["x"] >= main["x"] + main["width"], (main, side)
-        assert abs(side["y"] - main["y"]) < 1, (main, side)
-        expect(pills).to_be_visible()
-    else:
-        assert side["y"] >= main["y"] + main["height"], (main, side)
-        expect(pills).to_be_hidden()
-    assert settings.bounding_box()["y"] > side["y"]
+    # Workers: the card, each worker's machine and what it does; the header
+    # the same.
+    _tab(page, "Workers").click()
+    expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/workers")
+    _selected(page, "Workers")
+    workers = page.get_by_role("article", name="Workers", exact=True)
+    listed = workers.get_by_role("list", name="Workers", exact=True)
+    expect(listed.get_by_role("listitem")).to_have_count(1)
+    expect(listed.get_by_text(re.compile(r"^On .+, worker \d+$"))).to_be_visible()
+    expect(workers.get_by_role("region", name="Where its workers run")).to_be_visible()
+    technical = workers.locator("details").first
+    expect(technical.locator(":scope > summary")).to_have_text("Technical details")
+    expect(technical).not_to_have_attribute("open", "")
+    expect(page.get_by_text("9 cards: 9 queued.")).to_be_visible()
+    assert_the_look(page, "a project's workers")
+    capture(page, "project-workers")
 
-    assert_the_look(page, "a project's page")
-    capture(page, "devflow-project")
+    # Settings: the settings page as it is, under the same header.
+    _tab(page, "Settings").click()
+    expect(page).to_have_url(f"{base_url}/devflow/projects/{project}/settings")
+    _selected(page, "Settings")
+    expect(page.get_by_role("form", name="Settings")).to_be_visible()
+    expect(page.get_by_role("article", name="When it runs", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Personal-platform")
+    assert_the_look(page, "a project's settings")
+    capture(page, "project-settings")
 
     # A worker quiet for an hour and two not seen for days beside the running
     # one, as the machine program's rebuilds leave them: the route's own
@@ -737,18 +776,120 @@ def test_a_project_page_follows_the_look(
         route.fulfill(json=answer)
 
     page.route(f"**/devflow/api/projects/{project}/workers", with_old_workers)
-    page.reload()
+    page.goto(f"/devflow/projects/{project}/workers")
     expect(workers.get_by_text("worker running", exact=True)).to_be_visible()
-    listed = workers.get_by_role("list", name="Workers", exact=True)
     expect(listed.get_by_role("listitem")).to_have_count(2)
     expect(listed.get_by_text("Not seen since", exact=False)).to_have_count(1)
-    old = workers.locator("details")
+    # The old workers are folded in "Technical details", closed.
+    technical.locator(":scope > summary").click()
+    expect(technical.get_by_role("list", name="Each worker's details")).to_contain_text(
+        "fodr-quiet"
+    )
+    old = technical.locator("details")
     expect(old.locator("summary")).to_have_text("Old workers (2)")
     expect(old).not_to_have_attribute("open", "")
     expect(old.get_by_role("list", name="Old workers")).to_be_hidden()
-    assert_the_look(page, "a project's page with old workers")
+    assert_the_look(page, "a project's workers with old workers")
     capture(page, "workers-old-folded")
     page.unroute(f"**/devflow/api/projects/{project}/workers")
+
+
+def test_a_project_is_moved_around_in(
+    page: Page, invite_code: str, base_url: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository()
+    add_issue(world, 50, "Show the plan's date in the header", labels=["devflow"])
+    with_setup(world)
+    devflow_world(world)
+    project = connect_and_read(page, base_url)
+    registered(page, base_url, project)
+    read(page, base_url, project)
+    at = f"{base_url}/devflow/projects/{project}"
+
+    # Each tab has its own address, which a reload opens again.
+    page.goto(f"/devflow/projects/{project}")
+    _selected(page, "Board")
+    page.reload()
+    _selected(page, "Board")
+    for name, address in (("Workers", f"{at}/workers"), ("Settings", f"{at}/settings")):
+        _tab(page, name).click()
+        expect(page).to_have_url(address)
+        _selected(page, name)
+        page.reload()
+        expect(page).to_have_url(address)
+        _selected(page, name)
+        # The header is the same on each: the project's name, its path to
+        # Projects, Pause and Stop now.
+        expect(page.get_by_role("heading", level=1)).to_have_text("Personal-platform")
+        expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+
+    # Back goes to the tab before, and then to the board.
+    page.go_back()
+    expect(page).to_have_url(f"{at}/workers")
+    _selected(page, "Workers")
+    page.go_back()
+    expect(page).to_have_url(at)
+    _selected(page, "Board")
+
+
+def test_changed_settings_are_not_lost_by_a_tab(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository()
+    with_setup(world)
+    devflow_world(world)
+    project = connect_and_read(page, base_url)
+    registered(page, base_url, project)
+    settings = f"{base_url}/devflow/projects/{project}/settings"
+    page.goto(f"/devflow/projects/{project}/settings")
+    field = page.get_by_label("Pick-up label")
+    expect(field).to_have_value("devflow")
+    field.fill("agent: go")
+    asked = page.get_by_role("dialog", name="Leave without saving?")
+
+    # A tab asks first, and Cancel keeps the change.
+    _tab(page, "Board").click()
+    expect(asked).to_be_visible()
+    expect(asked).to_contain_text("1 change to the settings is not saved")
+    asked.get_by_role("button", name="Cancel").click()
+    expect(asked).to_be_hidden()
+    expect(page).to_have_url(settings)
+    expect(field).to_have_value("agent: go")
+
+    # So does the path.
+    page.get_by_role("navigation", name="Where you are").get_by_role(
+        "link", name="Projects"
+    ).click()
+    expect(asked).to_be_visible()
+    asked.get_by_role("button", name="Cancel").click()
+    expect(page).to_have_url(settings)
+
+    # And the menu; Leave goes where it pointed, and nothing was saved.
+    if viewport == "desktop":
+        page.locator("platform-nav .side ul.pages").get_by_role(
+            "link", name="Running now", exact=True
+        ).click()
+    else:
+        page.locator("platform-nav").get_by_label("Page", exact=True).select_option(
+            label="Running now"
+        )
+    expect(asked).to_be_visible()
+    expect(page).to_have_url(settings)
+    asked.get_by_role("button", name="Leave").click()
+    expect(page).to_have_url(f"{base_url}/devflow/running")
+    saved = page.request.get(f"/devflow/api/projects/{project}/settings").json()
+    assert saved["pickup_label"] == "devflow"
+
+    # Saved, a tab goes at once.
+    page.goto(f"/devflow/projects/{project}/settings")
+    page.get_by_label("Pick-up label").fill("agent: go")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_text("Saved.")).to_be_visible()
+    _tab(page, "Board").click()
+    expect(asked).to_have_count(0)
+    expect(page).to_have_url(f"{base_url}/devflow/projects/{project}")
 
 
 def setup_result(report: dict) -> dict:
@@ -853,13 +994,13 @@ def test_a_project_setting_up_follows_the_look(
     ).to_be_visible()
     expect(steps.nth(2).get_by_role("region", name="The settings")).to_be_visible()
 
-    # The steps card where the board would be: no board, and Workers under
-    # it, as under the board.
+    # The steps card where the board would be, in the Board tab: no board.
     expect(page.get_by_role("region", name="Board", exact=True)).to_have_count(0)
-    workers = page.get_by_role("article", name="Workers", exact=True)
-    main = card.bounding_box()
-    side = workers.bounding_box()
-    assert side["y"] >= main["y"] + main["height"], (main, side)
+    expect(
+        page.get_by_role("tabpanel", name="Board", exact=True).get_by_role(
+            "article", name="Setting it up"
+        )
+    ).to_be_visible()
 
     # It needs me: the accent border.
     accent_border = resolve(page, "--accent-border", "border-top-color")

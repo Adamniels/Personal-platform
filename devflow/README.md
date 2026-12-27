@@ -280,8 +280,12 @@ and "Open the project". A registered project whose setup check failed is not a b
 waits in "Needs you" as a setup item. The summary names no card and no worker, so the rows
 say counts; the picture's card title and worker name would need the summary to carry them.
 
-A project's page, `src/project.tsx`, is at `/devflow/projects/<id>`, under Projects, which the menu
-marks there, and puts the project's board first. Its header is the page header, see "The pages":
+A project's page, `src/project.tsx`, is in three parts, each a tab of the package's `Tabs`, the
+tablist "Project", under its header, with its own address: "Board" at `/devflow/projects/<id>`,
+where the page opens, "Workers" at `/devflow/projects/<id>/workers` and "Settings" at
+`/devflow/projects/<id>/settings`, all under Projects, which the menu marks there. A tab goes to its
+address as a new history entry, so a reload opens the same tab and Back the one before; the header
+stays as the tabs change. Its header is the page header, see "The pages", the same on all three:
 the path "Projects / <project>"; the repository's name as the page's title, a place, in the
 heading font at 40px; beside it, once the settings are read, a `Badge` naming the preset they
 match, "Fully automatic", "Guided", "Only I merge" or "Custom", see "Presets" under "Settings", the
@@ -291,58 +295,72 @@ large, "Read <age> ago.", from the list's `last_read_at`, or "Not read yet.", fo
 board is read by its count of cards, such as "9 cards: 2 being built, 2 need you, 2 queued, 1 in
 backlog, 2 done.", a column with none left out, or "No cards yet.", and while it is setting up by
 how far, see "Setting up a project"; while paused, on a line of its own, "Paused <date and time>.
-The run under way finishes; nothing new starts.", from the list's `paused_at`. On the right are the
-stat pills "In progress", "Needs you" and "Done", the list "Cards by group", not shown on phone,
-where the line says the same, and under them, aligned to the header's bottom, and under the title
-on phone, the header's actions: a secondary "Pause",
-or once paused "Continue", `PUT /devflow/api/projects/{id}/paused`, and a ghost "Stop now" in the
-danger colour, which opens a destructive `Dialog`, "Stop <owner>/<name> now?", "This pauses the
-project and ends every run under way at once. Each run's work is kept on its branch.", and only once
-confirmed posts to `POST /devflow/api/projects/{id}/stop-now`, see "Pausing" under "Jobs". Each reads
-the project again once Dev flow answered; one that fails says why as an alert under them. The line
-and the pills are the counts of the board's five columns, as `GET /devflow/api/projects/{id}/board`
-answers them, see "The board"; "Cards by group" keeps its name. While the project is setting up its
-board is not read, and neither shows. A project the caller
-does not have is the `EmptyState` "There is no such project".
+The run under way finishes; nothing new starts.", from the list's `paused_at`. The line is the
+counts of the board's five columns, as `GET /devflow/api/projects/{id}/board` answers them, see
+"The board", read on every tab; there are no stat pills. On the right, and under the title on
+phone, are the header's actions: a secondary "Pause", or once paused "Continue",
+`PUT /devflow/api/projects/{id}/paused`, and a ghost "Stop now" in the danger colour, which opens a
+destructive `Dialog`, "Stop <owner>/<name> now?", "This pauses the project and ends every run under
+way at once. Each run's work is kept on its branch.", and only once confirmed posts to
+`POST /devflow/api/projects/{id}/stop-now`, see "Pausing" under "Jobs". Each reads the project
+again once Dev flow answered; one that fails says why as an alert under them. While the project is
+setting up its board is not read. A project the caller does not have is the `EmptyState` "There is
+no such project", with no tabs.
 
-Under the header is the board, the region "Board", see "A project's board", or, while the project
+What holds the project's work back stands between the header and the tabs, since it matters on
+each, the region "What holds its work back", read from the workers list, see below: when its
+`held` says the project hands out no work, the `needs-you` status "No work" and, in the attention
+box, "No work is handed out until you give your Claude login on the Projects tab", or for
+`claude_login_expired` "No work is handed out: your Claude login is past its renewal. Give a new
+one on the Projects tab", for `paused` "No work is handed out: you paused it. Continue it at the
+top of this page" and for `all_paused` "No work is handed out: you paused everything. Continue
+everything on Running now", see "Jobs"; when the list's `budget` is set and `held` is not a pause,
+the daily budget's hold comes before every other in the one rule, so in their place it shows "No
+work", the rule's own sentence, "Daily budget reached, runs again at <day> 00:00", and the secondary
+link "Raise the budget" to the Settings tab's card "Usage", see "The daily budget" under "Stops";
+and when its `cannot_run` is set, the `failed` status "Cannot run" and its text, see "Stops". With
+none of them, nothing stands there.
+
+The Board tab holds the board, the region "Board", see "A project's board", or, while the project
 is setting up, the "Setting it up" card in its place, and above the board the "Check failed" card
 when a registered project's newest check failed, as `setupShows` decides, see "Setting up a
-project". Under them is a wrapping row of two, both `min-width: 0`: the Workers card,
-`flex: 1 1 420px`, and the side column, `flex: 1 1 300px`, the card "When it runs" over the
-settings summary, which stacks under the Workers card on phone. The page has one primary button at most: while a setup card shows,
-its current step's, "Accept", "Merge" or "Check again"; otherwise none.
+project". The page has one primary button at most: while a setup card shows, its current step's,
+"Accept", "Merge" or "Check again"; otherwise none.
 
-The Workers card, the package's `Card` titled "Workers", is read from
-`GET /devflow/api/projects/{id}/workers` as the page loads and again every ten seconds while it is
-open, the Machines tab's interval, whatever its slots' states, so a slot's new state and a worker's
-hello show without a reload; no read is made while the tab is hidden. A read that fails after one
-that worked keeps the last list shown, with no alert; only a first read that fails says so. Beside its title is the `running`
-status "Running" while a worker was seen in the last ten minutes, else the `idle` status "Idle".
-When the list's `held` says the project hands out no work, it shows first the `needs-you` status
-"No work" and, in the attention box, "No work is handed out until you give your Claude login on the
-Projects tab", or for `claude_login_expired` "No work is handed out: your Claude login is past its
-renewal. Give a new one on the Projects tab", for `paused` "No work is handed out: you paused it.
-Continue it at the top of this page" and for `all_paused` "No work is handed out: you paused
-everything. Continue everything on Running now", see "Jobs"; when the list's `budget` is set and
-`held` is not a pause, the daily budget's hold comes before every other in the one rule, so in
-their place it shows "No work", the rule's own sentence, "Daily budget reached, runs again at <day>
-00:00", and the secondary link "Raise the budget" to the settings page's card "Usage", see "The
-daily budget" under "Stops"; when its `cannot_run` is set, the
-`failed` status "Cannot run" and its text, see "Stops". Then how many workers are running, those
+The Workers tab holds the Workers card, the package's `Card` titled "Workers", at most 880px wide.
+The workers list is read from `GET /devflow/api/projects/{id}/workers` as the page loads, on every
+tab, since what holds the work back is read from it, and again every ten seconds while it is open,
+the Machines tab's interval, whatever its slots' states, so a slot's new state and a worker's
+hello show without a reload; no read is made while the browser tab is hidden, and it is read anew
+once the project is paused or continued. A read that fails after one that worked keeps the last
+list shown, with no alert; only a first read that fails says so. Beside the card's title is the
+`running` status "Running" while a worker was seen in the last ten minutes, else the `idle` status
+"Idle". While its jobs carry the API key, the card first says so, see "Usage". Then "Where its
+workers run", the form for how many workers each machine runs and the memory each gets, see "Where
+a project's workers run", then the list "Slots", below, then how many workers are running, those
 seen in the last ten minutes, the same ten minutes as "Not seen since" below so the two never
 disagree, in thin numerals at `--text-num-l-size`, with "worker running" or "workers running"
-beside it, and the list "Workers", each an inset row, by when it first said hello: its name, in
-`--text` at weight 600, where it runs, "On <machine>, worker <n>" or "On <machine>, the setup
-worker", "Recipe <version> on <base image>" in the mono font, and "Last seen <time> ago", or, after
-ten minutes without a word, "Not seen since <date and time>", in `--text` at weight 600; with none,
-"No worker has said hello yet." A worker not seen for 24 hours leaves the list for "Old workers
-(<n>)", a `<details>` under it, closed as the page loads, its summary a caption in `--text-2` at
-weight 600, which opens into the same rows, by when each was last seen, newest first. The machine
-program rebuilds a project's workers at each release and update, and each rebuild leaves a worker
-that never says hello again; they are folded rather than deleted, since a worker's runs go with it. A worker that needs a rebuild shows, under its name, the
-`needs-you` status "Rebuild" and, in `--text` at weight 600, "<repository>'s recipe has changed:
-its machine rebuilds it" or "A new base image was released: its machine rebuilds it".
+beside it, and the list "Workers", each an inset row, by when it first said hello: where it runs,
+"On <machine>, worker <n>", "On <machine>, the setup worker" or "On <machine>, the worker trying a
+recipe", in `--text` at weight 600, beside the package's `Status` for what it does, and why under
+it: "Working" `running`, with "On card #<n>", "On feature #<n>", "Checking the project's recipe"
+or "Setting the project up", from its `run`, even while the project is held, since the run under
+way finishes; "On hold" `idle`, with "<repository>'s recipe has changed: its machine rebuilds it"
+or "A new base image was released: its machine rebuilds it" when it needs a rebuild, "Its daily
+budget is used", or the list's `held` in short, "You paused everything", "You paused the
+project", "Something landed on a branch Dev flow watches", "Dev flow has not read the default
+branch lately", "Your Claude login is past its renewal" or "No Claude login is given"; "Free"
+`idle`, "Waiting for the next card"; and, after ten minutes without a word, "Not seen" `idle`. Last
+is "Last seen <time> ago", or "Not seen since <date and time>", in `--text` at weight 600; with no
+worker, "No worker has said hello yet." Under them, "Technical details", a `<details>` closed as the
+page loads, its summary in body weight 600 and `--text-2` as a card's and a feature's page have
+it, holds the list "Each worker's details": each worker's place, its name, the container's
+hostname, its id, and "Recipe <version> on <base image>", in the mono font; and "Old workers
+(<n>)", a `<details>` closed in it, its summary a caption in `--text-2` at weight 600, which opens
+into the workers not seen for 24 hours, each row with its details, by when each was last seen,
+newest first. The machine program rebuilds a project's workers at each release and update, and
+each rebuild leaves a worker that never says hello again; they are folded rather than deleted,
+since a worker's runs go with it.
 
 Under "Where its workers run", before the workers, the list "Slots" holds each of the project's
 slots from the route's `slots`, by machine, each an inset row: "On <machine>, worker <n>" or "On
@@ -361,44 +379,27 @@ ends". With no slot the list is not shown. See "Replacing" under "The machine pr
 The card holds no key and no command: a worker's key is made for its slot when its machine starts
 it, and never reaches a page, see "Workers".
 
-The settings summary, the package's `Card` titled "Settings", read from
-`GET /devflow/api/projects/{id}/settings` as the page loads, is plain label and value rows 36px
-high, each with a 1px `--border` under it, the label in `--text-2` and the value in the mono font:
-"Preset", "Questions before starting", "On" or "Off", "Pull requests wait for you", "Never",
-"Sometimes" or "Always", "Daily budget", "Off" or "<n> M tokens", "Runs on", "Your subscription"
-or "The API key only", and "Pick-up label", "Hold label", "Attention label" and "Review label".
-"Edit settings", `EditSettings` in `src/project.tsx`, a link drawn as a secondary button, opens the
-project's settings page in place on a plain click; the setup's settings step shows it too. The page
-reads the settings each time it opens, so a save on the settings page shows in the summary and the
-preset's badge once back, as accepting a setup run's proposal does at once; settings that could not
-be read are an alert.
-
-The card "When it runs", `WhenItRunsCard` in `src/schedules.tsx`, the package's `Card` above the
-settings summary, is read from `GET /devflow/api/projects/{id}/schedules` as the page loads. Its
-first line says when the project runs: "Always"; "Running now, until <time>" inside a window that is
-on, from `running_until`; "Runs next <day time>", such as "Runs next Fri 22:00", from `next_start`;
-or "No schedule is on, so nothing runs". Times are wall clock in the user's zone, the answer's
-`time_zone`, through `Intl.DateTimeFormat`, as the rule's own sentences say them. By schedule, each
-window is an inset row with the package's `Switch`, named by the window, with its days and times as
-its help, "Mon–Fri · 22:00–06:00"; a switch moves as it is clicked and saves at once, the whole list
-with that window changed, through `PUT .../schedules`, going back with an alert if Dev flow refuses.
-"Edit schedules", a link drawn as a secondary button, opens the settings page at its card, see
-"Schedules" under "Cards".
+The Settings tab holds the project's settings page, see "A project's settings page", under the
+same header, so its path is the project's, "Projects / <project>". "Edit settings", `EditSettings`
+in `src/project.tsx`, a link drawn as a secondary button, opens it in place on a plain click from
+the setup's settings step. A save there gives the header's preset badge the settings as saved, as
+accepting a setup run's proposal does at once; settings that could not be read are an alert.
+Leaving the tab with changes not saved, by another tab, the path, or the menu, whose
+`platform-nav-go` the page takes first, asks in a destructive `Dialog`, "Leave without saving?",
+"<n> changes to the settings are not saved, and are lost if you leave.", with "Cancel", which
+stays, and "Leave", which goes where the owner pointed; the browser asks too before the page is
+closed or reloaded. Back is the browser's and does not ask.
 
 ### A project's settings page
 
-`/devflow/projects/<id>/settings`, `SettingsPage` in `src/settings.tsx`, under Projects, which the
-menu marks there. Its header shows before the projects
-answer, and a project the caller does not have is the `EmptyState` "There is no such
-project". It differs from the spec's round 7, which put every setting in one panel on the project's
-page; why is "Projects" in `docs/devflow-architecture.md`.
+`/devflow/projects/<id>/settings`, `SettingsPage` in `src/settings.tsx`, the Settings tab of the
+project's page, see "A project's page", whose header it is under. It differs from the spec's round
+7, which put every setting in one panel on the project's page; why is "Projects" in
+`docs/devflow-architecture.md`.
 
-Its header is the page header, see "The pages": the path "Projects / <project> / Settings", the
-project a link back to its page; "Settings" as the page title, a place; and one line, "How much
-Dev flow does on its own in <name>, which cards it takes, and how its runs are set." Under it is a
-wrapping row: the form, `flex: 999 1 560px`, and the side column, `flex: 1 1 300px`, which stacks
-under the form on phone. The settings are read from `GET /devflow/api/projects/{id}/settings`; the
-form is four of the package's `Card`s, then the cards "When it runs" and "Values" and the Save
+It is a wrapping row: the form, `flex: 999 1 560px`, and the side column, `flex: 1 1 300px`, which
+stacks under the form on phone. The settings are read from
+`GET /devflow/api/projects/{id}/settings`; the form is four of the package's `Card`s, then the cards "When it runs" and "Values" and the Save
 bar:
 
 - **"How much happens alone"**: "Preset", a radio group drawn as the Tabs track of `design/DESIGN.md`
@@ -436,8 +437,7 @@ bar:
 - **"Runs"**: the selects "Reading model", "Building model", with "A build, a fix, a conflict." as
   its help, and "Reviewing model"; then the six limits as number fields in the mono font, each with
   its range as help, "Longest check, minutes" after "Minutes a run may take", "Spend per run, USD" after "Turns a run may take" with "1 to 100. Claude Code
-  ends a run that reaches it." as its own. The project page's settings summary shows no limit, the
-  spend among them.
+  ends a run that reaches it." as its own.
 - **"Usage"**: its id `usage`, which "Raise the budget" on "Needs you", the project's page
   and Running now, and "Change how it runs" on Running now, open,
   `/devflow/projects/<id>/settings#usage`, scrolled to once the form is drawn. First the select
@@ -457,7 +457,7 @@ bar:
   A field that is not a whole number is named under it and nothing is sent, and one Dev flow
   refuses is named "must be a whole number from 1 to 10 000", in the field's own unit.
 - **"When it runs"**: `SchedulesCard` in `src/schedules.tsx`, its anchor `settings-schedules`,
-  which "Edit schedules" on the project's page and on Running now opens. A radio group drawn as the
+  which "Edit schedules" on Running now opens. A radio group drawn as the
   Tabs track, as the preset's is, "Always" and "By schedule", then the help "Outside every schedule
   that is on, the run under way finishes and nothing new starts." By schedule, each window is an
   inset row: the package's `Switch`, named by the window, with its days as short names, three or
@@ -502,7 +502,7 @@ destructive `Dialog`, "Disconnect <owner>/<name>?", which says Dev flow forgets 
 everything it read for it and that nothing changes on GitHub. Once disconnected, the page goes to
 the Projects tab; a disconnect that fails says so as an alert.
 
-A project's board, `src/board.tsx`, is the region "Board", one card of `--surface`, 1px `--border`,
+A project's board, `src/board.tsx`, the Board tab of its page, is the region "Board", one card of `--surface`, 1px `--border`,
 `--radius-lg` and `--card-pad`, read from `GET /devflow/api/projects/{id}/board`, see "The board",
 as the page loads, unless the project is setting up, and again every 60 seconds while the tab is
 visible and when the window regains focus. A read that fails after one that worked keeps the board
@@ -518,31 +518,40 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
   name in caption style, weight 600, `--text-2`, and its `count` in mono. Every row of the board is
   a grid of `repeat(5, minmax(0, 1fr))`, so the five columns share the board's width equally and
   line up down the page.
-- **A lane** per lane of the answer, in its order, the region named "Feature #<number>", or "On
-  their own" for the cards on their own, which come last. Its header: a chevron button, "Hide the
+- **A lane** per lane of the answer that is no finished feature, the region named "Feature
+  #<number>", or "On their own" for the cards on their own: first those with work left, a card in
+  another column than Done, then the others, each in the answer's order, `arranged` in
+  `src/board.tsx`. A merged or closed feature leaves the lanes for "Finished features", below;
+  the cards on their own keep their lane. Its header: a chevron button, "Hide the
   cards of Feature #<n>" or "Show ...", `aria-expanded`, that collapses it; for a feature its mono
   "Feature #<n>", its title in the heading font at `--text-h2-size`, a link to the feature's page,
   its state as a status label, `running` "Building", "Reviewing" and the other states of a feature
   being worked on, `needs-you` while it waits for the owner or is ready, `done` "Merged" and `idle`
   for the rest, "Not started" among them; and while it has cards counted, the steps of "Progress
   bar and meter", landed `merged` of `total`, the current one marked while it runs, with the mono
-  "<merged> of <total> merged". Collapsing is the page's own state and is not stored. A finished
-  feature, `collapsed` in the answer, starts collapsed to one line on `--surface-2`: its title,
-  and "Merged · <merged_on>". A feature's open header ends with its "…" menu, below, and, while its
+  "<merged> of <total> merged". Collapsing is the page's own state and is not stored. A feature's
+  header ends with its "…" menu, below, and, while its
   `actions` hold `start`, a secondary "Start feature" before it, which posts `start` on its parent.
   The board has no primary button on desktop; on phone, the first card's Merge, below.
 - **A lane's cells**, one per column, each the group named by its column, `--surface-2`,
-  `--radius-md`, padding and gap `--space-2`, its cards in the answer's order. A cell of more
-  than ten cards, `FOLDED_CARDS` in `src/board.tsx`, shows its first ten, then a ghost button
-  "Show <n> more", `n` the cards hidden; opened, it shows every card and the button says "Show
-  less", which folds it to ten again, keeps the focus and scrolls the button back into view when
-  folding moved it out. The button has `aria-expanded` and is named with its cell, as "Show 2
-  more in Done, On their own". In progress and Needs you never fold, whatever their number, so
+  `--radius-md`, padding and gap `--space-2`, its cards in the answer's order. A Done cell of
+  more than two cards, `FOLDED_DONE`, shows the two newest, which the answer puts first, then a
+  ghost button "Show all <n>", `n` every card of the cell; any other cell of more than ten,
+  `FOLDED_CARDS` in `src/board.tsx`, shows its first ten, then "Show <n> more", `n` the cards
+  hidden. Opened, a cell shows every card and the button says "Show less", which folds it again,
+  keeps the focus and scrolls the button back into view when folding moved it out. The button has
+  `aria-expanded` and is named with its cell, as "Show all 4 in Done, On their own" or "Show 2
+  more in Queued, Feature #12". In progress and Needs you never fold, whatever their number, so
   nothing under way or waiting for the owner is missed. The column's count stays the total,
   hidden cards included. What is opened is the page's own state, as collapsing a lane is, so it
   stays open across each read and after an action, and a reload folds it. A card may be dropped in
   a folded Backlog or Queued, also when it then lands among the hidden ones. On phone the chosen
   column's cell folds the same.
+- **Finished features (<n>)**, under the lanes and only while there is one, a `<details>` closed
+  as the page loads, its summary in body weight 600 and `--text-2`: the list "Finished
+  features", each merged or closed feature of the answer a row on `--surface-2`, its title, a link
+  to its page, and "Merged · <merged_on>", or "Closed". Their cards are in no lane; the columns'
+  counts still hold them.
 - **A card**, by "Kanban column and card": its number in mono and its title at weight 500, both a
   link to the card's page when `card` is true, and otherwise to the issue on GitHub in a new tab
   when its address is https and plain text when not; its `line` in small text `--text-2`; its
@@ -1127,8 +1136,9 @@ The address is the state,
 through the History API and no router library (`src/address.ts`): the menu's row for a page pushes
 its address, an item in the inbox its own, see above, Back and Forward come back as `popstate`, and
 an address that names no section shows a not found state; a project's name pushes its page's
-address, and each link of a path its own. The list of sections and the project page's address live in `src/sections.ts`, and the
-addresses the service answers the page for in `src/DevFlow/Pages/PageEndpoints.cs`; the two change
+address, each link of a path its own, and each tab of a project's page, Board, Workers and
+Settings, its own. The list of sections and the project page's three addresses live in
+`src/sections.ts`, and the addresses the service answers the page for in `src/DevFlow/Pages/PageEndpoints.cs`; the two change
 together.
 
 `src/api/client.ts` is the page's one way to call Dev flow: every call goes to `/devflow/api/` with
@@ -2273,7 +2283,7 @@ Twenty-six, and only the twenty-six something reads or will read, with the prese
 | `run_budget_usd` | 25 | The most a run may cost, a whole number of US dollars from 1 to 100, which Claude Code enforces as `--max-budget-usd`, overshooting by about a turn; on the subscription it is Claude Code's estimate. Reached, the run fails in the card, "it reached its budget of <n> USD". The route takes any number and refuses one with a fraction with 422 naming it, as it does one out of range. Outside every preset |
 | `fix_rounds_card` | 3 | The fix rounds a card's reviews may start, 0 to 10; a `changes` verdict after them stops the card, see "Fixing" |
 | `fix_rounds_feature` | 3 | The fix rounds a whole feature's reviews may start, 0 to 10; a `changes` verdict after them has it wait for the owner, see "Fixing a feature" |
-| `runs_on` | `subscription` | What the project's runs log in with: `subscription`, the Claude login's token, waiting at its usage limit; `subscription_then_api_key`, the subscription, then the user's API key while their subscription is at its limit; or `api_key`, the API key alone, billed to his Anthropic account, see "The API key". The settings page's "Usage" card offers it as "Runs on", "Your subscription, waiting at its limit", "Your subscription, then the API key at its limit" and "The API key only", the last two disabled with "Give an API key on the Projects tab first" while none is given, and the project page's settings summary says it in the same words, with the cap. The route refuses anything else with 422 naming it, and either of the last two while no key is given with 422 naming it, "Give an API key on the Projects tab first", checked under a share lock on the key's row so a removal cannot pass it. Outside every preset |
+| `runs_on` | `subscription` | What the project's runs log in with: `subscription`, the Claude login's token, waiting at its usage limit; `subscription_then_api_key`, the subscription, then the user's API key while their subscription is at its limit; or `api_key`, the API key alone, billed to his Anthropic account, see "The API key". The settings page's "Usage" card offers it as "Runs on", "Your subscription, waiting at its limit", "Your subscription, then the API key at its limit" and "The API key only", the last two disabled with "Give an API key on the Projects tab first" while none is given. The route refuses anything else with 422 naming it, and either of the last two while no key is given with 422 naming it, "Give an API key on the Projects tab first", checked under a share lock on the key's row so a removal cannot pass it. Outside every preset |
 | `api_daily_usd` | null | The project's daily cap on the API key, whole US dollars from 1 to 1000, required when `runs_on` is not `subscription` and null when it is, else 422 naming it; left out, it is null, which a project on the key is refused. Counted from the `cost_usd` of its runs on the key that finished today in the user's zone, see "The daily cap" under "The API key". The settings page's "Usage" card shows it on either way of running on the key, as "API key spend a day, USD", mono, proposing 20, with "1 to 1000. Counted from Claude Code's estimate of each run. When reached, nothing new starts on the key until midnight." Outside every preset |
 | `daily_token_budget` | null, off | The tokens the project's runs may use in a day, in the user's time zone, a whole number of millions from 1 to 10 000, which the settings page takes in millions; reached, the project starts nothing new until midnight there, see "The daily budget" under "Stops". The route refuses anything but null or such a number with 422 naming it, and a request that leaves it out, rather than reading that as off, with 400 |
 | `questions` | true | Questions before starting: on, a card its reading found questions in is `needs_answers` and waits for the owner's answers under "Questions before starting" on "Needs you"; off, it is built on the reader's recommendations, which the app posts on it. See "Reading a card" under "Jobs" |
@@ -2752,15 +2762,16 @@ is his. A state with no row is refused, never placed by default. It counts in it
 4. "On their own", always last.
 
 A labelled feature's lane holds its cards in sub-issue order, then its sub-issues that are no card,
-by number, such as one closed by hand before it was built, then the whole feature. A lane
+by number, such as one closed by hand before it was built, those in Done after the rest by when
+they ended, the one that ended last first, as "On their own" has them, then the whole feature. A lane
 `not_started` holds its sub-issues that are no card, by number, then the whole feature; a card
 among them is on its own, tagged "Sub-issue of #<n>". "On their own" holds every other card and issue, in the order cards are handed out:
 `priority: high`, then none, then `priority: low`, each oldest first by number, except its cards
 and issues in Done, which come after the rest by when they ended, the one that ended last first, so the
-ten the page shows of a folded Done are the latest. Done holds the cards
+two the page shows of a folded Done are the latest. Done holds the cards
 and issues that ended in the last 14 days, outside a finished feature, which keeps all its cards.
-Every other cell keeps the order above. The page shows ten cards of a cell, and the rest behind a
-button, see "A project's board".
+Every other cell keeps the order above. The page shows two cards of Done and ten of another cell,
+and the rest behind a button, see "A project's board".
 
 **Actions**, `BoardActions.For`, the one rule the routes that act enforce, the board's route in
 "Acting from the page" among them. A card offers, in this
