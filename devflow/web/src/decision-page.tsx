@@ -8,11 +8,13 @@
 // decision's page" in devflow/README.md.
 import { Button, Card as Panel, TextArea, useToast } from "@platform/ui";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
-import { describe, EXPIRED, type LinkState, UNLINKED } from "./actions";
+import { SENDING_BACK } from "./acting";
+import { describe, type LinkState } from "./actions";
 import styles from "./decision-page.module.css";
 import { PageLink } from "./detail";
 import { Inline } from "./format";
 import { askNavAgain } from "./nav-attention";
+import { linkHeld, sentBack } from "./owner-actions";
 import { TITLE_ID } from "./page-header";
 import { cardPath, featurePath } from "./sections";
 
@@ -91,18 +93,6 @@ export function decisionAt(
 	];
 	if (!/^\d+$/.test(card) || !/^\d+$/.test(position)) return null;
 	return { project, card: Number(card), run, position: Number(position) };
-}
-
-/** The key the list used before, `decide/<project>/<run>/<position>`, read
- * back, so a link to it still opens its decision; null for any other key. */
-export function oldDecisionAt(
-	key: string,
-): { project: string; run: string; position: number } | null {
-	const parts = key.split("/");
-	if (parts.length !== 4 || parts[0] !== "decide") return null;
-	const [, project, run, position] = parts as [string, string, string, string];
-	if (!/^\d+$/.test(position)) return null;
-	return { project, run, position: Number(position) };
 }
 
 /** What the answer card says in place of "Send back" before the decision's
@@ -239,8 +229,7 @@ function YourAnswer({
 	const [text, setText] = useState("");
 	const [doing, setDoing] = useState<"fine" | "sent_back" | null>(null);
 	const [refused, setRefused] = useState<string | null>(null);
-	const line =
-		link === "none" ? UNLINKED : link === "needs_relink" ? EXPIRED : null;
+	const line = linkHeld(link);
 	const of = [
 		decision.project_id,
 		decision.feature_number,
@@ -267,7 +256,7 @@ function YourAnswer({
 		toast.success(
 			kind === "fine"
 				? "Kept the agent's choice"
-				: `Sent back #${decision.card_number}`,
+				: sentBack(decision.card_number),
 		);
 		askNavAgain();
 		onAnswered(kind);
@@ -307,7 +296,7 @@ function YourAnswer({
 							type="submit"
 							kind="secondary"
 							busy={doing === "sent_back"}
-							busyLabel="Sending back…"
+							busyLabel={SENDING_BACK}
 							disabled={
 								doing === "fine" || text.trim() === "" || link !== "linked"
 							}
