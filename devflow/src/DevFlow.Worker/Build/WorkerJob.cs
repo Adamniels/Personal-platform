@@ -213,6 +213,31 @@ internal abstract partial class WorkerJob(DevFlowClient client, Guid workerId, J
         }
     }
 
+    /// <summary>
+    /// Root clones the repository into its own bare repository, mode 700 inside the job's folder of
+    /// secrets, checks <paramref name="commit"/> is there, or fails saying <paramref name="otherwise"/>,
+    /// and names it as the job's branch there, so every clean copy made of that branch is exactly
+    /// the commit; the agent's folder for the job is made. A check, a recheck and a copy of a feature
+    /// start so.
+    /// </summary>
+    protected async Task FetchCommit(Job job, string commit, JobPaths paths, string otherwise, CancellationToken stopping)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        Directory.CreateDirectory(Tools.Folders.Secrets);
+        Directory.CreateDirectory(Tools.Folders.Handover);
+        RootsOwn(paths.Secret, RootOnly);
+        RootsOwn(paths.Handover, RootWritesAgentReads);
+        await CloneRepository(job, paths, stopping);
+        if ((await Git.AsRoot(paths, ["rev-parse", "--verify", "--quiet", $"{commit}^{{commit}}"], stopping)).ExitCode != 0)
+        {
+            throw new StepFailed(FailureSide.OutsideCard, $"The commit {commit} is not in the repository, so {otherwise}");
+        }
+
+        await Root(paths, ["update-ref", $"refs/heads/{job.Branch}", commit], FailureSide.OutsideCard, "The commit could not be named", stopping);
+        await Root(paths, ["symbolic-ref", "HEAD", $"refs/heads/{job.Branch}"], FailureSide.OutsideCard, "The branch could not be checked out", stopping);
+        await Agent("mkdir", [paths.Work], Tools.Folders.Work, FailureSide.OutsideCard, "The job's folder could not be made", stopping);
+    }
+
     /// <summary>Root clones the job's repository with its key into its own bare repository, in the
     /// job's folder of secrets, which root has made.</summary>
     protected async Task CloneRepository(Job job, JobPaths paths, CancellationToken stopping)

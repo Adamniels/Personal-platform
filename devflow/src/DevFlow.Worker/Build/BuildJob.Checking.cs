@@ -91,7 +91,8 @@ internal sealed partial class BuildJob
     /// <summary>The check's steps: the clone, the check, and the pictures when it passed.</summary>
     private async Task<(CheckResult Check, ResultScreenshots? Screenshots, IReadOnlyList<ResultPicture>? Pictures)> Checked(Job job, JobCheck toCheck, JobPaths paths, CancellationToken stopping)
     {
-        await FetchCommit(job, toCheck.Commit, paths, stopping);
+        await FetchCommit(job, toCheck.Commit, paths, "it was not checked", stopping);
+        Log.Write($"Checking {job.Branch} at {toCheck.Commit}.");
         await Progress(job, stopping);
         var check = await Check(job, paths, stopping);
         if (check.ExitCode != 0)
@@ -111,29 +112,6 @@ internal sealed partial class BuildJob
         {
             throw new StoppedByOwner();
         }
-    }
-
-    /// <summary>
-    /// Root clones the repository into its own bare repository, mode 700 inside the job's folder of
-    /// secrets, checks the commit is there, and names it as the job's branch there, so every clean
-    /// copy made of that branch is exactly the commit; the agent's folder for the job is made.
-    /// </summary>
-    private async Task FetchCommit(Job job, string commit, JobPaths paths, CancellationToken stopping)
-    {
-        Directory.CreateDirectory(Tools.Folders.Secrets);
-        Directory.CreateDirectory(Tools.Folders.Handover);
-        RootsOwn(paths.Secret, RootOnly);
-        RootsOwn(paths.Handover, RootWritesAgentReads);
-        await CloneRepository(job, paths, stopping);
-        if ((await Git.AsRoot(paths, ["rev-parse", "--verify", "--quiet", $"{commit}^{{commit}}"], stopping)).ExitCode != 0)
-        {
-            throw new StepFailed(FailureSide.OutsideCard, $"The commit {commit} is not in the repository, so it was not checked");
-        }
-
-        await Root(paths, ["update-ref", $"refs/heads/{job.Branch}", commit], FailureSide.OutsideCard, "The commit could not be named", stopping);
-        await Root(paths, ["symbolic-ref", "HEAD", $"refs/heads/{job.Branch}"], FailureSide.OutsideCard, "The branch could not be checked out", stopping);
-        await Agent("mkdir", [paths.Work], Tools.Folders.Work, FailureSide.OutsideCard, "The job's folder could not be made", stopping);
-        Log.Write($"Checking {job.Branch} at {commit}.");
     }
 
     /// <summary>
