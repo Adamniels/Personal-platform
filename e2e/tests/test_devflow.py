@@ -10656,6 +10656,29 @@ def test_i_add_a_machine(
         check(page)
     capture(page, "machines")
 
+    # Each machine keeps 2 GB free for other things until it is set, and
+    # keeps what is saved.
+    keep_free = rows.filter(has_text="mac-mini").get_by_label(
+        "Keep free for other things, GB"
+    )
+    expect(keep_free).to_have_value("2")
+    keep_free.fill("4")
+    rows.filter(has_text="mac-mini").get_by_role("button", name="Save").click()
+    expect(
+        rows.filter(has_text="mac-mini").get_by_role("button", name="Save")
+    ).to_be_disabled()
+    page.reload()
+    expect(
+        rows.filter(has_text="mac-mini").get_by_label("Keep free for other things, GB")
+    ).to_have_value("4")
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    capture(page, "machines-keep-free")
+
     # Removed, after asking, it is gone.
     quiet.get_by_role("button", name="Remove build-box").click()
     asking = page.get_by_role("dialog", name="Remove build-box?")

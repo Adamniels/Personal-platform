@@ -10,7 +10,11 @@ namespace DevFlow.Placements;
 /// <c>.devflow/</c> on its default branch and so no <c>recipe_version</c>, it wants one setup slot,
 /// number 1, on its first placed machine by when it was placed, and no worker slot; a placement of
 /// 0 is no placed machine. While a trial of it has not ended, it also wants one trial slot, number
-/// 1, on that same machine, see <see cref="Trials.TrialStore"/>. A project placed nowhere wants nothing. A slot that is not wanted is kept,
+/// 1, on that same machine, see <see cref="Trials.TrialStore"/>. While a copy of one of its
+/// features has not ended, it wants one try slot, number 1, on the copy's machine once its place
+/// is free: at once where there was room beside the workers, and once the worker slot it borrows is
+/// gone from its machine otherwise; that worker slot is not wanted while it is lent, see
+/// <see cref="Copies.CopyStore"/>. A project placed nowhere wants nothing. A slot that is not wanted is kept,
 /// wanted false, until its machine reports it gone, so a card under way on it is never cut off, and
 /// a slot is the same row when its number is wanted again. Every change that moves what is wanted
 /// calls <see cref="Sync"/> in its own transaction: a placement, the recipe found or lost, a
@@ -27,6 +31,19 @@ public static class WorkerSlots
     /// <summary>The trial slot, whose worker is built from the recipe at a trial's commit and runs
     /// that commit's one check.</summary>
     public const string Trial = "trial";
+
+    /// <summary>The try slot, the place of a copy of a feature, see <see cref="Copies.CopyStore"/>.</summary>
+    public const string Try = "try";
+
+    /// <summary>The copy not ended that borrows slot <c>s</c>, as SQL for a lateral join: a worker
+    /// slot lent to it, which is not wanted while it is lent and is kept, so its worker's state
+    /// says it, until the copy ends and it is wanted again by its placement, or not. Its
+    /// <c>feature_title</c> and <c>close_at</c>.</summary>
+    public const string LentSql = """
+        (SELECT coalesce(lf.picked_title, lf.title) AS feature_title, lc.close_at
+         FROM copies lc JOIN features lf ON lf.project_id = lc.project_id AND lf.id = lc.feature_id
+         WHERE lc.slot_id = s.id AND lc.ended_at IS NULL)
+        """;
 
     /// <summary>Whether project <c>p</c> is placed on a machine with at least one worker, as SQL;
     /// without, its setup step and its Workers card say to choose where its workers run.</summary>
@@ -85,6 +102,9 @@ public static class WorkerSlots
         FROM worker_placements pl JOIN projects p ON p.id = pl.project_id
         CROSS JOIN LATERAL generate_series(1, pl.workers) n
         WHERE pl.project_id = @projectId AND p.recipe_version IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM copies c JOIN worker_slots ls ON ls.id = c.slot_id
+                          WHERE c.project_id = @projectId AND c.ended_at IS NULL
+                            AND ls.machine_id = pl.machine_id AND ls.kind = '{Worker}' AND ls.number = n)
         UNION ALL
         (SELECT pl.project_id, pl.machine_id, pl.user_id, '{Setup}' AS kind, 1 AS number
          FROM worker_placements pl JOIN projects p ON p.id = pl.project_id
@@ -98,5 +118,10 @@ public static class WorkerSlots
            AND EXISTS (SELECT 1 FROM recipe_trials t WHERE t.project_id = @projectId AND t.ended_at IS NULL)
          ORDER BY pl.placed_at, pl.machine_id
          LIMIT 1)
+        UNION ALL
+        SELECT c.project_id, c.machine_id, c.user_id, '{Try}' AS kind, 1 AS number
+        FROM copies c
+        WHERE c.project_id = @projectId AND c.ended_at IS NULL AND c.machine_id IS NOT NULL
+          AND (c.slot_id IS NULL OR c.place_free_at IS NOT NULL)
         """;
 }

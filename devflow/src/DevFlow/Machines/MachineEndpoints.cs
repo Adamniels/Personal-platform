@@ -69,6 +69,22 @@ public static class MachineEndpoints
                 "Removes the machine and its key, so the key is refused from its next request. 204. 404 for a machine the caller does not have, another user's among them.",
                 StatusCodes.Status404NotFound);
 
+        routes.MapPut("/devflow/api/machines/{id:guid}/keep-free", async Task<Results<Ok<KeepFreeRequest>, ProblemHttpResult>> (Guid id, KeepFreeRequest request, HttpContext context, [FromServices] MachineStore store) =>
+            {
+                if (MachineStore.KeepFree.ProblemOf(request.KeepFreeGb) is { } wrong)
+                {
+                    return Workers.WorkerEndpoints.Invalid(new Dictionary<string, string[]> { ["keep_free_gb"] = [wrong] });
+                }
+
+                var gigabytes = (int)request.KeepFreeGb!.Value;
+                return await store.SetKeepFree(context.UserId(), id, gigabytes, context.RequestAborted)
+                    ? TypedResults.Ok(new KeepFreeRequest(gigabytes))
+                    : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such machine", detail: "the machine does not exist");
+            })
+            .UserRoute("saveKeepFree", "What a machine keeps free for other things",
+                "Takes {\"keep_free_gb\"}, a whole number of GB from 0 to 64, else 422 naming it, and answers it as saved: what the machine keeps free of Docker's memory for other containers than Dev flow's, which a copy of a feature never takes. 2 until set. 404 for a machine the caller does not have, another user's among them.",
+                StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity);
+
         routes.MapPost(MachineApi.EnrollPath, Enroll)
             .AllowAnonymous()
             .WithName("machineEnroll")
@@ -84,7 +100,7 @@ public static class MachineEndpoints
 
         routes.MapPost(MachineApi.SyncPath, (MachineSyncRequest request, HttpContext context, [FromServices] MachineStore store) => Sync(request, context, store, image))
             .MachineRoute("machineSync", "A machine reports what it runs and is told its slots",
-                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false; and slots, how each slot stands on the machine as the program last reconciled it, at most 256, each slot_id, given once, state, starting, building, rebuilding, replacing, running, waiting or failed, and problem, 1 to 500 characters, not only spaces, or null. Stores each reported slot's state and problem when it is one of the machine's, a slot it says nothing of keeping what it had, and another machine's changing nothing. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, by project: id, project_id, project_name, the project's name as containers are named, kind, worker, setup or trial, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, the commit of the trial it is for for a trial slot, null for a setup slot, trial, the trial a trial slot is for, the oldest of its project's not ended, null for any other slot and for a trial slot no trial wants, busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost, and retry, true once after the owner pressed \"Try again\" on the slot, which this sync clears, so the program tries again at once a build or a start that failed. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
+                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false; and slots, how each slot stands on the machine as the program last reconciled it, at most 256, each slot_id, given once, state, starting, building, rebuilding, replacing, running, waiting or failed, and problem, 1 to 500 characters, not only spaces, or null. Stores each reported slot's state and problem when it is one of the machine's, a slot it says nothing of keeping what it had, and another machine's changing nothing. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, but one lent to a copy of a feature, whose place it frees then, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, but a copy's try slot, by project: id, project_id, project_name, the project's name as containers are named, kind, worker, setup or trial, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, the commit of the trial it is for for a trial slot, null for a setup slot, trial, the trial a trial slot is for, the oldest of its project's not ended, null for any other slot and for a trial slot no trial wants, busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost, and retry, true once after the owner pressed \"Try again\" on the slot, which this sync clears, so the program tries again at once a build or a start that failed. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
                 StatusCodes.Status422UnprocessableEntity)
             .Produces<MachineSyncAnswer>(StatusCodes.Status200OK);
 
@@ -391,3 +407,7 @@ public static class MachineEndpoints
         return route;
     }
 }
+/// <summary>What <c>PUT /devflow/api/machines/{id}/keep-free</c> takes and answers: the GB the
+/// machine keeps free for other things. Taken as any number, so one with a fraction is refused naming
+/// it rather than as the request's shape.</summary>
+public sealed record KeepFreeRequest(decimal? KeepFreeGb);

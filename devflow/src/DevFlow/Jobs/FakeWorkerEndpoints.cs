@@ -58,6 +58,10 @@ public sealed record FakeWorkerRun(Guid? ProjectId, ResultRequest? Result, bool?
 /// as the slices after this one ask for one.</summary>
 public sealed record FakeTrialAsk(Guid? ProjectId, string? Commit);
 
+/// <summary>What <c>POST /devflow/api/fake/copies/{id}</c> takes: the state the fake's machine or
+/// worker moves a copy to, its address once it is up, and why it failed.</summary>
+public sealed record FakeCopyMove(string? State, string? Address, string? Problem);
+
 /// <summary>A trial as the fake answers it, for a test to read how it ended.</summary>
 public sealed record FakeTrial(Guid Id, string Commit, string State, int? ExitCode, string? Output, string? Worker);
 
@@ -123,6 +127,11 @@ public static class FakeWorkerEndpoints
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .ExcludeFromDescription();
         routes.MapGet("/devflow/api/fake/trials/{id:guid}", ReadTrial)
+            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .ExcludeFromDescription();
+        // The machine and the worker that build, start and report a copy come in later cards; until
+        // then, the fake takes a copy through its states, as they will report them.
+        routes.MapPost("/devflow/api/fake/copies/{id:guid}", MoveCopy)
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .ExcludeFromDescription();
         return routes;
@@ -641,6 +650,21 @@ public static class FakeWorkerEndpoints
         await trials.Read(context.UserId(), id, context.RequestAborted) is { } trial
             ? TypedResults.Ok(trial)
             : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such trial", detail: "the trial does not exist");
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> MoveCopy(Guid id, FakeCopyMove request, HttpContext context, [FromServices] Copies.CopyStore copies)
+    {
+        if (request.State is not { } state || !(Copies.CopyStates.Forward.Contains(state) || state == Copies.CopyStates.Failed))
+        {
+            return Invalid("state is one of waiting, building, starting, up and failed");
+        }
+
+        return await copies.Move(context.UserId(), id, state, request.Address, request.Problem, context.RequestAborted) switch
+        {
+            Copies.CopyMoved.Moved => TypedResults.NoContent(),
+            Copies.CopyMoved.NoCopy => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such copy", detail: "the copy does not exist"),
+            _ => TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Not now", detail: "the copy has ended, or does not move to that state from where it is: up takes an address, failed a problem"),
+        };
+    }
 
     /// <summary>What the fake sends for a check it passes unasked: the check ran and exited 0, and
     /// the project has no pages to show.</summary>

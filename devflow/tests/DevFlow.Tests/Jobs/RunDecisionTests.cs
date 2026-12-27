@@ -306,6 +306,8 @@ public sealed class RunDecisionTests
             (new WaitReason.WaitsForCard("Adamniels/elsewhere#5"), "Waits for Adamniels/elsewhere#5, which it depends on", ActedOn.Nowhere),
             (new WaitReason.WaitsForAnswers(31), "Waits for your answers on #31", ActedOn.WaitingForYou),
             (new WaitReason.WorkersBusy("fodr-worker"), "Next for fodr-worker, after its current run", ActedOn.Nowhere),
+            (new WaitReason.Trying("Try a feature", null), "On hold: you are trying Try a feature", ActedOn.Nowhere),
+            (new WaitReason.Trying("Try a feature", new DateTimeOffset(2026, 12, 27, 14, 0, 0, TimeSpan.FromHours(1))), "On hold: you are trying Try a feature, until Sun 14:00", ActedOn.Nowhere),
         };
 
         foreach (var (reason, sentence, where) in reasons)

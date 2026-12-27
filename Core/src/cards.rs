@@ -543,6 +543,7 @@ pub enum WorkerReason {
     Starting,
     NotHeard,
     NotStarted,
+    Trying,
     #[serde(other)]
     Unknown,
 }
@@ -568,6 +569,7 @@ impl WorkerReason {
             WorkerReason::Starting => "Starting",
             WorkerReason::NotHeard => "Not heard from",
             WorkerReason::NotStarted => "It could not start",
+            WorkerReason::Trying => "You are trying a feature",
             WorkerReason::Unknown => "On hold",
         }
     }
@@ -581,6 +583,7 @@ impl WorkerReason {
             WorkerReason::ClaudeLoginExpired => Some("Until you give a new one"),
             WorkerReason::Stopped => Some("Until you resume it"),
             WorkerReason::Setup => Some("Until it is set up"),
+            WorkerReason::Trying => Some("Until you close it"),
             WorkerReason::Unwatched
             | WorkerReason::Checking
             | WorkerReason::Rebuild
@@ -638,7 +641,11 @@ impl WorkerRow {
                 }
             }),
             WorkerState::Free => "No cards to take".into(),
-            WorkerState::OnHold => self.reason.unwrap_or(WorkerReason::Unknown).what().into(),
+            WorkerState::OnHold => match (self.reason, &self.title) {
+                // Its place is lent to the person's copy of a feature.
+                (Some(WorkerReason::Trying), Some(feature)) => format!("You are trying {feature}"),
+                (reason, _) => reason.unwrap_or(WorkerReason::Unknown).what().into(),
+            },
             WorkerState::Problem => match (self.reason, self.since) {
                 (Some(WorkerReason::NotHeard), Some(since)) => {
                     format!("Not heard from since {}", since_when(since, now))
@@ -676,6 +683,9 @@ impl WorkerRow {
                 match self.until {
                     Some(until) if reason == WorkerReason::CannotRun => {
                         Some(format!("Tries again {}", when(until, now)))
+                    }
+                    Some(until) if reason == WorkerReason::Trying => {
+                        Some(format!("Closes by itself {}", when(until, now)))
                     }
                     Some(until) => Some(format!("Starts by itself {}", when(until, now))),
                     None => reason.ends().map(Into::into),
@@ -1410,6 +1420,21 @@ mod tests {
         );
         let cannot = held(WorkerReason::CannotRun, Some("2026-12-27T12:10:00+01:00"));
         assert_eq!(cannot.line(now).as_deref(), Some("Tries again today 12:10"));
+        // Lent to a copy: the feature it is, and when the copy closes.
+        let trying = WorkerRow {
+            title: Some("Try a feature".into()),
+            ..held(WorkerReason::Trying, Some("2026-12-27T14:00:00+01:00"))
+        };
+        assert_eq!(trying.title(now), "You are trying Try a feature");
+        assert_eq!(
+            trying.line(now).as_deref(),
+            Some("Closes by itself today 14:00")
+        );
+        let not_up = WorkerRow {
+            title: Some("Try a feature".into()),
+            ..held(WorkerReason::Trying, None)
+        };
+        assert_eq!(not_up.line(now).as_deref(), Some("Until you close it"));
         // Wall clock in the offset sent, whatever the core's own: 23:30 UTC
         // is tomorrow 00:30 an hour east.
         let east = held(WorkerReason::Schedule, Some("2026-12-28T00:30:00+01:00"));

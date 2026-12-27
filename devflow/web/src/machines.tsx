@@ -7,9 +7,16 @@
 // list is GET /devflow/api/machines, read again every ten seconds while the tab is open, so a
 // machine that enrols, or goes quiet, shows without a reload. See "The pages" and "Machines" in
 // devflow/README.md.
-import { Button, Card, Dialog, EmptyState, Status } from "@platform/ui";
+import {
+	Button,
+	Card,
+	Dialog,
+	EmptyState,
+	Status,
+	TextField,
+} from "@platform/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type FormEvent, useState } from "react";
 import type { components } from "./api/schema";
 import styles from "./machines.module.css";
 import { Command } from "./project";
@@ -24,6 +31,9 @@ export type MachinesApi = {
 	loadMachines: () => Promise<Machine[]>;
 	newEnrollment: () => Promise<MachineEnrollment>;
 	removeMachine: (id: string) => Promise<void>;
+	/** Saves what the machine keeps free for other things, in GB, and
+	 * answers it as saved. */
+	saveKeepFree: (id: string, gb: number) => Promise<number>;
 };
 
 export const MACHINES = ["devflow", "machines"] as const;
@@ -38,6 +48,10 @@ export const NO_MACHINE_DETAIL =
 export const NOT_READ = "The machines could not be read. Try again.";
 export const NO_CODE = "No code was made. Try again.";
 export const NOT_REMOVED = "The machine was not removed. Try again.";
+export const KEEP_FREE = "Keep free for other things, GB";
+export const KEEP_FREE_RANGE =
+	"Keep free must be a whole number of GB from 0 to 64.";
+export const KEEP_FREE_NOT_SAVED = "It was not saved. Try again.";
 export const OLDER = "Its program is older than Dev flow's";
 export const NO_HELLO = "Not said hello yet";
 export const NOT_UPDATED = "Not updated";
@@ -67,6 +81,7 @@ export function Machines({
 	loadMachines,
 	newEnrollment,
 	removeMachine,
+	saveKeepFree,
 	copy = clipboard,
 }: MachinesProps) {
 	const queries = useQueryClient();
@@ -134,6 +149,11 @@ export function Machines({
 								key={machine.id}
 								machine={machine}
 								remove={() => setRemoving(machine)}
+								saveKeepFree={async (gb) => {
+									const saved = await saveKeepFree(machine.id, gb);
+									await queries.invalidateQueries({ queryKey: MACHINES });
+									return saved;
+								}}
 							/>
 						))}
 					</ul>
@@ -207,9 +227,11 @@ function Online({ machines }: { machines: Machine[] }) {
 function MachineRow({
 	machine,
 	remove,
+	saveKeepFree,
 }: {
 	machine: Machine;
 	remove: () => void;
+	saveKeepFree: (gb: number) => Promise<number>;
 }) {
 	const hello = machine.program_version !== null;
 	return (
@@ -237,6 +259,7 @@ function MachineRow({
 				)}
 			</span>
 			<Memory machine={machine} />
+			<KeepFree machine={machine} save={saveKeepFree} />
 			{hello ? null : <span className={styles.meta}>{NO_HELLO}</span>}
 			{machine.program_current === false ? (
 				<span className={styles.meta}>{OLDER}</span>
@@ -318,5 +341,63 @@ function Memory({ machine }: { machine: Machine }) {
 			)}{" "}
 			GB{over ? ", more than Docker has" : null}
 		</span>
+	);
+}
+
+/** "Keep free for other things, GB": what the machine keeps of Docker's
+ * memory for other containers than Dev flow's, which a copy of a feature
+ * never takes, 0 to 64 whole GB, saved on its own. */
+function KeepFree({
+	machine,
+	save,
+}: {
+	machine: Machine;
+	save: (gb: number) => Promise<number>;
+}) {
+	const [text, setText] = useState(String(machine.keep_free_gb));
+	const [saving, setSaving] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const submit = async (event: FormEvent) => {
+		event.preventDefault();
+		const gb = Number(text);
+		if (text.trim() === "" || !Number.isInteger(gb) || gb < 0 || gb > 64) {
+			setError(KEEP_FREE_RANGE);
+			return;
+		}
+		setSaving(true);
+		try {
+			setText(String(await save(gb)));
+			setError(null);
+		} catch {
+			setError(KEEP_FREE_NOT_SAVED);
+		}
+		setSaving(false);
+	};
+	return (
+		<form className={styles.keepFree} onSubmit={submit}>
+			<TextField
+				label={KEEP_FREE}
+				className={styles.number}
+				type="number"
+				inputMode="numeric"
+				min={0}
+				max={64}
+				step={1}
+				value={text}
+				onChange={(event) => setText(event.target.value)}
+			/>
+			<Button
+				kind="secondary"
+				type="submit"
+				disabled={saving || text === String(machine.keep_free_gb)}
+			>
+				Save
+			</Button>
+			{error === null ? null : (
+				<p className={styles.error} role="alert">
+					{error}
+				</p>
+			)}
+		</form>
 	);
 }

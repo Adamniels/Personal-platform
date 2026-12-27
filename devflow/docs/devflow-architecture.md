@@ -1234,6 +1234,47 @@ taken, so a run again with a used or old code leaves the earlier install working
 failure removes all of it rather than leave a key no service uses. How, and what it writes where,
 is "Installing it" in `devflow/README.md`.
 
+## Trying a feature
+
+The owner tries a feature before he merges it, in a copy of it: its branch, at one commit, run with
+made up data on one of his machines. The feature "Try a feature before it is merged", #721, builds
+it card by card; its first, #724, decides where a copy runs and stores it, and the cards after it
+start it, give it an address and show it. The routes and the table are "Trying a feature" in
+`devflow/README.md`.
+
+**Memory decides, not a rule about workers.** The owner's words were that a copy should "take turns
+only if it needs more memory", so that it still works with more machines and perhaps no worker on
+the same one. So what a copy needs is its project's memory per worker, what it would take as a
+worker, and what a machine has is Docker's memory less what is placed there, every wanted slot of
+every project, and less what it keeps free, "Keep free for other things, GB", 2 by default, since
+other containers share Docker's memory and Dev flow cannot see them. Among the machines online, the
+one with the most room takes it, also one where the project has no worker and no placement: a copy
+then runs beside everything, and no worker waits for it.
+
+**Only when no machine has room does it take a worker's turn**, and only one of its own project's:
+the place of one of its workers, an idle one's before a busy one's, since an idle one loses no work.
+Another project's worker is never borrowed from: its owner did not ask for this copy, and its cards
+would wait for a feature it is not part of. The place is lent by making that worker slot not wanted,
+so the rules already there do the rest: no job is handed to a worker of a slot not wanted, its run
+finishes through the run's own routes, and its machine removes it once that run has ended. The
+lent slot is kept rather than deleted, so its worker's state says "On hold, you are trying …" on
+Home, the Workers tab and to a card that waits for it, and so it is the same row when the copy gives
+it back. The copy's own slot, of kind `try`, is wanted only once the machine has reported the
+worker's container gone, so the two never run at once on a machine that had room for one. When the
+copy ends, the slot is wanted again as the project's placements say then, which is giving the place
+back also when they changed meanwhile; a machine removed ends its copy first.
+
+**A choice is made once.** The machine chosen stays chosen, and the commit is the one the branch was
+at as Dev flow last recorded it, which never moves, so the copy does not change under the owner. He
+is told and starts it again. One copy at a time for each user, held by a unique index, since one
+machine has no room for more; asking for another ends the first, and asking again for the one he has
+answers it. Every change to a copy takes all the user's projects first, as removing a machine does,
+so two askings at once follow one another, and none waits on a placement the other way round.
+
+**A copy is not work.** It runs nothing of an agent and decides nothing, so no pause, schedule,
+daily budget or usage limit holds it, and it counts in none: the owner asks for it while he looks at
+the feature, whatever holds the project's cards.
+
 ## Setting up a project
 
 A project hands out no card until its setup has been tried, the feature "Dev flow: setup run and
@@ -2462,7 +2503,7 @@ A feature has a page of its own, as a card has. It first followed the mockup's f
 spec's round 7, then `docs/redesign/feature-page.png`; since "Find your way around" it starts with
 its way to done, how far it is from done in one look with one button for what the owner can do
 now, then its cards, decisions and screenshots beside it, and its branch, reviews and own runs
-folded under "Technical details", out of the way but never taken away. "Trying a feature is its branch and its screenshots for now": the page
+folded under "Technical details", out of the way but never taken away. "Trying a feature is its branch and its screenshots for now", until a copy of it, see "Trying a feature", is started from the page: the page
 gives the command that checks the branch out and the pictures the worker took, and runs nothing. A
 card's fix rounds and tokens are on its own page; tokens are shown, not cost, as the spec's round 7
 says.
