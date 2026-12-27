@@ -12,7 +12,7 @@
 // to check it out, the reviews and fix rounds of the whole feature, and its own runs. Every text
 // came from the code host or an agent and is shown as text. See "A feature's page", "Sending a card
 // back" and "Merging a feature" in devflow/README.md.
-import { Badge, Button, EmptyState, Card as Panel, Status } from "@platform/ui";
+import { Badge, EmptyState, Card as Panel, Status } from "@platform/ui";
 import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import {
 	type Acting,
@@ -21,7 +21,7 @@ import {
 	SENDING_BACK,
 	useActing,
 } from "./acting";
-import { EXPIRED, type LinkState, UNLINKED } from "./actions";
+import type { LinkState } from "./actions";
 import { navigate, plainClick } from "./address";
 import type { components } from "./api/schema";
 import {
@@ -48,6 +48,7 @@ import own from "./feature.module.css";
 import { type FeatureMergeApi, MergeFeature } from "./feature-merge";
 import { headline, WayToDone, wayOf } from "./feature-way";
 import { Inline } from "./format";
+import { linkHeld, SEND_BACK_PROMPT, SendBackButton } from "./owner-actions";
 import { DevflowHeader, nameOf, projectSteps, ToProject } from "./page-header";
 import { Command } from "./project";
 import { type RunAgainApi, RunFeatureAgain, STOPPED_BY_YOU } from "./run-again";
@@ -872,12 +873,6 @@ const ANSWER_WORDS: Record<string, string> = {
 	merged: "Confirmed by merging",
 };
 
-/** Why commenting as the owner cannot be done now, or null; nothing while
- * the link's state is still being read. */
-function linkLine(link: LinkState): string | null {
-	return link === "none" ? UNLINKED : link === "needs_relink" ? EXPIRED : null;
-}
-
 /**
  * The Cards panel: how many landed of those counted, an ignored card and the
  * owner's step in neither, in mono and as a steps bar, one step per card; then each card in
@@ -902,7 +897,7 @@ function CardsPanel({
 }) {
 	const lineId = useId();
 	const [writing, setWriting] = useState<number | null>(null);
-	const line = linkLine(link);
+	const line = linkHeld(link);
 	const counted = cards.filter(countsTowardItsFeature);
 	const landed = counted.filter((card) => card.state === "done").length;
 	const progress = `${landed} of ${counted.length} landed`;
@@ -941,15 +936,11 @@ function CardsPanel({
 								key={card.number}
 								project={project}
 								card={card}
-								canPress={
-									link === "linked" && writing !== card.number && !mine.locked
-								}
-								busyLabel={
-									mine.busy && writing !== card.number
-										? mine.busyLabel
-										: undefined
-								}
-								lineId={line === null ? undefined : lineId}
+								link={link}
+								heldId={lineId}
+								busy={mine.busy && writing !== card.number}
+								busyLabel={mine.busyLabel}
+								locked={writing === card.number || mine.locked}
 								open={() => {
 									acting.forget(on, "send-back");
 									setWriting(card.number);
@@ -958,7 +949,7 @@ function CardsPanel({
 								<SaidLine said={acting.said(on, "send-back")} />
 								{writing !== card.number ? null : (
 									<CommentBox
-										label={`What should the developer change in #${card.number}?`}
+										label={SEND_BACK_PROMPT}
 										busyLabel={SENDING_BACK}
 										locked={mine.locked}
 										cancel={() => setWriting(null)}
@@ -997,21 +988,26 @@ function CardsPanel({
 function CardRow({
 	project,
 	card,
-	canPress,
+	link,
+	heldId,
+	busy,
 	busyLabel,
-	lineId,
+	locked,
 	open,
 	children,
 }: {
 	project: string;
 	card: FeatureCard;
-	/** Whether Send back can be pressed now. */
-	canPress: boolean;
-	/** What Send back says while its send back is under way, such as
-	 * "Updating…"; nothing otherwise. */
+	/** The owner's GitHub link, which Send back needs. */
+	link: LinkState;
+	/** The line saying why Send back cannot be pressed. */
+	heldId: string;
+	/** Whether its send back is under way, and what Send back says then,
+	 * such as "Updating…". */
+	busy: boolean;
 	busyLabel?: string;
-	/** The line saying why Send back cannot be pressed, when there is one. */
-	lineId?: string;
+	/** Whether another action holds Send back, or its box is open. */
+	locked: boolean;
 	/** Opens the comment box under the row. */
 	open: () => void;
 	children?: ReactNode;
@@ -1035,17 +1031,16 @@ function CardRow({
 				<span className={own.rowEnd}>
 					<Status tone={tone}>{word}</Status>
 					{card.can_send_back ? (
-						<Button
+						<SendBackButton
 							kind="ghost"
-							busy={busyLabel !== undefined}
+							link={link}
+							heldId={heldId}
+							label={`Send back #${card.number}`}
+							busy={busy}
 							busyLabel={busyLabel}
-							disabled={busyLabel === undefined && !canPress}
-							aria-label={`Send back #${card.number}`}
-							aria-describedby={lineId}
-							onClick={open}
-						>
-							Send back
-						</Button>
+							locked={locked}
+							onPress={open}
+						/>
 					) : null}
 				</span>
 			</div>

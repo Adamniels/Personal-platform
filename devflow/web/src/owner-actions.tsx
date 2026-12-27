@@ -80,6 +80,52 @@ export function MergeButton({
 	);
 }
 
+/** Whether a card's Send back can be pressed: the owner's GitHub link is
+ * known to be there, since the comment is written as him. */
+export const canSendBack = (link: LinkState): boolean => link === "linked";
+
+/** Send back, which opens the box in which the owner says what a card's
+ * developer should change: disabled, with why under it by `heldId`, while
+ * `linkHeld` says the link is missing or expired, before the link's state
+ * is known, and while another action on the card is under way. */
+export function SendBackButton({
+	kind = "secondary",
+	link,
+	heldId,
+	busy,
+	busyLabel,
+	locked,
+	label,
+	onPress,
+}: {
+	kind?: ButtonKind;
+	link: LinkState;
+	/** The id of the `HeldLine` that says why it is held. */
+	heldId: string;
+	busy: boolean;
+	busyLabel?: string;
+	locked: boolean;
+	/** Its name where the page holds more than one, such as
+	 * "Send back #12". */
+	label?: string;
+	onPress: () => void;
+}) {
+	const held = linkHeld(link);
+	return (
+		<Button
+			kind={kind}
+			aria-label={label}
+			busy={busy}
+			busyLabel={busyLabel}
+			disabled={!busy && (!canSendBack(link) || locked)}
+			aria-describedby={held === null ? undefined : heldId}
+			onClick={onPress}
+		>
+			Send back
+		</Button>
+	);
+}
+
 /** Why an action is held, under the buttons, named by them; nothing when
  * nothing holds it. */
 export function HeldLine({ id, line }: { id: string; line: string | null }) {

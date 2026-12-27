@@ -7,7 +7,7 @@
 // commit shown, the one the run built and the check passed on, travels with the merge, so a pull
 // request that moved on is refused, never merged. Every text came from the code host or the agent
 // and is shown as text. See "The pages" and "What waits" in devflow/README.md.
-import { Button, Dialog, Status } from "@platform/ui";
+import { Dialog, Status } from "@platform/ui";
 import { useId, useState } from "react";
 import {
 	type Acting,
@@ -37,6 +37,7 @@ import {
 	merged,
 	mergeHeld,
 	SEND_BACK_PROMPT,
+	SendBackButton,
 	sentBack,
 } from "./owner-actions";
 import { cardScreenshot, Screenshots } from "./screenshots";
@@ -213,6 +214,7 @@ export function WaitingCardActions({
 	acting,
 }: WaitingCardProps) {
 	const lineId = useId();
+	const sendLineId = useId();
 	const on = cardKey(card);
 	const [confirming, setConfirming] = useState(false);
 	const [writing, setWriting] = useState(false);
@@ -227,6 +229,9 @@ export function WaitingCardActions({
 	const mergeShown = card.can_merge || card.ci_passed;
 	const stopped = mergeShown && !card.can_merge;
 	const line = mergeShown ? mergeHeld(link, stopped) : linkLine;
+	// Send back is held only by the link: when Merge is held for another
+	// reason, its own line says why, as on the board.
+	const sendLine = linkLine === line ? null : linkLine;
 
 	/** Merges the card: the dialog stays, saying "Merging…", until the
 	 * request answers, then closes; Merge says "Updating…" until the list no
@@ -288,15 +293,14 @@ export function WaitingCardActions({
 					/>
 				) : null}
 				{writing ? null : (
-					<Button
+					<SendBackButton
+						link={link}
+						heldId={sendLine === null ? lineId : sendLineId}
 						busy={sendingBack.busy}
 						busyLabel={sendingBack.busyLabel}
-						disabled={link !== "linked" || sendingBack.locked}
-						aria-describedby={linkLine === null ? undefined : lineId}
-						onClick={() => setWriting(true)}
-					>
-						Send back
-					</Button>
+						locked={sendingBack.locked}
+						onPress={() => setWriting(true)}
+					/>
 				)}
 				{linkable(card.pull_request_url) ? (
 					<a
@@ -313,6 +317,7 @@ export function WaitingCardActions({
 				) : null}
 			</div>
 			<HeldLine id={lineId} line={line} />
+			<HeldLine id={sendLineId} line={sendLine} />
 			{/* Rendered only while asked for, so a card holds no hidden text. */}
 			{confirming ? (
 				<CardMergeDialog

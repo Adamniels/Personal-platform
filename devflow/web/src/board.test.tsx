@@ -2396,6 +2396,44 @@ describe("an action followed until the board shows it", () => {
 		expect(merge().getAttribute("aria-describedby")).toBeNull();
 	});
 
+	test("Send back on the board holds back by the same rules and words as on Needs you", async () => {
+		const sendBack = () =>
+			within(cell(laneOf("Feature #540"), "Needs you")).getByRole("button", {
+				name: "Send back #543",
+			});
+		const why = () =>
+			document.getElementById(sendBack().getAttribute("aria-describedby") ?? "")
+				?.textContent;
+		for (const [link, line] of [
+			["none", UNLINKED],
+			["needs_relink", EXPIRED],
+		] as const) {
+			const api = actions();
+			renderBoard(ACTING, api, { link });
+			expect((sendBack() as HTMLButtonElement).disabled).toBe(true);
+			expect(why()).toBe(line);
+			// Nor does the menu offer it.
+			openMenu(543);
+			expect(screen.queryByRole("menuitem", { name: "Send back" })).toBeNull();
+			fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+			fireEvent.click(sendBack());
+			expect(screen.queryByRole("textbox")).toBeNull();
+			expect(api.sendBackCard).not.toHaveBeenCalled();
+			cleanup();
+		}
+
+		// Linked: offered, with nothing under it, and it opens the box.
+		renderBoard(ACTING);
+		expect((sendBack() as HTMLButtonElement).disabled).toBe(false);
+		expect(sendBack().getAttribute("aria-describedby")).toBeNull();
+		fireEvent.click(sendBack());
+		expect(
+			screen.getByRole("textbox", {
+				name: "What should the developer change?",
+			}),
+		).toBeTruthy();
+	});
+
 	test("a send back closes its box once it answered, and says so once the card leaves Needs you", async () => {
 		const api = actions();
 		const { rerender } = renderBoard(ACTING, api);

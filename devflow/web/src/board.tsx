@@ -81,12 +81,15 @@ import { type Following, NOT_SHOWN, useFollow } from "./follow";
 import { askNavAgain } from "./nav-attention";
 import {
 	canMerge,
+	canSendBack,
 	HeldLine,
+	linkHeld,
 	MarkDoneButton,
 	MergeButton,
 	merged,
 	mergeHeld,
 	SEND_BACK_PROMPT,
+	SendBackButton,
 	sentBack,
 } from "./owner-actions";
 import { cardPath, featurePath } from "./sections";
@@ -790,7 +793,9 @@ function BoardMenu({
 	const acting = useActing();
 	const offered = MENU_ACTIONS.filter(
 		([action]) =>
-			actions.includes(action) && (action !== "merge" || merge !== undefined),
+			actions.includes(action) &&
+			(action !== "merge" || merge !== undefined) &&
+			(action !== "send_back" || canSendBack(acting.link)),
 	);
 	const choose = (action: string) => {
 		if (action === "merge") merge?.();
@@ -1354,8 +1359,11 @@ function useDrag(
 /** A card that needs the owner's main action as a button, at every width:
  * Merge, primary on the first such card of the page and secondary after it,
  * held with why under it by the rules Needs you holds it by, or Mark as
- * done for a step of the owner, secondary; each beside a secondary Open.
- * Both are the components Needs you and a step's page draw.
+ * done for a step of the owner, secondary; then Send back, secondary, for a
+ * card that can be sent back, held with why under it while the owner's
+ * GitHub link is missing or expired, and gone while its box is open; each
+ * beside a secondary Open. They are the components Needs you, a card's page,
+ * a feature's page and a step's page draw.
  * Both act through the same code as the menu. While Merge or Done is under
  * way, from the button or the menu, its button is busy and says what the
  * card's line says, "Merging…" or "Closing…", then "Updating…"; while any
@@ -1363,13 +1371,19 @@ function useDrag(
 function CardButtons({ project, card }: { project: string; card: BoardCard }) {
 	const acting = useActing();
 	const heldId = useId();
+	const sendHeldId = useId();
 	if (card.column !== "needs_you") return null;
 	const merge = mergeOf(card);
 	const done = card.actions.includes("done");
-	if (merge === null && !done) return null;
+	const sendBack = card.actions.includes("send_back");
+	if (merge === null && !done && !sendBack) return null;
 	const busy = acting.busy(card.number);
 	const doing = acting.doing(card.number);
 	const words = acting.pending(card.number) ?? undefined;
+	// Why each is held; one line when both are held for the same reason.
+	const mergeLine =
+		merge === null ? null : mergeHeld(acting.link, acting.stopped);
+	const sendLine = sendBack ? linkHeld(acting.link) : null;
 	const open = card.card
 		? () => navigate(cardPath(project, card.number))
 		: linkable(card.web_url)
@@ -1391,6 +1405,17 @@ function CardButtons({ project, card }: { project: string; card: BoardCard }) {
 						onPress={() => acting.confirm(card, merge)}
 					/>
 				)}
+				{sendBack && acting.writing !== card.number ? (
+					<SendBackButton
+						link={acting.link}
+						heldId={sendLine === mergeLine ? heldId : sendHeldId}
+						label={`Send back #${card.number}`}
+						busy={doing === "send_back"}
+						busyLabel={words}
+						locked={busy && doing !== "send_back"}
+						onPress={() => acting.write(card.number)}
+					/>
+				) : null}
 				{done ? (
 					<MarkDoneButton
 						kind="secondary"
@@ -1411,8 +1436,9 @@ function CardButtons({ project, card }: { project: string; card: BoardCard }) {
 					</Button>
 				)}
 			</div>
-			{merge === null ? null : (
-				<HeldLine id={heldId} line={mergeHeld(acting.link, acting.stopped)} />
+			<HeldLine id={heldId} line={mergeLine} />
+			{sendLine === mergeLine ? null : (
+				<HeldLine id={sendHeldId} line={sendLine} />
 			)}
 		</>
 	);

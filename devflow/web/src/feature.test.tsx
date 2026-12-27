@@ -983,7 +983,7 @@ describe("sending a card back", () => {
 			await screen.findByRole("button", { name: "Send back #39" }),
 		);
 		fireEvent.change(
-			screen.getByLabelText("What should the developer change in #39?"),
+			screen.getByLabelText("What should the developer change?"),
 			{ target: { value: "Round to 0.25 kg." } },
 		);
 		fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -998,7 +998,7 @@ describe("sending a card back", () => {
 		// The page is read again, so it shows the card queued.
 		await waitFor(() => expect(loadFeature).toHaveBeenCalledTimes(2));
 		expect(
-			screen.queryByLabelText("What should the developer change in #39?"),
+			screen.queryByLabelText("What should the developer change?"),
 		).toBeNull();
 	});
 
@@ -1023,9 +1023,7 @@ describe("sending a card back", () => {
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Send back #39" }),
 		);
-		const box = screen.getByLabelText(
-			"What should the developer change in #39?",
-		);
+		const box = screen.getByLabelText("What should the developer change?");
 		fireEvent.change(box, { target: { value: "Round to 0.25 kg." } });
 		fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
@@ -1035,7 +1033,7 @@ describe("sending a card back", () => {
 		expect(
 			(
 				screen.getByLabelText(
-					"What should the developer change in #39?",
+					"What should the developer change?",
 				) as HTMLTextAreaElement
 			).value,
 		).toBe("Round to 0.25 kg.");
@@ -2165,7 +2163,7 @@ describe("the decisions, the cards and the side column", () => {
 		// Send back opens the comment box under its row.
 		fireEvent.click(sendBack);
 		fireEvent.change(
-			within(landed).getByLabelText("What should the developer change in #39?"),
+			within(landed).getByLabelText("What should the developer change?"),
 			{ target: { value: "Round to 0.25 kg." } },
 		);
 		fireEvent.click(within(landed).getByRole("button", { name: "Send" }));
@@ -2502,7 +2500,7 @@ describe("merging and sending back say what they do until the page shows it", ()
 		// A card at the same time: its own words.
 		fireEvent.click(screen.getByRole("button", { name: "Send back #39" }));
 		fireEvent.change(
-			screen.getByLabelText("What should the developer change in #39?"),
+			screen.getByLabelText("What should the developer change?"),
 			{ target: { value: "Round to 0.25 kg." } },
 		);
 		fireEvent.click(screen.getByRole("button", { name: "Send" }));
