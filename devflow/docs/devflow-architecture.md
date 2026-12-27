@@ -3230,8 +3230,8 @@ its reason, or a risk accepted on purpose; each slice adds the ones it builds.
   it, see "Your step" in `devflow/README.md`. It is `devflow/web/src/rich-text.tsx`, this
   repository's own renderer beside `format.tsx`, which makes React elements only, as the formatter
   does: paragraphs, headings, bullet, numbered and task lists of one level, fenced code, inline
-  code, bold, and links written `[words](address)` whose address parses as `https`, opened in a new
-  tab with `rel="noreferrer"`. Anything else stays as the text it was: HTML, an image, a deeper
+  code, bold, and links written `[words](https://…)` whose address parses as `https`, opened in a
+  new tab with `rel="noreferrer"`. Anything else stays as the text it was: HTML, an image, a deeper
   list, a table, and a link to any other address, `javascript:` and `http:` among them. Still no
   Markdown library and no inserted HTML, for the same reasons; `src/rich-text.test.tsx` feeds it a
   `<script>`, an image and a `javascript:` link and checks they come out as text. A step's text is
