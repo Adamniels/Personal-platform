@@ -2591,6 +2591,7 @@ describe("where its workers run", () => {
 		docker: "running",
 		docker_memory_bytes: 8 * GIB,
 		memory_placed_gb: 0,
+		keep_free_gb: 2,
 		online,
 		last_seen_at: "2026-11-17T11:59:00+00:00",
 		program_current: true,

@@ -499,6 +499,14 @@ const machinesApi: MachinesApi = {
 	removeMachine: async (id) => {
 		await client.send("DELETE", `/machines/${encodeURIComponent(id)}`);
 	},
+	saveKeepFree: async (id, gb) =>
+		(
+			await client.send<components["schemas"]["KeepFreeRequest"]>(
+				"PUT",
+				`/machines/${encodeURIComponent(id)}/keep-free`,
+				{ keep_free_gb: gb },
+			)
+		).keep_free_gb ?? gb,
 };
 
 /** Running now, through Dev flow's API and its streams. */

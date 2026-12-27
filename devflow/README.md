@@ -3242,7 +3242,9 @@ worker is in one of four states, sent as names, never words:
   to run; and, only when it has, `schedule` until the next window that is on, `budget` until the
   next midnight, `usage_limit` until Claude's limit resets, `api_cap`, `no_claude_login`,
   `claude_login_expired`, `stopped`, `unwatched`, `cannot_run` until Dev flow tries again, `setup`,
-  `checking`. A worker of its own on an old recipe or base image is `rebuild`, said either way too,
+  `checking`. A worker whose slot is lent to the owner's copy of a feature is `trying`, with `title`
+  the feature and `until` when the copy closes, null before it is up, said once its run ended, also
+  after its machine removed it, see "Trying a feature". A worker of its own on an old recipe or base image is `rebuild`, said either way too,
   since its machine is building it again. A worker its
   machine is still starting or building, never heard from yet, is `starting`.
 - `problem` when it should run and does not: `not_started` when its slot failed to start it, and
@@ -3250,7 +3252,7 @@ worker is in one of four states, sent as names, never words:
   when it last did, null when it never did.
 
 Every time is RFC 3339 in the offset of the user's time zone, which Dev flow holds. On Home a
-project's box is every wanted worker slot but the setup's and a trial's, those free or on hold for
+project's box is every wanted worker slot but the setup's, a trial's and a copy's, and every worker slot lent to a copy, those free or on hold for
 the same reason one row with its `count`, problems first, then working, on hold and free, each
 with the `path` it is acted on: Running now for a run and for everything paused, the waiting item,
 the schedules or the budget on the project's settings page, the Projects page for the Claude login,
@@ -3274,10 +3276,12 @@ memory when it changed.
 **A placement** is a project, one of its user's machines and a count, 0 to 8, in
 `worker_placements`. A project may be placed on several machines.
 
-**A slot** is the place of one worker, in `worker_slots`, `worker`, `setup` or `trial`. With a
+**A slot** is the place of one worker, in `worker_slots`, `worker`, `setup`, `trial` or `try`. With a
 recipe, a placement of N wants worker slots 1 to N on its machine. Without one, the project wants one setup
 slot and no worker slot, see "Setting up a project". While a trial of it has not ended, it also
-wants one trial slot on the machine its setup slot is wanted on, see "Trying a recipe". A slot no longer wanted is kept, `wanted`
+wants one trial slot on the machine its setup slot is wanted on, see "Trying a recipe". While a copy of
+one of its features has not ended, it wants one `try` slot on the copy's machine once its place is
+free, and a worker slot lent to the copy is not wanted, see "Trying a feature". A slot no longer wanted is kept, `wanted`
 false, until its machine reports it gone, so a card under way on it is never cut off, and the same
 row is wanted again when its number is. `WorkerSlots.Sync` brings a project's slots up to date in
 the same transaction as every change that moves what it wants: a placement, the recipe found or
@@ -3285,7 +3289,8 @@ lost in `WorkerStore.RecipeRead`, and a machine removed in `MachineStore.Remove`
 project's row first, `WorkerSlots.Lock` or the update of `recipe_version`, so two changes follow
 one another, and removing a machine takes all its user's projects first, so it never waits on a
 placement the other way round. The machine reads its slots with `sync`, and a slot not wanted is
-deleted by the first `sync` of its machine that reports no container for it, see "Machines".
+deleted by the first `sync` of its machine that reports no container for it, see "Machines", unless
+it is lent to a copy, which keeps it until the copy ends.
 
 **Memory per worker** is a project setting, `project_settings.worker_memory_gb`, 2 GB for every
 project, 1 to 16 whole GB, the setup worker's too. It is edited in the Workers card rather than on
@@ -3324,7 +3329,7 @@ user, and removing the machine or disconnecting the project removes them:
   `workers`, 0 to 8, and `placed_at`, since when it has had at least one worker, which decides the
   first placed machine.
 - `worker_slots`: `id`, `project_id`, `machine_id`, `user_id`, `kind`, `worker`, `setup` or `trial`,
-  from `0081_recipe_trials.sql`, `number`, 1 to 8 and always 1 for `setup` and `trial`, and `wanted`, unique on `(project_id, machine_id, kind, number)`;
+  from `0081_recipe_trials.sql`, or `try`, from `0098_copies.sql`, `number`, 1 to 8 and always 1 for `setup` and `trial`, and `wanted`, unique on `(project_id, machine_id, kind, number)`;
   and, from `0070_slot_state.sql` and `0071_slot_replacing.sql`, `state`, `starting`, `building`,
   `rebuilding`, `replacing`, `running`, `waiting` or `failed`, and `problem`, 1 to 500 characters, not only spaces, both null until the machine first
   reports the slot in `sync` and kept when a sync says nothing of it.
@@ -3344,7 +3349,9 @@ worker key for one of them, and the Machines page, see "The pages". Like a worke
 it shows on the machine, within the hour: the first on any machine, the second on the machine the
 platform runs on, which cannot reach its own public address. The program enrols with the code in
 it, keeps the key it is given, and shows on the tab once it has said hello. "Remove" ends the
-machine and its key.
+machine and its key. Each machine has "Keep free for other things, GB", 2 by default, 0 to 64, with
+a Save of its own: what of Docker's memory it keeps for other containers than Dev flow's, which a
+copy of a feature never takes, see "Trying a feature".
 
 **The code.** `dfe_` and the base64url of 16 random bytes from `RandomNumberGenerator`, 26
 characters, stored only as its SHA-256. It enrols one machine, once, for an hour from when it was
@@ -3403,11 +3410,11 @@ The routes, in `MachineEndpoints`:
   characters, not only spaces, or null; else `422` naming the field. It stores each reported slot's state and problem
   when the slot is the machine's, another machine's changing nothing and a slot it says nothing of
   keeping what it had, marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is
-  reported, only when `listed` is true, since a machine whose Docker could not list may still
+  reported, but one lent to a copy, which it marks free for the copy instead, see "Trying a feature", only when `listed` is true, since a machine whose Docker could not list may still
   have every container, and answers
   `{"base_image", "slots": [{"id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy", "retry", "trial"}]}`:
-  `base_image`, `DEVFLOW_WORKER_IMAGE`; every slot left on the machine, wanted or not, never
-  another machine's; `project_name`, the project's name as containers are named,
+  `base_image`, `DEVFLOW_WORKER_IMAGE`; every slot left on the machine, wanted or not, but a copy's
+  `try` slot, which the program does not run yet, and never another machine's; `project_name`, the project's name as containers are named,
   `ContainerNames.Project` in `DevFlow.Protocol`, its repository's name lowercased with every
   other run of characters one hyphen, at most 40 characters, `project` if nothing is left;
   `memory_gb`, the project's memory per worker; `recipe_version`, the project's recipe as last
@@ -3445,11 +3452,12 @@ The routes, in `MachineEndpoints`:
   packed, as in a test build and on the dev stack. See "The base image" under "The machine
   program". It is `MachineEndpoints.BaseContextAnswer`, from `BaseContext`.
 - `GET /devflow/api/machines`, the user's, answers
-  `[{"id", "name", "os", "arch", "program_version", "docker", "docker_memory_bytes", "memory_placed_gb", "online", "last_seen_at", "update_problem", "program_current"}]`,
+  `[{"id", "name", "os", "arch", "program_version", "docker", "docker_memory_bytes", "memory_placed_gb", "keep_free_gb", "online", "last_seen_at", "update_problem", "program_current"}]`,
   by when each enrolled: `program_version` and `docker` null before its first hello,
   `docker_memory_bytes` as the last hello said it, null before the first and while Docker was not
   running; `memory_placed_gb`, the memory placed on the machine, the sum over its wanted slots,
-  setup slots included, of each one's project's memory per worker, as `sync` answers it; and
+  setup slots included, of each one's project's memory per worker, as `sync` answers it; `keep_free_gb`,
+  what it keeps free for other things, 0 to 64, 2 until set; and
   `online` when it was seen less than 60 seconds ago; `update_problem` as the last hello said it,
   null when it did not; and `program_current`, whether `program_version` is Dev flow's release,
   `DEVFLOW_RELEASE`, computed by the route rather than stored, so a release never leaves it stale,
@@ -3459,7 +3467,10 @@ The routes, in `MachineEndpoints`:
   the code is sent.
 - `DELETE /devflow/api/machines/{id}`, the user's, origin checked, removes the machine and its key,
   `204`, so the key is refused from its next request; `404` for a machine the caller does not
-  have, another user's among them.
+  have, another user's among them. A copy on it ends first, see "Trying a feature".
+- `PUT /devflow/api/machines/{id}/keep-free`, the user's, origin checked, takes `{"keep_free_gb"}`, a
+  whole number from 0 to 64, else `422` naming it, and answers it as saved; `404` for a machine the
+  caller does not have, another user's among them. It is `MachineStore.SetKeepFree`.
 
 The tables, from `migrations/0064_machines.sql`, `0069_docker_memory.sql` and
 `0075_update_problem.sql`:
@@ -3467,7 +3478,8 @@ The tables, from `migrations/0064_machines.sql`, `0069_docker_memory.sql` and
 - `machines`, guarded like every scoped table: `id`, `user_id`, `name`, `os`, `arch`,
   `program_version` and `docker`, both null until the first hello and set together,
   `docker_memory_bytes`, more than zero or null, set by each hello, `update_problem`, 1 to 500
-  characters and not only spaces, or null, also set by each hello, `first_seen_at` and
+  characters and not only spaces, or null, also set by each hello, `keep_free_gb`, 0 to 64, 2 by default, from
+  `0098_copies.sql`, `first_seen_at` and
   `last_seen_at`, with the unique `(id, user_id)` its key references.
 - `machine_keys`, guarded: `machine_id`, its primary key, `user_id`, `key_hash`, the 32 byte
   SHA-256, unique, and `created_at`, referencing `machines (id, user_id)` with `ON DELETE CASCADE`,
@@ -4426,6 +4438,101 @@ taking another. The fake tends the setup after a trial's end, as after a setup's
 `AFailedTrialIsAFixRound`, `ALostTrialIsTriedAgainOnce`, `AFixIsTriedAgain` and
 `TheTrialIsInTheSetupsText` in `tests/DevFlow.Tests/Setup/SetupTrialTests.cs`, and
 `test_setup_shows_its_trial` in `e2e/tests/test_devflow.py`.
+
+## Trying a feature
+
+A copy of a feature is its branch, at one commit, run with made up data on one of the owner's
+machines, so he tries it before he merges it. This part decides where a copy runs and stores it;
+building, starting and showing it are later cards of "Try a feature before it is merged". Why memory
+decides, and why a worker's place is lent only when it must be, is "Trying a feature" in
+`docs/devflow-architecture.md`. The code is `src/DevFlow/Copies/`.
+
+**What can be tried.** A feature with a branch that has something on it, the commit its watch last
+recorded differing from the one it was made at, that is neither merged nor closed; and whose commit
+has a `.devflow/project.json` with a `start` and a `url`, read from the code host at that commit,
+since the copy is started by the project's own `start` and opened at its `url`. The copy is of that
+commit, the one the branch was at as Dev flow last recorded it when it was asked for, and it never
+moves.
+
+**Its place.** What a copy needs is its project's memory per worker. What a machine has is
+Docker's memory, `docker_memory_bytes`, less what is placed there, the memory of every wanted slot of
+every project, as `memory_placed_gb` counts it, and less what it keeps free, `keep_free_gb`, a GB
+being 2^30 bytes as on the Machines page. Among the user's machines online, seen in the last 60
+seconds:
+
+- first any with room for it, the one with the most room, also one with no worker and no placement
+  of the project: the copy runs there beside everything, and its slot is wanted at once;
+- else one where the project has a wanted worker slot, an idle worker's before a busy one's, then by
+  the Machines page's order and the highest number: that place is lent to the copy;
+- else none, and the asking is refused saying what is missing: "No machine is online", or "No
+  machine online has N GB free for a copy of <project>, its memory per worker, and none runs a
+  worker of <project> to lend its place". A worker of another project is never borrowed from.
+
+The machine chosen stays chosen.
+
+**A lent place.** The worker slot lent is not wanted while the copy has not ended, so `WorkerSlots.Sync`
+does not want it back, its worker is handed no more work, finishes the run it holds, and its
+machine removes it, as for any slot not wanted. The slot is kept, not deleted by `sync`, so its
+worker's state says so and the slot is the same row when it is given back. Once its machine's
+`sync` reports no container for it, the copy's place is free, `place_free_at`, and its own slot is
+wanted. While it is lent, that worker is `on_hold` with `reason` `trying`, `title` the feature and
+`until` when the copy closes, on Home, the project's Workers tab, "On hold", "You are trying
+<feature>"; and when every worker of the project heard from lately is lent, its cards wait with
+"On hold: you are trying <feature>", on the board and in Running now's Next up.
+
+**Its slot** is of kind `try`, number 1, on the copy's machine, wanted while the copy has not ended
+and its place is free, see "Where a project's workers run". Until the machine program runs one, a
+later card, `sync` never answers a `try` slot.
+
+**Giving the place back.** When the copy ends, closed, failed, or ended by a second copy asked for,
+its project's slots are brought up to date in the same transaction: the lent slot is wanted again as
+the placements say now, so it is not when they changed to fewer workers meanwhile, and its own is
+not wanted, and goes with the machine's next `sync`. A machine removed ends its copy first, with
+`problem` "Its machine was removed".
+
+**One at a time.** A user has at most one copy not ended. Asking for another, of any of their
+projects, ends the one they have; asking again for the same feature at the same commit answers the
+one they have. Every change takes all the user's projects first, as removing a machine does, so two
+askings at once make one copy. Another user's copy is never seen or ended.
+
+**Not work.** A copy is started also while its project is paused, outside its schedules, past its
+daily budget or at a usage limit, and counts in no usage and no limit.
+
+The routes, the user's, in `CopyEndpoints`:
+
+- `POST /devflow/api/projects/{id}/features/{number}/copy`, origin checked, asks for a copy and
+  answers it as `GET` does, `200`. `404` for a project or feature the caller does not have; `409`
+  with why, as `detail`, for a feature that cannot be tried, "It has no branch yet", "Its branch has
+  nothing on it yet", "It is merged already" or "It is closed", for a `.devflow/project.json` at the
+  commit that is missing, not valid, or has no `start` or no `url`, and for no place, nothing
+  changed then; `503` when the code host did not answer.
+- `GET /devflow/api/copy` answers the caller's copy not ended, or else the newest they asked for,
+  `{"id", "project_id", "project", "feature", "feature_title", "commit", "machine", "borrows", "waits_for_place", "state", "address", "problem", "asked_at", "up_at", "close_at", "ended_at"}`:
+  `machine` the name of the machine chosen, null once it was removed; `borrows`, whether it takes a
+  worker's place; `waits_for_place`, whether it waits for that worker to be gone; `state`,
+  `waiting`, `building`, `starting`, `up`, `failed` or `ended`; `address` once it is up; `problem`,
+  why it failed or why it ended when it was not closed; and `close_at`, two hours after it was up,
+  `CopyStore.Lasts`. `204` when they never asked for one. An agent's token reads it at `read`.
+- `DELETE /devflow/api/copy`, origin checked, closes the copy not ended and gives its place back,
+  `204`; `404` when there is none.
+
+An agent's token gets no level on asking or closing, so an agent never starts a copy.
+
+**The table**, `copies`, from `migrations/0098_copies.sql`, guarded like every scoped table and gone
+with its project or its feature: `id`, `project_id`, `user_id`, `feature_id`, `commit`, `machine_id`,
+null only once it ended and its machine was removed, `slot_id`, the worker slot it borrows or null,
+`state`, `address`, `problem`, `place_free_at`, `asked_at` and `asked`, the order it was asked in,
+`up_at`, `close_at` and `ended_at`, set with `failed` and `ended`. A unique index holds one not ended
+for each user. The same migration adds `try` to `worker_slots.kind` and `machines.keep_free_gb`.
+
+**In the fake mode**, `POST /devflow/api/fake/copies/{id}` with `{"state", "address", "problem"}`
+takes a copy through its states as its machine and worker will: forward through `waiting`,
+`building`, `starting` and `up`, `up` only with an address, from now until `close_at`; or `failed`
+with a problem from any state before it ends, which gives its place back. `204`; `404` for no such
+copy of the caller's; `409` for a state it does not move to from where it is.
+
+**Its tests** are `tests/DevFlow.Tests/Copies/`: `CopyPlaceTests`, named as the card names them,
+and `CopyStateTests`.
 
 ## The worker
 

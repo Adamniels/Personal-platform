@@ -165,6 +165,7 @@ function openRunning(
 				loadMachines: () => new Promise(() => {}),
 				newEnrollment: () => new Promise(() => {}),
 				removeMachine: () => Promise.resolve(),
+				saveKeepFree: (_id: string, gb: number) => Promise.resolve(gb),
 			}}
 			now={() => clock.now}
 		/>,
