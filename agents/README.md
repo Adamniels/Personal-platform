@@ -27,15 +27,23 @@ specification asks of a server over HTTP against DNS rebinding. An agent sends n
 ## Connecting Claude Code
 
 Make a key on `/settings/agents`, at the level the chat needs, `everything` only for a chat you sit
-in yourself. Then add the service to your own Claude Code configuration, at user scope, so the key
-is kept in your home folder and never in a repository:
+in yourself. The answer to the making shows, under the key, the whole command that adds the service
+to your own Claude Code configuration, with the platform's origin and the key filled in, and a Copy
+button. Paste it in a terminal on the computer where Claude Code runs, then start Claude Code again.
+It is, for reference:
 
 ```zsh
-claude mcp add --transport http --scope user platform https://platform.test/mcp --header "Authorization: Bearer pak_…"
+claude mcp remove platform --scope user 2>/dev/null; claude mcp add --transport http --scope user platform https://platform.test/mcp --header "Authorization: Bearer pak_…"
 ```
 
-with the platform's origin in place of `https://platform.test` on the Mac mini, and the key in
-place of `pak_…`. Never put it in a project's `.mcp.json` or anywhere else a repository holds.
+with the origin the page is served on in place of `https://platform.test`, and the key in place of
+`pak_…`. It works at user scope, so the key is kept in your home folder and never in a repository,
+and the server is always called `platform`: the remove takes away one already there, with an older
+key, and the `;`, not `&&`, runs the add whether or not there was one, so a new key replaces the old
+one rather than adding a second server. No other server is touched. The old key still works until
+you take it away on the page. Never put a key in a project's `.mcp.json` or anywhere else a
+repository holds. The key also ends up in the terminal's history file, as well as in
+`~/.claude.json`, where Claude Code keeps it anyway; taking it away on the page is what ends it.
 
 The questions, the ones `everything` tools ask before each call, need **Claude Code v2.1.199 or
 later**: older versions, and other programs, may ignore the mark below and run the tool without
