@@ -70,7 +70,7 @@ public sealed class WaitingCardTests
 
         // The nav's dot and the front page count it too.
         Assert.True((bool)(await Built.Get(jobs, "/devflow/api/attention")).Body!["attention"]!);
-        Assert.Equal(1, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["waiting"]!);
+        Assert.Equal(1, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["needs"]!["count"]!);
     }
 
     [Fact]

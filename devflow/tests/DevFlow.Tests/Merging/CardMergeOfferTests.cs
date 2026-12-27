@@ -247,7 +247,7 @@ public sealed class CardMergeOfferTests
         Assert.Empty(list!["cards"]!.AsArray());
         Assert.Equal(0, (int)list["count"]!);
         Assert.False((bool)(await Built.Get(jobs, "/devflow/api/attention")).Body!["attention"]!);
-        Assert.Equal(0, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["waiting"]!);
+        Assert.Equal(0, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["needs"]!["count"]!);
 
         var placed = await OnTheBoard(jobs);
         Assert.Equal("in_progress", (string)placed["column"]!);

@@ -71,19 +71,27 @@ program that calls it: everything else the tabs will show arrives with later sli
   takes a project's worker key in `Authorization: Bearer dfw_…` and never a user's token, see
   "Workers", and a running job's `POST /devflow/api/worker/jobs/{id}/push-key`, `…/progress` and
   `…/result`, see "Jobs". Without a key the project has now, `401` with an empty body.
-- `GET /devflow/api/display`, what the platform's front page shows of Dev flow,
-  `{"waiting": 2, "stopped": 1, "projects": 1, "stale": false, "needs_relink": false, "claude_login": "ok"}`:
-  `waiting`, Dev flow's own cards whose pull requests wait, its cards refused as too thin or
-  waiting for answers, its features ready for review or waiting and the decisions to look at, and
-  `stopped`, the caller's stopped projects, see "Watching branches", how many projects the
-  caller has connected, whether any of them is stale or failing, whether their GitHub link has
-  expired, and where their Claude login stands, `none`, `ok`, `due_soon` or `expired`, as
-  `GET /devflow/api/claude-login` says it, which the core says apart as it does the link.
-  It reads the same stored picture as the waiting list, never GitHub, so it answers well inside the
-  core's deadline, and it sends no words or order meant for display. The core calls it with the
-  user's token in the `Authorization` header; `contracts/display/devflow.json` pins its shape, see
-  "What a feature exposes for the front page" in `Core/docs/core-architecture.md`. Without a valid
-  token, `401` with an empty body.
+- `GET /devflow/api/display`, what the platform's Home shows of Dev flow, `{"needs": {"count": 5,
+  "first": [{"kind": "decision", "title": "…", "project": "platform", "feature": "…",
+  "path": "/devflow?item=…"}]}, "projects": 1, "stale": false, "needs_relink": false,
+  "claude_login": "ok"}`, `DisplayData` in `src/DevFlow/Reading/DisplayEndpoints.cs`. `needs.count`
+  is the waiting list's `count`, the number the menu says, and `needs.first` its first three items
+  in the order "Needs you" draws them, by `NeedsYou.Of`, which keeps the order and the keys of
+  `entries` in `web/src/waiting.tsx`, so the two change together. An item's `kind` is a name from
+  a fixed list, `NeedKinds`, `merge`, `waits`, `questions`, `decision`, `step`, `stopped`,
+  `project_stopped`, `project_failing`, `budget`, `refused`, `setup`, `setup_stopped`,
+  `setup_failed` and `merged_decision`, never words to show, since the core writes them; its
+  `title` is the card's, the feature's or the decision's heading, or `<owner>/<name>` for an item
+  of a whole project; `project` the repository's name; `feature` the feature's title, or null for
+  an item of no feature or one whose feature the list does not name; and `path` its page under
+  Needs you, `/devflow?item=<key>`. Then how many projects the caller has connected, whether any of
+  them is stale or failing, whether their GitHub link has expired, and where their Claude login
+  stands, `none`, `ok`, `due_soon` or `expired`, as `GET /devflow/api/claude-login` says it, which
+  the core says apart as it does the link. It reads the same stored picture as the waiting list,
+  never GitHub, so it answers well inside the core's deadline, and it sends no words meant for
+  display. The core calls it with the user's token in the `Authorization` header;
+  `contracts/display/devflow.json` pins its shape, see "What a feature exposes for the front page"
+  in `Core/docs/core-architecture.md`. Without a valid token, `401` with an empty body.
 - `GET /devflow/api/attention`, such as `{"attention": true, "counts": {"/devflow": 3,
   "/devflow/running": 2}}`, Dev flow's answer to the nav bar. `attention` is true when the waiting
   list's `count` is above 0, so whenever Needs you has something, or a Claude login is
@@ -2249,8 +2257,7 @@ it waits, "Your step, which only you can do. <what it waits for>."; then:
   failing projects, the decisions, the features, the cards waiting for answers, the setups, the
   features' decisions and the steps, plus one when `needs_relink`, the caller's link needing
   renewal; `later` is in no count. It is the one number: the menu's, through
-  `GET /devflow/api/attention`; Home's, through `GET /devflow/api/display`, whose `waiting` and
-  `stopped` together are it, less the link; and, by project, `WaitingList.CountOf`, the board's
+  `GET /devflow/api/attention`; Home's, through `GET /devflow/api/display`, its `needs.count`; and, by project, `WaitingList.CountOf`, the board's
   Needs you and the Projects page's `needs_you`. A project is
   `stale` when its last success was more than five minutes ago or it was never read, and `failing`
   when its last read failed.
@@ -5231,8 +5238,8 @@ Why is "Reading a card" in `docs/devflow-architecture.md`. It is `ReadingStore`,
   `src/refused-card.tsx`, the package's `Card` titled with its title, the `failed` status "Refused",
   its repository and number, "What is missing" with each line as a list, when it was read, "Edit the
   card or comment on it on GitHub, and it is read again.", and "Open on GitHub", its issue. Nothing
-  is done from the page. It counts on the tab, in `count`, on the nav's dot, and on the front page
-  among `waiting`.
+  is done from the page. It counts on the tab, in `count`, on the nav's dot, and on Home
+  in `needs`.
 - **Questions before starting.** On "Needs you" a card that needs answers is listed first,
   under "Questions before starting", `question_cards`, each `{"id", "project_id", "project_name",
   "owner", "number", "title", "web_url", "feature", "reading_id", "questions", "read_at"}`, its
@@ -5243,8 +5250,8 @@ Why is "Reading a card" in `docs/devflow-architecture.md`. It is `ReadingStore`,
   it asks, "Recommended" with the recommendation, "Because" with why, "Accept", and "Or your own
   answer", a box; accepting sets what was typed aside and typing takes the acceptance back. "Send
   answers" is pressed once every question has an answer, with GitHub linked; a refusal shows above
-  it, and what was typed is kept. It counts on the tab, in `count`, on the nav's dot, and on the
-  front page among `waiting`.
+  it, and what was typed is kept. It counts on the tab, in `count`, on the nav's dot, and on Home in
+  `needs`.
 - **Answering**, `POST /devflow/api/cards/{id}/answers`, `AnswerEndpoints` in `src/DevFlow/Acting/`,
   under the `Api` policy and the origin check, with `{"reading_id", "answers"}`: one answer for each
   of the reading's questions, in order, each `{"accept": true}`, the recommendation, or
@@ -7487,7 +7494,7 @@ under the job as its page does, or null,
 `review` its latest, `{"verdict", "summary", "blocking", "commit"}` or null, and `unanswered` how
 many decisions its cards' latest reports marked for the owner have no answer, counted as its page
 counts them, in the same transaction. Each is counted in `count`, in the nav's dot, `attention`,
-and in the front page's `waiting`, as every item is. The page shows its title, its state, why it
+and in Home's `needs`, as every item is. The page shows its title, its state, why it
 waits, the review's verdict and summary, the decisions left to answer, "Open the feature", its page
 inside the app, "Send the whole feature back", see "Fixing a feature" below, and "Open on
 GitHub", its pull request; `merge` is `{"into", "head_commit"}` while it is offered for merging, as
@@ -7906,7 +7913,7 @@ and `time_zone`, counted in `count` and the nav's dot, and gone once the hold li
 failed, the meta line "<used> of <budget> tokens", short as Running now says tokens, and "Nothing new
 starts until <day> 00:00, midnight in <zone>. The run that went over finished.", with the secondary
 link "Raise the budget" to `/devflow/projects/<id>/settings#usage`; its key is `budget/<project>`.
-The front page's stopped count does not count it, as it does not count a failing project. The
+The
 column is `project_settings.daily_token_budget`, from `migrations/0057_daily_budget.sql`, with an
 index on `runs (project_id, finished_at)` for the day's sum, read every time a worker asks.
 

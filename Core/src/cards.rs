@@ -1,9 +1,9 @@
-//! The front page's cards: one type per feature the core renders, for that
-//! feature's own display data, and the choice between them. There is no
-//! shared display shape, so putting a feature on the front page means a type
-//! here and its piece of templates/front.html. A feature the core cannot show
-//! gets the placeholder rather than vanishing. See "What a feature exposes
-//! for the front page" in docs/core-architecture.md.
+//! Home's pieces: one type per feature the core renders, for that feature's
+//! own display data, and where each goes on the page. There is no shared
+//! display shape, so putting a feature on Home means a type here and its
+//! piece of templates/front.html. A feature the core cannot show gets the
+//! placeholder in its place rather than vanishing. See "What a feature
+//! exposes for the front page" in docs/core-architecture.md.
 
 use crate::display::Fetched;
 use crate::relative;
@@ -13,7 +13,7 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-/// One feature's place on the front page.
+/// One feature's piece of Home.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Card {
     /// Canary's data, for the feature at `/canary`.
@@ -66,6 +66,51 @@ impl Card {
     }
 }
 
+/// Home's places, each filled by its feature's card or its placeholder:
+/// "Needs you", wide, from Dev flow, and "Review", narrow, beside it, in one
+/// row; any other feature with display data, which the core has no card
+/// for, in a row of placeholders under it. A feature the registry does not
+/// have, or that has no display endpoint, leaves its place out.
+#[derive(Debug, PartialEq, Eq, Default)]
+pub struct Home {
+    pub needs: Option<Card>,
+    pub review: Option<Card>,
+    pub others: Vec<Card>,
+}
+
+impl Home {
+    /// Home from what every feature with a display endpoint gave, each put
+    /// in its place by its registry prefix.
+    pub fn of(fetched: Vec<Fetched>) -> Home {
+        let mut home = Home::default();
+        for each in fetched {
+            let prefix = each.feature.prefix.clone();
+            let card = Card::from_fetched(each);
+            match prefix.as_str() {
+                DEVFLOW_PREFIX => home.needs = Some(card),
+                REVIEW_PREFIX => home.review = Some(card),
+                _ => home.others.push(card),
+            }
+        }
+        home
+    }
+
+    /// The one line under the title: how many things need the person, as
+    /// Dev flow counts them and the menu says it. None when Dev flow is not
+    /// on Home or could not be read, since the page cannot know.
+    pub fn line(&self) -> Option<String> {
+        match &self.needs {
+            Some(Card::DevFlow(devflow)) => Some(devflow.needs.line()),
+            _ => None,
+        }
+    }
+
+    /// Whether Home has nothing at all to show.
+    pub fn is_empty(&self) -> bool {
+        self.needs.is_none() && self.review.is_none() && self.others.is_empty()
+    }
+}
+
 // A feature's data as its card type. Only a JSON object reads: serde would
 // also fill a struct from an array by position, which is not a shape any
 // feature sends.
@@ -76,11 +121,11 @@ fn read<T: DeserializeOwned>(data: Value) -> Result<T, String> {
     serde_json::from_value(data).map_err(|err| err.to_string())
 }
 
-/// What review sends, pinned by `contracts/display/review.json`. Like
-/// canary's, any other shape fails to deserialise, an unknown field included,
-/// in a deck as well, and `next_due_at` must be there, null when no card is
-/// scheduled. Review sends counts and its decks; the order they are shown in
-/// is decided here.
+/// What review sends, pinned by `contracts/display/review.json`. Any other
+/// shape fails to deserialise, an unknown field included, in a deck as well,
+/// and `next_due_at` must be there, null when no card is scheduled. Home
+/// shows the counts; the decks are read, since review sends them, and not
+/// shown.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewCard {
@@ -95,6 +140,9 @@ pub struct ReviewCard {
     pub decks: Vec<ReviewDeck>,
 }
 
+/// How many decks the card lists.
+const REVIEW_DECKS_SHOWN: usize = 3;
+
 /// A deck with cards due now: its name and how many.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,9 +150,6 @@ pub struct ReviewDeck {
     pub name: String,
     pub due_now: u32,
 }
-
-/// How many decks the card lists.
-const REVIEW_DECKS_SHOWN: usize = 3;
 
 impl ReviewCard {
     /// How many more come due before the day ends, when any do. The two
@@ -138,15 +183,14 @@ impl ReviewCard {
 
 /// What Dev flow sends, pinned by `contracts/display/devflow.json`. Like the
 /// others, any other shape fails to deserialise, an unknown field included,
-/// and every field must be there. Dev flow sends counts and flags; the words,
-/// the outline and the link are decided here.
+/// and every field must be there. Dev flow sends counts, flags, names of
+/// kinds and the titles it was given; the words, the outline and the links
+/// are decided here.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DevFlowCard {
-    /// Pull requests that wait for the user, not sent back.
-    pub waiting: u32,
-    /// Pull requests the runner stopped on, not sent back.
-    pub stopped: u32,
+    /// What needs the person.
+    pub needs: Needs,
     /// How many projects the user has connected.
     pub projects: u32,
     /// Whether any project is stale or its last read failed.
@@ -155,6 +199,166 @@ pub struct DevFlowCard {
     pub needs_relink: bool,
     /// Where the user's Claude login stands.
     pub claude_login: ClaudeLogin,
+}
+
+/// What needs the person, as Dev flow counts it: the number the menu says,
+/// and the first items of its list, in its order.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Needs {
+    pub count: u32,
+    pub first: Vec<Need>,
+}
+
+/// How many items Home lists, whatever Dev flow sent.
+const NEEDS_SHOWN: usize = 3;
+
+impl Needs {
+    /// The items Home lists: at most three, in the order Dev flow sent.
+    pub fn shown(&self) -> &[Need] {
+        &self.first[..self.first.len().min(NEEDS_SHOWN)]
+    }
+
+    /// The line under Home's title.
+    pub fn line(&self) -> String {
+        match self.count {
+            0 => "Nothing needs you right now.".into(),
+            1 => "1 thing needs you.".into(),
+            count => format!("{count} things need you."),
+        }
+    }
+}
+
+/// One item that needs the person: its kind, its title as Dev flow was
+/// given it, its project and feature, and the path of its page.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Need {
+    pub kind: NeedKind,
+    pub title: String,
+    pub project: String,
+    /// The feature's title, null for an item of no feature. Null is an
+    /// answer and absent is not.
+    #[serde(deserialize_with = "present_or_null")]
+    pub feature: Option<String>,
+    pub path: String,
+}
+
+/// The prefix of every page a row may link to: Dev flow's own.
+const DEVFLOW_PAGES: &str = "/devflow";
+
+impl Need {
+    /// The row's link: the path Dev flow sent, when it is one of Dev flow's
+    /// own pages, `/devflow` or under it, and nothing else; None otherwise,
+    /// and the row is drawn without one. No scheme, no other host, no
+    /// backslash, no `..`, nothing but printable ASCII.
+    pub fn href(&self) -> Option<&str> {
+        let path = self.path.as_str();
+        let rest = path.strip_prefix(DEVFLOW_PAGES)?;
+        let under = rest.is_empty() || rest.starts_with('/') || rest.starts_with('?');
+        let plain = path.bytes().all(|byte| byte.is_ascii_graphic()) && !path.contains('\\');
+        let climbs = path
+            .split(['/', '?', '#', '&', '='])
+            .any(|segment| segment == "..");
+        (under && plain && !climbs && !path.starts_with("//")).then_some(path)
+    }
+
+    /// The line under the title: what it is, then where, its feature and its
+    /// project. An item of a whole project has the project as its title, so
+    /// says what it is alone.
+    pub fn line(&self) -> String {
+        let mut line = self.kind.what().to_string();
+        if self.kind.of_a_project() {
+            return line;
+        }
+        if let Some(feature) = &self.feature {
+            line.push_str(" · ");
+            line.push_str(feature);
+        }
+        line.push_str(" · ");
+        line.push_str(&self.project);
+        line
+    }
+}
+
+/// The kinds Dev flow names, a fixed list: each is a name, never words to
+/// show, and the core writes its words. A kind not on the list does not
+/// read, so Dev flow's data is the placeholder until the core learns it,
+/// and the fixture's tests on both sides fail first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NeedKind {
+    Merge,
+    Waits,
+    Questions,
+    Decision,
+    Step,
+    Stopped,
+    ProjectStopped,
+    ProjectFailing,
+    Budget,
+    Refused,
+    Setup,
+    SetupStopped,
+    SetupFailed,
+    MergedDecision,
+}
+
+impl NeedKind {
+    /// What the item is, first on the line under its title.
+    pub fn what(self) -> &'static str {
+        match self {
+            NeedKind::Merge => "Ready to merge",
+            NeedKind::Waits => "Waits for you",
+            NeedKind::Questions => "Questions before it starts",
+            NeedKind::Decision => "Decision",
+            NeedKind::Step => "Your step",
+            NeedKind::Stopped => "Stopped",
+            NeedKind::ProjectStopped => "Something landed that Dev flow did not put there",
+            NeedKind::ProjectFailing => "Cannot run its cards",
+            NeedKind::Budget => "Reached its daily budget",
+            NeedKind::Refused => "Too thin to build",
+            NeedKind::Setup => "Setup waits for you",
+            NeedKind::SetupStopped => "Setup stopped",
+            NeedKind::SetupFailed => "Setup failed its check",
+            NeedKind::MergedDecision => "Decision of a merged card",
+        }
+    }
+
+    /// The one word on the right of the row, what the person does with it,
+    /// the same word Dev flow's list says.
+    pub fn word(self) -> &'static str {
+        match self {
+            NeedKind::Merge => "Merge",
+            NeedKind::Questions => "Answer",
+            NeedKind::Decision => "Decide",
+            NeedKind::Step => "Do",
+            NeedKind::Stopped
+            | NeedKind::ProjectStopped
+            | NeedKind::ProjectFailing
+            | NeedKind::SetupStopped => "Stopped",
+            NeedKind::Waits
+            | NeedKind::Budget
+            | NeedKind::Refused
+            | NeedKind::Setup
+            | NeedKind::SetupFailed
+            | NeedKind::MergedDecision => "Look",
+        }
+    }
+
+    /// Whether the item is about a whole project, whose title is the
+    /// project's name.
+    fn of_a_project(self) -> bool {
+        matches!(
+            self,
+            NeedKind::ProjectStopped
+                | NeedKind::ProjectFailing
+                | NeedKind::Budget
+                | NeedKind::Setup
+                | NeedKind::SetupStopped
+                | NeedKind::SetupFailed
+        )
+    }
 }
 
 /// Where the user's Claude login stands, as Dev flow says it: none given,
@@ -169,22 +373,16 @@ pub enum ClaudeLogin {
 }
 
 impl DevFlowCard {
-    /// How many pull requests wait for the user, the stopped ones included:
-    /// the number the card is about.
-    pub fn waits(&self) -> u32 {
-        self.waiting.saturating_add(self.stopped)
-    }
-
-    /// Whether the card takes the outline of content that needs the user:
-    /// something waits, the link must be renewed, or the Claude login is
-    /// due.
+    /// Whether "Needs you" takes the outline of content that needs the
+    /// person: something needs them, the link must be renewed, or the
+    /// Claude login is due.
     pub fn needs_you(&self) -> bool {
-        self.waits() > 0 || self.needs_relink || self.claude_login_line().is_some()
+        self.needs.count > 0 || self.needs_relink || self.claude_login_line().is_some()
     }
 
-    /// The line the card says of the Claude login, from a month before it
-    /// is due; None while it is fine or there is none. Said apart, like the
-    /// link, rather than counted among what waits.
+    /// The line said of the Claude login, from a month before it is due;
+    /// None while it is fine or there is none. Said apart, like the link,
+    /// rather than counted among what needs the person.
     pub fn claude_login_line(&self) -> Option<&'static str> {
         match self.claude_login {
             ClaudeLogin::DueSoon => Some("Your Claude login is due for renewal"),
@@ -233,6 +431,14 @@ fn rfc3339_or_null<'de, D: Deserializer<'de>>(
         .transpose()
 }
 
+// A value or null, which with `deserialize_with` must be there: serde lets
+// a plain Option be left out.
+fn present_or_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    Option::<T>::deserialize(deserializer)
+}
+
 // Unix seconds as a time in UTC, refusing seconds outside the range `time`
 // represents, so the card never has to.
 fn unix_seconds<'de, D: Deserializer<'de>>(deserializer: D) -> Result<OffsetDateTime, D::Error> {
@@ -257,26 +463,20 @@ mod tests {
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
     }
 
-    fn fixture() -> Value {
-        committed("canary.json")
-    }
-
     fn review_fixture() -> Value {
         committed("review.json")
     }
 
-    fn review(due_now: u32, due_today: u32, decks: &[(&str, u32)]) -> ReviewCard {
+    fn devflow_fixture() -> Value {
+        committed("devflow.json")
+    }
+
+    fn review(due_now: u32, due_today: u32) -> ReviewCard {
         ReviewCard {
             due_now,
             due_today,
             next_due_at: None,
-            decks: decks
-                .iter()
-                .map(|(name, due_now)| ReviewDeck {
-                    name: (*name).into(),
-                    due_now: *due_now,
-                })
-                .collect(),
+            decks: Vec::new(),
         }
     }
 
@@ -300,117 +500,84 @@ mod tests {
         Card::Unavailable { name: name.into() }
     }
 
-    #[test]
-    fn the_committed_canary_fixture_reads_into_the_card() {
-        let card: CanaryCard = serde_json::from_value(fixture()).unwrap();
-
-        assert_eq!(
-            card,
-            CanaryCard {
-                account_id: "01900000-0000-7000-8000-000000000001".into(),
-                token_expires_at: OffsetDateTime::from_unix_timestamp(1_800_001_800).unwrap(),
-                key_id: "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k".into(),
-                python_version: "3.14.0".into(),
-            }
-        );
+    fn need(kind: NeedKind, feature: Option<&str>, path: &str) -> Need {
+        Need {
+            kind,
+            title: "Rotate the keys".into(),
+            project: "platform".into(),
+            feature: feature.map(Into::into),
+            path: path.into(),
+        }
     }
 
-    #[test]
-    fn the_expiry_is_hours_and_minutes_in_utc() {
-        let card: CanaryCard = serde_json::from_value(fixture()).unwrap();
-        // 1 800 001 800 seconds is 2027-01-15 08:30:00 UTC.
-        assert_eq!(card.valid_until(), "08:30");
-
-        let mut data = fixture();
-        data["token_expires_at"] = json!(0);
-        let card: CanaryCard = serde_json::from_value(data).unwrap();
-        assert_eq!(card.valid_until(), "00:00");
-    }
-
-    #[test]
-    fn the_key_id_is_cut_to_eight_characters() {
-        let mut data = fixture();
-        let card: CanaryCard = serde_json::from_value(data.clone()).unwrap();
-        assert_eq!(card.key_id_prefix(), "kPrK_qmx");
-
-        data["key_id"] = json!("short");
-        let card: CanaryCard = serde_json::from_value(data.clone()).unwrap();
-        assert_eq!(card.key_id_prefix(), "short");
-
-        // Characters, not bytes, so a multibyte character is never split.
-        data["key_id"] = json!("ééééééééé");
-        let card: CanaryCard = serde_json::from_value(data).unwrap();
-        assert_eq!(card.key_id_prefix(), "éééééééé");
-    }
-
-    #[test]
-    fn canary_data_of_any_other_shape_does_not_read() {
-        let mut missing = fixture();
-        missing.as_object_mut().unwrap().remove("python_version");
-        let mut extra = fixture();
-        extra["colour"] = json!("red");
-        let mut wrong_type = fixture();
-        wrong_type["token_expires_at"] = json!("1800001800");
-        let mut out_of_range = fixture();
-        out_of_range["token_expires_at"] = json!(i64::MAX);
-
-        for (case, data) in [
-            ("a field missing", missing),
-            ("an unknown field", extra),
-            ("a field of the wrong type", wrong_type),
-            ("seconds out of range", out_of_range),
-        ] {
-            assert!(
-                serde_json::from_value::<CanaryCard>(data).is_err(),
-                "{case} read"
-            );
+    fn devflow(count: u32, first: Vec<Need>) -> DevFlowCard {
+        DevFlowCard {
+            needs: Needs { count, first },
+            projects: 1,
+            stale: false,
+            needs_relink: false,
+            claude_login: ClaudeLogin::Ok,
         }
     }
 
     #[test]
-    fn canarys_data_is_canarys_card() {
-        let card = Card::from_fetched(fetched("Canary", "/canary", Ok(fixture())));
-        assert_eq!(
-            card,
-            Card::Canary(serde_json::from_value(fixture()).unwrap())
-        );
-    }
-
-    #[test]
     fn a_feature_that_could_not_be_reached_is_unavailable() {
-        let card = Card::from_fetched(fetched("Canary", "/canary", Err(Unavailable::TimedOut)));
-        assert_eq!(card, unavailable("Canary"));
+        let card = Card::from_fetched(fetched("Review", "/review", Err(Unavailable::TimedOut)));
+        assert_eq!(card, unavailable("Review"));
     }
 
     #[test]
     fn data_that_does_not_fit_is_unavailable() {
-        let card = Card::from_fetched(fetched("Canary", "/canary", Ok(json!({ "active": 4 }))));
-        assert_eq!(card, unavailable("Canary"));
+        let card = Card::from_fetched(fetched("Review", "/review", Ok(json!({ "active": 4 }))));
+        assert_eq!(card, unavailable("Review"));
     }
 
-    // serde reads a struct from an array by position, so canary's values in
+    // serde reads a struct from an array by position, so review's values in
     // order would otherwise make a card.
     #[test]
-    fn canarys_values_as_a_list_are_unavailable() {
-        let values = json!([
-            "01900000-0000-7000-8000-000000000001",
-            1_800_001_800,
-            "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k",
-            "3.14.0"
-        ]);
-        let card = Card::from_fetched(fetched("Canary", "/canary", Ok(values)));
-        assert_eq!(card, unavailable("Canary"));
+    fn values_as_a_list_are_unavailable() {
+        let values = json!([12, 18, "2026-11-14T07:30:00Z", []]);
+        let card = Card::from_fetched(fetched("Review", "/review", Ok(values)));
+        assert_eq!(card, unavailable("Review"));
     }
 
-    // The prefix decides, not the name or the data: canary's data from a
-    // feature the core has no card for is still a placeholder.
+    // The prefix decides, not the name or the data: review's data from a
+    // feature the core has no card for is still a placeholder, and so is
+    // Canary's, which Home no longer shows.
     #[test]
     fn a_feature_the_core_has_no_card_for_is_unavailable() {
-        let card = Card::from_fetched(fetched("Desk", "/desk", Ok(fixture())));
+        let card = Card::from_fetched(fetched("Desk", "/desk", Ok(review_fixture())));
         assert_eq!(card, unavailable("Desk"));
 
-        let card = Card::from_fetched(fetched("Canary", "/canary-two", Ok(fixture())));
-        assert_eq!(card, unavailable("Canary"));
+        let card = Card::from_fetched(fetched("Review", "/review-two", Ok(review_fixture())));
+        assert_eq!(card, unavailable("Review"));
+    }
+
+    #[test]
+    fn each_feature_takes_its_place_on_home() {
+        let home = Home::of(vec![
+            fetched("Desk", "/desk", Ok(json!({}))),
+            fetched("Review", "/review", Ok(review_fixture())),
+            fetched("Dev flow", "/devflow", Err(Unavailable::TimedOut)),
+        ]);
+
+        assert_eq!(home.needs, Some(unavailable("Dev flow")));
+        assert_eq!(
+            home.review,
+            Some(Card::Review(
+                serde_json::from_value(review_fixture()).unwrap()
+            ))
+        );
+        assert_eq!(home.others, vec![unavailable("Desk")]);
+        // Dev flow unread, nobody can say how many things need the person.
+        assert_eq!(home.line(), None);
+        assert!(!home.is_empty());
+
+        let home = Home::of(vec![fetched("Dev flow", "/devflow", Ok(devflow_fixture()))]);
+        assert_eq!(home.review, None);
+        assert_eq!(home.line().as_deref(), Some("5 things need you."));
+
+        assert!(Home::of(Vec::new()).is_empty());
     }
 
     #[test]
@@ -503,25 +670,49 @@ mod tests {
             Card::Review(serde_json::from_value(review_fixture()).unwrap())
         );
 
-        // Canary's data is not review's.
-        let card = Card::from_fetched(fetched("Review", "/review", Ok(fixture())));
+        // Dev flow's data is not review's.
+        let card = Card::from_fetched(fetched("Review", "/review", Ok(devflow_fixture())));
         assert_eq!(card, unavailable("Review"));
     }
 
-    fn devflow_fixture() -> Value {
-        committed("devflow.json")
-    }
-
     #[test]
-    fn the_committed_devflow_fixture_reads_into_the_card() {
+    fn the_fixture_reads_into_the_card() {
         let card: DevFlowCard = serde_json::from_value(devflow_fixture()).unwrap();
+        let project = "01900000-0000-7000-8000-000000000011";
 
         assert_eq!(
             card,
             DevFlowCard {
-                waiting: 2,
-                stopped: 1,
-                projects: 1,
+                needs: Needs {
+                    count: 5,
+                    first: vec![
+                        Need {
+                            kind: NeedKind::Merge,
+                            title: "Show the habits list".into(),
+                            project: "habits".into(),
+                            feature: None,
+                            path: "/devflow?item=card/01900000-0000-7000-8000-000000000010/42"
+                                .into(),
+                        },
+                        Need {
+                            kind: NeedKind::Decision,
+                            title: "Should the count be shown in words?".into(),
+                            project: "platform".into(),
+                            feature: Some("Find your way around".into()),
+                            path: format!(
+                                "/devflow?item=decision/{project}/717/01900000-0000-7000-8000-000000000020/0"
+                            ),
+                        },
+                        Need {
+                            kind: NeedKind::Step,
+                            title: "Rotate the keys".into(),
+                            project: "platform".into(),
+                            feature: Some("Find your way around".into()),
+                            path: format!("/devflow?item=step/{project}/11"),
+                        },
+                    ],
+                },
+                projects: 2,
                 stale: false,
                 needs_relink: false,
                 claude_login: ClaudeLogin::Ok,
@@ -537,11 +728,40 @@ mod tests {
     }
 
     #[test]
+    fn every_kind_on_the_list_reads_and_has_its_words() {
+        for (name, kind, word) in [
+            ("merge", NeedKind::Merge, "Merge"),
+            ("waits", NeedKind::Waits, "Look"),
+            ("questions", NeedKind::Questions, "Answer"),
+            ("decision", NeedKind::Decision, "Decide"),
+            ("step", NeedKind::Step, "Do"),
+            ("stopped", NeedKind::Stopped, "Stopped"),
+            ("project_stopped", NeedKind::ProjectStopped, "Stopped"),
+            ("project_failing", NeedKind::ProjectFailing, "Stopped"),
+            ("budget", NeedKind::Budget, "Look"),
+            ("refused", NeedKind::Refused, "Look"),
+            ("setup", NeedKind::Setup, "Look"),
+            ("setup_stopped", NeedKind::SetupStopped, "Stopped"),
+            ("setup_failed", NeedKind::SetupFailed, "Look"),
+            ("merged_decision", NeedKind::MergedDecision, "Look"),
+        ] {
+            let read: NeedKind = serde_json::from_value(json!(name)).unwrap();
+            assert_eq!(read, kind, "{name}");
+            assert_eq!(kind.word(), word, "{name}");
+            assert!(!kind.what().is_empty(), "{name}");
+        }
+    }
+
+    #[test]
     fn devflow_data_of_any_other_shape_does_not_read() {
         let mut extra = devflow_fixture();
         extra["label"] = json!("3 waiting for you");
+        let mut old = devflow_fixture();
+        old["waiting"] = json!(2);
         let mut missing = devflow_fixture();
         missing.as_object_mut().unwrap().remove("needs_relink");
+        let mut missing_needs = devflow_fixture();
+        missing_needs.as_object_mut().unwrap().remove("needs");
         let mut missing_login = devflow_fixture();
         missing_login
             .as_object_mut()
@@ -550,21 +770,46 @@ mod tests {
         let mut unknown_login = devflow_fixture();
         unknown_login["claude_login"] = json!("due");
         let mut negative = devflow_fixture();
-        negative["waiting"] = json!(-1);
+        negative["needs"]["count"] = json!(-1);
         let mut string_count = devflow_fixture();
-        string_count["stopped"] = json!("1");
+        string_count["needs"]["count"] = json!("5");
         let mut string_flag = devflow_fixture();
         string_flag["stale"] = json!("false");
-        let values = json!([2, 1, 1, false, false]);
+        // A kind is a name from the list, never words to show.
+        let mut unknown_kind = devflow_fixture();
+        unknown_kind["needs"]["first"][0]["kind"] = json!("Merge this now");
+        let mut extra_in_item = devflow_fixture();
+        extra_in_item["needs"]["first"][0]["label"] = json!("Merge");
+        // Null is an answer, absent is not.
+        let mut no_feature = devflow_fixture();
+        no_feature["needs"]["first"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("feature");
+        let mut no_path = devflow_fixture();
+        no_path["needs"]["first"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("path");
+        let mut first_not_a_list = devflow_fixture();
+        first_not_a_list["needs"]["first"] = json!({});
+        let values = json!([{ "count": 0, "first": [] }, 1, false, false, "ok"]);
 
         for (case, data) in [
             ("an unknown field", extra),
+            ("the old waiting", old),
             ("a field missing", missing),
+            ("needs missing", missing_needs),
             ("the login missing", missing_login),
             ("an unknown login state", unknown_login),
             ("a negative count", negative),
             ("a count as a string", string_count),
             ("a flag as a string", string_flag),
+            ("an unknown kind", unknown_kind),
+            ("an unknown field in an item", extra_in_item),
+            ("an item's feature missing", no_feature),
+            ("an item's path missing", no_path),
+            ("first not a list", first_not_a_list),
             ("its values as a list", values),
         ] {
             // Each gives the placeholder.
@@ -578,37 +823,103 @@ mod tests {
     }
 
     #[test]
-    fn what_waits_is_the_waiting_and_the_stopped_together() {
-        let card = |waiting, stopped, needs_relink| DevFlowCard {
-            waiting,
-            stopped,
-            projects: 1,
-            stale: false,
+    fn home_shows_three_at_most_in_the_order_sent() {
+        let many: Vec<Need> = ["a", "b", "c", "d", "e"]
+            .iter()
+            .map(|title| Need {
+                title: (*title).into(),
+                ..need(NeedKind::Step, None, "/devflow")
+            })
+            .collect();
+        let card = devflow(5, many);
+        let titles: Vec<&str> = card
+            .needs
+            .shown()
+            .iter()
+            .map(|item| item.title.as_str())
+            .collect();
+        assert_eq!(titles, ["a", "b", "c"]);
+        assert_eq!(devflow(0, Vec::new()).needs.shown(), &[]);
+    }
+
+    #[test]
+    fn the_line_counts_what_needs_the_person() {
+        assert_eq!(
+            devflow(0, Vec::new()).needs.line(),
+            "Nothing needs you right now."
+        );
+        assert_eq!(devflow(1, Vec::new()).needs.line(), "1 thing needs you.");
+        assert_eq!(devflow(3, Vec::new()).needs.line(), "3 things need you.");
+    }
+
+    #[test]
+    fn an_item_says_what_it_is_and_where() {
+        let step = need(NeedKind::Step, Some("Find your way around"), "/devflow");
+        assert_eq!(step.line(), "Your step · Find your way around · platform");
+        let merge = need(NeedKind::Merge, None, "/devflow");
+        assert_eq!(merge.line(), "Ready to merge · platform");
+        // A whole project's item has the project for its title.
+        let stopped = need(NeedKind::ProjectStopped, None, "/devflow");
+        assert_eq!(
+            stopped.line(),
+            "Something landed that Dev flow did not put there"
+        );
+    }
+
+    #[test]
+    fn only_dev_flows_own_paths_are_links() {
+        for path in [
+            "/devflow",
+            "/devflow?item=step/01900000-0000-7000-8000-000000000011/11",
+            "/devflow/projects",
+        ] {
+            assert_eq!(
+                need(NeedKind::Step, None, path).href(),
+                Some(path),
+                "{path}"
+            );
+        }
+        for path in [
+            "",
+            "/",
+            "/review",
+            "/devflowx",
+            "/devflow-evil",
+            "//devflow",
+            "https://evil.test/devflow",
+            "javascript:alert(1)",
+            "/devflow/../auth/logout",
+            "/devflow?item=..",
+            "/devflow\\evil",
+            "/devflow?item=a b",
+            "/devflow?item=\u{e9}",
+            "devflow",
+        ] {
+            assert_eq!(need(NeedKind::Step, None, path).href(), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn something_needing_the_person_takes_the_outline() {
+        let card = |count, needs_relink, claude_login| DevFlowCard {
             needs_relink,
-            claude_login: ClaudeLogin::Ok,
+            claude_login,
+            ..devflow(count, Vec::new())
         };
 
-        assert_eq!(card(2, 1, false).waits(), 3);
-        assert_eq!(card(0, 0, false).waits(), 0);
-        // Counts that large are not real, and never overflow.
-        assert_eq!(card(u32::MAX, 1, false).waits(), u32::MAX);
-
-        // Anything waiting, or a link to renew, needs him.
-        assert!(card(1, 0, false).needs_you());
-        assert!(card(0, 1, false).needs_you());
-        assert!(card(0, 0, true).needs_you());
-        assert!(!card(0, 0, false).needs_you());
+        assert!(card(1, false, ClaudeLogin::Ok).needs_you());
+        assert!(card(0, true, ClaudeLogin::Ok).needs_you());
+        assert!(!card(0, false, ClaudeLogin::Ok).needs_you());
+        assert!(!card(0, false, ClaudeLogin::None).needs_you());
+        assert!(card(0, false, ClaudeLogin::DueSoon).needs_you());
+        assert!(card(0, false, ClaudeLogin::Expired).needs_you());
     }
 
     #[test]
     fn a_claude_login_needs_him_from_a_month_before_it_is_due() {
         let card = |claude_login| DevFlowCard {
-            waiting: 0,
-            stopped: 0,
-            projects: 1,
-            stale: false,
-            needs_relink: false,
             claude_login,
+            ..devflow(0, Vec::new())
         };
 
         assert_eq!(card(ClaudeLogin::None).claude_login_line(), None);
@@ -621,53 +932,21 @@ mod tests {
             card(ClaudeLogin::Expired).claude_login_line(),
             Some("Your Claude login has expired")
         );
-        assert!(!card(ClaudeLogin::None).needs_you());
-        assert!(!card(ClaudeLogin::Ok).needs_you());
-        assert!(card(ClaudeLogin::DueSoon).needs_you());
-        assert!(card(ClaudeLogin::Expired).needs_you());
-        // Said apart, never counted among what waits.
-        assert_eq!(card(ClaudeLogin::Expired).waits(), 0);
-    }
-
-    #[test]
-    fn the_top_three_decks_have_the_most_due_ties_by_name() {
-        let card = review(
-            10,
-            10,
-            &[
-                ("Rust", 2),
-                ("databases", 3),
-                ("Compilers", 3),
-                ("Algorithms", 1),
-                ("Networks", 1),
-            ],
-        );
-        let names: Vec<&str> = card
-            .top_decks()
-            .iter()
-            .map(|deck| deck.name.as_str())
-            .collect();
-        // The core decides the order, whatever order review sent: by count,
-        // then by name without letter case.
-        assert_eq!(names, ["Compilers", "databases", "Rust"]);
-
-        assert_eq!(review(1, 1, &[("Only", 1)]).top_decks().len(), 1);
-        assert!(review(0, 0, &[]).top_decks().is_empty());
     }
 
     #[test]
     fn more_later_today_is_what_is_due_today_beyond_now() {
-        assert_eq!(review(3, 5, &[]).later_today(), Some(2));
-        assert_eq!(review(3, 3, &[]).later_today(), None);
+        assert_eq!(review(3, 5).later_today(), Some(2));
+        assert_eq!(review(3, 3).later_today(), None);
         // Counted a moment apart, today can trail now; that is not negative.
-        assert_eq!(review(3, 2, &[]).later_today(), None);
+        assert_eq!(review(3, 2).later_today(), None);
     }
 
     #[test]
     fn the_next_due_is_relative_to_now() {
         let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
         let next = |seconds: i64| {
-            let mut card = review(0, 0, &[]);
+            let mut card = review(0, 0);
             card.next_due_at = Some(now + time::Duration::seconds(seconds));
             card.next_due_in(now).unwrap()
         };
@@ -686,6 +965,6 @@ mod tests {
         assert_eq!(next(23 * 3600 + 40 * 60), "in 1 day");
         assert_eq!(next(3 * 86_400 + 3600), "in 3 days");
 
-        assert_eq!(review(0, 0, &[]).next_due_in(now), None);
+        assert_eq!(review(0, 0).next_due_in(now), None);
     }
 }

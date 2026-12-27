@@ -67,11 +67,8 @@
       is secondary, since the page's one primary is review's. #}
   <article class="card devflow{% if devflow.needs_you() %} needs-you{% endif %}">
     {% call card_header("Dev flow", "/devflow") %}{% endcall %}
-    {%- if devflow.waits() > 0 %}
-    <p class="key-fact"><span class="count">{{ devflow.waits() }}</span> <span class="words">waiting for you</span></p>
-    {%- if devflow.stopped > 0 %}
-    <p class="muted">{{ devflow.stopped }} stopped</p>
-    {%- endif %}
+    {%- if devflow.needs.count > 0 %}
+    <p class="key-fact"><span class="count">{{ devflow.needs.count }}</span> <span class="words">waiting for you</span></p>
     {%- else if devflow.projects > 0 %}
     <p class="key-fact">Nothing waits for you</p>
     {%- else %}
@@ -86,7 +83,7 @@
     {%- if let Some(line) = devflow.claude_login_line() %}
     <p class="relink"><a href="/devflow/projects">{{ line }}</a></p>
     {%- endif %}
-    {%- if devflow.waits() > 0 %}
+    {%- if devflow.needs.count > 0 %}
     <a class="action" href="/devflow">Open what waits</a>
     {%- else if devflow.projects > 0 %}
     <a class="action" href="/devflow">Open Dev flow</a>

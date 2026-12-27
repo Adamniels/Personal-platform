@@ -70,8 +70,8 @@ public sealed class StoppedListTests
             item), item.ToJsonString());
         Assert.True((bool)(await Get(routes, "/devflow/api/attention"))["attention"]!);
         var display = await Get(routes, "/devflow/api/display");
-        Assert.Equal(1, (int)display["stopped"]!);
-        Assert.Equal(0, (int)display["waiting"]!);
+        Assert.Equal(1, (int)display["needs"]!["count"]!);
+        Assert.Equal("project_stopped", (string)display["needs"]!["first"]![0]!["kind"]!);
 
         // Another user's stopped project is not the caller's.
         Assert.DoesNotContain(waiting["own_items"]!.AsArray(), each => (string?)each!["project_id"] == bobs.ToString());
@@ -83,7 +83,7 @@ public sealed class StoppedListTests
         Assert.Equal(0, (int)waiting["count"]!);
         Assert.Empty(waiting["own_items"]!.AsArray());
         Assert.False((bool)(await Get(routes, "/devflow/api/attention"))["attention"]!);
-        Assert.Equal(0, (int)(await Get(routes, "/devflow/api/display"))["stopped"]!);
+        Assert.Equal(0, (int)(await Get(routes, "/devflow/api/display"))["needs"]!["count"]!);
     }
 
     private static string At(DateTimeOffset at) => at.ToString("yyyy-MM-ddTHH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture).TrimEnd('.') + "+00:00";

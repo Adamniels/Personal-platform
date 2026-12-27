@@ -293,8 +293,7 @@ async fn card_values_are_escaped() {
 // Dev flow's data, as contracts/display/devflow.json has it.
 fn devflow_data(waiting: u32, stopped: u32, projects: u32, stale: bool, relink: bool) -> Value {
     json!({
-        "waiting": waiting,
-        "stopped": stopped,
+        "needs": { "count": waiting + stopped, "first": [] },
         "projects": projects,
         "stale": stale,
         "needs_relink": relink,
@@ -337,7 +336,6 @@ async fn the_devflow_card_renders_what_waits() {
         ),
         "{card}"
     );
-    assert!(card.contains(r#"<p class="muted">1 stopped</p>"#), "{card}");
     // The one action, secondary: the page's one primary is review's.
     assert!(
         card.contains(r#"<a class="action" href="/devflow">Open what waits</a>"#),
@@ -355,13 +353,11 @@ async fn the_devflow_card_renders_what_waits() {
     // Nothing stopped says nothing about it; stopped alone still waits.
     let card = devflow_card(&db, devflow_data(2, 0, 1, false, false)).await;
     assert!(card.contains(r#"<span class="count">2</span>"#), "{card}");
-    assert!(!card.contains("stopped"), "{card}");
     let card = devflow_card(&db, devflow_data(0, 1, 1, false, false)).await;
     assert!(
         card.contains(r#"<span class="count">1</span> <span class="words">waiting for you</span>"#),
         "{card}"
     );
-    assert!(card.contains(r#"<p class="muted">1 stopped</p>"#), "{card}");
     assert!(card.contains("needs-you"), "{card}");
 
     // Nothing waits, with a project: one line, no number, no outline.

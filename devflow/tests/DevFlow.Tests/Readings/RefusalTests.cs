@@ -155,7 +155,7 @@ public sealed class RefusalTests
         Assert.Empty(list["stopped_cards"]!.AsArray());
         Assert.Equal((int)before!["count"]! + 1, (int)list["count"]!);
         Assert.True((bool)(await Built.Get(jobs, "/devflow/api/attention")).Body!["attention"]!);
-        Assert.Equal((int)display!["waiting"]! + 1, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["waiting"]!);
+        Assert.Equal((int)display!["needs"]!["count"]! + 1, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["needs"]!["count"]!);
 
         // Once his edit reads it again, it is no longer listed.
         jobs.Routes.Time.Advance(TimeSpan.FromMinutes(1));

@@ -30,18 +30,30 @@ public sealed class DisplayTests
         return JsonNode.Parse(await Harness.Body(response))!.AsObject();
     }
 
-    private static JsonObject Expected(int waiting, int stopped, int projects, bool stale = false, bool needsRelink = false) => new()
+    /// <summary>The display data expected, with <paramref name="stopped"/> projects stopped, each an
+    /// item of its own, and <paramref name="others"/> more counted; the items are compared by their
+    /// kind, see <see cref="AssertDisplay"/>. A needed relink is counted, as the list counts it, but
+    /// is no item.</summary>
+    private static JsonObject Expected(int others, int stopped, int projects, bool stale = false, bool needsRelink = false) => new()
     {
-        ["waiting"] = waiting,
-        ["stopped"] = stopped,
+        ["needs"] = new JsonObject
+        {
+            ["count"] = others + stopped + (needsRelink ? 1 : 0),
+            ["first"] = new JsonArray([.. Enumerable.Range(0, stopped).Select(_ => (JsonNode?)"project_stopped")]),
+        },
         ["projects"] = projects,
         ["stale"] = stale,
         ["needs_relink"] = needsRelink,
         ["claude_login"] = "none",
     };
 
-    private static void AssertDisplay(JsonObject expected, JsonObject actual) =>
-        Assert.True(JsonNode.DeepEquals(expected, actual), actual.ToJsonString());
+    /// <summary>The answer is the one expected, each of its items named by its kind.</summary>
+    private static void AssertDisplay(JsonObject expected, JsonObject actual)
+    {
+        var shown = actual.DeepClone().AsObject();
+        shown["needs"]!["first"] = new JsonArray([.. actual["needs"]!["first"]!.AsArray().Select(item => (JsonNode?)(string)item!["kind"]!)]);
+        Assert.True(JsonNode.DeepEquals(expected, shown), actual.ToJsonString());
+    }
 
     [Fact]
     public async Task TheDisplayDataCountsWhatWaits()
@@ -56,11 +68,11 @@ public sealed class DisplayTests
         await routes.Stop(bobs, Routes.Bob);
 
         // The runner's pull requests are counted in neither.
-        AssertDisplay(Expected(waiting: 0, stopped: 0, projects: 1), await Displayed(routes));
+        AssertDisplay(Expected(others: 0, stopped: 0, projects: 1), await Displayed(routes));
 
         // The caller's project stopped is.
         await routes.Stop(mine, Routes.User);
-        AssertDisplay(Expected(waiting: 0, stopped: 1, projects: 1), await Displayed(routes));
+        AssertDisplay(Expected(others: 0, stopped: 1, projects: 1), await Displayed(routes));
     }
 
     [Fact]
@@ -133,7 +145,7 @@ public sealed class DisplayTests
             await TestDatabaseExtensions.Execute(admin, "UPDATE github_accounts SET state = 'needs_relink'");
         }
 
-        // Said on its own, and not counted among what waits.
+        // Said on its own, and counted, as the list and the menu count it, though it is no item.
         AssertDisplay(Expected(0, 0, 1, needsRelink: true), await Displayed(routes));
     }
 
@@ -146,6 +158,8 @@ public sealed class DisplayTests
         var project = await routes.Project(Routes.User);
         routes.Fake.Replace(Routes.User, Reading.Staging(RunnersPulls));
         Assert.Equal(ReadResult.Read, await routes.Read(project, Routes.User));
+        // A project stopped, so the list has an item, of no feature, as the fixture's first.
+        await routes.Stop(project, Routes.User);
 
         var display = await Displayed(routes);
 
