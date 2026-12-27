@@ -221,7 +221,7 @@ public sealed class ContractTests
             ["feature", "job", "link", "link_card", "number", "project_id", "project_name", "reason", "run_now", "state", "title"],
             schemas["NextCard"]!["properties"]!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(
-            ["cache_reads", "card_number", "feature_number", "fix_round", "kind", "model", "project_id", "project_name", "run_id", "started_at", "state", "stopping", "title", "tokens", "worker_id", "worker_name"],
+            ["cache_reads", "card_number", "feature_number", "feature_title", "fix_round", "kind", "model", "project_id", "project_name", "run_id", "started_at", "state", "stopping", "title", "tokens", "worker_id", "worker_name"],
             schemas["RunningRun"]!["properties"]!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal));
     }
 
