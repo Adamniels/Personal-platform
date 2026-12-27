@@ -74,8 +74,7 @@ public static class WorkerEndpoints
     /// <see cref="WorkerStates"/>, as Home says it, so the two never disagree.</summary>
     private static async Task<IReadOnlyList<Worker>> WithStates(IReadOnlyList<Worker> workers, UserDb database, Guid userId, Guid projectId, string image, DateTimeOffset now, WaitingStore waiting, CancellationToken cancellationToken)
     {
-        var first = DisplayData.WaitingOf(await waiting.For(userId, cancellationToken));
-        var states = await WorkerStates.For(database, userId, image, now, first, cancellationToken, only: projectId);
+        var states = await WorkerStates.For(database, userId, image, now, DisplayData.WaitingOf(waiting.For(userId, cancellationToken)), cancellationToken, only: projectId);
         var doing = states
             .SelectMany(project => project.Slots)
             .Where(slot => slot.WorkerId is not null)

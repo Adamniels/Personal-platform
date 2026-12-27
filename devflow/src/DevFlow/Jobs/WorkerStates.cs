@@ -255,12 +255,14 @@ public static class WorkerStates
     /// <summary>
     /// Every project of <paramref name="userId"/>'s, or the one <paramref name="only"/> names, with
     /// each of its slots' states at <paramref name="now"/>, with <paramref name="image"/> the base
-    /// image released, and <paramref name="waiting"/> its first item that waits for the owner. Read
-    /// in a fixed number of queries per project, whatever its workers: the projects, their cards
-    /// next, and every slot with its last worker and that worker's run in one transaction, then
-    /// every project's situation by the rule, <see cref="RunDecision.ReadForPages"/>, in one more.
+    /// image released, and <paramref name="waiting"/> its first item that waits for the owner, read
+    /// meanwhile by the caller and awaited only once the states are read, so the two reads run at
+    /// once. Read in a fixed number of queries per project, whatever its workers: the projects,
+    /// their cards next, and every slot with its last worker and that worker's run in one
+    /// transaction, then every project's situation by the rule, <see cref="RunDecision.ReadForPages"/>,
+    /// in one more.
     /// </summary>
-    public static async Task<IReadOnlyList<ProjectWorkers>> For(UserDb database, Guid userId, string image, DateTimeOffset now, IReadOnlyDictionary<Guid, (string Title, string Path)>? waiting, CancellationToken cancellationToken, Guid? only = null)
+    public static async Task<IReadOnlyList<ProjectWorkers>> For(UserDb database, Guid userId, string image, DateTimeOffset now, Task<IReadOnlyDictionary<Guid, (string Title, string Path)>>? waiting, CancellationToken cancellationToken, Guid? only = null)
     {
         ArgumentNullException.ThrowIfNull(database);
         var (projects, slots, zone) = await database.InUserTransaction(userId, async transaction =>
@@ -310,6 +312,7 @@ public static class WorkerStates
         DateTimeOffset Zoned(DateTime at) => TimeZoneInfo.ConvertTime(GitHubLink.Utc(at), zone);
 
         var situations = await RunDecision.ReadForPages(database, userId, [.. projects.Select(project => project.Id)], image, now, cancellationToken);
+        var firsts = waiting is null ? null : await waiting;
         var all = new List<ProjectWorkers>();
         foreach (var project in projects)
         {
@@ -321,7 +324,7 @@ public static class WorkerStates
             var facts = new ProjectFacts(
                 RunDecision.Of(situation),
                 HasWork(situation),
-                waiting is not null && waiting.TryGetValue(project.Id, out var first) ? first : null);
+                firsts is not null && firsts.TryGetValue(project.Id, out var first) ? first : null);
             var own = slots
                 .Where(slot => slot.ProjectId == project.Id)
                 .Select(slot =>

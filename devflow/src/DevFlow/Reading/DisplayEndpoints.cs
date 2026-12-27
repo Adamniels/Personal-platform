@@ -28,9 +28,15 @@ public static class DisplayEndpoints
 
         routes.MapGet("/devflow/api/display", async (HttpContext context, [FromServices] WaitingStore store, [FromServices] ClaudeLogins logins, [FromServices] UserDb database, [FromServices] WorkerImage image, [FromServices] TimeProvider time) =>
             {
-                var list = await store.For(context.UserId(), context.RequestAborted);
-                var workers = await WorkerStates.For(database, context.UserId(), image.Name, time.GetUtcNow(), DisplayData.WaitingOf(list), context.RequestAborted);
-                return TypedResults.Ok(DisplayData.From(list, await logins.Status(context.UserId(), context.RequestAborted), workers));
+                // The list, the workers and the login are read at once, each in its own transaction,
+                // so the answer takes the longest of them rather than their sum: the core waits for it
+                // at most 500 ms. The workers wait for the list only to name what a free one says
+                // waits for the owner.
+                var list = store.For(context.UserId(), context.RequestAborted);
+                var workers = WorkerStates.For(database, context.UserId(), image.Name, time.GetUtcNow(), DisplayData.WaitingOf(list), context.RequestAborted);
+                var login = logins.Status(context.UserId(), context.RequestAborted);
+                await Task.WhenAll(list, workers, login);
+                return TypedResults.Ok(DisplayData.From(await list, await login, await workers));
             })
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .WithName("getDisplay")
@@ -88,6 +94,13 @@ public sealed record DisplayData(DisplayNeeds Needs, int Projects, bool Stale, b
         }
 
         return first;
+    }
+
+    /// <summary><see cref="WaitingOf(WaitingList)"/> of the list once it is read.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, (string Title, string Path)>> WaitingOf(Task<WaitingList> list)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        return WaitingOf(await list);
     }
 }
 

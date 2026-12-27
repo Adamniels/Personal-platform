@@ -500,9 +500,9 @@ public static class RunDecision
     /// <summary>
     /// The situation of each of <paramref name="projectIds"/> as the page reads it, as
     /// <see cref="ReadForPage"/> reads one, in one transaction as the user: the row of every project
-    /// in one query, planned once, and each project's schedules, budget and cap on the key in three
-    /// short ones. A project the user does not have is left out. See "Workers" in
-    /// devflow/README.md.
+    /// in one query, planned once, every project's budget in one more, and each project's schedules
+    /// and cap on the key in two short ones. A project the user does not have is left out. See
+    /// "Workers" in devflow/README.md.
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, ProjectSituation>> ReadForPages(UserDb database, Guid userId, IReadOnlyList<Guid> projectIds, string image, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -530,13 +530,14 @@ public static class RunDecision
 
             var limited = await Stops.SubscriptionLimits.UntilIn(transaction, now, cancellationToken);
             var zone = await DevFlowTime.ZoneOf(transaction, cancellationToken);
+            var budgets = (await Usage.DailyBudget.AllReachedIn(transaction, now, cancellationToken)).ToDictionary(each => each.ProjectId, each => each.Reached);
             var situations = new Dictionary<Guid, ProjectSituation>();
             foreach (var row in rows)
             {
                 situations[row.ProjectId] = Situation(
                     row,
                     await Schedules.ScheduleStore.StateIn(transaction, row.ProjectId, now, cancellationToken),
-                    await Usage.DailyBudget.ReachedIn(transaction, row.ProjectId, now, cancellationToken),
+                    budgets.GetValueOrDefault(row.ProjectId),
                     zone,
                     limited,
                     await Usage.ApiCap.StateIn(transaction, row.ProjectId, limited, now, cancellationToken),

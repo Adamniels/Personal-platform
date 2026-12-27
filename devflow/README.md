@@ -3195,7 +3195,10 @@ recipe as Dev flow last read it, a full commit id of 40 or 64 lowercase hex digi
 two never differ. It reads the project as the page does, `RunDecision.ReadForPages`, the one rule's
 own query for every project of the user at once, planned once, so Home answers within the core's
 deadline however many projects there are, and each slot with the worker that said hello in it
-last and the run that worker holds. A worker is in one of four states, sent as names, never words:
+last and the run that worker holds. The display reads the workers, the waiting list and the Claude
+login at once, each in its own transaction, and the list reads every project's board facts in one
+pass, `BoardStore.FactsOf`, so its answer takes the longest of the three reads, not their sum. A
+worker is in one of four states, sent as names, never words:
 
 - `working` while it holds a run under way, also while its project is paused, since that run
   finishes: its `doing`, `reading`, `building`, `checking` once its check runs, `reviewing`,
