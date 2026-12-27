@@ -7845,6 +7845,9 @@ def test_project_board_shows_its_lanes(
     expect(row.get_by_role("link")).to_have_attribute(
         "href", f"/devflow/projects/{project}/features/60"
     )
+    # From the top, so the fixed menu sits where it does in the other pictures.
+    page.evaluate("window.scrollTo(0, 0)")
+    capture(page, "board-finished-features")
     finished.locator("summary").click()
 
     # The cards on their own: held in Queued, my step that nothing blocks in
