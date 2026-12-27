@@ -121,6 +121,11 @@ internal interface ITrialReports
     /// <summary>Reports that the image of <paramref name="trialId"/> failed to build, for
     /// <paramref name="output"/>. Never throws for Dev flow being away.</summary>
     Task<Answer> TrialBuildFailed(Guid trialId, string output, CancellationToken cancellationToken);
+
+    /// <summary>Reports that the image of the copy <paramref name="copyId"/> failed to build, for
+    /// <paramref name="output"/>, at <see cref="MachineApi.CopyBuildFailedPath"/>. Never throws for
+    /// Dev flow being away.</summary>
+    Task<Answer> CopyBuildFailed(Guid copyId, string output, CancellationToken cancellationToken);
 }
 
 /// <summary>Where the program gets a slot's key, each time it starts the slot's worker: Dev flow's

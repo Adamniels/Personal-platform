@@ -218,7 +218,7 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
         var clean = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var slot in toStart)
         {
-            if (_failedAt.TryGetValue(slot.Id, out var failed) && failed.Trial == slot.Trial && time.GetUtcNow() - failed.At < RetryFailedAfter)
+            if (_failedAt.TryGetValue(slot.Id, out var failed) && failed.Trial == (slot.Trial ?? slot.Copy) && time.GetUtcNow() - failed.At < RetryFailedAfter)
             {
                 continue;
             }
@@ -388,7 +388,7 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
     /// image, or its memory, a worker started before the program labelled its memory
     /// included.</summary>
     private static Staleness? Stale(HostedWorker worker, MachineSlot slot, string baseImage) =>
-        slot.Kind is "worker" or "trial" && slot.RecipeVersion is { } recipe && worker.RecipeVersion != recipe ? new Staleness("its recipe is not the slot's", NeedsImage: true)
+        slot.Kind is "worker" or "trial" or "try" && slot.RecipeVersion is { } recipe && worker.RecipeVersion != recipe ? new Staleness("its recipe is not the slot's", NeedsImage: true)
         : worker.BaseImage != baseImage ? new Staleness("its base image is not the one released", NeedsImage: true)
         : worker.MemoryGb != slot.MemoryGb ? new Staleness("its memory is not the slot's", NeedsImage: false)
         : null;
@@ -483,7 +483,17 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
                 Set(slot, state, text);
                 if (state == SlotStates.Failed)
                 {
-                    _failedAt[slot.Id] = (time.GetUtcNow(), slot.Trial);
+                    _failedAt[slot.Id] = (time.GetUtcNow(), slot.Trial ?? slot.Copy);
+                    if (slot is { Kind: "try", Copy: { } copy } && trials is not null && recipeFailure is not null)
+                    {
+                        // Its copy ends failed with the build's end, and Dev flow wants the slot no
+                        // more. Dev flow away, it is reported again at the next try, a minute on.
+                        var reported = await trials.CopyBuildFailed(copy, recipeFailure, cancellationToken);
+                        log.Write(reported.Kind == AnswerKind.Answered
+                            ? $"Reported that the image of copy {copy} failed to build."
+                            : $"Could not report that the image of copy {copy} failed to build ({reported.Detail}); trying again with its slot.");
+                    }
+
                     if (slot is { Kind: "trial", Trial: { } trial } && trials is not null)
                     {
                         if (recipeFailure is not null)
@@ -597,6 +607,7 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
         {
             "setup" => $"{slot.ProjectName}'s setup slot",
             "trial" => $"{slot.ProjectName}'s trial slot",
+            "try" => $"{slot.ProjectName}'s copy of a feature",
             _ => $"{slot.ProjectName}'s worker slot {slot.Number}",
         };
         log.Write(problem is null ? $"{name}: {state}." : $"{name}: {state}, {problem}");
