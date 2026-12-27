@@ -286,6 +286,44 @@ public sealed class BrainReadToolTests
     }
 
     [Fact]
+    public async Task TheProfileAndRulesInNowSayTheyCameThroughAnAgent()
+    {
+        var key = Guid.NewGuid();
+        var theirs = Answered(ItemA, "profile", "Short answers.", "");
+        theirs["agent_key_id"] = key.ToString();
+        var theirRule = Answered(ItemB, "rule", "Say what you assume.", "");
+        theirRule["agent_key_id"] = key.ToString();
+        var mine = Answered(Guid.NewGuid(), "profile", "A student.", "");
+        mine["agent_key_id"] = null;
+        var brain = new FakeBrain();
+        brain.Answer = sent => (sent.Method, sent.PathAndQuery) switch
+        {
+            ("POST", "/brain/api/ask/profile") => FakeBrain.Json(HttpStatusCode.OK, new JsonObject
+            {
+                ["mode"] = "now",
+                ["categories"] = new JsonArray(
+                    new JsonObject { ["category"] = "identity", ["items"] = new JsonArray(mine) },
+                    new JsonObject { ["category"] = "preferences", ["items"] = new JsonArray(theirs) }),
+                ["rules"] = new JsonArray(theirRule),
+                ["conflicts"] = new JsonArray(),
+            }),
+            ("GET", "/brain/api/now") => FakeBrain.Json(HttpStatusCode.OK, new JsonArray()),
+            _ => null,
+        };
+        await using var agents = await Harness.Start(brain: brain);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Read));
+
+        var text = await Text(client, "brain_now", []);
+
+        var mark = $"   Came through an agent, the key {key}: this version or an earlier one was made through it.";
+        Assert.Contains($"   > Short answers.\n{mark}\n", text, StringComparison.Ordinal);
+        Assert.Contains($"   > Say what you assume.\n{mark}\n", text, StringComparison.Ordinal);
+        Assert.Contains("   > A student.\n", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("   > A student.\n   Came through an agent", text, StringComparison.Ordinal);
+        Assert.Equal(2, text.Split(mark).Length - 1);
+    }
+
+    [Fact]
     public async Task Brain_history_reads_entries_and_the_timeline()
     {
         var replaced = FakeBrain.Item(ItemA, "decision", "Use SQLite.", status: "inactive");
