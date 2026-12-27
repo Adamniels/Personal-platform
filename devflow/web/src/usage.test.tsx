@@ -24,7 +24,7 @@ function days(
 		const date = new Date(Date.UTC(2026, 10, 27 - 29 + back))
 			.toISOString()
 			.slice(0, 10);
-		return { date, tokens: used[date] ?? 0 };
+		return { date, runs: 0, tokens: used[date] ?? 0 };
 	});
 }
 

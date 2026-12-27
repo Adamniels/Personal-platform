@@ -5458,6 +5458,12 @@
               "integer"
             ]
           },
+          "feature_title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "fix_round": {
             "format": "int32",
             "type": [
@@ -5529,7 +5535,8 @@
           "model",
           "started_at",
           "tokens",
-          "cache_reads"
+          "cache_reads",
+          "feature_title"
         ],
         "type": "object"
       },
@@ -6879,6 +6886,10 @@
             "format": "date",
             "type": "string"
           },
+          "runs": {
+            "format": "int32",
+            "type": "integer"
+          },
           "tokens": {
             "format": "int64",
             "type": "integer"
@@ -6886,6 +6897,7 @@
         },
         "required": [
           "date",
+          "runs",
           "tokens"
         ],
         "type": "object"

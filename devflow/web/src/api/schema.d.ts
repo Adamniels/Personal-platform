@@ -2883,6 +2883,7 @@ export interface components {
             card_number: null | number;
             /** Format: int32 */
             feature_number: null | number;
+            feature_title: null | string;
             /** Format: int32 */
             fix_round: null | number;
             kind: string;
@@ -3231,6 +3232,8 @@ export interface components {
             api_key_usd?: null | number;
             /** Format: date */
             date: string;
+            /** Format: int32 */
+            runs: number;
             /** Format: int64 */
             tokens: number;
         };

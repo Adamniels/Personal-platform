@@ -1,11 +1,11 @@
-// The "Running now" tab: in its header the switch that pauses everything; a panel for each run under way of the owner's projects, oldest first, with
-// its card, what it is doing, how long and how many tokens so far, the agent's log as it happens,
-// and "Stop now"; and under the panels "Next up", the cards that come next, each with why it is not
-// running yet. The list comes from GET /devflow/api/running and then its stream, the log of each
-// run from its own; every text a worker sent is shown as text, never as HTML. See "The pages" in
-// devflow/README.md.
+// "Running now": a card for each run under way of the owner's projects, oldest first, its card's
+// title, under it the project and the feature, what is done to it in words and for how long; its
+// log folded, its stream open only while it is open, and the worker, the model and the tokens
+// under "Technical details" beside it; "Open the card" and "Stop now". Under the runs "Next up",
+// the cards that come next, each with what it waits for, and last "Pause everything". The list
+// comes from GET /devflow/api/running and then its stream, the log of each run from its own; every
+// text a worker sent is shown as text, never as HTML. See "The pages" in devflow/README.md.
 import {
-	Badge,
 	Button,
 	Dialog,
 	EmptyState,
@@ -22,6 +22,7 @@ import {
 } from "@tanstack/react-query";
 import {
 	type MouseEvent,
+	type ReactNode,
 	useEffect,
 	useId,
 	useLayoutEffect,
@@ -96,6 +97,8 @@ export type RunningProps = RunningApi & {
 	paused?: boolean;
 	/** Pauses everything, or continues it. */
 	pauseAll?: (paused: boolean) => Promise<void>;
+	/** Which logs are open, kept by the frame while the page is open. */
+	logs: OpenLogs;
 };
 
 /** The tab: its stream open while it shows, the switch in its header, and a
@@ -109,11 +112,13 @@ export function Running({
 	openEvents,
 	paused,
 	pauseAll,
+	logs,
 }: RunningProps) {
 	const queries = useQueryClient();
 	useListStream(openEvents, queries);
 	const at = useTicking(now);
-	const header =
+	// Last on the page, under what comes next.
+	const pause =
 		paused === undefined || pauseAll === undefined ? null : (
 			<PauseSwitch paused={paused} pauseAll={pauseAll} />
 		);
@@ -121,20 +126,19 @@ export function Running({
 	if (!list) {
 		return (
 			<div className={styles.running}>
-				{header}
 				{failed ? (
 					<EmptyState
 						title="Running now could not be read"
 						detail="Dev flow did not answer. The page asks again by itself."
 					/>
 				) : null}
+				{pause}
 			</div>
 		);
 	}
 
 	return (
 		<div className={styles.running}>
-			{header}
 			{list.runs.length === 0 ? (
 				<EmptyState
 					title="Nothing is running"
@@ -147,6 +151,8 @@ export function Running({
 							<RunPanel
 								run={run}
 								at={at}
+								logOpen={logs.open.has(run.run_id)}
+								showLog={(open) => logs.show(run.run_id, open)}
 								stopRun={stopRun}
 								openEvents={openEvents}
 								stopped={() => queries.invalidateQueries({ queryKey: RUNNING })}
@@ -161,13 +167,14 @@ export function Running({
 				runNow={runNow}
 				ran={() => queries.invalidateQueries({ queryKey: RUNNING })}
 			/>
+			{pause}
 		</div>
 	);
 }
 
-/** The tab's header: "Pause everything", a switch that pauses every project
- * of the owner, or continues them. While it is on, the strip under the page's
- * heading says so on every tab. */
+/** "Pause everything", last on the page: a switch that pauses every project
+ * of the owner, or continues them, with its line of explanation. While it is
+ * on, the strip under the page's heading says so on every page. */
 function PauseSwitch({
 	paused,
 	pauseAll,
@@ -178,7 +185,7 @@ function PauseSwitch({
 	const toast = useToast();
 	const [busy, setBusy] = useState(false);
 	return (
-		<header className={styles.tabHeader}>
+		<div className={styles.pause}>
 			<Switch
 				className={styles.pauseAll}
 				label="Pause everything"
@@ -199,7 +206,7 @@ function PauseSwitch({
 					}
 				}}
 			/>
-		</header>
+		</div>
 	);
 }
 
@@ -257,8 +264,8 @@ export function NextUp({
 type NextActs = { runNow: RunNowApi["runNow"]; ran: () => Promise<unknown> };
 
 /** The columns of "Next up": the card, which alone shows on a phone and then
- * holds the rest under its title; its project, its state and why it is not
- * running, priority 3, on a wide screen. */
+ * holds the rest under its title; its project and, in words, what it waits
+ * for, priority 3, on a wide screen. */
 const nextColumns = (acts: NextActs): TableColumn<NextCard>[] => [
 	{
 		key: "card",
@@ -272,9 +279,7 @@ const nextColumns = (acts: NextActs): TableColumn<NextCard>[] => [
 					<span className={styles.number}>#{card.number}</span> {card.title}
 				</PageLink>
 				<div className={styles.phoneOnly}>
-					<span className={styles.cardMeta}>
-						{`${card.project_name} · ${nextState(card)}`}
-					</span>
+					<span className={styles.cardMeta}>{card.project_name}</span>
 					<Reason card={card} acts={acts} />
 				</div>
 			</div>
@@ -287,30 +292,12 @@ const nextColumns = (acts: NextActs): TableColumn<NextCard>[] => [
 		cell: (card) => card.project_name,
 	},
 	{
-		key: "state",
-		header: "State",
-		priority: 3,
-		cell: (card) => <Badge>{nextState(card)}</Badge>,
-	},
-	{
 		key: "why",
-		header: "Why it is not running",
+		header: "What it waits for",
 		priority: 3,
 		cell: (card) => <Reason card={card} acts={acts} />,
 	},
 ];
-
-/** A card's state in words: what is due for it. */
-export function nextState(card: NextCard): string {
-	switch (card.state) {
-		case "reviewing":
-			return "To review";
-		case "fixing":
-			return "To fix";
-		default:
-			return card.job === "read" ? "To read" : "Queued";
-	}
-}
 
 /** Where a card's reason is acted on, or null where it has no place: the
  * card it waits for, "Needs you", its project's page, the Projects
@@ -490,7 +477,9 @@ export function subjectOf(run: RunningRun): string {
 	return run.kind === "check" ? "Checking the recipe" : "Setting up";
 }
 
-/** The run's kind and state in words. */
+/** What is done to a run's card, in words: "Reading", "Building",
+ * "Checking" once its check runs, "Reviewing", "Fixing" or "Joining
+ * changes". A fix's round is under "Technical details". */
 export function stateOf(run: RunningRun): string {
 	if (run.state === "checking") return "Checking";
 	switch (run.kind) {
@@ -499,15 +488,13 @@ export function stateOf(run: RunningRun): string {
 			return "Building";
 		case "fix":
 		case "feature_fix":
-			return run.fix_round === null
-				? "Fixing"
-				: `Fixing, round ${run.fix_round}`;
+			return "Fixing";
 		case "review":
 		case "feature_review":
 		case "setup_review":
 			return "Reviewing";
 		case "conflict":
-			return "Resolving a conflict";
+			return "Joining changes";
 		case "read":
 			return "Reading";
 		case "check":
@@ -528,20 +515,58 @@ export function elapsed(ms: number): string {
 	return `${seconds} s`;
 }
 
+/** Which runs' logs are open, by run, remembered while the page is open, so
+ * a log opened stays open when the owner comes back to Running now from
+ * another page of Dev flow. The frame holds it, since it outlives the page. */
+export type OpenLogs = {
+	open: ReadonlySet<string>;
+	show: (runId: string, open: boolean) => void;
+};
+
+export function useOpenLogs(): OpenLogs {
+	const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+	return {
+		open,
+		show: (runId, shown) =>
+			setOpen((was) => {
+				const next = new Set(was);
+				if (shown) next.add(runId);
+				else next.delete(runId);
+				return next;
+			}),
+	};
+}
+
 type RunPanelProps = Pick<RunningApi, "stopRun" | "openEvents"> & {
 	run: RunningRun;
 	at: number;
+	/** Whether its log is open, and how it is opened and closed. */
+	logOpen: boolean;
+	showLog: (open: boolean) => void;
 	/** Called once a stop was asked for, so the list is read again. */
 	stopped: () => unknown;
 };
 
-/** One run: who runs it and where, what it is doing, for how long and with
- * how many tokens, its log, and the way to its card and to stop it. */
-function RunPanel({ run, at, stopRun, openEvents, stopped }: RunPanelProps) {
+/** One run, as a card: its title, under it the project and the feature, what
+ * is done to it and for how long. Then its log, folded, and "Technical
+ * details" beside it, the worker, the model and the tokens; and the way to
+ * its card and to stop it. The log's stream is open only while the log is. */
+function RunPanel({
+	run,
+	at,
+	logOpen,
+	showLog,
+	stopRun,
+	openEvents,
+	stopped,
+}: RunPanelProps) {
 	const id = useId();
+	const logId = useId();
+	const detailsId = useId();
 	const toast = useToast();
 	const [asking, setAsking] = useState(false);
 	const [asked, setAsked] = useState(false);
+	const [details, setDetails] = useState(false);
 	const subject = subjectOf(run);
 	const stopping = run.stopping || asked;
 	const number = run.card_number ?? run.feature_number;
@@ -551,6 +576,10 @@ function RunPanel({ run, at, stopRun, openEvents, stopped }: RunPanelProps) {
 			: run.feature_number !== null
 				? featurePath(run.project_id, run.feature_number)
 				: null;
+	const where =
+		run.feature_title === null
+			? run.project_name
+			: `${run.project_name} · ${run.feature_title}`;
 
 	async function stop() {
 		try {
@@ -566,8 +595,7 @@ function RunPanel({ run, at, stopRun, openEvents, stopped }: RunPanelProps) {
 
 	return (
 		<article className={styles.panel} aria-labelledby={id}>
-			<header className={styles.header}>
-				<Badge>{run.project_name}</Badge>
+			<div className={styles.heading}>
 				<h2 id={id} className={styles.title}>
 					{number === null ? (
 						subject
@@ -578,27 +606,63 @@ function RunPanel({ run, at, stopRun, openEvents, stopped }: RunPanelProps) {
 						</>
 					)}
 				</h2>
+				<p className={styles.where}>{where}</p>
+			</div>
+			<p className={styles.doing}>
 				<Status tone="running" className={styles.state}>
 					{stopping ? "Stopping…" : stateOf(run)}
 				</Status>
-			</header>
-			<p className={styles.meta}>
-				<span>{run.worker_name}</span>
-				{" · "}
-				<span>{run.model ?? "no model"}</span>
-				{" · "}
-				<span>{elapsed(at - Date.parse(run.started_at))}</span>
+				<span className={styles.time}>
+					for {elapsed(at - Date.parse(run.started_at))}
+				</span>
 			</p>
-			<p className={styles.meta}>
-				{`${amount(run.tokens)} tokens · ${amount(run.cache_reads)} cache reads`}
-			</p>
-			<RunLog
-				key={run.run_id}
-				projectId={run.project_id}
-				runId={run.run_id}
-				label={`Log of ${number === null ? subject.toLowerCase() : `#${number}`}`}
-				openEvents={openEvents}
-			/>
+			<div className={styles.folds}>
+				<Fold open={logOpen} controls={logId} onToggle={showLog}>
+					{logOpen ? "Hide the log" : "Show the log"}
+				</Fold>
+				<Fold open={details} controls={detailsId} onToggle={setDetails}>
+					Technical details
+				</Fold>
+			</div>
+			{details ? (
+				<dl id={detailsId} className={styles.details}>
+					<div className={styles.fact}>
+						<dt>Worker</dt>
+						<dd>
+							{run.worker_name}{" "}
+							<span className={styles.quiet}>{run.worker_id}</span>
+						</dd>
+					</div>
+					<div className={styles.fact}>
+						<dt>Model</dt>
+						<dd>{run.model ?? "None"}</dd>
+					</div>
+					{run.fix_round === null ? null : (
+						<div className={styles.fact}>
+							<dt>Fix round</dt>
+							<dd>{run.fix_round}</dd>
+						</div>
+					)}
+					<div className={styles.fact}>
+						<dt>Tokens</dt>
+						<dd>{amount(run.tokens)}</dd>
+					</div>
+					<div className={styles.fact}>
+						<dt>Cache reads</dt>
+						<dd>{amount(run.cache_reads)}</dd>
+					</div>
+				</dl>
+			) : null}
+			{logOpen ? (
+				<RunLog
+					key={run.run_id}
+					id={logId}
+					projectId={run.project_id}
+					runId={run.run_id}
+					label={`Log of ${number === null ? subject.toLowerCase() : `#${number}`}`}
+					openEvents={openEvents}
+				/>
+			) : null}
 			<div className={styles.actions}>
 				{href === null ? null : (
 					<a
@@ -611,7 +675,7 @@ function RunPanel({ run, at, stopRun, openEvents, stopped }: RunPanelProps) {
 							}
 						}}
 					>
-						Open card
+						{run.card_number === null ? "Open the feature" : "Open the card"}
 					</a>
 				)}
 				{stopping ? null : (
@@ -633,7 +697,44 @@ function RunPanel({ run, at, stopRun, openEvents, stopped }: RunPanelProps) {
 	);
 }
 
+/** A fold of a panel: a button with a chevron that opens what it controls,
+ * which is drawn under the folds only while it is open. */
+function Fold({
+	open,
+	controls,
+	onToggle,
+	children,
+}: {
+	open: boolean;
+	controls: string;
+	onToggle: (open: boolean) => void;
+	children: ReactNode;
+}) {
+	return (
+		<button
+			type="button"
+			className={styles.fold}
+			aria-expanded={open}
+			aria-controls={open ? controls : undefined}
+			onClick={() => onToggle(!open)}
+		>
+			<svg
+				className={styles.chevron}
+				data-open={open}
+				viewBox="0 0 24 24"
+				width="16"
+				height="16"
+				aria-hidden="true"
+			>
+				<path d="m9 18 6-6-6-6" />
+			</svg>
+			{children}
+		</button>
+	);
+}
+
 type RunLogProps = Pick<RunningApi, "openEvents"> & {
+	id: string;
 	projectId: string;
 	runId: string;
 	label: string;
@@ -642,7 +743,7 @@ type RunLogProps = Pick<RunningApi, "openEvents"> & {
 /** The run's log, the last lines as they arrive, kept scrolled to the end
  * unless the owner has scrolled up, with "Jump to latest" then. A line the
  * panel already has, after the stream opened again, is shown once. */
-function RunLog({ projectId, runId, label, openEvents }: RunLogProps) {
+function RunLog({ id, projectId, runId, label, openEvents }: RunLogProps) {
 	const [lines, setLines] = useState<LogLine[]>([]);
 	const [following, setFollowing] = useState(true);
 	const scroller = useRef<HTMLDivElement>(null);
@@ -688,7 +789,7 @@ function RunLog({ projectId, runId, label, openEvents }: RunLogProps) {
 	}, [lines, following]);
 
 	return (
-		<div className={logStyles.logFrame}>
+		<div id={id} className={logStyles.logFrame}>
 			<div
 				ref={scroller}
 				className={logStyles.log}

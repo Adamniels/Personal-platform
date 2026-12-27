@@ -35,7 +35,13 @@ import { GitHubLink } from "./projects-link";
 import type { RunAgainApi } from "./run-again";
 import type { LoadRunLog } from "./run-log";
 import type { RunNowApi } from "./run-now";
-import { RUNNING, Running, type RunningApi, useRunning } from "./running";
+import {
+	RUNNING,
+	Running,
+	type RunningApi,
+	useOpenLogs,
+	useRunning,
+} from "./running";
 import type { ProjectSchedules } from "./schedules";
 import {
 	cardAt,
@@ -599,6 +605,9 @@ function Frame({
 	const [status, reload] = useStatus(loadStatus);
 	const listed = useWaiting(waiting.loadWaiting);
 	const runs = useRunning(running.loadRunning);
+	// Which logs on Running now are open, kept here while the page is open,
+	// so they stay open when the owner comes back from another page.
+	const logs = useOpenLogs();
 	// The menu's numbers follow the page's, so the two never disagree while
 	// it is open.
 	useNavFollows(listed.data?.count, runs.data?.busy_workers);
@@ -679,6 +688,7 @@ function Frame({
 						now={now}
 						paused={paused.data?.paused}
 						pauseAll={pauseAll}
+						logs={logs}
 						{...running}
 					/>
 				) : current.key === "usage" ? (

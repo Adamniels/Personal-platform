@@ -4258,7 +4258,7 @@ def _running_panel(page: Page, number: int, title: str) -> Locator:
     return page.get_by_role("article", name=f"#{number} {title}")
 
 
-def test_running_now_shows_the_log(
+def test_running_now_opens_and_closes_a_log(
     page: Page,
     invite_code: str,
     base_url: str,
@@ -4378,28 +4378,46 @@ def test_running_now_shows_the_log(
         expect_page_count(page, "/devflow/running", "Running now", 2)
         sharing = _running_panel(page, SHARING, SHARING_TITLE)
         decks = _running_panel(page, DECKS, DECKS_TITLE)
+        # Each run says its card, its project, what is done to it and for how
+        # long; its log and the technical parts are folded, closed.
         expect(sharing.get_by_text("Building")).to_be_visible()
-        expect(sharing.get_by_text("devflow-fake-worker")).to_be_visible()
+        expect(sharing.get_by_text("Personal-platform", exact=True)).to_be_visible()
+        expect(sharing.get_by_text(re.compile(r"^for \d"))).to_be_visible()
+        expect(sharing.get_by_role("log")).to_have_count(0)
+        expect(sharing.get_by_text("devflow-fake-worker")).to_have_count(0)
+        expect(sharing.get_by_role("link", name="Open the card")).to_be_visible()
+        _looks_right(page)
+        capture(page, "running-now")
+
+        # The worker, its id, the model and the tokens are under Technical
+        # details.
+        decks.get_by_role("button", name="Technical details").click()
+        expect(decks.get_by_text("platform-2")).to_be_visible()
+        expect(decks.get_by_text("85 k", exact=True)).to_be_visible()
+        expect(decks.get_by_text("2.1 M", exact=True)).to_be_visible()
+
+        # A log opened shows its lines, and a line the fake's run posts now
+        # arrives while it is open.
+        decks_log = decks.get_by_role("log", name=f"Log of #{DECKS}")
+        decks.get_by_role("button", name="Show the log").click()
+        expect(decks_log.get_by_text("Tests: 12 passed, 1 failed")).to_be_visible()
+        sharing.get_by_role("button", name="Show the log").click()
         sharing_log = sharing.get_by_role("log", name=f"Log of #{SHARING}")
         expect(
             sharing_log.get_by_text("Reading the card and the code it touches.")
         ).to_be_visible()
-        expect(decks.get_by_text("platform-2")).to_be_visible()
-        expect(decks.get_by_text("85 k tokens · 2.1 M cache reads")).to_be_visible()
-        expect(
-            decks.get_by_role("log", name=f"Log of #{DECKS}").get_by_text(
-                "Tests: 12 passed, 1 failed"
-            )
-        ).to_be_visible()
-
-        # A line the fake's run posts now arrives while the page is open.
         log(run, FAKE_WORKER, [line(4, "text", "Writing the failing test first.")])
         expect(
             sharing_log.get_by_text("Writing the failing test first.")
         ).to_be_visible()
-
         _looks_right(page)
-        capture(page, "devflow-running-now")
+        page.evaluate("window.scrollTo(0, 0)")
+        capture(page, "running-now-log")
+
+        # Closed again, the log goes; the other stays open.
+        sharing.get_by_role("button", name="Hide the log").click()
+        expect(sharing.get_by_role("log")).to_have_count(0)
+        expect(decks_log).to_be_visible()
 
         # Stop now asks first; then the panel says it is stopping.
         sharing.get_by_role("button", name="Stop now").click()
@@ -4595,12 +4613,14 @@ def test_next_up_says_why(
     expect(no_worker).to_have_attribute("href", f"/devflow/projects/{fodr}")
     if viewport == "desktop":
         expect(table.get_by_role("columnheader")).to_have_text(
-            ["Card", "Project", "State", "Why it is not running"]
+            ["Card", "Project", "What it waits for"]
         )
     else:
-        # On a phone a list: the card, its project and state, then why.
+        # On a phone a list: the card, its project, then what it waits for.
         expect(table.get_by_role("columnheader")).to_have_text(["Card"])
-        expect(table.get_by_text("fodr · To read").filter(visible=True)).to_be_visible()
+        expect(
+            table.get_by_text("fodr", exact=True).filter(visible=True)
+        ).to_be_visible()
 
     _looks_right(page)
     capture(page, "devflow-next-up")

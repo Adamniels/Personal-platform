@@ -965,67 +965,74 @@ code element and `**bold**` into a strong element, as React elements, and leaves
 written; no Markdown library, and no HTML is ever inserted, see "Text read from a code host is
 data" in `docs/devflow-architecture.md`.
 
-The Running now tab, `src/running.tsx`, shows a panel for each run under way of the owner's
-projects, oldest first, from `GET /devflow/api/running`, see "What it serves". Its tab carries the
-number of busy workers, "Running now 2", the package's `Tabs` count as Needs you's, and none
-when no worker is busy; the list is read as the page loads and every minute for that count, and
-while the tab shows, its stream, `GET /devflow/api/running/events`, keeps it current. The stream's
-list wins over a read that was under way when it came: the read is cancelled and its older answer
-never shown. A panel is an `article` named by what it runs, `#51 Share a plan by link`, in the Card
-rule of `design/DESIGN.md`:
+Running now, `src/running.tsx`, says what the agents do in plain words: a card for each run under
+way of the owner's projects, oldest first, from `GET /devflow/api/running`, see "What it serves".
+The menu's row carries the number of busy workers, "Running now 2", and none when no worker is
+busy; the list is read as the page loads and every minute for that count, and while the page
+shows, its stream, `GET /devflow/api/running/events`, keeps it current. The stream's list wins over
+a read that was under way when it came: the read is cancelled and its older answer never shown. A
+run is an `article` named by what it runs, `#51 Share a plan by link`, in the Card rule of
+`design/DESIGN.md`:
 
-- the project's name as a `Badge`, the card's or the feature's number in the mono font and its
-  title, or "Setting up" for a setup's run and "Checking the recipe" for a check, and a status label
-  with the kind and state in words: "Building", "Checking" once the check runs, "Reviewing",
-  "Fixing, round 2", "Resolving a conflict" or "Reading";
-- in the mono font, the worker's name, the model and the time since the run started, "14 min 5 s",
-  ticking each second; and its tokens so far by the one definition with its cache reads beside
-  them, "120 k tokens · 2.1 M cache reads", see "Jobs";
-- the log, a `role="log"` region named "Log of #51" on a `--surface-2` inset, 13/20, of a fixed
-  height and scrolling inside itself: the last 200 lines as they arrive from the run's log stream,
-  kept scrolled to the end unless the owner has scrolled up, with "Jump to latest" then. `text`
-  lines as text, `tool` lines with the tool's name, the first word, in bold, `tool_result` lines in
+- its title, the card's or the feature's number in the mono font and its title, or "Setting up"
+  for a setup's run and "Checking the recipe" for a check; under it the project's name and, for a
+  card of a feature, the feature's title, "Personal-platform · Find your way around", the run's
+  `feature_title`;
+- what is done to it, a status in words, "Reading", "Building", "Checking" once the check runs,
+  "Reviewing", "Fixing" or "Joining changes", for a conflict, and how long it has run, "for 14 min
+  5 s" in the mono font, ticking each second;
+- two folds side by side, each a button with a chevron and `aria-expanded`, closed as the page
+  opens. "Show the log", "Hide the log" while it is open, opens the log under the folds: a
+  `role="log"` region named "Log of #51" on a `--surface-2` inset, 13/20, of a fixed height and
+  scrolling inside itself, the last 200 lines as they arrive from the run's log stream, kept
+  scrolled to the end unless the owner has scrolled up, with "Jump to latest" then. `text` lines
+  as text, `tool` lines with the tool's name, the first word, in bold, `tool_result` lines in
   `--text-3`, and `check` and `system` lines in the mono face. Every line is text, never HTML, as
   every text from a worker is. A line the panel already has, after its stream opened again, is
-  shown once;
-- "Open card", a link to the card's or the feature's page, none for a setup's run or a check, and
-  "Stop now", which opens a `Dialog`, "Stop this run?", "What it did is kept on its branch, and it
-  waits for you.", and posts to the stop route, see "Stopping a run" under "Jobs". The panel then
-  says "Stopping…" in place of its state, as it does for any run the list says is marked to stop,
-  until the run ends and its panel goes.
+  shown once. The log's stream opens as the log opens and is closed as it closes, so no stream of
+  a closed log is open; which logs are open is remembered while the page is open, by the frame, so
+  one left open is open again when the owner comes back from another page of Dev flow, and
+  forgotten on a reload. "Technical details" beside it opens the worker's name and id, the model,
+  "None" for a check, a fix's round, and its tokens so far by the one definition with its cache
+  reads, "120 k" and "2.1 M", see "Jobs", each a label and its value in the mono font;
+- "Open the card", a link to the card's page, or "Open the feature" for a feature's run, none for
+  a setup's run or a check, and "Stop now", which opens a `Dialog`, "Stop this run?", "What it did
+  is kept on its branch, and it waits for you.", and posts to the stop route, see "Stopping a run"
+  under "Jobs". The panel then says "Stopping…" in place of its state, as it does for any run the
+  list says is marked to stop, until the run ends and its panel goes.
 
 With nothing running, the `EmptyState` "Nothing is running", "Your workers are waiting for work."
 
-Under the panels, or the empty state, "Next up" lists the cards that come next, the list's `next`,
+Under the runs, or the empty state, "Next up" lists the cards that come next, the list's `next`,
 in the order work starts, in an `article` of its own in the Table rule of `design/DESIGN.md`, its
 label "Next up" with the count of every card next, `next` and `next_more` together, in the mono
 font, as the cards on their own on a project's page carry theirs. Its `Table`, named "Next up", has
-four columns on a wide screen: Card, the number in the mono font and the title, a link to the card's
-page; Project; State, a `Badge` in words, "Queued", "To read" for a queued card whose reading is due,
-"To review" or "To fix"; and "Why it is not running", the sentence of the reason the one rule gives
-the card, see "Jobs", as a link where the reason has a place to act: the card it waits for, when that
-is a card of the project, "Needs you", the project's page, or the Projects tab, whose
+three columns on a wide screen: Card, the number in the mono font and the title, a link to the
+card's page; Project; and "What it waits for", the sentence of the reason the one rule gives the
+card, see "Jobs", as a link where the reason has a place to act: the card it waits for, when that
+is a card of the project, "Needs you", the project's page, or the Projects page, whose
 Connections hold the Claude login. Outside its project's schedule the sentence, "Outside its
 schedule, runs again <day time>" or "No schedule is on", is said and not linked, since it says when
 rather than what to do; after it a secondary "Run now anyway", on a line of its own, runs the card's
 feature, or the card when it is on its own, outside the schedule, see "Schedules" under "Jobs", with
 the toast "Running #<n> outside the schedule" and the list read again, or the refusal in an error
 toast; and "Edit schedules" after that links the settings page's card. A card that runs as soon as a worker asks has no reason and says
-"Next to start". On a phone it is a list: the last three columns are priority 3, and the Card cell
-holds the project and the state on a mono line under the title, "fodr · To read", and the reason
-under that. Past 50 cards, "and 7 more" under the table; with none, "Nothing waits to run." in its
-place. It is part of the list and its stream, so a reason that changes is shown within 2 seconds.
+"Next to start". On a phone it is a list: the last two columns are priority 3, and the Card cell
+holds the project on a mono line under the title, "fodr", and the reason under that. Past 50
+cards, "and 7 more" under the table; with none, "Nothing waits to run." in its place. It is part
+of the list and its stream, so a reason that changes is shown within 2 seconds.
 
 A stream is the browser's `EventSource`, `src/events.ts`, which sends the session cookie, opens the
 stream again by itself when it closes, and takes up a log from its `Last-Event-ID`. A stream it
 cannot open again, a `401` once the session's token has run out among them, has the list read once
 through `src/api/client.ts`, which refreshes the session, and is opened again 2 seconds later.
-The tab's header holds the package's `Switch` "Pause everything", "Nothing new starts in any
-project; runs under way finish.", on the right on a wide screen and across the column on phone,
-shown once `GET /devflow/api/paused` answered: on, it pauses every project of the owner, and off it
-continues them, `PUT /devflow/api/paused`, after which whether everything is paused and the list
-are read again; one that fails says so as a toast. While it is on, the strip under the heading
-says so on every tab, see above.
+Last on the page, under "Next up", the package's `Switch` "Pause everything", with its line of
+explanation, "Nothing new starts in any project; runs under way finish.", as wide as that line
+needs on a wide screen and across the column on phone, shown once `GET /devflow/api/paused`
+answered: on, it pauses every project of the owner, and off it continues them,
+`PUT /devflow/api/paused`, after which whether everything is paused and the list are read again;
+one that fails says so as a toast. While it is on, the strip under the heading says so on every
+page, see above.
 
 ### Usage and history
 
@@ -5402,7 +5409,8 @@ the caller's projects, oldest first, each with `run_id`, `project_id` and `proje
 `worker_id` and `worker_name`, the name it said hello with, `kind`, `state`, `running` or `checking`
 once its check runs, `stopping`, true once the owner marked it to stop, `card_number` or
 `feature_number` and `title`, the card's or the feature's as last read, null for a setup's run or a
-check, `fix_round`, `model`, the model its job was handed out with, null for a check, `started_at`,
+check, `feature_title`, for a card of a feature the feature's title as last read and null otherwise,
+`fix_round`, `model`, the model its job was handed out with, null for a check, `started_at`,
 `tokens` so far and `cache_reads` so far; `busy_workers`, how many workers hold them; and `next` and
 `next_more`, "Next up", below. A token is
 `input_tokens + cache_creation_input_tokens + output_tokens`, a missing figure counted as 0, the one
