@@ -106,8 +106,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What waits, for the front page
-         * @description Read from what Dev flow stored and never from GitHub. waiting, everything count of GET /devflow/api/waiting counts but the stopped projects and an expired link, so waiting and stopped together are that count, less the link; stopped, the caller's projects stopped because something landed on their default branch that Dev flow did not put there; projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.
+         * What needs the caller, for the front page
+         * @description Read from what Dev flow stored and never from GitHub. needs: count, the count of GET /devflow/api/waiting, the number the menu says, and first, at most its first three items in the order Needs you draws them, each with kind, one of merge, waits, questions, decision, step, stopped, project_stopped, project_failing, budget, refused, setup, setup_stopped, setup_failed and merged_decision, a name and never words to show; title, as the code host or an agent gave it, or the repository's full name for an item of a whole project; project, the repository's name; feature, its feature's title, or null for an item of no feature or one whose feature the list does not name; and path, its page under Needs you, /devflow?item=<key>. projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.
          */
         get: operations["getDisplay"];
         put?: never;
@@ -1952,14 +1952,23 @@ export interface components {
         };
         DisplayData: {
             claude_login: components["schemas"]["ClaudeLoginState"];
+            needs: components["schemas"]["DisplayNeeds"];
             needs_relink: boolean;
             /** Format: int32 */
             projects: number;
             stale: boolean;
+        };
+        DisplayNeed: {
+            feature: null | string;
+            kind: string;
+            path: string;
+            project: string;
+            title: string;
+        };
+        DisplayNeeds: {
             /** Format: int32 */
-            stopped: number;
-            /** Format: int32 */
-            waiting: number;
+            count: number;
+            first: components["schemas"]["DisplayNeed"][];
         };
         EnrollAnswer: {
             key: string;

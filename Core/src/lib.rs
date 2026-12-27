@@ -38,7 +38,7 @@ pub mod verifier;
 
 use axum::extract::{FromRef, State};
 use axum::{Router, routing::get};
-use cards::Card;
+use cards::{Card, Home};
 use issuer::Issuer;
 use origin::PublicOrigin;
 use registry::Registry;
@@ -183,6 +183,7 @@ pub fn app(state: AppState, origin: PublicOrigin) -> Router {
     let routes = Router::new()
         .route("/", get(root))
         .route("/assets/core.css", get(pages::stylesheet))
+        .route("/assets/home.js", get(pages::home_script))
         .merge(jwks::routes())
         .merge(nav::routes())
         .merge(registration::routes())
@@ -245,9 +246,10 @@ async fn connect_database() -> Result<PgPool, Box<dyn Error>> {
 #[derive(askama::Template)]
 #[template(path = "front.html")]
 struct FrontPage {
-    cards: Vec<Card>,
+    home: Home,
     now: OffsetDateTime,
-    /// The backup line, None when `CORE_BACKUP_STATUS_FILE` is unset.
+    /// The backup line while it needs the owner; None when it does not, or
+    /// when `CORE_BACKUP_STATUS_FILE` is unset. Settings says it always.
     backup: Option<backup_status::BackupLine>,
 }
 
@@ -266,9 +268,11 @@ async fn root(State(state): State<AppState>, session: session::Session) -> pages
     )
     .await;
     let now = OffsetDateTime::now_utc();
-    let backup = backup_status::line_of(state.backup_status_file.as_deref(), now).await;
+    let backup = backup_status::line_of(state.backup_status_file.as_deref(), now)
+        .await
+        .filter(|line| line.attention);
     pages::Page(FrontPage {
-        cards: fetched.into_iter().map(Card::from_fetched).collect(),
+        home: Home::of(fetched),
         now,
         backup,
     })
@@ -394,7 +398,10 @@ mod tests {
 
     fn render(card: ReviewCard) -> String {
         FrontPage {
-            cards: vec![Card::Review(card)],
+            home: Home {
+                review: Some(Card::Review(card)),
+                ..Home::default()
+            },
             now: now(),
             backup: None,
         }
@@ -415,23 +422,16 @@ mod tests {
             due_now: 12,
             due_today: 18,
             next_due_at: Some(now() + time::Duration::hours(1)),
-            decks: vec![
-                deck("Networks", 1),
-                deck("Real Time Systems", 6),
-                deck("<b>Concurrent</b> Algorithms", 4),
-                deck("Compilers", 1),
-            ],
+            decks: vec![deck("Real Time Systems", 6), deck("Compilers", 6)],
         });
 
-        // The header: the title as plain text, and the arrow link that
-        // opens review where the title used to.
+        // The header: the title as plain text, and no arrow; the menu and
+        // Start review open review.
         assert!(
-            body.contains(
-                r#"<header><h2>Review</h2><a class="open" href="/review" aria-label="Open Review">"#
-            ),
+            body.contains(r#"<header><h2 id="review-title">Review</h2></header>"#),
             "{body}"
         );
-        assert!(!body.contains(r#"<a href="/review">Review</a>"#), "{body}");
+        assert!(!body.contains(r#"class="open""#), "{body}");
         // The key fact: the count, then its words beside it.
         assert!(
             body.contains(
@@ -440,26 +440,21 @@ mod tests {
             "{body}"
         );
         assert!(body.contains("6 more later today"), "{body}");
-        // Up to three decks with the most due, ties by name: Compilers
-        // before Networks, which is left out.
-        let real_time = body.find("Real Time Systems").unwrap();
-        let concurrent = body.find("Concurrent").unwrap();
-        let compilers = body.find("Compilers").unwrap();
-        assert!(real_time < concurrent && concurrent < compilers, "{body}");
-        assert!(!body.contains("Networks"), "{body}");
-        // Every value escaped.
-        assert!(!body.contains("<b>"), "{body}");
+        // The list of decks has gone from Home.
+        assert!(!body.contains("Real Time Systems"), "{body}");
+        assert!(!body.contains("Compilers"), "{body}");
         assert!(
-            body.contains("&#60;b&#62;Concurrent&#60;/b&#62; Algorithms"),
+            body.contains(r#"<a class="action primary" href="/review">Start review</a>"#),
             "{body}"
         );
         assert!(
-            body.contains(r#"<a class="action primary" href="/review">Start review</a>"#),
+            body.contains(r#"<article class="card review needs-you""#),
             "{body}"
         );
         // Something due is not nothing due.
         assert!(!body.contains("Nothing due"), "{body}");
         assert!(!body.contains("Next in"), "{body}");
+        assert!(!body.contains("disabled"), "{body}");
 
         // Nothing later today says nothing about it.
         let body = render(ReviewCard {
@@ -484,13 +479,8 @@ mod tests {
             decks: vec![],
         });
 
-        // Nothing due is one line with no number, under the same header.
-        assert!(
-            body.contains(
-                r#"<header><h2>Review</h2><a class="open" href="/review" aria-label="Open Review">"#
-            ),
-            "{body}"
-        );
+        // Nothing due is one line with no number, and Start review is there,
+        // disabled.
         assert!(
             body.contains(r#"<p class="key-fact">Nothing due</p>"#),
             "{body}"
@@ -498,7 +488,12 @@ mod tests {
         assert!(!body.contains(r#"class="count""#), "{body}");
         assert!(body.contains("Next in 3 hours"), "{body}");
         assert!(!body.contains("due now"), "{body}");
-        assert!(!body.contains("Start review"), "{body}");
+        assert!(
+            body.contains(r#"<button class="action" type="button" disabled>Start review</button>"#),
+            "{body}"
+        );
+        assert!(!body.contains(r#"href="/review""#), "{body}");
+        assert!(!body.contains("needs-you"), "{body}");
         assert!(!body.contains("No cards yet"), "{body}");
 
         // With no card scheduled at all, there are no cards yet.
@@ -510,10 +505,7 @@ mod tests {
         });
         assert!(body.contains("Nothing due"), "{body}");
         assert!(body.contains("No cards yet"), "{body}");
-        assert!(
-            body.contains(r#"<a class="action" href="/review/cards">Add cards</a>"#),
-            "{body}"
-        );
+        assert!(body.contains("disabled>Start review"), "{body}");
         assert!(!body.contains("Next in"), "{body}");
     }
 }

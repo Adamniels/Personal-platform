@@ -100,7 +100,7 @@ public sealed class QuestionsTests
             asked["questions"]!.AsArray().Select(question => ((string)question!["question"]!, (string)question["recommendation"]!, (string)question["why"]!)));
         Assert.Equal((int)before!["count"]! + 1, (int)list["count"]!);
         Assert.True((bool)(await Built.Get(jobs, "/devflow/api/attention")).Body!["attention"]!);
-        Assert.Equal((int)display!["waiting"]! + 1, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["waiting"]!);
+        Assert.Equal((int)display!["needs"]!["count"]! + 1, (int)(await Built.Get(jobs, "/devflow/api/display")).Body!["needs"]!["count"]!);
 
         // Its page says it waits for the answers, and shows the recommendations, not yet answers.
         var story = (await Story(jobs, 1))["reading"]!;

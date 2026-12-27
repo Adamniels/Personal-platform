@@ -307,9 +307,40 @@ input[aria-invalid="true"] {
   inset: -14px 0;
 }
 
-/* At most three rows of a label and its value: plain rows 36px high, a
-   line under each, the label in secondary text and the value in mono. */
-.card .rows {
+/* Home: the title, then its one line, how many things need the person,
+   close under it, and the page below. */
+.home > h1:has(+ .lede) {
+  margin-bottom: var(--space-1);
+}
+
+.home > .lede {
+  margin-bottom: var(--space-6);
+}
+
+/* The first row: "Needs you", wide, and "Review", narrow, beside it; one
+   column on phone, Needs you first. A placeholder takes its feature's
+   place. Later rows go under it. */
+.home-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.home-row + .cards {
+  margin-top: var(--space-4);
+}
+
+@media (max-width: 639.98px) {
+  .home-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* What needs the person: at most three rows, each its title, what and
+   where under it, and the one word on the right, the whole row the link
+   to its page, at least 56px high, a line between rows. */
+.needs-list {
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -317,27 +348,52 @@ input[aria-invalid="true"] {
   list-style: none;
 }
 
-.card .rows li {
+.needs-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.needs-list .need {
   box-sizing: border-box;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title word"
+    "what word";
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 36px;
-  border-bottom: 1px solid var(--border);
+  column-gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-2);
+  margin: 0 calc(-1 * var(--space-2));
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
 }
 
-.card .rows .name {
+.needs-list a.need:hover {
+  background: var(--surface-2);
+}
+
+.needs-list .title {
+  grid-area: title;
   min-width: 0;
+  font-weight: 500;
   overflow-wrap: anywhere;
-  color: var(--text-2);
 }
 
-.card .rows .number {
-  font-family: var(--font-mono);
-  font-size: var(--text-mono-size);
-  line-height: var(--text-mono-line);
-  font-variant-numeric: tabular-nums;
+.needs-list .what {
+  grid-area: what;
+  min-width: 0;
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.needs-list .word {
+  grid-area: word;
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  font-weight: 600;
   color: var(--text);
 }
 
@@ -376,6 +432,16 @@ input[aria-invalid="true"] {
 .card .action.primary:hover {
   background: var(--accent);
   color: var(--on-accent);
+}
+
+/* The action while there is nothing to do, such as Start review with
+   nothing due: a button that is there and disabled, in faint text. Through
+   .page, to beat the core's rule for its other buttons. */
+.page .card button.action:disabled {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-3);
+  cursor: not-allowed;
 }
 
 /* The empty state rule: a feature that could not be shown, or a front page

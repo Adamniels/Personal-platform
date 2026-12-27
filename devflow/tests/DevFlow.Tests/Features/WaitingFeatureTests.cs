@@ -53,7 +53,7 @@ public sealed class WaitingFeatureTests
         var (_, attention) = await Built.Get(jobs, "/devflow/api/attention");
         Assert.True((bool)attention!["attention"]!);
         var (_, display) = await Built.Get(jobs, "/devflow/api/display");
-        Assert.Equal(2, (int)display!["waiting"]!);
+        Assert.Equal(2, (int)display!["needs"]!["count"]!);
 
         // Answered "Fine as it is" on the feature's page, it has none left to answer.
         var (_, story) = await Built.Get(jobs, FeaturePage.PathOf(jobs.Project));

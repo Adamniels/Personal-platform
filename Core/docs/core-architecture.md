@@ -602,7 +602,7 @@ a feature exposes, the scopes it requests, has no consumer yet. It belongs to th
 platform with several features, and writing it before either exists would be guessing.
 
 The file is `infra/features.toml`, one `[[feature]]` table per feature in the order the menu and
-the front page show them, Dev flow, Review and Canary today, with the keys `name`, `prefix`,
+Home asks them, Dev flow, Review and Canary today, with the keys `name`, `prefix`,
 `upstream` and the optional `display`, `icon`, `attention`, `sections` and `menu`. The comment at its top
 gives the rule for each; the core checks them, along with unique names and prefixes, and refuses
 an unknown key, so a typo cannot silently drop a setting. The core reads the file from
@@ -618,7 +618,8 @@ list of `{ name, path }`, each name not empty and each path the feature's prefix
 it, which `/api/nav` passes as the feature's `sections`, left out when there are none; the
 feature's frontend keeps the same list for its own pages, in its `sections.ts`. `menu`, true when
 left out, is false for a feature reached another way, as Canary, a technical check, is from the
-settings page: `/api/nav` leaves such a feature out, and the front page still shows its card. The
+settings page: `/api/nav` leaves such a feature out. Canary names no `display` either, so Home
+never asks it. The
 rules and the loading are in `src/registry.rs`.
 
 The cost is that adding or disabling a feature needs a restart, which is consistent with the core
@@ -664,10 +665,18 @@ use the component package in `design/ui/`: they follow the same written rules in
 `design/DESIGN.md` with plain classes. A form sits in a card, centred and at most 26rem wide, its
 submit button is the primary button and any other button secondary. A refused form names the
 field it is about, which is marked `aria-invalid` and shows the message under it, starting with
-"Error". The front page uses the row of cards from section 2, with a feature that could not be
-reached as the empty state. A card's first child is a `header` holding its title, an `h2` in the
-label style rather than a link, and on its right `a.open`, the arrow link that opens the feature,
-named "Open" and the feature's name. The checks every page shares, in `e2e/look.py`, run on each
+"Error". Home, `templates/front.html`, is the title "Home" and one line under it, how many things
+need the person, "3 things need you." or "Nothing needs you right now.", then a row of two cards,
+`.home-row`: "Needs you", wide, in the needs you outline while anything needs the person, and
+"Review", narrow, one column on a phone; later rows go under it. Needs you lists at most three
+things by name, each a row that links to its page under Dev flow's Needs you, its title, what it
+is and where, and the one word on the right, then "Open the whole list"; with none, "Everything is
+done. New things show up here and as a number in the menu." The lines for a stale picture, an
+expired GitHub link and a Claude login that is due stand under it. Review says how many cards are
+due and offers "Start review", the page's one primary, there and disabled with "Nothing due" and
+when the next one comes otherwise. A feature that could not be shown is the empty state in its own
+place, the rest of the page as it is. A card's first child is a `header` holding its title, an
+`h2` in the label style rather than a link. The checks every page shares, in `e2e/look.py`, run on each
 of these pages, see "The look checks" in `e2e/README.md`.
 
 **The settings page, `/settings`,** is the account and the platform's own state on one page,
@@ -685,6 +694,13 @@ Settings on them, and start with the path PageHeader draws, "Settings / Change p
 `page-path` look of `design/page.css`, since these pages have no React.
 
 **Styling has no build step either**, just that stylesheet and the design files.
+
+**Home has one small script, `/assets/home.js`**, served by the core from `assets/home.js` as the
+stylesheet is, with its validator. Home is as fresh as its last load, so the script loads it anew
+when the page becomes visible again more than a minute after it was drawn, and when the browser
+brings it back from its cache by the back button after that long. It never reloads while the person
+looks at it, so nothing moves under them, and it does nothing else: no framework, and the page
+works without it.
 
 **Where this stops being the right tool**, written down now so it is recognised rather than
 discovered. It holds while the front page is something you read and click through. The moment you
@@ -766,34 +782,41 @@ logged once with the feature's name and the reason, never the token, and the use
 placeholder whatever the reason. The fetching is `display::fetch_all` in `src/display.rs`, with
 the deadline, `DISPLAY_DEADLINE`, as a parameter so the tests can pass a short one.
 
-**Canary, review and Dev flow are the features on the page.** Canary was the first, proving the
-pattern; review's card is how review comes to the owner, the count due now and its decks, and Dev
-flow's is how what waits for him there does, the pull requests waiting and stopped, with a line
-when its picture is stale, his GitHub link has expired, or his Claude login is due or has run
-out, each until a notifications service exists. A feature's card is two pieces of the core: a type in `src/cards.rs` that its display data
-deserialises into, `CanaryCard`, `ReviewCard` and `DevFlowCard`, and its
-branch of `templates/front.html` that renders it. `Card::from_fetched` picks the type by the feature's registry prefix, which is
-unique, rather than by its name. A type refuses any other shape, an unknown field included, and
+**Dev flow and review are the features on Home.** Dev flow's data is "Needs you": `needs`, the
+count of what needs the person, the one number the menu says too, and the first three items of
+its list in the list's order, each a `kind` from a fixed list, its title, project, feature and the
+`path` of its page, with the flags for a stale picture, an expired link and the Claude login. A
+kind is a name, never words to show: the core writes what it is and the word on the right,
+`NeedKind` in `src/cards.rs`, and a kind it does not know makes the data not fit, so the
+placeholder, until both sides learn it. A path not under `/devflow` is drawn without a link, so a
+feature can only send the person to its own pages. Review's card is how review comes to the owner,
+the count due now. Canary, the first, which proved the pattern, has left Home: its display endpoint
+and fixture stay, as the proof that another language can do it, and the registry no longer names
+it. A feature's card is two pieces of the core: a type in `src/cards.rs` that its display data
+deserialises into, `ReviewCard` and `DevFlowCard`, and its branch of `templates/front.html` that
+renders it. `Card::from_fetched` picks the type by the feature's registry prefix, which is
+unique, rather than by its name, and `Home::of` puts each in its place by the same prefix. A type refuses any other shape, an unknown field included, and
 only a JSON object reads at all, since serde would otherwise fill a struct from an array by
 position. Every value goes through askama's escaping; nothing a feature sends is marked safe.
 
 **A feature without a card gets the placeholder too.** Data that does not fit its type, and a
 feature with a display endpoint the core has no card for, show the same muted card as a feature
-that could not be reached, with the registry's name and "could not be reached". Visible beats
-vanished in all three, for the reason above, and the log says which it was. The page asks again on
-every load and caches nothing.
+that could not be reached, with the registry's name and "could not be reached", Dev flow's and
+review's in their own place and any other in a row under them. Visible beats vanished in all
+three, for the reason above, and the log says which it was. The page asks again on every load and
+caches nothing.
 
 ## The backup line on the front page
 
 The hosted copy's backup job writes a status file after every attempt, see "Backups" in
-`infra/hosted/README.md`. The front page ends with one quiet line saying when the last backup
+`infra/hosted/README.md`. The settings page has one quiet line saying when the last backup
 succeeded, "Last backup 5 hours ago", with the exact time in UTC in the element's `title`. It turns
-amber, led by the status dot, when the backup needs the owner: the last success is more than 26
+amber, led by the status dot, when the backup needs the owner, and then Home has it too, last: the last success is more than 26
 hours old, the last attempt failed, none has succeeded yet, or the file cannot be read. The
 platform has no notifications yet, so this line is how a backup that silently stopped gets seen,
 the next time the platform is opened. An alert waits for the notifications service.
-The settings page shows the same line in its System card, see "The settings page" above; the front
-page keeps it until Home is rebuilt.
+The line is in the settings page's System card, see "The settings page" above, and Home shows it
+only while it needs the owner, since a fine backup is nothing to act on.
 
 **What it reads.** `CORE_BACKUP_STATUS_FILE`, an absolute path, is the file; the hosted compose file
 mounts the job's volume read only into the core and sets it to `/status/backup.json`. Unset, which

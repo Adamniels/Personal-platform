@@ -233,12 +233,11 @@ public sealed class NeedsYouTests
         Assert.Equal(3, (int)list["count"]!);
     }
 
-    [Fact]
-    public async Task The_list_the_attention_the_display_and_the_board_agree()
+    /// <summary>A feature: 11 my step, first, so it can be done now; 12 built with two decisions for
+    /// me, its pull request waiting for my merge; 13 stopped. Five things need me.</summary>
+    private static async Task<Jobs.Jobs> FiveThings()
     {
-        // A feature: 11 my step, first, so it can be done now; 12 built with two decisions for me,
-        // its pull request waiting for my merge; 13 stopped.
-        await using var jobs = await Feature([(11, "Rotate the keys"), (12, "Read the sub-issues"), (13, "Show each feature")], 11);
+        var jobs = await Feature([(11, "Rotate the keys"), (12, "Read the sub-issues"), (13, "Show each feature")], 11);
         await Merged.Waits(jobs, "always");
         await FeatureJobs.FirstCommit(jobs);
         var report = Built.Report();
@@ -256,6 +255,13 @@ public sealed class NeedsYouTests
         Merged.Ci(jobs, (string)built["head_commit"]!, Merged.GreenRuns, Merged.GreenStatuses);
         await Built.Review(jobs, Built.Verdict("approve"));
         await FeatureJobs.SetState(jobs, 13, "stopped");
+        return jobs;
+    }
+
+    [Fact]
+    public async Task The_list_the_attention_the_display_and_the_board_agree()
+    {
+        await using var jobs = await FiveThings();
 
         var list = await Waiting(jobs);
         Assert.Equal([12], Numbers(list, "cards"));
@@ -268,9 +274,53 @@ public sealed class NeedsYouTests
         var attention = await Get(jobs, "/devflow/api/attention");
         Assert.Equal(5, (int)attention["counts"]!["/devflow"]!);
         var display = await Get(jobs, "/devflow/api/display");
-        Assert.Equal(5, (int)display["waiting"]! + (int)display["stopped"]!);
+        Assert.Equal(5, (int)display["needs"]!["count"]!);
         Assert.Equal(5, NeedsYou(await Board(jobs)));
         var project = Assert.Single((await Get(jobs, "/devflow/api/projects"))["projects"]!.AsArray())!;
         Assert.Equal(5, (int)project["summary"]!["cards"]!["needs_you"]!);
+    }
+
+    [Fact]
+    public async Task The_display_sends_the_first_three_and_the_count_of_all()
+    {
+        await using var jobs = await FiveThings();
+        var list = await Waiting(jobs);
+        var card = list["cards"]![0]!;
+        var name = (string)card["project_name"]!;
+        // The list's decisions oldest first, as Needs you draws them; both ended in the one run.
+        var decisions = list["feature_decisions"]!.AsArray()
+            .OrderBy(each => DateTimeOffset.Parse((string)each!["at"]!, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds())
+            .ToList();
+        static string Heading(JsonNode decision) =>
+            string.IsNullOrWhiteSpace((string?)decision["question"]) ? (string)decision["chosen"]! : (string)decision["question"]!;
+        string DecisionPath(JsonNode decision) =>
+            $"/devflow?item=decision/{jobs.Project}/{(int)decision["card_number"]!}/{(string)decision["run_id"]!}/{(int)decision["position"]!}";
+
+        var needs = (await Get(jobs, "/devflow/api/display"))["needs"]!;
+
+        // The count of all five, and the first three in the list's order: the card to merge, then
+        // its two decisions; the step and the stopped card come after, and are not sent.
+        Assert.Equal((int)list["count"]!, (int)needs["count"]!);
+        JsonArray expected =
+        [
+            new JsonObject
+            {
+                ["kind"] = "merge",
+                ["title"] = "Read the sub-issues",
+                ["project"] = name,
+                ["feature"] = null,
+                ["path"] = $"/devflow?item=card/{jobs.Project}/12",
+            },
+            .. decisions.Take(2).Select(decision => (JsonNode)new JsonObject
+            {
+                ["kind"] = "decision",
+                ["title"] = Heading(decision!),
+                ["project"] = name,
+                ["feature"] = (string)decision!["feature_title"]!,
+                ["path"] = DecisionPath(decision),
+            }),
+        ];
+        Assert.True(JsonNode.DeepEquals(expected, needs["first"]), needs["first"]!.ToJsonString());
+        Assert.Contains("Should the count be shown in words?", needs["first"]!.AsArray().Select(each => (string)each!["title"]!));
     }
 }

@@ -1,7 +1,7 @@
-//! The front page, composed on the server from every feature's display data:
-//! a card for a feature the core has one for, and a visible placeholder for
-//! one that could not be reached, sent the wrong data or has no card, all
-//! within the display deadline. Through the real router, with a registry
+//! Home, composed on the server from every feature's display data: what
+//! needs the person from Dev flow and the review beside it, each in its place
+//! or a visible placeholder there for a feature that could not be reached,
+//! sent the wrong data or has no card, all within the display deadline. Through the real router, with a registry
 //! pointing at stub features. See "What a feature exposes for the front
 //! page" in docs/core-architecture.md.
 
@@ -28,13 +28,13 @@ const DEADLINE: Duration = Duration::from_millis(200);
 // rendering, on a loaded CI runner.
 const MARGIN: Duration = Duration::from_millis(150);
 
-// Canary's data, as contracts/display/canary.json has it.
-fn canary_data() -> Value {
+// Review's data, as contracts/display/review.json has it.
+fn review_data() -> Value {
     json!({
-        "account_id": "01900000-0000-7000-8000-000000000001",
-        "token_expires_at": 1_800_001_800,
-        "key_id": "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k",
-        "python_version": "3.14.0",
+        "due_now": 12,
+        "due_today": 18,
+        "next_due_at": "2026-11-14T07:30:00Z",
+        "decks": [{ "name": "Real Time Systems", "due_now": 8 }],
     })
 }
 
@@ -105,83 +105,301 @@ fn json_response(body: Value) -> Response {
     axum::Json(body).into_response()
 }
 
-#[tokio::test]
-async fn the_front_page_renders_canarys_card() {
-    let db = common::TestDb::new().await;
-    let (canary, seen) = stub(|| json_response(canary_data())).await;
-    let (addr, token, _) = serve(&db, &entry("Canary", "/canary", canary)).await;
+// Dev flow's data, as contracts/display/devflow.json has it, with `count`
+// and the items given.
+fn devflow_data(count: u32, first: Value) -> Value {
+    json!({
+        "needs": { "count": count, "first": first },
+        "projects": 1,
+        "stale": false,
+        "needs_relink": false,
+        "claude_login": "ok",
+    })
+}
 
+fn item(kind: &str, title: &str, feature: Option<&str>, path: &str) -> Value {
+    json!({
+        "kind": kind,
+        "title": title,
+        "project": "platform",
+        "feature": feature,
+        "path": path,
+    })
+}
+
+// Review and Dev flow both on Home, each answering with its data.
+async fn home(db: &common::TestDb, devflow: Value, review: Value) -> String {
+    let (devflow, _) = stub(move || json_response(devflow.clone())).await;
+    let (review, _) = stub(move || json_response(review.clone())).await;
+    let registry = entry("Dev flow", "/devflow", devflow) + &entry("Review", "/review", review);
+    let (addr, token, _) = serve(db, &registry).await;
     let (status, body, _) = front_page(addr, &token).await;
-
     assert_eq!(status, 200, "{body}");
-    // The header: the title as plain text, and the arrow link that opens
-    // canary where the title used to.
-    assert!(
-        body.contains(
-            r#"<header><h2>Canary</h2><a class="open" href="/canary" aria-label="Open Canary">"#
-        ),
-        "{body}"
-    );
-    assert!(!body.contains(r#"<a href="/canary">Canary</a>"#), "{body}");
-    assert!(
-        body.contains("01900000-0000-7000-8000-000000000001"),
-        "{body}"
-    );
-    assert!(
-        body.contains("Verified your token in Python 3.14.0"),
-        "{body}"
-    );
-    // 1 800 001 800 seconds is 2027-01-15 08:30:00 UTC.
-    assert!(body.contains("Token valid until 08:30 UTC"), "{body}");
-    assert!(body.contains("kPrK_qmx"), "{body}");
-    assert!(!body.contains("kPrK_qmxV"), "only eight characters: {body}");
-    assert!(!body.contains("could not be reached"), "{body}");
+    body
+}
 
-    let seen = seen.lock().unwrap().clone();
-    assert_eq!(seen.len(), 1, "canary was called once");
-    assert_eq!(
-        seen[0].get(header::AUTHORIZATION).unwrap(),
-        &format!("Bearer {token}")
+// One element of the page, from its opening tag to its end, which must not
+// nest another of its kind.
+fn piece<'a>(body: &'a str, start: &str, end: &str) -> &'a str {
+    let at = body
+        .find(start)
+        .unwrap_or_else(|| panic!("no {start}: {body}"));
+    let to = at + body[at..].find(end).unwrap() + end.len();
+    &body[at..to]
+}
+
+fn needs_card(body: &str) -> &str {
+    piece(body, r#"<article class="card needs"#, "</article>")
+}
+
+fn review_card(body: &str) -> &str {
+    piece(body, r#"<article class="card review"#, "</article>")
+}
+
+const DEVFLOW_PLACEHOLDER: &str = r#"<article class="card unavailable"><h2>Dev flow</h2><p>Dev flow could not be reached.</p></article>"#;
+const REVIEW_PLACEHOLDER: &str = r#"<article class="card unavailable"><h2>Review</h2><p>Review could not be reached.</p></article>"#;
+
+#[tokio::test]
+async fn home_lists_what_needs_the_person_and_links_to_each() {
+    let db = common::TestDb::new().await;
+    let first = json!([
+        item(
+            "merge",
+            "Show the habits list",
+            None,
+            "/devflow?item=card/p/42"
+        ),
+        item(
+            "decision",
+            "Should the count be shown in words?",
+            Some("Find your way around"),
+            "/devflow?item=decision/p/717/r/0"
+        ),
+        item("step", "Rotate the keys", None, "/devflow?item=step/p/11"),
+        item(
+            "stopped",
+            "A fourth, never shown",
+            None,
+            "/devflow?item=card/p/9"
+        ),
+    ]);
+
+    let body = home(&db, devflow_data(5, first), review_data()).await;
+
+    // The title, and the one line under it, the count of all.
+    assert!(
+        body.contains("<h1>Home</h1>\n<p class=\"lede\">5 things need you.</p>"),
+        "{body}"
+    );
+    // Needs you, wide, in the outline, then Review, narrow, in one row.
+    let row = body.find(r#"<div class="home-row">"#).expect(&body);
+    let needs = body
+        .find(r#"<article class="card needs needs-you""#)
+        .expect(&body);
+    let review = body.find(r#"<article class="card review"#).expect(&body);
+    assert!(row < needs && needs < review, "{body}");
+    let card = needs_card(&body);
+    assert!(
+        card.contains(r#"<h2 id="needs-title">Needs you</h2>"#),
+        "{card}"
+    );
+    // At most three rows, in the order sent, each its title, what and where,
+    // and the one word on the right, a link to its page.
+    assert_eq!(card.matches("<li>").count(), 3, "{card}");
+    for (href, title, what, word) in [
+        (
+            "/devflow?item=card/p/42",
+            "Show the habits list",
+            "Ready to merge · platform",
+            "Merge",
+        ),
+        (
+            "/devflow?item=decision/p/717/r/0",
+            "Should the count be shown in words?",
+            "Decision · Find your way around · platform",
+            "Decide",
+        ),
+        (
+            "/devflow?item=step/p/11",
+            "Rotate the keys",
+            "Your step · platform",
+            "Do",
+        ),
+    ] {
+        let row = format!(
+            r#"<a class="need" href="{href}"><span class="title">{title}</span><span class="what">{what}</span><span class="word">{word}</span></a>"#
+        );
+        assert!(card.contains(&row), "{row} missing from {card}");
+    }
+    let order: Vec<usize> = ["habits", "count be shown", "Rotate"]
+        .iter()
+        .map(|title| card.find(title).unwrap())
+        .collect();
+    assert!(order.is_sorted(), "{card}");
+    assert!(!card.contains("A fourth"), "{card}");
+    // Then the whole list.
+    assert!(
+        card.contains(r#"<a class="action" href="/devflow">Open the whole list</a>"#),
+        "{card}"
+    );
+    assert!(!card.contains("Everything is done"), "{card}");
+    // The review beside it, its count and Start review; no list of decks.
+    let review = review_card(&body);
+    assert!(
+        review.contains(r#"<span class="count">12</span> <span class="words">due now</span>"#),
+        "{review}"
+    );
+    assert!(review.contains("Start review"), "{review}");
+    assert!(!body.contains("Real Time Systems"), "{body}");
+
+    // One thing is said in the singular.
+    let body = home(
+        &db,
+        devflow_data(
+            1,
+            json!([item("step", "Rotate the keys", None, "/devflow")]),
+        ),
+        review_data(),
+    )
+    .await;
+    assert!(
+        body.contains("<p class=\"lede\">1 thing needs you.</p>"),
+        "{body}"
     );
 
     db.close().await;
 }
 
-// Check 9 of the feature: a feature that is down, broken or slow costs its
-// own card, never the page.
 #[tokio::test]
-async fn a_feature_that_is_refused_fails_hangs_or_sends_nonsense_gets_a_placeholder() {
+async fn home_says_so_when_nothing_needs_the_person() {
     let db = common::TestDb::new().await;
-    let (failing, _) = stub(|| StatusCode::INTERNAL_SERVER_ERROR.into_response()).await;
-    let (garbled, _) =
-        stub(|| ([(header::CONTENT_TYPE, "application/json")], "{ not json").into_response()).await;
 
-    for (case, canary) in [
+    let body = home(&db, devflow_data(0, json!([])), review_data()).await;
+
+    assert!(
+        body.contains("<p class=\"lede\">Nothing needs you right now.</p>"),
+        "{body}"
+    );
+    let card = needs_card(&body);
+    // No outline, no rows, and the words for it.
+    assert!(card.starts_with(r#"<article class="card needs""#), "{card}");
+    assert!(!card.contains("needs-you"), "{card}");
+    assert!(!card.contains("<li>"), "{card}");
+    assert!(
+        card.contains(
+            r#"<p class="muted">Everything is done. New things show up here and as a number in the menu.</p>"#
+        ),
+        "{card}"
+    );
+    assert!(!card.contains("Open the whole list"), "{card}");
+    // Review still beside it.
+    assert!(review_card(&body).contains("due now"), "{body}");
+
+    // No project connected yet: where to connect one, in place of done.
+    let mut data = devflow_data(0, json!([]));
+    data["projects"] = json!(0);
+    let card = needs_card(&home(&db, data, review_data()).await).to_string();
+    assert!(card.contains("No project connected yet"), "{card}");
+    assert!(
+        card.contains(r#"<a class="action" href="/devflow/projects">Connect a repository</a>"#),
+        "{card}"
+    );
+    assert!(!card.contains("Everything is done"), "{card}");
+
+    db.close().await;
+}
+
+// The lines that stay under Needs you: a stale picture, an expired GitHub
+// link and a Claude login that is due, each taking the outline but the
+// stale picture.
+#[tokio::test]
+async fn needs_you_keeps_the_lines_of_the_picture_the_link_and_the_login() {
+    let db = common::TestDb::new().await;
+
+    let mut data = devflow_data(0, json!([]));
+    data["stale"] = json!(true);
+    let card = needs_card(&home(&db, data, review_data()).await).to_string();
+    assert!(
+        card.contains(r#"<p class="muted">Not updated for a while</p>"#),
+        "{card}"
+    );
+    assert!(!card.contains("needs-you"), "{card}");
+
+    // A needed relink is counted among what needs him, as the menu counts it.
+    let mut data = devflow_data(1, json!([]));
+    data["needs_relink"] = json!(true);
+    let body = home(&db, data, review_data()).await;
+    let card = needs_card(&body);
+    assert!(card.contains("needs-you"), "{card}");
+    assert!(
+        card.contains(
+            r#"<p class="relink"><a href="/devflow/projects">Your GitHub link has expired</a></p>"#
+        ),
+        "{card}"
+    );
+    assert!(card.contains("Open the whole list"), "{card}");
+    assert!(!card.contains("Everything is done"), "{card}");
+
+    for (state, line) in [
+        ("due_soon", "Your Claude login is due for renewal"),
+        ("expired", "Your Claude login has expired"),
+    ] {
+        let mut data = devflow_data(0, json!([]));
+        data["claude_login"] = json!(state);
+        let card = needs_card(&home(&db, data, review_data()).await).to_string();
+        assert!(card.contains("needs-you"), "{state}: {card}");
+        assert!(
+            card.contains(&format!(
+                r#"<p class="relink"><a href="/devflow/projects">{line}</a></p>"#
+            )),
+            "{state}: {card}"
+        );
+    }
+    for state in ["none", "ok"] {
+        let mut data = devflow_data(0, json!([]));
+        data["claude_login"] = json!(state);
+        let card = needs_card(&home(&db, data, review_data()).await).to_string();
+        assert!(!card.contains("Claude login"), "{state}: {card}");
+        assert!(!card.contains("needs-you"), "{state}: {card}");
+    }
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn home_still_shows_the_rest_when_dev_flow_is_down() {
+    let db = common::TestDb::new().await;
+    let (review, _) = stub(|| json_response(review_data())).await;
+    let (failing, _) = stub(|| StatusCode::INTERNAL_SERVER_ERROR.into_response()).await;
+
+    for (case, devflow) in [
         ("refused", refused_addr().await),
         ("a 500", failing),
         ("a hang", hanging_stub().await),
-        ("not JSON", garbled),
     ] {
-        let (addr, token, _) = serve(&db, &entry("Canary", "/canary", canary)).await;
+        let registry = entry("Dev flow", "/devflow", devflow) + &entry("Review", "/review", review);
+        let (addr, token, _) = serve(&db, &registry).await;
 
         let (status, body, elapsed) = front_page(addr, &token).await;
 
         assert_eq!(status, 200, "{case}: {body}");
+        // The placeholder in Needs you's place, first in the row, alone.
+        let row = piece(&body, r#"<div class="home-row">"#, "</div>");
         assert!(
-            body.contains("Canary could not be reached."),
+            row.starts_with(&format!(
+                "<div class=\"home-row\">\n  {DEVFLOW_PLACEHOLDER}"
+            )),
             "{case}: {body}"
         );
-        // The markup e2e/tests/test_style.py adds to a real page to check
-        // the placeholder's look, so the two must not drift.
+        assert_eq!(body.matches("could not be reached").count(), 1, "{case}");
+        assert!(!body.contains("Needs you"), "{case}: {body}");
+        // Nobody can say how many things need him, so the line is left out.
+        assert!(!body.contains(r#"class="lede""#), "{case}: {body}");
+        // Review is still there, beside it.
         assert!(
-            body.contains(
-                r#"<article class="card unavailable"><h2>Canary</h2><p>Canary could not be reached.</p></article>"#
-            ),
+            review_card(&body).contains(r#"<span class="count">12</span>"#),
             "{case}: {body}"
         );
-        // A feature that could not be reached has nothing to open.
-        assert!(!body.contains(r#"class="open""#), "{case}: {body}");
-        assert!(!body.contains("Verified your token"), "{case}: {body}");
         assert!(
             elapsed < DEADLINE + MARGIN,
             "{case}: took {elapsed:?} for a deadline of {DEADLINE:?}"
@@ -192,52 +410,134 @@ async fn a_feature_that_is_refused_fails_hangs_or_sends_nonsense_gets_a_placehol
 }
 
 #[tokio::test]
-async fn data_of_the_wrong_shape_gets_a_placeholder() {
+async fn home_still_shows_the_rest_when_review_is_down() {
     let db = common::TestDb::new().await;
-    for (case, data) in [
-        (
-            "another feature's data",
-            json!({ "active": 4, "due_today": 2 }),
-        ),
-        ("a field missing", {
-            let mut data = canary_data();
-            data.as_object_mut().unwrap().remove("key_id");
-            data
-        }),
-        ("a field of the wrong type", {
-            let mut data = canary_data();
-            data["token_expires_at"] = json!("soon");
-            data
-        }),
-        ("an unknown field", {
-            let mut data = canary_data();
-            data["colour"] = json!("red");
-            data
-        }),
-        // serde would read a struct from its values in order.
-        (
-            "canary's values as a list",
-            json!([
-                "01900000-0000-7000-8000-000000000001",
-                1_800_001_800,
-                "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k",
-                "3.14.0"
-            ]),
-        ),
-    ] {
-        let (canary, _) = stub(move || json_response(data.clone())).await;
-        let (addr, token, _) = serve(&db, &entry("Canary", "/canary", canary)).await;
+    let first = json!([item(
+        "step",
+        "Rotate the keys",
+        None,
+        "/devflow?item=step/p/11"
+    )]);
+    let data = devflow_data(1, first);
+    let (devflow, _) = stub(move || json_response(data.clone())).await;
+    let (failing, _) = stub(|| StatusCode::INTERNAL_SERVER_ERROR.into_response()).await;
 
-        let (status, body, _) = front_page(addr, &token).await;
+    for (case, review) in [
+        ("refused", refused_addr().await),
+        ("a 500", failing),
+        ("a hang", hanging_stub().await),
+    ] {
+        let registry = entry("Dev flow", "/devflow", devflow) + &entry("Review", "/review", review);
+        let (addr, token, _) = serve(&db, &registry).await;
+
+        let (status, body, elapsed) = front_page(addr, &token).await;
 
         assert_eq!(status, 200, "{case}: {body}");
+        // Needs you first, then the placeholder in Review's place, alone.
+        let card = needs_card(&body);
+        assert!(card.contains("Rotate the keys"), "{case}: {card}");
+        let after = &body[body.find(card).unwrap() + card.len()..];
         assert!(
-            body.contains("Canary could not be reached."),
+            after.starts_with(&format!("\n  {REVIEW_PLACEHOLDER}\n</div>")),
             "{case}: {body}"
         );
-        // A feature that could not be reached has nothing to open.
-        assert!(!body.contains(r#"class="open""#), "{case}: {body}");
-        assert!(!body.contains("Verified your token"), "{case}: {body}");
+        assert_eq!(body.matches("could not be reached").count(), 1, "{case}");
+        assert!(!body.contains("Start review"), "{case}: {body}");
+        assert!(body.contains("1 thing needs you."), "{case}: {body}");
+        assert!(
+            elapsed < DEADLINE + MARGIN,
+            "{case}: took {elapsed:?} for a deadline of {DEADLINE:?}"
+        );
+    }
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_title_is_escaped_and_a_link_must_be_dev_flows_own() {
+    let db = common::TestDb::new().await;
+    let first = json!([
+        item(
+            "decision",
+            r#"<script>"x"&</script>"#,
+            Some("<b>bold</b>"),
+            "/devflow?item=a&b=\"c\""
+        ),
+        item("step", "Elsewhere", None, "https://evil.test/devflow"),
+        item("merge", "Climbs", None, "/devflow/../auth/logout"),
+    ]);
+    let mut data = devflow_data(3, first);
+    data["needs"]["first"][0]["project"] = json!("<i>repo</i>");
+
+    let body = home(&db, data, review_data()).await;
+    let card = needs_card(&body);
+
+    for raw in ["<script>", "<b>", "<i>"] {
+        assert!(!card.contains(raw), "{raw} came out as markup: {card}");
+    }
+    assert!(
+        card.contains(
+            r#"<span class="title">&#60;script&#62;&#34;x&#34;&#38;&#60;/script&#62;</span>"#
+        ),
+        "{card}"
+    );
+    assert!(
+        card.contains("Decision · &#60;b&#62;bold&#60;/b&#62; · &#60;i&#62;repo&#60;/i&#62;"),
+        "{card}"
+    );
+    // Dev flow's own path is a link, its value escaped in the attribute.
+    assert!(
+        card.contains(r#"<a class="need" href="/devflow?item=a&#38;b=&#34;c&#34;">"#),
+        "{card}"
+    );
+    // A path elsewhere, or one that climbs out, is drawn without a link.
+    assert!(!card.contains("evil.test"), "{card}");
+    assert!(!card.contains("logout"), "{card}");
+    for title in ["Elsewhere", "Climbs"] {
+        assert!(
+            card.contains(&format!(
+                r#"<div class="need"><span class="title">{title}</span>"#
+            )),
+            "{title}: {card}"
+        );
+    }
+    assert_eq!(card.matches(r#"<a class="need""#).count(), 1, "{card}");
+
+    db.close().await;
+}
+
+// Data a type does not read is the placeholder, in that feature's place.
+#[tokio::test]
+async fn data_of_the_wrong_shape_gets_a_placeholder() {
+    let db = common::TestDb::new().await;
+    let mut unknown_kind = devflow_data(0, json!([]));
+    unknown_kind["needs"]["first"] = json!([item("Merge now", "A", None, "/devflow")]);
+    let mut old = devflow_data(0, json!([]));
+    old["waiting"] = json!(2);
+    for (case, devflow, review) in [
+        (
+            "another feature's data",
+            json!({ "active": 4 }),
+            review_data(),
+        ),
+        ("an unknown kind", unknown_kind, review_data()),
+        ("the old shape", old, review_data()),
+        (
+            "review's values as a list",
+            devflow_data(0, json!([])),
+            json!([12, 18, null, []]),
+        ),
+    ] {
+        let expected = if case == "review's values as a list" {
+            REVIEW_PLACEHOLDER
+        } else {
+            DEVFLOW_PLACEHOLDER
+        };
+
+        let body = home(&db, devflow, review).await;
+
+        assert!(body.contains(expected), "{case}: {body}");
+        assert_eq!(body.matches("could not be reached").count(), 1, "{case}");
     }
 
     db.close().await;
@@ -246,209 +546,43 @@ async fn data_of_the_wrong_shape_gets_a_placeholder() {
 #[tokio::test]
 async fn a_feature_the_core_has_no_card_for_gets_a_placeholder() {
     let db = common::TestDb::new().await;
-    // Canary's own data, so only the prefix decides.
-    let (desk, seen) = stub(|| json_response(canary_data())).await;
+    // Review's own data, so only the prefix decides.
+    let (desk, seen) = stub(|| json_response(review_data())).await;
     let (addr, token, _) = serve(&db, &entry("Desk", "/desk", desk)).await;
 
     let (status, body, _) = front_page(addr, &token).await;
 
     assert_eq!(status, 200, "{body}");
-    assert!(body.contains("Desk could not be reached."), "{body}");
-    assert!(!body.contains("Verified your token"), "{body}");
+    // In a row of its own; Home has no first row without its features.
+    assert!(
+        body.contains(&format!(
+            "<div class=\"cards\">\n  {}",
+            r#"<article class="card unavailable"><h2>Desk</h2><p>Desk could not be reached.</p></article>"#
+        )),
+        "{body}"
+    );
+    assert!(!body.contains("home-row"), "{body}");
+    assert!(!body.contains("due now"), "{body}");
     assert_eq!(seen.lock().unwrap().len(), 1, "desk was asked");
 
     db.close().await;
 }
 
 #[tokio::test]
-async fn card_values_are_escaped() {
+async fn home_asks_each_feature_with_the_persons_token() {
     let db = common::TestDb::new().await;
-    let (canary, _) = stub(|| {
-        let mut data = canary_data();
-        data["account_id"] = json!("<b>bold</b>");
-        data["python_version"] = json!(r#"<script>"x"&</script>"#);
-        data["key_id"] = json!("<i>italic</i>");
-        json_response(data)
-    })
-    .await;
-    let (addr, token, _) = serve(&db, &entry("Canary", "/canary", canary)).await;
+    let (review, seen) = stub(|| json_response(review_data())).await;
+    let (addr, token, _) = serve(&db, &entry("Review", "/review", review)).await;
 
     let (status, body, _) = front_page(addr, &token).await;
 
     assert_eq!(status, 200, "{body}");
-    for raw in ["<b>", "<script>", "<i>"] {
-        assert!(!body.contains(raw), "{raw} came out as markup: {body}");
-    }
-    assert!(body.contains("&#60;b&#62;bold&#60;/b&#62;"), "{body}");
-    assert!(
-        body.contains("&#60;script&#62;&#34;x&#34;&#38;&#60;/script&#62;"),
-        "{body}"
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1, "review was called once");
+    assert_eq!(
+        seen[0].get(header::AUTHORIZATION).unwrap(),
+        &format!("Bearer {token}")
     );
-    // The first eight characters of the key id, escaped.
-    assert!(body.contains("&#60;i&#62;itali"), "{body}");
-
-    db.close().await;
-}
-
-// Dev flow's data, as contracts/display/devflow.json has it.
-fn devflow_data(waiting: u32, stopped: u32, projects: u32, stale: bool, relink: bool) -> Value {
-    json!({
-        "waiting": waiting,
-        "stopped": stopped,
-        "projects": projects,
-        "stale": stale,
-        "needs_relink": relink,
-        "claude_login": "ok",
-    })
-}
-
-// The front page for Dev flow sending `data`, cut to Dev flow's card, from
-// its opening tag to its end.
-async fn devflow_card(db: &common::TestDb, data: Value) -> String {
-    let (devflow, _) = stub(move || json_response(data.clone())).await;
-    let (addr, token, _) = serve(db, &entry("Dev flow", "/devflow", devflow)).await;
-    let (status, body, _) = front_page(addr, &token).await;
-    assert_eq!(status, 200, "{body}");
-    let start = body
-        .find(r#"<article class="card devflow"#)
-        .unwrap_or_else(|| panic!("no Dev flow card: {body}"));
-    let end = start + body[start..].find("</article>").unwrap();
-    body[start..end].to_string()
-}
-
-const DEVFLOW_HEADER: &str =
-    r#"<header><h2>Dev flow</h2><a class="open" href="/devflow" aria-label="Open Dev flow">"#;
-
-#[tokio::test]
-async fn the_devflow_card_renders_what_waits() {
-    let db = common::TestDb::new().await;
-
-    // Something waits: the waiting and the stopped together, large, the
-    // stopped said apart, the link to them, and the attention outline.
-    let card = devflow_card(&db, devflow_data(2, 1, 1, false, false)).await;
-    assert!(
-        card.starts_with(r#"<article class="card devflow needs-you">"#),
-        "{card}"
-    );
-    assert!(card.contains(DEVFLOW_HEADER), "{card}");
-    assert!(
-        card.contains(
-            r#"<p class="key-fact"><span class="count">3</span> <span class="words">waiting for you</span></p>"#
-        ),
-        "{card}"
-    );
-    assert!(card.contains(r#"<p class="muted">1 stopped</p>"#), "{card}");
-    // The one action, secondary: the page's one primary is review's.
-    assert!(
-        card.contains(r#"<a class="action" href="/devflow">Open what waits</a>"#),
-        "{card}"
-    );
-    for absent in [
-        "Nothing waits",
-        "No project connected yet",
-        "Not updated for a while",
-        "Your GitHub link has expired",
-    ] {
-        assert!(!card.contains(absent), "{absent}: {card}");
-    }
-
-    // Nothing stopped says nothing about it; stopped alone still waits.
-    let card = devflow_card(&db, devflow_data(2, 0, 1, false, false)).await;
-    assert!(card.contains(r#"<span class="count">2</span>"#), "{card}");
-    assert!(!card.contains("stopped"), "{card}");
-    let card = devflow_card(&db, devflow_data(0, 1, 1, false, false)).await;
-    assert!(
-        card.contains(r#"<span class="count">1</span> <span class="words">waiting for you</span>"#),
-        "{card}"
-    );
-    assert!(card.contains(r#"<p class="muted">1 stopped</p>"#), "{card}");
-    assert!(card.contains("needs-you"), "{card}");
-
-    // Nothing waits, with a project: one line, no number, no outline.
-    let card = devflow_card(&db, devflow_data(0, 0, 1, false, false)).await;
-    assert!(
-        card.starts_with(r#"<article class="card devflow">"#),
-        "{card}"
-    );
-    assert!(card.contains(DEVFLOW_HEADER), "{card}");
-    assert!(
-        card.contains(r#"<p class="key-fact">Nothing waits for you</p>"#),
-        "{card}"
-    );
-    assert!(!card.contains(r#"class="count""#), "{card}");
-    assert!(
-        card.contains(r#"<a class="action" href="/devflow">Open Dev flow</a>"#),
-        "{card}"
-    );
-    assert!(!card.contains("No project connected yet"), "{card}");
-
-    // No project: told so, and where to connect one.
-    let card = devflow_card(&db, devflow_data(0, 0, 0, false, false)).await;
-    assert!(
-        card.contains(r#"<p class="key-fact">No project connected yet</p>"#),
-        "{card}"
-    );
-    assert!(
-        card.contains(r#"<a class="action" href="/devflow/projects">Connect a repository</a>"#),
-        "{card}"
-    );
-    assert!(!card.contains("Nothing waits"), "{card}");
-    assert!(!card.contains("needs-you"), "{card}");
-
-    // Stale: one more muted line, and nothing more needs him for it.
-    let card = devflow_card(&db, devflow_data(0, 0, 1, true, false)).await;
-    assert!(
-        card.contains(r#"<p class="muted">Not updated for a while</p>"#),
-        "{card}"
-    );
-    assert!(card.contains("Nothing waits for you"), "{card}");
-    assert!(!card.contains("needs-you"), "{card}");
-
-    // A needed relink: its line, linking to where it is renewed, and the
-    // outline, with nothing else waiting.
-    let card = devflow_card(&db, devflow_data(0, 0, 1, false, true)).await;
-    assert!(
-        card.starts_with(r#"<article class="card devflow needs-you">"#),
-        "{card}"
-    );
-    assert!(
-        card.contains(
-            r#"<p class="relink"><a href="/devflow/projects">Your GitHub link has expired</a></p>"#
-        ),
-        "{card}"
-    );
-    assert!(card.contains("Nothing waits for you"), "{card}");
-
-    // A Claude login due, and then expired: its line, linking to where it is
-    // replaced, and the outline, with nothing else waiting.
-    for (state, line) in [
-        ("due_soon", "Your Claude login is due for renewal"),
-        ("expired", "Your Claude login has expired"),
-    ] {
-        let mut data = devflow_data(0, 0, 1, false, false);
-        data["claude_login"] = json!(state);
-        let card = devflow_card(&db, data).await;
-        assert!(
-            card.starts_with(r#"<article class="card devflow needs-you">"#),
-            "{card}"
-        );
-        assert!(
-            card.contains(&format!(
-                r#"<p class="relink"><a href="/devflow/projects">{line}</a></p>"#
-            )),
-            "{card}"
-        );
-        assert!(card.contains("Nothing waits for you"), "{card}");
-    }
-
-    // None given, or one that is fine, says nothing and needs nothing.
-    for state in ["none", "ok"] {
-        let mut data = devflow_data(0, 0, 1, false, false);
-        data["claude_login"] = json!(state);
-        let card = devflow_card(&db, data).await;
-        assert!(!card.contains("Claude login"), "{card}");
-        assert!(!card.contains("needs-you"), "{card}");
-    }
 
     db.close().await;
 }
@@ -463,13 +597,19 @@ async fn the_front_page_without_display_features_still_renders() {
     assert_eq!(status, 200, "{body}");
     assert!(body.contains("<h1>Home</h1>"), "{body}");
     assert!(!body.contains("could not be reached"), "{body}");
+    assert!(!body.contains(r#"class="lede""#), "{body}");
+    // Home's one script, which reads it again when the person comes back.
+    assert!(
+        body.contains(r#"<script src="/assets/home.js" defer></script>"#),
+        "{body}"
+    );
 
     db.close().await;
 }
 
-// The backup line, last in the page's content: the plain state when the last
-// backup succeeded within a day or so, and each state that needs the owner
-// with its dot and its words. Times are whole seconds before the real now,
+// The backup line, last in the page's content, only while it needs the owner:
+// each such state with its dot and its words, and nothing when the last
+// backup succeeded within a day or so, which Settings says. Times are whole seconds before the real now,
 // since the handler reads the clock.
 #[tokio::test]
 async fn the_backup_line_renders_each_state() {
@@ -501,14 +641,6 @@ async fn the_backup_line_renders_each_state() {
     };
 
     let cases: Vec<(&str, Option<String>, String)> = vec![
-        (
-            "fine",
-            Some(status(true, Some(five_hours_ago), "")),
-            format!(
-                r#"<p class="backup">Last backup {}</p>"#,
-                time_of(five_hours_ago, "5 hours ago")
-            ),
-        ),
         (
             "stale",
             Some(status(true, Some(two_days_ago), "")),
@@ -572,6 +704,14 @@ async fn the_backup_line_renders_each_state() {
             assert!(!body.contains(raw), "{case}: {raw} in {body}");
         }
     }
+
+    // A backup that is fine is not said on Home.
+    std::fs::write(&file, status(true, Some(five_hours_ago), "")).unwrap();
+    let (addr, token, _) = serve_with_backup_status(&db, "", Some(file.clone())).await;
+    let (status_code, body, _) = front_page(addr, &token).await;
+    assert_eq!(status_code, 200, "{body}");
+    assert!(!body.contains("backup"), "{body}");
+    assert!(!body.contains("Backup"), "{body}");
 
     // Without the setting, no line at all, whatever the file says.
     std::fs::write(&file, status(false, None, "dump")).unwrap();

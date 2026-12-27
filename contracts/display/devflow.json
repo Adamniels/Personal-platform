@@ -1,7 +1,31 @@
 {
-  "waiting": 2,
-  "stopped": 1,
-  "projects": 1,
+  "needs": {
+    "count": 5,
+    "first": [
+      {
+        "kind": "merge",
+        "title": "Show the habits list",
+        "project": "habits",
+        "feature": null,
+        "path": "/devflow?item=card/01900000-0000-7000-8000-000000000010/42"
+      },
+      {
+        "kind": "decision",
+        "title": "Should the count be shown in words?",
+        "project": "platform",
+        "feature": "Find your way around",
+        "path": "/devflow?item=decision/01900000-0000-7000-8000-000000000011/717/01900000-0000-7000-8000-000000000020/0"
+      },
+      {
+        "kind": "step",
+        "title": "Rotate the keys",
+        "project": "platform",
+        "feature": "Find your way around",
+        "path": "/devflow?item=step/01900000-0000-7000-8000-000000000011/11"
+      }
+    ]
+  },
+  "projects": 2,
   "stale": false,
   "needs_relink": false,
   "claude_login": "ok"

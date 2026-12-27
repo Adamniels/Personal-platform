@@ -817,8 +817,9 @@ def test_the_nav_shows_the_number_when_something_waits(
     expect(link.locator(".count")).to_have_text("1")
     expect(link.locator(".dot")).to_have_count(0)
     expect(link).to_have_accessible_name("Dev flow, 1 needs you")
-    # The front page's card says it too; the shot shows both.
-    expect(page.get_by_role("heading", name="Dev flow")).to_be_visible()
+    # Home says it too, under Needs you; the shot shows both.
+    expect(page.get_by_role("heading", name="Needs you", level=2)).to_be_visible()
+    expect(page.locator("main > p.lede")).to_have_text("1 thing needs you.")
     capture(page, "nav-attention-dot")
 
     # Every page of the platform has the same bar, a feature's included.
@@ -2126,11 +2127,11 @@ def test_dev_flow_tells_me_when_my_claude_login_is_due(
     ).to_be_visible()
     capture(page, "devflow-claude-login-due")
 
-    # The front page's card and the nav's dot say it too.
+    # Home's Needs you and the nav's dot say it too.
     _forget_attention(page)
     page.goto("/")
     card = page.get_by_role("article").filter(
-        has=page.get_by_role("heading", name="Dev flow", level=2)
+        has=page.get_by_role("heading", name="Needs you", level=2)
     )
     expect(card).to_have_class(re.compile(r"\bneeds-you\b"))
     expect(

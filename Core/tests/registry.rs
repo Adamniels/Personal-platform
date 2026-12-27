@@ -61,7 +61,7 @@ fn the_committed_registry_holds_devflow_review_and_canary() {
                 name: "Canary".into(),
                 prefix: "/canary".into(),
                 upstream: "http://127.0.0.1:8081".into(),
-                display: Some("/canary/api/display".into()),
+                display: None,
                 icon: Some("bird".into()),
                 attention: None,
                 sections: Vec::new(),

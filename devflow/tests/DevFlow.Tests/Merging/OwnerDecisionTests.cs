@@ -168,7 +168,7 @@ public sealed class OwnerDecisionTests
         var (_, attention) = await Built.Get(jobs, "/devflow/api/attention");
         Assert.True((bool)attention!["attention"]!);
         var (_, display) = await Built.Get(jobs, "/devflow/api/display");
-        Assert.Equal(1, (int)display!["waiting"]!);
+        Assert.Equal(1, (int)display!["needs"]!["count"]!);
     }
 
     [Fact]

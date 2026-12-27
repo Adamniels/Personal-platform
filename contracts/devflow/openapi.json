@@ -1605,6 +1605,9 @@
           "claude_login": {
             "$ref": "#/components/schemas/ClaudeLoginState"
           },
+          "needs": {
+            "$ref": "#/components/schemas/DisplayNeeds"
+          },
           "needs_relink": {
             "type": "boolean"
           },
@@ -1614,23 +1617,63 @@
           },
           "stale": {
             "type": "boolean"
-          },
-          "stopped": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "waiting": {
-            "format": "int32",
-            "type": "integer"
           }
         },
         "required": [
-          "waiting",
-          "stopped",
+          "needs",
           "projects",
           "stale",
           "needs_relink",
           "claude_login"
+        ],
+        "type": "object"
+      },
+      "DisplayNeed": {
+        "properties": {
+          "feature": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "project",
+          "feature",
+          "path"
+        ],
+        "type": "object"
+      },
+      "DisplayNeeds": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "first": {
+            "items": {
+              "$ref": "#/components/schemas/DisplayNeed"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "first"
         ],
         "type": "object"
       },
@@ -7723,7 +7766,7 @@
     },
     "/devflow/api/display": {
       "get": {
-        "description": "Read from what Dev flow stored and never from GitHub. waiting, everything count of GET /devflow/api/waiting counts but the stopped projects and an expired link, so waiting and stopped together are that count, less the link; stopped, the caller's projects stopped because something landed on their default branch that Dev flow did not put there; projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.",
+        "description": "Read from what Dev flow stored and never from GitHub. needs: count, the count of GET /devflow/api/waiting, the number the menu says, and first, at most its first three items in the order Needs you draws them, each with kind, one of merge, waits, questions, decision, step, stopped, project_stopped, project_failing, budget, refused, setup, setup_stopped, setup_failed and merged_decision, a name and never words to show; title, as the code host or an agent gave it, or the repository's full name for an item of a whole project; project, the repository's name; feature, its feature's title, or null for an item of no feature or one whose feature the list does not name; and path, its page under Needs you, /devflow?item=<key>. projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.",
         "operationId": "getDisplay",
         "responses": {
           "200": {
@@ -7740,7 +7783,7 @@
             "description": "Unauthorized"
           }
         },
-        "summary": "What waits, for the front page",
+        "summary": "What needs the caller, for the front page",
         "tags": [
           "DevFlow"
         ]
