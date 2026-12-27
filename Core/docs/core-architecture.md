@@ -695,6 +695,13 @@ Settings on them, and start with the path PageHeader draws, "Settings / Change p
 
 **Styling has no build step either**, just that stylesheet and the design files.
 
+**Home has one small script, `/assets/home.js`**, served by the core from `assets/home.js` as the
+stylesheet is, with its validator. Home is as fresh as its last load, so the script loads it anew
+when the page becomes visible again more than a minute after it was drawn, and when the browser
+brings it back from its cache by the back button after that long. It never reloads while the person
+looks at it, so nothing moves under them, and it does nothing else: no framework, and the page
+works without it.
+
 **Where this stops being the right tool**, written down now so it is recognised rather than
 discovered. It holds while the front page is something you read and click through. The moment you
 want to act on a card without leaving it, mark something done, edit a value inline, watch a number

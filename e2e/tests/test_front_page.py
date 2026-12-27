@@ -191,6 +191,26 @@ def test_home_leads_to_an_item_and_to_the_whole_list(
         "Something landed that Dev flow did not put there"
     )
     expect(item.locator(".word")).to_have_text("Stopped")
+    # The row: its title in the interface font at 500, what and where under it
+    # in secondary text, and the word on the right, the whole row at least
+    # 56px high.
+    look = item.evaluate(
+        """row => {
+            const style = part => getComputedStyle(row.querySelector(part));
+            const box = part => row.querySelector(part).getBoundingClientRect();
+            return {
+                height: row.getBoundingClientRect().height,
+                title: style(".title").fontWeight,
+                what: style(".what").color,
+                secondary: getComputedStyle(row.closest("article").querySelector("header h2")).color,
+                wordRight: box(".word").right > box(".title").right,
+            };
+        }"""
+    )
+    assert look["height"] >= 56, look
+    assert look["title"] == "500", look
+    assert look["what"] == look["secondary"], look
+    assert look["wordRight"], look
     expect(card.get_by_text("Everything is done")).to_have_count(0)
     # Review beside it, and nothing could not be reached.
     expect(review_card(page)).to_have_count(1)
@@ -252,6 +272,54 @@ def test_home_says_when_nothing_needs_you(
     expect(card.get_by_text("Not updated for a while")).to_have_count(0)
     no_sideways_scroll(page)
     capture(page, "home-nothing")
+
+
+def come_back(page: Page) -> None:
+    """The person leaves Home's tab and comes back to it: the page is hidden,
+    then visible again, as the browser says it when a tab is switched."""
+    page.evaluate(
+        """() => {
+            for (const state of ["hidden", "visible"]) {
+                Object.defineProperty(document, "visibilityState",
+                    {value: state, configurable: true});
+                document.dispatchEvent(new Event("visibilitychange"));
+            }
+        }"""
+    )
+
+
+def test_home_is_read_again_when_the_person_comes_back(
+    page: Page, invite_code: str, base_url: str
+):
+    """Home is drawn on the server, so /assets/home.js loads it anew when the
+    person comes back to it more than a minute after it was drawn, and never
+    while they look at it."""
+    register_and_log_in(page, invite_code, base_url)
+    page.clock.install()
+    page.goto("/")
+    expect(review_card(page).locator(".key-fact")).to_have_text("Nothing due")
+    page.evaluate("window.drawnBefore = true")
+
+    # Something comes due while the person is away.
+    add_card(page, add_deck(page, "Databases"), "What does MVCC keep per row?")
+
+    # Back within a minute: the page stays as it was drawn.
+    page.clock.fast_forward("00:30")
+    come_back(page)
+    page.wait_for_timeout(500)
+    assert page.evaluate("window.drawnBefore === true")
+    expect(review_card(page).locator(".key-fact")).to_have_text("Nothing due")
+
+    # Nor does it move while they look at it, however long.
+    page.clock.fast_forward("05:00")
+    page.wait_for_timeout(500)
+    assert page.evaluate("window.drawnBefore === true")
+
+    # Back after more than a minute: Home is read again.
+    with page.expect_navigation():
+        come_back(page)
+    expect(review_card(page).locator(".key-fact")).to_have_text("1 due now")
+    assert page.evaluate("window.drawnBefore === undefined")
 
 
 # The backup line. On the dev stack CORE_BACKUP_STATUS_FILE is unset, as on

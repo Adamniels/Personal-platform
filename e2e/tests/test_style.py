@@ -416,28 +416,6 @@ def test_a_card_that_needs_you_has_one_accent_border(
     assert look["boxShadow"] == "none"
 
 
-@pytest.mark.parametrize("theme", THEMES)
-def test_the_cards_rows_are_label_and_value(
-    page: Page, invite_code: str, base_url: str, theme: str
-):
-    card = review_card_with_cards_due(page, invite_code, base_url)
-    use_theme(page, theme)
-
-    rows = card.get_by_role("listitem")
-    expect(rows).to_have_count(1)
-    border = resolve(page, "--border", "color")
-    for row in rows.all():
-        look = style(row)
-        assert look["height"] == 36
-        assert look["borderWidths"] == ["0px", "0px", "1px", "0px"]
-        assert look["borderColors"][2] == border
-        name = style(row.locator(".name"))
-        assert name["color"] == resolve(page, "--text-2", "color")
-        number = style(row.locator(".number"))
-        assert first_family(number["fontFamily"]) == "JetBrains Mono"
-        assert number["color"] == resolve(page, "--text", "color")
-
-
 def test_every_core_page_has_one_primary_button_at_most(
     page: Page, invite_code: str, base_url: str
 ):

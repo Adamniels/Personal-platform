@@ -598,6 +598,11 @@ async fn the_front_page_without_display_features_still_renders() {
     assert!(body.contains("<h1>Home</h1>"), "{body}");
     assert!(!body.contains("could not be reached"), "{body}");
     assert!(!body.contains(r#"class="lede""#), "{body}");
+    // Home's one script, which reads it again when the person comes back.
+    assert!(
+        body.contains(r#"<script src="/assets/home.js" defer></script>"#),
+        "{body}"
+    );
 
     db.close().await;
 }
