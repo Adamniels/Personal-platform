@@ -163,10 +163,11 @@ async fn the_settings_page_shows_the_account_and_the_system() {
         line.starts_with(r#"<p class="backup">Last backup <time"#),
         "{line}"
     );
-    // Exactly as Home says it.
+    // Home leaves a backup that is fine to Settings, and says it only while
+    // it needs the owner, see tests/front_page.rs.
     let home = get(addr, "/", Some(&token), None).await;
     assert_eq!(home.status, 200);
-    assert_eq!(backup_line(&home.body), Some(line));
+    assert_eq!(backup_line(&home.body), None, "{}", home.body);
     assert!(
         system.contains(r#"<a href="/canary">Login check (Canary)"#),
         "{system}"
