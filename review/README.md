@@ -303,11 +303,11 @@ what each shows in `src/app.tsx`, and the addresses the service answers the page
 ### Studying
 
 `src/study/`. Study, at `/review`, is the start view: an `h2` with how many cards are due
-("12 cards due"), Start everything, the tab's one primary action, then two `Card`s, By deck and By
+("12 cards due"), Start everything, the page's one primary action, then two `Card`s, By deck and By
 topic, each row a deck's or a topic's name, its due count as a `Badge`, and a secondary Start. A
 deck or topic with nothing due is not listed. The counts come from one call, the queue without a
 filter, grouped in the browser, so a card with two topics counts under both; when more than 200
-are due, the queue answers 200 and the lists say they count the first 200. With nothing due the tab
+are due, the queue answers 200 and the lists say they count the first 200. With nothing due the page
 says so, and when the next card is, with a link to Cards.
 
 Start everything and each Start are links to a session's address, `/review/study`, or
@@ -352,12 +352,12 @@ each at least 44px tall with its interval under its name, and the keys line is n
 
 ### Cards
 
-`src/cards/`. A `Select` "Deck" filter, "All decks" by default, and "Add card", the tab's one
+`src/cards/`. A `Select` "Deck" filter, "All decks" by default, and "Add card", the page's one
 primary button, above the cards, newest first, in the package's `Table`: Front, its first line cut
 at 120 characters, Deck, Topics as `Chip`s, and Next due, a relative time ("in 3 days", "now" once
 it is due) with the exact time as its title. On phone the table's column priority folds Deck,
 Topics and Next due into one mono line under Front, so each card is a stacked row with the same
-fields. Each row has Edit and Delete, ghost buttons. With no decks the tab says "Make a deck
+fields. Each row has Edit and Delete, ghost buttons. With no decks the page says "Make a deck
 first", with a link to Decks; with decks and no cards, "No cards yet" with "Add card".
 
 "Add card" opens the form in a `Card` above the list: `TextArea` "Front", `TextArea` "Back",
@@ -380,7 +380,7 @@ deleted", without undo. One form is open at a time, so the view has one primary 
 
 ### Decks
 
-`src/decks/`. The decks by name, each with its card count as a `Badge`, "Add deck" as the tab's
+`src/decks/`. The decks by name, each with its card count as a `Badge`, "Add deck" as the page's
 primary button, and Rename, in place, and Delete, ghost buttons, Delete asking first in a `Dialog`.
 A duplicate name shows review's `409` on the field. A deck holding cards cannot be deleted, so its
 Delete is disabled, with "Move or delete its cards first." as its description and title.

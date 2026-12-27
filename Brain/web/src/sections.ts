@@ -1,8 +1,8 @@
-// The memory centre's sections, in the order of their tabs, each with its own address. What each
-// one holds arrives with its own slice; until then each says it is empty.
+// The memory centre's sections, in the order of their pages in the menu, each with its own
+// address. What each one holds arrives with its own slice; until then each says it is empty.
 
 export type Section = {
-	/** The tab's value. */
+	/** The section's key. */
 	key: string;
 	label: string;
 	path: string;

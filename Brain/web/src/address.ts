@@ -1,4 +1,5 @@
-// The address as the application's state, through the History API: a tab pushes a new entry, and
+// The address as the application's state, through the History API: going to a page of the menu
+// pushes a new entry, and
 // Back and Forward come back as popstate. No router library, since the memory centre has one
 // level of addresses. The query string is state too, where a section keeps its filters, as
 // Everything does.

@@ -601,8 +601,10 @@ the menu lists it at all. The fuller manifest, a read API version, the entity ty
 a feature exposes, the scopes it requests, has no consumer yet. It belongs to the brain and to a
 platform with several features, and writing it before either exists would be guessing.
 
-The file is `infra/features.toml`, one `[[feature]]` table per feature in the order the menu and
-Home asks them, Dev flow, Review and Canary today, with the keys `name`, `prefix`,
+The file is `infra/features.toml`, one `[[feature]]` table per feature in the order the menu lists
+them and Home asks them, Dev flow, Review and Canary today, of which Home asks Dev flow and Review,
+since Canary has no `display`, and the menu lists the same two, since Canary's `menu` is false,
+with the keys `name`, `prefix`,
 `upstream` and the optional `display`, `icon`, `attention`, `sections` and `menu`. The comment at its top
 gives the rule for each; the core checks them, along with unique names and prefixes, and refuses
 an unknown key, so a typo cannot silently drop a setting. The core reads the file from

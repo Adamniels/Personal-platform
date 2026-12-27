@@ -727,7 +727,7 @@ asking the same thing would get, `src/ask/`, over the routes under "Asking" abov
 retrieval can be checked by using it before any feature exists to do the asking, as "The brain owns
 its own surface" in `docs/brain-architecture.md` has it:
 
-- Under the line "Ask what a feature would ask, and see exactly what it gets.", a second row of
+- Under the line "Ask what a feature would ask, and see exactly what it gets.", a row of
   tabs, the questions in plain words: "Who is this person?", "What do they know?", "What is the
   history?" and "What is going on now?". Under it, "About", a select of Now, the default, and
   History, sent as `mode`, and what the question needs: for what they know, topics chosen one at a
