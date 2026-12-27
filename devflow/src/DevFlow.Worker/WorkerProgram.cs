@@ -6,6 +6,7 @@ using DevFlow.Worker.Build;
 using DevFlow.Worker.Pages;
 using DevFlow.Worker.Read;
 using DevFlow.Worker.Review;
+using DevFlow.Worker.Try;
 
 namespace DevFlow.Worker;
 
@@ -46,14 +47,15 @@ internal static class WorkerProgram
         var build = new BuildJob(devFlow, identity.Id, tools, time, log);
         var review = new ReviewJob(devFlow, identity.Id, tools, time, log);
         var read = new ReadJob(devFlow, identity.Id, tools, time, log);
-        var loop = new WorkerLoop(devFlow, identity, (job, stopping) => RunJob(job, build, review, read, log, stopping), time, log, error);
+        var copy = new TryJob(devFlow, identity.Id, tools, time, log);
+        var loop = new WorkerLoop(devFlow, identity, (job, stopping) => RunJob(job, build, review, read, log, stopping, copy), time, log, error);
         return await loop.Run(stopping);
     }
 
     /// <summary>Runs the job by its kind: a build, or a fix, a conflict, a check or a recheck, which
-    /// are carried as one, a review of a card or of a whole feature, carried as one too, or a reading; a job of
-    /// any other kind is left, and Dev flow finds its run lost.</summary>
-    internal static Task RunJob(JsonElement job, BuildJob build, ReviewJob review, ReadJob read, WorkerLog log, CancellationToken stopping)
+    /// are carried as one, a review of a card or of a whole feature, carried as one too, a reading, or a
+    /// copy of a feature; a job of any other kind is left, and Dev flow finds its run lost.</summary>
+    internal static Task RunJob(JsonElement job, BuildJob build, ReviewJob review, ReadJob read, WorkerLog log, CancellationToken stopping, TryJob? copy = null)
     {
         var kind = job.ValueKind == JsonValueKind.Object && job.TryGetProperty("kind", out var named) && named.ValueKind == JsonValueKind.String
             ? named.GetString()
@@ -66,6 +68,8 @@ internal static class WorkerProgram
                 return review.Run(job, stopping);
             case Job.Read:
                 return read.Run(job, stopping);
+            case Job.Try when copy is not null:
+                return copy.Run(job, stopping);
             default:
                 log.Write($"The job is of a kind this worker does not run, {kind ?? "none"}; it is left.");
                 return Task.CompletedTask;

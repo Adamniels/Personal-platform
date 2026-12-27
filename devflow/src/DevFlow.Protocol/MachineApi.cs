@@ -47,6 +47,14 @@ public static class MachineApi
     /// failed to build.</summary>
     public static string TrialBuildFailedPath(Guid trialId) => $"{Prefix}/trials/{trialId:D}/build-failed";
 
+    /// <summary>A machine reports that the image of a copy of a feature on its try slot failed to
+    /// build, with a <see cref="TrialBuildFailedRequest"/>; the route's template.</summary>
+    public const string CopyBuildFailedRoute = Prefix + "/copies/{id:guid}/build-failed";
+
+    /// <summary>Where a machine reports that the image of the copy <paramref name="copyId"/> failed
+    /// to build.</summary>
+    public static string CopyBuildFailedPath(Guid copyId) => $"{Prefix}/copies/{copyId:D}/build-failed";
+
     /// <summary>Where a machine fetches the base image's build context, a gzipped tarball of
     /// <see cref="BaseContextDockerfile"/> and what it copies, to build
     /// <see cref="MachineSyncAnswer.BaseImage"/> itself when it lacks it.</summary>
@@ -230,8 +238,9 @@ public sealed record MachineSyncAnswer(string BaseImage, IReadOnlyList<MachineSl
 /// <param name="ProjectName">The project's name as containers are named,
 /// <see cref="ContainerNames.Project"/>.</param>
 /// <param name="Kind"><c>worker</c>, built from the project's recipe, <c>setup</c>, the base
-/// image itself, which sets the project up, or <c>trial</c>, built from the recipe at a trial's
-/// commit, which runs that commit's one check.</param>
+/// image itself, which sets the project up, <c>trial</c>, built from the recipe at a trial's
+/// commit, which runs that commit's one check, or <c>try</c>, built from the recipe at a copy's
+/// commit, which runs that copy of a feature.</param>
 /// <param name="Number">Its number among the project's slots of its kind on the machine, from
 /// 1.</param>
 /// <param name="Wanted">Whether a worker should run in it. A slot not wanted is kept until the
@@ -239,8 +248,8 @@ public sealed record MachineSyncAnswer(string BaseImage, IReadOnlyList<MachineSl
 /// <param name="MemoryGb">The memory its worker is given, in whole gigabytes, the project's
 /// setting.</param>
 /// <param name="RecipeVersion">The version of the project's recipe its worker is built from, as
-/// Dev flow last read it; for a trial slot, the commit of the trial it is for; null for a setup
-/// slot, for a project whose recipe is not read, and for a trial slot no trial wants.</param>
+/// Dev flow last read it; for a trial slot, the commit of the trial it is for; for a try slot, the
+/// commit of its copy; null for a setup slot, for a project whose recipe is not read, and for a trial slot no trial wants.</param>
 /// <param name="Busy">Whether a worker of the slot holds a run in progress, handed out and not
 /// ended or found lost, so the program waits for it before replacing or removing it.</param>
 /// <param name="Retry">Whether the owner pressed "Try again" on the slot since the last
@@ -248,4 +257,6 @@ public sealed record MachineSyncAnswer(string BaseImage, IReadOnlyList<MachineSl
 /// once.</param>
 /// <param name="Trial">For a trial slot, the trial it is for, which the program reports a build
 /// that failed for; null for any other slot.</param>
-public sealed record MachineSlot(Guid Id, Guid ProjectId, string ProjectName, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy, bool Retry = false, Guid? Trial = null);
+/// <param name="Copy">For a try slot, the copy of a feature it is for, which the program reports a
+/// build that failed for; null for any other slot.</param>
+public sealed record MachineSlot(Guid Id, Guid ProjectId, string ProjectName, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy, bool Retry = false, Guid? Trial = null, Guid? Copy = null);

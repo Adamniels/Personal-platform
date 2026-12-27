@@ -73,10 +73,12 @@ RUN mkdir -p /home/agent/.claude && \
     chown -R agent:agent /home/agent/.claude
 
 # The job's secrets, root's alone; the bundles root hands the agent, root's, which the agent reads
-# and cannot write; the working copies, the agent's.
+# and cannot write; the working copies, the agent's; and the check's cache, DEVFLOW_CACHE_DIR, the
+# agent's, so the volume a copy of a feature mounts there, new and empty, is the agent's too.
 RUN install -d -m 700 -o root -g root /run/devflow && \
     install -d -m 755 -o root -g root /run/devflow-handover && \
-    install -d -m 755 -o agent -g agent /work
+    install -d -m 755 -o agent -g agent /work && \
+    install -d -m 755 -o agent -g agent /home/agent/.cache /home/agent/.cache/devflow
 
 COPY --chmod=755 --from=build /out/DevFlow.Worker /usr/local/bin/devflow-worker
 

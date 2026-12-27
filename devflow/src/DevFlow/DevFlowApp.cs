@@ -209,7 +209,8 @@ public static class DevFlowApp
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<ILogger<Dispatcher>>(),
             provider.GetRequiredService<ProjectValues>(),
-            provider.GetRequiredService<Trials.TrialStore>()));
+            provider.GetRequiredService<Trials.TrialStore>(),
+            provider.GetRequiredService<Copies.CopyStore>()));
         // Opening each built card's pull request as the app, on the same minute as the reads. See
         // "The pull request Dev flow opens" in devflow/README.md.
         builder.Services.AddSingleton(provider => new PullRequestOpener(

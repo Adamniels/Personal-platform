@@ -15,7 +15,8 @@ namespace DevFlow.Protocol;
 /// <param name="JobId">The run's id, which the job's other routes take.</param>
 /// <param name="Kind"><see cref="Build"/>, <see cref="Review"/>, <see cref="Fix"/>,
 /// <see cref="Conflict"/>, <see cref="FeatureReview"/>, <see cref="FeatureFix"/> or
-/// <see cref="Read"/>, <see cref="RecipeCheck"/> or <see cref="Setup"/>.</param>
+/// <see cref="Read"/>, <see cref="RecipeCheck"/>, <see cref="Setup"/>, <see cref="Recheck"/> or
+/// <see cref="Try"/>.</param>
 /// <param name="Card">The card, as it was picked; for a conflict, the feature's parent; for a
 /// reading, the feature's parent, or the card on its own; null on a check and a setup, which are no
 /// card's.</param>
@@ -78,6 +79,8 @@ namespace DevFlow.Protocol;
 /// the same <c>.devflow/project.json</c> as <paramref name="Check"/>: the worker then takes the
 /// pictures the report names from its own check's copy, and does not start the project. Empty when
 /// the file names none, and on any other job; a Dev flow that sends none sends empty.</param>
+/// <param name="ToTry">For a copy of a feature, the commit it runs and the origin people open it at;
+/// null on any other job.</param>
 public sealed record Job(
     Guid JobId,
     string Kind,
@@ -105,7 +108,8 @@ public sealed record Job(
     IReadOnlyList<JobValue>? Values = null,
     string CiChanges = Protocol.CiChanges.Off,
     JobRecheck? ToRecheck = null,
-    string Pictures = "")
+    string Pictures = "",
+    JobTry? ToTry = null)
 {
     /// <summary>Building a card.</summary>
     public const string Build = "build";
@@ -165,6 +169,17 @@ public sealed record Job(
     /// <see cref="Branch"/> its branch and <see cref="Base"/> its base, its key only fetches, and it
     /// commits, pushes and takes pictures of nothing. See "Jobs" in devflow/README.md.</summary>
     public const string Recheck = "recheck";
+
+    /// <summary>Running a copy of a feature until it is told to stop: a clean clone of
+    /// <see cref="ToTry"/>'s commit, the project's <see cref="Start"/> run there as <c>agent</c> with
+    /// <c>DEVFLOW=1</c> and <c>DEVFLOW_ORIGIN</c>, <see cref="Url"/> asked until it answers, and the
+    /// project kept running until the answer to a post to the run's log says stop. It runs no agent,
+    /// so <see cref="Card"/> and <see cref="Credential"/> are null, its brief, check and model empty
+    /// and its report's schema null; <see cref="Branch"/> is the feature's branch and
+    /// <see cref="Base"/> the default branch, its key only fetches, and it commits, pushes and takes
+    /// pictures of nothing. Only the worker of the copy's try slot is handed it. See "Trying a
+    /// feature" in devflow/README.md.</summary>
+    public const string Try = "try";
 
     /// <summary>Its kind and card, never the credential, the key or a value.</summary>
     public override string ToString() =>
@@ -335,6 +350,14 @@ public sealed record JobCheck(string Version, string Commit);
 /// <param name="Commit">The full id of the commit to check.</param>
 public sealed record JobRecheck(string Commit);
 
+/// <summary>What a copy of a feature runs: the commit, which the worker checks out exactly, and the
+/// origin people open it at, a scheme and a host with an optional port and no path, which the
+/// project is given as <c>DEVFLOW_ORIGIN</c>, so it can say where it is, such as in a link it
+/// mails, and accept requests from there.</summary>
+/// <param name="Commit">The full id of the commit to run.</param>
+/// <param name="Origin">Where people open it, such as <c>https://try.example.ts.net</c>.</param>
+public sealed record JobTry(string Commit, string Origin);
+
 /// <summary>The card a job builds or reviews, as it was picked, or the feature a conflict job or a
 /// whole feature's review is for; its title and body are the owner's words.</summary>
 public sealed record JobCard(int Number, string Title, string Body);
@@ -370,11 +393,14 @@ public sealed record PushKeyAnswer(string PushKey, DateTimeOffset ExpiresAt)
 
 /// <summary>What a worker sends when its job moves on.</summary>
 /// <param name="WorkerId">The id it said hello with.</param>
-/// <param name="State"><see cref="Checking"/>, the one state a worker reports: the agent has
-/// finished and the check runs.</param>
+/// <param name="State"><see cref="Checking"/>, the agent has finished and the check runs; or, for
+/// a copy of a feature, <see cref="Up"/>, its project answers at its address.</param>
 public sealed record ProgressRequest(Guid? WorkerId, string? State)
 {
     public const string Checking = "checking";
+
+    /// <summary>A copy's project answers at its <c>url</c> below 500: the copy is up.</summary>
+    public const string Up = "up";
 }
 
 /// <summary>

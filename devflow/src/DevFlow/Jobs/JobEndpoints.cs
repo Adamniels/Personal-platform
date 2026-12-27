@@ -178,9 +178,9 @@ public static partial class JobEndpoints
     {
         var errors = new Dictionary<string, string[]>();
         WorkerEndpoints.CheckId(request.WorkerId, errors);
-        if (request.State != ProgressRequest.Checking)
+        if (request.State is not (ProgressRequest.Checking or ProgressRequest.Up))
         {
-            errors["state"] = [$"must be {ProgressRequest.Checking}"];
+            errors["state"] = [$"must be {ProgressRequest.Checking}, or {ProgressRequest.Up} for a copy's run"];
         }
 
         if (errors.Count > 0)
@@ -190,6 +190,17 @@ public static partial class JobEndpoints
 
         var caller = context.Worker();
         var worker = request.WorkerId!.Value;
+        if (request.State == ProgressRequest.Up)
+        {
+            // A copy's project answers: the copy is up, at its origin and the project's path, which
+            // recorded when its run was handed out from the commit's own project.json.
+            return await workers.Seen(caller, worker, image.Name, context.RequestAborted) != WorkerState.Unknown
+                && await RunStore.KindOf(database, caller.UserId, caller.ProjectId, id, worker, context.RequestAborted) == Job.Try
+                && await Copies.CopyStore.Up(database, caller.UserId, caller.ProjectId, id, worker, Now(time), context.RequestAborted)
+                    ? TypedResults.NoContent()
+                    : WorkerEndpoints.NoSuchJob();
+        }
+
         return await workers.Seen(caller, worker, image.Name, context.RequestAborted) != WorkerState.Unknown
             && await RunStore.Checking(database, caller.UserId, caller.ProjectId, id, worker, Now(time), context.RequestAborted)
                 ? TypedResults.NoContent()

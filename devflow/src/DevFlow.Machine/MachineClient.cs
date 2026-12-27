@@ -183,6 +183,11 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts,
     public Task<Answer> TrialBuildFailed(Guid trialId, string output, CancellationToken cancellationToken) =>
         Post(MachineApi.TrialBuildFailedPath(trialId), new TrialBuildFailedRequest(output), cancellationToken);
 
+    /// <summary>Reports that the image of the copy <paramref name="copyId"/> failed to build, at
+    /// <see cref="MachineApi.CopyBuildFailedPath"/>, with the build's last lines, as a trial's is.</summary>
+    public Task<Answer> CopyBuildFailed(Guid copyId, string output, CancellationToken cancellationToken) =>
+        Post(MachineApi.CopyBuildFailedPath(copyId), new TrialBuildFailedRequest(output), cancellationToken);
+
     /// <summary>
     /// The recipe of the machine's worker slot <paramref name="slotId"/>, fetched with the
     /// machine's own key at <see cref="MachineApi.SlotRecipePath"/>, as <see cref="Recipe"/>

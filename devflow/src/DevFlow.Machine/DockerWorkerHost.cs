@@ -27,6 +27,13 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
     /// name alone.</summary>
     public const string KeyVariable = "DEVFLOW_PROJECT_KEY";
 
+    /// <summary>Where a copy's worker finds its build cache, the agent's <c>DEVFLOW_CACHE_DIR</c>, which
+    /// the base image makes the agent's, so a new volume mounted there is the agent's too.</summary>
+    public const string CacheFolder = "/home/agent/.cache/devflow";
+
+    /// <summary>The volume a project's copies keep their build cache in, <c>devflow-&lt;project&gt;-try-cache</c>.</summary>
+    public static string CacheVolume(string projectName) => $"devflow-{projectName}-try-cache";
+
     /// <summary>The worker's image tag carries this many characters of its recipe's version.</summary>
     private const int VersionInTag = 12;
 
@@ -60,9 +67,12 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         ArgumentNullException.ThrowIfNull(slot);
         ArgumentNullException.ThrowIfNull(building);
         var setup = slot.Kind == "setup";
-        var trial = slot.Kind == "trial";
+        // A copy's worker is built as a trial's is, from the recipe at its commit, into an image of
+        // its own removed with it.
+        var copy = slot.Kind == "try";
+        var trial = slot.Kind == "trial" || copy;
         var name = setup ? $"devflow-{slot.ProjectName}-setup"
-            : trial ? $"devflow-{slot.ProjectName}-trial"
+            : trial ? $"devflow-{slot.ProjectName}-{slot.Kind}"
             : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"devflow-{slot.ProjectName}-{slot.Number}");
         try
         {
@@ -99,8 +109,9 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
             {
                 if (slot.RecipeVersion is not { } commit)
                 {
-                    // A trial slot no trial wants is not wanted, so this is not reached; said all the same.
-                    return new StartOutcome.Problem(SlotStates.Waiting, "Dev flow named no trial for the slot");
+                    // A trial slot no trial wants, or a try slot with no copy, is not wanted, so this is
+                    // not reached; said all the same.
+                    return new StartOutcome.Problem(SlotStates.Waiting, copy ? "Dev flow named no copy for the slot" : "Dev flow named no trial for the slot");
                 }
 
                 switch (await TrialImage(slot, baseImage, await devFlow.Recipe(key, cancellationToken, commit), building, cancellationToken))
@@ -161,6 +172,14 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
                 arguments.InsertRange(arguments.IndexOf("--restart"), ["--label", $"{DockerLabels.TrialImage}={image}"]);
             }
 
+            if (copy)
+            {
+                // The project's build cache for its copies, a volume of its own kept from one copy to
+                // the next, as DEVFLOW_CACHE_DIR; never given to a worker that builds cards, since code
+                // nobody has approved writes to it.
+                arguments.InsertRange(arguments.IndexOf("--restart"), ["--volume", $"{CacheVolume(slot.ProjectName)}:{CacheFolder}"]);
+            }
+
             arguments.Add(image);
             try
             {
@@ -189,7 +208,7 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         ArgumentNullException.ThrowIfNull(building);
         // A setup slot runs the base image itself, and a trial's image is built when its worker
         // starts, being of that trial alone.
-        if (slot.Kind is "setup" or "trial")
+        if (slot.Kind is "setup" or "trial" or "try")
         {
             return null;
         }
@@ -251,7 +270,7 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         switch (answer)
         {
             case RecipeAnswer.Found { Recipe: var recipe, Version: var version }:
-                var image = $"devflow/{slot.ProjectName}:trial-{version[..VersionInTag]}";
+                var image = $"devflow/{slot.ProjectName}:{slot.Kind}-{version[..VersionInTag]}";
                 building();
                 try
                 {

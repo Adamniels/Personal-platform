@@ -587,6 +587,14 @@ public static partial class RunStore
                 return Recorded.WrongBranch;
             }
 
+            // A copy's run ends its copy, if it is still open, and nothing else: no card, no usage, no
+            // fix round and no wait for its project.
+            if (run.Kind == Job.Try)
+            {
+                await Copies.CopyStore.RunEnded(transaction, projectId, runId, result.Stopped, result.FailureReason, result.DurationMs, now, cancellationToken);
+                return Recorded.Stored;
+            }
+
             var review = run.Kind is Job.Review or Job.FeatureReview or Setup.SetupRunStore.ReviewKind;
             var read = run.Kind == Job.Read;
             var check = run.Kind == Job.RecipeCheck;
@@ -910,6 +918,14 @@ public static partial class RunStore
                 cancellationToken: cancellationToken))).ToList();
             foreach (var (id, card, kind, round, feature, checkFailed, ciFailed) in lost)
             {
+                if (kind == Job.Try)
+                {
+                    // A copy's run lost ends its copy, which gives its place back; it is no work, so
+                    // its project does not wait for it.
+                    await Copies.CopyStore.RunLost(transaction, projectId, id, now, cancellationToken);
+                    continue;
+                }
+
                 // A lost run lies outside the card: it never counts against it, and its project waits.
                 await ProjectWaits.Failed(transaction, projectId, userId, LostReason, null, now, cancellationToken);
                 if (kind == Trials.TrialStore.RunKind)

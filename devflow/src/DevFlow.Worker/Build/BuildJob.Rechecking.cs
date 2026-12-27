@@ -37,7 +37,8 @@ internal sealed partial class BuildJob
             var paths = Tools.Folders.For(job.JobId);
             try
             {
-                await FetchCommit(job, toRecheck.Commit, paths, stopping);
+                await FetchCommit(job, toRecheck.Commit, paths, "it was not checked", stopping);
+                Log.Write($"Checking {job.Branch} at {toRecheck.Commit}.");
                 await Progress(job, stopping);
                 check = await Check(job, paths, stopping);
             }
