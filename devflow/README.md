@@ -1117,24 +1117,28 @@ of summer time, and are handed to the query, so Postgres never counts a day by a
 
 ### Machines
 
-The Machines tab, `src/machines.tsx`, the last, lists the owner's machines from
-`GET /devflow/api/machines`, read again every ten seconds while the tab is open, so a machine that
+Machines, `src/machines.tsx`, the last page, lists the owner's machines from
+`GET /devflow/api/machines`, read again every ten seconds while the page is open, so a machine that
 enrols or goes quiet shows without a reload. They are a `Card`, "Machines", with "1 of 2 online"
-as its caption, each machine an inset row: its name with a ghost "Remove" on the right; `Status`
-"Online", or "Offline" with "Not seen since <date and time>"; "macOS · arm64 · Program
-<version>", followed by " · Older than Dev flow's" when it is not Dev flow's release, or "Not said
-hello yet" before its first hello; when its last hello said why its program could not update,
-`Status` "Not updated", in the attention style, with that reason; and "Docker running · <placed> of <Docker's> GB placed", the memory placed on the machine
-against Docker's, shown to one decimal, in `--danger` at weight 500 and followed by ", more than
-Docker has" when it is more; or `Status` "No Docker", in the attention style since it needs the
-owner, with the reason the program gave, and "<placed> GB placed" when anything is, since Docker
-cannot say its memory then.
+as its caption, each machine an inset row that says its state in words: its name with a ghost
+"Remove" on the right; `Status` "Online", or "Not heard since <date and time>"; and how much of its
+memory workers use, "Workers use <placed> of <Docker's> GB", the memory placed on the machine
+against Docker's, shown to one decimal, or "Workers use <placed> GB" when Docker cannot say its
+memory and anything is placed. What it runs, its program's version and Docker's state are folded
+under "Technical details", a closed `details` of the row: "System", "macOS · arm64"; "Program",
+its version, or "None yet" before its first hello; and "Docker", "Running · <Docker's> GB" or "Not
+running". A problem with any of them is in view, never only in the fold: "Not said hello yet"
+before its first hello; "Its program is older than Dev flow's" when it is not Dev flow's release;
+when its last hello said why its program could not update, `Status` "Not updated", in the
+attention style, with that reason; memory placed beyond Docker's, the memory line in `--danger` at
+weight 500 and followed by ", more than Docker has"; and `Status` "No Docker", in the attention
+style since it needs the owner, with the reason the program gave.
 "Remove" asks first, in a destructive `Dialog`, "Remove <name>?": "Its key stops working at once.
 The program on it reaches Dev flow again only once the machine is added again." With no machine,
 the `EmptyState` "No machine yet", "Add a machine, and it shows here once the program on it has
 enrolled."; a list that cannot be read says so as an alert.
 
-"Add a machine", the tab's one primary button, on the right above the card, makes a code with
+"Add a machine", the page's one primary button, on the right above the card, makes a code with
 `POST /devflow/api/machines/enrollment` and opens a `Dialog` that only shows: "Run one of these in a
 terminal on the machine. Its code enrols one machine, once.", the two commands, "On any machine"
 and "On the machine the platform runs on", each in the mono font with a copy button, the project

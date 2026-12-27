@@ -10606,13 +10606,20 @@ def test_i_add_a_machine(
     dialog.get_by_role("button", name="Close").click()
     expect(dialog).to_be_hidden()
 
-    # A machine enrolled with the code shows as online, with its version.
+    # A machine enrolled with the code shows as online; what it runs, its
+    # version and Docker are under Technical details.
     _enroll(playwright, base_url, code, "mac-mini", "macos", "arm64")
     machines = page.get_by_role("list", name="Machines")
     mini = machines.get_by_role("listitem").filter(has_text="mac-mini")
     expect(mini.get_by_text("Online", exact=True)).to_be_visible(timeout=15_000)
-    expect(mini).to_contain_text("macOS · arm64 · Program 4f2a9c1b7e30")
-    expect(mini.get_by_text("Docker running")).to_be_visible()
+    mini_details = mini.locator("details")
+    expect(mini_details).not_to_have_attribute("open", "")
+    expect(mini.get_by_text("4f2a9c1b7e30")).to_be_hidden()
+    mini_details.locator("summary").click()
+    expect(mini_details).to_contain_text("macOS · arm64")
+    expect(mini_details).to_contain_text("4f2a9c1b7e30")
+    expect(mini_details).to_contain_text("Running")
+    mini_details.locator("summary").click()
 
     # A second, quiet for ten minutes, shows since when it was not seen.
     second = CODE.findall(
@@ -10635,8 +10642,8 @@ def test_i_add_a_machine(
     rows = page.get_by_role("list", name="Machines").get_by_role("listitem")
     expect(rows).to_have_count(2)
     quiet = rows.filter(has_text="build-box")
-    expect(quiet.get_by_text("Offline", exact=True)).to_be_visible()
-    expect(quiet.get_by_text(re.compile(r"^Not seen since"))).to_be_visible()
+    expect(quiet.get_by_text(re.compile(r"^Not heard since"))).to_be_visible()
+    expect(quiet.get_by_text("Online", exact=True)).to_have_count(0)
     expect(rows.filter(has_text="mac-mini").get_by_text("Online")).to_be_visible()
     expect(page.get_by_role("article", name="Machines")).to_contain_text(
         "1 of 2 online"
@@ -10648,7 +10655,7 @@ def test_i_add_a_machine(
         assert_nothing_active_is_amber,
     ):
         check(page)
-    capture(page, "devflow-machines")
+    capture(page, "machines")
 
     # Removed, after asking, it is gone.
     quiet.get_by_role("button", name="Remove build-box").click()
@@ -10718,12 +10725,12 @@ def test_a_machine_shows_docker_and_memory_placed(
     rows = page.get_by_role("list", name="Machines").get_by_role("listitem")
     expect(rows).to_have_count(2)
     mini = rows.filter(has_text="mac-mini")
-    expect(mini).to_contain_text("Docker running · 4 of 8 GB placed")
+    expect(mini.get_by_text("Workers use 4 of 8 GB", exact=True)).to_be_visible()
     expect(mini).not_to_contain_text("more than Docker has")
     box = rows.filter(has_text="build-box")
     expect(box.get_by_text("No Docker", exact=True)).to_be_visible()
     expect(box.get_by_text(no_daemon)).to_be_visible()
-    expect(box).not_to_contain_text("GB placed")
+    expect(box).not_to_contain_text("Workers use")
     for check in (
         assert_headings_are_capitals,
         assert_nothing_scrolls_sideways,
@@ -10786,10 +10793,13 @@ def test_a_machine_on_an_older_version_shows_why_it_could_not_update(
     rows = page.get_by_role("list", name="Machines").get_by_role("listitem")
     expect(rows).to_have_count(2)
     mini = rows.filter(has_text="mac-mini")
-    expect(mini).to_contain_text(f"Program {release}")
-    expect(mini).not_to_contain_text("Older than Dev flow's")
+    expect(mini.locator("details")).to_contain_text(release)
+    expect(mini).not_to_contain_text("older than Dev flow's")
     box = rows.filter(has_text="build-box")
-    expect(box).to_contain_text("Program 2026.11.28 · Older than Dev flow's")
+    expect(
+        box.get_by_text("Its program is older than Dev flow's", exact=True)
+    ).to_be_visible()
+    expect(box.locator("details")).to_contain_text("2026.11.28")
     expect(box.get_by_text("Not updated", exact=True)).to_be_visible()
     expect(box.get_by_text(problem)).to_be_visible()
     for check in (
