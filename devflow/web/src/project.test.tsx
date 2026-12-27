@@ -30,6 +30,7 @@ import {
 	RETRY_ASKED,
 	RETRY_FAILED,
 	type Slot,
+	sinceWhen,
 	type Worker,
 	type WorkerList,
 	wallClock,
@@ -2137,6 +2138,13 @@ describe("the workers", () => {
 		expect(wallClock("2026-12-30T09:30:00+01:00", now)).toBe("Wed 09:30");
 		expect(wallClock("2027-01-05T00:00:00+01:00", now)).toBe("5 Jan 00:00");
 		expect(wallClock("2026-12-27T10:26:00+01:00", now, false)).toBe("10:26");
+	});
+
+	test("a time that has passed says its day unless it is today", () => {
+		const now = Date.parse("2026-12-27T12:00:00+01:00");
+		expect(sinceWhen("2026-12-27T10:26:00+01:00", now)).toBe("10:26");
+		expect(sinceWhen("2026-12-26T22:05:00+01:00", now)).toBe("yesterday 22:05");
+		expect(sinceWhen("2026-12-20T09:00:00+01:00", now)).toBe("20 Dec 09:00");
 	});
 
 	test("one on an old recipe or base image says its machine rebuilds it", async () => {

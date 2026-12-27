@@ -1406,6 +1406,25 @@ const DOINGS: Record<string, string> = {
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+/** When a time that has passed was, from `now`, in the offset Dev flow
+ * sent it in: "10:26" today, "yesterday 22:05", and a date before that, as
+ * Home says it, so a worker quiet since an earlier day does not read as
+ * quiet since today. */
+export function sinceWhen(at: string, now: number): string {
+	const said = wallClock(at, now);
+	const clock = wallClock(at, now, false);
+	if (said === `today ${clock}`) return clock;
+	const offset = /([+-])(\d\d):(\d\d)$/.exec(at);
+	const shift = offset
+		? (offset[1] === "-" ? -1 : 1) *
+			(Number(offset[2]) * 60 + Number(offset[3])) *
+			60_000
+		: 0;
+	const day = (time: number) =>
+		Math.floor((time + shift) / (24 * 60 * 60 * 1000));
+	return day(now) - day(Date.parse(at)) === 1 ? `yesterday ${clock}` : said;
+}
+
 /** A time Dev flow sent in the user's zone's offset, as wall clock there:
  * "18:00", "today 18:00", "tomorrow 00:00", a weekday within the week, or a
  * date, from `now`, as Home says it. */
@@ -1476,7 +1495,7 @@ export function workerState(
 					doing.reason === "not_started"
 						? "It could not start"
 						: doing.since
-							? `Not heard from since ${wallClock(doing.since, now, false)}`
+							? `Not heard from since ${sinceWhen(doing.since, now)}`
 							: "Not heard from yet",
 			};
 		default: {

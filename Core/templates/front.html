@@ -130,7 +130,7 @@
         <li>
         {%- if let Some(href) = row.href() %}<a class="worker-row" href="{{ href }}">
         {%- else %}<div class="worker-row">
-        {%- endif %}<span class="title">{{ row.title() }}</span>
+        {%- endif %}<span class="title">{{ row.title(*now) }}</span>
         {%- if let Some(line) = row.line(*now) %}<span class="line">{{ line }}</span>{% endif %}
         {%- if let Some(count) = row.count_line() %}<span class="count">{{ count }}</span>{% endif %}<span class="status {{ row.state.tone() }}">{{ row.state.word() }}</span>
         {%- if row.href().is_some() %}</a>{% else %}</div>{% endif %}</li>

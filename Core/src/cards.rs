@@ -627,8 +627,8 @@ impl Doing {
 
 impl WorkerRow {
     /// The row's first line: the card it works on, "No cards to take", what
-    /// holds it, or what is wrong.
-    pub fn title(&self) -> String {
+    /// holds it, or what is wrong, a time it names said from `now`.
+    pub fn title(&self, now: OffsetDateTime) -> String {
         match self.state {
             WorkerState::Working => self.title.clone().unwrap_or_else(|| {
                 if self.doing == Some(Doing::Checking) {
@@ -641,7 +641,7 @@ impl WorkerRow {
             WorkerState::OnHold => self.reason.unwrap_or(WorkerReason::Unknown).what().into(),
             WorkerState::Problem => match (self.reason, self.since) {
                 (Some(WorkerReason::NotHeard), Some(since)) => {
-                    format!("Not heard from since {}", clock(since))
+                    format!("Not heard from since {}", since_when(since, now))
                 }
                 (Some(WorkerReason::NotHeard), None) => "Not heard from yet".into(),
                 (Some(reason), _) => reason.what().into(),
@@ -890,6 +890,23 @@ fn when(at: OffsetDateTime, now: OffsetDateTime) -> String {
         ),
     };
     format!("{day} {}", clock(at))
+}
+
+/// When a time that has passed was, from `now`, both in the time's own
+/// offset: "10:26" today, "yesterday 22:05", and a date before that, so a
+/// worker quiet since an earlier day does not read as quiet since today.
+fn since_when(at: OffsetDateTime, now: OffsetDateTime) -> String {
+    let today = now.to_offset(at.offset()).date();
+    match (today - at.date()).whole_days() {
+        ..=0 => clock(at),
+        1 => format!("yesterday {}", clock(at)),
+        _ => format!(
+            "{} {} {}",
+            at.day(),
+            MONTHS[usize::from(u8::from(at.month())) - 1],
+            clock(at)
+        ),
+    }
 }
 
 /// How long a run has gone: "under a minute", "12 min", "1 h 5 min".
@@ -1319,7 +1336,7 @@ mod tests {
             since: Some(at("2026-12-27T11:48:00+01:00")),
             ..row(WorkerState::Working)
         };
-        assert_eq!(working.title(), "Show the habits list");
+        assert_eq!(working.title(now), "Show the habits list");
         assert_eq!(working.line(now).as_deref(), Some("Building for 12 min"));
         assert_eq!(
             (working.state.word(), working.state.tone()),
@@ -1331,7 +1348,7 @@ mod tests {
             since: Some(at("2026-12-27T10:55:00+01:00")),
             ..row(WorkerState::Working)
         };
-        assert_eq!(long.title(), "Setting the project up");
+        assert_eq!(long.title(now), "Setting the project up");
         assert_eq!(
             long.line(now).as_deref(),
             Some("Joining changes for 1 h 5 min · Find your way around")
@@ -1355,7 +1372,7 @@ mod tests {
             title: Some("Rotate the keys".into()),
             ..row(WorkerState::Free)
         };
-        assert_eq!(free.title(), "No cards to take");
+        assert_eq!(free.title(now), "No cards to take");
         assert_eq!(
             free.line(now).as_deref(),
             Some("Rotate the keys waits for you")
@@ -1367,7 +1384,7 @@ mod tests {
 
         // On hold: what holds it and when it ends, in the person's zone.
         let schedule = held(WorkerReason::Schedule, Some("2026-12-27T18:00:00+01:00"));
-        assert_eq!(schedule.title(), "Outside its schedule");
+        assert_eq!(schedule.title(now), "Outside its schedule");
         assert_eq!(
             schedule.line(now).as_deref(),
             Some("Starts by itself today 18:00")
@@ -1447,7 +1464,7 @@ mod tests {
         ] {
             let reason: WorkerReason = serde_json::from_value(json!(reason)).unwrap();
             let row = held(reason, None);
-            assert_eq!(row.title(), title, "{reason:?}");
+            assert_eq!(row.title(now), title, "{reason:?}");
             assert_eq!(row.line(now).as_deref(), ends, "{reason:?}");
         }
 
@@ -1457,7 +1474,20 @@ mod tests {
             since: Some(at("2026-12-27T10:26:00+01:00")),
             ..row(WorkerState::Problem)
         };
-        assert_eq!(quiet.title(), "Not heard from since 10:26");
+        assert_eq!(quiet.title(now), "Not heard from since 10:26");
+        // Quiet since an earlier day, the day is said too.
+        let yesterday = WorkerRow {
+            since: Some(at("2026-12-26T22:05:00+01:00")),
+            reason: Some(WorkerReason::NotHeard),
+            ..row(WorkerState::Problem)
+        };
+        assert_eq!(yesterday.title(now), "Not heard from since yesterday 22:05");
+        let earlier = WorkerRow {
+            since: Some(at("2026-12-20T09:00:00+01:00")),
+            reason: Some(WorkerReason::NotHeard),
+            ..row(WorkerState::Problem)
+        };
+        assert_eq!(earlier.title(now), "Not heard from since 20 Dec 09:00");
         assert_eq!(quiet.line(now), None);
         assert_eq!(
             (quiet.state.word(), quiet.state.tone()),
@@ -1467,12 +1497,12 @@ mod tests {
             reason: Some(WorkerReason::NotHeard),
             ..row(WorkerState::Problem)
         };
-        assert_eq!(never.title(), "Not heard from yet");
+        assert_eq!(never.title(now), "Not heard from yet");
         let failed = WorkerRow {
             reason: Some(WorkerReason::NotStarted),
             ..row(WorkerState::Problem)
         };
-        assert_eq!(failed.title(), "It could not start");
+        assert_eq!(failed.title(now), "It could not start");
 
         // Every state of the contract reads, and one not on it does not.
         for (name, state) in [
@@ -1501,7 +1531,7 @@ mod tests {
         let row = &card.workers[1].rows[0];
         assert_eq!(row.reason, Some(WorkerReason::Unknown));
         assert_eq!(
-            (row.state.word(), row.title()),
+            (row.state.word(), row.title(at("2026-12-27T12:00:00+01:00"))),
             ("On hold", "On hold".to_string())
         );
         assert_eq!(row.line(at("2026-12-27T12:00:00+01:00")), None);
