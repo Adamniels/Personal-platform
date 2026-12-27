@@ -2109,6 +2109,8 @@ def test_the_key_is_given_and_taken_away(
     key = page.get_by_role("article", name="Tailscale, for trying features")
     expect(key.get_by_text("Not set", exact=True)).to_be_visible()
     expect(key.get_by_text("gives a copy an address of its own")).to_be_visible()
+    # The list too, so the picture is of the whole page, as the one with a key.
+    expect(page.get_by_text("No project connected yet")).to_be_visible()
     capture(page, "projects-connections-tailscale-none")
 
     # Given on the Projects page, with the one line saying what it may do; an
