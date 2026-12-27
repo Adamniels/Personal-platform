@@ -50,6 +50,24 @@ public sealed class PageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_workers_address_answers_the_page()
+    {
+        // A project's workers have their own address under its page, which answers the page as
+        // its board's and its settings' do, a trailing slash and a query aside.
+        foreach (var address in new[] { "/devflow/projects/0190a8f0-0000-7000-8000-000000000001/workers", "/devflow/projects/0190a8f0-0000-7000-8000-000000000001/workers/", "/devflow/projects/0190a8f0-0000-7000-8000-000000000001/workers?x=1" })
+        {
+            var response = await DevFlow.Get(address, Contract.Token);
+
+            Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
+            Assert.StartsWith("text/html", response.Response.ContentType, StringComparison.Ordinal);
+            Assert.Equal(Harness.IndexHtml, await Harness.Body(response));
+        }
+
+        var other = await DevFlow.Get("/devflow/projects/0190a8f0-0000-7000-8000-000000000001/workers/more", Contract.Token);
+        Assert.Equal(StatusCodes.Status404NotFound, other.Response.StatusCode);
+    }
+
+    [Fact]
     public async Task UsageIsServed()
     {
         // The Usage and history tab has its own address, which answers the page with its period in

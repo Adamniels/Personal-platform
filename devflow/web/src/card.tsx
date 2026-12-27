@@ -225,10 +225,14 @@ export function CardPage({
 		[project, number, loadCard],
 	);
 	const listReload = needsYou?.reload;
-	const reloadAll = useCallback(
-		() => Promise.all([listReload?.(), load()]),
-		[listReload, load],
-	);
+	// The card is read once the list has been, never beside it: the read of
+	// the project an action asks for may end between the two, and an action
+	// is followed until the list shows it, so a card read first could still
+	// say what it was before, with nothing to read it again.
+	const reloadAll = useCallback(async () => {
+		await listReload?.();
+		await load();
+	}, [listReload, load]);
 	// What is under way on its item, kept by the page, as Needs you keeps it.
 	const acting = useActing<WaitingList>(needsYou?.list, reloadAll);
 

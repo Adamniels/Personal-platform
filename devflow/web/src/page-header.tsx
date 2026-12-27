@@ -36,16 +36,20 @@ export function projectSteps(
 		: [...steps, { label: name, href: projectPath(id) }];
 }
 
-export function DevflowHeader(
-	props: Omit<PageHeaderProps, "site" | "titleId" | "onNavigate" | "level">,
-) {
+/** The header of every page of Dev flow's. Its path goes within the
+ * application, or through `onNavigate` when the page asks first, as a
+ * project's settings do while changes are not saved. */
+export function DevflowHeader({
+	onNavigate = (href) => navigate(href),
+	...props
+}: Omit<PageHeaderProps, "site" | "titleId" | "level">) {
 	const under = useContext(UnderHeader);
 	return (
 		<>
 			<PageHeader
 				site={SITE}
 				titleId={TITLE_ID}
-				onNavigate={(href) => navigate(href)}
+				onNavigate={onNavigate}
 				{...props}
 			/>
 			{under}

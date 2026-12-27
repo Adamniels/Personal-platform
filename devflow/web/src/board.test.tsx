@@ -177,16 +177,13 @@ describe("the board", () => {
 		expect(rule(".columnName")).toMatch(/color:\s*var\(--text-2\)/);
 		expect(rule(".count")).toMatch(/font-family:\s*var\(--font-mono\)/);
 
-		// A lane per feature, in the route's order, "On their own" last.
+		// A lane per feature with work left, in the route's order, then "On
+		// their own"; the finished feature is in the list under them.
 		const lanes = within(board())
 			.getAllByRole("region")
 			.map((each) => each.getAttribute("aria-label"));
-		expect(lanes).toEqual([
-			"Feature #540",
-			"Feature #550",
-			"Feature #516",
-			"On their own",
-		]);
+		expect(lanes).toEqual(["Feature #540", "Feature #550", "On their own"]);
+		expect(screen.getByText("Finished features (1)")).toBeTruthy();
 
 		// A feature's header: its number, its title linking to its page, its
 		// state and its steps.
@@ -439,26 +436,6 @@ describe("the board", () => {
 			}),
 		);
 		expect(within(laneOf("On their own")).queryAllByRole("group")).toEqual([]);
-
-		// A finished feature starts collapsed, one line: its title, Merged and
-		// its date.
-		const finished = laneOf("Feature #516");
-		expect(within(finished).queryAllByRole("group")).toEqual([]);
-		expect(
-			within(finished).getByRole("button", {
-				name: "Show the cards of Feature #516",
-			}),
-		).toBeTruthy();
-		expect(within(finished).getByText("Feature title 516")).toBeTruthy();
-		expect(within(finished).getByText("Merged · 2 Dec")).toBeTruthy();
-		expect(within(finished).queryByRole("img")).toBeNull();
-		fireEvent.click(
-			within(finished).getByRole("button", {
-				name: "Show the cards of Feature #516",
-			}),
-		);
-		expect(within(finished).getAllByRole("group")).toHaveLength(5);
-		expect(within(finished).getByRole("link", { name: "#517" })).toBeTruthy();
 	});
 
 	test("says why there is no board", () => {
@@ -523,7 +500,7 @@ describe("the board on the phone", () => {
 		);
 		// They hold the lanes as the chosen tab's panel.
 		const panel = within(board()).getByRole("tabpanel");
-		expect(within(panel).getAllByRole("region")).toHaveLength(4);
+		expect(within(panel).getAllByRole("region")).toHaveLength(3);
 
 		// Each lane shows only the chosen column's cell, here Needs you, in
 		// one column; the phone's rule hides every other cell.
@@ -1391,6 +1368,139 @@ const FULL: Board = {
 	],
 };
 
+describe("Done and finished features folded", () => {
+	/** A feature being built with three cards done, one with two, the cards
+	 * on their own with four done, and two finished features, a merged and a
+	 * closed one, as the route orders them: the newest done first. */
+	const DONE: Board = {
+		columns: COLUMNS([0, 1, 1, 0, 9]),
+		lanes: [
+			lane(600, "building", [
+				card(604, "in_progress", "Building"),
+				...many(603, 1, "done"),
+				...many(602, 1, "done"),
+				...many(601, 1, "done"),
+			]),
+			lane(610, "building", many(611, 2, "done")),
+			lane(620, "merged", [card(621, "done", "Merged · 3 Dec")], {
+				collapsed: true,
+				merged_on: "3 Dec",
+			}),
+			lane(630, "closed", [card(631, "done", "Closed · 1 Dec")], {
+				collapsed: true,
+				merged_on: null,
+			}),
+			lane(null, null, [
+				card(650, "queued", "Queued"),
+				...many(640, 4, "done"),
+			]),
+		],
+	};
+
+	test("done cards are folded to two in each lane", () => {
+		renderBoard(DONE);
+
+		// The two newest in each lane's Done, then "Show all <n>".
+		const building = cell(laneOf("Feature #600"), "Done");
+		expect(shownIn(building)).toEqual([603, 602]);
+		const all = within(building).getByRole("button", {
+			name: "Show all 3 in Done, Feature #600",
+		});
+		expect(all.textContent).toBe("Show all 3");
+		expect(all.getAttribute("aria-expanded")).toBe("false");
+		const own = cell(laneOf("On their own"), "Done");
+		expect(shownIn(own)).toEqual([640, 641]);
+		expect(
+			within(own).getByRole("button", {
+				name: "Show all 4 in Done, On their own",
+			}),
+		).toBeTruthy();
+
+		// Two are shown whole, with no button.
+		const two = cell(laneOf("Feature #610"), "Done");
+		expect(shownIn(two)).toEqual([611, 612]);
+		expect(within(two).queryByRole("button", { name: /^Show / })).toBeNull();
+		// The count is every card still.
+		expect(
+			within(within(board()).getByRole("list", { name: "Columns" }))
+				.getAllByRole("listitem")
+				.map((column) => column.textContent)
+				.at(-1),
+		).toBe("Done9");
+	});
+
+	test("show all shows the rest", () => {
+		renderBoard(DONE);
+		const done = cell(laneOf("On their own"), "Done");
+
+		fireEvent.click(
+			within(done).getByRole("button", {
+				name: "Show all 4 in Done, On their own",
+			}),
+		);
+		expect(shownIn(done)).toEqual([640, 641, 642, 643]);
+		const fewer = within(done).getByRole("button", {
+			name: "Show less in Done, On their own",
+		});
+		expect(fewer.getAttribute("aria-expanded")).toBe("true");
+		fireEvent.click(fewer);
+		expect(shownIn(done)).toEqual([640, 641]);
+	});
+
+	test("finished features are one folded list", () => {
+		renderBoard(DONE);
+
+		// A lane with work left comes first, then the others, and the finished
+		// features leave the lanes; the cards on their own keep theirs.
+		expect(
+			within(board())
+				.getAllByRole("region")
+				.map((each) => each.getAttribute("aria-label")),
+		).toEqual(["Feature #600", "On their own", "Feature #610"]);
+
+		// Under the board, one list, folded: "Finished features (2)".
+		const finished = screen
+			.getByText("Finished features (2)")
+			.closest("details") as HTMLDetailsElement;
+		expect(finished.open).toBe(false);
+		expect(board().contains(finished)).toBe(true);
+		const rows = within(
+			within(finished).getByRole("list", {
+				name: "Finished features",
+				hidden: true,
+			}),
+		).getAllByRole("listitem", { hidden: true });
+		expect(rows.map((row) => row.textContent)).toEqual([
+			"Feature title 620Merged · 3 Dec",
+			"Feature title 630Closed",
+		]);
+		// Each row opens its feature's page.
+		const link = within(rows[0] as HTMLElement).getByRole("link", {
+			name: "Feature title 620",
+			hidden: true,
+		});
+		expect(link.getAttribute("href")).toBe(
+			`/devflow/projects/${ID}/features/620`,
+		);
+		fireEvent.click(link);
+		expect(window.location.pathname).toBe(
+			`/devflow/projects/${ID}/features/620`,
+		);
+		// Their cards are in no lane.
+		expect(within(board()).queryByRole("link", { name: "#621" })).toBeNull();
+	});
+
+	test("with nothing finished there is no list", () => {
+		renderBoard({
+			...DONE,
+			lanes: DONE.lanes.filter(
+				(each) => each.state !== "merged" && each.state !== "closed",
+			),
+		});
+		expect(screen.queryByText(/^Finished features/)).toBeNull();
+	});
+});
+
 describe("a cell folded to ten cards", () => {
 	test("a cell with ten cards shows them all, one with eleven ten and a button", () => {
 		renderBoard(FULL);
@@ -1419,17 +1529,17 @@ describe("a cell folded to ten cards", () => {
 		const scrolled = vi.fn();
 		Element.prototype.scrollIntoView = scrolled;
 		renderBoard(FULL);
-		const own = laneOf("On their own");
-		const done = cell(own, "Done");
+		const feature = laneOf("Feature #700");
+		const done = cell(feature, "Queued");
 
 		fireEvent.click(
 			within(done).getByRole("button", {
-				name: "Show 1 more in Done, On their own",
+				name: "Show 1 more in Queued, Feature #700",
 			}),
 		);
 		expect(shownIn(done)).toHaveLength(11);
 		const less = within(done).getByRole("button", {
-			name: "Show less in Done, On their own",
+			name: "Show less in Queued, Feature #700",
 		});
 		expect(less.textContent).toBe("Show less");
 		expect(less.getAttribute("aria-expanded")).toBe("true");
@@ -1437,11 +1547,11 @@ describe("a cell folded to ten cards", () => {
 		less.focus();
 		fireEvent.click(less);
 		expect(shownIn(done)).toEqual(
-			Array.from({ length: 10 }, (_, at) => 840 + at),
+			Array.from({ length: 10 }, (_, at) => 711 + at),
 		);
 		// The same button keeps the focus, and is brought into view.
 		const folded = within(done).getByRole("button", {
-			name: "Show 1 more in Done, On their own",
+			name: "Show 1 more in Queued, Feature #700",
 		});
 		expect(folded).toBe(less);
 		expect(document.activeElement).toBe(folded);
@@ -1519,7 +1629,7 @@ describe("a cell folded to ten cards", () => {
 		fireEvent.click(tab("Done"));
 		const done = cell(laneOf("On their own"), "Done");
 		expect(shownOnPhone(laneOf("On their own"))).toEqual(["Done"]);
-		expect(shownIn(done)).toHaveLength(10);
+		expect(shownIn(done)).toHaveLength(2);
 		fireEvent.click(within(done).getByRole("button", { name: /^Show / }));
 		expect(shownIn(done)).toHaveLength(11);
 	});

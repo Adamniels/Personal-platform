@@ -1,12 +1,14 @@
-// A project's board, on its page in place of the feature panels and the cards table: one card,
-// a header row of the five columns, each with its count, then a lane per feature and the cards on
-// their own last, each lane a row of the five columns' cells. A lane's header has a chevron that
-// hides its cards, its number, its title linking to the feature's page, its state and its steps;
-// a finished feature starts folded to one line. A card shows its number and title, linking to its
-// page, its line and its tags. Each feature's lane ends with the card of its last job, "The
-// whole feature", which leads to the feature's page and offers nothing. A cell of more than FOLDED_CARDS cards shows
-// its first ones and a button for the rest, but never in In progress or Needs
-// you; what is opened is the page's own state. Read from the board's route, which reads what Dev flow stored,
+// A project's board, the Board tab of its page: one card, a header row of the five columns, each
+// with its count, then a lane per feature and the cards on their own, a lane with work left first,
+// each lane a row of the five columns' cells; and under them the finished features, merged or
+// closed, as one folded list, "Finished features (<n>)", each a row with its title, opening its
+// page, and its date. A lane's header has a chevron that hides its cards, its number, its title
+// linking to the feature's page, its state and its steps. A card shows its number and title,
+// linking to its page, its line and its tags. Each feature's lane ends with the card of its last
+// job, "The whole feature", which leads to the feature's page and offers nothing. A Done cell of
+// more than FOLDED_DONE cards shows the newest ones and "Show all <n>", and any other cell of more
+// than FOLDED_CARDS its first ones and "Show <n> more", but never in In progress or Needs you;
+// what is opened is the page's own state. Read from the board's route, which reads what Dev flow stored,
 // never GitHub; every text from GitHub is shown as text. See "The board" and "A project's page"
 // in devflow/README.md, and the design in devflow/docs/board/.
 //
@@ -105,6 +107,32 @@ const COLUMN_KEYS = Object.keys(COLUMN_NAMES);
 /** How many cards a cell shows folded; a cell with more shows these first,
  * then a button that shows the rest. */
 export const FOLDED_CARDS = 10;
+
+/** How many cards a Done cell shows folded: the newest, which the route
+ * puts first, then "Show all <n>". */
+export const FOLDED_DONE = 2;
+
+/** The states of a feature that is finished, whose lane leaves the board
+ * for the list under it. */
+const FINISHED = ["merged", "closed"];
+
+/** The board's lanes as the page draws them: those with work left first,
+ * then the others, each in the route's order, the finished features left
+ * out for the list under the board. The cards on their own keep their lane. */
+export function arranged(board: Board): {
+	lanes: BoardLane[];
+	finished: BoardLane[];
+} {
+	const isFinished = (lane: BoardLane) =>
+		lane.kind === "feature" && FINISHED.includes(lane.state ?? "");
+	const left = (lane: BoardLane) =>
+		lane.cards.some((card) => card.column !== "done");
+	const open = board.lanes.filter((lane) => !isFinished(lane));
+	return {
+		lanes: [...open.filter(left), ...open.filter((lane) => !left(lane))],
+		finished: board.lanes.filter(isFinished),
+	};
+}
 
 /** The columns whose cells never fold, so nothing that waits for the owner,
  * or is under way, is missed. */
@@ -606,7 +634,8 @@ export function BoardPanel({
 	) {
 		return <EmptyState title="No cards yet" detail={NO_CARDS} />;
 	}
-	const chosen = picked ?? firstColumn(drawn);
+	const { lanes, finished } = arranged(drawn);
+	const chosen = picked ?? firstColumn({ ...drawn, lanes });
 	return (
 		<section ref={element} className={styles.board} aria-label="Board">
 			{/* Its heading, for a screen reader alone, so the lanes' headings come
@@ -641,7 +670,7 @@ export function BoardPanel({
 				))}
 				<TabPanel value={chosen} className={styles.lanes}>
 					<ActingContext.Provider value={acting}>
-						{drawn.lanes.map((lane) => (
+						{lanes.map((lane) => (
 							<Lane
 								key={laneName(lane)}
 								project={project}
@@ -652,6 +681,7 @@ export function BoardPanel({
 					</ActingContext.Provider>
 				</TabPanel>
 			</Tabs>
+			<FinishedFeatures project={project} lanes={finished} />
 			{/* The same confirmation as a card's merge on "Needs you":
 			    its pull request and base, the commit the board showed, and the
 			    decisions merging confirms. Rendered only while asked for. */}
@@ -821,8 +851,6 @@ function Lane({
 			</svg>
 		</button>
 	);
-	// A finished feature folded: one line, its title, Merged and its date.
-	const folded = !open && lane.state === "merged";
 	// With no card in the chosen column, the phone shows the lane as one
 	// line in place of its header and its cells.
 	const nothing = !lane.cards.some((card) => card.column === chosen);
@@ -831,22 +859,7 @@ function Lane({
 		.join(" ");
 	return (
 		<section className={classes} aria-label={name}>
-			{folded ? (
-				<header className={`${styles.laneHeader} ${styles.folded}`}>
-					{chevron}
-					<span className={styles.laneNumber}>{name}</span>
-					<LaneTitle
-						project={project}
-						lane={lane}
-						className={styles.foldedTitle}
-					/>
-					<span className={styles.mergedOn}>
-						{lane.merged_on === null ? "Merged" : `Merged · ${lane.merged_on}`}
-					</span>
-				</header>
-			) : (
-				<LaneHeader project={project} lane={lane} chevron={chevron} />
-			)}
+			<LaneHeader project={project} lane={lane} chevron={chevron} />
 			{nothing ? (
 				<p className={styles.nothingHere}>{`${lane.title} has nothing here`}</p>
 			) : null}
@@ -945,6 +958,44 @@ function LaneHeader({
 	);
 }
 
+/** "Finished features (<n>)", folded and closed, under the lanes: each
+ * merged or closed feature a row, its title opening its page, and when it
+ * merged. Nothing when none is. */
+function FinishedFeatures({
+	project,
+	lanes,
+}: {
+	project: string;
+	lanes: BoardLane[];
+}) {
+	if (lanes.length === 0) return null;
+	return (
+		<details className={styles.finished}>
+			<summary className={styles.finishedSummary}>
+				Finished features ({lanes.length})
+			</summary>
+			<ul className={styles.finishedList} aria-label="Finished features">
+				{lanes.map((lane) => (
+					<li key={lane.number} className={styles.finishedRow}>
+						<LaneTitle
+							project={project}
+							lane={lane}
+							className={styles.finishedTitle}
+						/>
+						<span className={styles.mergedOn}>
+							{lane.state === "closed"
+								? "Closed"
+								: lane.merged_on === null
+									? "Merged"
+									: `Merged · ${lane.merged_on}`}
+						</span>
+					</li>
+				))}
+			</ul>
+		</details>
+	);
+}
+
 /** A feature's title, linking to the feature's page. */
 function LaneTitle({
 	project,
@@ -1027,19 +1078,22 @@ function Cell({
 	]
 		.filter(Boolean)
 		.join(" ");
-	const folds = !NEVER_FOLDED.has(column) && cards.length > FOLDED_CARDS;
+	// Done shows its newest two, any other cell that folds its first ten.
+	const most = column === "done" ? FOLDED_DONE : FOLDED_CARDS;
+	const folds = !NEVER_FOLDED.has(column) && cards.length > most;
 	// Folded, a card past the first ones still shows while its start or move
 	// back is shown at once, so it never seems to vanish.
 	const shown =
 		folds && !unfolded
 			? cards.filter(
-					(card, at) =>
-						at < FOLDED_CARDS || acting.pending(card.number) !== null,
+					(card, at) => at < most || acting.pending(card.number) !== null,
 				)
 			: cards;
 	const words = unfolded
 		? "Show less"
-		: `Show ${cards.length - shown.length} more`;
+		: column === "done"
+			? `Show all ${cards.length}`
+			: `Show ${cards.length - shown.length} more`;
 	const fold = () => {
 		// Drawn at once, so the button, which keeps the focus, is brought into
 		// view where the folded cell leaves it.

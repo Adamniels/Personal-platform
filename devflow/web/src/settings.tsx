@@ -1,5 +1,6 @@
-// A project's settings page, /devflow/projects/<id>/settings, opened by "Edit settings" on its
-// page and in its setup's settings step: in six sections, how much happens alone, the presets,
+// A project's settings, /devflow/projects/<id>/settings, the third tab of its page under the header
+// it shares with the board and the workers, see project.tsx, opened by the tab and by "Edit
+// settings" in its setup's settings step: in six sections, how much happens alone, the presets,
 // whether a card's questions wait for the owner's answers, and whether a card's pull request waits
 // for him, with what "sometimes" waits for; how cards are picked, the five labels and the trusted
 // accounts whose cards, edits and comments count; the models and limits its runs get; its usage,
@@ -15,7 +16,6 @@ import {
 	Card,
 	Checkbox,
 	Dialog,
-	EmptyState,
 	Select,
 	Switch,
 	TextArea,
@@ -26,13 +26,13 @@ import {
 	type KeyboardEvent,
 	useEffect,
 	useId,
+	useRef,
 	useState,
 } from "react";
 import { ApiError } from "./api/client";
 import type { components } from "./api/schema";
 import { USAGE_ANCHOR } from "./budget";
 import type { ApiKeyStatus } from "./claude-login";
-import { DevflowHeader, projectSteps } from "./page-header";
 import type { Project } from "./projects";
 import { type SchedulesApi, SchedulesCard } from "./schedules";
 import styles from "./settings.module.css";
@@ -420,22 +420,27 @@ export const PRESET_LINES: Record<Preset, string> = {
 	custom: "Your own mix of the settings below; it matches no preset.",
 };
 
-/** What the page reads and changes: the project, its settings and values,
- * and disconnecting it; Dev flow's API in the page and a test's own in a
+/** What the page reads and changes: its settings and values, and
+ * disconnecting it; Dev flow's API in the page and a test's own in a
  * test. */
 export type SettingsPageApi = SettingsApi &
 	ValuesApi &
 	SchedulesApi & {
-		loadProjects: () => Promise<Project[]>;
 		/** Whether an API key is given, which "Runs on" offers only then. */
 		loadApiKey: () => Promise<ApiKeyStatus>;
 		disconnect: (id: string) => Promise<void>;
 	};
 
 export type SettingsPageProps = SettingsPageApi & {
-	id: string;
+	/** The project, as its page read it. */
+	project: Project;
 	/** Goes to the Projects tab, once the project is disconnected. */
 	disconnected: () => void;
+	/** Told how many changes are not saved each time that changes, so the
+	 * page asks before the owner leaves them. */
+	unsavedChanged?: (count: number) => void;
+	/** Told the settings as saved, so the header's preset follows them. */
+	saved?: (settings: ProjectSettings) => void;
 };
 
 /** The form as it is edited: the settings, with the paths, the limits, the
@@ -538,16 +543,17 @@ const SECTION_LINKS: { id: string; label: string }[] = [
 	{ id: anchor("values"), label: "Values" },
 ];
 
-/** A project's settings page, /devflow/projects/<id>/settings: the header
- * with its path, Projects / <project> / Settings; the form, how much happens alone, how
+/** A project's settings, /devflow/projects/<id>/settings, under the header
+ * of its page: the form, how much happens alone, how
  * cards are picked, runs and usage, with the cards "When it runs" and Values
  * and one Save bar under it;
  * and the side column with the preset the form matches, links to the six
- * sections and Disconnect. Nothing before the project is read. */
+ * sections and Disconnect. */
 export function SettingsPage({
-	id,
+	project,
 	disconnected,
-	loadProjects,
+	unsavedChanged,
+	saved: savedThem,
 	loadSettings,
 	saveSettings,
 	loadValues,
@@ -559,8 +565,7 @@ export function SettingsPage({
 	loadApiKey,
 	disconnect,
 }: SettingsPageProps) {
-	const [project, setProject] = useState<Project | null>();
-	const [projectFailed, setProjectFailed] = useState(false);
+	const id = project.id;
 	// The settings as last read or saved, which Undo goes back to.
 	const [base, setBase] = useState<ProjectSettings>();
 	const [form, setForm] = useState<Form>();
@@ -581,26 +586,11 @@ export function SettingsPage({
 	// The card "Usage" is drawn only once the project and its settings are
 	// read, after the browser looked for the address's #usage, so it is
 	// scrolled to then.
-	const drawn = Boolean(project) && base !== undefined;
+	const drawn = base !== undefined;
 	useEffect(() => {
 		if (drawn && window.location.hash === `#${USAGE_ANCHOR}`)
 			document.getElementById(USAGE_ANCHOR)?.scrollIntoView?.();
 	}, [drawn]);
-
-	useEffect(() => {
-		let current = true;
-		loadProjects().then(
-			(projects) => {
-				if (current) setProject(projects.find((p) => p.id === id) ?? null);
-			},
-			() => {
-				if (current) setProjectFailed(true);
-			},
-		);
-		return () => {
-			current = false;
-		};
-	}, [id, loadProjects]);
 
 	useEffect(() => {
 		let current = true;
@@ -748,6 +738,7 @@ export function SettingsPage({
 			setInvalid({});
 			setError(null);
 			setSaved(true);
+			savedThem?.(answer);
 		} catch (refused) {
 			const errors =
 				refused instanceof ApiError && refused.problem.status === 422
@@ -780,51 +771,18 @@ export function SettingsPage({
 		}
 	};
 
-	// The header comes first in every state, so its title, where the focus
-	// goes when the page opens, stays the same element as the project loads.
-	const header = (
-		<DevflowHeader
-			path={projectSteps(id, project?.name)}
-			title="Settings"
-			lede={
-				project
-					? `How much Dev flow does on its own in ${project.name}, which cards it takes, and how its runs are set.`
-					: undefined
-			}
-		/>
-	);
-	if (projectFailed) {
-		return (
-			<>
-				{header}
-				<p className={styles.error} role="alert">
-					The project could not be read. Try again.
-				</p>
-			</>
-		);
-	}
-	if (project === undefined) return header;
-	if (project === null) {
-		return (
-			<>
-				{header}
-				<EmptyState
-					title="There is no such project"
-					detail="It may have been disconnected."
-					action={
-						<a className={styles.back} href="/devflow/projects">
-							Go to Projects
-						</a>
-					}
-				/>
-			</>
-		);
-	}
-
 	const values = form?.values;
 	const preset = values === undefined ? undefined : presetOf(values);
 	const count =
 		form === undefined || base === undefined ? 0 : unsaved(form, base);
+	// The page is told each change of the count, and that none is left once
+	// the form goes.
+	const told = useRef(unsavedChanged);
+	told.current = unsavedChanged;
+	useEffect(() => {
+		told.current?.(count);
+	}, [count]);
+	useEffect(() => () => told.current?.(0), []);
 	// Mine first, as it is always on.
 	const trusted =
 		values === undefined
@@ -836,7 +794,6 @@ export function SettingsPage({
 
 	return (
 		<>
-			{header}
 			<div className={styles.columns}>
 				<div className={styles.main}>
 					{readFailed ? (

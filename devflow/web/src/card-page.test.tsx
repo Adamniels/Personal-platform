@@ -775,6 +775,76 @@ describe("a card that needs the owner acts as its item does", () => {
 		);
 	});
 
+	test("the card is read after the list, so a run again it shows is not missed", async () => {
+		// The service stores the run again while its list is being read, as
+		// the project's read it asks for ends: a card read beside that list
+		// could still say Stopped once the list no longer holds it.
+		window.history.pushState(null, "", page());
+		let sent = false;
+		let stored = false;
+		const stopped = list({ stopped_cards: [stoppedCard()] });
+		const actions: ActionsApi = {
+			resume: () => Promise.resolve(),
+			runCardAgain: () => Promise.resolve(),
+			dropCard: () => Promise.resolve(),
+			runFeatureAgain: () => Promise.resolve(),
+			mergeCard: () => Promise.resolve(),
+			sendBackCard: vi.fn(async () => {
+				sent = true;
+			}),
+			loadFeatureMerge: () => Promise.reject(new Error("not offered")),
+			mergeFeature: () => Promise.resolve(),
+			sendBackFeature: () => Promise.resolve(),
+			answerCard: () => Promise.resolve(),
+		};
+		const loadCard = vi.fn(() =>
+			Promise.resolve(
+				stored
+					? story({ state: "queued", reason: "Commented again" })
+					: story({ state: "stopped", reason: REASON }),
+			),
+		);
+		render(
+			<App
+				loadStatus={() => Promise.resolve(status())}
+				waiting={{
+					loadWaiting: () =>
+						new Promise((resolve) =>
+							setTimeout(() => {
+								if (sent) stored = true;
+								resolve(stored ? list() : stopped);
+							}, 5),
+						),
+					refresh: () => Promise.resolve(),
+				}}
+				actions={actions}
+				card={{
+					loadCard,
+					loadRunLog: () => new Promise(() => {}),
+					runNow: () => Promise.resolve(),
+					backToSchedule: () => Promise.resolve(),
+				}}
+				now={() => Date.parse("2026-11-18T12:00:00Z")}
+			/>,
+		);
+		const now = await screen.findByRole("article", { name: "What now?" });
+		fireEvent.change(within(now).getByLabelText(HINT), {
+			target: { value: "Leave the sorting out." },
+		});
+		const again = within(now).getByRole("button", { name: "Run again" });
+		await waitFor(() =>
+			expect((again as HTMLButtonElement).disabled).toBe(false),
+		);
+		fireEvent.click(again);
+		expect(
+			await screen.findByText("Commented on #4; it runs again"),
+		).toBeTruthy();
+		await waitFor(() =>
+			expect(screen.queryByRole("article", { name: "What now?" })).toBeNull(),
+		);
+		expect(screen.getAllByText("Queued").length).toBeGreaterThan(0);
+	});
+
 	test("what is asked of him is said by the state, and a decision for him opens its page", async () => {
 		open(
 			page(),

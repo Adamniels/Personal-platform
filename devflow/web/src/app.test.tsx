@@ -74,17 +74,6 @@ function openAt(path: string, pauses: PausesApi = RUNS) {
 				loadSchedules: () => new Promise(() => {}),
 				saveSchedules: () => new Promise(() => {}),
 				saveTimeZone: () => new Promise(() => {}),
-			}}
-			settings={{
-				loadProjects: () => Promise.resolve([PROJECT]),
-				loadSettings: () => new Promise(() => {}),
-				saveSettings: () => new Promise(() => {}),
-				loadValues: () => new Promise(() => {}),
-				giveValue: () => Promise.resolve(),
-				removeValue: () => Promise.resolve(),
-				loadSchedules: () => new Promise(() => {}),
-				saveSchedules: () => new Promise(() => {}),
-				saveTimeZone: () => new Promise(() => {}),
 				loadApiKey: () => new Promise(() => {}),
 				disconnect: () => Promise.resolve(),
 			}}
@@ -272,26 +261,29 @@ describe("a page deeper than the menu has its path", () => {
 				["Projects", "/devflow/projects"],
 				["Personal-platform", null],
 			]);
-			expect(screen.getByRole("article", { name: "Workers" })).toBeTruthy();
+			// It opens on its board, its workers and settings one press away.
+			expect(screen.getByRole("tabpanel", { name: "Board" })).toBeTruthy();
+			expect(screen.queryByRole("article", { name: "Workers" })).toBeNull();
 			expect(screen.queryByText("No project connected yet")).toBeNull();
-			expect(screen.queryByRole("tab")).toBeNull();
 		},
 	);
 
-	test("a project's settings open with their path, and the project in it goes to the project", async () => {
+	test("a project's settings have the project's path and title, and Board goes to its board", async () => {
 		openAt(`${PROJECT_PAGE}/settings`);
 
 		expect(
-			await screen.findByRole("heading", { level: 1, name: "Settings" }),
+			await screen.findByRole("heading", {
+				level: 1,
+				name: "Personal-platform",
+			}),
 		).toBeTruthy();
-		const where = screen.getByRole("navigation", { name: "Where you are" });
-		fireEvent.click(
-			within(where).getByRole("link", { name: "Personal-platform" }),
-		);
+		expect(path()).toEqual([
+			["Projects", "/devflow/projects"],
+			["Personal-platform", null],
+		]);
+		fireEvent.click(screen.getByRole("tab", { name: "Board" }));
 		expect(window.location.pathname).toBe(PROJECT_PAGE);
-		expect(
-			await screen.findByRole("article", { name: "Workers" }),
-		).toBeTruthy();
+		expect(await screen.findByRole("tabpanel", { name: "Board" })).toBeTruthy();
 	});
 
 	test("Projects in a project's path goes to Projects", async () => {
@@ -321,6 +313,82 @@ describe("a page deeper than the menu has its path", () => {
 			expect(screen.getAllByRole("link", { name: "Projects" })).toHaveLength(1);
 			cleanup();
 		}
+	});
+});
+
+describe("a project's page in three parts", () => {
+	test("a project has a board, workers and settings, each with its address", async () => {
+		openAt(PROJECT_PAGE);
+
+		// One header on all three, the project's name its title and Projects
+		// its path, then the three tabs under it.
+		const tabs = await screen.findByRole("tablist", { name: "Project" });
+		expect(
+			within(tabs)
+				.getAllByRole("tab")
+				.map((tab) => tab.textContent),
+		).toEqual(["Board", "Workers", "Settings"]);
+		const selected = () =>
+			within(tabs)
+				.getAllByRole("tab")
+				.filter((tab) => tab.getAttribute("aria-selected") === "true")
+				.map((tab) => tab.textContent);
+		expect(selected()).toEqual(["Board"]);
+
+		for (const [name, address] of [
+			["Workers", `${PROJECT_PAGE}/workers`],
+			["Settings", `${PROJECT_PAGE}/settings`],
+			["Board", PROJECT_PAGE],
+		] as const) {
+			fireEvent.click(within(tabs).getByRole("tab", { name }));
+			expect(window.location.pathname).toBe(address);
+			await waitFor(() => expect(selected()).toEqual([name]));
+			expect(title().textContent).toBe("Personal-platform");
+			expect(path()).toEqual([
+				["Projects", "/devflow/projects"],
+				["Personal-platform", null],
+			]);
+		}
+
+		// Each address opens its own part, a trailing slash and the id's case
+		// aside, and Projects is marked in the menu on each.
+		for (const [address, name] of [
+			[`${PROJECT_PAGE}/workers`, "Workers"],
+			[`${PROJECT_PAGE}/workers/`, "Workers"],
+			[
+				`${PROJECT_PAGE.toUpperCase().replace("/DEVFLOW/PROJECTS", "/devflow/projects")}/settings`,
+				"Settings",
+			],
+			[`${PROJECT_PAGE}/`, "Board"],
+		] as const) {
+			cleanup();
+			openAt(address);
+			const again = await screen.findByRole("tablist", { name: "Project" });
+			expect(
+				within(again)
+					.getAllByRole("tab")
+					.filter((tab) => tab.getAttribute("aria-selected") === "true")
+					.map((tab) => tab.textContent),
+				address,
+			).toEqual([name]);
+			expect(screen.getByRole("tabpanel", { name })).toBeTruthy();
+		}
+
+		// And Back returns to the part before.
+		cleanup();
+		openAt(PROJECT_PAGE);
+		const last = await screen.findByRole("tablist", { name: "Project" });
+		fireEvent.click(within(last).getByRole("tab", { name: "Workers" }));
+		expect(window.location.pathname).toBe(`${PROJECT_PAGE}/workers`);
+		window.history.back();
+		await waitFor(() => expect(window.location.pathname).toBe(PROJECT_PAGE));
+		await waitFor(() =>
+			expect(
+				within(last)
+					.getByRole("tab", { name: "Board" })
+					.getAttribute("aria-selected"),
+			).toBe("true"),
+		);
 	});
 });
 
@@ -446,9 +514,10 @@ describe("the menu marks the section and opens it", () => {
 		await waitFor(() => expect(marked()).toBe("/devflow/machines"));
 	});
 
-	test("Projects is marked on a project, its settings, a feature and a card", () => {
+	test("Projects is marked on a project, its workers, its settings, a feature and a card", () => {
 		for (const address of [
 			PROJECT_PAGE,
+			`${PROJECT_PAGE}/workers`,
 			`${PROJECT_PAGE}/settings`,
 			`${PROJECT_PAGE}/features/2`,
 			`${PROJECT_PAGE}/cards/4`,

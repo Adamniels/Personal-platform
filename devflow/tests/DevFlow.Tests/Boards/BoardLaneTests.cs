@@ -36,12 +36,13 @@ public sealed class BoardLaneTests
         Assert.Equal([3, 2, 1, 0, 1], board.Columns.Select(column => column.Count));
         Assert.Equal([10, 20, null], LaneNumbers(board));
 
-        // A labelled feature: its cards in sub-issue order, its state and how many merged.
+        // A labelled feature: its cards in sub-issue order, those done after the rest, its state
+        // and how many merged.
         var feature = board.Lanes[0];
         Assert.Equal(("feature", "Feature 10", "https://github.com/Adamniels/Personal-platform/issues/10", "building", false), (feature.Kind, feature.Title, feature.WebUrl, feature.State, feature.Collapsed));
         Assert.Equal(new BoardProgress(1, 3), feature.Progress);
-        Assert.Equal([12, 11, 13, 10], feature.Cards.Select(card => card.Number));
-        Assert.Equal(["in_progress", "done", "queued", "queued"], feature.Cards.Select(card => card.Column));
+        Assert.Equal([12, 13, 11, 10], feature.Cards.Select(card => card.Number));
+        Assert.Equal(["in_progress", "queued", "done", "queued"], feature.Cards.Select(card => card.Column));
         Assert.Equal(["review"], feature.Actions);
         // Every one of them but the whole feature is a card, and it has not merged.
         Assert.All(feature.Cards.SkipLast(1), card => Assert.True(card.Card));
@@ -92,7 +93,7 @@ public sealed class BoardLaneTests
     }
 
     [Fact]
-    public void DoneOnTheirOwnIsNewestFirst()
+    public void DoneIsNewestFirstInEveryLane()
     {
         var board = Build(
             [Feature(10, "building", startedAt: Now.AddDays(-5))],
@@ -103,16 +104,16 @@ public sealed class BoardLaneTests
                 Card(4) with { Priority = "low" },
                 Card(5),
                 Card(6, "done") with { Open = false, Started = true, EndedAt = Now.AddHours(-1), Priority = "low" },
-                // A feature's Done keeps its sub-issue order.
+                // A feature's Done is newest first too, so the two the page shows are the latest.
                 Card(11, "done") with { Feature = 10, Position = 1, Open = false, Started = true, EndedAt = Now.AddDays(-4) },
                 Card(12, "done") with { Feature = 10, Position = 2, Open = false, Started = true, EndedAt = Now.AddDays(-1) },
             ]);
 
         var own = board.Lanes[^1];
-        // Done under "On their own" by when it ended, newest first; every other cell as before.
+        // Done by when it ended, newest first, in every lane; every other cell as before.
         Assert.Equal([6, 2, 3, 1], own.Cards.Where(card => card.Column == "done").Select(card => card.Number));
         Assert.Equal([5, 4], own.Cards.Where(card => card.Column != "done").Select(card => card.Number));
-        Assert.Equal([11, 12, 10], board.Lanes[0].Cards.Select(card => card.Number));
+        Assert.Equal([12, 11, 10], board.Lanes[0].Cards.Select(card => card.Number));
     }
 
     [Fact]
@@ -146,7 +147,7 @@ public sealed class BoardLaneTests
         var finished = board.Lanes[0];
         Assert.True(finished.Collapsed);
         Assert.Equal(("merged", new BoardProgress(2, 2)), (finished.State, finished.Progress));
-        Assert.Equal([11, 12, 10], finished.Cards.Select(card => card.Number));
+        Assert.Equal([12, 11, 10], finished.Cards.Select(card => card.Number));
         Assert.Empty(finished.Actions);
         // The day it merged, in the user's zone, which its folded line says.
         Assert.Equal("20 Nov", finished.MergedOn);

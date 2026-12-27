@@ -41,6 +41,34 @@ public sealed class WorkerListTests
         Assert.Equal("stopped", await Held(jobs));
     }
 
+    [Fact]
+    public async Task AWorkerSaysTheRunItHolds()
+    {
+        await using var jobs = await DevFlow.Tests.Jobs.Jobs.Start([DevFlow.Tests.Jobs.Jobs.Card(12)]);
+        await jobs.SayHello(DevFlow.Tests.Jobs.Jobs.SecondWorker, name: "fodr-worker-2");
+
+        // Neither holds a run before one is handed out.
+        Assert.All(await Listed(jobs), worker => Assert.Null(worker["run"]));
+
+        // The first is handed card 12's build, and says so; the second is free.
+        Assert.Equal(12, (int)(await jobs.Job())["card"]!["number"]!);
+        var listed = await Listed(jobs);
+        var first = Assert.Single(listed, worker => (Guid)worker["id"]! == DevFlow.Tests.Jobs.Jobs.FirstWorker);
+        Assert.Equal("build", (string?)first["run"]!["kind"]);
+        Assert.Equal(12, (int?)first["run"]!["card_number"]);
+        Assert.Null(first["run"]!["feature_number"]);
+        var second = Assert.Single(listed, worker => (Guid)worker["id"]! == DevFlow.Tests.Jobs.Jobs.SecondWorker);
+        Assert.Null(second["run"]);
+    }
+
+    /// <summary>The workers as the project's workers list answers them.</summary>
+    private static async Task<List<JsonNode>> Listed(DevFlow.Tests.Jobs.Jobs jobs)
+    {
+        var workers = await jobs.Routes.App.Get($"/devflow/api/projects/{jobs.Project}/workers", Contract.Token);
+        Assert.Equal(StatusCodes.Status200OK, workers.Response.StatusCode);
+        return [.. JsonNode.Parse(await Harness.Body(workers))!["workers"]!.AsArray().Select(worker => worker!)];
+    }
+
     /// <summary>The project's held as the workers list answers it, after checking the projects
     /// list's summary answers the same, and the project's <c>paused_at</c> there is set exactly
     /// while it is paused on its own.</summary>

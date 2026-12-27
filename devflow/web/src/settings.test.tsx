@@ -8,7 +8,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "./api/client";
-import { path } from "./menu.testing";
 import type { Project } from "./projects";
 import {
 	NOT_A_NUMBER,
@@ -1161,7 +1160,7 @@ function renderPage(
 		disconnect: vi.fn(() => Promise.resolve()),
 		disconnected: vi.fn(),
 	};
-	render(<SettingsPage id={ID} {...calls} />);
+	render(<SettingsPage project={PLATFORM} {...calls} />);
 	return calls;
 }
 
@@ -1172,32 +1171,6 @@ const shown = (element: HTMLElement) =>
 	(element as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).value;
 
 describe("the settings page", () => {
-	test("a project's settings have the project in their path", async () => {
-		renderPage();
-
-		expect(
-			await screen.findByRole("heading", { level: 1, name: "Settings" }),
-		).toBeTruthy();
-		expect(path()).toEqual([
-			["Projects", "/devflow/projects"],
-			["Personal-platform", `/devflow/projects/${ID}`],
-			["Settings", null],
-		]);
-		// The way back to the project goes within the application.
-		const where = screen.getByRole("navigation", { name: "Where you are" });
-		fireEvent.click(
-			within(where).getByRole("link", { name: "Personal-platform" }),
-		);
-		expect(window.location.pathname).toBe(`/devflow/projects/${ID}`);
-		// The repository's caption in capitals is gone, the line stays.
-		expect(screen.queryByText("Adamniels/Personal-platform")).toBeNull();
-		expect(
-			screen.getByText(
-				"How much Dev flow does on its own in Personal-platform, which cards it takes, and how its runs are set.",
-			),
-		).toBeTruthy();
-	});
-
 	test("the page shows the four sections and saves once", async () => {
 		const { saveSettings } = renderPage({
 			loadSettings: () =>
@@ -1212,11 +1185,8 @@ describe("the settings page", () => {
 				}),
 		});
 
-		// The header: the title and what the page is for; its path is tested on
-		// its own.
-		expect(
-			await screen.findByRole("heading", { level: 1, name: "Settings" }),
-		).toBeTruthy();
+		// The form, under the project's header, which project.test.tsx tests.
+		expect(await screen.findByRole("form", { name: "Settings" })).toBeTruthy();
 
 		// The four sections, in order.
 		const names = [
@@ -1510,28 +1480,5 @@ describe("the settings page", () => {
 			NOT_DISCONNECTED,
 		);
 		expect(disconnected).not.toHaveBeenCalled();
-	});
-
-	test("a project the caller does not have is not found", async () => {
-		render(
-			<SettingsPage
-				id="0190a8f0-0000-7000-8000-0000000000ff"
-				loadProjects={() => Promise.resolve([PLATFORM])}
-				loadSettings={() => Promise.resolve(DEFAULTS)}
-				saveSettings={() => new Promise(() => {})}
-				loadValues={() => new Promise(() => {})}
-				loadSchedules={() => new Promise(() => {})}
-				saveSchedules={() => new Promise(() => {})}
-				saveTimeZone={() => new Promise(() => {})}
-				giveValue={() => Promise.resolve()}
-				removeValue={() => Promise.resolve()}
-				loadApiKey={() => Promise.resolve({ set: false, given_at: null })}
-				disconnect={() => Promise.resolve()}
-				disconnected={() => {}}
-			/>,
-		);
-
-		expect(await screen.findByText("There is no such project")).toBeTruthy();
-		expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 	});
 });

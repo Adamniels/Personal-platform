@@ -948,14 +948,31 @@ def _board_column(page: Page, column: str) -> None:
     expect(tab).to_have_attribute("aria-selected", "true")
 
 
+def _project_tab(page: Page, name: str) -> Locator:
+    """Opens a tab of the project's page, Board, Workers or Settings, unless
+    it is open already, and answers its panel."""
+    tab = page.get_by_role("tablist", name="Project").get_by_role(
+        "tab", name=name, exact=True
+    )
+    if tab.get_attribute("aria-selected") != "true":
+        tab.click()
+    expect(tab).to_have_attribute("aria-selected", "true")
+    return page.get_by_role("tabpanel", name=name, exact=True)
+
+
+def _workers(page: Page) -> Locator:
+    """Opens the project's Workers tab and answers its Workers card."""
+    _project_tab(page, "Workers")
+    workers = page.get_by_role("article", name="Workers", exact=True)
+    expect(workers).to_be_visible()
+    return workers
+
+
 def _edit_settings(page: Page) -> Locator:
-    """Opens the project's settings page from its page's "Edit settings",
-    unless it is open already, and answers the page's content once its form
-    is drawn."""
+    """Opens the project's Settings tab, unless it is open already, and
+    answers the page's content once its form is drawn."""
     if not re.search(r"/settings/?$", page.url):
-        page.get_by_role("article", name="Settings", exact=True).get_by_role(
-            "link", name="Edit settings"
-        ).click()
+        _project_tab(page, "Settings")
     expect(page).to_have_url(re.compile(r"/devflow/projects/[0-9a-f-]{36}/settings$"))
     content = page.get_by_role("main")
     expect(content.get_by_role("button", name="Save", exact=True)).to_be_visible()
@@ -963,11 +980,9 @@ def _edit_settings(page: Page) -> Locator:
 
 
 def _back_to_project(page: Page) -> None:
-    """Goes from a project's settings page back to its page, by the project
-    in its path."""
-    _path(page).get_by_role("link").nth(1).click()
+    """Goes from a project's settings back to its board, by its Board tab."""
+    _project_tab(page, "Board")
     expect(page).to_have_url(re.compile(r"/devflow/projects/[0-9a-f-]{36}$"))
-    expect(page.get_by_role("article", name="Workers", exact=True)).to_be_visible()
 
 
 def _as_machine(playwright, base_url: str, key: str, project: str | None = None):
@@ -1061,14 +1076,22 @@ def test_a_worker_that_said_hello_is_listed(
         worker.dispose()
 
     page.reload()
-    listed = page.get_by_role("list", name="Workers")
-    expect(listed.get_by_text("fodr-worker-1")).to_be_visible()
-    expect(listed.get_by_text(re.compile(r"^Last seen "))).to_be_visible()
+    workers = _workers(page)
+    listed = workers.get_by_role("list", name="Workers", exact=True)
     expect(
-        listed.get_by_text("platform-hosted/devflow-worker:2026.11.17")
+        listed.get_by_text(re.compile(r"^On .+, (worker \d+|the setup worker)$"))
     ).to_be_visible()
+    expect(listed.get_by_text(re.compile(r"^Last seen "))).to_be_visible()
     expect(page.get_by_text("No worker has said hello yet.")).to_have_count(0)
     capture(page, "devflow-project-workers")
+    # Its name and base image are folded under "Technical details".
+    expect(listed.get_by_text("fodr-worker-1")).to_have_count(0)
+    workers.get_by_text("Technical details", exact=True).click()
+    details = workers.get_by_role("list", name="Each worker's details")
+    expect(details.get_by_text("fodr-worker-1")).to_be_visible()
+    expect(
+        details.get_by_text("platform-hosted/devflow-worker:2026.11.17")
+    ).to_be_visible()
 
 
 def test_i_set_a_projects_settings(
@@ -1347,13 +1370,11 @@ def test_i_change_a_setting_on_its_page(
     register_and_log_in(page, invite_code, base_url)
     _open_project(page, base_url, devflow_world)
     project_url = page.url
-    summary = page.get_by_role("article", name="Settings", exact=True)
-    expect(summary.get_by_text("devflow-hold", exact=True)).to_be_visible()
 
-    # Edit settings opens the page, under the Projects tab.
-    summary.get_by_role("link", name="Edit settings").click()
+    # The Settings tab opens the page, under the project's own header.
+    _project_tab(page, "Settings")
     expect(page).to_have_url(f"{project_url}/settings")
-    expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Personal-platform")
     expect(_path(page).get_by_role("link", name="Projects", exact=True)).to_be_visible()
 
     picked = page.get_by_role("article", name="How cards are picked")
@@ -1363,12 +1384,17 @@ def test_i_change_a_setting_on_its_page(
     expect(page.get_by_text("Saved.", exact=True)).to_be_visible()
     expect(page.get_by_text("No unsaved changes", exact=True)).to_be_visible()
 
-    # Back on the project's page, its summary shows the label as saved.
-    page.get_by_role("main").get_by_role(
-        "link", name="Personal-platform", exact=True
-    ).click()
+    # Saved, the Board tab goes at once, and back on Settings the label is
+    # as saved.
+    _project_tab(page, "Board")
     expect(page).to_have_url(project_url)
-    expect(summary.get_by_text("agent: wait", exact=True)).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    _project_tab(page, "Settings")
+    expect(
+        page.get_by_role("article", name="How cards are picked").get_by_label(
+            "Hold label"
+        )
+    ).to_have_value("agent: wait")
 
     # Kept: a fresh load of the page reads it back.
     page.goto(f"{project_url}/settings")
@@ -1951,8 +1977,8 @@ def test_the_page_says_when_a_worker_needs_a_rebuild(
         worker.dispose()
 
     page.reload()
-    listed = page.get_by_role("list", name="Workers")
-    expect(listed.get_by_text("fodr-worker-1")).to_be_visible()
+    listed = _workers(page).get_by_role("list", name="Workers", exact=True)
+    expect(listed.get_by_text("On hold", exact=True)).to_be_visible()
     expect(
         listed.get_by_text("Fodr's recipe has changed: its machine rebuilds it")
     ).to_be_visible()
@@ -4824,10 +4850,10 @@ def test_a_project_that_cannot_run_its_cards_says_so(
     assert _axe_violations(page) == []
     capture(page, "devflow-project-failing")
 
-    # The project's page says it too.
+    # The project's page says it too, above its tabs.
     page.goto(f"/devflow/projects/{project}")
-    workers = page.get_by_role("article", name="Workers")
-    expect(workers.get_by_text(message)).to_be_visible()
+    holds = page.get_by_role("region", name="What holds its work back")
+    expect(holds.get_by_text(message)).to_be_visible()
     assert_nothing_scrolls_sideways(page)
     capture(page, "devflow-project-cannot-run")
 
@@ -7432,7 +7458,8 @@ def test_the_board_shows_the_whole_feature(
         "listitem", include_hidden=True
     )
     expect(done).to_have_count(2)
-    expect(done).to_contain_text(["#61", "#62"])
+    # The newest done first.
+    expect(done).to_contain_text(["#62", "#61"])
 
     _board_column(page, "Needs you")
     whole = _board_cell(page, "Feature #60", "Needs you").get_by_role(
@@ -7757,14 +7784,14 @@ def test_project_board_shows_its_lanes(
         )
     ).to_be_visible()
 
-    # The lanes: the feature being built, the one not started, the finished
-    # one, and the cards on their own last.
+    # The lanes with work left: the feature being built, the one not
+    # started, and the cards on their own; the finished one is in the list
+    # under them.
     lanes = board.get_by_role("region")
-    expect(lanes).to_have_count(4)
+    expect(lanes).to_have_count(3)
     expect(lanes.nth(0)).to_have_attribute("aria-label", "Feature #70")
     expect(lanes.nth(1)).to_have_attribute("aria-label", "Feature #80")
-    expect(lanes.nth(2)).to_have_attribute("aria-label", "Feature #60")
-    expect(lanes.nth(3)).to_have_attribute("aria-label", "On their own")
+    expect(lanes.nth(2)).to_have_attribute("aria-label", "On their own")
 
     # The feature being built: its title linking to its page, its state and
     # its steps; its first card in progress, the second queued after it. On
@@ -7806,15 +7833,22 @@ def test_project_board_shows_its_lanes(
     expect(step).to_contain_text("Waits for The setup run tries its recipe")
     expect(step).to_contain_text("Your step")
 
-    # The finished feature: one line, folded, with Merged and its date.
-    _board_column(page, "Done")
-    finished = lanes.nth(2)
-    expect(finished).to_contain_text("The feature's branch")
-    expect(finished).to_contain_text(re.compile(r"Merged · \d{1,2} [A-Z][a-z]{2}"))
-    expect(finished.get_by_role("group")).to_have_count(0)
-    expect(
-        finished.get_by_role("button", name="Show the cards of Feature #60")
-    ).to_have_attribute("aria-expanded", "false")
+    # The finished feature: a row of "Finished features (1)" under the
+    # lanes, folded, with its title and Merged and its date.
+    finished = board.locator("details")
+    expect(finished.locator("summary")).to_have_text("Finished features (1)")
+    expect(finished).not_to_have_attribute("open", "")
+    finished.locator("summary").click()
+    row = finished.get_by_role("listitem")
+    expect(row).to_contain_text("The feature's branch")
+    expect(row).to_contain_text(re.compile(r"Merged · \d{1,2} [A-Z][a-z]{2}"))
+    expect(row.get_by_role("link")).to_have_attribute(
+        "href", f"/devflow/projects/{project}/features/60"
+    )
+    # From the top, so the fixed menu sits where it does in the other pictures.
+    page.evaluate("window.scrollTo(0, 0)")
+    capture(page, "board-finished-features")
+    finished.locator("summary").click()
 
     # The cards on their own: held in Queued, my step that nothing blocks in
     # Needs you with the accent outline, the stranger's in Backlog.
@@ -7839,17 +7873,9 @@ def test_project_board_shows_its_lanes(
     expect(ignored).to_contain_text("Ignored")
     expect(ignored).to_contain_text("octo-stranger is not a trusted account")
 
-    # Workers and Settings under the board.
-    workers = page.get_by_role("article", name="Workers", exact=True)
-    settings = page.get_by_role("article", name="Settings", exact=True)
-    below = board.bounding_box()
-    assert workers.bounding_box()["y"] >= below["y"] + below["height"]
-    assert settings.bounding_box()["y"] >= below["y"] + below["height"]
-
-    # The finished feature opens on its chevron.
-    finished.get_by_role("button", name="Show the cards of Feature #60").click()
-    expect(_board_cell(page, "Feature #60", "Done")).to_contain_text("#61")
-    finished.get_by_role("button", name="Hide the cards of Feature #60").click()
+    # Workers and Settings are tabs, not under the board.
+    expect(page.get_by_role("article", name="Workers", exact=True)).to_have_count(0)
+    expect(page.get_by_role("tablist", name="Project")).to_be_visible()
     # On phone the picture is of Needs you, the column chosen first.
     _board_column(page, "Needs you")
     _look(page, "devflow-board")
@@ -9583,8 +9609,8 @@ def test_i_pause_a_project_and_continue_it(
     expect(header.get_by_role("button", name="Continue", exact=True)).to_be_visible()
     expect(header.get_by_text("Paused", exact=True)).to_be_visible()
     expect(header.get_by_text(PAUSED_LINE, exact=False)).to_be_visible()
-    workers = page.get_by_role("article", name="Workers", exact=True)
-    expect(workers.get_by_text("you paused it", exact=False)).to_be_visible()
+    holds = page.get_by_role("region", name="What holds its work back")
+    expect(holds.get_by_text("you paused it", exact=False)).to_be_visible()
     _looks_right(page)
     capture(page, "devflow-project-paused")
 
@@ -9707,28 +9733,6 @@ def test_i_give_a_project_a_schedule(
     card.scroll_into_view_if_needed()
     _looks_right(page)
     capture(page, "devflow-settings-schedules")
-
-    # The project's page: Night on, and when it runs next, or until when.
-    _back_to_project(page)
-    when = page.get_by_role("article", name="When it runs", exact=True)
-    expect(when.get_by_role("switch", name="Night", exact=True)).to_be_checked()
-    expect(when.get_by_role("switch", name="Weekend", exact=True)).not_to_be_checked()
-    expect(
-        when.get_by_text(
-            re.compile(
-                r"^(Runs next (Mon|Tue|Wed|Thu|Fri) 22:00|Running now, until 06:00)$"
-            )
-        )
-    ).to_be_visible()
-    expect(when.get_by_role("link", name="Edit schedules")).to_have_attribute(
-        "href", f"/devflow/projects/{project_id}/settings#settings-schedules"
-    )
-    _looks_right(page)
-    capture(page, "devflow-project-when-it-runs")
-
-    # Switched off there, nothing runs.
-    when.get_by_role("switch", name="Night", exact=True).uncheck()
-    expect(when.get_by_text("No schedule is on, so nothing runs")).to_be_visible()
 
 
 def test_i_run_a_feature_now_anyway(
@@ -10018,15 +10022,14 @@ def test_a_project_continues_on_the_key_at_the_limit(
 
     # The project's page says it runs on the key until the reset, as wall
     # clock in Stockholm, with what the key cost today of its cap.
-    page.goto(f"/devflow/projects/{project}")
+    page.goto(f"/devflow/projects/{project}/workers")
     until = reset.astimezone(ZoneInfo("Europe/Stockholm")).strftime("%a %H:%M")
     expect(page.get_by_text(f"Running on the API key until {until}")).to_be_visible()
     expect(page.get_by_text("3.25 of 20 USD today")).to_be_visible()
-    expect(
-        page.get_by_text(
-            "Your subscription, then the API key at its limit, 20 USD a day on the key"
-        )
-    ).to_be_visible()
+    # Its Settings tab says what it runs on, and the cap.
+    page.goto(f"/devflow/projects/{project}/settings")
+    expect(page.get_by_label("Runs on")).to_have_value("subscription_then_api_key")
+    expect(page.get_by_label("API key spend a day, USD")).to_have_value("20")
 
     # Usage and history shows the day's spend on the key.
     page.goto("/devflow/usage")
@@ -10140,9 +10143,7 @@ def test_i_place_workers_on_a_machine(
     assert aged.status == 204, aged.text()
 
     _open_project(page, base_url, devflow_world, one_repository(name="Fodr"))
-    where = page.get_by_role("article", name="Workers").get_by_role(
-        "region", name="Where its workers run"
-    )
+    where = _workers(page).get_by_role("region", name="Where its workers run")
     # Placed nowhere yet, it says so, and lists both machines, online or not.
     expect(where.get_by_text("Choose where its workers run.")).to_be_visible()
     rows = where.get_by_role("list", name="Machines").get_by_role("listitem")
@@ -10235,7 +10236,7 @@ def test_the_project_page_shows_where_its_workers_run(
     page.reload()
 
     # One worker on each machine, placed from the Workers card.
-    workers = page.get_by_role("article", name="Workers")
+    workers = _workers(page)
     where = workers.get_by_role("region", name="Where its workers run")
     where.get_by_label("Workers on mac-mini").fill("1")
     where.get_by_label("Workers on build-box").fill("1")
@@ -10272,11 +10273,11 @@ def test_the_project_page_shows_where_its_workers_run(
     )
 
     page.reload()
-    listed = page.get_by_role("list", name="Workers")
-    on_mini = listed.get_by_role("listitem").filter(has_text="fodr-mini-1")
-    on_box = listed.get_by_role("listitem").filter(has_text="fodr-box-1")
+    listed = _workers(page).get_by_role("list", name="Workers", exact=True)
+    on_mini = listed.get_by_role("listitem").filter(has_text="On mac-mini, worker 1")
+    on_box = listed.get_by_role("listitem").filter(has_text="On build-box, worker 1")
     expect(on_mini.get_by_text("On mac-mini, worker 1")).to_be_visible()
-    expect(on_mini.get_by_text("Rebuild")).to_have_count(0)
+    expect(on_mini.get_by_text(re.compile("its machine rebuilds it"))).to_have_count(0)
     expect(on_box.get_by_text("On build-box, worker 1")).to_be_visible()
     expect(
         on_box.get_by_text("Fodr's recipe has changed: its machine rebuilds it")
@@ -10368,7 +10369,7 @@ def test_the_workers_card_shows_how_each_slot_stands(
         machine.dispose()
 
     page.reload()
-    listed = page.get_by_role("list", name="Slots")
+    listed = _workers(page).get_by_role("list", name="Slots")
     rows = listed.get_by_role("listitem")
     expect(rows).to_have_count(3)
     running = rows.filter(has_text="On mac-mini, worker 1")
@@ -10491,7 +10492,7 @@ def test_the_workers_card_shows_a_worker_being_replaced(
         machine.dispose()
 
     page.reload()
-    rows = page.get_by_role("list", name="Slots").get_by_role("listitem")
+    rows = _workers(page).get_by_role("list", name="Slots").get_by_role("listitem")
     expect(rows).to_have_count(2)
     draining = rows.filter(has_text="On mac-mini, worker 1")
     rebuilt = rows.filter(has_text="On mac-mini, worker 2")
@@ -10499,9 +10500,13 @@ def test_the_workers_card_shows_a_worker_being_replaced(
     expect(draining.get_by_text("Finishes its card, then is rebuilt")).to_be_visible()
     expect(rebuilt.get_by_text("Running", exact=True)).to_be_visible()
     expect(rebuilt.get_by_text("Finishes its card, then is rebuilt")).to_have_count(0)
-    workers = page.get_by_role("list", name="Workers").get_by_role("listitem")
-    on_old = workers.filter(has_text="devflow-fodr-1")
-    on_new = workers.filter(has_text="devflow-fodr-2")
+    workers = (
+        _workers(page)
+        .get_by_role("list", name="Workers", exact=True)
+        .get_by_role("listitem")
+    )
+    on_old = workers.filter(has_text="On mac-mini, worker 1")
+    on_new = workers.filter(has_text="On mac-mini, worker 2")
     expect(
         on_old.get_by_text(re.compile(r"recipe has changed: its machine rebuilds it"))
     ).to_be_visible()
@@ -10654,9 +10659,7 @@ def test_a_machine_shows_docker_and_memory_placed(
     # A project with no recipe yet wants its setup worker on the Mac mini, of
     # 4 GB.
     _open_project(page, base_url, devflow_world, one_repository(name="Fodr"))
-    where = page.get_by_role("article", name="Workers").get_by_role(
-        "region", name="Where its workers run"
-    )
+    where = _workers(page).get_by_role("region", name="Where its workers run")
     where.get_by_label("Workers on mac-mini").fill("1")
     where.get_by_label("Memory per worker, GB").fill("4")
     with page.expect_response(lambda response: "/worker-memory" in response.url):
@@ -10859,8 +10862,9 @@ def test_the_board_starts_near_the_top(
     # The header's line, once the board is read, so what is measured is the
     # settled page.
     expect(page.locator("main > header")).to_contain_text("cards:")
+    # Under the header, what holds its work back and the tabs.
     top = board.bounding_box()["y"]
-    assert top < 320, top
+    assert top < 400, top
 
 
 def _board_needs_you(page: Page) -> Locator:

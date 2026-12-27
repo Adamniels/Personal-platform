@@ -11,12 +11,14 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "./api/client";
 import type { Board, BoardCard } from "./board";
 import { EVERY_MS, type Machine } from "./machines";
-import { path } from "./menu.testing";
+import { path, pressMenu } from "./menu.testing";
 import {
 	BOARD_EVERY_MS,
 	CHOOSE_WHERE,
 	FINISHES_FIRST,
 	heldNotice,
+	LEAVE_UNSAVED,
+	leavingLine,
 	MEMORY_RANGE,
 	NO_WORKER,
 	NOT_READ,
@@ -116,6 +118,7 @@ const worker = (name: string, lastSeen: string): Worker => ({
 	machine_name: "mac-mini",
 	slot_kind: "worker",
 	slot_number: 1,
+	run: null,
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -131,6 +134,14 @@ const countLine = (card: HTMLElement) =>
 	Array.from(card.querySelector(`.${styles.counted}`)?.children ?? [])
 		.map((part) => part.textContent)
 		.join(" ");
+
+/** A worker's name in its technical details. */
+const nameOf = (row: Element) =>
+	row.querySelector(`.${styles.runs} > .${styles.mono}`)?.textContent;
+
+/** Each worker's details under "Technical details", folded. */
+const detailsList = () =>
+	screen.getByRole("list", { name: "Each worker's details", hidden: true });
 
 /** The "Old workers" disclosure its summary's text is in. */
 const oldWorkers = (summary: HTMLElement) =>
@@ -394,6 +405,9 @@ function renderPage(
 			return Promise.resolve(placements);
 		}),
 		saveWorkerMemory: vi.fn((_id: string, gb: number) => Promise.resolve(gb)),
+		loadApiKey: vi.fn(() => Promise.resolve({ set: false, given_at: null })),
+		disconnect: vi.fn((_id: string) => Promise.resolve()),
+		disconnected: vi.fn(),
 	};
 	const {
 		list: _,
@@ -406,13 +420,27 @@ function renderPage(
 	// The toasts the board raises once an action shows, as the app gives them.
 	render(
 		<ToastProvider>
-			<ProjectPage id={ID} now={() => NOW} {...api} {...rest} />
+			<ProjectPage
+				id={ID}
+				tab={props.tab ?? "board"}
+				now={() => NOW}
+				{...api}
+				{...rest}
+			/>
 		</ToastProvider>,
 	);
 	return api;
 }
 
 const panel = () => screen.findByRole("article", { name: "Workers" });
+
+/** What holds the project's work back, above its tabs. */
+const holds = () =>
+	screen.findByRole("region", { name: "What holds its work back" });
+
+/** The page on its Workers tab. */
+const renderWorkers = (props: Parameters<typeof renderPage>[0] = {}) =>
+	renderPage({ tab: "workers", ...props });
 
 describe("a project's setup", () => {
 	const failedCheck: SetupCheck = {
@@ -789,7 +817,7 @@ describe("a project's setup", () => {
 		expect(within(run).getByText(setupWorkerLine("mac-mini"))).toBeTruthy();
 		const merge = within(run).getByRole("button", { name: "Merge" });
 		expect(merge.className).toMatch(/primary/);
-		await screen.findByRole("article", { name: "Workers" });
+		await screen.findByRole("tablist", { name: "Project" });
 		expect(
 			screen
 				.getAllByRole("button")
@@ -961,7 +989,7 @@ describe("a project's setup", () => {
 			"No card runs until setup is done: 2 of 6 steps, and the next one is yours.",
 		);
 		// One primary on the page: the current step's.
-		await screen.findByRole("article", { name: "Workers" });
+		await screen.findByRole("tablist", { name: "Project" });
 		const primaries = screen
 			.getAllByRole("button")
 			.filter((button) => /primary/.test(button.className));
@@ -1452,7 +1480,7 @@ describe("a project's setup", () => {
 		// It needs me, so it has the accent border and says so, and Check
 		// again is the page's one primary.
 		expect(within(above).getByText("Needs you")).toBeTruthy();
-		await screen.findByRole("article", { name: "Workers" });
+		await screen.findByRole("tablist", { name: "Project" });
 		expect(
 			screen
 				.getAllByRole("button")
@@ -1603,7 +1631,7 @@ describe("a project's page", () => {
 		expect(screen.queryByRole("article", { name: "Settings" })).toBeNull();
 	});
 
-	test("shows its board, then its workers and its settings under it", async () => {
+	test("opens on its board, its workers and settings one press away", async () => {
 		const { loadSettings, loadBoard } = renderPage();
 
 		const cards = await screen.findByRole("region", { name: "Board" });
@@ -1612,28 +1640,111 @@ describe("a project's page", () => {
 			screen.queryByRole("table", { name: "Cards on their own" }),
 		).toBeNull();
 		expect(screen.queryByRole("list", { name: "Features" })).toBeNull();
-		// Under it a wrapping row of two: Workers, and the settings beside.
-		const under = css.match(/\.under\s*\{([^}]*)\}/)?.[1] ?? "";
-		expect(under).toMatch(/flex-wrap:\s*wrap/);
-		expect(cards.closest(`.${styles.under}`)).toBeNull();
+		// In the Board tab's panel, under the header and its tabs.
+		const tabs = screen.getByRole("tablist", { name: "Project" });
 		expect(
-			(await panel())
-				.closest(`.${styles.under}`)
-				?.contains(await screen.findByRole("article", { name: "Settings" })),
+			within(tabs)
+				.getAllByRole("tab")
+				.map((tab) => [tab.textContent, tab.getAttribute("aria-selected")]),
+		).toEqual([
+			["Board", "true"],
+			["Workers", "false"],
+			["Settings", "false"],
+		]);
+		expect(
+			screen.getByRole("tabpanel", { name: "Board" }).contains(cards),
 		).toBe(true);
-		const workers = await panel();
-		const settings = await screen.findByRole("article", { name: "Settings" });
+		const header = screen
+			.getByRole("heading", { level: 1, name: "Personal-platform" })
+			.closest("header") as HTMLElement;
+		expect(
+			header.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		// Workers and the settings are not below it any more, nor "When it
+		// runs", which the Settings tab holds.
+		expect(screen.queryByRole("article", { name: "Workers" })).toBeNull();
+		expect(screen.queryByRole("article", { name: "Settings" })).toBeNull();
+		expect(screen.queryByRole("article", { name: "When it runs" })).toBeNull();
+		expect(screen.queryByRole("link", { name: "Edit settings" })).toBeNull();
 		expect(loadSettings).toHaveBeenCalledWith(ID);
 		expect(loadBoard).toHaveBeenCalledWith(ID);
+	});
+
+	test("each tab is its own address, the header the same on all three", async () => {
+		window.history.replaceState(null, "", `/devflow/projects/${ID}`);
+		const api = renderPage();
+		const tabs = await screen.findByRole("tablist", { name: "Project" });
+
+		fireEvent.click(within(tabs).getByRole("tab", { name: "Workers" }));
+		expect(window.location.pathname).toBe(`/devflow/projects/${ID}/workers`);
+		fireEvent.click(within(tabs).getByRole("tab", { name: "Settings" }));
+		expect(window.location.pathname).toBe(`/devflow/projects/${ID}/settings`);
+		cleanup();
+
+		// The Workers tab: the card, and the header with Pause and Stop now.
+		renderPage({ tab: "workers" });
+		const workers = await panel();
 		expect(
-			cards.compareDocumentPosition(workers) & Node.DOCUMENT_POSITION_FOLLOWING,
+			screen.getByRole("tabpanel", { name: "Workers" }).contains(workers),
+		).toBe(true);
+		expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Stop now" })).toBeTruthy();
+		expect(screen.queryByRole("region", { name: "Board" })).toBeNull();
+		cleanup();
+
+		// The Settings tab: the settings page as it is, with "When it runs",
+		// under the same header, its path the project's.
+		renderPage({ tab: "settings" });
+		expect(await screen.findByRole("form", { name: "Settings" })).toBeTruthy();
+		expect(
+			await screen.findByRole("article", { name: "When it runs" }),
 		).toBeTruthy();
 		expect(
-			workers.compareDocumentPosition(settings) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
+			screen.getByRole("heading", { level: 1, name: "Personal-platform" }),
 		).toBeTruthy();
-		// The settings are edited on their own page, never in a panel here.
-		expect(screen.queryByRole("article", { name: "Edit settings" })).toBeNull();
+		expect(path()).toEqual([
+			["Projects", "/devflow/projects"],
+			["Personal-platform", null],
+		]);
+		expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+		expect(api.loadWorkers).toHaveBeenCalled();
+	});
+
+	test("leaving Settings with unsaved changes asks first, by a tab, the path or the menu", async () => {
+		const SETTINGS = `/devflow/projects/${ID}/settings`;
+		window.history.replaceState(null, "", SETTINGS);
+		renderPage({ tab: "settings" });
+		const form = within(await screen.findByRole("form", { name: "Settings" }));
+
+		// Nothing changed: the menu is left to the application, and a tab goes.
+		expect(pressMenu("/devflow/running")).toBe(false);
+		expect(screen.queryByRole("dialog")).toBeNull();
+
+		fireEvent.click(form.getByLabelText("Fully automatic"));
+		const asked = async () =>
+			within(await screen.findByRole("dialog", { name: LEAVE_UNSAVED }));
+
+		// A tab asks, and Cancel stays.
+		fireEvent.click(screen.getByRole("tab", { name: "Board" }));
+		const tab = await asked();
+		expect(tab.getByText(leavingLine(1))).toBeTruthy();
+		expect(window.location.pathname).toBe(SETTINGS);
+		fireEvent.click(tab.getByRole("button", { name: "Cancel" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(window.location.pathname).toBe(SETTINGS);
+
+		// The path asks too.
+		const where = screen.getByRole("navigation", { name: "Where you are" });
+		fireEvent.click(within(where).getByRole("link", { name: "Projects" }));
+		fireEvent.click((await asked()).getByRole("button", { name: "Cancel" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(window.location.pathname).toBe(SETTINGS);
+
+		// And the menu: its press is taken, and Leave goes where it pointed.
+		expect(pressMenu("/devflow/running")).toBe(true);
+		expect(window.location.pathname).toBe(SETTINGS);
+		fireEvent.click((await asked()).getByRole("button", { name: "Leave" }));
+		expect(window.location.pathname).toBe("/devflow/running");
 	});
 
 	test("reads its board again every minute while open and when the window regains focus", async () => {
@@ -1700,7 +1811,7 @@ describe("a project that hands out no work", () => {
 	test("says it was stopped by what landed, and where to resume it", async () => {
 		renderPage({ list: { held: "stopped" } });
 
-		const workers = await panel();
+		const workers = await holds();
 		await within(workers).findByText(heldNotice("stopped"));
 		expect(heldNotice("stopped")).toContain("Needs you");
 	});
@@ -1710,7 +1821,7 @@ describe("a project that hands out no work", () => {
 			"Dev flow cannot run Fodr's cards: Claude Code is not logged in with the token";
 		renderPage({ list: { cannot_run: said } });
 
-		const workers = await panel();
+		const workers = await holds();
 		await within(workers).findByText(said);
 		expect(within(workers).getByText("Cannot run")).toBeTruthy();
 	});
@@ -1724,7 +1835,7 @@ describe("a project that hands out no work", () => {
 		};
 		renderPage({ list: { held: "stopped", budget } });
 
-		const workers = within(await panel());
+		const workers = within(await holds());
 		await workers.findByText(budget.sentence);
 		expect(workers.queryByText(heldNotice("stopped"))).toBeNull();
 		expect(
@@ -1736,13 +1847,13 @@ describe("a project that hands out no work", () => {
 
 		// Paused, the pause is said, as the one rule puts it first.
 		renderPage({ list: { held: "paused", budget } });
-		const paused = within(await panel());
+		const paused = within(await holds());
 		await paused.findByText(heldNotice("paused"));
 		expect(paused.queryByText(budget.sentence)).toBeNull();
 	});
 
 	test("says it runs on the API key, until when and what the key cost today", async () => {
-		renderPage({
+		renderWorkers({
 			list: {
 				on_the_key: {
 					until: "2026-11-18T09:20:00+01:00",
@@ -1761,7 +1872,7 @@ describe("a project that hands out no work", () => {
 		cleanup();
 
 		// On the subscription it says nothing of the key.
-		renderPage();
+		renderWorkers();
 		const plain = within(await panel());
 		await plain.findByText(NO_WORKER);
 		expect(plain.queryByText(/Running on the API key/)).toBeNull();
@@ -1770,15 +1881,32 @@ describe("a project that hands out no work", () => {
 	test("says when its default branch could not be read", async () => {
 		renderPage({ list: { held: "unwatched" } });
 
-		await within(await panel()).findByText(heldNotice("unwatched"));
+		await within(await holds()).findByText(heldNotice("unwatched"));
 	});
 
 	test("says nothing while it hands out work", async () => {
-		renderPage();
+		renderWorkers();
 
 		const workers = await panel();
 		await within(workers).findByText(NO_WORKER);
-		expect(within(workers).queryByText(/hands out no work/)).toBeNull();
+		expect(screen.queryByText(/hands out no work/)).toBeNull();
+		expect(
+			screen.queryByRole("region", { name: "What holds its work back" }),
+		).toBeNull();
+	});
+
+	test("what holds its work back stands above the tabs, on each of them", async () => {
+		for (const tab of ["board", "workers", "settings"] as const) {
+			renderPage({ tab, list: { held: "paused" } });
+			const above = await holds();
+			await within(above).findByText(heldNotice("paused"));
+			expect(
+				above.compareDocumentPosition(
+					screen.getByRole("tablist", { name: "Project" }),
+				) & Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
+			cleanup();
+		}
 	});
 });
 
@@ -1786,7 +1914,7 @@ describe("the workers", () => {
 	test("each slot shows how it stands on its machine", async () => {
 		const refused =
 			"Line 3 of .devflow/Dockerfile is COPY . /app. A worker's image is built with no files of the project.";
-		renderPage({
+		renderWorkers({
 			list: {
 				slots: [
 					slot(1, "running"),
@@ -1827,7 +1955,7 @@ describe("the workers", () => {
 	});
 
 	test("a worker waiting to be replaced says it finishes its card first", async () => {
-		renderPage({
+		renderWorkers({
 			list: {
 				slots: [
 					slot(1, "replacing"),
@@ -1857,7 +1985,7 @@ describe("the workers", () => {
 	test("a failed slot is tried again once asked", async () => {
 		const lines =
 			"#6 0.412 E: Unable to locate package ripgrep\nERROR: failed to solve: exit code: 100";
-		const api = renderPage({
+		const api = renderWorkers({
 			list: { slots: [slot(1, "failed", lines), slot(2, "running")] },
 		});
 
@@ -1887,7 +2015,7 @@ describe("the workers", () => {
 	});
 
 	test("a try again that could not be asked says so", async () => {
-		const api = renderPage({
+		const api = renderWorkers({
 			list: { slots: [slot(1, "failed", "failed to solve")] },
 		});
 		api.retrySlot.mockImplementation(() => Promise.reject(new Error("503")));
@@ -1899,15 +2027,15 @@ describe("the workers", () => {
 	});
 
 	test("a project with no slot lists none", async () => {
-		renderPage();
+		renderWorkers();
 		const workers = within(await panel());
 		await workers.findByText(NO_WORKER);
 		expect(workers.queryByRole("list", { name: "Slots" })).toBeNull();
 	});
 
 	test("a project that hands out no work for the Claude login says why", async () => {
-		renderPage({ list: { held: "no_claude_login" } });
-		const workers = within(await panel());
+		renderWorkers({ list: { held: "no_claude_login" } });
+		const workers = within(await holds());
 		expect(
 			await workers.findByText(heldNotice("no_claude_login")),
 		).toBeTruthy();
@@ -1916,8 +2044,8 @@ describe("the workers", () => {
 	});
 
 	test("a login past its renewal says to give a new one", async () => {
-		renderPage({ list: { held: "claude_login_expired" } });
-		const workers = within(await panel());
+		renderWorkers({ list: { held: "claude_login_expired" } });
+		const workers = within(await holds());
 		expect(
 			await workers.findByText(heldNotice("claude_login_expired")),
 		).toBeTruthy();
@@ -1925,14 +2053,75 @@ describe("the workers", () => {
 	});
 
 	test("a project that hands out work says nothing of it", async () => {
-		renderPage();
+		renderWorkers();
 		const workers = within(await panel());
 		await workers.findByText(NO_WORKER);
 		expect(workers.queryByText("No work")).toBeNull();
 	});
 
+	test("a worker says whether it works, is free or is on hold, and why", async () => {
+		const at = "2026-11-17T11:59:00+00:00";
+		const rows = async () =>
+			within(await screen.findByRole("list", { name: "Workers" }))
+				.getAllByRole("listitem")
+				.map((item) => [
+					item.querySelector(`.${styles.slotLine}`)?.lastElementChild
+						?.textContent ?? "",
+					item.querySelector(`.${styles.why}`)?.textContent ?? "",
+				]);
+		renderWorkers({
+			list: {
+				workers: [
+					{
+						...worker("card", at),
+						run: { kind: "build", card_number: 12, feature_number: null },
+					},
+					{
+						...worker("feature", at),
+						run: {
+							kind: "feature_review",
+							card_number: null,
+							feature_number: 3,
+						},
+					},
+					{
+						...worker("check", at),
+						run: { kind: "check", card_number: null, feature_number: null },
+					},
+					worker("free", at),
+				],
+			},
+		});
+		expect(await rows()).toEqual([
+			["Working", "On card #12"],
+			["Working", "On feature #3"],
+			["Working", "Checking the project's recipe"],
+			["Free", "Waiting for the next card"],
+		]);
+		cleanup();
+
+		// Held, a worker with no run is on hold, and says why in short; the
+		// one with a run still works, since that run finishes.
+		renderWorkers({
+			list: {
+				held: "paused",
+				workers: [
+					{
+						...worker("card", at),
+						run: { kind: "build", card_number: 12, feature_number: null },
+					},
+					worker("free", at),
+				],
+			},
+		});
+		expect(await rows()).toEqual([
+			["Working", "On card #12"],
+			["On hold", "You paused the project"],
+		]);
+	});
+
 	test("one on an old recipe or base image says its machine rebuilds it", async () => {
-		renderPage({
+		renderWorkers({
 			list: {
 				workers: [
 					{
@@ -1956,20 +2145,20 @@ describe("the workers", () => {
 				"Personal-platform's recipe has changed: its machine rebuilds it",
 			),
 		).toBeTruthy();
-		expect(within(recipe as HTMLElement).getByText("Rebuild")).toBeTruthy();
+		expect(within(recipe as HTMLElement).getByText("On hold")).toBeTruthy();
 		expect(
 			within(base as HTMLElement).getByText(
 				"A new base image was released: its machine rebuilds it",
 			),
 		).toBeTruthy();
-		expect(within(current as HTMLElement).queryByText("Rebuild")).toBeNull();
+		expect(within(current as HTMLElement).getByText("Free")).toBeTruthy();
 		expect(
 			within(current as HTMLElement).queryByText(/its machine rebuilds it/),
 		).toBeNull();
 	});
 
 	test("the Workers card shows each worker's machine and no commands", async () => {
-		renderPage({
+		renderWorkers({
 			list: {
 				workers: [
 					{
@@ -2040,29 +2229,45 @@ describe("the workers", () => {
 		expect(within(card).queryByText(/terminal/i)).toBeNull();
 	});
 
-	test("each is listed with what it runs and when it was last seen", async () => {
-		renderPage({
-			list: {
-				workers: [worker("fodr-worker-1", "2026-11-17T11:57:00+00:00")],
-			},
-		});
+	test("each is listed with its machine and when it was last seen, its technical details folded", async () => {
+		const one = worker("fodr-worker-1", "2026-11-17T11:57:00+00:00");
+		renderWorkers({ list: { workers: [one] } });
 
 		const list = within(await screen.findByRole("list", { name: "Workers" }));
 		const row = within(list.getByRole("listitem"));
-		expect(row.getByText("fodr-worker-1")).toBeTruthy();
-		expect(row.getByText("3")).toBeTruthy();
-		expect(
-			row.getByText("platform-hosted/devflow-worker:2026.11.17"),
-		).toBeTruthy();
+		expect(row.getByText("On mac-mini, worker 1")).toBeTruthy();
+		expect(row.getByText("Free")).toBeTruthy();
 		expect(row.getByText(/^Last seen/).textContent).toBe(
 			"Last seen 3 minutes ago",
 		);
+		// Its name, id, recipe and base image are not in its row, but folded
+		// under "Technical details", closed.
+		expect(row.queryByText("fodr-worker-1")).toBeNull();
+		expect(
+			row.queryByText("platform-hosted/devflow-worker:2026.11.17"),
+		).toBeNull();
+		const technical = screen
+			.getByText("Technical details")
+			.closest("details") as HTMLDetailsElement;
+		expect(technical.open).toBe(false);
+		const details = within(
+			within(technical).getByRole("list", {
+				name: "Each worker's details",
+				hidden: true,
+			}),
+		);
+		expect(details.getByText("fodr-worker-1")).toBeTruthy();
+		expect(details.getByText(one.id)).toBeTruthy();
+		expect(details.getByText("3")).toBeTruthy();
+		expect(
+			details.getByText("platform-hosted/devflow-worker:2026.11.17"),
+		).toBeTruthy();
 		expect(screen.queryByText(NO_WORKER)).toBeNull();
 		expect(countLine(await panel())).toBe("1 worker running");
 	});
 
 	test("one quiet for ten minutes shows as not seen since then", async () => {
-		renderPage({
+		renderWorkers({
 			list: {
 				workers: [
 					worker("quiet", "2026-11-17T11:50:00+00:00"),
@@ -2087,7 +2292,7 @@ describe("the workers", () => {
 	});
 
 	test("the Workers card counts only workers seen in the last ten minutes", async () => {
-		renderPage({
+		renderWorkers({
 			list: {
 				workers: [
 					seen("now", NOW),
@@ -2104,7 +2309,7 @@ describe("the workers", () => {
 	});
 
 	test("a worker quiet for under a day stays in the list, as not seen since then", async () => {
-		renderPage({
+		renderWorkers({
 			list: {
 				workers: [
 					seen("now", NOW),
@@ -2118,11 +2323,12 @@ describe("the workers", () => {
 		const list = within(
 			await screen.findByRole("list", { name: "Workers" }),
 		).getAllByRole("listitem");
-		expect(list.map((row) => row.querySelector("span")?.textContent)).toEqual([
-			"now",
-			"an-hour",
-			"almost-a-day",
-		]);
+		expect(list).toHaveLength(3);
+		expect(
+			within(detailsList())
+				.getAllByRole("listitem", { hidden: true })
+				.map(nameOf),
+		).toEqual(["now", "an-hour", "almost-a-day"]);
 		const hour = within(list[1] as HTMLElement);
 		expect(
 			hour
@@ -2134,7 +2340,7 @@ describe("the workers", () => {
 	});
 
 	test("workers not seen for a day are folded into Old workers, closed", async () => {
-		renderPage({
+		renderWorkers({
 			list: {
 				workers: [
 					seen("now", NOW),
@@ -2158,7 +2364,7 @@ describe("the workers", () => {
 		cleanup();
 
 		// Newest first, by when each was last seen, a day exactly being old.
-		renderPage({
+		renderWorkers({
 			list: {
 				workers: [
 					seen("three-days", NOW - 3 * DAY_MS),
@@ -2171,18 +2377,14 @@ describe("the workers", () => {
 		const rows = within(
 			within(folded).getByRole("list", { name: "Old workers" }),
 		).getAllByRole("listitem");
-		expect(rows.map((row) => row.querySelector("span")?.textContent)).toEqual([
-			"a-day",
-			"two-days",
-			"three-days",
-		]);
+		expect(rows.map(nameOf)).toEqual(["a-day", "two-days", "three-days"]);
 		expect(
 			within(rows[0] as HTMLElement).getByText(/^Not seen since/),
 		).toBeTruthy();
 	});
 
 	test("with no worker running the card says so and still shows the quiet ones", async () => {
-		renderPage({
+		renderWorkers({
 			list: {
 				workers: [
 					seen("an-hour", NOW - 60 * 60_000),
@@ -2196,17 +2398,18 @@ describe("the workers", () => {
 		expect(countLine(card)).toBe("0 workers running");
 		expect(within(card).getByText("Idle")).toBeTruthy();
 		expect(
-			within(within(card).getByRole("list", { name: "Workers" })).getByText(
-				"an-hour",
+			within(within(card).getByRole("list", { name: "Workers" })).getAllByRole(
+				"listitem",
 			),
-		).toBeTruthy();
+		).toHaveLength(1);
+		expect(within(detailsList()).getByText("an-hour")).toBeTruthy();
 		const old = oldWorkers(within(card).getByText("Old workers (1)"));
 		expect(within(old).getByText("two-days")).toBeTruthy();
 		expect(within(card).queryByText(NO_WORKER)).toBeNull();
 		cleanup();
 
 		// Only old ones: the count, and the fold, with no main list.
-		renderPage({ list: { workers: [seen("two-days", NOW - 2 * DAY_MS)] } });
+		renderWorkers({ list: { workers: [seen("two-days", NOW - 2 * DAY_MS)] } });
 		const only = await panel();
 		await within(only).findByText("Old workers (1)");
 		expect(countLine(only)).toBe("0 workers running");
@@ -2227,7 +2430,7 @@ describe("the workers", () => {
 				slots: [slot(1, "running")],
 				workers: [seen("fodr-1", NOW)],
 			});
-		renderPage({ loadWorkers });
+		renderWorkers({ loadWorkers });
 		const slots = await screen.findByRole("list", { name: "Slots" });
 		expect(within(slots).getByText("Waiting")).toBeTruthy();
 		expect(loadWorkers).toHaveBeenCalledTimes(1);
@@ -2257,7 +2460,7 @@ describe("the workers", () => {
 			.fn<(id: string) => Promise<WorkerList>>()
 			.mockResolvedValueOnce({ ...EMPTY, workers: [seen("fodr-1", NOW)] })
 			.mockRejectedValue(new Error("503"));
-		renderPage({ loadWorkers });
+		renderWorkers({ loadWorkers });
 		const card = await panel();
 		await within(card).findByText("fodr-1");
 
@@ -2268,7 +2471,7 @@ describe("the workers", () => {
 	});
 
 	test("a list that could not be read says so", async () => {
-		renderPage({ loadWorkers: () => Promise.reject(new Error("503")) });
+		renderWorkers({ loadWorkers: () => Promise.reject(new Error("503")) });
 		const workers = within(await panel());
 
 		expect((await workers.findByRole("alert")).textContent).toBe(NOT_READ);
@@ -2276,7 +2479,7 @@ describe("the workers", () => {
 
 	test("a worker's name and what it reports are shown as text", async () => {
 		const markup = '<img src=x onerror="window.pwned=1">';
-		renderPage({
+		renderWorkers({
 			list: {
 				workers: [
 					{
@@ -2289,8 +2492,9 @@ describe("the workers", () => {
 		});
 
 		const list = await screen.findByRole("list", { name: "Workers" });
-		expect(within(list).getAllByText(markup)).toHaveLength(2);
+		expect(within(detailsList()).getAllByText(markup)).toHaveLength(2);
 		expect(list.querySelector("img")).toBeNull();
+		expect(detailsList().querySelector("img")).toBeNull();
 	});
 });
 
@@ -2322,7 +2526,7 @@ describe("where its workers run", () => {
 	);
 
 	test("the Workers card places workers on machines and sets their memory", async () => {
-		const api = renderPage({ machines: [MINI, STUDIO] });
+		const api = renderWorkers({ machines: [MINI, STUDIO] });
 		const card = within(await panel());
 		const where = within(
 			await card.findByRole("region", { name: "Where its workers run" }),
@@ -2392,7 +2596,7 @@ describe("where its workers run", () => {
 	});
 
 	test("with no machine, it points at the Machines tab", async () => {
-		renderPage();
+		renderWorkers();
 		const where = within(
 			await within(await panel()).findByRole("region", {
 				name: "Where its workers run",
@@ -2692,7 +2896,7 @@ describe("a project's page, cards first", () => {
 		return css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
 	};
 
-	test("the header shows the name, its line and the stat pills", async () => {
+	test("the header shows the name and its line, which counts the cards", async () => {
 		renderPage({ loadBoard: () => Promise.resolve(BOARD) });
 
 		// The name as the page title, a place, in the heading font.
@@ -2719,16 +2923,9 @@ describe("a project's page, cards first", () => {
 			screen.queryByText(/Adamniels\/Personal-platform/, { selector: "p" }),
 		).toBeNull();
 
-		// The stat pills on the right, hidden on phone where the line says it.
-		const pills = header.getByRole("list", { name: "Cards by group" });
-		expect(
-			within(pills)
-				.getAllByRole("listitem")
-				.map((pill) => pill.textContent),
-		).toEqual(["In progress2", "Needs you2", "Done3"]);
-		expect(css).toMatch(
-			/@media \(max-width: 639\.98px\)\s*\{[^@]*\.pills\s*\{\s*display:\s*none/,
-		);
+		// The stat pills are gone: the line says the counts.
+		expect(header.queryByRole("list", { name: "Cards by group" })).toBeNull();
+		expect(css).not.toMatch(/\.pills?\b/);
 	});
 
 	test("a project never read says so in its line, and one card is a card", async () => {
@@ -2751,7 +2948,7 @@ describe("a project's page, cards first", () => {
 	});
 
 	test("workers are a compact card", async () => {
-		renderPage({
+		renderWorkers({
 			list: {
 				workers: [worker("fodr-mini-1", "2026-11-17T11:59:00+00:00")],
 			},
@@ -2771,11 +2968,13 @@ describe("a project's page, cards first", () => {
 			workers.getByRole("list", { name: "Workers" }),
 		).getAllByRole("listitem");
 		expect(row?.classList.contains(styles.worker as string)).toBe(true);
-		expect(within(row as HTMLElement).getByText("fodr-mini-1")).toBeTruthy();
+		expect(
+			within(row as HTMLElement).getByText("On mac-mini, worker 1"),
+		).toBeTruthy();
 	});
 
 	test("a worker quiet for ten minutes leaves the workers Idle", async () => {
-		renderPage({
+		renderWorkers({
 			list: {
 				workers: [worker("fodr-mini-1", "2026-11-17T11:50:00+00:00")],
 			},
@@ -2786,7 +2985,7 @@ describe("a project's page, cards first", () => {
 		expect(workers.queryByText("Running")).toBeNull();
 	});
 
-	test("settings are a summary with Edit settings", async () => {
+	test("the Settings tab saves, and the header's preset follows", async () => {
 		const saved: ProjectSettings = {
 			pickup_label: "devflow",
 			hold_label: "devflow-hold",
@@ -2828,49 +3027,25 @@ describe("a project's page, cards first", () => {
 			}),
 		);
 		renderPage({
+			tab: "settings",
 			loadSettings: vi.fn(() => Promise.resolve(saved)),
 			saveSettings,
 		});
 
-		// A summary of label and value rows.
-		const summary = within(
-			await screen.findByRole("article", { name: "Settings" }),
-		);
-		const rows = async () => {
-			await summary.findAllByRole("term");
-			return Object.fromEntries(
-				summary
-					.getAllByRole("term")
-					.map((term, at) => [
-						term.textContent,
-						summary.getAllByRole("definition")[at]?.textContent,
-					]),
-			);
-		};
-		expect(await rows()).toEqual({
-			Preset: "Only I merge",
-			"Questions before starting": "On",
-			"Pull requests wait for you": "Always",
-			"Daily budget": "Off",
-			"Runs on": "Your subscription, waiting at its limit",
-			"Pick-up label": "devflow",
-			"Hold label": "devflow-hold",
-			"Attention label": "devflow-attention",
-			"Review label": "devflow-review",
-		});
-		expect(rule(".fact")).toMatch(/min-height:\s*36px/);
-
-		// "Edit settings" is a link to the project's settings page, drawn as a
-		// secondary button, and opens it in place; no panel opens here.
-		const edit = summary.getByRole("link", { name: "Edit settings" });
-		expect(edit.getAttribute("href")).toBe(`/devflow/projects/${ID}/settings`);
-		expect(rule(".editSettings")).toMatch(
-			/border:\s*1px solid var\(--border-strong\)/,
-		);
-		fireEvent.click(edit);
-		expect(window.location.pathname).toBe(`/devflow/projects/${ID}/settings`);
-		expect(screen.queryByRole("article", { name: "Edit settings" })).toBeNull();
-		expect(saveSettings).not.toHaveBeenCalled();
+		// No summary of the settings on the page: the tab is the settings page.
+		const header = (
+			await screen.findByRole("heading", {
+				level: 1,
+				name: "Personal-platform",
+			})
+		).closest("header") as HTMLElement;
+		expect(await within(header).findByText("Only I merge")).toBeTruthy();
+		const form = within(await screen.findByRole("form", { name: "Settings" }));
+		fireEvent.click(form.getByLabelText("Fully automatic"));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		expect(await within(header).findByText("Fully automatic")).toBeTruthy();
+		expect(saveSettings).toHaveBeenCalledOnce();
+		expect(screen.queryByRole("dialog")).toBeNull();
 	});
 
 	test("setup shows in place of the cards while setting up, and above them after a failed check", async () => {
@@ -2899,11 +3074,10 @@ describe("a project's page, cards first", () => {
 		const setup = await screen.findByRole("article", { name: "Setting it up" });
 		expect(screen.queryByRole("region", { name: "Board" })).toBeNull();
 		expect(loadBoard).not.toHaveBeenCalled();
-		// In the cards column, before the side column's workers.
+		// In the Board tab, in place of the board.
 		expect(
-			setup.compareDocumentPosition(await panel()) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
+			screen.getByRole("tabpanel", { name: "Board" }).contains(setup),
+		).toBe(true);
 		cleanup();
 
 		// Registered, a newer version's check failed: above the cards.
@@ -2915,116 +3089,6 @@ describe("a project's page, cards first", () => {
 		const cards = await screen.findByRole("region", { name: "Board" });
 		expect(
 			above.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
-		expect(
-			cards.compareDocumentPosition(await panel()) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
-	});
-});
-
-describe("when it runs", () => {
-	const NIGHT = {
-		id: "0190a8f0-0000-7000-8000-000000000020",
-		name: "Night",
-		days: ["mon", "tue", "wed", "thu", "fri"],
-		from: "22:00",
-		to: "06:00",
-		active: true,
-	};
-	const WEEKEND = {
-		id: "0190a8f0-0000-7000-8000-000000000021",
-		name: "Weekend",
-		days: ["sat", "sun"],
-		from: "10:00",
-		to: "14:00",
-		active: false,
-	};
-	const BY_SCHEDULE: ProjectSchedules = {
-		runs_by: "schedule",
-		time_zone: "Europe/Stockholm",
-		schedules: [NIGHT, WEEKEND],
-		next_start: "2027-01-15T22:00:00+01:00",
-		running_until: null,
-	};
-	const whenItRuns = () =>
-		screen.findByRole("article", { name: "When it runs" });
-
-	test("when it runs shows the next start and each window's switch", async () => {
-		const { saveSchedules } = renderPage({
-			schedules: BY_SCHEDULE,
-		});
-		const card = within(await whenItRuns());
-
-		// Outside every window: when it runs next, as wall clock in the
-		// user's zone, and each window with its switch, its days and times.
-		expect(await card.findByText("Runs next Fri 22:00")).toBeTruthy();
-		const night = card.getByRole("switch", { name: "Night" });
-		const weekend = card.getByRole("switch", { name: "Weekend" });
-		expect((night as HTMLInputElement).checked).toBe(true);
-		expect((weekend as HTMLInputElement).checked).toBe(false);
-		expect(card.getByText("Mon–Fri · 22:00–06:00")).toBeTruthy();
-
-		// "Edit schedules" opens the settings page's card.
-		expect(
-			card.getByRole("link", { name: "Edit schedules" }).getAttribute("href"),
-		).toBe(`/devflow/projects/${ID}/settings#settings-schedules`);
-
-		// A switch saves at once, the whole list with that window on, and the
-		// card shows what Dev flow answered; it moves as it is clicked.
-		fireEvent.click(weekend);
-		expect((weekend as HTMLInputElement).checked).toBe(true);
-		await waitFor(() =>
-			expect(saveSchedules).toHaveBeenCalledWith(ID, {
-				runs_by: "schedule",
-				schedules: [NIGHT, { ...WEEKEND, active: true }],
-			}),
-		);
-		expect(
-			(card.getByRole("switch", { name: "Weekend" }) as HTMLInputElement)
-				.checked,
-		).toBe(true);
-	});
-
-	test("it says running until, or that nothing runs, or always", async () => {
-		renderPage({
-			schedules: {
-				...BY_SCHEDULE,
-				next_start: "2027-01-18T22:00:00+01:00",
-				running_until: "2027-01-16T06:00:00+01:00",
-			},
-		});
-		expect(
-			await within(await whenItRuns()).findByText("Running now, until 06:00"),
-		).toBeTruthy();
-		cleanup();
-
-		renderPage({
-			schedules: {
-				...BY_SCHEDULE,
-				schedules: [{ ...NIGHT, active: false }, WEEKEND],
-				next_start: null,
-			},
-		});
-		expect(
-			await within(await whenItRuns()).findByText(
-				"No schedule is on, so nothing runs",
-			),
-		).toBeTruthy();
-		cleanup();
-
-		renderPage();
-		const always = within(await whenItRuns());
-		expect(await always.findByText("Always")).toBeTruthy();
-		expect(always.queryByRole("switch")).toBeNull();
-	});
-
-	test("the card sits in the side column above Settings", async () => {
-		renderPage({ schedules: BY_SCHEDULE });
-		const card = await whenItRuns();
-		const settings = await screen.findByRole("article", { name: "Settings" });
-		expect(
-			card.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 	});
 });
