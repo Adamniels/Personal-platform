@@ -67,7 +67,8 @@ public sealed class WorkerApiTests
                       "machine_name": "mac-mini",
                       "slot_kind": "worker",
                       "slot_number": 1,
-                      "run": null
+                      "run": null,
+                      "doing": {"state": "on_hold", "reason": "rebuild", "doing": null, "title": null, "feature": null, "since": null, "until": null, "waiting": null}
                     }
                   ]
                 }

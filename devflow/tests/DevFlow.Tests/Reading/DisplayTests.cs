@@ -47,10 +47,13 @@ public sealed class DisplayTests
         ["claude_login"] = "none",
     };
 
-    /// <summary>The answer is the one expected, each of its items named by its kind.</summary>
+    /// <summary>The answer is the one expected, each of its items named by its kind, with a box of
+    /// workers for each project; what the boxes hold is WorkerStatesTests'.</summary>
     private static void AssertDisplay(JsonObject expected, JsonObject actual)
     {
         var shown = actual.DeepClone().AsObject();
+        Assert.Equal((int)expected["projects"]!, shown["workers"]!.AsArray().Count);
+        shown.Remove("workers");
         shown["needs"]!["first"] = new JsonArray([.. actual["needs"]!["first"]!.AsArray().Select(item => (JsonNode?)(string)item!["kind"]!)]);
         Assert.True(JsonNode.DeepEquals(expected, shown), actual.ToJsonString());
     }
@@ -160,6 +163,9 @@ public sealed class DisplayTests
         Assert.Equal(ReadResult.Read, await routes.Read(project, Routes.User));
         // A project stopped, so the list has an item, of no feature, as the fixture's first.
         await routes.Stop(project, Routes.User);
+        // A worker slot its machine has not reported, as the fixture's first row: a problem, never
+        // heard from.
+        await Machines.Slots.WorkerKey(routes, Routes.User, project);
 
         var display = await Displayed(routes);
 

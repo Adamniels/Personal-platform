@@ -24,7 +24,10 @@ namespace DevFlow.Workers;
 /// machine.</param>
 /// <param name="Run">The run it holds under way, its project's page saying it works on it; null
 /// when it holds none, and is free or on hold.</param>
-public sealed record Worker(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTimeOffset FirstSeenAt, DateTimeOffset LastSeenAt, string? Rebuild, string MachineName, string SlotKind, int SlotNumber, WorkerRun? Run);
+/// <param name="Doing">Its state by <see cref="Jobs.WorkerStates"/>, as Home says it: the state of
+/// its slot's last worker; null for an older worker of the same slot, which said hello there
+/// before it.</param>
+public sealed record Worker(Guid Id, string Name, string RecipeVersion, string BaseImage, DateTimeOffset FirstSeenAt, DateTimeOffset LastSeenAt, string? Rebuild, string MachineName, string SlotKind, int SlotNumber, WorkerRun? Run, Jobs.WorkerDoing? Doing = null);
 
 /// <summary>A run a worker holds under way, as its project's page names it.</summary>
 /// <param name="Kind">The run's kind, <c>build</c>, <c>review</c>, <c>fix</c>, a feature's, a

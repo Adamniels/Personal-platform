@@ -1,9 +1,13 @@
 using DevFlow.Api;
 using DevFlow.ClaudeLogin;
+using DevFlow.Jobs;
+using DevFlow.Settings;
 
 using Microsoft.AspNetCore.Mvc;
 
 using PlatformAuth;
+
+using PlatformData;
 
 namespace DevFlow.Reading;
 
@@ -22,14 +26,16 @@ public static class DisplayEndpoints
     {
         ArgumentNullException.ThrowIfNull(routes);
 
-        routes.MapGet("/devflow/api/display", async (HttpContext context, [FromServices] WaitingStore store, [FromServices] ClaudeLogins logins) =>
-                TypedResults.Ok(DisplayData.From(
-                    await store.For(context.UserId(), context.RequestAborted),
-                    await logins.Status(context.UserId(), context.RequestAborted))))
+        routes.MapGet("/devflow/api/display", async (HttpContext context, [FromServices] WaitingStore store, [FromServices] ClaudeLogins logins, [FromServices] UserDb database, [FromServices] WorkerImage image, [FromServices] TimeProvider time) =>
+            {
+                var list = await store.For(context.UserId(), context.RequestAborted);
+                var workers = await WorkerStates.For(database, context.UserId(), image.Name, time.GetUtcNow(), DisplayData.WaitingOf(list), context.RequestAborted);
+                return TypedResults.Ok(DisplayData.From(list, await logins.Status(context.UserId(), context.RequestAborted), workers));
+            })
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .WithName("getDisplay")
             .WithSummary("What needs the caller, for the front page")
-            .WithDescription("Read from what Dev flow stored and never from GitHub. needs: count, the count of GET /devflow/api/waiting, the number the menu says, and first, at most its first three items in the order Needs you draws them, each with kind, one of merge, waits, questions, decision, step, stopped, project_stopped, project_failing, budget, refused, setup, setup_stopped, setup_failed and merged_decision, a name and never words to show; title, as the code host or an agent gave it, or the repository's full name for an item of a whole project; project, the repository's name; feature, its feature's title, or null for an item of no feature or one whose feature the list does not name; and path, its page under Needs you, /devflow?item=<key>. projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.")
+            .WithDescription("Read from what Dev flow stored and never from GitHub. needs: count, the count of GET /devflow/api/waiting, the number the menu says, and first, at most its first three items in the order Needs you draws them, each with kind, one of merge, waits, questions, decision, step, stopped, project_stopped, project_failing, budget, refused, setup, setup_stopped, setup_failed and merged_decision, a name and never words to show; title, as the code host or an agent gave it, or the repository's full name for an item of a whole project; project, the repository's name; feature, its feature's title, or null for an item of no feature or one whose feature the list does not name; and path, its page under Needs you, /devflow?item=<key>. projects, how many the caller has connected; stale, whether any project is stale or failing, as the waiting list says them; needs_relink, whether the caller's GitHub link has expired; and claude_login, where their Claude login stands, none, ok, due_soon or expired, as GET /devflow/api/claude-login says it. workers: each project of the caller's, in the order they were connected, with project, the repository's name, path, its board, next, how many of its cards come next as Next up counts them, and rows, one per wanted worker slot, the setup's and a trial's left out, those free or on hold for the same reason as one, problems first, then working, on hold and free: state, working, free, on_hold or problem; count, how many workers the row is; reason, on hold all_paused, paused, schedule, budget, usage_limit, api_cap, no_claude_login, claude_login_expired, stopped, unwatched, cannot_run, setup, checking, rebuild or starting, and with a problem not_heard or not_started, null otherwise; doing, working reading, building, checking, reviewing, fixing or joining_changes, null otherwise; title, working the card's or the feature's title, null for a check or a setup's run, free the title of the project's first card or feature that waits for the caller or null; feature, working on a card of a feature its title, null otherwise; since, working when the run started, not_heard when the worker was last heard from or null; until, when a hold ends by itself, or null; both RFC 3339 in the offset of the caller's time zone; and path, where it is acted on. Names and titles, never words to show. The core calls it with the user's token in the Authorization header. Without a valid token, 401 with an empty body.")
             .Produces(StatusCodes.Status401Unauthorized);
 
         return routes;
@@ -44,24 +50,133 @@ public static class DisplayEndpoints
 /// rule.</param>
 /// <param name="NeedsRelink">Whether GitHub stopped taking the caller's link.</param>
 /// <param name="ClaudeLogin">Where the caller's Claude login stands.</param>
-public sealed record DisplayData(DisplayNeeds Needs, int Projects, bool Stale, bool NeedsRelink, ClaudeLoginState ClaudeLogin)
+/// <param name="Workers">Each project's workers, by <see cref="WorkerStates"/>, in the order the
+/// projects were connected.</param>
+public sealed record DisplayData(DisplayNeeds Needs, int Projects, bool Stale, bool NeedsRelink, ClaudeLoginState ClaudeLogin, IReadOnlyList<DisplayProject> Workers)
 {
     /// <summary>How many of the list's items Home is sent.</summary>
     public const int Shown = 3;
 
-    /// <summary>The display data of a waiting list and the Claude login: the list's count, as the
-    /// menu says it, and its first <see cref="Shown"/> items, as Needs you draws them. A login that
-    /// is due is said apart, by its state, and never counted.</summary>
-    public static DisplayData From(WaitingList list, ClaudeLoginStatus login)
+    /// <summary>The display data of a waiting list, the Claude login and each project's workers:
+    /// the list's count, as the menu says it, and its first <see cref="Shown"/> items, as Needs you
+    /// draws them. A login that is due is said apart, by its state, and never counted.</summary>
+    public static DisplayData From(WaitingList list, ClaudeLoginStatus login, IReadOnlyList<ProjectWorkers> workers)
     {
         ArgumentNullException.ThrowIfNull(list);
         ArgumentNullException.ThrowIfNull(login);
+        ArgumentNullException.ThrowIfNull(workers);
         return new(
             new(list.Count, [.. NeedsYou.Of(list).Take(Shown)]),
             list.Projects.Count,
             list.Projects.Any(project => project.Stale || project.Failing),
             list.NeedsRelink,
-            login.State);
+            login.State,
+            [.. workers.Select(DisplayProject.Of)]);
+    }
+
+    /// <summary>Each project's first item that waits for the owner, a card's or a feature's, its
+    /// title and page, in Needs you's order: what a free worker says waits for him.</summary>
+    public static IReadOnlyDictionary<Guid, (string Title, string Path)> WaitingOf(WaitingList list)
+    {
+        var first = new Dictionary<Guid, (string Title, string Path)>();
+        foreach (var (project, need) in NeedsYou.WithProjects(list))
+        {
+            if (!NeedKinds.OfAProject(need.Kind))
+            {
+                first.TryAdd(project, (need.Title, need.Path));
+            }
+        }
+
+        return first;
+    }
+}
+
+/// <summary>A project's box on Home: its name, its board, how many cards are next, and its
+/// workers.</summary>
+/// <param name="Project">The repository's name.</param>
+/// <param name="Path">Its board, <c>/devflow/projects/&lt;id&gt;</c>.</param>
+/// <param name="Next">How many of its cards come next, as Next up counts them.</param>
+/// <param name="Rows">Its workers, one row per wanted worker slot, the setup's and a trial's left
+/// out, those idle for the same reason together: problems first, then working, on hold and
+/// free.</param>
+public sealed record DisplayProject(string Project, string Path, int Next, IReadOnlyList<DisplayWorker> Rows)
+{
+    /// <summary>The box of a project's workers' states.</summary>
+    public static DisplayProject Of(ProjectWorkers project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        var rows = new List<DisplayWorker>();
+        foreach (var slot in project.Slots
+                     .Where(slot => slot.Wanted && slot.Kind == Placements.WorkerSlots.Worker)
+                     .OrderBy(slot => Rank(slot.Doing.State)))
+        {
+            var row = DisplayWorker.Of(project.ProjectId, slot.Doing);
+            var idle = row.State is WorkerStateNames.Free or WorkerStateNames.OnHold;
+            var same = idle ? rows.FindIndex(each => each with { Count = 1 } == row) : -1;
+            if (same >= 0)
+            {
+                rows[same] = rows[same] with { Count = rows[same].Count + 1 };
+            }
+            else
+            {
+                rows.Add(row);
+            }
+        }
+
+        return new(project.Name, Projects(project.ProjectId), project.Next, rows);
+    }
+
+    /// <summary>A project's board.</summary>
+    public static string Projects(Guid projectId) => $"/devflow/projects/{projectId}";
+
+    private static int Rank(string state) => state switch
+    {
+        WorkerStateNames.Problem => 0,
+        WorkerStateNames.Working => 1,
+        WorkerStateNames.OnHold => 2,
+        _ => 3,
+    };
+}
+
+/// <summary>One row of a project's workers on Home, as data: names of its state and reason, its
+/// times in RFC 3339 in the user's zone's offset, and titles; never words to show.</summary>
+/// <param name="State">One of <see cref="WorkerStateNames"/>.</param>
+/// <param name="Count">How many workers the row is, more than one only for those idle for the same
+/// reason.</param>
+/// <param name="Reason">One of <see cref="WorkerReasons"/> on hold or with a problem, else null.</param>
+/// <param name="Doing">One of <see cref="WorkerDoings"/> when working, else null.</param>
+/// <param name="Title">The card's or the feature's title when working, null for a check or a
+/// setup's run; when free, the title of the project's first item that waits for the owner, or
+/// null.</param>
+/// <param name="Feature">The feature's title when working on a card of one, else null.</param>
+/// <param name="Since">When its run started, working; when it was last heard from, not heard,
+/// null when never; else null.</param>
+/// <param name="Until">When a hold ends by itself, else null.</param>
+/// <param name="Path">Where it is acted on: its run on Running now, the item that waits, the
+/// schedules or the budget in the project's settings, the Projects page for the Claude login,
+/// Running now for everything paused, or the project's Workers tab.</param>
+public sealed record DisplayWorker(string State, int Count, string? Reason, string? Doing, string? Title, string? Feature, DateTimeOffset? Since, DateTimeOffset? Until, string Path)
+{
+    /// <summary>The row of one worker's state in a project.</summary>
+    public static DisplayWorker Of(Guid projectId, WorkerDoing doing)
+    {
+        ArgumentNullException.ThrowIfNull(doing);
+        var project = DisplayProject.Projects(projectId);
+        var path = doing.State switch
+        {
+            WorkerStateNames.Working => "/devflow/running",
+            WorkerStateNames.Free => doing.Waiting ?? $"{project}/workers",
+            WorkerStateNames.OnHold => doing.Reason switch
+            {
+                WorkerReasons.Schedule => $"{project}/settings#settings-schedules",
+                WorkerReasons.Budget or WorkerReasons.UsageLimit or WorkerReasons.ApiCap => $"{project}/settings#usage",
+                WorkerReasons.NoClaudeLogin or WorkerReasons.ClaudeLoginExpired => "/devflow/projects",
+                WorkerReasons.AllPaused => "/devflow/running",
+                _ => $"{project}/workers",
+            },
+            _ => $"{project}/workers",
+        };
+        return new(doing.State, 1, doing.Reason, doing.Doing, doing.Title, doing.Feature, doing.Since, doing.Until, path);
     }
 }
 
@@ -127,6 +242,10 @@ public static class NeedKinds
 
     /// <summary>A decision of a merged card on its own, to look at.</summary>
     public const string MergedDecision = "merged_decision";
+
+    /// <summary>Whether an item of <paramref name="kind"/> is about a whole project, its title the
+    /// repository's full name, rather than about a card or a feature.</summary>
+    public static bool OfAProject(string kind) => kind is ProjectStopped or ProjectFailing or Budget or Setup or SetupStopped or SetupFailed;
 }
 
 /// <summary>
@@ -147,85 +266,89 @@ public static class NeedsYou
     private const int LookRank = 6;
 
     /// <summary>Every item of <paramref name="list"/>, as Home is sent it, in the list's order.</summary>
-    public static IReadOnlyList<DisplayNeed> Of(WaitingList list)
+    public static IReadOnlyList<DisplayNeed> Of(WaitingList list) => [.. WithProjects(list).Select(each => each.Need)];
+
+    /// <summary>Every item of <paramref name="list"/>, as <see cref="Of"/> gives them, each with the id
+    /// of its project.</summary>
+    public static IReadOnlyList<(Guid Project, DisplayNeed Need)> WithProjects(WaitingList list)
     {
         ArgumentNullException.ThrowIfNull(list);
         var features = FeatureTitles(list);
         string? FeatureOf(Guid project, int? number) =>
             number is { } known && features.TryGetValue((project, known), out var title) ? title : null;
 
-        var all = new List<(int Rank, DateTimeOffset? At, DisplayNeed Need)>();
-        void Add(int rank, DateTimeOffset? at, string kind, string title, string project, string? feature, string key) =>
-            all.Add((rank, at, new(kind, title, project, feature, Path(key))));
+        var all = new List<(int Rank, DateTimeOffset? At, Guid Project, DisplayNeed Need)>();
+        void Add(int rank, DateTimeOffset? at, Guid projectId, string kind, string title, string project, string? feature, string key) =>
+            all.Add((rank, at, projectId, new(kind, title, project, feature, Path(key))));
 
         foreach (var card in list.Cards)
         {
-            Add(MergeRank, card.ChangedAt, card.CanMerge ? NeedKinds.Merge : NeedKinds.Waits, card.Title, card.ProjectName, null, $"card/{card.ProjectId}/{card.Number}");
+            Add(MergeRank, card.ChangedAt, card.ProjectId, card.CanMerge ? NeedKinds.Merge : NeedKinds.Waits, card.Title, card.ProjectName, null, $"card/{card.ProjectId}/{card.Number}");
         }
 
         foreach (var feature in list.Features)
         {
-            Add(MergeRank, feature.ChangedAt, feature.Merge is null ? NeedKinds.Waits : NeedKinds.Merge, feature.Title, feature.ProjectName, null, $"feature/{feature.ProjectId}/{feature.Number}");
+            Add(MergeRank, feature.ChangedAt, feature.ProjectId, feature.Merge is null ? NeedKinds.Waits : NeedKinds.Merge, feature.Title, feature.ProjectName, null, $"feature/{feature.ProjectId}/{feature.Number}");
         }
 
         foreach (var card in list.QuestionCards)
         {
-            Add(QuestionsRank, card.ReadAt, NeedKinds.Questions, card.Title, card.ProjectName, card.Feature?.Title, $"questions/{card.ProjectId}/{card.Number}");
+            Add(QuestionsRank, card.ReadAt, card.ProjectId, NeedKinds.Questions, card.Title, card.ProjectName, card.Feature?.Title, $"questions/{card.ProjectId}/{card.Number}");
         }
 
         foreach (var decision in list.FeatureDecisions)
         {
-            Add(DecisionsRank, decision.At, NeedKinds.Decision, HeadingOf(decision.Question, decision.Chosen), decision.ProjectName, decision.FeatureTitle, $"decision/{decision.ProjectId}/{decision.CardNumber}/{decision.RunId}/{decision.Position}");
+            Add(DecisionsRank, decision.At, decision.ProjectId, NeedKinds.Decision, HeadingOf(decision.Question, decision.Chosen), decision.ProjectName, decision.FeatureTitle, $"decision/{decision.ProjectId}/{decision.CardNumber}/{decision.RunId}/{decision.Position}");
         }
 
         foreach (var step in list.Steps)
         {
-            Add(StepsRank, null, NeedKinds.Step, step.Title, step.ProjectName, FeatureOf(step.ProjectId, step.FeatureNumber), $"step/{step.ProjectId}/{step.Number}");
+            Add(StepsRank, null, step.ProjectId, NeedKinds.Step, step.Title, step.ProjectName, FeatureOf(step.ProjectId, step.FeatureNumber), $"step/{step.ProjectId}/{step.Number}");
         }
 
         foreach (var stop in list.OwnItems.OfType<ProjectStoppedItem>())
         {
-            Add(StoppedRank, stop.StoppedAt, NeedKinds.ProjectStopped, FullName(stop.Owner, stop.ProjectName), stop.ProjectName, null, $"stopped/{stop.ProjectId}");
+            Add(StoppedRank, stop.StoppedAt, stop.ProjectId, NeedKinds.ProjectStopped, FullName(stop.Owner, stop.ProjectName), stop.ProjectName, null, $"stopped/{stop.ProjectId}");
         }
 
         foreach (var project in list.FailingProjects)
         {
-            Add(StoppedRank, project.Since, NeedKinds.ProjectFailing, FullName(project.Owner, project.ProjectName), project.ProjectName, null, $"failing/{project.ProjectId}");
+            Add(StoppedRank, project.Since, project.ProjectId, NeedKinds.ProjectFailing, FullName(project.Owner, project.ProjectName), project.ProjectName, null, $"failing/{project.ProjectId}");
         }
 
         foreach (var item in list.OwnItems.OfType<BudgetReachedItem>())
         {
-            Add(StoppedRank, null, NeedKinds.Budget, FullName(item.Owner, item.ProjectName), item.ProjectName, null, $"budget/{item.ProjectId}");
+            Add(StoppedRank, null, item.ProjectId, NeedKinds.Budget, FullName(item.Owner, item.ProjectName), item.ProjectName, null, $"budget/{item.ProjectId}");
         }
 
         foreach (var card in list.StoppedCards)
         {
-            Add(StoppedRank, card.StoppedAt, NeedKinds.Stopped, card.Title, card.ProjectName, FeatureOf(card.ProjectId, card.FeatureNumber), $"card/{card.ProjectId}/{card.Number}");
+            Add(StoppedRank, card.StoppedAt, card.ProjectId, NeedKinds.Stopped, card.Title, card.ProjectName, FeatureOf(card.ProjectId, card.FeatureNumber), $"card/{card.ProjectId}/{card.Number}");
         }
 
         foreach (var feature in list.StoppedFeatures)
         {
-            Add(StoppedRank, feature.StoppedAt, NeedKinds.Stopped, feature.Title, feature.ProjectName, null, $"stopped-feature/{feature.ProjectId}/{feature.Number}");
+            Add(StoppedRank, feature.StoppedAt, feature.ProjectId, NeedKinds.Stopped, feature.Title, feature.ProjectName, null, $"stopped-feature/{feature.ProjectId}/{feature.Number}");
         }
 
         foreach (var card in list.RefusedCards)
         {
-            Add(StoppedRank, card.RefusedAt, NeedKinds.Refused, card.Title, card.ProjectName, null, $"refused/{card.ProjectId}/{card.Number}");
+            Add(StoppedRank, card.RefusedAt, card.ProjectId, NeedKinds.Refused, card.Title, card.ProjectName, null, $"refused/{card.ProjectId}/{card.Number}");
         }
 
         foreach (var project in list.SetupRuns)
         {
-            Add(SetupRank, project.ChangedAt, project.State == "stopped" ? NeedKinds.SetupStopped : NeedKinds.Setup, FullName(project.Owner, project.ProjectName), project.ProjectName, null, $"setup-run/{project.ProjectId}");
+            Add(SetupRank, project.ChangedAt, project.ProjectId, project.State == "stopped" ? NeedKinds.SetupStopped : NeedKinds.Setup, FullName(project.Owner, project.ProjectName), project.ProjectName, null, $"setup-run/{project.ProjectId}");
         }
 
         foreach (var project in list.SetupProjects)
         {
-            Add(SetupRank, project.CheckedAt, NeedKinds.SetupFailed, FullName(project.Owner, project.ProjectName), project.ProjectName, null, $"setup-check/{project.ProjectId}");
+            Add(SetupRank, project.CheckedAt, project.ProjectId, NeedKinds.SetupFailed, FullName(project.Owner, project.ProjectName), project.ProjectName, null, $"setup-check/{project.ProjectId}");
         }
 
         foreach (var decision in list.Decisions)
         {
-            Add(LookRank, decision.OpenedAt, NeedKinds.MergedDecision, HeadingOf(decision.Question, decision.Chosen), decision.ProjectName, null, $"decision/{decision.Id}");
+            Add(LookRank, decision.OpenedAt, decision.ProjectId, NeedKinds.MergedDecision, HeadingOf(decision.Question, decision.Chosen), decision.ProjectName, null, $"decision/{decision.Id}");
         }
 
         // By the page's rule: the kind, then the time to the millisecond, as the page parses it,
@@ -233,7 +356,7 @@ public static class NeedsYou
         return [.. all
             .OrderBy(each => each.Rank)
             .ThenBy(each => each.At?.ToUnixTimeMilliseconds() ?? long.MaxValue)
-            .Select(each => each.Need)];
+            .Select(each => (each.Project, each.Need))];
     }
 
     /// <summary>The path of an item's page under Needs you, as <c>itemPath</c> in
