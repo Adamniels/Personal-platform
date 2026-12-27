@@ -54,6 +54,21 @@ export function KeyIcon(props: IconProps) {
 	);
 }
 
+/** Three linked points, for the Tailscale key, which joins a copy to the
+ * owner's network. */
+export function NetworkIcon(props: IconProps) {
+	return (
+		<Icon {...props}>
+			<circle cx="12" cy="5" r="2.5" />
+			<circle cx="5" cy="19" r="2.5" />
+			<circle cx="19" cy="19" r="2.5" />
+			<path d="M10.8 7.2 6.2 16.8" />
+			<path d="m13.2 7.2 4.6 9.6" />
+			<path d="M7.5 19h9" />
+		</Icon>
+	);
+}
+
 /** An arrow up and to the right, for the arrow link that opens a page. */
 export function ArrowUpRightIcon(props: IconProps) {
 	return (

@@ -27,7 +27,7 @@ public static class CopyEndpoints
             .RequireAuthorization(PlatformAuthPolicies.Api)
             .WithName("askForCopy")
             .WithSummary("Ask for a copy of a feature, to try it")
-            .WithDescription("Asks for a copy of the feature at the commit its branch is at as Dev flow last recorded it, which never moves, and answers it as getCopy does, 200. A copy the caller has of the same feature at the same commit is answered as it is; any other they have, of any project, ends, so they have one at a time. Its place: among the caller's machines online, the one with the most room for the project's memory per worker, Docker's memory less every wanted slot's and less what it keeps free, also one with no worker of the project; else the place of one of the project's own workers, an idle one's before a busy one's, which finishes its card first and gets its place back when the copy ends; never another project's. A copy is not work: a pause, the schedules, the daily budget or a usage limit hold none. 404 for a project the caller does not have or a feature it does not have. 409 with why, as detail, for a feature that cannot be tried, merged, closed, with no branch or nothing on it, for a commit whose .devflow/project.json is missing, not valid, or has no start or no url, and for no place anywhere, no machine online or too little memory on every one with no worker of the project to lend its place; nothing changes then. 503 when the code host did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.")
+            .WithDescription("Asks for a copy of the feature at the commit its branch is at as Dev flow last recorded it, which never moves, and answers it as getCopy does, 200. A copy the caller has of the same feature at the same commit is answered as it is; any other they have, of any project, ends, so they have one at a time. Its place: among the caller's machines online, the one with the most room for the project's memory per worker, Docker's memory less every wanted slot's and less what it keeps free, also one with no worker of the project; else the place of one of the project's own workers, an idle one's before a busy one's, which finishes its card first and gets its place back when the copy ends; never another project's. A copy is not work: a pause, the schedules, the daily budget or a usage limit hold none. 404 for a project the caller does not have or a feature it does not have. 409 with why, as detail, while the caller has given no Tailscale key, saying where to give it, for a feature that cannot be tried, merged, closed, with no branch or nothing on it, for a commit whose .devflow/project.json is missing, not valid, or has no start or no url, and for no place anywhere, no machine online or too little memory on every one with no worker of the project to lend its place; nothing changes then. 503 when the code host did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.")
             .Produces(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -55,7 +55,7 @@ public static class CopyEndpoints
         return routes;
     }
 
-    private static async Task<Results<Ok<Copy>, ProblemHttpResult>> Ask(Guid id, int number, HttpContext context, [FromServices] CopyStore store, [FromServices] ICodeHost host)
+    private static async Task<Results<Ok<Copy>, ProblemHttpResult>> Ask(Guid id, int number, HttpContext context, [FromServices] CopyStore store, [FromServices] ICodeHost host, [FromServices] Tailscale.TailscaleKeys tailscale)
     {
         var userId = context.UserId();
         var cancellationToken = context.RequestAborted;
@@ -68,12 +68,20 @@ public static class CopyEndpoints
             case CopyTarget.NotTryable { Why: var why }:
                 return CannotTry(why);
             case CopyTarget.Found found:
-                if (await Missing(host, userId, found, cancellationToken) is { } missing)
+                // Without the key no copy gets an address, and one on the platform's own name would be
+                // sent the owner's session, so none is made.
+                if (!(await tailscale.Status(userId, cancellationToken)).Set)
+                {
+                    return CannotTry(Tailscale.TailscaleKeys.WhereToGive);
+                }
+
+                var (missing, url) = await Missing(host, userId, found, cancellationToken);
+                if (missing is not null)
                 {
                     return missing;
                 }
 
-                return await store.Ask(userId, id, found.FeatureId, found.Commit, cancellationToken) switch
+                return await store.Ask(userId, id, found.FeatureId, found.Commit, cancellationToken, url) switch
                 {
                     CopyAsked.Asked { Copy: var copy } => TypedResults.Ok(copy),
                     CopyAsked.NoPlace { Why: var why } => CannotTry(why),
@@ -85,8 +93,9 @@ public static class CopyEndpoints
     }
 
     /// <summary>What the commit's <c>.devflow/project.json</c> lacks for a copy, which is started
-    /// by its <c>start</c> and opened at its <c>url</c>, as a problem; null when it has both.</summary>
-    private static async Task<ProblemHttpResult?> Missing(ICodeHost host, Guid userId, CopyTarget.Found found, CancellationToken cancellationToken)
+    /// by its <c>start</c> and opened at its <c>url</c>, as a problem; null when it has both, with the
+    /// url.</summary>
+    private static async Task<(ProblemHttpResult? Problem, string? Url)> Missing(ICodeHost host, Guid userId, CopyTarget.Found found, CancellationToken cancellationToken)
     {
         var at = $"{Jobs.Dispatcher.ProjectFilePath} at {found.Commit[..12]}";
         switch (await host.File(userId, found.Repository, Jobs.Dispatcher.ProjectFilePath, found.Commit, cancellationToken))
@@ -94,19 +103,19 @@ public static class CopyEndpoints
             case CodeHostResult<byte[]>.Found { Value: var bytes }:
                 if (!ProjectFile.TryRead(Encoding.UTF8.GetString(bytes), out var file, out var error))
                 {
-                    return CannotTry($"{at} is not valid: {error}");
+                    return (CannotTry($"{at} is not valid: {error}"), null);
                 }
 
                 if (file.Start.Trim().Length == 0)
                 {
-                    return CannotTry($"{at} has no start, so there is nothing to start");
+                    return (CannotTry($"{at} has no start, so there is nothing to start"), null);
                 }
 
-                return file.Url.Trim().Length == 0 ? CannotTry($"{at} has no url, so there is nothing to open") : null;
+                return file.Url.Trim().Length == 0 ? (CannotTry($"{at} has no url, so there is nothing to open"), null) : (null, file.Url);
             case CodeHostResult<byte[]>.NotFound:
-                return CannotTry($"{at} is missing, so there is nothing to start");
+                return (CannotTry($"{at} is missing, so there is nothing to start"), null);
             default:
-                return TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "GitHub did not answer", detail: $"{Jobs.Dispatcher.ProjectFilePath} could not be read; try again in a moment");
+                return (TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "GitHub did not answer", detail: $"{Jobs.Dispatcher.ProjectFilePath} could not be read; try again in a moment"), null);
         }
     }
 

@@ -43,11 +43,17 @@ internal static class Copying
     public static string AskPath(Guid project, int feature) => $"/devflow/api/projects/{project}/features/{feature}/copy";
 
     /// <summary>A project of <paramref name="user"/>'s with its recipe read, so its placements want
-    /// worker slots.</summary>
-    public static async Task<Guid> Project(Routes routes, Guid user, long repository = Reading.Reading.RepositoryId, string name = "Personal-platform")
+    /// worker slots; and, unless <paramref name="tailscale"/> is false, the user's Tailscale key given,
+    /// without which no copy is made.</summary>
+    public static async Task<Guid> Project(Routes routes, Guid user, long repository = Reading.Reading.RepositoryId, string name = "Personal-platform", bool tailscale = true)
     {
         var project = await routes.Project(user, repository, name);
         await WorkerStore.RecipeRead(routes.Door, user, project, Recipe, Ct);
+        if (tailscale)
+        {
+            await TailscaleKeyTests.Give(routes, user);
+        }
+
         return project;
     }
 

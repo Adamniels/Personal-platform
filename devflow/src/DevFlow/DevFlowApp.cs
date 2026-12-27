@@ -27,6 +27,7 @@ using DevFlow.Settings;
 using DevFlow.Setup;
 using DevFlow.Status;
 using DevFlow.Stops;
+using DevFlow.Tailscale;
 using DevFlow.Usage;
 using DevFlow.Values;
 using DevFlow.Watching;
@@ -196,6 +197,10 @@ public static class DevFlowApp
         // on a project that runs on it. See "The API key" in devflow/README.md.
         builder.Services.AddSingleton(provider => new ApiKeys(
             database, provider.GetRequiredService<Vault>(), provider.GetRequiredService<TimeProvider>()));
+        // Each user's Tailscale key, sealed in the vault and opened only for a machine with a copy of
+        // a feature to start. See "Trying a feature" in devflow/README.md.
+        builder.Services.AddSingleton(provider => new TailscaleKeys(
+            database, provider.GetRequiredService<Vault>(), provider.GetRequiredService<TimeProvider>()));
         // Handing a worker its project's next card, with the brief and what the job needs. See
         // "Jobs" in devflow/README.md.
         builder.Services.AddSingleton(provider => new Dispatcher(
@@ -322,6 +327,7 @@ public static class DevFlowApp
         app.MapValues();
         app.MapClaudeLogin();
         app.MapApiKey();
+        app.MapTailscaleKey();
         app.MapPages(webRoot);
         if (settings.CodeHost == CodeHostMode.Fake)
         {
