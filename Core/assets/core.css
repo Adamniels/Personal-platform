@@ -908,3 +908,122 @@ a.worker-row:hover {
   background: var(--danger-soft);
   color: var(--danger);
 }
+
+/* The last row: "Since yesterday", wide, and the week beside it; one
+   column on phone, as the first row. Either alone takes the whole row. */
+.home-row + .history,
+.workers + .history,
+.history + .cards {
+  margin-top: var(--space-4);
+}
+
+.history {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.history > :only-child {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 639.98px) {
+  .history {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* What happened: each line its time, then what, the whole line the link
+   to its page, at least 44px high, a line between them. */
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.recent-list .happened {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2);
+  margin: 0 calc(-1 * var(--space-2));
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.recent-list a.happened:hover {
+  background: var(--surface-2);
+}
+
+.recent-list time {
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.recent-list .line {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The week: seven bars, today last, standing on one line, each its number
+   over it and its day's two letters under it, in secondary text, never
+   amber. A bar is as high as its share of the busiest day's, up to 96px; a
+   day with none is the line alone. Its words are for a screen reader. */
+.week-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-bars li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.week-bars .number,
+.week-bars .day {
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.week-bars .bar {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 32px;
+  height: calc(var(--share, 0) * 0.96px);
+  min-height: 2px;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  background: var(--text-2);
+}
+
+.week-bars .said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
