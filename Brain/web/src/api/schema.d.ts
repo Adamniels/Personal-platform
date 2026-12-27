@@ -615,16 +615,62 @@ export interface paths {
         };
         /**
          * List Topics
-         * @description Every topic the user has, aliases included, by slug.
+         * @description Every topic the user has, aliases included, by slug. A retired topic
+         *     is left out.
          */
         get: operations["list_topics_brain_api_topics_get"];
         put?: never;
         /**
          * Create Topic
          * @description A new canonical topic. A slug that is not given is made from the name;
-         *     one the user already has is 409.
+         *     one the user already has is 409, unless its topic is retired: then that
+         *     topic comes back, with its id and its own name, canonical, and nothing
+         *     new is made.
          */
         post: operations["create_topic_brain_api_topics_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brain/api/topics/slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Topic By Slug
+         * @description One topic by its slug, a retired one included, which says when it was
+         *     retired. A slug that is not one is 404, as one the user has no topic
+         *     by.
+         */
+        get: operations["read_topic_by_slug_brain_api_topics_slug__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brain/api/topics/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Topic
+         * @description One topic by its id, a retired one included, which says when it was
+         *     retired.
+         */
+        get: operations["read_topic_brain_api_topics__id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -692,6 +738,31 @@ export interface paths {
          *     either way round.
          */
         post: operations["add_related_brain_api_topics__id__related_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brain/api/topics/{id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire Topic
+         * @description Retires a topic nothing is about: it is left out of every list and
+         *     search of topics, and stays, read by its id or slug, until anything names
+         *     its slug again and brings it back. Through an agent it is marked with the
+         *     agent's key. 409 when anything is about it, saying what: an item, active
+         *     or inactive, a relation that holds, an alias of it, or its being an
+         *     alias. One already retired is answered the same, 204.
+         */
+        post: operations["retire_topic_brain_api_topics__id__retire_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1662,6 +1733,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** In Use */
+            in_use: boolean;
             /** Name */
             name: string;
             /**
@@ -1669,6 +1742,10 @@ export interface components {
              * Format: uuid
              */
             resolves_to: string;
+            /** Retired Agent Key Id */
+            retired_agent_key_id: string | null;
+            /** Retired At */
+            retired_at: string | null;
             /** Slug */
             slug: string;
             /**
@@ -3278,6 +3355,78 @@ export interface operations {
             };
         };
     };
+    read_topic_by_slug_brain_api_topics_slug__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Topic"];
+                };
+            };
+            /** @description No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Nothing of this user's at that address. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_topic_brain_api_topics__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Topic"];
+                };
+            };
+            /** @description No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Nothing of this user's at that address. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     add_broader_brain_api_topics__id__broader_post: {
         parameters: {
             query?: never;
@@ -3455,6 +3604,54 @@ export interface operations {
             };
             /** @description A body that does not parse, or a request breaking a rule. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retire_topic_brain_api_topics__id__retire_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid token: missing, expired or failing verification, all alike. The body is empty; the caller refreshes and retries. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An agent's token below the level this route takes. The body is plain text naming the level. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Nothing of this user's at that address. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It would be the user's second of something unique. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
