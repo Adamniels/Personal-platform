@@ -1,4 +1,4 @@
-// The Claude login on the Projects tab: the one place the owner gives Dev flow the token from
+// The Claude login on the Projects page: the one place the owner gives Dev flow the token from
 // `claude setup-token`, which agents run on his subscription with. The token goes in once and is
 // never shown again, not even in part: the page knows only whether one is set, when it was given
 // and when it is due, and shows the warning style from a month before. See "The pages" and

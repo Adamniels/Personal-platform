@@ -1,4 +1,4 @@
-// The projects on the Projects tab, under Connections: the heading with "Connect a repository",
+// The projects on the Projects page, under Connections: the heading with "Connect a repository",
 // connecting one from those the GitHub App reaches for the owner, and a card per connected
 // repository drawn from its summary, with an arrow link to its page. Disconnecting a project is on
 // its settings page. See "The pages" and "Connecting a repository" in devflow/README.md.

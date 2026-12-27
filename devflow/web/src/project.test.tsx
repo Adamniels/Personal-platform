@@ -2051,7 +2051,7 @@ describe("the workers", () => {
 			await workers.findByText(heldNotice("no_claude_login")),
 		).toBeTruthy();
 		expect(workers.getByText("No work")).toBeTruthy();
-		expect(heldNotice("no_claude_login")).toContain("Projects tab");
+		expect(heldNotice("no_claude_login")).toContain("Projects page");
 	});
 
 	test("a login past its renewal says to give a new one", async () => {
@@ -2646,14 +2646,14 @@ describe("where its workers run", () => {
 		expect(api.saveWorkerMemory).toHaveBeenCalledTimes(1);
 	});
 
-	test("with no machine, it points at the Machines tab", async () => {
+	test("with no machine, it points at the Machines page", async () => {
 		renderWorkers();
 		const where = within(
 			await within(await panel()).findByRole("region", {
 				name: "Where its workers run",
 			}),
 		);
-		const link = await where.findByRole("link", { name: "Machines tab" });
+		const link = await where.findByRole("link", { name: "Machines page" });
 		expect(link.getAttribute("href")).toBe("/devflow/machines");
 		expect(where.getByText(CHOOSE_WHERE)).toBeTruthy();
 		expect(where.queryByRole("button", { name: "Save" })).toBeNull();

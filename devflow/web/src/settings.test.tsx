@@ -282,7 +282,7 @@ describe("the settings page's form", () => {
 			["The API key only", true],
 		]);
 		expect(
-			card.getByText("Give an API key on the Projects tab first"),
+			card.getByText("Give an API key on the Projects page first"),
 		).toBeTruthy();
 		cleanup();
 
@@ -297,7 +297,7 @@ describe("the settings page's form", () => {
 			),
 		);
 		expect(
-			card.queryByText("Give an API key on the Projects tab first"),
+			card.queryByText("Give an API key on the Projects page first"),
 		).toBeNull();
 		fireEvent.change(runsOn, { target: { value: "api_key" } });
 		expect(settings.getByText("1 unsaved change")).toBeTruthy();

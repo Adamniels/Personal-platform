@@ -45,7 +45,7 @@ export type SettingsRequest = components["schemas"]["SettingsRequest"];
 export const NOT_READ = "The settings could not be read. Try again.";
 export const NOT_SAVED = "The settings were not saved. Try again.";
 /** Why the two ways of running on the API key cannot be chosen yet. */
-export const RUNS_ON_NO_KEY = "Give an API key on the Projects tab first";
+export const RUNS_ON_NO_KEY = "Give an API key on the Projects page first";
 
 /** What a project runs on, as "Runs on" offers each and the project's
  * settings summary says it. */
@@ -434,7 +434,7 @@ export type SettingsPageApi = SettingsApi &
 export type SettingsPageProps = SettingsPageApi & {
 	/** The project, as its page read it. */
 	project: Project;
-	/** Goes to the Projects tab, once the project is disconnected. */
+	/** Goes to the Projects page, once the project is disconnected. */
 	disconnected: () => void;
 	/** Told how many changes are not saved each time that changes, so the
 	 * page asks before the owner leaves them. */

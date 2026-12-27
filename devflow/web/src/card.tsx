@@ -1,4 +1,4 @@
-// A card's page, /devflow/projects/{project}/cards/{number}, under the Projects tab, opened from the
+// A card's page, /devflow/projects/{project}/cards/{number}, under the Projects page, opened from the
 // project's Cards panel and from its feature's page: the card's whole story so far, read from GET
 // /devflow/api/projects/{id}/cards/{number}, what Dev flow stored and never the code host. What
 // matters comes first, in plain words, by the card's state: what the agent did, what is done to it

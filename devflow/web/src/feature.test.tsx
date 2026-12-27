@@ -174,7 +174,7 @@ async function header(): Promise<HTMLElement> {
 }
 
 describe("a feature's page", () => {
-	test("is under the Projects tab, at its own address", () => {
+	test("is under the Projects page, at its own address", () => {
 		expect(featureAt(`/devflow/projects/${PROJECT}/features/38`)).toEqual({
 			project: PROJECT,
 			number: 38,
@@ -1319,7 +1319,7 @@ describe("merging the feature", () => {
 			lineId === null ? null : document.getElementById(lineId),
 		).toHaveProperty(
 			"textContent",
-			"Link GitHub on the Projects tab to merge or comment as yourself.",
+			"Link GitHub on the Projects page to merge or comment as yourself.",
 		);
 		// Sending the feature back, beside the way to done rather than beside
 		// the merge, says the same line under itself.
@@ -1333,7 +1333,7 @@ describe("merging the feature", () => {
 			backLine === null ? null : document.getElementById(backLine),
 		).toHaveProperty(
 			"textContent",
-			"Link GitHub on the Projects tab to merge or comment as yourself.",
+			"Link GitHub on the Projects page to merge or comment as yourself.",
 		);
 	});
 

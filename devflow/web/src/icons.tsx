@@ -1,4 +1,4 @@
-// The few stroke icons the Projects tab draws, drawn here rather than taken from a library, since
+// The few stroke icons the Projects page draws, drawn here rather than taken from a library, since
 // Dev flow has no icon dependency and these are three. Each is 20px by default, in the text colour
 // it sits in, and hidden from assistive technology: what it stands for is always said in words.
 import type { ComponentProps } from "react";

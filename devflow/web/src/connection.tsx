@@ -1,4 +1,4 @@
-// One item of Connections on the Projects tab, GitHub or the Claude login: one line with an icon,
+// One item of Connections on the Projects page, GitHub or the Claude login: one line with an icon,
 // the name over a mono line, a status label and the one action, and whatever must open below it,
 // an error or the token field. See "The pages" in devflow/README.md.
 import { useId } from "react";

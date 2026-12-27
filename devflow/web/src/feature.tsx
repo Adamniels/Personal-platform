@@ -1,4 +1,4 @@
-// A feature's page, /devflow/projects/{project}/features/{number}, under the Projects tab, opened
+// A feature's page, /devflow/projects/{project}/features/{number}, under the Projects page, opened
 // from the project's page and from each of its cards' pages: the feature's whole story so far, read
 // from GET /devflow/api/projects/{id}/features/{number}, what Dev flow stored and never the code
 // host. What the owner acts on comes first: its header, with its state, its caption, its reason

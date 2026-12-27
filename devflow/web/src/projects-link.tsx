@@ -1,4 +1,4 @@
-// The GitHub link on the Projects tab: the one place the owner links the GitHub account Dev flow
+// The GitHub link on the Projects page: the one place the owner links the GitHub account Dev flow
 // acts as, sees whom it is linked as, links it again when GitHub stopped taking it, and unlinks
 // it. Starting a link asks Dev flow for the code host's address and sends the browser there; the
 // code host sends it back to /devflow/github/callback, which comes back here. See "The pages" in

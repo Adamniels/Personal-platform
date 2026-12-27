@@ -1,6 +1,6 @@
 // Dev flow's sections, in the order of their tabs, each with its own address, and each showing its
 // own content; a project's page in three parts, its board, its workers and its settings, each at
-// its own address; and a card's page and a feature's page under it, all under the Projects tab.
+// its own address; and a card's page and a feature's page under it, all under the Projects page.
 // The addresses the service answers with the page are in src/DevFlow/Pages/PageEndpoints.cs, and
 // the two change together.
 

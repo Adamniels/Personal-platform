@@ -235,7 +235,7 @@ function open(
 afterEach(cleanup);
 
 describe("a card's page", () => {
-	test("is under the Projects tab, at its own address", () => {
+	test("is under the Projects page, at its own address", () => {
 		expect(cardAt(`/devflow/projects/${PROJECT}/cards/4`)).toEqual({
 			project: PROJECT,
 			number: 4,

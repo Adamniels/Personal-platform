@@ -26,7 +26,7 @@ public static class RunsOn
     public static readonly IReadOnlyList<string> Values = [Subscription, SubscriptionThenApiKey, ApiKey];
 
     /// <summary>Why a project on the API key is refused while none is given.</summary>
-    public const string NoApiKey = "Give an API key on the Projects tab first";
+    public const string NoApiKey = "Give an API key on the Projects page first";
 
     /// <summary>The credential a job of a project on <paramref name="runsOn"/> carries, one of
     /// <see cref="Protocol.JobCredential"/>'s kinds, while the user's subscription is

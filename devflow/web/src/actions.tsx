@@ -49,9 +49,9 @@ export type GivenAnswer = { accept: true } | { text: string };
 export type LinkState = Status["github"]["state"] | undefined;
 
 export const UNLINKED =
-	"Link GitHub on the Projects tab to merge or comment as yourself.";
+	"Link GitHub on the Projects page to merge or comment as yourself.";
 export const EXPIRED =
-	"Your GitHub link has expired. Link it again on the Projects tab to merge or comment.";
+	"Your GitHub link has expired. Link it again on the Projects page to merge or comment.";
 const FAILED = "That did not work. Try again.";
 
 /** A refusal in words: the problem's title and what it adds, or a line of

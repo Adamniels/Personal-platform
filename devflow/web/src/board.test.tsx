@@ -1070,7 +1070,7 @@ describe("acting from the board", () => {
 			new ApiError({
 				status: 409,
 				title: "Your GitHub link has expired",
-				detail: "Link it again on the Projects tab.",
+				detail: "Link it again on the Projects page.",
 			}),
 		);
 		const { rerender } = renderBoard(ACTING, api);
@@ -1087,7 +1087,7 @@ describe("acting from the board", () => {
 		if (item === undefined) throw new Error("#561 is not queued");
 		const refusal = within(item).getByRole("alert");
 		expect(refusal.textContent).toBe(
-			"Error: Your GitHub link has expired. Link it again on the Projects tab.",
+			"Error: Your GitHub link has expired. Link it again on the Projects page.",
 		);
 		expect(refusal.previousElementSibling?.textContent).toBe("Queued");
 		expect(refusal.classList.contains(styles.refusal as string)).toBe(true);
@@ -1302,7 +1302,7 @@ describe("dragging on the board", () => {
 			new ApiError({
 				status: 409,
 				title: "Your GitHub link has expired",
-				detail: "Link it again on the Projects tab.",
+				detail: "Link it again on the Projects page.",
 			}),
 		);
 		renderBoard(DRAGGING, api);
@@ -1312,7 +1312,7 @@ describe("dragging on the board", () => {
 		fireEvent.drop(cell(own, "Backlog"), { dataTransfer: transfer() });
 		await settled();
 		expect(within(cardItem(561)).getByRole("alert").textContent).toBe(
-			"Error: Your GitHub link has expired. Link it again on the Projects tab.",
+			"Error: Your GitHub link has expired. Link it again on the Projects page.",
 		);
 		expect(api.reload).not.toHaveBeenCalled();
 	});
@@ -2351,7 +2351,7 @@ describe("an action followed until the board shows it", () => {
 			new ApiError({
 				status: 409,
 				title: "Your GitHub link has expired",
-				detail: "Link it again on the Projects tab.",
+				detail: "Link it again on the Projects page.",
 			}),
 		);
 		await act(settled);
@@ -2359,7 +2359,7 @@ describe("an action followed until the board shows it", () => {
 		expect(box.value).toBe("Show it on every list.");
 		expect(box.readOnly).toBe(false);
 		expect(within(cardItem(543)).getByRole("alert").textContent).toBe(
-			"Error: Your GitHub link has expired. Link it again on the Projects tab.",
+			"Error: Your GitHub link has expired. Link it again on the Projects page.",
 		);
 		expect(api.sendBackCard).toHaveBeenCalledTimes(1);
 	});

@@ -161,9 +161,9 @@ export const heldNotice = (held: string): string => {
 		case "unwatched":
 			return "No work is handed out: Dev flow has not read its default branch in the last five minutes, and starts again once it has";
 		case "claude_login_expired":
-			return "No work is handed out: your Claude login is past its renewal. Give a new one on the Projects tab";
+			return "No work is handed out: your Claude login is past its renewal. Give a new one on the Projects page";
 		default:
-			return "No work is handed out until you give your Claude login on the Projects tab";
+			return "No work is handed out until you give your Claude login on the Projects page";
 	}
 };
 /** After this long without a word from a worker, it shows as not seen
@@ -181,7 +181,7 @@ export type ProjectApi = SettingsPageApi &
 	SetupApi & {
 		loadProjects: () => Promise<Project[]>;
 		loadWorkers: (id: string) => Promise<WorkerList>;
-		/** The user's machines, as the Machines tab lists them. */
+		/** The user's machines, as the Machines page lists them. */
 		loadMachines: () => Promise<Machine[]>;
 		/** Where the project's workers run, each machine placed with its
 		 * count. */
@@ -361,7 +361,7 @@ export function ProjectPage({
 	}, [id, loadSetup]);
 
 	// While a step is under way, the setup is read again every EVERY_MS, as
-	// the Machines tab reads its list, so a check a worker takes, passes or
+	// the Machines page reads its list, so a check a worker takes, passes or
 	// fails shows without a reload; once every step is done, or the page
 	// closes, it is read no more. A read that fails keeps what is shown, and
 	// none is made while the tab is hidden.
@@ -713,7 +713,7 @@ function useLeaveGuard(
 }
 
 /** The project's workers, read as the page opens and again every EVERY_MS
- * while it is open, as the Machines tab reads its list, so a slot's state
+ * while it is open, as the Machines page reads its list, so a slot's state
  * and a worker's hello show without a reload; none is made while the tab is
  * hidden, and none once the page closes. Read anew when `again` changes.
  * Only a read before any answer says it failed: a later one that fails
@@ -1053,7 +1053,7 @@ type WhereItRunsProps = Pick<
  * how many of the project's workers it should run, and how many it is wanted
  * to run as saved; the memory each worker gets; and Save, which replaces the
  * whole list, a machine at 0 left out, and the memory when it changed. With no
- * machine, a link to the Machines tab; placed nowhere, it says to choose. */
+ * machine, a link to the Machines page; placed nowhere, it says to choose. */
 function WhereItRuns({
 	id,
 	memory,
@@ -1239,7 +1239,7 @@ const wholeIn = (text: string, least: number, most: number): number | null => {
 	return value >= least && value <= most ? value : null;
 };
 
-/** The Machines tab, opened in place on a plain click. */
+/** The Machines page, opened in place on a plain click. */
 function MachinesLink() {
 	const to =
 		SECTIONS.find((section) => section.key === "machines")?.path ??
@@ -1255,7 +1255,7 @@ function MachinesLink() {
 				}
 			}}
 		>
-			Machines tab
+			Machines page
 		</a>
 	);
 }
