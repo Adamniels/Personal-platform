@@ -1,4 +1,4 @@
-/* The "Usage and history" tab. Tokens only, design/DESIGN.md. */
+/* "Usage". Tokens only, design/DESIGN.md. */
 
 /* The picker, then a table per project, --space-4 apart. */
 .usage {
@@ -8,12 +8,13 @@
 	min-width: 0;
 }
 
-/* The period's picker, on the left, as wide as its choices need. */
+/* The period's picker, on the left, as wide as its choices need, and "Show
+ * tokens" beside it, under it on a phone. */
 .bar {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: flex-end;
-	gap: var(--space-2);
+	gap: var(--space-2) var(--space-5);
 }
 
 .period {
@@ -22,7 +23,18 @@
 	max-width: 100%;
 }
 
-/* A project's table and, under it, its tokens per day, closer to each other
+.tokens {
+	flex: 0 1 24rem;
+	min-width: 0;
+}
+
+@media (max-width: 639.98px) {
+	.tokens {
+		flex-basis: 100%;
+	}
+}
+
+/* A project's table and, under it, its runs per day, closer to each other
  * than to the next project's. */
 .project {
 	display: flex;

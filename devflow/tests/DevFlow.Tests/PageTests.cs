@@ -70,7 +70,7 @@ public sealed class PageTests : IAsyncLifetime
     [Fact]
     public async Task UsageIsServed()
     {
-        // The Usage and history tab has its own address, which answers the page with its period in
+        // The Usage tab has its own address, which answers the page with its period in
         // the query as every tab's does.
         foreach (var address in new[] { "/devflow/usage", "/devflow/usage?period=7d" })
         {

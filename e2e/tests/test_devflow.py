@@ -95,7 +95,7 @@ def test_each_devflow_page_has_its_address(page: Page, invite_code: str, base_ur
         ("/devflow/projects", "Projects", "No project connected yet"),
         ("/devflow/running", "Running now", "Nothing is running"),
         ("/devflow", "Needs you", "Nothing needs you"),
-        ("/devflow/usage", "Usage and history", None),
+        ("/devflow/usage", "Usage", None),
         ("/devflow/machines", "Machines", "No machine yet"),
     ]:
         page.goto(path)
@@ -9369,8 +9369,10 @@ def test_usage_and_history(
 
     # The page, at its own address, over the last 30 days.
     page.goto("/devflow/usage")
-    expect(page.get_by_role("heading", level=1)).to_have_text("Usage and history")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Usage")
     expect(page.get_by_label("Period")).to_have_value("30d")
+    show_tokens = page.get_by_role("switch", name="Show tokens")
+    expect(show_tokens).not_to_be_checked()
 
     # The project's table, closed, then open with its feature, which opens into
     # its cards and its own runs, the reading among them.
@@ -9385,19 +9387,41 @@ def test_usage_and_history(
     expect(rows.nth(4)).to_contain_text("#62 Close a landed card's issue")
     expect(rows.nth(5)).to_contain_text("The feature's own runs")
 
-    # Tokens by the one definition, cache reads beside them: the feature its
-    # cards' and its own together, each card its own runs, the build and its
-    # review for the first.
+    # Runs, agent time, fix rounds and sent back; no tokens until they are
+    # asked for.
+    expect(table).not_to_contain_text("25,210")
+    if viewport == "desktop":
+        expect(table.get_by_role("columnheader")).to_have_text(
+            ["Name", "Runs", "Agent time", "Fix rounds", "Sent back"]
+        )
+        expect(rows.nth(3).get_by_role("cell").nth(1)).to_have_text("2")
+    else:
+        expect(rows.nth(3)).to_contain_text("2 runs")
+    expect(page.get_by_text("Runs per day").first).to_be_visible()
+    _looks_right(page)
+    page.get_by_role("heading", level=1).hover()
+    capture(page, "usage")
+
+    # Tokens by the one definition, cache reads beside them, once shown: the
+    # feature its cards' and its own together, each card its own runs, the
+    # build and its review for the first. The browser remembers the switch.
+    show_tokens.click()
+    expect(show_tokens).to_be_checked()
+    page.reload()
+    expect(show_tokens).to_be_checked()
+    table.locator("tbody tr").first.get_by_role("button").click()
+    table.get_by_role("button", name="Open #60 The feature's branch").click()
+    expect(page.get_by_text("Tokens per day").first).to_be_visible()
     expect(rows.nth(2)).to_contain_text("26,210")
     expect(rows.nth(2)).to_contain_text("512,870")
     expect(rows.nth(3)).to_contain_text("25,210")
     expect(rows.nth(3)).to_contain_text("512,870")
     expect(rows.nth(4)).to_contain_text("1,000")
     if viewport == "desktop":
-        # Runs, then agent time, on desktop each in its own column.
+        # Runs, agent time, then tokens, on desktop each in its own column.
         cells = rows.nth(3).get_by_role("cell")
         expect(cells.nth(1)).to_have_text("2")
-        expect(cells.nth(4)).to_have_text("25,210")
+        expect(cells.nth(3)).to_have_text("25,210")
     else:
         # On a phone, each row's numbers fold under its name.
         expect(rows.nth(3)).to_contain_text("2 runs")
@@ -9420,7 +9444,7 @@ def test_usage_and_history(
     assert _axe_violations(page) == []
     # The pointer off the rows, on the page's title, so no row shows hovered.
     page.get_by_role("heading", level=1).hover()
-    capture(page, "devflow-usage")
+    capture(page, "devflow-usage-tokens")
 
     # The period is in the address, and the last 7 days still has them.
     page.get_by_label("Period").select_option("7d")
@@ -9431,10 +9455,10 @@ def test_usage_and_history(
 def test_tokens_per_day(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
-    """Under each project's table on Usage and history, its tokens per day
-    over the last 30 days: two projects with a month of use, each day's
-    tokens shown on hover and from the keyboard. See "Usage and history" in
-    devflow/README.md."""
+    """Under each project's table on Usage, its runs per day over the last 30
+    days, and its tokens while "Show tokens" is on: two projects with a month
+    of use, each day's tokens shown on hover and from the keyboard. See
+    "Usage" in devflow/README.md."""
     register_and_log_in(page, invite_code, base_url)
     world = one_repository()
     add_issue(world, 61, "Make the feature's branch", labels=["devflow"])
@@ -9533,6 +9557,11 @@ def test_tokens_per_day(
     page.goto("/devflow/usage")
     platform_table = page.get_by_role("region", name="Usage of Personal-platform")
     expect(platform_table).to_be_visible()
+    # The bars count runs until the page shows tokens.
+    expect(
+        page.get_by_role("img", name=re.compile(r"^Personal-platform: runs per day"))
+    ).to_be_visible()
+    page.get_by_role("switch", name="Show tokens").click()
 
     # A chart under each project's table, named for screen readers with its
     # highest day, 30 bars each, the first and last dates under them.
@@ -9946,7 +9975,7 @@ def test_a_project_continues_on_the_key_at_the_limit(
     """A project on "then the API key" whose build finds Claude's usage limit
     goes on on the key: its page says "Running on the API key until <time>",
     with what the key cost today of its cap, and the run on the key shows its
-    spend on Usage and history. See "The API key" and "Stops" in
+    spend on Usage. See "The API key" and "Stops" in
     devflow/README.md."""
     register_and_log_in(page, invite_code, base_url)
     world = one_repository()
@@ -10051,7 +10080,7 @@ def test_a_project_continues_on_the_key_at_the_limit(
     expect(page.get_by_label("Runs on")).to_have_value("subscription_then_api_key")
     expect(page.get_by_label("API key spend a day, USD")).to_have_value("20")
 
-    # Usage and history shows the day's spend on the key.
+    # Usage shows the day's spend on the key.
     page.goto("/devflow/usage")
     spend = page.get_by_role("list", name=f"{NAME}: API key spend per day")
     expect(spend).to_contain_text("API key: 3.25 USD")

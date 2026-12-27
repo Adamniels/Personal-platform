@@ -46,7 +46,7 @@ sections = [
   { name = "Needs you", path = "/devflow" },
   { name = "Running now", path = "/devflow/running" },
   { name = "Projects", path = "/devflow/projects" },
-  { name = "Usage and history", path = "/devflow/usage" },
+  { name = "Usage", path = "/devflow/usage" },
   { name = "Machines", path = "/devflow/machines" },
 ]
 

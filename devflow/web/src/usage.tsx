@@ -1,17 +1,25 @@
-// The "Usage and history" tab: what each project, feature and card used over the last 7 days, the
-// last 30 or all time, the period in the address. A table per project, most tokens first, each
-// opening into its features and its cards on their own, and a feature into its cards and its own
-// runs; a project's own runs, its checks and setup, are "Setting up". Under each table, the
-// project's tokens per day over the last 30 days, whatever the period. Tokens by the one definition
-// the service sends, cache reads beside them; tokens and time, never money. The figures come from
-// GET /devflow/api/usage. See "The pages" in devflow/README.md.
-import { EmptyState, Select, Table, type TableColumn } from "@platform/ui";
+// "Usage": what each project, feature and card used over the last 7 days, the last 30 or all time,
+// the period in the address. A table per project, most tokens first, each opening into its
+// features and its cards on their own, and a feature into its cards and its own runs; a project's
+// own runs, its checks and setup, are "Setting up". Its columns are runs, agent time, fix rounds
+// and sent back; tokens, by the one definition the service sends, and cache reads beside them
+// show by the switch "Show tokens", remembered in the browser. Under each table, the project's
+// runs per day over the last 30 days, whatever the period, or its tokens while the switch is on.
+// Tokens and time, never money. The figures come from GET /devflow/api/usage. See "The pages" in
+// devflow/README.md.
+import {
+	EmptyState,
+	Select,
+	Switch,
+	Table,
+	type TableColumn,
+} from "@platform/ui";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { navigate, plainClick, useSearch } from "./address";
 import type { GetAnswer } from "./api/client";
+import { dayLabel, PerDay } from "./per-day";
 import { cardPath, featurePath } from "./sections";
-import { dayLabel, TokensPerDay } from "./tokens-per-day";
 import styles from "./usage.module.css";
 
 export type UsageView = GetAnswer<"/usage">;
@@ -70,6 +78,34 @@ export function duration(ms: number): string {
 	return `${seconds} s`;
 }
 
+/** Where the browser remembers whether the page shows tokens. */
+export const SHOW_TOKENS = "devflow-usage-show-tokens";
+
+function shownTokens(): boolean {
+	try {
+		return localStorage.getItem(SHOW_TOKENS) === "on";
+	} catch {
+		return false;
+	}
+}
+
+/** Whether the page shows tokens, as the browser remembers it, off at
+ * first; and the way to change it, which the browser remembers. */
+function useShowTokens(): [boolean, (on: boolean) => void] {
+	const [on, setOn] = useState(shownTokens);
+	return [
+		on,
+		(value) => {
+			setOn(value);
+			try {
+				localStorage.setItem(SHOW_TOKENS, value ? "on" : "off");
+			} catch {
+				// A browser that keeps nothing forgets it on the next load.
+			}
+		},
+	];
+}
+
 export function Usage({ loadUsage }: UsageApi) {
 	const period = periodIn(useSearch());
 	const read = useQuery({
@@ -78,9 +114,10 @@ export function Usage({ loadUsage }: UsageApi) {
 		refetchOnWindowFocus: true,
 	});
 	const nothing = PERIODS.find((each) => each.value === period)?.nothing;
+	const [tokens, showTokens] = useShowTokens();
 
 	return (
-		<section className={styles.usage} aria-label="Usage and history">
+		<section className={styles.usage} aria-label="Usage">
 			<div className={styles.bar}>
 				<Select
 					label="Period"
@@ -96,6 +133,13 @@ export function Usage({ loadUsage }: UsageApi) {
 						</option>
 					))}
 				</Select>
+				<Switch
+					className={styles.tokens}
+					label="Show tokens"
+					help="Tokens and cache reads in the tables, and tokens in the bars."
+					checked={tokens}
+					onChange={(event) => showTokens(event.currentTarget.checked)}
+				/>
 			</div>
 			{read.isError ? (
 				<p className={styles.error} role="alert">
@@ -108,7 +152,7 @@ export function Usage({ loadUsage }: UsageApi) {
 				/>
 			) : (
 				read.data.projects.map((project) => (
-					<ProjectTable key={project.id} project={project} />
+					<ProjectTable key={project.id} project={project} tokens={tokens} />
 				))
 			)}
 		</section>
@@ -125,8 +169,6 @@ type Row = {
 	name: ReactNode;
 	runs: number;
 	agent_ms: number;
-	/** A card's or a feature's whole, null for any other row. */
-	elapsed_ms: number | null;
 	tokens: number;
 	cache_reads: number;
 	fix_rounds: number | null;
@@ -136,7 +178,14 @@ type Row = {
 const blank = (value: number | null, show: (value: number) => string) =>
 	value === null ? "" : show(value);
 
-const COLUMNS: readonly TableColumn<Row>[] = [
+/** The columns: the name, runs, agent time, fix rounds and sent back; and,
+ * while the page shows tokens, tokens and cache reads after agent time. */
+const columns = (tokens: boolean): TableColumn<Row>[] =>
+	ALL_COLUMNS.filter((column) => tokens || !TOKEN_COLUMNS.has(column.key));
+
+const TOKEN_COLUMNS: ReadonlySet<string> = new Set(["tokens", "cache"]);
+
+const ALL_COLUMNS: readonly TableColumn<Row>[] = [
 	{
 		key: "name",
 		header: "Name",
@@ -162,14 +211,6 @@ const COLUMNS: readonly TableColumn<Row>[] = [
 		priority: 2,
 		cell: (row) => duration(row.agent_ms),
 		fold: (row) => `${duration(row.agent_ms)} agent`,
-	},
-	{
-		key: "elapsed",
-		header: "Elapsed",
-		numeric: true,
-		priority: 2,
-		cell: (row) => blank(row.elapsed_ms, duration),
-		fold: (row) => blank(row.elapsed_ms, (ms) => `${duration(ms)} elapsed`),
 	},
 	{
 		key: "tokens",
@@ -212,7 +253,14 @@ const COLUMNS: readonly TableColumn<Row>[] = [
 /** A project's table: its own row, closed; open, its features, each of which
  * opens into its cards and its own runs, its cards on their own and Setting
  * up. Under it, its tokens per day. */
-function ProjectTable({ project }: { project: UsageProject }) {
+function ProjectTable({
+	project,
+	tokens,
+}: {
+	project: UsageProject;
+	/** Whether the page shows tokens. */
+	tokens: boolean;
+}) {
 	const [open, setOpen] = useState(false);
 	const [features, setFeatures] = useState<ReadonlySet<number>>(new Set());
 	const toggle = (number: number) =>
@@ -236,7 +284,6 @@ function ProjectTable({ project }: { project: UsageProject }) {
 					<span className={styles.project}>{project.name}</span>
 				</Toggle>
 			),
-			elapsed_ms: null,
 			fix_rounds: null,
 			sent_back: null,
 		},
@@ -255,7 +302,6 @@ function ProjectTable({ project }: { project: UsageProject }) {
 					key: `own-${feature.number}`,
 					depth: 2,
 					name: <span>The feature's own runs</span>,
-					elapsed_ms: null,
 					fix_rounds: null,
 					sent_back: null,
 				});
@@ -268,7 +314,6 @@ function ProjectTable({ project }: { project: UsageProject }) {
 				key: "setting-up",
 				depth: 1,
 				name: <span>Setting up</span>,
-				elapsed_ms: null,
 				fix_rounds: null,
 				sent_back: null,
 			});
@@ -280,11 +325,15 @@ function ProjectTable({ project }: { project: UsageProject }) {
 			<Table
 				className={styles.table}
 				label={`Usage of ${project.name}`}
-				columns={COLUMNS}
+				columns={columns(tokens)}
 				rows={rows}
 				rowKey={(row) => row.key}
 			/>
-			<TokensPerDay project={project.name} days={project.days} />
+			<PerDay
+				project={project.name}
+				days={project.days}
+				counted={tokens ? "tokens" : "runs"}
+			/>
 			<KeySpend project={project.name} days={project.days} />
 		</div>
 	);

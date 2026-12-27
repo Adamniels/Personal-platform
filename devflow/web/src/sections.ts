@@ -30,7 +30,7 @@ export const SECTIONS: readonly Section[] = [
 	},
 	{
 		key: "usage",
-		label: "Usage and history",
+		label: "Usage",
 		path: "/devflow/usage",
 	},
 	{

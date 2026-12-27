@@ -107,7 +107,7 @@ program that calls it: everything else the tabs will show arrives with later sli
   `GET /devflow/api/running/events`, the same list as server-sent events, see "Running now" under
   "Jobs". Without a valid token, `401` with an empty body.
 - `GET /devflow/api/usage?period=<7d|30d|all>`, what each of the caller's projects, features and
-  cards used in the period, 30 days without one, see "Usage and history" under "The pages". `422`
+  cards used in the period, 30 days without one, see "Usage" under "The pages". `422`
   naming `period` for any other. Without a valid token, `401` with an empty body.
 - `GET /devflow/api/projects/{id}/runs/{run}/log/events`, a run's log as server-sent events,
   `GET /devflow/api/projects/{id}/runs/{run}/log`, a run's log a page at a time, and
@@ -154,7 +154,7 @@ by the `section` attribute of `<platform-nav>`.
 | Needs you   | `/devflow`          |
 | Running now       | `/devflow/running`  |
 | Projects          | `/devflow/projects` |
-| Usage and history | `/devflow/usage`    |
+| Usage             | `/devflow/usage`    |
 | Machines          | `/devflow/machines` |
 
 Every page starts with the package's `PageHeader`, through `DevflowHeader` in
@@ -1034,14 +1034,16 @@ answered: on, it pauses every project of the owner, and off it continues them,
 one that fails says so as a toast. While it is on, the strip under the heading says so on every
 page, see above.
 
-### Usage and history
+### Usage
 
-The Usage and history tab, `src/usage.tsx`, the one before Machines, shows what each project, feature and card
-used, from `GET /devflow/api/usage`: tokens and time, never money. Its period is in the address,
-`/devflow/usage?period=7d`, `30d` or `all`, 30 days without one or with one it does not know, and is
-chosen with the package's `Select`, "Period", "Last 7 days", "Last 30 days" or "All time", which
-pushes the address with the period chosen. The period counts the runs started in it, rolling, 7 or
-30 times 24 hours back from now.
+Usage, `src/usage.tsx`, the page before Machines, its row in the menu "Usage", shows what each
+project, feature and card used, from `GET /devflow/api/usage`: runs, time and tokens, never money.
+Its period is in the address, `/devflow/usage?period=7d`, `30d` or `all`, 30 days without one or
+with one it does not know, and is chosen with the package's `Select`, "Period", "Last 7 days",
+"Last 30 days" or "All time", which pushes the address with the period chosen. The period counts
+the runs started in it, rolling, 7 or 30 times 24 hours back from now. Beside it, under it on a
+phone, the package's `Switch` "Show tokens", "Tokens and cache reads in the tables, and tokens in
+the bars.", off at first and remembered in the browser, `localStorage` "devflow-usage-show-tokens".
 
 Each project with a run in the period is a `Table` of its own, named "Usage of <name>", most tokens
 first, whose first row is the project, a button with its name and a chevron, `aria-expanded`,
@@ -1053,33 +1055,35 @@ A card's and a feature's row is its number in the mono font and its title as a l
 card Dev flow no longer holds, its label taken off, has its number alone. Rows sit in by how deep
 they are, a feature's cards past its chevron.
 
-The columns are Runs; Agent time, the sum of the runs' times, each as its worker measured it, or
-from its start to its end when it measured none, or to now while it runs; Elapsed, for a card or a
-feature from its first run's start to its last run's end, or now while one runs; Tokens, by the one
-definition, see "Running now" under "Jobs"; Cache reads, beside them; Fix rounds, for a card the
-rounds its reviews started and for a feature the whole feature's; and Sent back, for a card how many
-times the owner sent it back and for a feature its cards' summed. Elapsed, fix rounds and sends back
-are the card's or the feature's whole, not the period's, and are shown for every card or feature
-with a run in it; a row they do not apply to leaves them empty. Times read in their two largest
-units, "1 h 42 min", "40 d 0 h", and counts with thousands separators, all in the mono font. On a
-phone every number column is priority 2, so each row is its name with its numbers folded on a mono
-line under it, "2 runs · 4 min agent · 0 s elapsed · 25,210 tokens · 512,870 cache reads · 0 fix
-rounds · sent back 0".
+The columns are Name; Runs; Agent time, the sum of the runs' times, each as its worker measured it,
+or from its start to its end when it measured none, or to now while it runs; Fix rounds, for a card
+the rounds its reviews started and for a feature the whole feature's; and Sent back, for a card how
+many times the owner sent it back and for a feature its cards' summed. While "Show tokens" is on,
+Tokens, by the one definition, see "Running now" under "Jobs", and Cache reads, beside them, come
+after Agent time. Fix rounds and sends back are the card's or the feature's whole, not the
+period's, and are shown for every card or feature with a run in it; a row they do not apply to
+leaves them empty. The route's `elapsed_ms`, a card's or a feature's first run's start to its
+last run's end, is not shown. Times read in their two largest units, "1 h 42 min", "40 d 0 h", and
+counts with thousands separators, all in the mono font. On a phone every number column is priority
+2, so each row is its name with its numbers folded on a mono line under it, "2 runs · 4 min agent
+· 0 fix rounds · sent back 0", with "25,210 tokens · 512,870 cache reads" after the agent time
+while tokens show.
 
-Under each project's table, in a frame of its own, its tokens per day, `src/tokens-per-day.tsx`:
-30 bars in plain SVG, one a day ending today in the owner's time zone, see "Schedules" under
-"Cards", oldest first, each as high as
-the day's tokens by the one definition against the highest day's, in `--info` on a 1px `--border`
+Under each project's table, in a frame of its own, its runs per day, `src/per-day.tsx`, or its
+tokens per day while "Show tokens" is on: 30 bars in plain SVG, one a day ending today in the
+owner's time zone, see "Schedules" under "Cards", oldest first, each as high as the day's runs, or
+its tokens by the one definition, against the highest day's, in `--info` on a 1px `--border`
 baseline, with no chart library. It is always the last 30 days, whatever the period chosen. Over
-the bars "Tokens per day" on the left and, on the right, the day shown, "26 Nov: 1,000 tokens";
-under that the highest day's figure, the top of the bars; and under the bars the first and last
-dates, all in the mono font. A day is shown while its bar is pointed at, its slot in `--surface-2`
-and its bar in `--text`, and is chosen by a range input laid unseen over the bars, the real control,
-"A day of <project>'s tokens", which holds today at first, moves by the arrow keys, Home and End or
-a tap on a phone, says its day as `aria-valuetext`, and shows its day while it has focus, with the
-focus ring drawn round the bars. The drawing is an image whose label sums it up for screen readers,
-"<project>: tokens per day, the last 30 days, most on 20 Nov, 24,358", the latest day of the
-highest if two tie, or "…, none" when the 30 days used nothing.
+the bars "Runs per day" or "Tokens per day" on the left and, on the right, the day shown, "26 Nov:
+2 runs" or "26 Nov: 1,000 tokens"; under that the highest day's figure, the top of the bars; and
+under the bars the first and last dates, all in the mono font. A day is shown while its bar is
+pointed at, its slot in `--surface-2` and its bar in `--text`, and is chosen by a range input laid
+unseen over the bars, the real control, "A day of <project>'s runs" or "…'s tokens", which holds
+today at first, moves by the arrow keys, Home and End or a tap on a phone, says its day as
+`aria-valuetext`, and shows its day while it has focus, with the focus ring drawn round the bars.
+The drawing is an image whose label sums it up for screen readers, "<project>: runs per day, the
+last 30 days, most on 20 Nov, 3", or "<project>: tokens per day, …, 24,358", the latest day of the
+highest if two tie, or "…, none" when the 30 days had nothing.
 
 Under the chart, for a project that ran on the API key in the 30 days, a list in a frame of its
 own, "<project>: API key spend per day", one line a day the key was used, oldest first: the day,
@@ -1103,8 +1107,8 @@ for one Dev flow no longer holds, the four, `elapsed_ms`, `fix_rounds`, `cards.f
 card and `feature_number` to its feature, so a feature's reading counts to the feature even though
 a card's page lists it, and nothing counts twice; a run with neither, a check or a setup's, counts
 to its project's Setting up; and a card counts to the feature it is a card of now, by
-`cards.feature_id`. Each project has `days` too, its tokens per day: 30, ending today in the
-caller's zone, read through `DevFlowTime`, oldest first, whatever the period, each `date`, `2026-11-27`, and `tokens`, the
+`cards.feature_id`. Each project has `days` too, its runs and tokens per day: 30, ending today in the
+caller's zone, read through `DevFlowTime`, oldest first, whatever the period, each `date`, `2026-11-27`, `runs`, how many runs of the project started that day, 0 with none, and `tokens`, the
 tokens of every run of the project started that day, its cards', its features' and Setting up's
 alike, 0 with none, and `api_key_usd`, what its runs on the key that finished that day cost by
 Claude Code's estimate, counted by when they finished as the daily cap counts them, or null when
@@ -1917,7 +1921,7 @@ of what Dev flow is:
   many days before today in the caller's zone, or just before the run copied when that is earlier,
   with the day's tokens as its input, no cache figures and 10 minutes of time, `204`; `404` for a
   project the caller does not have or that has no finished run, and `400` without `project_id` or
-  `days`, or for a negative `days_ago` or `tokens`, naming it. See "Usage and history".
+  `days`, or for a negative `days_ago` or `tokens`, naming it. See "Usage".
 - `POST /devflow/api/fake/push` with `{"repository": 1001, "branch": "main", "message": "…"}`
   pushes one commit on the branch of the caller's repository with that id, made in the fake's git
   repository on top of where the branch is, and lists it among the branch's changes as a push by the

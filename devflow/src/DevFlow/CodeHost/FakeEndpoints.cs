@@ -217,7 +217,7 @@ public static class FakeEndpoints
         // Gives a project days of use, so a test sees a month of tokens per day without a month of
         // runs: each day a copy of the project's last finished run, started at noon that day in
         // the caller's zone, or just before the run copied when that is earlier, with the day's tokens
-        // as its input and its time 10 minutes. See "Usage and history" in devflow/README.md.
+        // as its input and its time 10 minutes. See "Usage" in devflow/README.md.
         fake.MapPost("/usage-history", async Task<Results<NoContent, ProblemHttpResult>> (HttpContext context, [FromServices] UserDb database, [FromServices] TimeProvider time) =>
         {
             var (body, error) = await FakeJson.Read<FakeUsageHistory>(context.Request.Body, context.RequestAborted);

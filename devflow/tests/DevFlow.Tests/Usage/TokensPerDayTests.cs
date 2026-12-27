@@ -10,7 +10,7 @@ namespace DevFlow.Tests.Usage;
 /// <summary>
 /// Each project's tokens per day in <c>GET /devflow/api/usage</c>: the last 30 days ending today in
 /// the user's zone, Europe/Stockholm until they set another, whatever the period. Against real Postgres, through the door as
-/// the user. See "Usage and history" in devflow/README.md.
+/// the user. See "Usage" in devflow/README.md.
 /// </summary>
 public sealed partial class UsageTests
 {

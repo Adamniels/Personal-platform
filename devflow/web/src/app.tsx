@@ -95,7 +95,7 @@ export type AppProps = {
 	/** How Running now reads its list, stops a run and opens its streams,
 	 * the service's by default; a test passes its own. */
 	running?: RunningApi;
-	/** How Usage and history reads what was used, the service's by default;
+	/** How Usage reads what was used, the service's by default;
 	 * a test passes its own. */
 	usage?: UsageApi;
 	/** How whether everything is paused is read and changed, the service's
@@ -481,7 +481,7 @@ const pausesApi: PausesApi = {
 	},
 };
 
-/** Usage and history, through Dev flow's API. */
+/** Usage, through Dev flow's API. */
 const usageApi: UsageApi = {
 	loadUsage: (period: Period) =>
 		client.get(`/usage?period=${period}` as "/usage"),
@@ -562,7 +562,7 @@ export function App(props: AppProps = {}) {
  * names, each starting with its header and the paused strip directly under
  * it. A page of the menu, what waits, the runs under way, Projects with
  * Connections, the GitHub link and the Claude login one line each above its
- * projects, Usage and history and Machines, has its name in the menu as its
+ * projects, Usage and Machines, has its name in the menu as its
  * title, drawn here; a page deeper than the menu, a project's, its
  * settings, a feature's and a card's, draws its own, with the path back. The
  * menu is the way between the menu's pages. The page's `main` is named by

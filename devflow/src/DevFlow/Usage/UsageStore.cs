@@ -105,10 +105,10 @@ public sealed record UsageDay(DateOnly Date, int Runs, long Tokens, decimal? Api
 public sealed record UsageView(string Period, IReadOnlyList<UsageProject> Projects);
 
 /// <summary>
-/// "Usage and history": what the user's runs used, by project, feature and card, read through the
+/// "Usage": what the user's runs used, by project, feature and card, read through the
 /// door as the user, so another user's run never counts. A run counts where its own columns put it:
 /// to its card, to its feature, or with neither, a check or a setup's, to its project as "Setting
-/// up"; a card counts to the feature it is a card of now. See "Usage and history" in
+/// up"; a card counts to the feature it is a card of now. See "Usage" in
 /// devflow/README.md.
 /// </summary>
 public static class UsageStore
