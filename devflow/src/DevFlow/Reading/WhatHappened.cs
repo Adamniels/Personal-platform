@@ -12,7 +12,8 @@ namespace DevFlow.Reading;
 /// GitHub, in the caller's zone through <see cref="DevFlowTime"/>. A card is done when it is merged,
 /// into its feature's branch or, on its own, into the default branch: a card <c>done</c> with its
 /// pull request, merged at its <c>changed_at</c>, which nothing moves once it is done. The owner's
-/// own steps are done by him, and never a card done here. See "Home" in devflow/README.md.
+/// own steps are done by him, and never a card done here. See <c>GET /devflow/api/display</c> under
+/// "What it serves" in devflow/README.md.
 /// </summary>
 public static class WhatHappened
 {

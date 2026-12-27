@@ -13,7 +13,8 @@ namespace DevFlow.Tests.Reading;
 /// What happened, for Home, <see cref="WhatHappened"/>: since midnight yesterday in the user's zone,
 /// the cards merged one line per feature and day, a feature merged or approved and a card stopped,
 /// newest first; and the cards done on each of the last seven days. Against real Postgres, with what
-/// Dev flow stores staged past row level security. See "Home" in devflow/README.md.
+/// Dev flow stores staged past row level security. See <c>GET /devflow/api/display</c> under "What it
+/// serves" in devflow/README.md.
 /// </summary>
 public sealed class WhatHappenedTests
 {
