@@ -30,7 +30,11 @@ namespace DevFlow.Setup;
 /// <c>e2e/screenshots/</c>, by the rule of a <see cref="CheckPaths"/> entry; empty when the file
 /// names none, and then the project is started for its screenshots, as before it. See "Screenshots"
 /// in devflow/README.md.</param>
-public sealed partial record ProjectFile(int Version, string Check, string Start, string Url, IReadOnlyList<string> CheckPaths, string Pictures = "")
+/// <param name="Login">The made up account the project's <c>start</c> creates when <c>DEVFLOW=1</c>,
+/// which a copy of a feature is tried with; null when the file names none. It is no secret, and
+/// must never be one: it is shown to whoever tries the copy. See "Trying a feature" in
+/// devflow/README.md.</param>
+public sealed partial record ProjectFile(int Version, string Check, string Start, string Url, IReadOnlyList<string> CheckPaths, string Pictures = "", ProjectLogin? Login = null)
 {
     /// <summary>Where the file is in a repository.</summary>
     public const string Path = ".devflow/project.json";
@@ -49,9 +53,12 @@ public sealed partial record ProjectFile(int Version, string Check, string Start
     /// GitHub lists it, can start with, so none silently protects nothing.</summary>
     public const string CheckPathPattern = "^(?!\\s)(?!.*\\s$)(?:(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f]+/)*(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f]+/?$";
 
-    private static readonly string[] Fields = ["version", "check", "start", "url", "check_paths", "pictures"];
+    private static readonly string[] Fields = ["version", "check", "start", "url", "check_paths", "pictures", "login"];
 
-    private static readonly string[] Optional = ["check_paths", "pictures"];
+    private static readonly string[] Optional = ["check_paths", "pictures", "login"];
+
+    /// <summary>The most characters of a login's user and of its password.</summary>
+    public const int MostLogin = 200;
 
     /// <summary>An entry named as the file writes it, quotes and escapes included.</summary>
     private static readonly JsonSerializerOptions AsWritten = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -139,7 +146,12 @@ public sealed partial record ProjectFile(int Version, string Check, string Start
                 return false;
             }
 
-            file = new ProjectFile(number, check, start, url, checkPaths, pictures);
+            if (!TryReadLogin(root, out var login, out error))
+            {
+                return false;
+            }
+
+            file = new ProjectFile(number, check, start, url, checkPaths, pictures, login);
             error = null;
             return true;
         }
@@ -154,7 +166,8 @@ public sealed partial record ProjectFile(int Version, string Check, string Start
         && string.Equals(Start, other.Start, StringComparison.Ordinal)
         && string.Equals(Url, other.Url, StringComparison.Ordinal)
         && CheckPaths.SequenceEqual(other.CheckPaths, StringComparer.Ordinal)
-        && string.Equals(Pictures, other.Pictures, StringComparison.Ordinal);
+        && string.Equals(Pictures, other.Pictures, StringComparison.Ordinal)
+        && Equals(Login, other.Login);
 
     public override int GetHashCode()
     {
@@ -169,6 +182,7 @@ public sealed partial record ProjectFile(int Version, string Check, string Start
         }
 
         hash.Add(Pictures, StringComparer.Ordinal);
+        hash.Add(Login);
 
         return hash.ToHashCode();
     }
@@ -246,6 +260,32 @@ public sealed partial record ProjectFile(int Version, string Check, string Start
         return true;
     }
 
+    /// <summary><c>login</c>: absent is none; otherwise an object of <c>user</c> and <c>password</c>
+    /// and nothing else, each text of 1 to <see cref="MostLogin"/> characters.</summary>
+    private static bool TryReadLogin(JsonElement root, out ProjectLogin? login, [NotNullWhen(false)] out string? error)
+    {
+        login = null;
+        error = null;
+        if (!root.TryGetProperty("login", out var named))
+        {
+            return true;
+        }
+
+        var rule = $"login must be the made up account the start creates, {{\"user\": \"…\", \"password\": \"…\"}}, each text of 1 to {MostLogin} characters, and nothing else";
+        if (named.ValueKind != JsonValueKind.Object || named.EnumerateObject().Any(property => property.Name is not ("user" or "password"))
+            || Field(named, "user") is not { } user || Field(named, "password") is not { } password)
+        {
+            error = rule;
+            return false;
+        }
+
+        login = new ProjectLogin(user, password);
+        return true;
+
+        static string? Field(JsonElement login, string name) =>
+            login.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 and <= MostLogin } text ? text : null;
+    }
+
     private static string? Text(JsonElement root, string field) =>
         root.GetProperty(field) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
 
@@ -255,3 +295,8 @@ public sealed partial record ProjectFile(int Version, string Check, string Start
     [GeneratedRegex(CheckPathPattern, RegexOptions.CultureInvariant)]
     private static partial Regex CheckPath();
 }
+/// <summary>The made up account a project's <c>start</c> creates when <c>DEVFLOW=1</c>, from
+/// <c>.devflow/project.json</c>'s <c>login</c>: no secret, and never one.</summary>
+/// <param name="User">The user's name or address, 1 to 200 characters.</param>
+/// <param name="Password">Its password, 1 to 200 characters.</param>
+public sealed record ProjectLogin(string User, string Password);
