@@ -60,6 +60,7 @@ import {
 	SendBack,
 	type SendBackFeature,
 } from "./send-back-feature";
+import { TechnicalFold } from "./technical-fold";
 import { itemPath, linkable } from "./waiting";
 
 export type FeatureStory = components["schemas"]["FeatureStoryView"];
@@ -385,77 +386,74 @@ function TechnicalDetails({
 }) {
 	const head = headOf(story);
 	return (
-		<details className={own.technical}>
-			<summary className={own.technicalSummary}>Technical details</summary>
-			<div className={own.technicalBody}>
-				<Panel title="Issue, pull request and head">
-					<dl className={styles.facts}>
+		<TechnicalFold className={own.technical}>
+			<Panel title="Issue, pull request and head">
+				<dl className={styles.facts}>
+					<div className={styles.fact}>
+						<dt>Issue</dt>
+						<dd>
+							<Link url={story.web_url} label={`Issue #${story.number}`} />
+						</dd>
+					</div>
+					{story.pull_request === null ? null : (
 						<div className={styles.fact}>
-							<dt>Issue</dt>
+							<dt>Pull request</dt>
 							<dd>
-								<Link url={story.web_url} label={`Issue #${story.number}`} />
+								<Link
+									url={story.pull_request.url}
+									label={`Pull request #${story.pull_request.number}`}
+								/>
 							</dd>
 						</div>
-						{story.pull_request === null ? null : (
-							<div className={styles.fact}>
-								<dt>Pull request</dt>
-								<dd>
-									<Link
-										url={story.pull_request.url}
-										label={`Pull request #${story.pull_request.number}`}
-									/>
-								</dd>
-							</div>
-						)}
-						{head === null ? null : (
-							<div className={styles.fact}>
-								<dt>Head</dt>
-								<dd>
-									<code className={styles.code}>{short(head)}</code>
-								</dd>
-							</div>
-						)}
+					)}
+					{head === null ? null : (
 						<div className={styles.fact}>
-							<dt>Tokens of its own runs</dt>
+							<dt>Head</dt>
 							<dd>
-								{tokensLine({
-									tokens: story.tokens,
-									cache_reads: story.cache_reads,
-								}) ?? "None yet"}
+								<code className={styles.code}>{short(head)}</code>
 							</dd>
 						</div>
-					</dl>
-				</Panel>
-				<div className={styles.columns}>
-					<div className={styles.main}>
-						<ReviewsAndRounds story={story} />
-						{story.runs.length === 0 &&
-						story.ci_reruns.length === 0 &&
-						story.ci_failures.length === 0 ? null : (
-							<OwnRuns
-								runs={story.runs}
-								reruns={story.ci_reruns}
-								failures={story.ci_failures}
-								log={log}
-							/>
-						)}
+					)}
+					<div className={styles.fact}>
+						<dt>Tokens of its own runs</dt>
+						<dd>
+							{tokensLine({
+								tokens: story.tokens,
+								cache_reads: story.cache_reads,
+							}) ?? "None yet"}
+						</dd>
 					</div>
-					<div className={styles.side}>
-						<TheBranch story={story} copy={copy} />
-					</div>
+				</dl>
+			</Panel>
+			<div className={styles.columns}>
+				<div className={styles.main}>
+					<ReviewsAndRounds story={story} />
+					{story.runs.length === 0 &&
+					story.ci_reruns.length === 0 &&
+					story.ci_failures.length === 0 ? null : (
+						<OwnRuns
+							runs={story.runs}
+							reruns={story.ci_reruns}
+							failures={story.ci_failures}
+							log={log}
+						/>
+					)}
+				</div>
+				<div className={styles.side}>
+					<TheBranch story={story} copy={copy} />
 				</div>
 			</div>
-		</details>
+		</TechnicalFold>
 	);
 }
 
 /** The feature's own key among what is under way on its page; each card's
- * is cardKey's. */
+ * is cardUnderWay's. */
 const FEATURE = "feature";
 
 /** A card's key among what is under way on the feature's page, which its
  * decisions' send backs share. */
-const cardKey = (number: number) => `card/${number}`;
+const cardUnderWay = (number: number) => `card/${number}`;
 
 /** "n things", or "1 thing". */
 function count(n: number, one: string, many = `${one}s`): string {
@@ -936,7 +934,7 @@ function CardsPanel({
 				) : null}
 				<ol className={own.rows} aria-label="Cards of the feature">
 					{cards.map((card) => {
-						const on = cardKey(card.number);
+						const on = cardUnderWay(card.number);
 						const mine = pressed(acting.doing(on), "send-back");
 						return (
 							<CardRow

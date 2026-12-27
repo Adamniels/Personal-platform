@@ -239,36 +239,6 @@
 	overflow-wrap: anywhere;
 }
 
-/* "Technical details", folded and closed, under the workers: its summary in
- * body weight 600 and --text-2, as a card's and a feature's page have it;
- * each worker's name, id, recipe and base image, and the old workers, in
- * it. */
-.technical {
-	margin: 0;
-}
-
-.technicalSummary {
-	width: fit-content;
-	color: var(--text-2);
-	font-size: var(--text-body-size);
-	line-height: var(--text-body-line);
-	font-weight: 600;
-	cursor: pointer;
-}
-
-.technicalSummary:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-offset);
-	border-radius: var(--radius-sm);
-}
-
-.technicalBody {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-3);
-	margin-top: var(--space-3);
-}
-
 /* "Old workers (n)": workers not seen for a day, folded and closed, their
  * summary a caption in --text-2 with the native marker, and the rows under
  * it once opened, as the list above has them. */

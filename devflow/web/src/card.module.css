@@ -472,32 +472,9 @@
 	overflow-wrap: anywhere;
 }
 
-/* "Technical details", folded and closed, under the columns: its summary in
- * body weight 600 and --text-2, as a feature's page has it. */
+/* "Technical details", src/technical-fold.tsx, under the columns. */
 .technical {
 	margin: var(--space-4) 0 0;
-}
-
-.technicalSummary {
-	width: fit-content;
-	color: var(--text-2);
-	font-size: var(--text-body-size);
-	line-height: var(--text-body-line);
-	font-weight: 600;
-	cursor: pointer;
-}
-
-.technicalSummary:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-offset);
-	border-radius: var(--radius-sm);
-}
-
-.technicalBody {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-4);
-	margin-top: var(--space-3);
 }
 
 /* A stopped card's first row, why it stopped beside what now, a section gap

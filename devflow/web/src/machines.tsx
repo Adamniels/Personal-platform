@@ -13,6 +13,7 @@ import { useState } from "react";
 import type { components } from "./api/schema";
 import styles from "./machines.module.css";
 import { Command } from "./project";
+import { TechnicalFold } from "./technical-fold";
 
 export type Machine = components["schemas"]["Machine"];
 export type MachineEnrollment = components["schemas"]["MachineEnrollment"];
@@ -252,8 +253,7 @@ function MachineRow({
 					<span>{machine.docker}</span>
 				</span>
 			)}
-			<details className={styles.technical}>
-				<summary className={styles.technicalSummary}>Technical details</summary>
+			<TechnicalFold compact>
 				<dl className={styles.facts}>
 					<div className={styles.fact}>
 						<dt>System</dt>
@@ -290,7 +290,7 @@ function MachineRow({
 						</div>
 					)}
 				</dl>
-			</details>
+			</TechnicalFold>
 		</li>
 	);
 }

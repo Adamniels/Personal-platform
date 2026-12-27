@@ -316,31 +316,7 @@ div > dd.runLog {
 	max-width: 100%;
 }
 
-/* "Technical details", folded and closed: its summary in caption style, as
- * the project's older runs are, then what the page holds for the technical
- * eye. */
+/* "Technical details", src/technical-fold.tsx, under the page's columns. */
 .technical {
 	margin: var(--space-4) 0 0;
-}
-
-.technicalSummary {
-	width: fit-content;
-	color: var(--text-2);
-	font-size: var(--text-body-size);
-	line-height: var(--text-body-line);
-	font-weight: 600;
-	cursor: pointer;
-}
-
-.technicalSummary:focus-visible {
-	outline: var(--focus-ring);
-	outline-offset: var(--focus-offset);
-	border-radius: var(--radius-sm);
-}
-
-.technicalBody {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-4);
-	margin-top: var(--space-3);
 }

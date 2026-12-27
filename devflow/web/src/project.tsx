@@ -69,6 +69,7 @@ import {
 	setupShows,
 	setupUnderWay,
 } from "./setup";
+import { TechnicalFold } from "./technical-fold";
 import { duration } from "./waiting";
 
 export type WorkerList = GetAnswer<"/projects/{id}/workers">;
@@ -994,41 +995,36 @@ function WorkersPanel({
 								))}
 							</ul>
 						) : null}
-						<details className={styles.technical}>
-							<summary className={styles.technicalSummary}>
-								Technical details
-							</summary>
-							<div className={styles.technicalBody}>
-								{recent && recent.length > 0 ? (
-									<ul
-										className={styles.workers}
-										aria-label="Each worker's details"
-									>
-										{recent.map((worker) => (
-											<WorkerDetails key={worker.id} worker={worker} />
+						<TechnicalFold>
+							{recent && recent.length > 0 ? (
+								<ul
+									className={styles.workers}
+									aria-label="Each worker's details"
+								>
+									{recent.map((worker) => (
+										<WorkerDetails key={worker.id} worker={worker} />
+									))}
+								</ul>
+							) : null}
+							{old.length > 0 ? (
+								<details className={styles.old}>
+									<summary className={styles.oldSummary}>
+										Old workers ({old.length})
+									</summary>
+									<ul className={styles.workers} aria-label="Old workers">
+										{old.map((worker) => (
+											<WorkerRow
+												key={worker.id}
+												worker={worker}
+												project={project}
+												now={at}
+												details
+											/>
 										))}
 									</ul>
-								) : null}
-								{old.length > 0 ? (
-									<details className={styles.old}>
-										<summary className={styles.oldSummary}>
-											Old workers ({old.length})
-										</summary>
-										<ul className={styles.workers} aria-label="Old workers">
-											{old.map((worker) => (
-												<WorkerRow
-													key={worker.id}
-													worker={worker}
-													project={project}
-													now={at}
-													details
-												/>
-											))}
-										</ul>
-									</details>
-								) : null}
-							</div>
-						</details>
+								</details>
+							) : null}
+						</TechnicalFold>
 					</>
 				)}
 			</div>

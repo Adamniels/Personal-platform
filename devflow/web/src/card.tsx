@@ -42,6 +42,7 @@ import { RunNowAnyway, type RunNowApi } from "./run-now";
 import { cardScreenshot, Screenshots } from "./screenshots";
 import { featurePath } from "./sections";
 import { sentence } from "./sentence";
+import { TechnicalFold } from "./technical-fold";
 import { itemPath, linkable, type WaitingList } from "./waiting";
 
 export type CardStory = components["schemas"]["CardStoryView"];
@@ -808,20 +809,17 @@ function TasksAndTests({ report }: { report: Report }) {
  * in it is taken away from the page; it is only out of the way. */
 function TechnicalDetails({ story }: { story: CardStory }) {
 	return (
-		<details className={styles.technical}>
-			<summary className={styles.technicalSummary}>Technical details</summary>
-			<div className={styles.technicalBody}>
-				<AtAGlance story={story} />
-				{story.report === null ? null : <TasksAndTests report={story.report} />}
-				{story.reading === null ? null : (
-					<Reading
-						reading={story.reading}
-						earlier={story.earlier_readings}
-						state={story.state}
-					/>
-				)}
-			</div>
-		</details>
+		<TechnicalFold className={styles.technical}>
+			<AtAGlance story={story} />
+			{story.report === null ? null : <TasksAndTests report={story.report} />}
+			{story.reading === null ? null : (
+				<Reading
+					reading={story.reading}
+					earlier={story.earlier_readings}
+					state={story.state}
+				/>
+			)}
+		</TechnicalFold>
 	);
 }
 
