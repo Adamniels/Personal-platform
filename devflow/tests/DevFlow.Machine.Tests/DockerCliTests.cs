@@ -49,6 +49,20 @@ public sealed class DockerCliTests
     }
 
     [Fact]
+    public async Task AStartIsReadToTheTenthOfAMicrosecond()
+    {
+        using var docker = new FakeDocker();
+        docker.Started("devflow-fodr-try", "2026-12-27T09:30:00.123456789Z");
+
+        Assert.Equal(new DateTimeOffset(2026, 12, 27, 9, 30, 0, TimeSpan.Zero).AddTicks(1234567), await docker.Cli.StartedAt("devflow-fodr-try", Ct));
+        Assert.Equal(new DateTimeOffset(2026, 12, 27, 9, 30, 2, TimeSpan.Zero), DockerCli.Instant("2026-12-27T09:30:02Z"));
+        Assert.Equal(new DateTimeOffset(2026, 12, 27, 10, 30, 2, 500, TimeSpan.FromHours(1)), DockerCli.Instant("2026-12-27T10:30:02.5+01:00"));
+        Assert.Null(DockerCli.Instant("0001-01-01T00:00:00Z"));
+        Assert.Null(DockerCli.Instant("not a time"));
+        Assert.Null(await docker.Cli.StartedAt("devflow-fodr-gone", Ct));
+    }
+
+    [Fact]
     public async Task NoContainerIsAnEmptyList()
     {
         using var docker = new FakeDocker();

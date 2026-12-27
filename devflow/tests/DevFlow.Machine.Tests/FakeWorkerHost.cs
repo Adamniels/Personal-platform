@@ -145,6 +145,8 @@ internal sealed class FakeWorkerHost : IWorkerHost
 
     public Task<string?> NodeAddress(HostedNode node, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 
+    public Task<bool> NodeBehind(HostedNode node, HostedWorker copy, CancellationToken cancellationToken) => Task.FromResult(false);
+
     public Task<string> NodeLines(HostedNode node, CancellationToken cancellationToken) => Task.FromResult("");
 
     public Task RemoveNode(HostedNode node, CancellationToken cancellationToken) => Task.CompletedTask;

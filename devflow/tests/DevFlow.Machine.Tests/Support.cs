@@ -225,6 +225,14 @@ internal sealed class FakeDocker : IDisposable
         return this;
     }
 
+    /// <summary>The container <paramref name="name"/> last started at <paramref name="at"/>, as
+    /// <c>docker container inspect --format '{{.State.StartedAt}}'</c> prints it.</summary>
+    public FakeDocker Started(string name, string at)
+    {
+        Write($"started-{name}", at + "\n");
+        return this;
+    }
+
     /// <summary>What each <c>docker run</c> read as <c>DEVFLOW_PROJECT_KEY</c> from its
     /// environment, by the container's name, in order.</summary>
     public IReadOnlyList<(string Name, string Key)> RunKeys

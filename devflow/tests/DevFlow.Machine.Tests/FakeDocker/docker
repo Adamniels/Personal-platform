@@ -16,7 +16,8 @@
 #   and builds/<tag, with / and : as _>, and makes the image there; build.err and build.exit fail
 #   it, and then no image is made.
 # - `container inspect --format ... <name>`: containers/<name> is its labels as JSON when it
-#   exists, else "No such container", exit 1.
+#   exists, else "No such container", exit 1. With the format `{{.State.StartedAt}}`, started-<name>
+#   is when it last started, the same way.
 # - `run ... --name <name> ...`: appends the name, a tab, $DEVFLOW_PROJECT_KEY, a tab and $TS_AUTHKEY,
 #   the values it reads from its environment, to run.keys; run.err and run.exit fail it.
 # - `pull <image>`: makes the image, as `build` does; pull.err and pull.exit fail it.
@@ -80,6 +81,13 @@ case "$1" in
     echo "$tag" >> "$here/images.list"
     exit 0 ;;
   container)
+    for argument in "$@"; do
+      if [ "$argument" = "{{.State.StartedAt}}" ]; then
+        if [ -f "$here/started-$last" ]; then cat "$here/started-$last"; exit 0; fi
+        echo "Error response from daemon: No such container: $last" >&2
+        exit 1
+      fi
+    done
     if [ -f "$here/containers/$last" ]; then cat "$here/containers/$last"; exit 0; fi
     echo "Error response from daemon: No such container: $last" >&2
     exit 1 ;;

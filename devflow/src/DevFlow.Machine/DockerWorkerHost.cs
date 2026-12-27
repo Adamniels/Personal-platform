@@ -303,6 +303,25 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
             : null;
     }
 
+    public async Task<bool> NodeBehind(HostedNode node, HostedWorker copy, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(copy);
+        try
+        {
+            // A container in another's network joins the namespace that one has as it starts. The
+            // copy's container started again, by its restart policy or Docker's own restart, has
+            // a new one, and the node stays in the old.
+            return await docker.StartedAt(node.Name, cancellationToken) is { } nodeAt
+                && await docker.StartedAt(copy.Name, cancellationToken) is { } copyAt
+                && copyAt > nodeAt;
+        }
+        catch (DockerFailedException)
+        {
+            return false;
+        }
+    }
+
     public async Task<string> NodeLines(HostedNode node, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(node);

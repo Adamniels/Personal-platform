@@ -133,6 +133,11 @@ internal interface IDocker
     /// there is none. Throws <see cref="DockerFailedException"/> when Docker cannot say.</summary>
     Task<IReadOnlyDictionary<string, string>?> Labels(string name, CancellationToken cancellationToken);
 
+    /// <summary>When the container named <paramref name="name"/> last started, as Docker says, or
+    /// null when there is none or it never started. Throws <see cref="DockerFailedException"/> when
+    /// Docker cannot say.</summary>
+    Task<DateTimeOffset?> StartedAt(string name, CancellationToken cancellationToken);
+
     /// <summary><c>docker run</c> with <paramref name="arguments"/>, the <c>docker</c> process
     /// started with <paramref name="environment"/> added to its own, so a value given as
     /// <c>-e NAME</c> is read from there and is in no argument. Throws

@@ -137,6 +137,11 @@ internal interface IWorkerHost
     /// when it cannot be asked.</summary>
     Task<string?> NodeAddress(HostedNode node, CancellationToken cancellationToken);
 
+    /// <summary>Whether <paramref name="copy"/>'s container started after <paramref name="node"/>
+    /// did, so the node is in the network the copy had before, where nothing answers now; false
+    /// when the host cannot say.</summary>
+    Task<bool> NodeBehind(HostedNode node, HostedWorker copy, CancellationToken cancellationToken);
+
     /// <summary>The last lines <paramref name="node"/> wrote, as they are; empty when none.</summary>
     Task<string> NodeLines(HostedNode node, CancellationToken cancellationToken);
 

@@ -149,6 +149,34 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
         }
     }
 
+    public async Task<DateTimeOffset?> StartedAt(string name, CancellationToken cancellationToken)
+    {
+        var outcome = await Run(["container", "inspect", "--format", "{{.State.StartedAt}}", name], cancellationToken);
+        if (outcome.ExitCode != 0)
+        {
+            return NoSuch(outcome, "container") ? null : throw new DockerFailedException(Reason(outcome.Problem("docker container inspect")));
+        }
+
+        return Instant(outcome.Stdout.Trim());
+    }
+
+    /// <summary>A time as Docker prints it, RFC 3339 with up to nine digits of a second, of which
+    /// .NET reads seven; null for one never started, Go's zero time, or one it cannot read.</summary>
+    internal static DateTimeOffset? Instant(string text)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(text, @"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)$");
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var fraction = match.Groups[2].Value;
+        var read = match.Groups[1].Value + (fraction.Length > 0 ? "." + fraction[..Math.Min(fraction.Length, 7)] : "") + match.Groups[3].Value;
+        return DateTimeOffset.TryParse(read, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at) && at.Year > 1
+            ? at
+            : null;
+    }
+
     public async Task<bool> ImageExists(string image, CancellationToken cancellationToken)
     {
         var outcome = await Run(["image", "inspect", "--format", "{{.Id}}", image], cancellationToken);

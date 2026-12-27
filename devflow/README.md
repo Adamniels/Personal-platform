@@ -3708,7 +3708,12 @@ failure's lines have every key in them put as `tskey-…`. The node has `devflow
 `docker exec <node> tailscale --socket=/tmp/tailscaled.sock status --json` until it has a name,
 reads `docker logs --tail 12` of one that failed, and removes it with `docker rm -f`, before its
 copy's container whenever that is removed, and whenever its copy is not wanted or its container does
-not run, so the copy's container starting again starts the node again too. The state's volume,
+not run. A node joins the copy's network as that is when the node starts, and the copy's container
+started again has a new one, which Docker does within a reconcile for a copy whose process exits,
+and after the machine or Docker starts again. So the program also reads both containers'
+`docker container inspect --format {{.State.StartedAt}}` at every reconcile, and removes and starts
+again a node whose copy's container started after it did: the copy's container starting again
+starts the node again too. The state's volume,
 `devflow-try-tailscale`, one for the machine, is never removed: it keeps the node's name and its
 certificate from one copy to the next, since Let's Encrypt limits the certificates of one name each
 week and a new node for every copy could run out of them.

@@ -150,6 +150,40 @@ public sealed class TailscaleNodeTests
     }
 
     [Fact]
+    public async Task The_node_is_started_again_when_the_copys_container_starts_again()
+    {
+        await using var world = await World.Start();
+        await world.UpToTheNode();
+        world.Docker.Nodes(FakeDocker.Container(Node, "running", TailscaleNode.Image, ("devflow.managed", "true"), ("devflow.node_for", world.Copy.Slot.ToString())));
+        world.Docker.Exec(Node, """{"BackendState":"Running","Self":{"DNSName":"try.tail1234.ts.net."}}""");
+        world.Docker.Started(Name, "2026-12-27T09:00:00.123456789Z");
+        world.Docker.Started(Node, "2026-12-27T09:00:01.5Z");
+        await world.Until(async () => await world.Origin() is not null);
+
+        // The node joined the copy's container as it then ran: while that runs on, it stays.
+        await world.Settle();
+        Assert.Single(world.Docker.Calls, call => call[0] == "run" && call.Contains(Node));
+        Assert.DoesNotContain(world.Docker.Calls, call => call is ["rm", "-f", Node]);
+
+        // The copy's process exited and Docker started its container again, within a reconcile, so
+        // it is listed running all along: but it has a network of its own now, which the node is
+        // not in. The node goes and is started again in the new one, its copy and volume kept.
+        world.Docker.Started(Name, "2026-12-27T09:30:00.000000001Z");
+        await world.Until(() => world.Docker.Calls.Count(call => call[0] == "run" && call.Contains(Node)) == 2);
+        Assert.Contains(world.Docker.Calls, call => call is ["rm", "-f", Node]);
+        Assert.DoesNotContain(world.Docker.Calls, call => call is ["rm", "-f", Name]);
+        world.Docker.Started(Node, "2026-12-27T09:30:02Z");
+
+        // And then it stays, the copy's address as it was.
+        await world.Settle();
+        Assert.Equal(2, world.Docker.Calls.Count(call => call[0] == "run" && call.Contains(Node)));
+        Assert.Null((await world.Store.Read(Routes.User, Ct))!.Problem);
+        Assert.Equal("https://try.tail1234.ts.net", await world.Origin());
+        await world.Stop();
+        Assert.Contains("its copy's container started again", world.Output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_key_Tailscale_refuses_fails_the_copy_in_words()
     {
         await using var world = await World.Start();

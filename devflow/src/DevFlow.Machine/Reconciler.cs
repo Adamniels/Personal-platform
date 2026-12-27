@@ -619,7 +619,10 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
     /// one, which the next <c>sync</c> reports as the copy's address, and the copy failed, with the
     /// node's last lines scrubbed of the key, when the node stops, Tailscale refusing the key among
     /// the reasons, or has no name within <see cref="TailscaleNode.NameWithin"/>. A node whose copy
-    /// is not wanted, or whose copy's container does not run, is removed, its state's volume left.
+    /// is not wanted, or whose copy's container does not run, is removed, its state's volume left;
+    /// and one whose copy's container started again after it did, as Docker does within a reconcile
+    /// for a copy whose process exits, or after the machine or Docker starts again, is started
+    /// again too, as it is not in the copy's new network.
     /// </summary>
     private async Task ReconcileNodes(MachineSyncAnswer answer, IReadOnlyList<HostedWorker> workers, CancellationToken cancellationToken)
     {
@@ -655,6 +658,19 @@ internal sealed class Reconciler(IWorkerHost host, ISlotKeys keys, IBaseContexts
                 // Started before this program was, or for the copy before: timed from now.
                 since = (copy, time.GetUtcNow());
                 _nodeSince[slot.Id] = since;
+            }
+
+            // Before its state is read: a node that joined the copy's network before a start of the
+            // Docker it runs in may keep failing until it is started again.
+            if (await host.NodeBehind(node, workers.First(worker => worker.Slot == slot.Id), cancellationToken))
+            {
+                await TryRemoveNode(node, "its copy's container started again, in a network the node is not in", cancellationToken);
+                if (!nodes.ContainsKey(slot.Id))
+                {
+                    await StartNode(slot, copy, cancellationToken);
+                }
+
+                continue;
             }
 
             if (node.Dead)
