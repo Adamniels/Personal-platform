@@ -37,6 +37,5 @@ sections = [
 name = "Canary"
 prefix = "/canary"
 upstream = "http://canary:8081"
-display = "/canary/api/display"
 icon = "bird"
 menu = false

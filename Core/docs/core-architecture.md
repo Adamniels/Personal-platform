@@ -602,7 +602,7 @@ a feature exposes, the scopes it requests, has no consumer yet. It belongs to th
 platform with several features, and writing it before either exists would be guessing.
 
 The file is `infra/features.toml`, one `[[feature]]` table per feature in the order the menu and
-the front page show them, Dev flow, Review and Canary today, with the keys `name`, `prefix`,
+Home asks them, Dev flow, Review and Canary today, with the keys `name`, `prefix`,
 `upstream` and the optional `display`, `icon`, `attention`, `sections` and `menu`. The comment at its top
 gives the rule for each; the core checks them, along with unique names and prefixes, and refuses
 an unknown key, so a typo cannot silently drop a setting. The core reads the file from
@@ -618,7 +618,8 @@ list of `{ name, path }`, each name not empty and each path the feature's prefix
 it, which `/api/nav` passes as the feature's `sections`, left out when there are none; the
 feature's frontend keeps the same list for its own pages, in its `sections.ts`. `menu`, true when
 left out, is false for a feature reached another way, as Canary, a technical check, is from the
-settings page: `/api/nav` leaves such a feature out, and the front page still shows its card. The
+settings page: `/api/nav` leaves such a feature out. Canary names no `display` either, so Home
+never asks it. The
 rules and the loading are in `src/registry.rs`.
 
 The cost is that adding or disabling a feature needs a restart, which is consistent with the core

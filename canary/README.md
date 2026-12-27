@@ -10,8 +10,10 @@ in "The first milestone" in `High-level/docs/platform-architecture.md`.
   `/auth/refresh?return_to=<the path and query as received, URL encoded>`.
 - `GET /canary/api/whoami`, `{"account_id": "<sub>"}`. Without a valid token it answers `401` with
   an empty body.
-- `GET /canary/api/display`, canary's display data for the front page, see "What a feature exposes
-  for the front page" in `Core/docs/core-architecture.md`. Without a valid token it answers `401`
+- `GET /canary/api/display`, canary's display data, the way a feature offers Home its data, see
+  "What a feature exposes for the front page" in `Core/docs/core-architecture.md`. Home no longer
+  shows it: the registry names no `display` for canary, so the core never asks. The endpoint, its
+  fixture and its tests stay, as the proof that a feature in another language can do it. Without a valid token it answers `401`
   with an empty body, like any API route, and in a display mode other than `normal` it hangs or
   fails before looking at the token, see Settings.
 
@@ -74,7 +76,7 @@ default.
 
 The defaults are right on the Mac mini and in CI, so neither sets them.
 
-**Watching the front page without canary.** The mode changes only with a restart, since a runtime
+**Watching the display endpoint fail.** The mode changes only with a restart, since a runtime
 toggle would be a state changing endpoint of its own. Stop canary and start it again with the mode
 set, from this directory:
 
@@ -82,10 +84,9 @@ set, from this directory:
 CANARY_DISPLAY_MODE=hang uv run uvicorn canary.app:app --host 127.0.0.1 --port 8081
 ```
 
-and load the front page: the core's display fetch gives up at its deadline, and canary's card
-shows the placeholder saying it could not be reached. `error` shows the same placeholder at once.
-Restart without the variable to go back to `normal`. What the card shows is the core's, in
-`Core/src/cards.rs` and `Core/templates/front.html`.
+and ask `GET /canary/api/display`: it never answers in `hang`, and answers `500` in `error`. Home
+is not affected, since it no longer asks canary; its placeholders are proved with Review and Dev
+flow, in `Core/tests/front_page.rs`. Restart without the variable to go back to `normal`.
 
 ## How canary authenticates a request
 
