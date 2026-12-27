@@ -40,17 +40,12 @@ import type { ProjectSchedules } from "./schedules";
 import {
 	cardAt,
 	featureAt,
-	projectAt,
+	projectTabAt,
 	SECTIONS,
 	type Section,
 	sectionAt,
-	settingsAt,
 } from "./sections";
-import {
-	type ProjectSettings,
-	SettingsPage,
-	type SettingsPageApi,
-} from "./settings";
+import type { ProjectSettings } from "./settings";
 import { loadStatus as readStatus, type Status, useStatus } from "./status";
 import { type Period, Usage, type UsageApi } from "./usage";
 import { useWaiting, Waiting, type WaitingApi } from "./waiting";
@@ -66,8 +61,8 @@ export type AppProps = {
 	/** How projects are read and changed, the service's by default; a test
 	 * passes its own. */
 	projects?: ProjectsApi;
-	/** How a project's page reads its workers and makes its key, the
-	 * service's by default; a test passes its own. */
+	/** How a project's page reads its board, its workers and its settings
+	 * and changes them, the service's by default; a test passes its own. */
 	project?: ProjectApi;
 	/** How the Claude login is read, given and removed, the service's by
 	 * default; a test passes its own. */
@@ -79,10 +74,6 @@ export type AppProps = {
 	/** How an item is merged and sent back, the service's by default; a test
 	 * passes its own. */
 	actions?: ActionsApi;
-	/** How a project's settings page reads and saves its settings and
-	 * values and disconnects it, the service's by default; a test passes its
-	 * own. */
-	settings?: SettingsPageApi;
 	/** How a card's page reads its card, the service's by default; a test
 	 * passes its own. */
 	card?: CardApi;
@@ -286,19 +277,6 @@ const projectApi: ProjectApi = {
 				{ time_zone: zone },
 			)
 		).time_zone,
-};
-
-/** A project's settings page, through Dev flow's API. */
-const settingsApi: SettingsPageApi = {
-	loadProjects: projectsApi.loadProjects,
-	loadSettings: projectApi.loadSettings,
-	saveSettings: projectApi.saveSettings,
-	loadValues: projectApi.loadValues,
-	giveValue: projectApi.giveValue,
-	removeValue: projectApi.removeValue,
-	loadSchedules: projectApi.loadSchedules,
-	saveSchedules: projectApi.saveSchedules,
-	saveTimeZone: projectApi.saveTimeZone,
 	loadApiKey: () => client.get("/api-key"),
 	disconnect: async (id) => {
 		await client.send("DELETE", `/projects/${encodeURIComponent(id)}`);
@@ -587,7 +565,6 @@ function Frame({
 	loadStatus = readStatus,
 	projects = projectsApi,
 	project = projectApi,
-	settings = settingsApi,
 	claudeLogin = claudeLoginApi,
 	apiKey = apiKeyApi,
 	waiting = waitingApi,
@@ -603,13 +580,13 @@ function Frame({
 	now = Date.now,
 }: AppProps) {
 	const pathname = usePathname();
-	// A project's page, and its settings page, a card's page and a feature's
-	// page under it, are under Projects, which the menu marks there.
-	const projectId = projectAt(pathname);
-	const settingsOf = settingsAt(pathname);
+	// A project's page, its board, its workers or its settings, and a card's
+	// page and a feature's page under it, are under Projects, which the menu
+	// marks there.
+	const projectOf = projectTabAt(pathname);
 	const cardOf = cardAt(pathname);
 	const featureOf = featureAt(pathname);
-	const deeper = Boolean(projectId || settingsOf || cardOf || featureOf);
+	const deeper = Boolean(projectOf || cardOf || featureOf);
 	const current = deeper
 		? SECTIONS.find((section) => section.key === "projects")
 		: sectionAt(pathname);
@@ -645,13 +622,6 @@ function Frame({
 	const page =
 		current === undefined ? (
 			<NotFound />
-		) : settingsOf ? (
-			<SettingsPage
-				key={settingsOf}
-				id={settingsOf}
-				disconnected={() => navigate(current.path)}
-				{...settings}
-			/>
 		) : cardOf ? (
 			<CardPage
 				key={`${cardOf.project}/${cardOf.number}`}
@@ -674,8 +644,16 @@ function Frame({
 				link={status?.github.state}
 				{...feature}
 			/>
-		) : projectId ? (
-			<ProjectPage key={projectId} id={projectId} now={now} {...project} />
+		) : projectOf ? (
+			// Keyed by the project alone, so its header stays as its tabs change.
+			<ProjectPage
+				key={projectOf.id}
+				id={projectOf.id}
+				tab={projectOf.tab}
+				now={now}
+				disconnected={() => navigate(current.path)}
+				{...project}
+			/>
 		) : current.key === "waiting" ? (
 			// Needs you draws its own header: the list's, or an item's with its
 			// path back to the list.
