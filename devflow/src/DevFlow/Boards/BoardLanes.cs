@@ -137,6 +137,15 @@ public static class BoardLanes
         var loose = issues.Where(issue => !lanesOfIssues.Contains(issue.Number)).ToList();
 
         bool Recent(BoardEntry entry) => !entry.IsDone || entry.EndedAt > now - Kept;
+
+        // Done comes after the rest, newest end first, so a folded Done shows the latest; every
+        // other cell keeps its order.
+        static IEnumerable<BoardCard> DoneLast(IReadOnlyList<(BoardEntry Entry, BoardCard Card)> cards) =>
+            cards.Where(pair => pair.Card.Column != BoardColumns.Done)
+                .Concat(cards.Where(pair => pair.Card.Column == BoardColumns.Done)
+                    .OrderByDescending(pair => pair.Entry.EndedAt)
+                    .ThenByDescending(pair => pair.Entry.Number))
+                .Select(pair => pair.Card);
         BoardCard Shown(BoardEntry entry, bool onItsOwn)
         {
             var placed = BoardPlace.Of(entry, mostRounds, zone, onItsOwn ? entry.Parent : null);
@@ -172,7 +181,7 @@ public static class BoardLanes
                 isFinished,
                 isFinished ? BoardPlace.Day(feature.ChangedAt, zone) : null,
                 BoardActions.For(new BoardLaneFacts(feature.State, feature.ForReview, own.Any(card => card.Started))),
-                [.. own.Concat(closedSubs).Where(entry => isFinished || Recent(entry)).Select(entry => Shown(entry, onItsOwn: false)), Whole(feature, own)]);
+                [.. DoneLast([.. own.Concat(closedSubs).Where(entry => isFinished || Recent(entry)).Select(entry => (Entry: entry, Card: Shown(entry, onItsOwn: false)))]), Whole(feature, own)]);
             if (isFinished)
             {
                 finished.Add((feature, lane));
@@ -206,12 +215,7 @@ public static class BoardLanes
             .ThenBy(entry => entry.Number)
             .Select(entry => (Entry: entry, Card: Shown(entry, onItsOwn: true)))
             .ToList();
-        // Done comes after the rest, newest end first, so a folded Done shows the latest.
-        var ownCards = onTheirOwn.Where(pair => pair.Card.Column != BoardColumns.Done)
-            .Concat(onTheirOwn.Where(pair => pair.Card.Column == BoardColumns.Done)
-                .OrderByDescending(pair => pair.Entry.EndedAt)
-                .ThenByDescending(pair => pair.Entry.Number))
-            .Select(pair => pair.Card);
+        var ownCards = DoneLast(onTheirOwn);
 
         List<BoardLane> lanes =
         [
