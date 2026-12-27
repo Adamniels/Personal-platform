@@ -298,6 +298,7 @@ public static class DevFlowApp
         app.MapMachines(settings.Release, new MachineInstall(settings.PublicOrigin, settings.LocalUrl), settings.WorkerImage);
         app.MapMachineDownloads();
         app.MapPlacements();
+        app.MapCopies();
         app.MapWatch();
         app.MapJobs();
         app.MapStops();
