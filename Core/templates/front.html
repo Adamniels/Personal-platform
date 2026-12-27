@@ -6,73 +6,51 @@
 
 {% block nav %}<platform-nav current="home"></platform-nav>{% endblock %}
 
-{#- A card's header: its title as the card's label, and on its right the
-    arrow link that opens the feature, with Lucide's arrow-up-right from
-    lucide-react 1.72.0 drawn inline. One line, so tests/front_page.rs and
-    the unit tests in src/lib.rs can pin it. #}
-{%- macro card_header(name, href) -%}
-<header><h2>{{ name }}</h2><a class="open" href="{{ href }}" aria-label="Open {{ name }}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+{#- The placeholder of a feature that could not be shown, in its own place,
+    on one line: e2e/tests/test_style.py adds the same markup to a real page,
+    and tests/front_page.rs pins it. #}
+{%- macro placeholder(name) -%}
+<article class="card unavailable"><h2>{{ name }}</h2><p>{{ name }} could not be reached.</p></article>
 {%- endmacro %}
 
 {% block content %}
 <h1>Home</h1>
-{#- One card per feature with display data, in registry order, in the row of
-    cards of /assets/core.css. What each one shows is decided here from the
-    feature's data, see src/cards.rs. #}
-{%- if cards.is_empty() %}
-<p class="empty">No feature has anything for the front page yet.</p>
-{%- else %}
-<div class="cards">
-{%- for card in cards %}
+{#- The one line under the title, how many things need the person as Dev
+    flow counts them, the number the menu says; none when Dev flow could not
+    be read. See src/cards.rs. #}
+{%- if let Some(line) = home.line() %}
+<p class="lede">{{ line }}</p>
+{%- endif %}
+{%- if home.is_empty() %}
+<p class="empty">No feature has anything for Home yet.</p>
+{%- endif %}
+{#- The first row: "Needs you", wide, from Dev flow, and "Review", narrow.
+    Each is its feature's card or its placeholder, in its own place. #}
+{%- if home.needs.is_some() || home.review.is_some() %}
+<div class="home-row">
+{%- if let Some(card) = home.needs %}
 {%- match card %}
-{%- when Card::Canary(canary) %}
-  <article class="card">
-    {% call card_header("Canary", "/canary") %}{% endcall %}
-    <p>Verified your token in Python {{ canary.python_version }}</p>
-    <p>Account<br><code>{{ canary.account_id }}</code></p>
-    <p>Token valid until {{ canary.valid_until() }} UTC</p>
-    <p>Key <code>{{ canary.key_id_prefix() }}</code></p>
-  </article>
-{%- when Card::Review(review) %}
-  {%- if review.due_now > 0 %}
-  <article class="card review needs-you">
-    {% call card_header("Review", "/review") %}{% endcall %}
-    <p class="key-fact"><span class="count">{{ review.due_now }}</span> <span class="words">due now</span></p>
-    {%- if let Some(later) = review.later_today() %}
-    <p class="muted">{{ later }} more later today</p>
-    {%- endif %}
-    <ul class="rows">
-    {%- for deck in review.top_decks() %}
-      <li><span class="name">{{ deck.name }}</span><span class="number">{{ deck.due_now }}</span></li>
+{%- when Card::DevFlow(devflow) %}
+  {#- What needs the person, at most three rows as Dev flow's list draws
+      them, each a link to its page; then the lines for a stale picture, an
+      expired link and a Claude login that is due. The outline while
+      anything needs them. #}
+  <article class="card needs{% if devflow.needs_you() %} needs-you{% endif %}" aria-labelledby="needs-title">
+    <header><h2 id="needs-title">Needs you</h2></header>
+    {%- if !devflow.needs.shown().is_empty() %}
+    <ul class="needs-list">
+    {%- for item in devflow.needs.shown() %}
+      <li>
+      {%- if let Some(href) = item.href() %}<a class="need" href="{{ href }}">
+      {%- else %}<div class="need">
+      {%- endif %}<span class="title">{{ item.title }}</span><span class="what">{{ item.line() }}</span><span class="word">{{ item.kind.word() }}</span>
+      {%- if item.href().is_some() %}</a>{% else %}</div>{% endif %}</li>
     {%- endfor %}
     </ul>
-    <a class="action primary" href="/review">Start review</a>
-  </article>
-  {%- else %}
-  <article class="card review">
-    {% call card_header("Review", "/review") %}{% endcall %}
-    <p class="key-fact">Nothing due</p>
-    {%- if let Some(next) = review.next_due_in(*now) %}
-    <p class="muted">Next {{ next }}</p>
-    {%- else %}
-    <p class="muted">No cards yet</p>
-    <a class="action" href="/review/cards">Add cards</a>
-    {%- endif %}
-  </article>
-  {%- endif %}
-{%- when Card::DevFlow(devflow) %}
-  {#- What waits for the user, the stopped included, as the key fact; the
-      outline when something waits, the link must be renewed or the Claude
-      login is due, each of the last two said on a line of its own. The action
-      is secondary, since the page's one primary is review's. #}
-  <article class="card devflow{% if devflow.needs_you() %} needs-you{% endif %}">
-    {% call card_header("Dev flow", "/devflow") %}{% endcall %}
-    {%- if devflow.needs.count > 0 %}
-    <p class="key-fact"><span class="count">{{ devflow.needs.count }}</span> <span class="words">waiting for you</span></p>
-    {%- else if devflow.projects > 0 %}
-    <p class="key-fact">Nothing waits for you</p>
-    {%- else %}
-    <p class="key-fact">No project connected yet</p>
+    {%- else if devflow.needs.count == 0 && devflow.projects == 0 %}
+    <p class="muted">No project connected yet. Connect a repository, and what needs you shows up here.</p>
+    {%- else if devflow.needs.count == 0 %}
+    <p class="muted">Everything is done. New things show up here and as a number in the menu.</p>
     {%- endif %}
     {%- if devflow.stale %}
     <p class="muted">Not updated for a while</p>
@@ -84,21 +62,61 @@
     <p class="relink"><a href="/devflow/projects">{{ line }}</a></p>
     {%- endif %}
     {%- if devflow.needs.count > 0 %}
-    <a class="action" href="/devflow">Open what waits</a>
-    {%- else if devflow.projects > 0 %}
-    <a class="action" href="/devflow">Open Dev flow</a>
-    {%- else %}
+    <a class="action" href="/devflow">Open the whole list</a>
+    {%- else if devflow.projects == 0 %}
     <a class="action" href="/devflow/projects">Connect a repository</a>
     {%- endif %}
   </article>
 {%- when Card::Unavailable { name } %}
-  {#- The empty state rule, on one line: e2e/tests/test_style.py adds the
-      same markup to a real page, and tests/front_page.rs pins it. #}
-  <article class="card unavailable"><h2>{{ name }}</h2><p>{{ name }} could not be reached.</p></article>
+  {% call placeholder(name) %}{% endcall %}
+{%- when _ %}
+{%- endmatch %}
+{%- endif %}
+{%- if let Some(card) = home.review %}
+{%- match card %}
+{%- when Card::Review(review) %}
+  {#- How many cards are due, and Start review, the page's one primary;
+      with nothing due the button is there, disabled, and when the next
+      one comes is said. #}
+  <article class="card review{% if review.due_now > 0 %} needs-you{% endif %}" aria-labelledby="review-title">
+    <header><h2 id="review-title">Review</h2></header>
+    {%- if review.due_now > 0 %}
+    <p class="key-fact"><span class="count">{{ review.due_now }}</span> <span class="words">due now</span></p>
+    {%- if let Some(later) = review.later_today() %}
+    <p class="muted">{{ later }} more later today</p>
+    {%- endif %}
+    <a class="action primary" href="/review">Start review</a>
+    {%- else %}
+    <p class="key-fact">Nothing due</p>
+    {%- if let Some(next) = review.next_due_in(*now) %}
+    <p class="muted">Next {{ next }}</p>
+    {%- else %}
+    <p class="muted">No cards yet</p>
+    {%- endif %}
+    <button class="action" type="button" disabled>Start review</button>
+    {%- endif %}
+  </article>
+{%- when Card::Unavailable { name } %}
+  {% call placeholder(name) %}{% endcall %}
+{%- when _ %}
+{%- endmatch %}
+{%- endif %}
+</div>
+{%- endif %}
+{#- Any other feature with display data is one the core has no card for:
+    its placeholder, in a row of its own under the first. #}
+{%- if !home.others.is_empty() %}
+<div class="cards">
+{%- for card in home.others %}
+{%- match card %}
+{%- when Card::Unavailable { name } %}
+  {% call placeholder(name) %}{% endcall %}
+{%- when _ %}
 {%- endmatch %}
 {%- endfor %}
 </div>
 {%- endif %}
-{#- The backup line, last in the content. #}
+{#- The backup line, last, only while it needs the owner: Settings says it
+    always. #}
 {%- include "backup_line.html" %}
 {% endblock %}

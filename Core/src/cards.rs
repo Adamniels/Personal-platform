@@ -16,8 +16,6 @@ use time::format_description::well_known::Rfc3339;
 /// One feature's piece of Home.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Card {
-    /// Canary's data, for the feature at `/canary`.
-    Canary(CanaryCard),
     /// Review's data, for the feature at `/review`.
     Review(ReviewCard),
     /// Dev flow's data, for the feature at `/devflow`.
@@ -27,9 +25,6 @@ pub enum Card {
     /// page says so with the registry's name for it; the log says why.
     Unavailable { name: String },
 }
-
-/// The prefix whose display data reads into `CanaryCard`.
-const CANARY_PREFIX: &str = "/canary";
 
 /// The prefix whose display data reads into `ReviewCard`.
 const REVIEW_PREFIX: &str = "/review";
@@ -48,7 +43,6 @@ impl Card {
             return Card::Unavailable { name: feature.name };
         };
         let card = match feature.prefix.as_str() {
-            CANARY_PREFIX => read(data).map(Card::Canary),
             REVIEW_PREFIX => read(data).map(Card::Review),
             DEVFLOW_PREFIX => read(data).map(Card::DevFlow),
             _ => {
@@ -140,9 +134,6 @@ pub struct ReviewCard {
     pub decks: Vec<ReviewDeck>,
 }
 
-/// How many decks the card lists.
-const REVIEW_DECKS_SHOWN: usize = 3;
-
 /// A deck with cards due now: its name and how many.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -158,20 +149,6 @@ impl ReviewCard {
         self.due_today
             .checked_sub(self.due_now)
             .filter(|later| *later > 0)
-    }
-
-    /// The three decks with the most due now, ties by name without letter
-    /// case, then as written, whatever order review sent them in.
-    pub fn top_decks(&self) -> Vec<&ReviewDeck> {
-        let mut decks: Vec<&ReviewDeck> = self.decks.iter().collect();
-        decks.sort_by(|a, b| {
-            b.due_now
-                .cmp(&a.due_now)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                .then_with(|| a.name.cmp(&b.name))
-        });
-        decks.truncate(REVIEW_DECKS_SHOWN);
-        decks
     }
 
     /// When the next card comes due, from `now`, such as "in 3 hours", or
@@ -392,37 +369,6 @@ impl DevFlowCard {
     }
 }
 
-/// What canary sends, pinned by `contracts/display/canary.json`. Anything
-/// else fails to deserialise, an unknown field included, so a change to
-/// canary's data shows as a placeholder and fails the fixture test rather
-/// than rendering half a card.
-#[derive(Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CanaryCard {
-    pub account_id: String,
-    /// When the token canary verified expires, sent as Unix seconds.
-    #[serde(deserialize_with = "unix_seconds")]
-    pub token_expires_at: OffsetDateTime,
-    pub key_id: String,
-    pub python_version: String,
-}
-
-impl CanaryCard {
-    /// The token's expiry as `HH:MM`, in UTC.
-    pub fn valid_until(&self) -> String {
-        let at = self.token_expires_at;
-        format!("{:02}:{:02}", at.hour(), at.minute())
-    }
-
-    /// The key id's first eight characters, enough to tell keys apart.
-    pub fn key_id_prefix(&self) -> &str {
-        match self.key_id.char_indices().nth(8) {
-            Some((end, _)) => &self.key_id[..end],
-            None => &self.key_id,
-        }
-    }
-}
-
 fn rfc3339_or_null<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<OffsetDateTime>, D::Error> {
@@ -437,13 +383,6 @@ fn present_or_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     Option::<T>::deserialize(deserializer)
-}
-
-// Unix seconds as a time in UTC, refusing seconds outside the range `time`
-// represents, so the card never has to.
-fn unix_seconds<'de, D: Deserializer<'de>>(deserializer: D) -> Result<OffsetDateTime, D::Error> {
-    let seconds = i64::deserialize(deserializer)?;
-    OffsetDateTime::from_unix_timestamp(seconds).map_err(serde::de::Error::custom)
 }
 
 #[cfg(test)]
@@ -551,6 +490,9 @@ mod tests {
 
         let card = Card::from_fetched(fetched("Review", "/review-two", Ok(review_fixture())));
         assert_eq!(card, unavailable("Review"));
+
+        let card = Card::from_fetched(fetched("Canary", "/canary", Ok(committed("canary.json"))));
+        assert_eq!(card, unavailable("Canary"));
     }
 
     #[test]

@@ -232,28 +232,34 @@ def test_the_home_page_cards_follow_the_card_rule(
     register_and_log_in(page, invite_code, base_url)
     use_theme(page, theme)
 
+    # A fresh account has nothing due, so Review is in the plain frame.
     card = page.get_by_role("article").filter(
-        has=page.get_by_role("heading", name="Canary", level=2)
+        has=page.get_by_role("heading", name="Review", level=2)
     )
     expect(card).to_have_count(1)
     assert_card_frame(page, card)
     look = style(card)
     assert look["padding"] == [resolve(page, "--card-pad", "padding-top")] * 4
+    assert look["gap"] == resolve(page, "--space-4", "row-gap")
 
-    # The card row: a wrapping flex row, each card 340px at its basis.
-    row = page.locator(".cards").evaluate(
-        """cards => {
-            const style = getComputedStyle(cards);
-            const card = getComputedStyle(cards.firstElementChild);
-            return [style.display, style.flexWrap, style.rowGap, card.flexBasis,
-                    card.flexGrow, card.flexShrink];
+    # The first row: a grid of Needs you, wide, then Review, narrow, apart by
+    # --space-4.
+    row = page.locator(".home-row").evaluate(
+        """row => {
+            const style = getComputedStyle(row);
+            return [style.display, style.columnGap,
+                    [...row.children].map(child => child.querySelector("h2").textContent)];
         }"""
     )
     gap = resolve(page, "--space-4", "row-gap")
-    assert row == ["flex", "wrap", gap, "340px", "1", "1"]
-    assert look["gap"] == resolve(page, "--space-4", "row-gap")
+    assert row == ["grid", gap, ["Needs you", "Review"]]
+    needs = page.get_by_role("article").filter(
+        has=page.get_by_role("heading", name="Needs you", level=2)
+    )
+    assert needs.bounding_box()["width"] > card.bounding_box()["width"] * 1.5
 
-    # The title is the card's label: plain text in the UI font, not a link.
+    # The title is the card's label: plain text in the UI font, not a link,
+    # and no arrow beside it: the menu and the card's action open the part.
     heading = card.get_by_role("heading", level=2)
     title = style(heading)
     assert first_family(title["fontFamily"]) == "Inter"
@@ -262,32 +268,20 @@ def test_the_home_page_cards_follow_the_card_rule(
     assert title["color"] == resolve(page, "--text-2", "color")
     assert title["textTransform"] == "none"
     expect(heading.get_by_role("link")).to_have_count(0)
+    expect(page.locator("main .open")).to_have_count(0)
 
-    # On its right, the arrow link that opens the feature: a 36px circle.
-    arrow = card.get_by_role("link", name="Open Canary", exact=True)
-    expect(arrow).to_have_attribute("href", "/canary")
-    look = style(arrow)
-    assert look["height"] == 36
-    assert arrow.bounding_box()["width"] == 36
-    full = resolve(page, "--radius-full", "border-top-left-radius")
-    assert look["radii"] == [full] * 4
-    assert look["background"] == resolve(page, "--surface-2", "background-color")
-    assert look["color"] == resolve(page, "--text-2", "color")
-    title_box = heading.bounding_box()
-    arrow_box = arrow.bounding_box()
-    assert arrow_box["x"] >= title_box["x"] + title_box["width"]
-    # Flush with the card's padding on the right, inside its 1px border.
-    card_box = card.bounding_box()
-    inner_right = card_box["x"] + card_box["width"] - 1 - px(page, "--card-pad")
-    assert abs(arrow_box["x"] + arrow_box["width"] - inner_right) <= 1
+    # Start review, with nothing due, is there and disabled, in faint text.
+    start = card.get_by_role("button", name="Start review")
+    expect(start).to_be_disabled()
+    assert style(start)["color"] == resolve(page, "--text-3", "color")
 
-    # A feature the core could not reach. The e2e stack cannot take canary
+    # A feature the core could not reach. The e2e stack cannot take a feature
     # away from one test, so the placeholder is the markup the core renders
     # for it, which Core/tests/front_page.rs pins, added to the real page.
-    page.locator(".cards").evaluate(
-        """cards => cards.insertAdjacentHTML("beforeend",
-            '<article class="card unavailable"><h2>Desk</h2>'
-            + '<p>Desk could not be reached.</p></article>')"""
+    page.locator(".home-row").evaluate(
+        """row => row.insertAdjacentHTML("afterend",
+            '<div class="cards"><article class="card unavailable"><h2>Desk</h2>'
+            + '<p>Desk could not be reached.</p></article></div>')"""
     )
     placeholder = page.get_by_role("article").filter(
         has=page.get_by_role("heading", name="Desk", level=2)

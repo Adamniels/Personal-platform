@@ -1,7 +1,7 @@
-"""The front page, composed by the core from every feature's display data.
-Check 4 of the feature: canary's card, rendered by the core from what canary
-sent with the user's token. See "What a feature exposes for the front page"
-in Core/docs/core-architecture.md."""
+"""Home, composed by the core from every feature's display data: what needs
+the person from Dev flow, "Needs you", and the review beside it, "Review".
+See "What a feature exposes for the front page" in
+Core/docs/core-architecture.md."""
 
 import re
 from collections.abc import Callable
@@ -13,42 +13,13 @@ from playwright.sync_api import Locator, Page, expect
 from conftest import capture, link_github, register_and_log_in
 from devflow_worlds import (
     INSTALLATION,
+    NAME,
+    OWNER,
     REPOSITORY,
     add_activity,
     add_pull_request,
-    comment,
     one_repository,
 )
-
-
-def test_front_page_shows_canarys_card(
-    page: Page, invite_code: str, viewport: str, base_url: str
-):
-    register_and_log_in(page, invite_code, base_url)
-
-    # Canary's own API, asked with the page's cookies, is the reference for
-    # who this is, so the test does not trust the card to say it.
-    whoami = page.request.get("/canary/api/whoami")
-    assert whoami.status == 200
-    account_id = whoami.json()["account_id"]
-
-    expect(page.get_by_role("heading", name="Home", level=1)).to_be_visible()
-    card = page.get_by_role("article").filter(
-        has=page.get_by_role("heading", name="Canary", level=2)
-    )
-    expect(card).to_have_count(1)
-    expect(card.get_by_role("link", name="Open Canary", exact=True)).to_have_attribute(
-        "href", "/canary"
-    )
-    expect(card.get_by_text(account_id)).to_be_visible()
-    expect(card.get_by_text("Verified your token in Python")).to_be_visible()
-    expect(page.get_by_text("could not be reached")).to_have_count(0)
-
-    # The cards never make the page scroll sideways, at phone width included.
-    scroll_width = page.evaluate("document.documentElement.scrollWidth")
-    assert scroll_width <= page.viewport_size["width"]
-
-    capture(page, "front-signed-in")
 
 
 def review(page: Page, method: str, path: str, body: dict) -> dict:
@@ -86,11 +57,26 @@ def review_card(page: Page) -> Locator:
     )
 
 
+def needs_card(page: Page) -> Locator:
+    return page.get_by_role("article").filter(
+        has=page.get_by_role("heading", name="Needs you", level=2)
+    )
+
+
+def lede(page: Page) -> Locator:
+    return page.locator("main > p.lede")
+
+
+def no_sideways_scroll(page: Page) -> None:
+    scroll_width = page.evaluate("document.documentElement.scrollWidth")
+    assert scroll_width <= page.viewport_size["width"]
+
+
 def test_the_home_page_shows_what_is_due_in_review(
     page: Page, invite_code: str, viewport: str, base_url: str
 ):
-    """Review comes to the owner: the home page, the first thing seen after
-    logging in, says how many cards are due and in which decks."""
+    """Review comes to the owner: Home, the first thing seen after logging
+    in, says how many cards are due, beside what needs him."""
     register_and_log_in(page, invite_code, base_url)
     compilers = add_deck(page, "Compilers")
     databases = add_deck(page, "Databases")
@@ -104,13 +90,11 @@ def test_the_home_page_shows_what_is_due_in_review(
     card = review_card(page)
     expect(card).to_have_count(1)
     expect(card.locator(".key-fact")).to_have_text("3 due now")
-    decks = card.get_by_role("listitem")
-    expect(decks).to_have_count(2)
-    expect(decks.nth(0)).to_have_text(re.compile(r"Compilers\s*2"))
-    expect(decks.nth(1)).to_have_text(re.compile(r"Databases\s*1"))
+    # The list of decks has gone from Home.
+    expect(card.get_by_role("listitem")).to_have_count(0)
+    expect(card.get_by_text("Compilers")).to_have_count(0)
     expect(page.get_by_text("could not be reached")).to_have_count(0)
-    scroll_width = page.evaluate("document.documentElement.scrollWidth")
-    assert scroll_width <= page.viewport_size["width"]
+    no_sideways_scroll(page)
     capture(page, "home-review-due")
 
     card.get_by_role("link", name="Start review").click()
@@ -123,13 +107,12 @@ def test_the_home_page_says_when_nothing_is_due_in_review(
     register_and_log_in(page, invite_code, base_url)
     page.goto("/")
 
-    # With no cards at all, the card offers to add some.
+    # With no cards at all, Start review is there, disabled.
     card = review_card(page)
     expect(card.locator(".key-fact")).to_have_text("Nothing due")
     expect(card.get_by_text("No cards yet")).to_be_visible()
-    expect(card.get_by_role("link", name="Add cards")).to_have_attribute(
-        "href", "/review/cards"
-    )
+    expect(card.get_by_role("button", name="Start review")).to_be_disabled()
+    expect(card.get_by_role("link")).to_have_count(0)
 
     # A card graded Good comes back in minutes, so nothing is due until then.
     deck = add_deck(page, "Databases")
@@ -140,14 +123,9 @@ def test_the_home_page_says_when_nothing_is_due_in_review(
     card = review_card(page)
     expect(card.locator(".key-fact")).to_have_text("Nothing due")
     expect(card.get_by_text(re.compile(r"^Next in \d+ minutes?$"))).to_be_visible()
+    expect(card.get_by_role("button", name="Start review")).to_be_disabled()
     expect(card.get_by_role("link", name="Start review")).to_have_count(0)
     capture(page, "home-review-nothing")
-
-
-def devflow_card(page: Page) -> Locator:
-    return page.get_by_role("article").filter(
-        has=page.get_by_role("heading", name="Dev flow", level=2)
-    )
 
 
 def connect_and_read(page: Page, base_url: str, world: dict, devflow_world) -> str:
@@ -176,58 +154,80 @@ def read(page: Page, base_url: str, project: str) -> None:
     assert refreshed.status == 204, refreshed.text()
 
 
-def test_the_home_page_shows_what_waits_in_dev_flow(
-    page: Page, invite_code: str, viewport: str, base_url: str, devflow_world
-):
-    """Dev flow comes to the owner: the home page says how many things wait
-    for him, the moment he opens the platform."""
-    register_and_log_in(page, invite_code, base_url)
-    world = one_repository()
-    head = "4" * 40
-    # The retired runner's pull requests, which wait for nobody now.
-    add_pull_request(
-        world,
-        304,
-        title="The vault",
-        labels=["owner-merge"],
-        head_commit=head,
-        comments=[comment(9001, "mac-mini-agent", "Approved.")],
-    )
-    add_pull_request(world, 305, title="The sealed key", labels=["owner-blocked"])
-    project = connect_and_read(page, base_url, world, devflow_world)
-    # Something Dev flow did not put there landed on main: the project stopped.
+def stop(page: Page, base_url: str, project: str, devflow_world) -> None:
+    """Something Dev flow did not put there lands on main, and the project
+    stops: one thing that needs the owner."""
     staged = page.request.get("/devflow/api/fake/world").json()
     add_activity(staged, 1, after="ab12cd34" + "0" * 32, at="2026-11-15T10:00:00+00:00")
     devflow_world(staged)
     read(page, base_url, project)
 
+
+def test_home_leads_to_an_item_and_to_the_whole_list(
+    page: Page, invite_code: str, viewport: str, base_url: str, devflow_world
+):
+    """Home starts with what needs the owner: the item by name, a link to its
+    page under Needs you, and a link to the whole list."""
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository()
+    # The retired runner's pull request waits for nobody now.
+    add_pull_request(world, 304, title="The vault", labels=["owner-merge"])
+    project = connect_and_read(page, base_url, world, devflow_world)
+    stop(page, base_url, project, devflow_world)
+
     page.goto("/")
 
-    card = devflow_card(page)
+    expect(page.get_by_role("heading", name="Home", level=1)).to_be_visible()
+    expect(lede(page)).to_have_text("1 thing needs you.")
+    card = needs_card(page)
     expect(card).to_have_count(1)
-    expect(card.locator(".key-fact")).to_have_text("1 waiting for you")
-    expect(card.get_by_text("1 stopped", exact=True)).to_be_visible()
     expect(card).to_have_class(re.compile(r"\bneeds-you\b"))
-    expect(
-        card.get_by_role("link", name="Open Dev flow", exact=True)
-    ).to_have_attribute("href", "/devflow")
+    rows = card.get_by_role("listitem")
+    expect(rows).to_have_count(1)
+    item = rows.get_by_role("link")
+    expect(item).to_have_attribute("href", f"/devflow?item=stopped/{project}")
+    expect(item.locator(".title")).to_have_text(f"{OWNER}/{NAME}")
+    expect(item.locator(".what")).to_have_text(
+        "Something landed that Dev flow did not put there"
+    )
+    expect(item.locator(".word")).to_have_text("Stopped")
+    expect(card.get_by_text("Everything is done")).to_have_count(0)
+    # Review beside it, and nothing could not be reached.
+    expect(review_card(page)).to_have_count(1)
     expect(page.get_by_text("could not be reached")).to_have_count(0)
-    scroll_width = page.evaluate("document.documentElement.scrollWidth")
-    assert scroll_width <= page.viewport_size["width"]
-    capture(page, "home-devflow-waiting")
+    # Needs you is the wide one, beside Review on desktop and above it on a
+    # phone.
+    needs_box = card.bounding_box()
+    review_box = review_card(page).bounding_box()
+    if viewport == "desktop":
+        assert needs_box["width"] > review_box["width"] * 1.5
+        assert abs(needs_box["y"] - review_box["y"]) <= 1
+    else:
+        assert needs_box["y"] + needs_box["height"] <= review_box["y"]
+    no_sideways_scroll(page)
+    capture(page, "home-needs-you")
 
-    card.get_by_role("link", name="Open what waits").click()
+    # The row opens the item's own page.
+    item.click()
+    expect(page).to_have_url(f"{base_url}/devflow?item=stopped/{project}")
+    expect(
+        page.get_by_role("heading", name=re.compile("Something landed on"), level=1)
+    ).to_be_visible()
+
+    # And the whole list is one press away.
+    page.goto("/")
+    needs_card(page).get_by_role("link", name="Open the whole list").click()
     expect(page).to_have_url(f"{base_url}/devflow")
 
 
-def test_the_home_page_says_when_nothing_waits_in_dev_flow(
+def test_home_says_when_nothing_needs_you(
     page: Page, invite_code: str, viewport: str, base_url: str, devflow_world
 ):
     register_and_log_in(page, invite_code, base_url)
 
-    # With no project, the card says so and where to connect one.
-    card = devflow_card(page)
-    expect(card.locator(".key-fact")).to_have_text("No project connected yet")
+    # With no project, Needs you says so and where to connect one.
+    card = needs_card(page)
+    expect(card.get_by_text("No project connected yet", exact=False)).to_be_visible()
     expect(card.get_by_role("link", name="Connect a repository")).to_have_attribute(
         "href", "/devflow/projects"
     )
@@ -239,15 +239,19 @@ def test_the_home_page_says_when_nothing_waits_in_dev_flow(
     connect_and_read(page, base_url, world, devflow_world)
     page.goto("/")
 
-    card = devflow_card(page)
-    expect(card.locator(".key-fact")).to_have_text("Nothing waits for you")
+    expect(lede(page)).to_have_text("Nothing needs you right now.")
+    card = needs_card(page)
+    expect(
+        card.get_by_text(
+            "Everything is done. New things show up here and as a number in the menu."
+        )
+    ).to_be_visible()
     expect(card).not_to_have_class(re.compile(r"\bneeds-you\b"))
-    expect(card.locator(".count")).to_have_count(0)
+    expect(card.get_by_role("listitem")).to_have_count(0)
+    expect(card.get_by_role("link")).to_have_count(0)
     expect(card.get_by_text("Not updated for a while")).to_have_count(0)
-    expect(card.get_by_role("link", name="Connect a repository")).to_have_count(0)
-    scroll_width = page.evaluate("document.documentElement.scrollWidth")
-    assert scroll_width <= page.viewport_size["width"]
-    capture(page, "home-devflow-nothing")
+    no_sideways_scroll(page)
+    capture(page, "home-nothing")
 
 
 # The backup line. On the dev stack CORE_BACKUP_STATUS_FILE is unset, as on
@@ -283,13 +287,17 @@ def test_the_home_page_says_nothing_about_backups_without_the_setting(
 @pytest.mark.hosted_only
 # Both read the one backup status file, which the second replaces.
 @pytest.mark.serial
-def test_the_home_page_shows_the_last_backup(
+def test_home_leaves_a_backup_that_is_fine_to_settings(
     page: Page, invite_code: str, viewport: str, base_url: str
 ):
     """check.sh runs `backup now` before the suite, so the real status file
-    holds a success from minutes ago."""
+    holds a success from minutes ago: Home says nothing of it, and Settings
+    says it."""
     register_and_log_in(page, invite_code, base_url)
+    expect(page.get_by_role("heading", name="Home", level=1)).to_be_visible()
+    expect(page.locator("main p.backup")).to_have_count(0)
 
+    page.goto("/settings")
     line = page.locator("main p.backup")
     expect(line).to_have_count(1)
     expect(line).to_have_text(
@@ -301,7 +309,7 @@ def test_the_home_page_shows_the_last_backup(
     scroll_width = page.evaluate("document.documentElement.scrollWidth")
     assert scroll_width <= page.viewport_size["width"]
 
-    capture(page, "home-backup-fine")
+    capture(page, "settings-backup-fine")
 
 
 @pytest.mark.hosted_only
