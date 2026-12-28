@@ -6073,13 +6073,19 @@ def test_a_features_card_lands_in_its_branch(
 
 
 def _landed_feature(
-    page: Page, base_url: str, devflow_world, next_running: bool = True
+    page: Page,
+    base_url: str,
+    devflow_world,
+    next_running: bool = True,
+    fixed: dict | None = None,
 ) -> str:
     """Connects a repository with a labelled feature of three cards, 61, 62 and
     63 under 60, and the project's .devflow/project.json; the fake worker
     builds 61 with `_report()`, which marks a decision for the owner, and two
     pictures of one page, CI passes on it and the reviewer approves, so Dev
-    flow merges it into the feature's branch; then 62 is handed out and kept
+    flow merges it into the feature's branch; with `fixed`, a fix's report,
+    the reviewer asks for changes first, and the fix ends with that report,
+    whose commit CI passes on and the reviewer approves; then 62 is handed out and kept
     running, unless `next_running` is false, when it stays queued. The
     project's id."""
     world = one_repository()
@@ -6145,6 +6151,14 @@ def _landed_feature(
     )
     assert refreshed.status == 204, refreshed.text()
     _stage_ci(page, devflow_world, ran.json()["head_commit"], [check_run("test")])
+    if fixed is not None:
+        _fake_review(page, base_url, project, _verdict("changes", [READ_ONCE]))
+        fix = _fake_fix(page, base_url, project, fixed)
+        refreshed = page.request.post(
+            f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+        )
+        assert refreshed.status == 204, refreshed.text()
+        _stage_ci(page, devflow_world, fix["head_commit"], [check_run("test")])
     _fake_review(page, base_url, project, _verdict("approve"))
     assert len([write for write in _writes(page) if write["kind"] == "merge"]) == 1
     refreshed = page.request.post(
@@ -6391,6 +6405,82 @@ def test_i_answer_a_decision_fine_as_it_is(
     assert page.request.get("/devflow/api/fake/world").json() == world_before
     assert _writes(page) == writes_before
     _look(page, "devflow-feature-decision-answered")
+
+
+READ_ONCE = {
+    "blocking": True,
+    "file": "web/src/list.tsx",
+    "line": 42,
+    "what": "The empty state is read once",
+    "why": "A list emptied later shows nothing",
+}
+
+FIX_ASKED = "Should the count leave out the closed habits?"
+
+
+def test_a_fix_keeps_the_builds_decision_for_the_owner(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """61's build marks a decision for me and its fix's report holds only one
+    of its own: the feature's page, the card's page and Needs you all show the
+    build's beside the fix's, and the build's is answered from its page."""
+    register_and_log_in(page, invite_code, base_url)
+    report = _fix_report()
+    report["decisions"] = [
+        {
+            "question": FIX_ASKED,
+            "chosen": "Count only the open habits",
+            "alternative": "Count every habit",
+            "why": "The closed ones are done",
+            "for_owner": True,
+        }
+    ]
+    project = _landed_feature(
+        page, base_url, devflow_world, next_running=False, fixed=report
+    )
+
+    # The feature's page: the build's, then the fix's.
+    page.goto(f"/devflow/projects/{project}/features/60")
+    wants = page.get_by_role("article", name="What the agents want you to know")
+    decisions = wants.get_by_role("list", name="Decisions for you").get_by_role(
+        "listitem"
+    )
+    expect(decisions).to_have_count(2)
+    expect(decisions.nth(0)).to_contain_text(ASKED)
+    expect(decisions.nth(1)).to_contain_text(FIX_ASKED)
+    _look(page, "feature-decisions-after-fix")
+
+    # The card's page shows the same two for me.
+    page.goto(f"/devflow/projects/{project}/cards/61")
+    did = page.get_by_role("article", name="What the agent did")
+    mine = did.get_by_role("list", name="Decisions").get_by_role("listitem")
+    expect(mine).to_have_count(2)
+    expect(mine.nth(0)).to_contain_text(ASKED)
+    expect(mine.nth(1)).to_contain_text(FIX_ASKED)
+    expect(did).to_contain_text("2 for you")
+    _look(page, "card-decisions-after-fix")
+
+    # Needs you lists both.
+    page.goto("/devflow")
+    expect_page_count(page, "/devflow", "Needs you", 2)
+    queue = _queue(page)
+    expect(
+        queue.get_by_role("link", name=re.compile(f"^{re.escape(ASKED)} "))
+    ).to_have_count(1)
+    expect(
+        queue.get_by_role("link", name=re.compile(f"^{re.escape(FIX_ASKED)} "))
+    ).to_have_count(1)
+
+    # The build's is answered from its page, opened from the feature's.
+    page.goto(f"/devflow/projects/{project}/features/60")
+    wants = page.get_by_role("article", name="What the agents want you to know")
+    wants.get_by_role("link", name=re.compile(re.escape(ASKED))).click()
+    page.get_by_role("button", name="Keep the agent's choice").click()
+    expect(page.get_by_role("article", name="Your answer")).to_contain_text(
+        "You kept the agent's choice."
+    )
+    page.goto("/devflow")
+    expect_page_count(page, "/devflow", "Needs you", 1)
 
 
 def test_i_send_a_card_back_from_the_features_page(
