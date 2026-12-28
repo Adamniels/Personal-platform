@@ -115,7 +115,8 @@ internal static class DevflowStory
             foreach (var decision in Each(card, "decisions"))
             {
                 var answer = decision["answer"] is JsonObject answered ? $"answered {S(answered, "answer")} on {Time(answered["answered_at"])}" : "not answered yet";
-                text.Append(CultureInfo.InvariantCulture, $"   A decision marked for the owner, {answer}{Asked(decision)}: chose {Said(S(decision, "chosen"))} over {Said(S(decision, "alternative"))}, because {Said(S(decision, "why"))}");
+                // Its run and position name it to devflow_answer and devflow_send_back.
+                text.Append(CultureInfo.InvariantCulture, $"   A decision marked for the owner, run {S(decision, "run_id")} position {L(decision, "position")}, {answer}{Asked(decision)}: chose {Said(S(decision, "chosen"))} over {Said(S(decision, "alternative"))}, because {Said(S(decision, "why"))}");
                 if (S(decision, "reviewer_view") is { } view)
                 {
                     text.Append(CultureInfo.InvariantCulture, $"; the reviewer's view: {Said(view)}");
