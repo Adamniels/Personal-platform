@@ -133,18 +133,20 @@ function Content({
 					<AddForm kinds={EVERY_KIND} kind="about" focusKind onClose={close} />
 				</div>
 			) : null}
-			<nav className={layout.jumps} aria-label="Categories">
-				<ul>
-					{PARTS.flatMap((part) => part.categories).map((key) => (
-						<li key={key}>
-							<a href={`#${anchor(key)}`}>
-								{categoryOf(key).label}{" "}
-								<span className={layout.count}>{count(key)}</span>
-							</a>
-						</li>
-					))}
-				</ul>
-			</nav>
+			<div className={section.toolbar}>
+				<nav className={layout.jumps} aria-label="Categories">
+					<ul>
+						{PARTS.flatMap((part) => part.categories).map((key) => (
+							<li key={key}>
+								<a href={`#${anchor(key)}`}>
+									{categoryOf(key).label}{" "}
+									<span className={layout.count}>{count(key)}</span>
+								</a>
+							</li>
+						))}
+					</ul>
+				</nav>
+			</div>
 			{PARTS.map((part) => (
 				<Card
 					key={part.title}

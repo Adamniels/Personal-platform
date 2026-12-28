@@ -90,7 +90,7 @@ PAGES = [
         "memory: about you",
         "/brain",
         True,
-        lambda page: page.get_by_role("button", name="Add entry"),
+        lambda page: page.get_by_role("button", name="Add", exact=True),
         shot="look-memory",
     ),
     Entry("memory: rules", "/brain/rules", True, text("No rules yet")),

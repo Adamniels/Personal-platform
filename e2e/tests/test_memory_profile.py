@@ -47,12 +47,32 @@ def toast(page: Page, text: str) -> Locator:
     return page.get_by_role("status").filter(has_text=text)
 
 
+def choose(row: Locator, item: str) -> None:
+    """Chooses an item of an entry's "⋯" menu."""
+    row.get_by_role("button", name="Actions for this entry", exact=True).click()
+    row.get_by_role("menuitem", name=item, exact=True).click()
+
+
+def menu_items(row: Locator) -> list[str]:
+    """What an entry's "⋯" menu offers, closing it again."""
+    button = row.get_by_role("button", name="Actions for this entry", exact=True)
+    button.click()
+    items = row.get_by_role("menuitem")
+    expect(items.first).to_be_visible()
+    offered = items.all_inner_texts()
+    # Focus is on its first item, so Escape closes it.
+    row.page.keyboard.press("Escape")
+    expect(items).to_have_count(0)
+    return offered
+
+
 def add_profile_entry(page: Page, category: str, text: str) -> None:
-    """Adds an entry through the page's primary button, which asks for the
-    category first."""
+    """Adds an entry through the page's primary button, Add, which asks what
+    it is, About you first, and then its category."""
     profile = panel(page, "About you")
-    profile.get_by_role("button", name="Add entry", exact=True).click()
-    form = profile.get_by_role("form", name="Add entry")
+    profile.get_by_role("button", name="Add", exact=True).click()
+    form = profile.get_by_role("form", name="Add to memory")
+    expect(form.get_by_role("radio", name="About you")).to_be_checked()
     form.get_by_label("Category").select_option(label=category)
     form.get_by_label("New entry").fill(text)
     form.get_by_role("button", name="Save", exact=True).click()
@@ -62,13 +82,13 @@ def add_profile_entry(page: Page, category: str, text: str) -> None:
 def add_rule(page: Page, text: str) -> None:
     rules = panel(page, "Rules")
     rules.get_by_role("button", name="Add rule", exact=True).click()
-    rules.get_by_label("New rule").fill(text)
+    rules.get_by_role("form", name="Add to memory").get_by_label("New rule").fill(text)
     rules.get_by_role("button", name="Save", exact=True).click()
     expect(entry(rules, text)).to_be_visible()
 
 
 def correct(scope: Locator, old: str, new: str, label: str) -> None:
-    entry(scope, old).get_by_role("button", name="Edit", exact=True).click()
+    choose(entry(scope, old), "Edit")
     field = scope.get_by_label(label, exact=True)
     expect(field).to_have_value(old)
     field.fill(new)
@@ -77,7 +97,7 @@ def correct(scope: Locator, old: str, new: str, label: str) -> None:
 
 
 def retire_and_undo(page: Page, scope: Locator, text: str) -> None:
-    entry(scope, text).get_by_role("button", name="Retire", exact=True).click()
+    choose(entry(scope, text), "Retire")
     dialog = page.get_by_role("dialog", name="Retire this entry?")
     expect(dialog).to_be_visible()
     expect(
@@ -119,13 +139,14 @@ def test_i_can_correct_an_entry_and_see_its_earlier_version(
     add_profile_entry(page, "Values", "Honesty over comfort")
     values = card(page, "Values")
     # An entry never edited has no earlier versions to show.
-    expect(values.get_by_role("button", name="Earlier versions")).to_have_count(0)
+    assert menu_items(entry(values, "Honesty over comfort")) == ["Edit", "Retire"]
 
     correct(values, "Honesty over comfort", "Honesty, said kindly", "Entry")
 
     expect(entry(values, "Honesty over comfort")).to_have_count(0)
     current = entry(values, "Honesty, said kindly")
-    current.get_by_role("button", name="Earlier versions", exact=True).click()
+    assert menu_items(current) == ["Edit", "Earlier versions", "Retire"]
+    choose(current, "Earlier versions")
     versions = current.get_by_role("list", name="Earlier versions")
     expect(versions.get_by_role("listitem")).to_have_count(1)
     old = versions.get_by_role("listitem").first
@@ -242,9 +263,7 @@ def test_about_you_and_rules_pass_the_accessibility_check(
     correct(
         card(page, "Values"), "Honesty over comfort", "Honesty, said kindly", "Entry"
     )
-    entry(card(page, "Values"), "Honesty, said kindly").get_by_role(
-        "button", name="Earlier versions", exact=True
-    ).click()
+    choose(entry(card(page, "Values"), "Honesty, said kindly"), "Earlier versions")
     # The bar has drawn once more with the account, so it is checked whole.
     expect_menu_drawn(page)
     # The saved toasts have left, so the page is captured as it rests.
@@ -256,10 +275,8 @@ def test_about_you_and_rules_pass_the_accessibility_check(
     capture(page, f"memory-about-you-{theme}")
 
     goals = card(page, "Goals")
-    goals.get_by_role("button", name="Add", exact=True).click()
-    entry(card(page, "How you work"), "Long focused").get_by_role(
-        "button", name="Edit", exact=True
-    ).click()
+    goals.get_by_role("button", name="+ Add", exact=True).click()
+    choose(entry(card(page, "How you work"), "Long focused"), "Edit")
     assert violations(page) == []
     capture(page, f"memory-about-you-editing-{theme}")
 

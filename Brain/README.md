@@ -595,30 +595,50 @@ pieces in `src/entries/`:
   entries on the right as plain rows with a 1px line between, which stack under the name on phone.
   A category with none says "Nothing here yet." and keeps its place. The lines are in
   `src/profile/profile.tsx`, `CATEGORIES` and `PARTS`. Under the header, a link to each category
-  with its count, "Goals 6", jumps to it on the page. "Add" under a category's entries, secondary,
-  opens a text area in place; "Add entry", the page's one primary button, asks for the profile
-  category first.
+  with its count, "Goals 6", jumps to it on the page. Its header has one primary button, Add, and
+  each category a secondary "+ Add" under its entries; both open the add form below.
 - **Going on now** is the active states, `src/now/`, over `GET /now`, newest support first, as the
   view orders them, its line "True now. You are asked again if nothing supports it for 60 days.".
   Each shows its text, its subjects as `Badge`s, and when it was last supported in the mono font,
   "Confirmed today", "Confirmed 12 Nov", or with the year when it is another one. A stale one, last
   supported more than sixty days ago, carries the `needs-you` status "Still true?" and a secondary
   button, "Still true", which calls `confirm`: the mark goes, it reads "Confirmed today" and moves
-  to the top, and focus goes to its Edit, since the button is gone. Its "Add" asks for the text
-  and, optionally, a topic, from a select of the canonical ones, and a named thing, a field
+  to the top, and focus goes to its "⋯" menu, since the button is gone. Adding one asks for the
+  text and, optionally, a topic, from a select of the canonical ones, and a named thing, a field
   offering the ones the user has that takes a new name as typed, which the brain makes. A state's
   edit is the `state` correction above.
 - **Rules** is one list of the active rules, under the line "How the platform and its agents should
-  work with you. A rule applies everywhere, at once.", with "Add rule" as its primary button.
+  work with you. A rule applies everywhere, at once.", in its header with "Add rule", its primary
+  button.
 - Profile entries and rules are listed where an entry's first version was made, oldest first, so a
   correction keeps its place. They fetch every version of their kind, `GET /items?kind=...` with no
   status, which is also what says whether an entry has earlier versions; `src/entries/entries.ts`
-  holds the queries and the changes. Each entry ends with Edit and Retire, ghost buttons, and
-  Earlier versions when it has more than one version. Edit opens its text in place and saves it
-  with `edit`, a new version; the same text again sends nothing. Earlier versions lists the older
+  holds the queries and the changes. Each entry's actions are in its "⋯" menu, below. Edit opens
+  its text in place and saves it with `edit`, a new version; the same text again sends nothing. Earlier versions lists the older
   ones from `versions`, oldest first, each with when it was made in the mono font. Retire asks
   first, in the package's `Dialog`, and then a toast "Entry retired" offers Undo, which calls
   `restore`. Nothing is deleted: a retired entry stays in Everything.
+- **Adding** is one form, `src/entries/add-form.tsx`, named "Add to memory", opened in place under
+  the header as a card, or in a category's row from its "+ Add". It asks first what it is, a radio
+  a kind, each with its line: About you, "Who you are, your goals, values, interests, preferences
+  or how you work."; Rule, "How agents should work with you. It holds until you retire it.";
+  Going on now, "Something true now. You are asked again if nothing supports it for 60 days.";
+  Happened, "Something that happened, with when. It stays true."; Decision, "What you decided and
+  why.". Then it asks what the kind needs: a category for About you, the subjects for Going on now,
+  a day for Happened, and the reasoning, what was rejected and a day for Decision. About you's Add
+  offers every kind with About you chosen, a category's "+ Add" the same with its kind and
+  category chosen, Rules' "Add rule" Rule alone, and History's Add Happened and Decision. Save
+  closes it and the entry shows where it belongs; saved on another page, the toast says so, "Entry
+  saved on Rules", with "Go to Rules".
+- **An entry's actions** are in one "⋯" menu, the package's `Menu`, named "Actions for this
+  entry", on every entry of About you, Rules and History: Edit, Earlier versions once it has more
+  than one version, and Retire. A history record or decision is not rewritten, so its menu holds
+  Retire alone, and a decision is replaced from its page. A section's own button, Still true,
+  stays beside the menu. Retire asks in the same `Dialog` wherever it is.
+- **What came through an agent** is marked by the package's `Badge`, "Agent", before the menu,
+  where an entry's `agent_key_id` is set, `src/entries/agent-badge.tsx`; its title and what a
+  screen reader says is "Came through an agent key". The brain knows only the key's id, so the
+  key's name is not shown, and nothing about it is amber: the owner approved the change in the chat.
 - Empty text is refused in the form, and a `422` is shown on the text area. Every save, retire and
   restore refreshes every query under `items`, so each list showing the entry shows it as it now is.
   Profile entries are entered without subjects, and a category is not changed: retire the entry and
@@ -671,13 +691,12 @@ the topic routes, "Subjects" above:
   written out there rather than taken from `Intl`, whose `en-GB` September is "Sept" in newer ICU.
 - Above it the filter row: a Topic select of the canonical topics and a Named thing select of the
   user's named things, each with "Any", sent as `topic` and `entity`.
-- "Add what happened", a secondary button, asks for the text, when it happened as a precision,
+- History's header has one primary button, Add, which opens the add form with Happened and
+  Decision offered and Happened chosen. Happened asks for the text, when it happened as a precision,
   Year, Month or Day, and the field that matches it, a year, a month by name beside its year, or a
   day, and the optional subjects Going on now asks for. The day starts empty, since only the owner knows it.
-  There is no primary button on History, since neither way of adding is the one thing to do.
 - A decision's entry is marked with a `Badge`, "Decision", its text a link to its page, its
-  reasoning under it, and, once replaced, the `idle` status "Replaced". "Add decision", the other
-  secondary button, asks for what was decided, why, what was rejected, a field at a time with "Add
+  reasoning under it, and, once replaced, the `idle` status "Replaced". Decision, in the add form, asks for what was decided, why, what was rejected, a field at a time with "Add
   another", empty ones left out, when, today as a day unless changed, and the optional subjects.
 - A decision's page, `/brain/history/<id>`, read from the same `GET /history`, which holds every
   decision with what replaced it: the path back, what was decided as its title, when, its subjects,
