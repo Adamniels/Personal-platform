@@ -16,8 +16,11 @@ afterEach(cleanup);
 
 const DAY = 24 * 60 * 60 * 1000;
 
-function openTimeline(brain: ReturnType<typeof fakeBrain>) {
-	window.history.pushState(null, "", "/brain/timeline");
+function openActivity(
+	brain: ReturnType<typeof fakeBrain>,
+	at = "/brain/activity",
+) {
+	window.history.pushState(null, "", at);
 	render(
 		<Providers client={createClient(brain.env)}>
 			<App />
@@ -32,9 +35,10 @@ function clock(iso: string): string {
 }
 
 /** The entry whose line holds `text`. */
-async function entry(timeline: ReturnType<typeof openTimeline>, text: string) {
-	const line = await timeline.findByText(text, { exact: false });
-	const found = line.closest("li");
+async function entry(timeline: ReturnType<typeof openActivity>, text: string) {
+	// The first is its line; the evidence is in its technical details too.
+	const [line] = await timeline.findAllByText(text, { exact: false });
+	const found = line?.closest("li");
 	if (!found) throw new Error(`no entry holds ${text}`);
 	return found;
 }
@@ -44,14 +48,14 @@ function timeOf(entry: HTMLElement): string | null | undefined {
 }
 
 function lineOf(entry: HTMLElement): string | null | undefined {
-	return entry.querySelector("p")?.textContent;
+	return entry.querySelector("h3")?.textContent;
 }
 
 function detailOf(entry: HTMLElement): string | null | undefined {
-	return entry.querySelectorAll("p")[1]?.textContent;
+	return entry.querySelector("p")?.textContent;
 }
 
-describe("the timeline", () => {
+describe("activity", () => {
 	test("an event is one line of readable evidence with what, where from and when", async () => {
 		const brain = fakeBrain();
 		const own = brain.recorded(
@@ -68,7 +72,7 @@ describe("the timeline", () => {
 			},
 			payload: { rank: 3 },
 		});
-		const timeline = openTimeline(brain);
+		const timeline = openActivity(brain);
 
 		const mine = await entry(timeline, "Lives in Uppsala");
 		expect(lineOf(mine)).toBe(
@@ -103,7 +107,7 @@ describe("the timeline", () => {
 			occurred_precision: "day",
 			recorded_at: "2026-11-12T12:30:00Z",
 		});
-		const timeline = openTimeline(brain);
+		const timeline = openActivity(brain);
 
 		const course = await entry(timeline, "distributed systems");
 		expect(timeOf(course)).toBe("Happened 2021 · Recorded 12 Nov 2026");
@@ -127,9 +131,9 @@ describe("the timeline", () => {
 		brain.recorded("Today's second.", {
 			recorded_at: new Date(now).toISOString(),
 		});
-		const timeline = openTimeline(brain);
+		const timeline = openActivity(brain);
 
-		await timeline.findByText("Long ago.", { exact: false });
+		await timeline.findAllByText("Long ago.", { exact: false });
 		const days = timeline.getAllByRole("heading", { level: 2 });
 		expect(days.map((day) => day.textContent)).toEqual([
 			"Today",
@@ -139,7 +143,7 @@ describe("the timeline", () => {
 		const lines = (name: string) =>
 			within(timeline.getByRole("list", { name }))
 				.getAllByRole("listitem")
-				.map((item) => item.querySelector("p")?.textContent);
+				.map((item) => item.querySelector("h3")?.textContent);
 		expect(lines("Today")).toEqual([
 			"You entered this Today's second.",
 			"You entered this Today's first.",
@@ -149,7 +153,7 @@ describe("the timeline", () => {
 	});
 
 	test("with no events yet it says what shows here", async () => {
-		const timeline = openTimeline(fakeBrain());
+		const timeline = openActivity(fakeBrain());
 
 		expect(await timeline.findByText("Nothing recorded yet")).toBeTruthy();
 		expect(
@@ -169,7 +173,7 @@ describe("the timeline", () => {
 			subject_item: item.id,
 		});
 		brain.recorded("Shown an article.", { verb: "exposed", origin: "news" });
-		const timeline = openTimeline(brain);
+		const timeline = openActivity(brain);
 
 		const entered = await timeline.findByRole("link", {
 			name: /You entered this/,
@@ -204,7 +208,7 @@ describe("the timeline", () => {
 			id: "00000000-0000-7000-8000-000000000001",
 			recorded_at: together,
 		});
-		const timeline = openTimeline(brain);
+		const timeline = openActivity(brain);
 
 		const shownLines = () =>
 			timeline
@@ -212,7 +216,7 @@ describe("the timeline", () => {
 				.map(
 					(item) => item.querySelector("span[class*='evidence']")?.textContent,
 				);
-		await timeline.findByText("Event 100.");
+		await timeline.findAllByText("Event 100.");
 		expect(shownLines()).toHaveLength(50);
 		expect(shownLines().at(-1)).toBe("Together, first.");
 
@@ -233,5 +237,122 @@ describe("the timeline", () => {
 		expect(shownLines().at(-1)).toBe("Event 0.");
 		// Fewer than fifty came back, so there is nothing earlier.
 		expect(timeline.queryByRole("button", { name: "Show earlier" })).toBeNull();
+	});
+});
+
+describe("the activity filter", () => {
+	// One from each, a second apart, the article the newest.
+	function threeOfThem(brain: ReturnType<typeof fakeBrain>) {
+		const at = (n: number) =>
+			new Date(Date.now() - (3 - n) * 1000).toISOString();
+		brain.recorded("Mine in the app.", { recorded_at: at(0) });
+		brain.recorded("Through Claude.", {
+			recorded_at: at(1),
+			agent_key_id: "0190a8f0-0000-7000-8000-00000000c1a0",
+		});
+		brain.recorded("Shown an article.", {
+			verb: "exposed",
+			origin: "news",
+			recorded_at: at(2),
+		});
+	}
+
+	function evidence(page: ReturnType<typeof openActivity>) {
+		return page
+			.getAllByRole("listitem")
+			.map(
+				(item) => item.querySelector("span[class*='evidence']")?.textContent,
+			);
+	}
+
+	test("the activity filter reads the address", async () => {
+		const brain = fakeBrain();
+		threeOfThem(brain);
+		const cases: [string, string, string[]][] = [
+			[
+				"",
+				"Everyone",
+				["Shown an article.", "Through Claude.", "Mine in the app."],
+			],
+			["?by=agent", "Through an agent", ["Through Claude."]],
+			["?by=owner", "You in the app", ["Mine in the app."]],
+			["?by=feature", "Features", ["Shown an article."]],
+			// One it does not know is Everyone.
+			[
+				"?by=someone",
+				"Everyone",
+				["Shown an article.", "Through Claude.", "Mine in the app."],
+			],
+		];
+		for (const [search, word, shown] of cases) {
+			const page = openActivity(brain, `/brain/activity${search}`);
+			const selected = page.getByRole("tab", { selected: true });
+			expect(selected.textContent).toBe(word);
+			await page.findAllByText(shown[0] as string, { exact: false });
+			expect(evidence(page)).toEqual(shown);
+			cleanup();
+		}
+	});
+
+	test("choosing who keeps it in the address, and Back returns", async () => {
+		const brain = fakeBrain();
+		threeOfThem(brain);
+		const page = openActivity(brain);
+		await page.findAllByText("Through Claude.", { exact: false });
+
+		fireEvent.click(page.getByRole("tab", { name: "Through an agent" }));
+		expect(window.location.pathname + window.location.search).toBe(
+			"/brain/activity?by=agent",
+		);
+		await waitFor(() => expect(evidence(page)).toEqual(["Through Claude."]));
+		expect(brain.calls.at(-1)?.path).toMatch(/by=agent/);
+
+		fireEvent.click(page.getByRole("tab", { name: "Everyone" }));
+		expect(window.location.search).toBe("");
+		await waitFor(() => expect(evidence(page)).toHaveLength(3));
+	});
+
+	test("with none from these, it says so", async () => {
+		const brain = fakeBrain();
+		brain.recorded("Mine in the app.");
+		const page = openActivity(brain, "/brain/activity?by=agent");
+		expect(await page.findByText("Nothing came through an agent")).toBeTruthy();
+	});
+});
+
+describe("an event's technical details", () => {
+	test("fold its verb, origin, source, both times and evidence", async () => {
+		const brain = fakeBrain();
+		brain.recorded("Shown the article on index only scans.", {
+			verb: "exposed",
+			origin: "news",
+			source: "hn",
+			occurred_at: "2021-01-01T00:00:00Z",
+			occurred_precision: "year",
+			recorded_at: "2026-11-12T12:00:00Z",
+			agent_key_id: "0190a8f0-0000-7000-8000-00000000c1a0",
+		});
+		const page = openActivity(brain);
+
+		const shown = await entry(page, "index only scans");
+		expect(within(shown).getByText("Agent")).toBeTruthy();
+		const details = shown.querySelector("details");
+		if (!details) throw new Error("no details");
+		expect(details.open).toBe(false);
+		expect(details.querySelector("summary")?.textContent).toBe(
+			"Technical details",
+		);
+		const facts = [...details.querySelectorAll("dt")].map((dt) => [
+			dt.textContent,
+			dt.nextElementSibling?.textContent,
+		]);
+		expect(facts).toEqual([
+			["Verb", "exposed"],
+			["Origin", "news"],
+			["Source", "hn"],
+			["Happened", "2021"],
+			["Recorded", `12 Nov 2026, ${clock("2026-11-12T12:00:00Z")}`],
+			["Evidence", "Shown the article on index only scans."],
+		]);
 	});
 });

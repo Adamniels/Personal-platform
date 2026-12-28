@@ -28,8 +28,8 @@ export const SECTIONS: readonly Section[] = [
 		path: "/brain/everything",
 		pages: true,
 	},
-	{ key: "timeline", label: "Timeline", path: "/brain/timeline" },
 	{ key: "ask", label: "Ask", path: "/brain/ask" },
+	{ key: "activity", label: "Activity", path: "/brain/activity" },
 ];
 
 function trimmed(pathname: string): string {

@@ -37,8 +37,8 @@ const NAMES = [
 	"Knowledge",
 	"History",
 	"Everything",
-	"Timeline",
 	"Ask",
+	"Activity",
 ];
 const PATHS = [
 	"/brain",
@@ -46,8 +46,8 @@ const PATHS = [
 	"/brain/knowledge",
 	"/brain/history",
 	"/brain/everything",
-	"/brain/timeline",
 	"/brain/ask",
+	"/brain/activity",
 ];
 
 describe("the address decides the section, and the page starts with its name", () => {
@@ -62,11 +62,12 @@ describe("the address decides the section, and the page starts with its name", (
 				screen.queryByRole("navigation", { name: "Where you are" }),
 			).toBeNull();
 			// The menu is the way between the sections. Ask's own questions
-			// are tabs within its page, and no others are.
+			// and Activity's who filter are tabs within their pages, and no others are.
 			expect(screen.queryByRole("tablist", { name: "Memory sections" })).toBe(
 				null,
 			);
-			if (name !== "Ask") expect(screen.queryAllByRole("tab")).toEqual([]);
+			if (name !== "Ask" && name !== "Activity")
+				expect(screen.queryAllByRole("tab")).toEqual([]);
 			expect(document.title).toBe(`${name} · Memory · Platform`);
 			cleanup();
 		});
