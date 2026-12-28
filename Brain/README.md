@@ -551,8 +551,8 @@ depends on the components there as `"@platform/ui": "file:../../design/ui"`.
 Each section is a page of Memory in the menu, which is the only way between them, each with its own
 address. A page starts with the package's `PageHeader`, `src/page-header.tsx`: its `h1` is the
 section's name, which names the page's `main` and the browser tab, "Rules · Memory · Platform", and
-Profile alone carries the line "What the platform knows about you. Correct anything that is
-wrong." under it. A topic's, a decision's and an item's page draw their own header, the title as it
+About you alone carries the line "What the platform and its agents believe about you. Correct
+anything that is wrong." under it. A topic's, a decision's and an item's page draw their own header, the title as it
 was written, with the path "Knowledge / <topic>", "History / <decision>" or "Everything / <item>".
 Going to another page scrolls to the top and moves the focus to its title, `usePageArrival`. The
 menu marks the page's section, a section's own page marking the section it belongs to, by the
@@ -561,10 +561,9 @@ name for the page, which names itself:
 
 | Section    | Address             |
 | ---------- | ------------------- |
-| Profile    | `/brain`            |
+| About you  | `/brain`            |
 | Rules      | `/brain/rules`      |
 | Knowledge  | `/brain/knowledge`  |
-| Now        | `/brain/now`        |
 | History    | `/brain/history`    |
 | Everything | `/brain/everything` |
 | Timeline   | `/brain/timeline`   |
@@ -572,7 +571,8 @@ name for the page, which names itself:
 
 The address is the state, through the History API and no router library (`src/address.ts`): the
 menu's page and the path's links push their address, Back and Forward come back as `popstate`, and
-an address that names no section shows a not found state. The brain answers `index.html` for any single
+an address that names no section shows a not found state, `/brain/now` among them since Now became
+part of About you: nothing forwards it. The brain answers `index.html` for any single
 segment under `/brain/` other than `api` and `assets`, so the list of sections lives in
 `src/sections.ts` alone, for a slug under `/brain/knowledge/`, a topic's page, and for an id under
 `/brain/history/`, written as the API writes one, a decision's page, and for an id under
@@ -580,27 +580,48 @@ segment under `/brain/` other than `api` and `assets`, so the list of sections l
 Anything deeper is `404`. A section may keep its state in the query string as well, as Everything
 keeps its filters (`useSearch` in `src/address.ts`).
 
-**Profile and Rules** are where the owner enters by hand who he is and how the platform should work
-with him, `src/profile/` and `src/rules/` over the shared pieces in `src/entries/`:
+**About you and Rules** are where the owner enters by hand who he is, how the platform should work
+with him and what is going on now, `src/profile/`, `src/now/` and `src/rules/` over the shared
+pieces in `src/entries/`:
 
-- **Profile** is one `Card` per category, in the card grid, in the order identity, goals, values,
-  interests, preferences, working style, each listing its active entries, or a line saying it has
-  none. "Add" at a card's foot, secondary, opens a text area in place; "Add entry", the section's
-  one primary button, asks for the category first.
+- **About you**, at `/brain`, is read from the top in three parts, each one `Card` with its heading
+  in the heading font and a line saying what it holds: "Right now", "What is true at the moment,
+  and may change.", with Going on now; "Who you are", "What stays true for a long time. Agents
+  weigh their advice against it.", with Identity, Goals, Values and Interests; and "How to work
+  with you", "How you want things made, and how you work. Your rules are the firm part.", with
+  Preferences and How you work, the `working_style` category, and the link "Your rules" to
+  `/brain/rules`. In a part each category is a row of its own, a 1px line between them: its name
+  and its line saying what it is for on the left, 220px where there is room, and its active
+  entries on the right as plain rows with a 1px line between, which stack under the name on phone.
+  A category with none says "Nothing here yet." and keeps its place. The lines are in
+  `src/profile/profile.tsx`, `CATEGORIES` and `PARTS`. Under the header, a link to each category
+  with its count, "Goals 6", jumps to it on the page. "Add" under a category's entries, secondary,
+  opens a text area in place; "Add entry", the page's one primary button, asks for the profile
+  category first.
+- **Going on now** is the active states, `src/now/`, over `GET /now`, newest support first, as the
+  view orders them, its line "True now. You are asked again if nothing supports it for 60 days.".
+  Each shows its text, its subjects as `Badge`s, and when it was last supported in the mono font,
+  "Confirmed today", "Confirmed 12 Nov", or with the year when it is another one. A stale one, last
+  supported more than sixty days ago, carries the `needs-you` status "Still true?" and a secondary
+  button, "Still true", which calls `confirm`: the mark goes, it reads "Confirmed today" and moves
+  to the top, and focus goes to its Edit, since the button is gone. Its "Add" asks for the text
+  and, optionally, a topic, from a select of the canonical ones, and a named thing, a field
+  offering the ones the user has that takes a new name as typed, which the brain makes. A state's
+  edit is the `state` correction above.
 - **Rules** is one list of the active rules, under the line "How the platform and its agents should
   work with you. A rule applies everywhere, at once.", with "Add rule" as its primary button.
-- Both list an entry where its first version was made, oldest first, so a correction keeps its
-  place. They fetch every version of their kind, `GET /items?kind=...` with no status, which is also
-  what says whether an entry has earlier versions; `src/entries/entries.ts` holds the queries and
-  the changes. Each entry ends with Edit and Retire, ghost buttons, and Earlier versions when it has
-  more than one version. Edit opens its text in place and saves it with `edit`, a new version; the
-  same text again sends nothing. Earlier versions lists the older ones from `versions`, oldest
-  first, each with when it was made in the mono font. Retire asks first, in the package's `Dialog`,
-  and then a toast "Entry retired" offers Undo, which calls `restore`. Nothing is deleted: a retired
-  entry stays in Everything.
+- Profile entries and rules are listed where an entry's first version was made, oldest first, so a
+  correction keeps its place. They fetch every version of their kind, `GET /items?kind=...` with no
+  status, which is also what says whether an entry has earlier versions; `src/entries/entries.ts`
+  holds the queries and the changes. Each entry ends with Edit and Retire, ghost buttons, and
+  Earlier versions when it has more than one version. Edit opens its text in place and saves it
+  with `edit`, a new version; the same text again sends nothing. Earlier versions lists the older
+  ones from `versions`, oldest first, each with when it was made in the mono font. Retire asks
+  first, in the package's `Dialog`, and then a toast "Entry retired" offers Undo, which calls
+  `restore`. Nothing is deleted: a retired entry stays in Everything.
 - Empty text is refused in the form, and a `422` is shown on the text area. Every save, retire and
   restore refreshes every query under `items`, so each list showing the entry shows it as it now is.
-  Entries are entered without subjects here, and a category is not changed: retire the entry and
+  Profile entries are entered without subjects, and a category is not changed: retire the entry and
   add it again.
 
 **Knowledge** is what the owner knows and how well, `src/knowledge/`, over the knowledge view and
@@ -639,20 +660,6 @@ the topic routes, "Subjects" above:
   provisional topics, which the brain makes when a feature sends an event about a topic it has not
   seen. Each is promoted, or treated as one of the canonical topics with the same question.
 
-**Now** is what is going on, `src/now/`, over `GET /now`:
-
-- One list of the active states, under the line "What you are working on, what is blocking you,
-  what is coming up. The brain asks again after sixty days.", newest support first, as the view
-  orders them. Each shows its text, its subjects as `Badge`s, and when it was last supported in the
-  mono font, "Confirmed today", "Confirmed 12 Nov", or with the year when it is another one.
-- A stale one, last supported more than sixty days ago, carries the `needs-you` status "Still
-  true?" and a secondary button, "Still true", which calls `confirm`: the mark goes, it reads
-  "Confirmed today" and moves to the top, and focus goes to its Edit, since the button is gone.
-- "Add", the one primary button, asks for the text and, optionally, a topic, from a select of the
-  canonical ones, and a named thing, a field offering the ones the user has that takes a new name
-  as typed, which the brain makes. Edit, Earlier versions and Retire are Profile's, from
-  `src/entries/`, and a state's edit is the `state` correction above.
-
 **History** is what happened and what was decided, `src/history/`, over `GET /history`:
 
 - The package's `Timeline`, newest first by when each thing happened, not by when it was entered,
@@ -666,7 +673,7 @@ the topic routes, "Subjects" above:
   user's named things, each with "Any", sent as `topic` and `entity`.
 - "Add what happened", a secondary button, asks for the text, when it happened as a precision,
   Year, Month or Day, and the field that matches it, a year, a month by name beside its year, or a
-  day, and the optional subjects Now asks for. The day starts empty, since only the owner knows it.
+  day, and the optional subjects Going on now asks for. The day starts empty, since only the owner knows it.
   There is no primary button on History, since neither way of adding is the one thing to do.
 - A decision's entry is marked with a `Badge`, "Decision", its text a link to its page, its
   reasoning under it, and, once replaced, the `idle` status "Replaced". "Add decision", the other
@@ -717,7 +724,7 @@ the topic routes, "Subjects" above:
 - An active item offers Edit, for a profile entry, a rule or a state, the kinds `edit` corrects,
   and Retire; a retired one Bring back; an active decision "Mark as contradicting…", which asks for
   the other with a select and calls `contradicts`, and Related offers Take back on a
-  contradiction, which ends it. A replaced item offers none. Correcting and retiring are Profile's
+  contradiction, which ends it. A replaced item offers none. Correcting and retiring are About you's
   form, dialog and toasts with the same words; a correction is a new version, so the page moves to
   it. Nothing on these pages is called delete: removing for good is `brain purge`, from a terminal.
 

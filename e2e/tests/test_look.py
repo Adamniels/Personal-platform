@@ -87,7 +87,7 @@ PAGES = [
     Entry("log out", "/auth/logout", True, heading("Log out")),
     Entry("canary", "/canary", True, heading("Canary")),
     Entry(
-        "memory: profile",
+        "memory: about you",
         "/brain",
         True,
         lambda page: page.get_by_role("button", name="Add entry"),
@@ -95,7 +95,6 @@ PAGES = [
     ),
     Entry("memory: rules", "/brain/rules", True, text("No rules yet")),
     Entry("memory: knowledge", "/brain/knowledge", True, text("No topics yet")),
-    Entry("memory: now", "/brain/now", True, text("Nothing going on yet")),
     Entry(
         "memory: history", "/brain/history", True, text("Nothing in your history yet")
     ),
@@ -320,9 +319,9 @@ def test_moving_between_pages_names_the_tab_and_moves_the_focus(
     brain(page, base_url, "/topics", {"name": "Postgres"})
 
     page.goto("/brain")
-    heading = page.get_by_role("heading", name="Profile", level=1)
+    heading = page.get_by_role("heading", name="About you", level=1)
     expect(heading).to_be_visible()
-    expect(page).to_have_title("Profile · Memory · Platform")
+    expect(page).to_have_title("About you · Memory · Platform")
     # Where the page first opens the focus is left where the browser puts it.
     expect(heading).not_to_be_focused()
 

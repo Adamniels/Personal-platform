@@ -194,7 +194,7 @@ def test_asking_who_i_am_returns_my_profile_and_rules(
             "Values",
             "Interests",
             "Preferences",
-            "Working style",
+            "How you work",
             "Rules",
         ]
     )

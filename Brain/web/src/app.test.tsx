@@ -32,10 +32,9 @@ function title() {
 afterEach(cleanup);
 
 const NAMES = [
-	"Profile",
+	"About you",
 	"Rules",
 	"Knowledge",
-	"Now",
 	"History",
 	"Everything",
 	"Timeline",
@@ -45,7 +44,6 @@ const PATHS = [
 	"/brain",
 	"/brain/rules",
 	"/brain/knowledge",
-	"/brain/now",
 	"/brain/history",
 	"/brain/everything",
 	"/brain/timeline",
@@ -74,9 +72,9 @@ describe("the address decides the section, and the page starts with its name", (
 		});
 	});
 
-	test("the line about the memory centre is on Profile alone", () => {
+	test("the line about the memory centre is on About you alone", () => {
 		const line =
-			"What the platform knows about you. Correct anything that is wrong.";
+			"What the platform and its agents believe about you. Correct anything that is wrong.";
 		openAt("/brain");
 		expect(screen.getByText(line)).toBeTruthy();
 		cleanup();
@@ -85,11 +83,11 @@ describe("the address decides the section, and the page starts with its name", (
 		expect(screen.queryByText(line)).toBeNull();
 	});
 
-	test("/brain shows Profile", async () => {
+	test("/brain shows About you", async () => {
 		openAt("/brain");
 
 		expect(
-			await within(screen.getByRole("main")).findByRole("article", {
+			await within(screen.getByRole("main")).findByRole("region", {
 				name: "Identity",
 			}),
 		).toBeTruthy();
@@ -126,8 +124,15 @@ describe("the address decides the section, and the page starts with its name", (
 		expect(title().textContent).toBe("Not found");
 		const notFound = screen.getByText("There is no such section");
 		expect(notFound).toBeTruthy();
-		const back = screen.getByRole("link", { name: "Go to Profile" });
+		const back = screen.getByRole("link", { name: "Go to About you" });
 		expect(back.getAttribute("href")).toBe("/brain");
+	});
+
+	test("Now is no longer a section, and nothing forwards it", () => {
+		openAt("/brain/now");
+
+		expect(title().textContent).toBe("Not found");
+		expect(window.location.pathname).toBe("/brain/now");
 	});
 });
 

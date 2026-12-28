@@ -1,4 +1,4 @@
-// What the Now section reads and changes: the now view, GET /now, and adding and confirming a
+// What Going on now on About you reads and changes: the now view, GET /now, and adding and confirming a
 // state, through the routes in "Memory items" in Brain/README.md. Correcting and retiring are the
 // shared ones in src/entries/entries.ts. Every change refreshes every query under ITEMS.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,7 +11,7 @@ type NowRow = components["schemas"]["NowRow"];
 type Item = components["schemas"]["Item"];
 type ItemDetail = components["schemas"]["ItemDetail"];
 
-/** An active state, as the Now section lists it. */
+/** An active state, as Going on now lists it. */
 export type NowEntry = Entry & {
 	/** When the newest event supporting it happened. */
 	lastSupportedAt: string;
@@ -49,7 +49,7 @@ export function nowEntries(
 }
 
 /** The active states. Every version is fetched beside the view, since that
- * is what says whether an entry has earlier versions, as on Profile. */
+ * is what says whether an entry has earlier versions, as for the profile. */
 export function useNow() {
 	const client = useClient();
 	return useQuery({

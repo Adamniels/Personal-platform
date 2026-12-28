@@ -26,10 +26,9 @@ STORAGE_KEY = "platform-theme"
 
 # Each section's page in the menu and its address, in order.
 SECTIONS = [
-    ("Profile", "/brain"),
+    ("About you", "/brain"),
     ("Rules", "/brain/rules"),
     ("Knowledge", "/brain/knowledge"),
-    ("Now", "/brain/now"),
     ("History", "/brain/history"),
     ("Everything", "/brain/everything"),
     ("Timeline", "/brain/timeline"),
@@ -46,7 +45,7 @@ def page_scrolls_sideways(page: Page) -> bool:
 def open_memory(page: Page, invite_code: str, base_url: str) -> None:
     register_and_log_in(page, invite_code, base_url)
     page.goto("/brain")
-    expect(page.get_by_role("heading", name="Profile", level=1)).to_be_visible()
+    expect(page.get_by_role("heading", name="About you", level=1)).to_be_visible()
 
 
 def test_memory_opens_from_the_navigation(
@@ -74,10 +73,11 @@ def test_memory_opens_from_the_navigation(
     expect(nav_part(page, "Home")).not_to_have_attribute("aria-current", "page")
     # The page starts with its own name, and the menu is the way between
     # the sections: there are no tabs.
-    expect(page.get_by_role("heading", level=1)).to_have_text("Profile")
+    expect(page.get_by_role("heading", level=1)).to_have_text("About you")
     expect(
         page.get_by_text(
-            "What the platform knows about you. Correct anything that is wrong."
+            "What the platform and its agents believe about you. "
+            "Correct anything that is wrong."
         )
     ).to_be_visible()
     expect(page.get_by_role("tab")).to_have_count(0)
@@ -109,8 +109,8 @@ def test_an_unknown_section_says_so(page: Page, invite_code: str, base_url: str)
     page.goto("/brain/no-such-section")
 
     expect(page.get_by_text("There is no such section", exact=True)).to_be_visible()
-    page.get_by_role("link", name="Go to Profile", exact=True).click()
-    expect(page.get_by_role("main", name="Profile")).to_be_visible()
+    page.get_by_role("link", name="Go to About you", exact=True).click()
+    expect(page.get_by_role("main", name="About you")).to_be_visible()
 
 
 def test_without_a_session_the_core_decides(
@@ -159,7 +159,7 @@ def test_the_memory_centre_passes_the_accessibility_check(
     page.evaluate(f"localStorage.setItem('{STORAGE_KEY}', '{theme}')")
     page.reload()
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
-    expect(page.get_by_role("main", name="Profile")).to_be_visible()
+    expect(page.get_by_role("main", name="About you")).to_be_visible()
     # The bar has drawn once more with the account, so it is checked whole.
     expect_menu_drawn(page)
     page.evaluate("document.fonts.ready.then(() => null)")

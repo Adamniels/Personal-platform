@@ -183,9 +183,9 @@ left for later, when the first milestone was drawn small, see "What is built now
 `High-level/docs/how-we-build.md`.
 
 The application exists, at `/brain`, opened from Memory in the menu: a React frontend in
-`Brain/web/`, served by the brain itself, in the platform's style. It has eight sections, each a
-page of Memory in the menu, the only way between them, with its own address: Profile at `/brain`,
-then Rules, Knowledge, Now, History, Everything, Timeline and Ask, each at `/brain/<name>`. Each
+`Brain/web/`, served by the brain itself, in the platform's style. It has seven sections, each a
+page of Memory in the menu, the only way between them, with its own address: About you at
+`/brain`, then Rules, Knowledge, History, Everything, Timeline and Ask, each at `/brain/<name>`. Each
 page starts with its own name as its title, and a topic's, a decision's or an item's page with a
 path back to its section. How it is built, served and tested, and how it calls
 the brain, is "The memory centre" in `Brain/README.md`.

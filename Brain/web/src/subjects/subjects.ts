@@ -1,4 +1,4 @@
-// What an entry is about, its subjects, as the Now and History sections ask for and show them:
+// What an entry is about, its subjects, as Going on now and History ask for and show them:
 // one canonical topic, by its slug, and one named thing, by its name, which the brain makes when
 // the user has none by it, as "Memory items" in Brain/README.md has a hand made entry.
 import { useQuery } from "@tanstack/react-query";

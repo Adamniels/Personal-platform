@@ -685,10 +685,9 @@ PARTS_WITH_PAGES = [
         "Memory",
         "/brain",
         [
-            "Profile",
+            "About you",
             "Rules",
             "Knowledge",
-            "Now",
             "History",
             "Everything",
             "Timeline",

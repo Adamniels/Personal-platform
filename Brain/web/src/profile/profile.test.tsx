@@ -14,7 +14,7 @@ import { fakeBrain } from "../test/fake-brain";
 
 afterEach(cleanup);
 
-function openProfile(brain: ReturnType<typeof fakeBrain>) {
+function openAboutYou(brain: ReturnType<typeof fakeBrain>) {
 	window.history.pushState(null, "", "/brain");
 	render(
 		<Providers client={createClient(brain.env)}>
@@ -23,33 +23,74 @@ function openProfile(brain: ReturnType<typeof fakeBrain>) {
 	);
 }
 
-/** The card of a category, once the entries have loaded. */
-async function card(name: string) {
-	return screen.findByRole("article", { name });
+/** A category's row, once the entries have loaded. */
+async function category(name: string) {
+	return screen.findByRole("region", { name });
 }
 
-describe("the profile section groups entries by category in a fixed order", () => {
-	test("six cards, in order, each with its entries or its own empty line", async () => {
+/** The line under a part's or a category's heading. */
+function lineOf(scope: HTMLElement): string | null | undefined {
+	return scope.querySelector("p")?.textContent;
+}
+
+describe("about you groups the categories", () => {
+	test("the parts, the categories in order with their lines, and an empty one", async () => {
 		const brain = fakeBrain();
 		brain.add("profile", "Honesty over comfort", "values");
 		brain.add("profile", "Finish the degree", "goals");
 		brain.add("profile", "Say it plainly", "values");
-		openProfile(brain);
+		brain.state("Learning Rust");
+		openAboutYou(brain);
 
-		await card("Values");
-		const titles = screen
-			.getAllByRole("article")
-			.map((article) => within(article).getByRole("heading").textContent);
-		expect(titles).toEqual([
-			"Identity",
-			"Goals",
-			"Values",
-			"Interests",
-			"Preferences",
-			"Working style",
+		await category("Values");
+		const parts = screen.getAllByRole("article");
+		expect(
+			parts.map((part) => [
+				within(part).getByRole("heading", { level: 2 }).textContent,
+				lineOf(part),
+				within(part)
+					.getAllByRole("region")
+					.map((row) => [
+						within(row).getByRole("heading", { level: 3 }).textContent,
+						lineOf(row),
+					]),
+			]),
+		).toEqual([
+			[
+				"Right now",
+				"What is true at the moment, and may change.",
+				[
+					[
+						"Going on now",
+						"True now. You are asked again if nothing supports it for 60 days.",
+					],
+				],
+			],
+			[
+				"Who you are",
+				"What stays true for a long time. Agents weigh their advice against it.",
+				[
+					["Identity", "Facts about you that rarely change."],
+					["Goals", "Where you are heading."],
+					["Values", "What you choose when two good things pull apart."],
+					["Interests", "What you like to spend time on."],
+				],
+			],
+			[
+				"How to work with you",
+				"How you want things made, and how you work. Your rules are the firm part.",
+				[
+					["Preferences", "How you want things written and built."],
+					["How you work", "How you plan, build and learn."],
+				],
+			],
 		]);
+		const rules = within(parts[2] as HTMLElement).getByRole("link", {
+			name: "Your rules",
+		});
+		expect(rules.getAttribute("href")).toBe("/brain/rules");
 
-		const values = within(await card("Values"));
+		const values = within(await category("Values"));
 		expect(
 			values.getAllByRole("listitem").map((item) => item.textContent),
 		).toEqual([
@@ -57,16 +98,64 @@ describe("the profile section groups entries by category in a fixed order", () =
 			expect.stringContaining("Say it plainly"),
 		]);
 		expect(
-			within(await card("Goals")).getByText("Finish the degree"),
+			within(await category("Goals")).getByText("Finish the degree"),
 		).toBeTruthy();
 		expect(
-			within(await card("Identity")).getByText("Nothing under Identity yet."),
+			within(await category("Going on now")).getByText("Learning Rust"),
 		).toBeTruthy();
-		expect(
-			within(await card("Working style")).getByText(
-				"Nothing under Working style yet.",
-			),
-		).toBeTruthy();
+		for (const empty of [
+			"Identity",
+			"Interests",
+			"Preferences",
+			"How you work",
+		]) {
+			const row = within(await category(empty));
+			expect(row.getByText("Nothing here yet.")).toBeTruthy();
+			expect(row.queryAllByRole("listitem")).toEqual([]);
+		}
+	});
+
+	test("under the header, a link to each category with its count jumps to it", async () => {
+		const brain = fakeBrain();
+		brain.add("profile", "Honesty over comfort", "values");
+		brain.add("profile", "Say it plainly", "values");
+		openAboutYou(brain);
+
+		await category("Values");
+		const links = within(
+			screen.getByRole("navigation", { name: "Categories" }),
+		).getAllByRole("link");
+		expect(links.map((link) => link.textContent)).toEqual([
+			"Going on now 0",
+			"Identity 0",
+			"Goals 0",
+			"Values 2",
+			"Interests 0",
+			"Preferences 0",
+			"How you work 0",
+		]);
+		const values = links[3] as HTMLElement;
+		const target = values.getAttribute("href")?.slice(1) ?? "";
+		expect(document.getElementById(target)).toBe(await category("Values"));
+	});
+
+	test("the page's Add asks for a category, How you work among them", async () => {
+		const brain = fakeBrain();
+		openAboutYou(brain);
+		await category("Values");
+
+		fireEvent.click(screen.getByRole("button", { name: "Add entry" }));
+		const form = within(screen.getByRole("form", { name: "Add entry" }));
+		const select = form.getByLabelText("Category") as HTMLSelectElement;
+		expect([...select.options].map((option) => option.text)).toEqual([
+			"Choose a category",
+			"Identity",
+			"Goals",
+			"Values",
+			"Interests",
+			"Preferences",
+			"How you work",
+		]);
 	});
 
 	test("an edited entry keeps its place, and a retired one is not listed", async () => {
@@ -77,9 +166,9 @@ describe("the profile section groups entries by category in a fixed order", () =
 		brain.edit(first, "Honesty, kindly");
 		gone.status = "inactive";
 		gone.inactive_reason = "retired";
-		openProfile(brain);
+		openAboutYou(brain);
 
-		const values = within(await card("Values"));
+		const values = within(await category("Values"));
 		await waitFor(() =>
 			expect(
 				values.getAllByRole("listitem").map((item) => item.textContent),
@@ -94,9 +183,9 @@ describe("the profile section groups entries by category in a fixed order", () =
 describe("adding needs text, and reports the server's refusal", () => {
 	test("an empty entry cannot be submitted", async () => {
 		const brain = fakeBrain();
-		openProfile(brain);
+		openAboutYou(brain);
 
-		const values = within(await card("Values"));
+		const values = within(await category("Values"));
 		fireEvent.click(values.getByRole("button", { name: "Add" }));
 		fireEvent.change(values.getByLabelText("New entry"), {
 			target: { value: "   " },
@@ -112,9 +201,9 @@ describe("adding needs text, and reports the server's refusal", () => {
 	test("a 422 shows its message on the field", async () => {
 		const brain = fakeBrain();
 		brain.refuseNext(422, "Content is longer than 4000 characters");
-		openProfile(brain);
+		openAboutYou(brain);
 
-		const values = within(await card("Values"));
+		const values = within(await category("Values"));
 		fireEvent.click(values.getByRole("button", { name: "Add" }));
 		fireEvent.change(values.getByLabelText("New entry"), {
 			target: { value: "Too long, as the server sees it" },
@@ -144,8 +233,8 @@ describe("adding needs text, and reports the server's refusal", () => {
 
 	test("an entry added from the section's button asks for its category first", async () => {
 		const brain = fakeBrain();
-		openProfile(brain);
-		await card("Values");
+		openAboutYou(brain);
+		await category("Values");
 
 		fireEvent.click(screen.getByRole("button", { name: "Add entry" }));
 		const form = within(screen.getByRole("form", { name: "Add entry" }));
@@ -162,7 +251,7 @@ describe("adding needs text, and reports the server's refusal", () => {
 		fireEvent.click(form.getByRole("button", { name: "Save" }));
 
 		expect(
-			await within(await card("Interests")).findByText("Rust and systems"),
+			await within(await category("Interests")).findByText("Rust and systems"),
 		).toBeTruthy();
 		expect((await screen.findByRole("status")).textContent).toContain(
 			"Entry saved",
@@ -174,9 +263,9 @@ describe("editing shows the current text, and saving nothing new is not sent", (
 	test("the text area holds the entry's text", async () => {
 		const brain = fakeBrain();
 		brain.add("profile", "Honesty over comfort", "values");
-		openProfile(brain);
+		openAboutYou(brain);
 
-		const values = within(await card("Values"));
+		const values = within(await category("Values"));
 		fireEvent.click(await values.findByRole("button", { name: "Edit" }));
 
 		const field = values.getByLabelText("Entry") as HTMLTextAreaElement;
@@ -186,9 +275,9 @@ describe("editing shows the current text, and saving nothing new is not sent", (
 	test("saving the same text sends nothing and closes the editor", async () => {
 		const brain = fakeBrain();
 		brain.add("profile", "Honesty over comfort", "values");
-		openProfile(brain);
+		openAboutYou(brain);
 
-		const values = within(await card("Values"));
+		const values = within(await category("Values"));
 		fireEvent.click(await values.findByRole("button", { name: "Edit" }));
 		fireEvent.change(values.getByLabelText("Entry"), {
 			target: { value: "  Honesty over comfort " },
@@ -203,9 +292,9 @@ describe("editing shows the current text, and saving nothing new is not sent", (
 	test("a changed text is sent as an edit of that entry", async () => {
 		const brain = fakeBrain();
 		const entry = brain.add("profile", "Honesty over comfort", "values");
-		openProfile(brain);
+		openAboutYou(brain);
 
-		const values = within(await card("Values"));
+		const values = within(await category("Values"));
 		fireEvent.click(await values.findByRole("button", { name: "Edit" }));
 		fireEvent.change(values.getByLabelText("Entry"), {
 			target: { value: "Honesty, kindly" },
@@ -230,9 +319,9 @@ describe("an entry's earlier versions", () => {
 		const second = brain.edit(first, "Honesty, kindly");
 		brain.edit(second, "Honesty, said kindly");
 		brain.add("profile", "Say it plainly", "values");
-		openProfile(brain);
+		openAboutYou(brain);
 
-		const values = within(await card("Values"));
+		const values = within(await category("Values"));
 		const [edited, plain] = values.getAllByRole("listitem");
 		expect(
 			within(plain as HTMLElement).queryByRole("button", {
@@ -266,9 +355,9 @@ describe("after correcting, focus is back on the entry", () => {
 	test("on its Edit button, after Save and after Cancel", async () => {
 		const brain = fakeBrain();
 		brain.add("profile", "Honesty over comfort", "values");
-		openProfile(brain);
+		openAboutYou(brain);
 
-		const values = within(await card("Values"));
+		const values = within(await category("Values"));
 		fireEvent.click(await values.findByRole("button", { name: "Edit" }));
 		fireEvent.click(values.getByRole("button", { name: "Cancel" }));
 		expect(document.activeElement).toBe(

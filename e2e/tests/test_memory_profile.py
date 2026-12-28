@@ -1,4 +1,4 @@
-"""The memory centre's Profile and Rules sections: adding, correcting and
+"""The memory centre's About you and Rules pages: adding, correcting and
 retiring entries by hand, and their earlier versions. See "The memory centre"
 in Brain/README.md and "Editing changes provenance, and every edit records a
 judgment" in Brain/docs/trust-model.md."""
@@ -35,7 +35,8 @@ def panel(page: Page, name: str) -> Locator:
 
 
 def card(page: Page, name: str) -> Locator:
-    return panel(page, "Profile").get_by_role("article", name=name)
+    """A category's row on About you."""
+    return panel(page, "About you").get_by_role("region", name=name, exact=True)
 
 
 def entry(scope: Locator, text: str) -> Locator:
@@ -47,9 +48,9 @@ def toast(page: Page, text: str) -> Locator:
 
 
 def add_profile_entry(page: Page, category: str, text: str) -> None:
-    """Adds an entry through the section's primary button, which asks for the
+    """Adds an entry through the page's primary button, which asks for the
     category first."""
-    profile = panel(page, "Profile")
+    profile = panel(page, "About you")
     profile.get_by_role("button", name="Add entry", exact=True).click()
     form = profile.get_by_role("form", name="Add entry")
     form.get_by_label("Category").select_option(label=category)
@@ -104,7 +105,9 @@ def test_i_can_add_a_profile_entry_and_it_stays(
 
     expect(toast(page, "Entry saved")).to_be_visible()
     # Only under Values.
-    expect(entry(panel(page, "Profile"), "Honesty over comfort")).to_have_count(1)
+    expect(
+        entry(panel(page, "About you").get_by_role("region"), "Honesty over comfort")
+    ).to_have_count(1)
     page.reload()
     expect(entry(card(page, "Values"), "Honesty over comfort")).to_be_visible()
 
@@ -194,9 +197,11 @@ def test_another_account_sees_none_of_it(
         open_memory(stranger, another_invite_code, base_url)
         for name in ["Identity", "Goals", "Values"]:
             expect(card(stranger, name)).to_be_visible()
-        expect(panel(stranger, "Profile").get_by_role("listitem")).to_have_count(0)
         expect(
-            card(stranger, "Identity").get_by_text("Nothing under Identity yet.")
+            panel(stranger, "About you").get_by_role("region").get_by_role("listitem")
+        ).to_have_count(0)
+        expect(
+            card(stranger, "Identity").get_by_text("Nothing here yet.")
         ).to_be_visible()
 
         go_to_page(stranger, "Rules")
@@ -221,7 +226,7 @@ def violations(page: Page) -> list[dict]:
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_profile_and_rules_pass_the_accessibility_check(
+def test_about_you_and_rules_pass_the_accessibility_check(
     page: Page, invite_code: str, base_url: str, viewport: str, theme: str
 ):
     open_memory(page, invite_code, base_url)
@@ -231,7 +236,7 @@ def test_profile_and_rules_pass_the_accessibility_check(
     add_profile_entry(page, "Values", "Honesty over comfort")
     add_profile_entry(
         page,
-        "Working style",
+        "How you work",
         "Long focused blocks in the morning, meetings after lunch",
     )
     correct(
@@ -248,15 +253,15 @@ def test_profile_and_rules_pass_the_accessibility_check(
     )
 
     assert violations(page) == []
-    capture(page, f"memory-profile-{theme}")
+    capture(page, f"memory-about-you-{theme}")
 
     goals = card(page, "Goals")
     goals.get_by_role("button", name="Add", exact=True).click()
-    entry(card(page, "Working style"), "Long focused").get_by_role(
+    entry(card(page, "How you work"), "Long focused").get_by_role(
         "button", name="Edit", exact=True
     ).click()
     assert violations(page) == []
-    capture(page, f"memory-profile-editing-{theme}")
+    capture(page, f"memory-about-you-editing-{theme}")
 
     go_to_page(page, "Rules")
     add_rule(page, "Answer in English")

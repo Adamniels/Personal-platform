@@ -1,22 +1,129 @@
-/* The Profile section's cards, a row of cards as section 2 of
- * design/DESIGN.md has it: a wrapping flex row, so they take unequal widths
- * on desktop and stack on phone without a breakpoint. The section around
- * them is entries/section.module.css. */
+/* About you: the links to each category under the header, then the three
+ * parts, each a card, "Card" in section 4 of design/DESIGN.md, the page's
+ * sections --space-4 apart as section 2 has it. The section around them is
+ * entries/section.module.css. */
 
-.grid {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--space-4);
-}
-
-.card {
-	flex: 1 1 340px;
+/* The links to each category, with its count, wrapping on a phone. */
+.jumps {
+	flex: 1 1 280px;
 	min-width: 0;
 }
 
-/* A card's entries, then the form when one is being added. */
-.body {
+.jumps ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1) var(--space-4);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.jumps a {
+	border-radius: var(--radius-sm);
+	color: var(--info);
+	white-space: nowrap;
+}
+
+/* A number is in the mono font with tabular figures, hard rule 8. */
+.count {
+	color: var(--text-2);
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	font-variant-numeric: tabular-nums;
+}
+
+/* A part's heading is a section heading, in the heading font in capitals,
+ * hard rule 12, in place of the card's quiet label. More specific than the
+ * card's own `.title`, so it decides. */
+.part h2 {
+	color: var(--text);
+	font-family: var(--font-heading);
+	font-size: var(--text-h2-size);
+	line-height: var(--text-h2-line);
+	font-weight: 600;
+	text-transform: uppercase;
+}
+
+.partLine {
+	max-width: var(--reading-max);
+	margin: 0 0 var(--space-2);
+	color: var(--text-2);
+}
+
+.rules {
+	border-radius: var(--radius-sm);
+	color: var(--info);
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	font-weight: 600;
+}
+
+/* The categories, each a row of its own with a 1px line between them. */
+.categories {
 	display: flex;
 	flex-direction: column;
-	gap: var(--space-3);
+}
+
+/* The name and its line on the left, 220px where there is room, and the
+ * entries on the right, taking the rest, as a main column beside a side
+ * column in section 2 of design/DESIGN.md: when the row is too narrow for
+ * both, on a phone, the entries move under the name and both take the full
+ * width. */
+.category {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2) var(--space-4);
+	min-width: 0;
+	padding-block: var(--space-3);
+}
+
+.category + .category {
+	border-top: 1px solid var(--border);
+}
+
+.about {
+	flex: 1 1 220px;
+	min-width: 0;
+}
+
+.name {
+	margin: 0;
+	color: var(--text);
+	font-family: var(--font-ui);
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	font-weight: 600;
+	text-transform: none;
+}
+
+.line {
+	margin: 0;
+	color: var(--text-2);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+}
+
+.entries {
+	display: flex;
+	flex: 999 1 280px;
+	flex-direction: column;
+	gap: var(--space-2);
+	min-width: 0;
+}
+
+/* A category's entries are plain rows with a 1px line between them, not
+ * inset rows: the card already holds them. More specific than the entry
+ * list's own `.list` and `.entry`, so these decide. */
+ul.rows {
+	gap: 0;
+}
+
+.rows > li {
+	padding-inline: 0;
+	background: none;
+	border-radius: 0;
+}
+
+.rows > li + li {
+	border-top: 1px solid var(--border);
 }
