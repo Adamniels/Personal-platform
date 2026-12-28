@@ -1,7 +1,8 @@
 // The History section: what happened and what was decided, in the order it happened, as "History
 // and continuity" in Brain/docs/knowledge-model.md has it. A record is as true years later as the
 // day it was entered, so nothing here asks again; when it happened is kept apart from when it was
-// entered, and the timeline is ordered by the first.
+// entered, and the timeline is ordered by the first. Its Add opens the add form,
+// src/entries/add-form.tsx, with Happened chosen and Decision beside it.
 import {
 	Badge,
 	Button,
@@ -11,23 +12,17 @@ import {
 	Status,
 	Timeline,
 	TimelineEntry,
-	useToast,
 } from "@platform/ui";
 import { type ReactNode, useState } from "react";
 import { usePathname } from "../address";
+import { AddForm, type AddKind } from "../entries/add-form";
 import styles from "../entries/entries.module.css";
-import { EntryForm } from "../entries/entry-form";
 import section from "../entries/section.module.css";
 import { Link } from "../link";
+import { MemoryHeader } from "../page-header";
 import { pageAt, sectionAt } from "../sections";
-import { SubjectBadges, SubjectFields } from "../subjects/subject-fields";
-import {
-	NO_SUBJECTS,
-	subjectsOf,
-	useCanonicalTopics,
-	useEntities,
-} from "../subjects/subjects";
-import { AddDecision } from "./add-decision";
+import { SubjectBadges } from "../subjects/subject-fields";
+import { useCanonicalTopics, useEntities } from "../subjects/subjects";
 import { DecisionPage } from "./decision-page";
 import { decisionOf } from "./decisions";
 import layout from "./history.module.css";
@@ -36,11 +31,12 @@ import {
 	ANY,
 	type HistoryFilters,
 	type HistoryRow,
-	useAddHappened,
 	useHistory,
 } from "./queries";
-import { occurredAt, type WhenDraft, writtenWhen } from "./when";
-import { WhenFields } from "./when-fields";
+import { writtenWhen } from "./when";
+
+/** The kinds History's Add offers: what it holds. */
+const HISTORY_KINDS: readonly AddKind[] = ["happened", "decision"];
 
 export function History() {
 	const pathname = usePathname();
@@ -52,58 +48,59 @@ export function History() {
 function Overview() {
 	const [filters, setFilters] = useState<HistoryFilters>(ANY);
 	const history = useHistory(filters);
-	const [adding, setAdding] = useState<"happened" | "decision" | null>(null);
+	const [adding, setAdding] = useState(false);
 
 	const narrowed = filters.topic !== "" || filters.entity !== "";
 
 	return (
-		<div className={section.section}>
-			<div className={section.toolbar}>
-				<Filters value={filters} onChange={setFilters} />
-				<div className={layout.buttons}>
-					<Button onClick={() => setAdding("happened")}>
-						Add what happened
+		<>
+			<MemoryHeader
+				title="History"
+				actions={
+					<Button kind="primary" onClick={() => setAdding(true)}>
+						Add
 					</Button>
-					<Button onClick={() => setAdding("decision")}>Add decision</Button>
-				</div>
-			</div>
-			{adding === "happened" ? (
-				<div className={`${section.panel} ${section.form}`}>
-					<AddHappened onDone={() => setAdding(null)} />
-				</div>
-			) : null}
-			{adding === "decision" ? (
-				<div className={`${section.panel} ${section.form}`}>
-					<AddDecision onDone={() => setAdding(null)} />
-				</div>
-			) : null}
-			{history.isPending ? (
-				<p className={styles.none}>Loading the history…</p>
-			) : history.isError ? (
-				<EmptyState
-					title="The history could not be loaded"
-					detail="Reload the page to try again."
-				/>
-			) : history.data.length === 0 ? (
-				narrowed ? (
+				}
+			/>
+			<div className={section.section}>
+				{adding ? (
+					<div className={`${section.panel} ${section.form}`}>
+						<AddForm
+							kinds={HISTORY_KINDS}
+							kind="happened"
+							onClose={() => setAdding(false)}
+						/>
+					</div>
+				) : null}
+				<Filters value={filters} onChange={setFilters} />
+				{history.isPending ? (
+					<p className={styles.none}>Loading the history…</p>
+				) : history.isError ? (
 					<EmptyState
-						title="Nothing matches these filters"
-						detail="Set a filter back to Any to see more."
+						title="The history could not be loaded"
+						detail="Reload the page to try again."
 					/>
+				) : history.data.length === 0 ? (
+					narrowed ? (
+						<EmptyState
+							title="Nothing matches these filters"
+							detail="Set a filter back to Any to see more."
+						/>
+					) : (
+						<EmptyState
+							title="Nothing in your history yet"
+							detail="Add what happened, or a decision, and it takes its place by when it happened."
+						/>
+					)
 				) : (
-					<EmptyState
-						title="Nothing in your history yet"
-						detail="Add what happened, or a decision, and it takes its place by when it happened."
-					/>
-				)
-			) : (
-				<Timeline aria-label="History" className={section.panel}>
-					{history.data.map((row) => (
-						<HistoryEntry key={row.id} row={row} />
-					))}
-				</Timeline>
-			)}
-		</div>
+					<Timeline aria-label="History" className={section.panel}>
+						{history.data.map((row) => (
+							<HistoryEntry key={row.id} row={row} />
+						))}
+					</Timeline>
+				)}
+			</div>
+		</>
 	);
 }
 
@@ -193,60 +190,5 @@ function Filters({
 				))}
 			</Select>
 		</FilterRow>
-	);
-}
-
-const WHEN_ERROR = "Say when it happened";
-
-/** Something that happened: its text, when, to the precision it is known
- * at, and its subjects. A day is asked for first, and left empty, since
- * only the owner knows it. */
-function AddHappened({ onDone }: { onDone: () => void }) {
-	const add = useAddHappened();
-	const toast = useToast();
-	const [when, setWhen] = useState<WhenDraft>({ precision: "day" });
-	const [whenError, setWhenError] = useState<string | undefined>();
-	const [subjects, setSubjects] = useState(NO_SUBJECTS);
-
-	async function save(content: string) {
-		const at = occurredAt(when);
-		if (at === undefined) return;
-		await add.mutateAsync({
-			content,
-			occurred_at: at,
-			occurred_precision: when.precision,
-			...subjectsOf(subjects),
-		});
-		onDone();
-		toast.success("Entry saved");
-	}
-
-	return (
-		<EntryForm
-			name="Add what happened"
-			label="What happened"
-			emptyError="Write what happened first"
-			validate={() => {
-				const right = occurredAt(when) !== undefined;
-				setWhenError(right ? undefined : WHEN_ERROR);
-				return right;
-			}}
-			after={
-				<>
-					<WhenFields
-						legend="When it happened"
-						value={when}
-						error={whenError}
-						onChange={(next) => {
-							setWhen(next);
-							setWhenError(undefined);
-						}}
-					/>
-					<SubjectFields value={subjects} onChange={setSubjects} />
-				</>
-			}
-			onSave={save}
-			onCancel={onDone}
-		/>
 	);
 }

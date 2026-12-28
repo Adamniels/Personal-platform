@@ -2,18 +2,10 @@
  * the add form's panel, is entries/section.module.css; the spacing is
  * section 2 of design/DESIGN.md. */
 
-/* The filter row takes the toolbar's width, the add buttons at its end,
- * moving under it, at the right, when the row is too narrow. */
+/* The filter row takes the section's width. */
 .filters {
 	flex: 1 1 320px;
 	min-width: 0;
-}
-
-.buttons {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--space-2);
-	margin-left: auto;
 }
 
 /* An entry's line: a decision's badge before its text, which keeps its line

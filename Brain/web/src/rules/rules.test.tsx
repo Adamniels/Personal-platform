@@ -65,7 +65,7 @@ describe("adding a rule", () => {
 		const rules = openRules(brain);
 
 		fireEvent.click(await rules.findByRole("button", { name: "Add rule" }));
-		const form = within(rules.getByRole("form", { name: "Add rule" }));
+		const form = within(rules.getByRole("form", { name: "Add to memory" }));
 		fireEvent.click(form.getByRole("button", { name: "Save" }));
 		expect(form.getByText("Error: Write the rule first")).toBeTruthy();
 		expect(brain.changes()).toEqual([]);
@@ -84,7 +84,7 @@ describe("adding a rule", () => {
 			},
 		]);
 		await waitFor(() =>
-			expect(rules.queryByRole("form", { name: "Add rule" })).toBeNull(),
+			expect(rules.queryByRole("form", { name: "Add to memory" })).toBeNull(),
 		);
 	});
 });
