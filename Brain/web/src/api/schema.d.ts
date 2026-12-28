@@ -138,7 +138,10 @@ export interface paths {
          *     the last event: before its recorded_at, and before_id its id, since
          *     events recorded together share a time. Each names the item it made. With
          *     agent_key, only those recorded through that agent key, each event
-         *     carrying the key it came through as agent_key_id.
+         *     carrying the key it came through as agent_key_id. With by, only those
+         *     from one kind of caller: agent, through any agent key; owner, the app's
+         *     own with no agent key; feature, from another origin than the brain; any,
+         *     all of them. With since, only those recorded at it or later.
          */
         get: operations["list_events_brain_api_events_get"];
         put?: never;
@@ -2144,6 +2147,8 @@ export interface operations {
                 before_id?: string | null;
                 limit?: number;
                 agent_key?: string | null;
+                by?: "any" | "agent" | "owner" | "feature";
+                since?: string | null;
             };
             header?: never;
             path?: never;
