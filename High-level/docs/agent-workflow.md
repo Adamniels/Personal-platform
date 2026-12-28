@@ -124,14 +124,20 @@ in the other, both on the one Postgres, after a setup that builds and migrates o
 would need. When e2e runs, the core runs alone between the setup and the lanes, so it is built
 before e2e starts: e2e runs the core by `cargo run` in the same build folder, and beside the
 core's build the first browser tests of a card that changed the core failed. A failed core stops
-no lane, and without e2e the core runs first in its lane. The lanes run at once when the worker's
-own memory limit is at least 6 GiB, and in turn below it, so a worker with Dev flow's default of
-2 GB runs as before, only slower than it could. A line is printed as each area starts and ends,
-each area's output whole when it ends, and the failed areas' last, where the kept tail of the
-output has them. **The project's workers should have 6 GB**, "Memory per worker" in Dev flow:
-Dev flow's C# tests hold about 2 GiB and the browser tests with the platform about 3.2 GiB, and
-they are the two that overlap. Measured on 2026-12-14 on a worker with 6 GiB and 8 processors,
-a full check took 754 seconds at once against 923 in turn. What limits it is the processors,
+no lane, and without e2e the core runs first in its lane. **The lanes run in turn**, one
+after the other, since a check must fail only when the work is wrong: at once, on workers of
+6 GiB and 8 processors at a load up to 33, the checks of #726 and #750 failed twice each on tests
+the cards did not touch, Postgres connections and page loads timing out and the browser crashing,
+so Dev flow stopped both, though the same check passed in turn. Each such stop costs about an
+hour and holds back every card after it, against about 3 minutes more a check in turn. The code
+that runs them at once stays, behind `LANES_AT_ONCE=1`, for a machine strong enough, and with it
+they run at once only when the worker's own memory limit is at least 6 GiB. A line is printed as
+each area starts and ends, each area's output whole when it ends, and the failed areas' last,
+where the kept tail of the output has them. **The project's workers should have 6 GB**, "Memory
+per worker" in Dev flow: the check peaks near it even in turn, and Dev flow's C# tests hold about
+2 GiB and the browser tests with the platform about 3.2 GiB, the two that would overlap at once.
+Measured on 2026-12-14 on a worker with 6 GiB and 8 processors, a full check took 754 seconds at
+once against 923 in turn. What limits it is the processors,
 not the memory: side by side the two long areas kept 7 of 8 busy and each took about half
 again as long as alone, so more memory would not make it faster, and Dev flow's C# tests stay
 in one process, since four of them made the check slower. Running the core first cost nothing

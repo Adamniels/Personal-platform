@@ -24,11 +24,16 @@
 # Then the areas, in two lanes, by scripts/dev/check-lanes.sh: the core when e2e does not run,
 # canary, the brain, the libraries and the C# services in one, the scripts, the frontends and e2e in
 # the other, each lane in this order, both on the one Postgres.
-# The lanes run at once when the worker's own memory limit is at least 6 GiB, and in turn otherwise,
-# so a worker with Dev flow's default of 2 GB runs as before; they also run in turn after a failed
-# setup, when each area does its own setup again. A failed core stops no lane. A line is printed as
-# each area starts and ends, an area's output when it passes, and the failed areas' output last,
-# then a line per area. The pictures in e2e/screenshots/ are emptied once, before the lanes part.
+# The lanes run in turn, and at once only with LANES_AT_ONCE=1 and a worker's own memory limit of
+# at least 6 GiB; they also run in turn after a failed setup, when each area does its own setup
+# again. At once, the checks of #726 and #750, on 2026-12-27 and 2026-12-28, each failed twice on
+# tests the card did not touch, Postgres connections and page loads timing out and the browser
+# crashing at a load up to 33 on 8 processors, so Dev flow stopped both cards, an hour lost each
+# and every card after them held back, while the same check in turn passed: a check must fail only
+# when the work is wrong, and in turn costs about 3 minutes, 923 s against 754 s below. A failed
+# core stops no lane. A line is printed as each area starts and ends, an area's output when it
+# passes, and the failed areas' output last, then a line per area. The pictures in e2e/screenshots/
+# are emptied once, before the lanes part.
 #
 # What it takes. A full check on 2026-12-14, on a worker with 6 GiB and 8 processors, took 754 s
 # with the lanes at once and 923 s in turn. The processors limit it: while Dev flow's C# tests and
@@ -36,7 +41,7 @@
 # 20 to 37, and the same work cost 4,640 processor seconds against 3,722 in turn, so each took
 # about half again as long, 513 s against 341 s and 581 s against 334 s. The memory peaked at the
 # 6 GiB limit, about 5.2 GiB of it the two areas', with up to 800 MiB swapped, as in turn, where
-# the core's build does the same; hence the 6 GiB at which the lanes run at once. On 2026-12-20, on
+# the core's build does the same; hence the 6 GiB that LANES_AT_ONCE=1 needs. On 2026-12-20, on
 # such a worker, with the core compiled anew, a full check took 832 s with the core beside the
 # lanes and 820 s with it alone first: the core took 87 s and 77 s, and lane 1, with Dev flow's
 # 556 s, is the longer either way, so the core first cost no time that could be measured.
@@ -324,9 +329,10 @@ else
 fi
 
 # The lanes: the languages' tests in one, the scripts, the frontends and e2e in the other, both on
-# the one Postgres, at once when the worker has the memory; see scripts/dev/check-lanes.sh. When
-# e2e runs, the core runs alone before them, in lane 0, since e2e runs `cargo run` in the same
-# CARGO_TARGET_DIR the core's area compiles in, and beside it e2e's first tests failed.
+# the one Postgres, in turn unless LANES_AT_ONCE=1 asks and the worker has the memory; see
+# scripts/dev/check-lanes.sh. When e2e runs, the core runs alone before them, in lane 0, since e2e
+# runs `cargo run` in the same CARGO_TARGET_DIR the core's area compiles in, and beside it e2e's
+# first tests failed.
 core_lane=1
 [ "$(area e2e)" = true ] && core_lane=0
 [ "$(area core)" = true ] && lane_area "$core_lane" core run_area core core_area
