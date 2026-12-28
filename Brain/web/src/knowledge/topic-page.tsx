@@ -1,10 +1,12 @@
 // A topic's own page, at /brain/knowledge/<slug>: its level and focus, the versions of its level,
 // the misconceptions he had about it, its other names, and the topics it is under and includes.
-// An alias has no page of its own: it answers under its target, so its address moves there.
+// An alias has no page of its own: it answers under its target, so its address moves there. A
+// topic nothing is about offers Retire topic, which asks once and goes back to Knowledge.
 import {
 	Badge,
 	Button,
 	Card,
+	Dialog,
 	EmptyState,
 	TextArea,
 	Timeline,
@@ -33,6 +35,7 @@ import {
 	usePlaceUnder,
 	usePromote,
 	useRelations,
+	useRetire,
 	useSameAs,
 	useSaveSettings,
 	useSeparate,
@@ -218,14 +221,16 @@ function TopicView({
 }
 
 /** What the topic's actions open in place: its level and focus, or the
- * other topic to place it under or treat it as. */
+ * other topic to place it under or treat it as. Retire topic opens a
+ * dialog instead. */
 type Open = "edit" | "under" | "same" | null;
 
 /** The topic's level and focus, with Edit, which opens both in place, and
  * Place under… and Same as…, which each ask for another topic. A
  * provisional topic offers Promote instead of Edit: only a canonical topic
  * may carry a level, as "Topic vocabulary" in Brain/docs/event-model.md
- * has it, and a focus is set with it. */
+ * has it, and a focus is set with it. A topic nothing is about, by the
+ * brain's `in_use`, offers Retire topic as well. */
 function Facts({
 	topic,
 	row,
@@ -244,6 +249,8 @@ function Facts({
 		same: useRef<HTMLButtonElement>(null),
 	};
 	const [target, setTarget] = useState<Choice | null>(null);
+	const [retiring, setRetiring] = useState(false);
+	const retire = useRetire();
 	const placeUnder = usePlaceUnder();
 	const sameAs = useSameAs();
 	const promote = usePromote();
@@ -328,6 +335,11 @@ function Facts({
 						<Button ref={buttons.same} onClick={() => setOpen("same")}>
 							Same as…
 						</Button>
+						{topic.in_use ? null : (
+							<Button kind="ghost" onClick={() => setRetiring(true)}>
+								Retire topic
+							</Button>
+						)}
 					</div>
 				) : null}
 			</div>
@@ -380,6 +392,26 @@ function Facts({
 					}}
 					onCancel={() => setTarget(null)}
 				/>
+			) : null}
+			{retiring ? (
+				<Dialog
+					open
+					title={`Retire ${topic.name}?`}
+					confirmLabel="Retire"
+					onConfirm={async () => {
+						try {
+							await retire.mutateAsync(topic.id);
+							toast.success(`${topic.name} retired`);
+							navigate(KNOWLEDGE_PATH);
+						} catch {
+							// The refusal, saying what is about it, has raised its toast.
+							setRetiring(false);
+						}
+					}}
+					onCancel={() => setRetiring(false)}
+				>
+					Nothing is about it. It comes back if anything names it again.
+				</Dialog>
 			) : null}
 		</>
 	);

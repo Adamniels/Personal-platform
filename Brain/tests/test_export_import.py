@@ -107,7 +107,7 @@ AGENT_KEY = "0190a8f0-0006-7000-8000-000000000001"
 def small_memory(account: uuid.UUID = ALICE) -> dict[str, Any]:
     user = str(account)
     return {
-        "format": 2,
+        "format": 3,
         "exported_at": "2024-06-01T08:00:00+00:00",
         "account_id": user,
         "topics": [
@@ -119,6 +119,8 @@ def small_memory(account: uuid.UUID = ALICE) -> dict[str, Any]:
                 "state": "canonical",
                 "alias_of": TOPIC,
                 "created_at": "2024-03-02T10:00:00+00:00",
+                "retired_at": None,
+                "retired_agent_key_id": None,
             },
             {
                 "id": TOPIC,
@@ -128,6 +130,8 @@ def small_memory(account: uuid.UUID = ALICE) -> dict[str, Any]:
                 "state": "canonical",
                 "alias_of": None,
                 "created_at": "2024-03-01T09:30:00.123456+00:00",
+                "retired_at": None,
+                "retired_agent_key_id": None,
             },
         ],
         "topic_relations": [],
@@ -453,7 +457,7 @@ async def test_the_export_is_one_json_document_in_a_fixed_order(
         "account_id",
         *memory_file.TABLES,
     ]
-    assert document["format"] == 2
+    assert document["format"] == 3
     assert document["exported_at"] == "2026-11-13T12:00:00+00:00"
     for table, columns in memory_file.TABLES.items():
         for row in document[table]:
@@ -509,7 +513,7 @@ async def test_import_keeps_every_id_and_every_time(
     imported = rows(fresh_database)
     alias, topic = imported["topics"]
     assert [str(alias[0]), str(topic[0])] == [ALIAS, TOPIC]
-    assert topic[-1] == datetime(2024, 3, 1, 9, 30, 0, 123456, tzinfo=UTC)
+    assert topic[6] == datetime(2024, 3, 1, 9, 30, 0, 123456, tzinfo=UTC)
     assert str(alias[5]) == TOPIC
     event = imported["events"][0]
     assert (str(event[0]), event[11]) == (
@@ -581,9 +585,9 @@ async def test_import_is_all_or_nothing(
 async def test_import_refuses_a_file_from_a_newer_format(
     fresh_database: str, fresh_pool: AsyncConnectionPool
 ) -> None:
-    newer = {**small_memory(), "format": 3, "something_new": []}
+    newer = {**small_memory(), "format": 4, "something_new": []}
 
-    with pytest.raises(FileRefused, match="format 3.*format 2"):
+    with pytest.raises(FileRefused, match="format 4.*format 3"):
         memory_file.parse(text(newer))
     assert total(fresh_database) == 0
 
@@ -792,7 +796,26 @@ async def test_a_format_1_file_imports_with_no_agent_mark(
     for table in ("events", "items"):
         for row in older[table]:
             del row["agent_key_id"]
+    for row in older["topics"]:
+        del row["retired_at"], row["retired_agent_key_id"]
 
     memory = memory_file.parse(text(older))
     assert [row["agent_key_id"] for row in memory.tables["items"]] == [None]
     assert await memory_file.load(fresh_pool, memory) > 0
+
+
+async def test_a_format_2_file_imports_with_no_topic_retired(
+    fresh_database: str, fresh_pool: AsyncConnectionPool
+) -> None:
+    """Format 2 was before a topic could be retired: its topics have no
+    retired_at and no retired_agent_key_id, and read as in every list, as the
+    migration that added the columns left every earlier topic."""
+    older = small_memory()
+    older["format"] = 2
+    for row in older["topics"]:
+        del row["retired_at"], row["retired_agent_key_id"]
+
+    memory = memory_file.parse(text(older))
+    assert [row["retired_at"] for row in memory.tables["topics"]] == [None, None]
+    assert await memory_file.load(fresh_pool, memory) > 0
+    assert len(rows(fresh_database)["topics"]) == 2

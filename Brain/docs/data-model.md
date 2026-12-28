@@ -37,16 +37,26 @@ isolation is enforced" in `High-level/docs/platform-architecture.md`.
   delete.
 - **Ids are UUIDv7, minted by the brain**, and times are passed in. No column has a default for
   either, so nothing gets an id or a time the code did not choose.
-- **Nothing is deleted by the service.** An item becomes inactive, a relation ends, and both stay
-  readable. The one exception is the purge command, see `trust-model.md`.
+- **Nothing is deleted by the service.** An item becomes inactive, a relation ends, a topic
+  nothing is about is retired, and all three stay readable. The one exception is the purge
+  command, see `trust-model.md`.
 
 ## The tables
 
 ```
 topics            id, user_id, slug (lowercase letters, digits, hyphens), name,
                   state ('canonical' | 'provisional'), alias_of (topics.id or null),
-                  created_at.  unique (user_id, slug).
+                  created_at, retired_at (null while it is listed),
+                  retired_agent_key_id (the agent key that retired it, or null).
+                  unique (user_id, slug).
                   An alias never points at another alias.
+                  Only a topic nothing is about is retired: no item, active or
+                  inactive, no relation that holds, no alias of it, and it no alias.
+                  A retired topic is left out of every list and search of topics,
+                  and is read by its id or slug. Whatever names its slug again, an
+                  event, an entry or a new topic, brings the same one back, and
+                  retired_agent_key_id stays. brain_app updates state, alias_of,
+                  retired_at and retired_agent_key_id only.
 
 topic_relations   id, user_id, from_topic, to_topic, kind (text: 'broader_than',
                   'related_to', open to more), created_at, ended_at (null while it holds).
@@ -176,10 +186,10 @@ its Again grade and `recalled` for Hard, Good and Easy, with the grade in the pa
 ## The memory file
 
 One account's whole memory as one JSON document, what `brain export` writes and `brain import`
-reads back, see "Export and import" in `Brain/README.md`. It is **format 2**, and
+reads back, see "Export and import" in `Brain/README.md`. It is **format 3**, and
 `brain.memory_file.TABLES` is its definition.
 
-- **The document:** `format`, the integer 2; `exported_at`, when it was written, with a zone;
+- **The document:** `format`, the integer 3; `exported_at`, when it was written, with a zone;
   `account_id`; then one array per table, in this order: `topics`, `topic_relations`, `entities`,
   `events`, `items`, `item_subjects`, `item_relations`, `item_evidence`. Nothing else.
 - **Each row** holds every column of its table except the generated ones, the two `search` columns,
@@ -201,6 +211,8 @@ so a migration that adds either fails it until the format is decided again. An i
 file of a newer format than its own. Format 2 added `agent_key_id` to `events` and `items`, the
 mark of what came through an agent, `migrations/0010_through_an_agent.sql`; a format 1 file still
 imports, each of its rows read with a null `agent_key_id`, as the migration left every earlier row.
+Format 3 added `retired_at` and `retired_agent_key_id` to `topics`,
+`migrations/0011_retired_topics.sql`; a format 2 file still imports, every topic in it listed.
 
 ## What is computed, never stored
 

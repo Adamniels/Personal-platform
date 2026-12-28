@@ -28,13 +28,27 @@ against a fictional person's memory on every change, see "Evaluating".
   included, `409` for a second of something unique, and `422` for a body that does not parse or a
   request that breaks a rule. The rules live in `src/brain/topics.py` and `src/brain/entities.py`,
   the routes in `src/brain/subjects.py`.
-  - `GET /brain/api/topics`, every topic the user has, aliases included, by slug: `id`, `slug`,
-    `name`, `state` (`canonical` or `provisional`), `alias_of`, `resolves_to`, the topic it is read
-    as, and `created_at`.
+  - `GET /brain/api/topics`, every topic the user has, aliases included, by slug, a retired one
+    left out: `id`, `slug`, `name`, `state` (`canonical` or `provisional`), `alias_of`,
+    `resolves_to`, the topic it is read as, `created_at`, `retired_at` and `retired_agent_key_id`,
+    see below, and `in_use`, whether anything is about it: an item, active or inactive, a relation
+    that holds, an alias of it, or its being an alias.
+  - `GET /brain/api/topics/{id}` and `GET /brain/api/topics/slug/{slug}`, one topic, the same
+    fields, a retired one included, which says when it was retired.
   - `POST /brain/api/topics`, `{"name": ..., "slug": ...}`, a new canonical topic, `201`. A slug is
     lowercase letters, digits and hyphens, starting with a letter or digit, 1 to 80 characters;
     without one it is made from the name, lowercased with every other run of characters one hyphen.
-    One the user already has is `409`. A provisional topic is made only by an event.
+    One the user already has is `409`, unless its topic is retired: then that one comes back, with
+    its id and its own name, canonical, `201`, and nothing new is made. A provisional topic is made
+    only by an event.
+  - `POST /brain/api/topics/{id}/retire` retires a topic nothing is about, such as one a test made,
+    `204`: it is left out of every list and search of topics, Knowledge and the ask routes
+    included, and stays, with `retired_at`, read by its id or slug. Through an agent it is marked
+    with the key, `retired_agent_key_id`, written from the token. A topic in use is `409`, saying
+    what is about it. Whatever names its slug again brings the same topic back, in the state it
+    had: an event, an entry, a change to the vocabulary naming it, or `POST /brain/api/topics`.
+    The brain cannot see a feature's own data, so a Review card that still names the slug brings it
+    back with its next event, as it should.
   - `POST /brain/api/topics/{id}/promote` makes a provisional topic canonical.
   - `POST /brain/api/topics/{id}/same-as`, `{"target_id": ...}`, makes the topic an alias of a
     canonical one. Only `alias_of` changes: whatever names the alias keeps naming it and is read
@@ -363,8 +377,8 @@ it gets `403` naming the level. The levels are the columns of the owner's table 
 
 | Level    | Routes                                                                                     |
 | -------- | ------------------------------------------------------------------------------------------ |
-| `read`   | `GET /brain/api/search`, `GET /brain/api/items`, `GET /brain/api/items/{id}`, `GET /brain/api/items/{id}/versions`, `GET /brain/api/history`, `GET /brain/api/now`, `GET /brain/api/knowledge`, `POST /brain/api/ask/profile`, `GET /brain/api/topics`, `GET /brain/api/topic-relations`, `GET /brain/api/entities`, `GET /brain/api/events` |
-| `change` | `POST /brain/api/topics`, `POST /brain/api/topics/{id}/promote`, `.../same-as`, `.../separate`, `.../broader`, `.../related`, `POST /brain/api/topic-relations/{id}/end`, `POST /brain/api/entities`, `POST /brain/api/events` |
+| `read`   | `GET /brain/api/search`, `GET /brain/api/items`, `GET /brain/api/items/{id}`, `GET /brain/api/items/{id}/versions`, `GET /brain/api/history`, `GET /brain/api/now`, `GET /brain/api/knowledge`, `POST /brain/api/ask/profile`, `GET /brain/api/topics`, `GET /brain/api/topics/{id}`, `GET /brain/api/topics/slug/{slug}`, `GET /brain/api/topic-relations`, `GET /brain/api/entities`, `GET /brain/api/events` |
+| `change` | `POST /brain/api/topics`, `POST /brain/api/topics/{id}/promote`, `.../same-as`, `.../separate`, `.../broader`, `.../related`, `.../retire`, `POST /brain/api/topic-relations/{id}/end`, `POST /brain/api/entities`, `POST /brain/api/events` |
 | `everything` | `POST /brain/api/items`, `POST /brain/api/items/{id}/edit`, `.../replace`, `.../confirm`, `.../retire`, `.../restore` |
 
 Every other route names no level, so an agent token is no token there, at every level: an item's
@@ -389,6 +403,8 @@ new version carries it over from the one it supersedes, so the owner's later edi
 it, and an edit through another agent marks the new version with that key. Listing by a key also
 finds every later version of an entry it made a version of, so another key's edit hides nothing.
 Neither column can be changed: `brain_app` updates only an item's status.
+A topic retired through an agent, at `change`, carries `retired_agent_key_id` the same way, from
+the token, and keeps it when the topic comes back, `migrations/0011_retired_topics.sql`.
 `GET /brain/api/items?agent_key=<id>` and `GET /brain/api/events?agent_key=<id>` list what came through one key, to retire it should an
 agent have been fooled by something it read, and the item's page says "Came through an agent" with
 the key's id, whose name the brain cannot read: it lives in the core.
@@ -615,7 +631,10 @@ the topic routes, "Subjects" above:
   ends it. "Same as…" asks first, "Treat these as one topic?", and its button is primary, since
   Separate undoes it. Both ask for the other topic from the canonical ones only. An alias's address
   moves to its target's page. A provisional topic's page offers Promote in place of Edit, since only
-  a canonical topic carries a level, as "Topic vocabulary" in `docs/event-model.md` has it.
+  a canonical topic carries a level, as "Topic vocabulary" in `docs/event-model.md` has it. A topic
+  nothing is about, by its `in_use`, also offers "Retire topic", which asks "Retire <name>? Nothing
+  is about it. It comes back if anything names it again.", with Retire and Cancel, and goes back to
+  Knowledge, where it is no longer listed.
 - "Topics that arrived on their own", a card under the table when there are any, lists the
   provisional topics, which the brain makes when a feature sends an event about a topic it has not
   seen. Each is promoted, or treated as one of the canonical topics with the same question.
