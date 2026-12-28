@@ -6304,15 +6304,13 @@ def test_a_decision_is_headed_by_its_question(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
     """A decision is written as a question the owner can answer without having
-    read the code, and the feature's page heads it with that question. One
-    from a report without a question, as one stored before decisions had one,
-    is headed by what was chosen, as before."""
+    read the code, and the feature's page heads it with that question. A
+    report without one is refused, and its decision is not shown."""
     register_and_log_in(page, invite_code, base_url)
     project = _landed_feature(page, base_url, devflow_world, next_running=False)
 
     # 62's build hands back a report whose decision has no question. The form
-    # refuses it, so the card stops, and its report is kept as it came, as a
-    # report from before questions is.
+    # refuses it, so the card stops, and its report is kept as it came.
     before = {
         **_report(),
         "decisions": [
@@ -6346,24 +6344,17 @@ def test_a_decision_is_headed_by_its_question(
     decisions = wants.get_by_role("list", name="Decisions for you").get_by_role(
         "listitem"
     )
-    expect(decisions).to_have_count(2)
     # 61's, headed by its question; what was chosen is on its page.
+    expect(decisions).to_have_count(1)
     asked = decisions.nth(0)
     expect(asked).to_contain_text("#61 · Read the sub-issues")
     expect(asked).to_contain_text(ASKED)
     expect(asked).not_to_contain_text("Show it on every list")
-    # 62's, headed by what was chosen.
-    chosen = decisions.nth(1)
-    expect(chosen).to_contain_text("#62 · Show each feature")
-    expect(chosen).to_contain_text("Keep the cards in the order they were planned")
-    # Its page, headed the same.
-    chosen.get_by_role("link").click()
-    expect(
-        page.get_by_role(
-            "heading", name="Keep the cards in the order they were planned", level=1
-        )
-    ).to_be_visible()
-    page.go_back()
+    # 62's is not one for me: only the reports of builds and fixes that
+    # succeeded count, as the merge check counts them, and the form refused
+    # it. One stored before decisions had a question is headed by what was
+    # chosen, which feature.test.tsx shows, since no run can store one now.
+    expect(wants).not_to_contain_text("Keep the cards in the order they were planned")
     _look(page, "devflow-decision-question")
 
 
