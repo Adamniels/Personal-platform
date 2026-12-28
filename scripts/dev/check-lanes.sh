@@ -1,6 +1,6 @@
-# The lanes of .devflow/check.sh, sourced by it: its areas in two lanes that run at once when the
-# worker has the memory for both, and one after the other otherwise, after those it queues to run
-# alone first, each area's output kept whole.
+# The lanes of .devflow/check.sh, sourced by it: its areas in two lanes that run one after the other,
+# or at once when LANES_AT_ONCE=1 asks for it and the worker has the memory for both, after those it
+# queues to run alone first, each area's output kept whole.
 # Tested with fake areas by check-lanes.test.sh, which the scripts area runs.
 #
 #   lane_area <lane> <name> <command...>   queues an area in lane 0, 1 or 2, its command's status
@@ -8,11 +8,12 @@
 #                                          an area sees what an earlier one of its lane set; lane 0
 #                                          runs whole, alone, before lanes 1 and 2 start
 #   lanes_run                              runs the queued areas, and returns 1 when one failed;
-#                                          lanes_turn=1 before it runs them in turn whatever the
-#                                          memory
+#                                          lanes_turn=1 before it runs them in turn whatever
+#                                          LANES_AT_ONCE and the memory say
 #   lanes_stop                             ends every process the lanes started, for a trap
 #   lanes_memory                           the bytes of memory this machine may use
-#   lanes_at_once                          whether that is enough to run the lanes at once
+#   lanes_at_once                          whether LANES_AT_ONCE=1 asks for the lanes at once and the
+#                                          memory is enough for it
 #   lanes_pictures <folder>                empties the folder of pictures, once, before they part
 #
 # While the lanes run, a line is printed as each area starts and ends, and an area's own output,
@@ -23,18 +24,28 @@
 # failure stops neither: every area still runs. In turn, lane 1 runs whole, then lane 2. An area
 # runs with stdin from /dev/null.
 #
-# The memory is the worker's own limit, its cgroup's memory.max (v2) or memory.limit_in_bytes (v1),
-# under LANES_CGROUP, /sys/fs/cgroup by default, or the machine's memory in LANES_MEMINFO,
-# /proc/meminfo, when there is no limit, whichever is less. At least LANES_MIN_MEMORY bytes, 6 GiB
-# by default, runs the lanes at once; a worker with Dev flow's default of 2 GB runs them in turn.
-# Measured on 2026-12-14, on a worker of 8 processors: Dev flow's C# tests hold about 2 GiB and the
-# browser tests with the platform about 3.2 GiB, so the two side by side need more than 4 GiB.
+# The lanes run in turn unless LANES_AT_ONCE is 1, since a check must fail only when the work is
+# wrong. At once, on workers of 6 GiB and 8 processors at a load up to 33, the checks of #726 and
+# #750, on 2026-12-27 and 2026-12-28, failed twice each on tests the cards did not touch, Postgres
+# connections and page loads timing out and the browser crashing, so Dev flow stopped both, and
+# the same check in turn passed. Each such stop costs about an hour and holds back every card
+# after it; in turn a check takes about 3 minutes longer, 923 s against 754 s as measured on
+# 2026-12-14. LANES_AT_ONCE=1 is for a machine strong enough to run them side by side.
+#
+# With LANES_AT_ONCE=1 the memory is the second condition. It is the worker's own limit, its
+# cgroup's memory.max (v2) or memory.limit_in_bytes (v1), under LANES_CGROUP, /sys/fs/cgroup by
+# default, or the machine's memory in LANES_MEMINFO, /proc/meminfo, when there is no limit,
+# whichever is less. At least LANES_MIN_MEMORY bytes, 6 GiB by default, runs the lanes at once; a
+# worker with Dev flow's default of 2 GB runs them in turn. Measured on 2026-12-14, on a worker of
+# 8 processors: Dev flow's C# tests hold about 2 GiB and the browser tests with the platform about
+# 3.2 GiB, so the two side by side need more than 4 GiB.
 #
 # Needs bash, flock and ps, from util-linux and procps; Linux only, as the check is.
 
 LANES_CGROUP="${LANES_CGROUP:-/sys/fs/cgroup}"
 LANES_MEMINFO="${LANES_MEMINFO:-/proc/meminfo}"
 LANES_MIN_MEMORY="${LANES_MIN_MEMORY:-6442450944}"
+LANES_AT_ONCE="${LANES_AT_ONCE:-0}"
 
 lanes_queue=() lanes_of=() lanes_names=() lanes_pids=() lanes_summary="" lanes_dir="" lanes_turn=0
 
@@ -60,7 +71,7 @@ lanes_memory() {
   echo "${limit:-0}"
 }
 
-lanes_at_once() { [ "$(lanes_memory)" -ge "$LANES_MIN_MEMORY" ]; }
+lanes_at_once() { [ "$LANES_AT_ONCE" = 1 ] && [ "$(lanes_memory)" -ge "$LANES_MIN_MEMORY" ]; }
 
 lanes_pictures() {
   mkdir -p "$1" && rm -f "$1"/*.png
@@ -105,7 +116,7 @@ lanes_run() {
     lanes_pids=()
   fi
   if [ "$lanes_turn" != 1 ] && lanes_at_once; then
-    echo "=== the lanes run at once: $(( $(lanes_memory) / 1048576 )) MiB of memory, at least $(( LANES_MIN_MEMORY / 1048576 )) runs them at once"
+    echo "=== the lanes run at once: LANES_AT_ONCE is 1, and $(( $(lanes_memory) / 1048576 )) MiB of memory, at least $(( LANES_MIN_MEMORY / 1048576 )) runs them at once"
     for lane in 1 2; do
       lane_go "$lane" &
       lanes_pids+=("$!")
@@ -114,6 +125,8 @@ lanes_run() {
   else
     if [ "$lanes_turn" = 1 ]; then
       echo "=== the lanes run in turn, as lanes_turn says"
+    elif [ "$LANES_AT_ONCE" != 1 ]; then
+      echo "=== the lanes run in turn: LANES_AT_ONCE is not 1, since at once a busy worker failed areas that pass in turn"
     else
       echo "=== the lanes run in turn: $(( $(lanes_memory) / 1048576 )) MiB of memory, under the $(( LANES_MIN_MEMORY / 1048576 )) that runs them at once"
     fi

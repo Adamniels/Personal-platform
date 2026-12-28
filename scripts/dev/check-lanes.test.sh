@@ -7,8 +7,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-# The threshold is check-lanes.sh's own, whatever the shell that runs the scripts area set.
-unset LANES_MIN_MEMORY
+# The threshold and the choice are check-lanes.sh's own, whatever the shell that runs the scripts
+# area set.
+unset LANES_MIN_MEMORY LANES_AT_ONCE
 pass=0 fail=0
 check() { # name, condition result[, what came out]
   if [ "$2" = 0 ]; then
@@ -71,16 +72,25 @@ fresh() { rm -rf "$T" && mkdir -p "$T"; }
 
 memory $((6 * GiB))
 fresh
-lanes ". '$tmp/areas.sh'; lane_area 1 one meet one two; lane_area 2 two meet two one; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
-check "the long areas run at once" \
+lanes ". '$tmp/areas.sh'; lane_area 1 a1 alone a1; lane_area 2 b1 alone b1; lane_area 1 a2 alone a2; lane_area 2 b2 alone b2; lanes_run; echo \"rc=\$?\""
+check "the lanes run in turn by default" \
+  $(grep -q '^rc=0$' "$tmp/out" && [ "$(tr '\n' ' ' < "$T/order")" = "a1 a2 b1 b2 " ] \
+    && grep -q 'run in turn: LANES_AT_ONCE is not 1' "$tmp/out"; echo $?) \
+  "$(cat "$tmp/out"; cat "$T/order" 2> /dev/null)"
+
+memory $((6 * GiB))
+fresh
+lanes "export LANES_AT_ONCE=1; . '$tmp/areas.sh'; lane_area 1 one meet one two; lane_area 2 two meet two one; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+check "the lanes run at once when asked" \
   $([ "$rc" = 0 ] && grep -q '^rc=0$' "$tmp/out" && grep -q '^one met two$' "$tmp/out" && grep -q '^two met one$' "$tmp/out" \
     && grep -q '^ok one (' "$tmp/out" && grep -q '^ok two (' "$tmp/out" && grep -q 'run at once' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
 
 memory $((6 * GiB - 1))
 fresh
-lanes ". '$tmp/areas.sh'; lane_area 1 a1 alone a1; lane_area 2 b1 alone b1; lane_area 1 a2 alone a2; lane_area 2 b2 alone b2; lanes_run; echo \"rc=\$?\""
-check "little memory runs them in turn" \
-  $(grep -q '^rc=0$' "$tmp/out" && [ "$(tr '\n' ' ' < "$T/order")" = "a1 a2 b1 b2 " ] && grep -q 'run in turn' "$tmp/out"; echo $?) \
+lanes "export LANES_AT_ONCE=1; . '$tmp/areas.sh'; lane_area 1 a1 alone a1; lane_area 2 b1 alone b1; lane_area 1 a2 alone a2; lane_area 2 b2 alone b2; lanes_run; echo \"rc=\$?\""
+check "little memory runs them in turn, even when asked to run at once" \
+  $(grep -q '^rc=0$' "$tmp/out" && [ "$(tr '\n' ' ' < "$T/order")" = "a1 a2 b1 b2 " ] \
+    && grep -q 'run in turn: [0-9]* MiB of memory, under' "$tmp/out"; echo $?) \
   "$(cat "$tmp/out"; cat "$T/order" 2> /dev/null)"
 
 memory $((8 * GiB))
@@ -93,7 +103,7 @@ check "one failing area fails the check and stops no other" \
 # --- The output --------------------------------------------------------------------------------
 memory $((8 * GiB))
 fresh
-lanes ". '$tmp/areas.sh'; lane_area 1 loud talk loud 150; lane_area 2 quiet talk quiet 150; lane_area 2 last passes last; lanes_run"
+lanes "export LANES_AT_ONCE=1; . '$tmp/areas.sh'; lane_area 1 loud talk loud 150; lane_area 2 quiet talk quiet 150; lane_area 2 last passes last; lanes_run"
 # whole <name> <heading>: the heading, then exactly the area's own lines, one after the other.
 whole() {
   awk -v h="$2" -v n="$1" '
@@ -125,7 +135,7 @@ EOF
 memory $((8 * GiB))
 fresh
 mkdir -p "$T/shots" && touch "$T/shots/stale-desktop.png"
-lanes ". '$tmp/areas.sh'; lanes_pictures \"\$T/shots\"; lane_area 1 dotnet passes dotnet; lane_area 2 e2e suite; lanes_run"
+lanes "export LANES_AT_ONCE=1; . '$tmp/areas.sh'; lanes_pictures \"\$T/shots\"; lane_area 1 dotnet passes dotnet; lane_area 2 e2e suite; lanes_run"
 emptied="$(sed -n '/^e2e_area() {/,/^}/p' "$repo/.devflow/check.sh" | grep -c 'screenshots')"
 before="$(grep -n 'lanes_pictures e2e/screenshots' "$repo/.devflow/check.sh" | head -n 1 | cut -d: -f1)"
 runs="$(grep -n '^lanes_run' "$repo/.devflow/check.sh" | head -n 1 | cut -d: -f1)"
@@ -142,6 +152,7 @@ fresh
 mark="$((RANDOM + 40000))"
 cat > "$tmp/stopped.sh" << EOF
 set -uo pipefail
+export LANES_AT_ONCE=1
 . '$here/check-lanes.sh'
 trap lanes_stop EXIT
 trap 'exit 1' INT TERM
@@ -174,7 +185,7 @@ after_first() {
 EOF
 memory $((8 * GiB))
 fresh
-lanes ". '$tmp/areas.sh'; lane_area 0 first first; lane_area 1 one after_first one two; lane_area 2 two after_first two one; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+lanes "export LANES_AT_ONCE=1; . '$tmp/areas.sh'; lane_area 0 first first; lane_area 1 one after_first one two; lane_area 2 two after_first two one; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
 check "an area queued first ends before any lane starts" \
   $(grep -q '^rc=0$' "$tmp/out" && grep -q '^one met two$' "$tmp/out" && grep -q '^two met one$' "$tmp/out" \
     && grep -q 'run at once' "$tmp/out" && [ "$(grep '^ok ' "$tmp/out" | cut -d' ' -f2 | tr '\n' ' ')" = "first one two " ] \
@@ -182,7 +193,7 @@ check "an area queued first ends before any lane starts" \
 
 memory $((8 * GiB))
 fresh
-lanes ". '$tmp/areas.sh'; lane_area 0 bad fails bad; lane_area 1 one meet one two; lane_area 2 two meet two one; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+lanes "export LANES_AT_ONCE=1; . '$tmp/areas.sh'; lane_area 0 bad fails bad; lane_area 1 one meet one two; lane_area 2 two meet two one; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
 last_heading="$(grep '^=== ' "$tmp/out" | tail -n 1)"
 check "an area queued first that fails stops no other" \
   $(grep -q '^rc=1$' "$tmp/out" && grep -q '^one met two$' "$tmp/out" && grep -q '^two met one$' "$tmp/out" \
