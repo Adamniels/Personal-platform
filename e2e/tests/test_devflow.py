@@ -23,6 +23,7 @@ from conftest import (
     expect_page_count,
     fake_check,
     link_github,
+    open_home,
     press_part,
     register_and_log_in,
     registered,
@@ -810,7 +811,7 @@ def test_the_nav_shows_the_number_when_something_waits(
     _stopped_project(page, base_url, devflow_world, project)
     _forget_attention(page)
 
-    page.goto("/")
+    open_home(page)
 
     # The stopped project waits for you, so its number rather than the dot.
     link = _devflow_link(page)
@@ -2129,7 +2130,7 @@ def test_dev_flow_tells_me_when_my_claude_login_is_due(
 
     # Home's Needs you and the nav's dot say it too.
     _forget_attention(page)
-    page.goto("/")
+    open_home(page)
     card = page.get_by_role("article").filter(
         has=page.get_by_role("heading", name="Needs you", level=2)
     )

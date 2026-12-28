@@ -278,6 +278,19 @@ def register_and_log_in(page: Page, invite_code: str, base_url: str) -> str:
     return email
 
 
+def open_home(page: Page, tries: int = 10) -> None:
+    """Opens Home, and again while a feature's piece of it says it could not
+    be reached. The core gives each feature about half a second, see "What a
+    feature exposes for the front page" in Core/docs/core-architecture.md, and
+    with the whole suite running at once on a worker a service misses it now
+    and then, a placeholder the page never replaces. After `tries` the page is
+    left as it is, so the test's own expectations say what is missing."""
+    for _ in range(tries):
+        page.goto("/")
+        if page.get_by_text("could not be reached").count() == 0:
+            return
+
+
 def sections(page: Page, label: str) -> Locator:
     """The control that picks among a page's tabs named `label`: the tab list,
     or, on phone when there are more than five tabs, the select `Tabs` shows
