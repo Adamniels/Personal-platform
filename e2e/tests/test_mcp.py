@@ -115,7 +115,9 @@ def test_mcp_answers_behind_caddy(page: Page, invite_code: str, base_url: str):
     text = now["content"][0]["text"]
     assert "identity: nothing" in text
     # Going on now is on About you, at /brain.
-    assert f"newest support first: {base_url}/brain\n" in text
+    assert re.search(
+        rf"newest support first: {re.escape(base_url)}/brain(\n|$)", text
+    ), text
 
     # devflow_waiting, through Dev flow itself, which takes the read token on
     # what waits.

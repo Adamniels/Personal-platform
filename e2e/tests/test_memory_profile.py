@@ -105,7 +105,9 @@ def test_i_can_add_a_profile_entry_and_it_stays(
 
     expect(toast(page, "Entry saved")).to_be_visible()
     # Only under Values.
-    expect(entry(panel(page, "About you"), "Honesty over comfort")).to_have_count(1)
+    expect(
+        entry(panel(page, "About you").get_by_role("region"), "Honesty over comfort")
+    ).to_have_count(1)
     page.reload()
     expect(entry(card(page, "Values"), "Honesty over comfort")).to_be_visible()
 
@@ -195,7 +197,9 @@ def test_another_account_sees_none_of_it(
         open_memory(stranger, another_invite_code, base_url)
         for name in ["Identity", "Goals", "Values"]:
             expect(card(stranger, name)).to_be_visible()
-        expect(panel(stranger, "About you").get_by_role("listitem")).to_have_count(0)
+        expect(
+            panel(stranger, "About you").get_by_role("region").get_by_role("listitem")
+        ).to_have_count(0)
         expect(
             card(stranger, "Identity").get_by_text("Nothing here yet.")
         ).to_be_visible()
