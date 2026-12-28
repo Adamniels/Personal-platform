@@ -65,8 +65,8 @@ def add_now(
     page: Page, text: str, topic: str | None = None, named: str | None = None
 ) -> None:
     panel = now(page)
-    panel.get_by_role("button", name="Add", exact=True).click()
-    form = panel.get_by_role("form", name="Add what is going on")
+    panel.get_by_role("button", name="+ Add", exact=True).click()
+    form = panel.get_by_role("form", name="Add to memory")
     form.get_by_label("What is going on").fill(text)
     if topic:
         form.get_by_label("Topic", exact=True).select_option(label=topic)
@@ -87,8 +87,9 @@ def add_happened(
     named: str | None = None,
 ) -> None:
     panel = history(page)
-    panel.get_by_role("button", name="Add what happened", exact=True).click()
-    form = panel.get_by_role("form", name="Add what happened")
+    panel.get_by_role("button", name="Add", exact=True).click()
+    form = panel.get_by_role("form", name="Add to memory")
+    expect(form.get_by_role("radio", name="Happened")).to_be_checked()
     form.get_by_label("What happened").fill(text)
     if year:
         form.get_by_label("Precision").select_option(label="Year")
@@ -108,8 +109,9 @@ def add_decision(
     page: Page, what: str, why: str, rejected: list[str] | None = None
 ) -> None:
     panel = history(page)
-    panel.get_by_role("button", name="Add decision", exact=True).click()
-    form = panel.get_by_role("form", name="Add decision")
+    panel.get_by_role("button", name="Add", exact=True).click()
+    form = panel.get_by_role("form", name="Add to memory")
+    form.get_by_role("radio", name="Decision").check()
     form.get_by_label("What was decided").fill(what)
     form.get_by_label("Why", exact=True).fill(why)
     options = form.get_by_role("group", name="What was rejected")
@@ -332,7 +334,8 @@ def test_going_on_now_and_history_pass_the_accessibility_check(
     assert violations(page) == []
     capture(page, f"memory-history-{theme}")
 
-    history(page).get_by_role("button", name="Add decision", exact=True).click()
+    history(page).get_by_role("button", name="Add", exact=True).click()
+    history(page).get_by_role("radio", name="Decision").check()
     rested(page)
     assert violations(page) == []
     capture(page, f"memory-history-adding-{theme}")

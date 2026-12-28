@@ -2,7 +2,7 @@
 // retired one back, and mark a decision as contradicting another and take that back. Correcting
 // and retiring use Profile's form, dialog and toasts, with the same words. Nothing here deletes
 // anything: a retired item stays, and purging is a terminal command, "Purging" in Brain/README.md.
-import { Button, Dialog, Select, useToast } from "@platform/ui";
+import { Button, Select, useToast } from "@platform/ui";
 import {
 	type FormEvent,
 	type RefObject,
@@ -17,6 +17,7 @@ import {
 	useRetireEntry,
 } from "../entries/entries";
 import { EntryForm } from "../entries/entry-form";
+import { RetireDialog } from "../entries/entry-list";
 import section from "../entries/section.module.css";
 import { itemPath } from "./everything-paths";
 import page from "./item-page.module.css";
@@ -161,21 +162,14 @@ export function ItemActions({
 				</div>
 			) : null}
 			{open === "retire" ? (
-				<Dialog
-					open
-					title="Retire this entry?"
-					confirmLabel="Retire entry"
-					kind="destructive"
+				<RetireDialog
 					onConfirm={() =>
 						retireItem()
 							// A failure has raised its toast already.
 							.catch(() => setOpen(null))
 					}
 					onCancel={() => setOpen(null)}
-				>
-					It stops being used. It stays in Everything, where you can bring it
-					back.
-				</Dialog>
+				/>
 			) : null}
 		</>
 	);

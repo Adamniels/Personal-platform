@@ -11,6 +11,7 @@ import { createClient } from "../api/client";
 import { App } from "../app";
 import { Providers } from "../providers";
 import { fakeBrain } from "../test/fake-brain";
+import { choose } from "../test/menu";
 
 afterEach(cleanup);
 
@@ -65,7 +66,7 @@ describe("adding a rule", () => {
 		const rules = openRules(brain);
 
 		fireEvent.click(await rules.findByRole("button", { name: "Add rule" }));
-		const form = within(rules.getByRole("form", { name: "Add rule" }));
+		const form = within(rules.getByRole("form", { name: "Add to memory" }));
 		fireEvent.click(form.getByRole("button", { name: "Save" }));
 		expect(form.getByText("Error: Write the rule first")).toBeTruthy();
 		expect(brain.changes()).toEqual([]);
@@ -84,7 +85,7 @@ describe("adding a rule", () => {
 			},
 		]);
 		await waitFor(() =>
-			expect(rules.queryByRole("form", { name: "Add rule" })).toBeNull(),
+			expect(rules.queryByRole("form", { name: "Add to memory" })).toBeNull(),
 		);
 	});
 });
@@ -95,14 +96,14 @@ describe("correcting a rule", () => {
 		const rule = brain.add("rule", "Answer in English");
 		const rules = openRules(brain);
 
-		fireEvent.click(await rules.findByRole("button", { name: "Edit" }));
+		await choose(rules, "Edit");
 		const field = rules.getByLabelText("Rule") as HTMLTextAreaElement;
 		expect(field.value).toBe("Answer in English");
 		fireEvent.click(rules.getByRole("button", { name: "Save" }));
 		await waitFor(() => expect(rules.queryByLabelText("Rule")).toBeNull());
 		expect(brain.changes()).toEqual([]);
 
-		fireEvent.click(rules.getByRole("button", { name: "Edit" }));
+		await choose(rules, "Edit");
 		fireEvent.change(rules.getByLabelText("Rule"), {
 			target: { value: "Answer in English, always" },
 		});

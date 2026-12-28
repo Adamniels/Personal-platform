@@ -1,0 +1,72 @@
+/* The add form's choice of what it is: a row a kind, its radio, then its
+ * name over its line, the whole row the target, as "Checkbox" in section 4
+ * of design/DESIGN.md has a row. */
+
+.kinds {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+/* The caption style, as a field's label. */
+.legend {
+	margin-bottom: var(--space-1);
+	padding: 0;
+	color: var(--text-2);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+	font-weight: 500;
+}
+
+.kind {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	min-height: var(--row-h);
+	padding: 6px 12px;
+	border-radius: var(--radius-md);
+	cursor: pointer;
+}
+
+.kind:hover {
+	background: var(--surface-2);
+}
+
+.kind:has(input:checked) {
+	background: var(--surface-2);
+}
+
+.kind input {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	margin: 3px 0 0;
+	accent-color: var(--info);
+}
+
+.words {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.name {
+	color: var(--text);
+	font-weight: 500;
+}
+
+.line,
+.only {
+	color: var(--text-2);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+	overflow-wrap: anywhere;
+}
+
+.only {
+	margin: 0;
+}

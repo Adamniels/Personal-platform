@@ -12,9 +12,9 @@ import { Rules } from "./rules/rules";
 import { pageAt, type Section, sectionAt } from "./sections";
 import { TimelineSection } from "./timeline/timeline";
 
-/** The line about the memory centre, on its first page and nowhere else. */
-const ABOUT_LEDE =
-	"What the platform and its agents believe about you. Correct anything that is wrong.";
+/** The sections that draw their own header, since its Add opens a form of
+ * theirs. */
+const OWN_HEADER: ReadonlySet<string> = new Set(["about", "rules", "history"]);
 
 /** The memory centre's frame: the section the address names, starting with
  * its header, its name in the menu, and its content. The menu is the way
@@ -36,11 +36,8 @@ export function App() {
 				<NotFound />
 			) : (
 				<>
-					{under ? null : (
-						<MemoryHeader
-							title={current.label}
-							lede={current.key === "about" ? ABOUT_LEDE : undefined}
-						/>
+					{under || OWN_HEADER.has(current.key) ? null : (
+						<MemoryHeader title={current.label} />
 					)}
 					<SectionView section={current} />
 				</>

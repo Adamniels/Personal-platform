@@ -2,51 +2,28 @@
 // work with him, read from the top in three parts, each category saying what it is for. The
 // profile is the owner's own, as "Authority follows the store, not the source" in
 // Brain/docs/trust-model.md has it, so a profile entry is entered by hand and takes no subjects;
-// what is going on now is the owner's active states, src/now/.
-import { Button, Card, EmptyState, Select, useToast } from "@platform/ui";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { useAddEntry, useEntries } from "../entries/entries";
+// what is going on now is the owner's active states, src/now/. Its one primary button, Add, opens
+// the add form, src/entries/add-form.tsx, which asks first what it is; a category's "+ Add" opens
+// the same form, in the category's row, with the kind and the category chosen.
+import { Button, Card, EmptyState } from "@platform/ui";
+import { type ReactNode, useId, useState } from "react";
+import { AddForm, EVERY_KIND } from "../entries/add-form";
+import { useEntries } from "../entries/entries";
 import styles from "../entries/entries.module.css";
-import { EntryForm } from "../entries/entry-form";
 import { EntryList } from "../entries/entry-list";
 import section from "../entries/section.module.css";
 import { Link } from "../link";
-import { AddStateForm, NowEntries } from "../now/now";
+import { NowEntries } from "../now/now";
 import { useNow } from "../now/queries";
+import { MemoryHeader } from "../page-header";
+import { CATEGORIES, type CategoryKey } from "./categories";
 import layout from "./profile.module.css";
 
-/** The profile's categories, in the order they are read, each with the line
- * that says what it is for. */
-export const CATEGORIES = [
-	{
-		key: "identity",
-		label: "Identity",
-		line: "Facts about you that rarely change.",
-	},
-	{ key: "goals", label: "Goals", line: "Where you are heading." },
-	{
-		key: "values",
-		label: "Values",
-		line: "What you choose when two good things pull apart.",
-	},
-	{
-		key: "interests",
-		label: "Interests",
-		line: "What you like to spend time on.",
-	},
-	{
-		key: "preferences",
-		label: "Preferences",
-		line: "How you want things written and built.",
-	},
-	{
-		key: "working_style",
-		label: "How you work",
-		line: "How you plan, build and learn.",
-	},
-] as const;
+/** The line about the memory centre, on its first page and nowhere else. */
+export const ABOUT_LEDE =
+	"What the platform and its agents believe about you. Correct anything that is wrong.";
 
-type CategoryKey = (typeof CATEGORIES)[number]["key"];
+export { CATEGORIES };
 
 /** Going on now, About you's one category that is not the profile's: the
  * active states. */
@@ -104,17 +81,32 @@ function anchor(key: Key): string {
 }
 
 export function AboutYou() {
+	const [adding, setAdding] = useState<Adding>(null);
+	return (
+		<>
+			<MemoryHeader
+				title="About you"
+				lede={ABOUT_LEDE}
+				actions={
+					<Button kind="primary" onClick={() => setAdding("page")}>
+						Add
+					</Button>
+				}
+			/>
+			<Content adding={adding} setAdding={setAdding} />
+		</>
+	);
+}
+
+function Content({
+	adding,
+	setAdding,
+}: {
+	adding: Adding;
+	setAdding: (adding: Adding) => void;
+}) {
 	const entries = useEntries("profile");
 	const now = useNow();
-	const add = useAddEntry();
-	const toast = useToast();
-	const [adding, setAdding] = useState<Adding>(null);
-
-	async function save(category: string, content: string) {
-		await add.mutateAsync({ kind: "profile", category, content });
-		setAdding(null);
-		toast.success("Entry saved");
-	}
 
 	if (entries.isPending || now.isPending) {
 		return <p className={styles.none}>Loading what is known about you…</p>;
@@ -136,6 +128,11 @@ export function AboutYou() {
 
 	return (
 		<div className={section.section}>
+			{adding === "page" ? (
+				<div className={`${section.panel} ${section.form}`}>
+					<AddForm kinds={EVERY_KIND} kind="about" focusKind onClose={close} />
+				</div>
+			) : null}
 			<div className={section.toolbar}>
 				<nav className={layout.jumps} aria-label="Categories">
 					<ul>
@@ -149,15 +146,7 @@ export function AboutYou() {
 						))}
 					</ul>
 				</nav>
-				<Button kind="primary" onClick={() => setAdding("page")}>
-					Add entry
-				</Button>
 			</div>
-			{adding === "page" ? (
-				<div className={`${section.panel} ${section.form}`}>
-					<AddEntryForm onSave={save} onCancel={close} />
-				</div>
-			) : null}
 			{PARTS.map((part) => (
 				<Card
 					key={part.title}
@@ -180,16 +169,12 @@ export function AboutYou() {
 								adding={adding === key}
 								onAdd={() => setAdding(key)}
 								form={
-									key === "now" ? (
-										<AddStateForm onClose={close} />
-									) : (
-										<EntryForm
-											label="New entry"
-											emptyError="Write the entry first"
-											onSave={(content) => save(key, content)}
-											onCancel={close}
-										/>
-									)
+									<AddForm
+										kinds={EVERY_KIND}
+										kind={key === "now" ? "now" : "about"}
+										category={key === "now" ? undefined : key}
+										onClose={close}
+									/>
 								}
 							>
 								{key === "now" ? (
@@ -254,63 +239,11 @@ function CategoryRow({
 				) : (
 					<div>
 						<Button kind="ghost" onClick={onAdd}>
-							Add
+							+ Add
 						</Button>
 					</div>
 				)}
 			</div>
 		</section>
-	);
-}
-
-/** The page's own add form, which asks for the category first. */
-function AddEntryForm({
-	onSave,
-	onCancel,
-}: {
-	onSave: (category: string, content: string) => Promise<unknown>;
-	onCancel: () => void;
-}) {
-	const [category, setCategory] = useState("");
-	const [error, setError] = useState<string | undefined>();
-	const select = useRef<HTMLSelectElement>(null);
-
-	useEffect(() => {
-		select.current?.focus();
-	}, []);
-
-	return (
-		<EntryForm
-			name="Add entry"
-			label="New entry"
-			emptyError="Write the entry first"
-			focusText={false}
-			validate={() => {
-				setError(category === "" ? "Choose a category" : undefined);
-				return category !== "";
-			}}
-			onSave={(content) => onSave(category, content)}
-			onCancel={onCancel}
-		>
-			<Select
-				ref={select}
-				label="Category"
-				value={category}
-				error={error}
-				onChange={(event) => {
-					setCategory(event.target.value);
-					setError(undefined);
-				}}
-			>
-				<option value="" disabled>
-					Choose a category
-				</option>
-				{CATEGORIES.map(({ key, label }) => (
-					<option key={key} value={key}>
-						{label}
-					</option>
-				))}
-			</Select>
-		</EntryForm>
 	);
 }

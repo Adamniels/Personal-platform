@@ -186,8 +186,8 @@ def test_going_on_now_is_on_about_you(page: Page, invite_code: str, base_url: st
     expect(part(page, "Right now").get_by_role("region")).to_have_count(1)
 
     # A state added there shows under Right now, confirmed today.
-    now.get_by_role("button", name="Add", exact=True).click()
-    form = now.get_by_role("form", name="Add what is going on")
+    now.get_by_role("button", name="+ Add", exact=True).click()
+    form = now.get_by_role("form", name="Add to memory")
     form.get_by_label("What is going on").fill("Writing the memory centre's About you")
     form.get_by_role("button", name="Save", exact=True).click()
     expect(form).to_be_hidden()

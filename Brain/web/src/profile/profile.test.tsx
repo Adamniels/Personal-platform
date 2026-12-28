@@ -11,6 +11,7 @@ import { createClient } from "../api/client";
 import { App } from "../app";
 import { Providers } from "../providers";
 import { fakeBrain } from "../test/fake-brain";
+import { choose, ENTRY_MENU } from "../test/menu";
 
 afterEach(cleanup);
 
@@ -144,8 +145,8 @@ describe("about you groups the categories", () => {
 		openAboutYou(brain);
 		await category("Values");
 
-		fireEvent.click(screen.getByRole("button", { name: "Add entry" }));
-		const form = within(screen.getByRole("form", { name: "Add entry" }));
+		fireEvent.click(screen.getByRole("button", { name: "Add" }));
+		const form = within(screen.getByRole("form", { name: "Add to memory" }));
 		const select = form.getByLabelText("Category") as HTMLSelectElement;
 		expect([...select.options].map((option) => option.text)).toEqual([
 			"Choose a category",
@@ -186,7 +187,7 @@ describe("adding needs text, and reports the server's refusal", () => {
 		openAboutYou(brain);
 
 		const values = within(await category("Values"));
-		fireEvent.click(values.getByRole("button", { name: "Add" }));
+		fireEvent.click(values.getByRole("button", { name: "+ Add" }));
 		fireEvent.change(values.getByLabelText("New entry"), {
 			target: { value: "   " },
 		});
@@ -204,7 +205,7 @@ describe("adding needs text, and reports the server's refusal", () => {
 		openAboutYou(brain);
 
 		const values = within(await category("Values"));
-		fireEvent.click(values.getByRole("button", { name: "Add" }));
+		fireEvent.click(values.getByRole("button", { name: "+ Add" }));
 		fireEvent.change(values.getByLabelText("New entry"), {
 			target: { value: "Too long, as the server sees it" },
 		});
@@ -236,8 +237,8 @@ describe("adding needs text, and reports the server's refusal", () => {
 		openAboutYou(brain);
 		await category("Values");
 
-		fireEvent.click(screen.getByRole("button", { name: "Add entry" }));
-		const form = within(screen.getByRole("form", { name: "Add entry" }));
+		fireEvent.click(screen.getByRole("button", { name: "Add" }));
+		const form = within(screen.getByRole("form", { name: "Add to memory" }));
 		fireEvent.change(form.getByLabelText("New entry"), {
 			target: { value: "Rust and systems" },
 		});
@@ -266,7 +267,7 @@ describe("editing shows the current text, and saving nothing new is not sent", (
 		openAboutYou(brain);
 
 		const values = within(await category("Values"));
-		fireEvent.click(await values.findByRole("button", { name: "Edit" }));
+		await choose(values, "Edit");
 
 		const field = values.getByLabelText("Entry") as HTMLTextAreaElement;
 		expect(field.value).toBe("Honesty over comfort");
@@ -278,7 +279,7 @@ describe("editing shows the current text, and saving nothing new is not sent", (
 		openAboutYou(brain);
 
 		const values = within(await category("Values"));
-		fireEvent.click(await values.findByRole("button", { name: "Edit" }));
+		await choose(values, "Edit");
 		fireEvent.change(values.getByLabelText("Entry"), {
 			target: { value: "  Honesty over comfort " },
 		});
@@ -295,7 +296,7 @@ describe("editing shows the current text, and saving nothing new is not sent", (
 		openAboutYou(brain);
 
 		const values = within(await category("Values"));
-		fireEvent.click(await values.findByRole("button", { name: "Edit" }));
+		await choose(values, "Edit");
 		fireEvent.change(values.getByLabelText("Entry"), {
 			target: { value: "Honesty, kindly" },
 		});
@@ -322,18 +323,18 @@ describe("an entry's earlier versions", () => {
 		openAboutYou(brain);
 
 		const values = within(await category("Values"));
-		const [edited, plain] = values.getAllByRole("listitem");
+		const [edited, plain] = values.getAllByRole("listitem") as [
+			HTMLElement,
+			HTMLElement,
+		];
+		fireEvent.click(within(plain).getByRole("button", { name: ENTRY_MENU }));
 		expect(
-			within(plain as HTMLElement).queryByRole("button", {
-				name: "Earlier versions",
-			}),
-		).toBeNull();
-		const open = within(edited as HTMLElement).getByRole("button", {
-			name: "Earlier versions",
-		});
-		expect(open.getAttribute("aria-expanded")).toBe("false");
+			within(plain)
+				.getAllByRole("menuitem")
+				.map((item) => item.textContent),
+		).toEqual(["Edit", "Retire"]);
 
-		fireEvent.click(open);
+		await choose(within(edited), "Earlier versions");
 
 		const list = within(
 			await values.findByRole("list", { name: "Earlier versions" }),
@@ -347,24 +348,27 @@ describe("an entry's earlier versions", () => {
 		expect(date?.textContent).toMatch(
 			/^\d{1,2} [A-Z][a-z]{2,3} 2026, \d{2}:\d{2}$/,
 		);
-		expect(open.getAttribute("aria-expanded")).toBe("true");
+
+		// The same item hides them again.
+		await choose(within(edited), "Hide earlier versions");
+		expect(values.queryByRole("list", { name: "Earlier versions" })).toBeNull();
 	});
 });
 
 describe("after correcting, focus is back on the entry", () => {
-	test("on its Edit button, after Save and after Cancel", async () => {
+	test("on its menu button, after Save and after Cancel", async () => {
 		const brain = fakeBrain();
 		brain.add("profile", "Honesty over comfort", "values");
 		openAboutYou(brain);
 
 		const values = within(await category("Values"));
-		fireEvent.click(await values.findByRole("button", { name: "Edit" }));
+		await choose(values, "Edit");
 		fireEvent.click(values.getByRole("button", { name: "Cancel" }));
 		expect(document.activeElement).toBe(
-			values.getByRole("button", { name: "Edit" }),
+			values.getByRole("button", { name: ENTRY_MENU }),
 		);
 
-		fireEvent.click(values.getByRole("button", { name: "Edit" }));
+		await choose(values, "Edit");
 		fireEvent.change(values.getByLabelText("Entry"), {
 			target: { value: "Honesty, kindly" },
 		});
@@ -373,7 +377,7 @@ describe("after correcting, focus is back on the entry", () => {
 		await values.findByText("Honesty, kindly");
 		await waitFor(() =>
 			expect(document.activeElement).toBe(
-				values.getByRole("button", { name: "Edit" }),
+				values.getByRole("button", { name: ENTRY_MENU }),
 			),
 		);
 	});
