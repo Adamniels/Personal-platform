@@ -32,10 +32,12 @@
 	overflow-wrap: anywhere;
 }
 
-/* Where it came from, then its subject, side by side, wrapping when the row
- * is too narrow. */
+/* Where it came from, then its subject and the Agent badge, side by side,
+ * wrapping when the row is too narrow. */
 .detail {
-	display: inline-flex;
+	display: flex;
+	margin: 0;
+	color: var(--text-2);
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--space-1) var(--space-2);
@@ -67,11 +69,10 @@
 }
 
 /* An event's technical details, folded under its line: the summary in the
- * link colour, the facts as name and value, a name over its value on a
- * narrow row. */
+ * link colour, the facts as name and value. The body around it spaces it
+ * from the line above. */
 .details {
 	min-width: 0;
-	margin-top: var(--space-2);
 }
 
 .summary {

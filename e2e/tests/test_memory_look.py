@@ -157,9 +157,9 @@ def stage_now(page: Page) -> None:
     )
 
 
-def stage_timeline(page: Page) -> None:
+def stage_activity(page: Page) -> None:
     """An entry entered, corrected and retired, and two events a feature
-    sends, as the Timeline's own test stages it."""
+    sends, as Activity's own test stages it."""
     made = call(
         page,
         "POST",
@@ -248,7 +248,7 @@ def test_a_panel_has_the_card_padding(
 ):
     open_memory(page, invite_code, base_url)
     stage_rules(page)
-    stage_timeline(page)
+    stage_activity(page)
 
     def check(surface: Locator, where: str) -> None:
         look = style(surface)
@@ -267,11 +267,11 @@ def test_a_panel_has_the_card_padding(
     expect(rows(rules)).to_have_count(2)
     check(rules, "Rules")
 
-    # A day's list on the Timeline is a panel as well.
-    page.goto("/brain/timeline")
-    day = entry_list(panel(page, "Timeline"))
+    # A day's list in Activity is a panel as well.
+    page.goto("/brain/activity")
+    day = entry_list(panel(page, "Activity"))
     expect(rows(day).first).to_be_visible()
-    check(day, "Timeline")
+    check(day, "Activity")
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -447,12 +447,12 @@ def test_the_frame_and_first_sections_follow_the_look(
     stage_profile(page)
     stage_rules(page)
     stage_now(page)
-    stage_timeline(page)
+    stage_activity(page)
 
     for name, path in [
         ("About you", "/brain"),
         ("Rules", "/brain/rules"),
-        ("Timeline", "/brain/timeline"),
+        ("Activity", "/brain/activity"),
     ]:
         page.goto(path)
         expect(page.locator("html")).to_have_attribute("data-theme", theme)

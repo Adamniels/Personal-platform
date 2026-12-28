@@ -31,8 +31,8 @@ SECTIONS = [
     ("Knowledge", "/brain/knowledge"),
     ("History", "/brain/history"),
     ("Everything", "/brain/everything"),
-    ("Timeline", "/brain/timeline"),
     ("Ask", "/brain/ask"),
+    ("Activity", "/brain/activity"),
 ]
 
 

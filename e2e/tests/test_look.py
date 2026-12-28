@@ -104,7 +104,7 @@ PAGES = [
         True,
         text("Nothing in your memory yet"),
     ),
-    Entry("memory: timeline", "/brain/timeline", True, text("Nothing recorded yet")),
+    Entry("memory: activity", "/brain/activity", True, text("Nothing recorded yet")),
     Entry("memory: ask", "/brain/ask", True, text("Nothing asked yet")),
     Entry(
         "review: study",
