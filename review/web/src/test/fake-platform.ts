@@ -134,6 +134,10 @@ export function fakePlatform({ now = Date.UTC(2026, 10, 14, 9, 0) } = {}) {
 			alias_of: aliasOf?.id ?? null,
 			resolves_to: aliasOf?.resolves_to ?? id,
 			created_at: stamp(),
+			retired_at: null,
+			retired_agent_key_id: null,
+			// An alias is in use by being one; Review's tests never ask more.
+			in_use: aliasOf !== undefined,
 		};
 		topics.push(topic);
 		return topic;

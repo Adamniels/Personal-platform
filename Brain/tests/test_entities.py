@@ -116,5 +116,9 @@ def test_topics_and_named_things_are_scoped_to_their_user(
     assert create(bob, {"name": "personal platform"})["name"] == "personal platform"
 
     # And Alice's are as she left them.
-    assert alice.get(TOPICS).json() == [broader, topic]
+    # In use, by the relation between them.
+    assert alice.get(TOPICS).json() == [
+        {**broader, "in_use": True},
+        {**topic, "in_use": True},
+    ]
     assert listed(alice) == [entity]

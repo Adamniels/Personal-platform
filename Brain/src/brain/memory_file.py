@@ -38,14 +38,16 @@ type Connection = AsyncConnection[TupleRow]
 # what it holds may not fit this brain's tables; a change to the tables or
 # their columns is a new version, which `TABLES` makes hard to miss, since a
 # test compares it with the schema.
-FORMAT = 2
+FORMAT = 3
 
 # The columns each format added, by version: a file of an older format has
 # none of them, and reads each as null, which is what the migration that
 # added it left on every row it already had. Format 2 is the agent key's
-# mark, migrations/0010_through_an_agent.sql.
+# mark, migrations/0010_through_an_agent.sql; format 3 a topic's retiring,
+# migrations/0011_retired_topics.sql.
 ADDED: dict[int, dict[str, tuple[str, ...]]] = {
     2: {"events": ("agent_key_id",), "items": ("agent_key_id",)},
+    3: {"topics": ("retired_at", "retired_agent_key_id")},
 }
 
 # The tables the file holds, in the order the import inserts them, and each
@@ -54,7 +56,17 @@ ADDED: dict[int, dict[str, tuple[str, ...]]] = {
 # is global and comes from the migrations, and `schema_migrations` is the
 # owner's.
 TABLES: dict[str, tuple[str, ...]] = {
-    "topics": ("id", "user_id", "slug", "name", "state", "alias_of", "created_at"),
+    "topics": (
+        "id",
+        "user_id",
+        "slug",
+        "name",
+        "state",
+        "alias_of",
+        "created_at",
+        "retired_at",
+        "retired_agent_key_id",
+    ),
     "topic_relations": (
         "id",
         "user_id",

@@ -148,7 +148,7 @@ async def _named_topics(conn: Connection, slugs: tuple[str, ...]) -> list[UUID]:
     created provisional, as an event's would be."""
     found = []
     for slug in dict.fromkeys(slugs):
-        topic = await topics.by_slug(conn, slug)
+        topic = await topics.naming(conn, slug)
         if topic is None:
             raise Refused(f"there is no topic {slug}, create it first")
         found.append(topic.id)
@@ -1181,7 +1181,7 @@ async def _active_on_topic(conn: Connection, kind: str, topic_id: UUID) -> UUID 
 async def _canonical_topic(conn: Connection, slug: str) -> topics.Topic:
     """The topic `slug` stands for, its target when it is an alias. Refused
     when the user has none by that slug: an entry by hand never makes one."""
-    named = await topics.by_slug(conn, slug)
+    named = await topics.naming(conn, slug)
     if named is None:
         raise Refused(f"there is no topic {slug}, create it first")
     if named.alias_of is None:

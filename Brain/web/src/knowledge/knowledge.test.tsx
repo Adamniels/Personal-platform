@@ -205,3 +205,80 @@ describe("editing a row", () => {
 		]);
 	});
 });
+
+describe("the topic page retires an unused topic", () => {
+	// jsdom has HTMLDialogElement but neither showModal nor close.
+	HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+		this.open = true;
+	};
+	HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+		this.open = false;
+	};
+
+	function openTopic(brain: ReturnType<typeof fakeBrain>, slug: string) {
+		window.history.pushState(null, "", `/brain/knowledge/${slug}`);
+		render(
+			<Providers client={createClient(brain.env)}>
+				<App />
+			</Providers>,
+		);
+		return within(screen.getByRole("main"));
+	}
+
+	test("Retire topic only when nothing is about it, asked once, then back to Knowledge", async () => {
+		const brain = fakeBrain();
+		brain.topic("Postgres", { level: "working" });
+		const databases = brain.topic("Databases");
+		brain.placeUnder(brain.topic("Indexing"), databases);
+		const test1 = brain.topic("test1");
+
+		// A topic something is about offers no Retire topic: a level, or a
+		// relation that holds, at either end.
+		for (const slug of ["postgres", "databases", "indexing"]) {
+			const page = openTopic(brain, slug);
+			await page.findByRole("button", { name: "Same as…" });
+			expect(page.queryByRole("button", { name: "Retire topic" })).toBeNull();
+			cleanup();
+		}
+
+		const page = openTopic(brain, "test1");
+		fireEvent.click(await page.findByRole("button", { name: "Retire topic" }));
+		const asked = within(await screen.findByRole("dialog"));
+		expect(asked.getByRole("heading", { name: "Retire test1?" })).toBeTruthy();
+		expect(
+			asked.getByText(
+				"Nothing is about it. It comes back if anything names it again.",
+			),
+		).toBeTruthy();
+
+		// Cancel asks nothing of the brain.
+		fireEvent.click(asked.getByRole("button", { name: "Cancel" }));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(brain.changes()).toEqual([]);
+
+		fireEvent.click(page.getByRole("button", { name: "Retire topic" }));
+		fireEvent.click(
+			within(await screen.findByRole("dialog")).getByRole("button", {
+				name: "Retire",
+			}),
+		);
+
+		await waitFor(() =>
+			expect(window.location.pathname).toBe("/brain/knowledge"),
+		);
+		const knowledge = within(screen.getByRole("main"));
+		expect((await rowsOf(knowledge)).map(([topic]) => topic)).toEqual([
+			"Databases",
+			"Indexing",
+			"Postgres",
+		]);
+		expect(await screen.findByText("test1 retired")).toBeTruthy();
+		expect(brain.changes()).toEqual([
+			{
+				method: "POST",
+				path: `/brain/api/topics/${test1.id}/retire`,
+				body: undefined,
+			},
+		]);
+	});
+});
