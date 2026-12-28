@@ -24,7 +24,7 @@
 # Then the areas, in two lanes, by scripts/dev/check-lanes.sh: the core when e2e does not run,
 # canary, the brain, the libraries and the C# services in one, the scripts, the frontends and e2e in
 # the other, each lane in this order, both on the one Postgres.
-# The lanes run at once when the worker's own memory limit is at least 6 GiB, and in turn otherwise,
+# The lanes run at once when the worker's own memory limit is at least 8 GiB, and in turn otherwise,
 # so a worker with Dev flow's default of 2 GB runs as before; they also run in turn after a failed
 # setup, when each area does its own setup again. A failed core stops no lane. A line is printed as
 # each area starts and ends, an area's output when it passes, and the failed areas' output last,
@@ -36,10 +36,13 @@
 # 20 to 37, and the same work cost 4,640 processor seconds against 3,722 in turn, so each took
 # about half again as long, 513 s against 341 s and 581 s against 334 s. The memory peaked at the
 # 6 GiB limit, about 5.2 GiB of it the two areas', with up to 800 MiB swapped, as in turn, where
-# the core's build does the same; hence the 6 GiB at which the lanes run at once. On 2026-12-20, on
-# such a worker, with the core compiled anew, a full check took 832 s with the core beside the
-# lanes and 820 s with it alone first: the core took 87 s and 77 s, and lane 1, with Dev flow's
-# 556 s, is the longer either way, so the core first cost no time that could be measured.
+# the core's build does the same. On 2026-12-28, on a worker of 6 GiB with no swap, the kernel
+# killed 59 processes at that limit, browsers among them, and e2e and Dev flow's tests failed;
+# hence the 8 GiB at which the lanes run at once, a worker of 6 GiB running them in turn. On
+# 2026-12-20, on a worker of 6 GiB, with the core compiled anew, a full check took 832 s with the
+# core beside the lanes and 820 s with it alone first: the core took 87 s and 77 s, and lane 1,
+# with Dev flow's 556 s, is the longer either way, so the core first cost no time that could be
+# measured.
 #
 #   bash .devflow/check.sh
 #

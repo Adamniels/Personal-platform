@@ -69,18 +69,25 @@ EOF
 export T="$tmp/t"
 fresh() { rm -rf "$T" && mkdir -p "$T"; }
 
-memory $((6 * GiB))
+memory $((8 * GiB))
 fresh
 lanes ". '$tmp/areas.sh'; lane_area 1 one meet one two; lane_area 2 two meet two one; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
 check "the long areas run at once" \
   $([ "$rc" = 0 ] && grep -q '^rc=0$' "$tmp/out" && grep -q '^one met two$' "$tmp/out" && grep -q '^two met one$' "$tmp/out" \
     && grep -q '^ok one (' "$tmp/out" && grep -q '^ok two (' "$tmp/out" && grep -q 'run at once' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
 
-memory $((6 * GiB - 1))
+memory $((8 * GiB - 1))
 fresh
 lanes ". '$tmp/areas.sh'; lane_area 1 a1 alone a1; lane_area 2 b1 alone b1; lane_area 1 a2 alone a2; lane_area 2 b2 alone b2; lanes_run; echo \"rc=\$?\""
 check "little memory runs them in turn" \
   $(grep -q '^rc=0$' "$tmp/out" && [ "$(tr '\n' ' ' < "$T/order")" = "a1 a2 b1 b2 " ] && grep -q 'run in turn' "$tmp/out"; echo $?) \
+  "$(cat "$tmp/out"; cat "$T/order" 2> /dev/null)"
+
+memory $((6 * GiB))
+fresh
+lanes ". '$tmp/areas.sh'; lane_area 1 a1 alone a1; lane_area 2 b1 alone b1; lanes_run; echo \"rc=\$?\""
+check "a worker of 6 GiB runs them in turn" \
+  $(grep -q '^rc=0$' "$tmp/out" && [ "$(tr '\n' ' ' < "$T/order")" = "a1 b1 " ] && grep -q 'run in turn' "$tmp/out"; echo $?) \
   "$(cat "$tmp/out"; cat "$T/order" 2> /dev/null)"
 
 memory $((8 * GiB))
@@ -190,7 +197,7 @@ check "an area queued first that fails stops no other" \
     && [ "$last_heading" = "=== bad, failed" ] && [ "$(line_of "bad ran")" -gt "$(line_of "=== bad, failed")" ] \
     && [ "$(line_of "bad ran")" -gt "$(grep -n '^end ' "$tmp/out" | tail -n 1 | cut -d: -f1)" ]; echo $?) "$(cat "$tmp/out")"
 
-memory $((6 * GiB - 1))
+memory $((8 * GiB - 1))
 fresh
 lanes ". '$tmp/areas.sh'; lane_area 1 a1 alone a1; lane_area 2 b1 alone b1; lane_area 0 zero alone zero; lane_area 1 a2 alone a2; lanes_run; echo \"rc=\$?\""
 check "little memory runs the first area, then the lanes in turn" \
