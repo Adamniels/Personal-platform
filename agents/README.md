@@ -265,7 +265,9 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
   latest report's summary, tasks and decisions; every review with its findings and its views on
   the decisions; the fix rounds with the comments they took and the agent's replies; CI's failures
   on the head; and the reading's questions. A feature's story lists its cards with their states and
-  reasons and the decisions they marked for the owner with his answers. A decision is told by the
+  reasons and the decisions they marked for the owner, from every build's and fix's report, each
+  with the run and position `devflow_answer` and `devflow_send_back` take to name it and his answer
+  or "not answered yet". A decision is told by the
   question it was asked as, where its report wrote one. Each run with a log says how to read it
   with `devflow_run_log`.
 - **`devflow_run_log`** with a `run` pages through `GET /devflow/api/projects/{id}/runs/{run}/log`
