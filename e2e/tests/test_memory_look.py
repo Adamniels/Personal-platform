@@ -202,7 +202,7 @@ def test_the_page_names_itself_and_the_menu_marks_it(
     open_memory(page, invite_code, base_url)
     nav = page.locator("platform-nav")
     # The title says where the page is, and the menu marks it: no crumb.
-    expect(page.get_by_role("heading", level=1)).to_have_text("Profile")
+    expect(page.get_by_role("heading", level=1)).to_have_text("About you")
     expect(nav).to_have_attribute("section", "/brain")
 
     # Opening a section moves the mark with it, without a reload: the mark
@@ -228,7 +228,8 @@ def test_the_page_header_follows_the_layout(
 ):
     open_memory(page, invite_code, base_url)
     lede = page.get_by_text(
-        "What the platform knows about you. Correct anything that is wrong."
+        "What the platform and its agents believe about you. "
+        "Correct anything that is wrong."
     )
     look = style(lede)
     assert look["fontSize"] == resolve(page, "--text-body-lg-size", "font-size")
@@ -287,22 +288,88 @@ def test_entries_are_inset_rows(
         expect(entries).to_have_count(count)
         assert_inset_rows(page, entries, where)
 
-    page.goto("/brain")
-    expect(page.locator("html")).to_have_attribute("data-theme", theme)
-    values = panel(page, "Profile").get_by_role("article", name="Values")
-    check(values, 2, "Profile, Values")
-
     page.goto("/brain/rules")
+    expect(page.locator("html")).to_have_attribute("data-theme", theme)
     check(panel(page, "Rules"), 2, "Rules")
 
+    # On About you a category's entries are plain rows, the card holding
+    # them: no fill, a 1px line between them.
+    page.goto("/brain")
+    values = panel(page, "About you").get_by_role("region", name="Values")
+    entries = rows(entry_list(values))
+    expect(entries).to_have_count(2)
+    assert_plain_rows(page, entries, "About you, Values")
 
-def test_profile_cards_are_a_wrapping_row(
+
+def test_about_you_is_three_cards_of_category_rows(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
     open_memory(page, invite_code, base_url)
-    cards = panel(page, "Profile").get_by_role("article")
-    expect(cards).to_have_count(6)
-    assert_a_wrapping_card_row(page, cards, viewport, "Profile")
+    stage_profile(page)
+    page.reload()
+    about = panel(page, "About you")
+    parts = about.get_by_role("article")
+    expect(parts).to_have_count(3)
+    expect(
+        about.get_by_role("region", name="Values").get_by_role("listitem")
+    ).to_have_count(2)
+
+    # One under the other, each the full width, and each part's heading a
+    # section heading in the heading font.
+    boxes = [part.bounding_box() for part in parts.all()]
+    assert len({round(box["x"]) for box in boxes}) == 1
+    assert len({round(box["width"]) for box in boxes}) == 1
+    for above, below in pairwise(boxes):
+        assert below["y"] > above["y"] + above["height"]
+    for part in parts.all():
+        look = style(part.get_by_role("heading", level=2))
+        assert look["fontFamily"] == resolve(page, "--font-heading", "font-family")
+        assert look["fontSize"] == resolve(page, "--text-h2-size", "font-size")
+        assert look["fontWeight"] == "600"
+        assert look["textTransform"] == "uppercase"
+
+    # Each category a row of its own, a 1px line between them: its name and
+    # line on the left, 220px where there is room, and its entries on the
+    # right, which stack under the name on a phone.
+    categories = parts.nth(1).get_by_role("region")
+    expect(categories).to_have_count(4)
+    border = resolve(page, "--border", "color")
+    for index, category in enumerate(categories.all()):
+        name = category.locator(":scope > div").first.bounding_box()
+        entries = category.locator(":scope > div").nth(1).bounding_box()
+        if viewport == "phone":
+            assert entries["y"] >= name["y"] + name["height"], index
+            assert round(entries["x"]) == round(name["x"]), index
+        else:
+            assert abs(name["width"] - 220) < 2, name
+            assert entries["x"] > name["x"] + name["width"], index
+            assert round(entries["y"]) == round(name["y"]), index
+        look = style(category)
+        if index == 0:
+            assert look["borderWidths"][0] == "0px"
+        else:
+            assert look["borderWidths"][0] == "1px"
+            assert look["borderColors"][0] == border
+
+
+def assert_plain_rows(page: Page, entries: Locator, where: str) -> None:
+    """Each row is plain, with no fill and no radius, and a 1px --border
+    line above every row but the first."""
+    border = resolve(page, "--border", "color")
+    found = entries.all()
+    assert found, f"{where}: no rows"
+    for index, row in enumerate(found):
+        look = style(row)
+        assert look["background"] == "rgba(0, 0, 0, 0)", where
+        assert look["radii"] == ["0px"] * 4, where
+        if index == 0:
+            assert look["borderWidths"] == ["0px"] * 4, where
+        else:
+            assert look["borderWidths"] == ["1px", "0px", "0px", "0px"], where
+            assert look["borderColors"][0] == border, where
+    boxes = [row.bounding_box() for row in found]
+    for above, below in pairwise(boxes):
+        assert abs(below["y"] - (above["y"] + above["height"])) < 0.5, where
 
 
 def assert_inset_rows(page: Page, entries: Locator, where: str) -> None:
@@ -383,9 +450,8 @@ def test_the_frame_and_first_sections_follow_the_look(
     stage_timeline(page)
 
     for name, path in [
-        ("Profile", "/brain"),
+        ("About you", "/brain"),
         ("Rules", "/brain/rules"),
-        ("Now", "/brain/now"),
         ("Timeline", "/brain/timeline"),
     ]:
         page.goto(path)

@@ -35,10 +35,9 @@ PAGES = {
         ("Decks", "/review/decks"),
     ],
     "Memory": [
-        ("Profile", "/brain"),
+        ("About you", "/brain"),
         ("Rules", "/brain/rules"),
         ("Knowledge", "/brain/knowledge"),
-        ("Now", "/brain/now"),
         ("History", "/brain/history"),
         ("Everything", "/brain/everything"),
         ("Timeline", "/brain/timeline"),

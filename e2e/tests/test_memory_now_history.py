@@ -1,6 +1,6 @@
-"""The memory centre's Now and History sections: what is going on now, with
-anything not confirmed for sixty days flagged and one press to say it still
-holds, and what happened and what was decided, in the order it happened. See
+"""What is going on now, with its topic and named thing, on About you, and the
+memory centre's History section: what happened and what was decided, in the
+order it happened. Going on now's own behaviour is in test_memory_about_you.py. See
 "The memory centre" in Brain/README.md, "Claim versus record" and "Timestamps"
 in Brain/docs/knowledge-model.md, and "Decisions" in
 Brain/docs/event-model.md."""
@@ -17,10 +17,6 @@ from conftest import capture, expect_menu_drawn, go_to_page, register_and_log_in
 THEMES = ["light", "dark"]
 AXE = Path(__file__).parents[2] / "design/ui/node_modules/axe-core/axe.min.js"
 STORAGE_KEY = "platform-theme"
-NOW_LINE = (
-    "What you are working on, what is blocking you, what is coming up. "
-    "The brain asks again after sixty days."
-)
 
 
 def open_section(page: Page, invite_code: str, base_url: str, path: str) -> None:
@@ -30,7 +26,8 @@ def open_section(page: Page, invite_code: str, base_url: str, path: str) -> None
 
 
 def now(page: Page) -> Locator:
-    return page.get_by_role("main")
+    """Going on now, under Right now on About you."""
+    return page.get_by_role("main").get_by_role("region", name="Going on now")
 
 
 def history(page: Page) -> Locator:
@@ -69,7 +66,7 @@ def add_now(
 ) -> None:
     panel = now(page)
     panel.get_by_role("button", name="Add", exact=True).click()
-    form = panel.get_by_role("form", name="Add")
+    form = panel.get_by_role("form", name="Add what is going on")
     form.get_by_label("What is going on").fill(text)
     if topic:
         form.get_by_label("Topic", exact=True).select_option(label=topic)
@@ -135,57 +132,6 @@ def open_decision(page: Page, what: str) -> None:
 def fact(page: Page, term: str) -> Locator:
     """The value of one of the decision page's facts, by its term."""
     return history(page).locator(f"dt:text-is('{term}') + dd")
-
-
-def test_i_can_add_what_is_going_on_now(page: Page, invite_code: str, base_url: str):
-    open_section(page, invite_code, base_url, "/brain/now")
-    expect(now(page).get_by_text(NOW_LINE, exact=True)).to_be_visible()
-
-    add_now(page, "Writing the memory centre's Now section")
-
-    added = entry(now(page), "Writing the memory centre's Now section")
-    expect(added.get_by_text("Confirmed today", exact=True)).to_be_visible()
-    expect(added.get_by_text("Confirmed today", exact=True)).to_have_css(
-        "font-family", re.compile("JetBrains Mono")
-    )
-    expect(added.get_by_text("Still true?")).to_have_count(0)
-    page.reload()
-    expect(
-        entry(now(page), "Writing the memory centre's Now section").get_by_text(
-            "Confirmed today", exact=True
-        )
-    ).to_be_visible()
-
-
-def test_an_old_entry_is_flagged_and_one_press_confirms_it(
-    page: Page, invite_code: str, base_url: str
-):
-    open_section(page, invite_code, base_url, "/brain/now")
-    said = datetime.now(UTC) - timedelta(days=90)
-    call(
-        page,
-        "POST",
-        "/items",
-        {
-            "kind": "state",
-            "content": "Finishing the thesis draft",
-            "occurred_at": said.isoformat(),
-        },
-    )
-    page.reload()
-    old = entry(now(page), "Finishing the thesis draft")
-    expect(old.get_by_text("Still true?", exact=True)).to_be_visible()
-    expect(old.get_by_text("Confirmed today")).to_have_count(0)
-
-    old.get_by_role("button", name="Still true", exact=True).click()
-
-    expect(old.get_by_text("Still true?")).to_have_count(0)
-    expect(old.get_by_role("button", name="Still true")).to_have_count(0)
-    expect(old.get_by_text("Confirmed today", exact=True)).to_be_visible()
-    page.reload()
-    held = entry(now(page), "Finishing the thesis draft")
-    expect(held.get_by_text("Confirmed today", exact=True)).to_be_visible()
-    expect(held.get_by_text("Still true?")).to_have_count(0)
 
 
 def test_i_can_record_something_that_happened_years_ago(
@@ -346,10 +292,10 @@ def rested(page: Page) -> None:
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_now_and_history_pass_the_accessibility_check(
+def test_going_on_now_and_history_pass_the_accessibility_check(
     page: Page, invite_code: str, base_url: str, viewport: str, theme: str
 ):
-    open_section(page, invite_code, base_url, "/brain/now")
+    open_section(page, invite_code, base_url, "/brain")
     page.evaluate(f"localStorage.setItem('{STORAGE_KEY}', '{theme}')")
     call(page, "POST", "/topics", {"name": "Rust"})
     call(
@@ -369,7 +315,7 @@ def test_now_and_history_pass_the_accessibility_check(
 
     rested(page)
     assert violations(page) == []
-    capture(page, f"memory-now-{theme}")
+    capture(page, f"memory-about-you-now-{theme}")
 
     go_to_page(page, "History")
     add_happened(page, "Took the distributed systems course", year="2021")
