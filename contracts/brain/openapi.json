@@ -4995,7 +4995,8 @@
             "name": "slug",
             "required": true,
             "schema": {
-              "format": "uuid",
+              "maxLength": 80,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,79}$",
               "type": "string"
             }
           }
@@ -5260,7 +5261,7 @@
             "description": "Nothing of this user's at that address."
           },
           "409": {
-            "description": "It would be the user's second of something unique."
+            "description": "Something is about the topic, so it is not retired: an item, active or inactive, a relation that holds, an alias of it, or its being an alias. The body says which."
           }
         },
         "summary": "Retire Topic"

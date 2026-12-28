@@ -3650,7 +3650,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description It would be the user's second of something unique. */
+            /** @description Something is about the topic, so it is not retired: an item, active or inactive, a relation that holds, an alias of it, or its being an alias. The body says which. */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -8,7 +8,7 @@ The routes are listed in "What it serves" in Brain/README.md."""
 
 import re
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Request
@@ -190,7 +190,16 @@ async def read_topic(request: Request, claims: Claims) -> Response:
     "/topics/slug/{slug}",
     response_model=Topic,
     responses={**UNAUTHORIZED, **NOT_FOUND},
-    openapi_extra=documented(path=("slug",)),
+    openapi_extra=documented(
+        path=("slug",),
+        path_schemas={
+            "slug": {
+                "type": "string",
+                "pattern": topics.SLUG_PATTERN,
+                "maxLength": topics.SLUG_MAX,
+            }
+        },
+    ),
 )
 @open_to_agents_at(Level.READ)
 async def read_topic_by_slug(request: Request, claims: Claims) -> Response:
@@ -207,10 +216,23 @@ async def read_topic_by_slug(request: Request, claims: Claims) -> Response:
     return answer(Topic.of(topic))
 
 
+# Retiring's 409, which is not the shared CONFLICT: nothing would be a second
+# of anything, something is still about the topic.
+IN_USE: dict[int | str, dict[str, Any]] = {
+    409: {
+        "description": (
+            "Something is about the topic, so it is not retired: an item,"
+            " active or inactive, a relation that holds, an alias of it, or"
+            " its being an alias. The body says which."
+        )
+    }
+}
+
+
 @router.post(
     "/topics/{id}/retire",
     status_code=204,
-    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **CONFLICT},
+    responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, **IN_USE},
     openapi_extra=documented(path=("id",)),
 )
 @open_to_agents_at(Level.CHANGE)
