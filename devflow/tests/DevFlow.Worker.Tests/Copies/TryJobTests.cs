@@ -198,10 +198,20 @@ public sealed class TryJobTests
         bench.Starter.Output = "still compiling\n";
 
         var running = copy.Run();
+        // Its limit counts from its first ask, once the commit is fetched and the project started,
+        // which take real time: the clock moves only once it asks, or it passes a limit not begun.
+        for (var i = 0; i < 6000 && bench.Probe.Asks == 0 && !running.IsCompleted; i++)
+        {
+            await Task.Delay(10, Ct);
+        }
+
+        Assert.True(bench.Probe.Asks > 0, "the copy did not ask its url within a minute");
         // Past the three minutes a build's pictures wait, it still waits: a first start compiles.
         await Move(bench, TimeSpan.FromMinutes(10));
         Assert.False(running.IsCompleted);
         await Move(bench, TryJob.UpWithin, until: () => running.IsCompleted);
+        // Failed rather than waited for: with the clock no longer moved, nothing would end it.
+        Assert.True(running.IsCompleted, "the copy still waits past its limit");
         await running;
 
         var reason = (string)bench.SentResult(copy.JobId)["failure"]!["reason"]!;
