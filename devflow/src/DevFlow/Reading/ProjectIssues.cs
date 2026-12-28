@@ -86,10 +86,12 @@ public static class ProjectIssues
     }
 
     /// <summary>The open owner's steps among <paramref name="issues"/> whose parent is not among them
-    /// open, closed as a feature's merge closes it by its pull request's <c>Closes</c> line, and
-    /// listed while it closed in the last <see cref="DaysBack"/> days, each with the parent's
-    /// number. Their cards are kept while they stay open, so a step left for the owner after the
-    /// merge keeps what to do, see <see cref="Cards.CardStore.Store"/>.</summary>
+    /// open, each with the parent's number. Their cards are kept while they stay open, so a step left
+    /// for the owner after the merge keeps what to do, see <see cref="Cards.CardStore.Store"/>.
+    /// The rule asks only that the parent be closed, not how: a feature's merge closes it by its pull
+    /// request's <c>Closes</c> line, the usual case, and a parent the owner closed by hand without a
+    /// merge keeps its open steps' cards the same way. That changes nothing he sees, since an open
+    /// labelled issue under a closed parent already showed as a step.</summary>
     public static IReadOnlyDictionary<int, int> StepsUnderClosedParents(IReadOnlyList<ReadIssue> issues)
     {
         ArgumentNullException.ThrowIfNull(issues);
