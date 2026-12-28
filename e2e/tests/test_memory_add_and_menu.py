@@ -243,18 +243,38 @@ def test_an_entrys_actions_are_in_its_menu(
     ).click()
     expect(entry(values, "Honesty, said kindly")).to_be_visible()
 
-    # On Rules: Edit and Retire.
+    # On Rules: Edit, Earlier versions and Retire, with the keyboard too.
     go_to_page(page, "Rules")
     main(page).get_by_role("button", name="Add rule", exact=True).click()
     add_form(page).get_by_label("New rule").fill("Answer in English")
     save(add_form(page))
     rule = entry(main(page), "Answer in English")
+    expect(rule.get_by_role("button")).to_have_count(1)
     assert menu_items(rule) == ["Edit", "Retire"]
-    rule.get_by_role("button", name=MENU).click()
-    rule.get_by_role("menuitem", name="Edit", exact=True).click()
-    main(page).get_by_label("Rule", exact=True).fill("Answer in English, always")
+    page.keyboard.press("Enter")
+    expect(rule.get_by_role("menuitem", name="Edit")).to_be_focused()
+    page.keyboard.press("Enter")
+    field = main(page).get_by_label("Rule", exact=True)
+    expect(field).to_be_focused()
+    expect(field).to_have_value("Answer in English")
+    field.fill("Answer in English, always")
     main(page).get_by_role("button", name="Save", exact=True).click()
-    expect(entry(main(page), "Answer in English, always")).to_be_visible()
+    rule = entry(main(page), "Answer in English, always")
+    expect(rule.get_by_role("button", name=MENU)).to_be_focused()
+    assert menu_items(rule) == ["Edit", "Earlier versions", "Retire"]
+    page.keyboard.press("ArrowDown")
+    expect(rule.get_by_role("menuitem", name="Edit")).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    versions = rule.get_by_role("list", name="Earlier versions")
+    expect(versions.get_by_role("listitem")).to_have_text(
+        [re.compile("Answer in English")]
+    )
+    rule.get_by_role("button", name=MENU).click()
+    rule.get_by_role("menuitem", name="Retire", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Retire this entry?")
+    dialog.get_by_role("button", name="Retire entry", exact=True).click()
+    expect(entry(main(page), "Answer in English, always")).to_have_count(0)
 
     # On History: a record is not rewritten, so Retire, with the keyboard.
     go_to_page(page, "History")

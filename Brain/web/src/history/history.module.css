@@ -2,9 +2,9 @@
  * the add form's panel, is entries/section.module.css; the spacing is
  * section 2 of design/DESIGN.md. */
 
-/* The filter row takes the section's width. */
+/* The filter row takes the section's width, which its column gives it, at
+ * its natural height: a flex basis here would become the row's height. */
 .filters {
-	flex: 1 1 320px;
 	min-width: 0;
 }
 
