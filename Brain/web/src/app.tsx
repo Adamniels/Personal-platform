@@ -6,16 +6,15 @@ import { Ask } from "./ask/ask";
 import { Everything } from "./everything/everything";
 import { History } from "./history/history";
 import { Knowledge } from "./knowledge/knowledge";
-import { Now } from "./now/now";
 import { MemoryHeader, TITLE_ID } from "./page-header";
-import { Profile } from "./profile/profile";
+import { AboutYou } from "./profile/profile";
 import { Rules } from "./rules/rules";
 import { pageAt, type Section, sectionAt } from "./sections";
 import { TimelineSection } from "./timeline/timeline";
 
 /** The line about the memory centre, on its first page and nowhere else. */
-const PROFILE_LEDE =
-	"What the platform knows about you. Correct anything that is wrong.";
+const ABOUT_LEDE =
+	"What the platform and its agents believe about you. Correct anything that is wrong.";
 
 /** The memory centre's frame: the section the address names, starting with
  * its header, its name in the menu, and its content. The menu is the way
@@ -40,7 +39,7 @@ export function App() {
 					{under ? null : (
 						<MemoryHeader
 							title={current.label}
-							lede={current.key === "profile" ? PROFILE_LEDE : undefined}
+							lede={current.key === "about" ? ABOUT_LEDE : undefined}
 						/>
 					)}
 					<SectionView section={current} />
@@ -75,10 +74,9 @@ function isSection(path: string): boolean {
 /** The section the address names. Until its slice lands, a section says it
  * is empty. */
 function SectionView({ section }: { section: Section }) {
-	if (section.key === "profile") return <Profile />;
+	if (section.key === "about") return <AboutYou />;
 	if (section.key === "rules") return <Rules />;
 	if (section.key === "knowledge") return <Knowledge />;
-	if (section.key === "now") return <Now />;
 	if (section.key === "history") return <History />;
 	if (section.key === "everything") return <Everything />;
 	if (section.key === "timeline") return <TimelineSection />;
@@ -100,7 +98,7 @@ function NotFound() {
 				detail="The address names no part of the memory centre."
 				action={
 					<a className={styles.link} href="/brain">
-						Go to Profile
+						Go to About you
 					</a>
 				}
 			/>

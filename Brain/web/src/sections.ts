@@ -13,7 +13,7 @@ export type Section = {
 };
 
 export const SECTIONS: readonly Section[] = [
-	{ key: "profile", label: "Profile", path: "/brain" },
+	{ key: "about", label: "About you", path: "/brain" },
 	{ key: "rules", label: "Rules", path: "/brain/rules" },
 	{
 		key: "knowledge",
@@ -21,7 +21,6 @@ export const SECTIONS: readonly Section[] = [
 		path: "/brain/knowledge",
 		pages: true,
 	},
-	{ key: "now", label: "Now", path: "/brain/now" },
 	{ key: "history", label: "History", path: "/brain/history", pages: true },
 	{
 		key: "everything",
