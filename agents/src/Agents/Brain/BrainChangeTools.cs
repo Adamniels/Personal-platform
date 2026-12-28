@@ -225,7 +225,7 @@ public sealed class BrainChangeTools
             text.Append(CultureInfo.InvariantCulture, $"It says it came through an agent: its source is {source}, the id of this agent key, so the owner can tell it from what he recorded himself.\n");
         }
 
-        text.Append(CultureInfo.InvariantCulture, $"The timeline: {Answers.Link(settings.PublicOrigin, BrainCalls.TimelinePath)}");
+        text.Append(CultureInfo.InvariantCulture, $"Activity: {Answers.Link(settings.PublicOrigin, BrainCalls.ActivityPath)}");
         return text.ToString();
     }
 

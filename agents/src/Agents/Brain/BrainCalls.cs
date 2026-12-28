@@ -28,7 +28,8 @@ internal static partial class BrainCalls
 
     public const string HistoryPath = "/brain/history";
 
-    public const string TimelinePath = "/brain/timeline";
+    /// <summary>Activity: what happened in Memory, the events by day.</summary>
+    public const string ActivityPath = "/brain/activity";
 
     public const string RulesPath = "/brain/rules";
 

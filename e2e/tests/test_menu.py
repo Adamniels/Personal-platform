@@ -40,8 +40,8 @@ PAGES = {
         ("Knowledge", "/brain/knowledge"),
         ("History", "/brain/history"),
         ("Everything", "/brain/everything"),
-        ("Timeline", "/brain/timeline"),
         ("Ask", "/brain/ask"),
+        ("Activity", "/brain/activity"),
     ],
 }
 PREFIX = {"Dev flow": "/devflow", "Review": "/review", "Memory": "/brain"}

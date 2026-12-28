@@ -107,3 +107,10 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+/* About you's quiet line on what came through an agent: secondary text,
+ * never amber. */
+.lately {
+	margin: 0;
+	color: var(--text-2);
+}

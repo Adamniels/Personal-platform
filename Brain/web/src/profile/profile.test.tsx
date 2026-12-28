@@ -382,3 +382,64 @@ describe("after correcting, focus is back on the entry", () => {
 		);
 	});
 });
+
+describe("what came through an agent lately", () => {
+	const KEY = "0190a8f0-0000-7000-8000-00000000c1a0";
+	const DAY = 24 * 60 * 60 * 1000;
+
+	test("counts the last seven days and leads to Activity filtered to them", async () => {
+		const brain = fakeBrain();
+		brain.recorded("Through Claude.", { agent_key_id: KEY });
+		brain.recorded("Also through Claude.", {
+			agent_key_id: KEY,
+			recorded_at: new Date(Date.now() - 6 * DAY).toISOString(),
+		});
+		brain.recorded("Too long ago.", {
+			agent_key_id: KEY,
+			recorded_at: new Date(Date.now() - 8 * DAY).toISOString(),
+		});
+		brain.recorded("Mine in the app.");
+		openAboutYou(brain);
+		const page = within(screen.getByRole("main"));
+
+		const line = await page.findByText(
+			"2 changes came through an agent in the last 7 days ·",
+			{ exact: false },
+		);
+		expect(line.textContent).toBe(
+			"2 changes came through an agent in the last 7 days · See them",
+		);
+		const see = within(line).getByRole("link", { name: "See them" });
+		expect(see.getAttribute("href")).toBe("/brain/activity?by=agent");
+	});
+
+	test("says 200+ past the brain's page limit", async () => {
+		const brain = fakeBrain();
+		for (let n = 0; n < 201; n += 1) {
+			brain.recorded(`Change ${n}.`, { agent_key_id: KEY });
+		}
+		openAboutYou(brain);
+		const page = within(screen.getByRole("main"));
+		expect(
+			await page.findByText("200+ changes came through an agent", {
+				exact: false,
+			}),
+		).toBeTruthy();
+	});
+
+	test("with none, the line is not there", async () => {
+		const brain = fakeBrain();
+		brain.recorded("Mine in the app.");
+		openAboutYou(brain);
+		const page = within(screen.getByRole("main"));
+		await page.findByRole("region", { name: "Identity" });
+		await waitFor(() =>
+			expect(brain.calls.some((call) => call.path.includes("by=agent"))).toBe(
+				true,
+			),
+		);
+		expect(page.queryByText("came through an agent", { exact: false })).toBe(
+			null,
+		);
+	});
+});
