@@ -136,10 +136,8 @@ describe("adding", () => {
 		openNow(brain);
 
 		const panel = within(await goingOnNow());
-		fireEvent.click(await panel.findByRole("button", { name: "Add" }));
-		const form = within(
-			panel.getByRole("form", { name: "Add what is going on" }),
-		);
+		fireEvent.click(await panel.findByRole("button", { name: "+ Add" }));
+		const form = within(panel.getByRole("form", { name: "Add to memory" }));
 		// Only canonical topics are offered.
 		const topic = form.getByLabelText("Topic") as HTMLSelectElement;
 		await waitFor(() =>
@@ -178,10 +176,8 @@ describe("adding", () => {
 		openNow(brain);
 
 		const panel = within(await goingOnNow());
-		fireEvent.click(await panel.findByRole("button", { name: "Add" }));
-		const form = within(
-			panel.getByRole("form", { name: "Add what is going on" }),
-		);
+		fireEvent.click(await panel.findByRole("button", { name: "+ Add" }));
+		const form = within(panel.getByRole("form", { name: "Add to memory" }));
 		fireEvent.change(form.getByLabelText("What is going on"), {
 			target: { value: "Exams next week" },
 		});

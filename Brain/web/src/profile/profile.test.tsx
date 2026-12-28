@@ -144,8 +144,8 @@ describe("about you groups the categories", () => {
 		openAboutYou(brain);
 		await category("Values");
 
-		fireEvent.click(screen.getByRole("button", { name: "Add entry" }));
-		const form = within(screen.getByRole("form", { name: "Add entry" }));
+		fireEvent.click(screen.getByRole("button", { name: "Add" }));
+		const form = within(screen.getByRole("form", { name: "Add to memory" }));
 		const select = form.getByLabelText("Category") as HTMLSelectElement;
 		expect([...select.options].map((option) => option.text)).toEqual([
 			"Choose a category",
@@ -186,7 +186,7 @@ describe("adding needs text, and reports the server's refusal", () => {
 		openAboutYou(brain);
 
 		const values = within(await category("Values"));
-		fireEvent.click(values.getByRole("button", { name: "Add" }));
+		fireEvent.click(values.getByRole("button", { name: "+ Add" }));
 		fireEvent.change(values.getByLabelText("New entry"), {
 			target: { value: "   " },
 		});
@@ -204,7 +204,7 @@ describe("adding needs text, and reports the server's refusal", () => {
 		openAboutYou(brain);
 
 		const values = within(await category("Values"));
-		fireEvent.click(values.getByRole("button", { name: "Add" }));
+		fireEvent.click(values.getByRole("button", { name: "+ Add" }));
 		fireEvent.change(values.getByLabelText("New entry"), {
 			target: { value: "Too long, as the server sees it" },
 		});
@@ -236,8 +236,8 @@ describe("adding needs text, and reports the server's refusal", () => {
 		openAboutYou(brain);
 		await category("Values");
 
-		fireEvent.click(screen.getByRole("button", { name: "Add entry" }));
-		const form = within(screen.getByRole("form", { name: "Add entry" }));
+		fireEvent.click(screen.getByRole("button", { name: "Add" }));
+		const form = within(screen.getByRole("form", { name: "Add to memory" }));
 		fireEvent.change(form.getByLabelText("New entry"), {
 			target: { value: "Rust and systems" },
 		});

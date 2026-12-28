@@ -2,15 +2,13 @@
 // has it, listed under "Right now" on About you. A state is a claim about now, so one nothing has
 // supported for sixty days asks whether it still holds, "Confidence, currency and status are three
 // different things" in Brain/docs/trust-model.md; one press of Still true confirms it.
-import { Button, Status, useToast } from "@platform/ui";
-import { type ReactNode, useState } from "react";
+import { Button, Status } from "@platform/ui";
+import type { ReactNode } from "react";
 import styles from "../entries/entries.module.css";
-import { EntryForm } from "../entries/entry-form";
 import { EntryList } from "../entries/entry-list";
-import { SubjectBadges, SubjectFields } from "../subjects/subject-fields";
-import { NO_SUBJECTS, subjectsOf } from "../subjects/subjects";
+import { SubjectBadges } from "../subjects/subject-fields";
 import { confirmedLabel } from "./confirmed";
-import { type NowEntry, useAddState, useConfirm } from "./queries";
+import { type NowEntry, useConfirm } from "./queries";
 
 /** The active states, newest support first, each with its subjects, when it
  * was last confirmed, and Still true when nothing has supported it for sixty
@@ -56,30 +54,6 @@ export function NowEntries({
 					</Button>
 				) : null
 			}
-		/>
-	);
-}
-
-/** Adds what is going on, with a topic and a named thing when given. */
-export function AddStateForm({ onClose }: { onClose: () => void }) {
-	const add = useAddState();
-	const toast = useToast();
-	const [subjects, setSubjects] = useState(NO_SUBJECTS);
-
-	async function save(content: string) {
-		await add.mutateAsync({ content, ...subjectsOf(subjects) });
-		onClose();
-		toast.success("Entry saved");
-	}
-
-	return (
-		<EntryForm
-			name="Add what is going on"
-			label="What is going on"
-			emptyError="Write what is going on first"
-			after={<SubjectFields value={subjects} onChange={setSubjects} />}
-			onSave={save}
-			onCancel={onClose}
 		/>
 	);
 }
