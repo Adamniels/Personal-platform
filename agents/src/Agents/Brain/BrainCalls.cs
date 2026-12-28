@@ -30,11 +30,10 @@ internal static partial class BrainCalls
 
     public const string TimelinePath = "/brain/timeline";
 
-    public const string NowPath = "/brain/now";
-
     public const string RulesPath = "/brain/rules";
 
-    public const string ProfilePath = "/brain";
+    /// <summary>About you: the profile, by category, and what is going on now.</summary>
+    public const string AboutYouPath = "/brain";
 
     public const string KnowledgePath = "/brain/knowledge";
 

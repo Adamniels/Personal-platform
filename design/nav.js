@@ -104,10 +104,9 @@
   // Memory's pages, fixed here as its link is, since the brain is no
   // feature: Brain/web/src/sections.ts, and the two change together.
   const MEMORY_SECTIONS = [
-    { name: "Profile", path: "/brain" },
+    { name: "About you", path: "/brain" },
     { name: "Rules", path: "/brain/rules" },
     { name: "Knowledge", path: "/brain/knowledge" },
-    { name: "Now", path: "/brain/now" },
     { name: "History", path: "/brain/history" },
     { name: "Everything", path: "/brain/everything" },
     { name: "Timeline", path: "/brain/timeline" },

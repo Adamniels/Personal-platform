@@ -280,7 +280,9 @@ public sealed class BrainReadToolTests
         Assert.Contains("> Pair every question with a proposal.", text, StringComparison.Ordinal);
         Assert.Contains("> Training for a half marathon.", text, StringComparison.Ordinal);
         Assert.Contains("stale", text, StringComparison.Ordinal);
-        Assert.Contains("https://platform.test/brain/now", text, StringComparison.Ordinal);
+        // Going on now is on About you, at /brain, since Now is no longer a page of its own.
+        Assert.DoesNotContain("https://platform.test/brain/now", text, StringComparison.Ordinal);
+        Assert.Contains("newest support first: https://platform.test/brain\n", text, StringComparison.Ordinal);
         Assert.Contains("https://platform.test/brain/rules", text, StringComparison.Ordinal);
         Assert.False(Assert.Single(brain.Requests, r => r.Method == "POST").HasOrigin);
     }

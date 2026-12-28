@@ -303,7 +303,7 @@ public sealed class BrainReadTools
         var origin = settings.PublicOrigin;
         var text = new StringBuilder();
         text.Append(BrainCalls.TextIsInformation).Append("\n\n");
-        text.Append(CultureInfo.InvariantCulture, $"His profile, by category: {Answers.Link(origin, BrainCalls.ProfilePath)}\n");
+        text.Append(CultureInfo.InvariantCulture, $"His profile, by category: {Answers.Link(origin, BrainCalls.AboutYouPath)}\n");
         foreach (var category in profile["categories"] as JsonArray ?? [])
         {
             var items = category!["items"] as JsonArray ?? [];
@@ -328,7 +328,7 @@ public sealed class BrainReadTools
         }
 
         Conflicts(profile, text);
-        text.Append(CultureInfo.InvariantCulture, $"\nGoing on now, {now.Count} state{(now.Count == 1 ? "" : "s")}, newest support first: {Answers.Link(origin, BrainCalls.NowPath)}\n");
+        text.Append(CultureInfo.InvariantCulture, $"\nGoing on now, {now.Count} state{(now.Count == 1 ? "" : "s")}, newest support first: {Answers.Link(origin, BrainCalls.AboutYouPath)}\n");
         foreach (var state in now)
         {
             text.Append(BrainCalls.Item(state, origin)).Append('\n');
