@@ -64,11 +64,14 @@
 	gap: var(--space-2);
 }
 
-/* Earlier versions, Edit and Retire, ghost buttons at the end of the text. */
+/* The section's own button, the Agent badge and the "⋯" menu, at the end of
+ * the text, centred on its first line. */
 .actions {
 	display: flex;
 	flex-wrap: wrap;
-	gap: var(--space-1);
+	align-items: center;
+	gap: var(--space-2);
+	min-height: var(--control-h);
 	margin-left: auto;
 }
 
@@ -124,4 +127,23 @@
 	font-size: var(--text-mono-size);
 	line-height: var(--text-mono-line);
 	font-variant-numeric: tabular-nums;
+}
+
+/* The Agent badge keeps its one line beside the menu. */
+.agent {
+	flex: none;
+	white-space: nowrap;
+}
+
+/* Said to a screen reader and not shown. */
+.hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
 }

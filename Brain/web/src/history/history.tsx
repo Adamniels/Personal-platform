@@ -8,15 +8,21 @@ import {
 	Button,
 	EmptyState,
 	FilterRow,
+	Menu,
+	MenuItem,
 	Select,
 	Status,
 	Timeline,
 	TimelineEntry,
+	useToast,
 } from "@platform/ui";
 import { type ReactNode, useState } from "react";
 import { usePathname } from "../address";
 import { AddForm, type AddKind } from "../entries/add-form";
+import { AgentBadge } from "../entries/agent-badge";
+import { useRestoreEntry, useRetireEntry } from "../entries/entries";
 import styles from "../entries/entries.module.css";
+import { ENTRY_MENU, RetireDialog } from "../entries/entry-list";
 import section from "../entries/section.module.css";
 import { Link } from "../link";
 import { MemoryHeader } from "../page-header";
@@ -128,6 +134,7 @@ function HistoryEntry({ row }: { row: HistoryRow }) {
 					: ""
 			}
 			detail={detail}
+			actions={<HistoryActions row={row} />}
 		>
 			{decision ? (
 				<>
@@ -145,6 +152,44 @@ function HistoryEntry({ row }: { row: HistoryRow }) {
 				<span className={layout.text}>{row.content}</span>
 			)}
 		</TimelineEntry>
+	);
+}
+
+/** An entry's Agent badge and its "⋯" menu. A record or a decision is not
+ * rewritten, so the menu holds Retire alone, asked first as on every list;
+ * a decision is replaced from its own page. */
+function HistoryActions({ row }: { row: HistoryRow }) {
+	const retire = useRetireEntry();
+	const restore = useRestoreEntry();
+	const toast = useToast();
+	const [confirming, setConfirming] = useState(false);
+
+	async function retireRow() {
+		await retire.mutateAsync(row.id);
+		toast.success("Entry retired", {
+			label: "Undo",
+			onAction: () => restore.mutate(row.id),
+		});
+	}
+
+	return (
+		<>
+			<AgentBadge agentKeyId={row.agent_key_id} />
+			<Menu label={ENTRY_MENU}>
+				<MenuItem onSelect={() => setConfirming(true)}>Retire</MenuItem>
+			</Menu>
+			{confirming ? (
+				<RetireDialog
+					onConfirm={() =>
+						retireRow()
+							// A failure has raised its toast already.
+							.catch(() => undefined)
+							.finally(() => setConfirming(false))
+					}
+					onCancel={() => setConfirming(false)}
+				/>
+			) : null}
+		</>
 	);
 }
 

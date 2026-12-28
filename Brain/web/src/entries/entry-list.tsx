@@ -1,8 +1,10 @@
-// A list of entries, each corrected in place, with its earlier versions and retiring, as "Editing
+// A list of entries, each corrected in place, with its earlier versions and retiring from its "⋯"
+// menu, and marked when it came through an agent key, as "Editing
 // changes provenance, and every edit records a judgment" in Brain/docs/trust-model.md has them.
 // Nothing here deletes anything: a retired entry stays in Everything, where it can come back.
-import { Button, Dialog, useToast } from "@platform/ui";
+import { Dialog, Menu, MenuItem, useToast } from "@platform/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { AgentBadge } from "./agent-badge";
 import {
 	type Entry,
 	useEarlierVersions,
@@ -39,9 +41,10 @@ export type EntryExtras<E extends Entry> = {
 	/** A line under the text, such as its subjects and when it was
 	 * confirmed. */
 	meta?: (entry: E) => ReactNode;
-	/** Buttons of the section's own, before Edit. `focusEdit` sends focus to
-	 * the entry's Edit, for a button that goes away once it is pressed. */
-	actions?: (entry: E, focusEdit: () => void) => ReactNode;
+	/** Buttons of the section's own, before the badge and the menu.
+	 * `focusMenu` sends focus to the entry's menu button, for a button that
+	 * goes away once it is pressed. */
+	actions?: (entry: E, focusMenu: () => void) => ReactNode;
 };
 
 /** The entries in the order given, or what is shown when there are none. It
@@ -92,6 +95,9 @@ export function EntryList<E extends Entry>({
 	);
 }
 
+/** The name of every entry's "⋯" menu. */
+export const ENTRY_MENU = "Actions for this entry";
+
 function EntryRow<E extends Entry>({
 	entry,
 	labels,
@@ -104,10 +110,10 @@ function EntryRow<E extends Entry>({
 	onRetire: (entry: E) => Promise<void>;
 } & EntryExtras<E>) {
 	const [editing, setEditing] = useState(false);
-	// Set when the editor closes, so focus goes back to Edit rather than to
-	// the page.
+	// Set when the editor closes, so focus goes back to the menu's button
+	// rather than to the page.
 	const [refocus, setRefocus] = useState(false);
-	const editButton = useRef<HTMLButtonElement>(null);
+	const menu = useRef<HTMLDivElement>(null);
 	const [showVersions, setShowVersions] = useState(false);
 	const [confirming, setConfirming] = useState(false);
 	const edit = useEditEntry();
@@ -131,7 +137,7 @@ function EntryRow<E extends Entry>({
 
 	useEffect(() => {
 		if (!refocus || editing) return;
-		editButton.current?.focus();
+		menu.current?.querySelector("button")?.focus();
 		setRefocus(false);
 	}, [refocus, editing]);
 
@@ -156,41 +162,26 @@ function EntryRow<E extends Entry>({
 			</p>
 			<div className={styles.actions}>
 				{actions?.(entry, () => setRefocus(true))}
-				{entry.versions > 1 ? (
-					<Button
-						kind="ghost"
-						aria-expanded={showVersions}
-						aria-controls={showVersions ? versionsId : undefined}
-						aria-describedby={textId}
-						onClick={() => setShowVersions((shown) => !shown)}
-					>
-						Earlier versions
-					</Button>
-				) : null}
-				<Button
-					ref={editButton}
-					kind="ghost"
-					aria-describedby={textId}
-					onClick={() => setEditing(true)}
-				>
-					Edit
-				</Button>
-				<Button
-					kind="ghost"
-					aria-describedby={textId}
-					onClick={() => setConfirming(true)}
-				>
-					Retire
-				</Button>
+				<AgentBadge agentKeyId={entry.agent_key_id} />
+				<div ref={menu}>
+					<Menu label={ENTRY_MENU}>
+						<MenuItem onSelect={() => setEditing(true)}>Edit</MenuItem>
+						{entry.versions > 1 ? (
+							<MenuItem
+								aria-controls={showVersions ? versionsId : undefined}
+								onSelect={() => setShowVersions((shown) => !shown)}
+							>
+								{showVersions ? "Hide earlier versions" : "Earlier versions"}
+							</MenuItem>
+						) : null}
+						<MenuItem onSelect={() => setConfirming(true)}>Retire</MenuItem>
+					</Menu>
+				</div>
 			</div>
 			{meta ? <div className={styles.meta}>{meta(entry)}</div> : null}
 			{showVersions ? <Versions id={versionsId} entry={entry} /> : null}
 			{confirming ? (
-				<Dialog
-					open
-					title="Retire this entry?"
-					confirmLabel="Retire entry"
-					kind="destructive"
+				<RetireDialog
 					onConfirm={() =>
 						onRetire(entry)
 							// A failure has raised its toast already.
@@ -198,12 +189,31 @@ function EntryRow<E extends Entry>({
 							.finally(() => setConfirming(false))
 					}
 					onCancel={() => setConfirming(false)}
-				>
-					It stops being used. It stays in Everything, where you can bring it
-					back.
-				</Dialog>
+				/>
 			) : null}
 		</li>
+	);
+}
+
+/** Retire, asked first, as every list of entries asks it. */
+export function RetireDialog({
+	onConfirm,
+	onCancel,
+}: {
+	onConfirm: () => void;
+	onCancel: () => void;
+}) {
+	return (
+		<Dialog
+			open
+			title="Retire this entry?"
+			confirmLabel="Retire entry"
+			kind="destructive"
+			onConfirm={onConfirm}
+			onCancel={onCancel}
+		>
+			It stops being used. It stays in Everything, where you can bring it back.
+		</Dialog>
 	);
 }
 

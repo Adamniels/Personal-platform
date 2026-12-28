@@ -113,3 +113,14 @@ div.body {
 	font-size: var(--text-small-size);
 	line-height: var(--text-small-line);
 }
+
+/* Actions at the entry's end, such as its menu, in a column of their own. */
+.withActions {
+	grid-template-columns: 10px minmax(0, 1fr) auto;
+}
+
+.actions {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-1);
+}

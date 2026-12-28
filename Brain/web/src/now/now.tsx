@@ -38,13 +38,13 @@ export function NowEntries({
 					{entry.stale ? <Status tone="needs-you">Still true?</Status> : null}
 				</>
 			)}
-			actions={(entry, focusEdit) =>
+			actions={(entry, focusMenu) =>
 				entry.stale ? (
 					<Button
 						onClick={() =>
 							confirm
 								.mutateAsync(entry.id)
-								.then(focusEdit)
+								.then(focusMenu)
 								// A failure has raised its toast already.
 								.catch(() => undefined)
 						}

@@ -63,6 +63,8 @@ export type TimelineEntryProps = Omit<
 	children?: ReactNode;
 	/** An optional small line under it. */
 	detail?: ReactNode;
+	/** Its actions, such as its "⋯" menu, at its end, level with the time. */
+	actions?: ReactNode;
 	/** The entry needs the user: the filled accent dot, and "Needs you" for
 	 * assistive technology, so the mark is not colour alone. */
 	attention?: boolean;
@@ -70,21 +72,27 @@ export type TimelineEntryProps = Omit<
 
 /** One entry of a `Timeline`: the rail with its ring, and the time, the
  * title with its status label when it has one, the line or the body, and the
- * detail. The rail is drawn, so it is hidden from assistive
- * technology. */
+ * detail, and its actions at its end. The rail is drawn, so it is hidden
+ * from assistive technology. */
 export function TimelineEntry({
 	time,
 	title,
 	status,
 	detail,
 	attention = false,
+	actions,
 	className,
 	children,
 	...rest
 }: TimelineEntryProps) {
 	const last = useContext(LastContext);
 	const titleId = useId();
-	const classes = [styles.entry, attention && styles.attention, className]
+	const classes = [
+		styles.entry,
+		attention && styles.attention,
+		actions !== undefined && styles.withActions,
+		className,
+	]
 		.filter(Boolean)
 		.join(" ");
 	return (
@@ -120,6 +128,9 @@ export function TimelineEntry({
 					<p className={styles.detail}>{detail}</p>
 				)}
 			</div>
+			{actions === undefined ? null : (
+				<div className={styles.actions}>{actions}</div>
+			)}
 		</li>
 	);
 }
