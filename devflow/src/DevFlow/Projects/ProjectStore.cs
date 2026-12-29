@@ -193,7 +193,7 @@ public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost h
     /// hold and then the user's Claude login for a project on the subscription, and <c>cannot_run</c> its too; setting up is
     /// <see cref="SetupStore.Of"/>, asked only for a project not registered, since its values step
     /// is worked out from the newest setup report in C#; and the workers are counted by their states,
-    /// <see cref="WorkerStates.Counted"/>. See "Projects" in
+    /// <see cref="WorkerStates.CountedFor"/>. See "Projects" in
     /// devflow/docs/devflow-architecture.md.
     /// </summary>
     public async Task<IReadOnlyList<ListedProject>> List(Guid userId, CancellationToken cancellationToken)
@@ -201,7 +201,7 @@ public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost h
         // Each worker's state by the one rule Home and the Workers tab read, read at once in its
         // own transaction.
         var now = time.GetUtcNow();
-        var states = WorkerStates.For(database, userId, image.Name, now, null, cancellationToken);
+        var states = WorkerStates.CountedFor(database, userId, image.Name, now, cancellationToken);
         var (projects, cards, features) = await database.InUserTransaction(userId, async transaction =>
         {
             var projects = await transaction.Connection!.QueryAsync<Row>(new CommandDefinition(
@@ -258,7 +258,7 @@ public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost h
             return (projects.ToList(), cards.ToDictionary(row => row.ProjectId), features.ToDictionary(row => row.ProjectId));
         }, cancellationToken);
 
-        var slots = (await states).ToDictionary(project => project.ProjectId, project => project.Slots);
+        var workerStates = await states;
         // Asked once, and only when a project whose jobs carry the subscription has no hold of its
         // own that already says why.
         ClaudeLoginStatus? login = null;
@@ -283,7 +283,7 @@ public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost h
             var feature = features.TryGetValue(row.Id, out var open)
                 ? new FeatureProgress(open.Number, open.Title, open.Landed, open.Total)
                 : null;
-            var (online, working, problems) = WorkerStates.Counted(slots.GetValueOrDefault(row.Id) ?? [], now);
+            var (online, working, problems) = workerStates.GetValueOrDefault(row.Id);
             var workers = new WorkersHealth(
                 row.Workers,
                 online,
