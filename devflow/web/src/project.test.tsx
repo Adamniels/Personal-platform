@@ -100,7 +100,14 @@ const PLATFORM: Project = {
 	paused_at: null,
 	summary: {
 		cards: { needs_you: 0, in_progress: 0, queued: 0, done: 0 },
-		workers: { count: 0, last_seen_at: null, held: null, cannot_run: null },
+		workers: {
+			count: 0,
+			online: 0,
+			working: false,
+			problems: 0,
+			held: null,
+			cannot_run: null,
+		},
 		setting_up: null,
 		feature: null,
 	},

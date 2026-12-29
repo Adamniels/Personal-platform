@@ -150,7 +150,8 @@ public sealed record SlotFacts(string? State, WorkerFacts? Worker);
 /// <param name="WorkerId">The worker that said hello in it last, or null.</param>
 /// <param name="Doing">Its state.</param>
 /// <param name="RunId">The run it holds under way, or null.</param>
-public sealed record SlotDoing(Guid SlotId, string Kind, bool Wanted, Guid? WorkerId, WorkerDoing Doing, Guid? RunId);
+/// <param name="LastSeen">When that worker last said hello or asked for work, null with none.</param>
+public sealed record SlotDoing(Guid SlotId, string Kind, bool Wanted, Guid? WorkerId, WorkerDoing Doing, Guid? RunId, DateTimeOffset? LastSeen = null);
 
 /// <summary>A project's workers' states.</summary>
 /// <param name="ProjectId">The project.</param>
@@ -239,6 +240,26 @@ public static class WorkerStates
         WaitReason.NeedsSetup => (WorkerReasons.Setup, null),
         _ => null,
     };
+
+    /// <summary>How long a worker not heard from is still among a project's workers, as the
+    /// Workers tab lists them and the Projects page counts them; one older is folded away there,
+    /// <c>OLD_MS</c> in web/src/project.tsx.</summary>
+    public static readonly TimeSpan Recent = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// A project's workers counted by their states at <paramref name="now"/>, as the Workers tab
+    /// counts them: each slot's worker seen within <see cref="Recent"/>, online when it is working,
+    /// free or on hold, and a problem when it is one; and whether one of them is working.
+    /// </summary>
+    public static (int Online, bool Working, int Problems) Counted(IEnumerable<SlotDoing> slots, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(slots);
+        var recent = slots.Where(slot => slot.WorkerId is not null && slot.LastSeen is { } seen && seen > now - Recent).ToList();
+        return (
+            recent.Count(slot => slot.Doing.State is WorkerStateNames.Working or WorkerStateNames.Free or WorkerStateNames.OnHold),
+            recent.Any(slot => slot.Doing.State == WorkerStateNames.Working),
+            recent.Count(slot => slot.Doing.State == WorkerStateNames.Problem));
+    }
 
     /// <summary>Whether a project in <paramref name="situation"/> has something to run, were
     /// nothing in its way: a card's next job, one an override of its schedules covers, a check due
@@ -333,7 +354,7 @@ public static class WorkerStates
                         ? new RunFacts(kind, slot.RunChecking ?? false, slot.RunTitle, slot.RunFeatureTitle, Zoned(slot.RunStartedAt!.Value))
                         : null;
                     var worker = slot.LastSeenAt is { } seen ? new WorkerFacts(Zoned(seen), slot.Rebuild, run) : null;
-                    return new SlotDoing(slot.SlotId, slot.Kind, slot.Wanted, slot.WorkerId, Of(facts, new SlotFacts(slot.State, worker), now), slot.RunId);
+                    return new SlotDoing(slot.SlotId, slot.Kind, slot.Wanted, slot.WorkerId, Of(facts, new SlotFacts(slot.State, worker), now), slot.RunId, worker?.LastSeen);
                 })
                 .ToList();
             all.Add(new ProjectWorkers(project.Id, project.Name, project.Next, own));

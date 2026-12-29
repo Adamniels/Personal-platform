@@ -415,7 +415,7 @@ export interface paths {
         };
         /**
          * The caller's projects
-         * @description Each connected repository, by owner and name, with last_read_at, when its last read that succeeded was, null before any; paused_at, when the caller paused it, null while it is not paused on its own, a pause of everything being in held; and its summary, computed from what Dev flow stored: cards, its cards counted by group, needs_you, the project's number in GET /devflow/api/waiting, every item of it that is the project's, as its board's Needs you says it, in_progress (reading, building, checking, reviewing and fixing), queued (queued and held) and done, an ignored card in none; workers, how many have said hello, last_seen_at, when the one seen last was seen, null with none, and held and cannot_run, the values listWorkers answers; setting_up, its setup steps done of total, six, while its state is setting_up, null once it is registered; and feature, its open feature, neither merged, closed nor ignored, with the most cards landed, the lowest number among equals, its number, title, landed, its cards in done, and total, its cards but an ignored one, null with none open. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Each connected repository, by owner and name, with last_read_at, when its last read that succeeded was, null before any; paused_at, when the caller paused it, null while it is not paused on its own, a pause of everything being in held; and its summary, computed from what Dev flow stored: cards, its cards counted by group, needs_you, the project's number in GET /devflow/api/waiting, every item of it that is the project's, as its board's Needs you says it, in_progress (reading, building, checking, reviewing and fixing), queued (queued and held) and done, an ignored card in none; workers, count, how many have said hello, and, of each slot's worker seen in the last day by its state, the one rule getDisplay and listWorkers read, online, how many are working, free or on hold, working, whether one is working, and problems, how many have a problem, not heard from for two minutes or not started by their slot; and held and cannot_run, the values listWorkers answers; setting_up, its setup steps done of total, six, while its state is setting_up, null once it is registered; and feature, its open feature, neither merged, closed nor ignored, with the most cards landed, the lowest number among equals, its number, title, landed, its cards in done, and total, its cards but an ignored one, null with none open. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         get: operations["listProjects"];
         put?: never;
@@ -3421,8 +3421,11 @@ export interface components {
             /** Format: int32 */
             count: number;
             held: null | string;
-            /** Format: date-time */
-            last_seen_at: null | string;
+            /** Format: int32 */
+            online: number;
+            /** Format: int32 */
+            problems: number;
+            working: boolean;
         };
     };
     responses: never;
