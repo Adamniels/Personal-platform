@@ -6452,11 +6452,18 @@ def test_i_send_a_card_back_from_the_features_page(
     expect(cards.get_by_role("button", name="Send back #62", exact=True)).to_have_count(
         0
     )
+    # The toast names the pull request it landed in, as Needs you and the
+    # board say it, never the card's own number.
+    story = page.request.get(f"/devflow/api/projects/{project}/features/60").json()
+    landed_in = next(card for card in story["cards"] if card["number"] == 61)[
+        "pull_request"
+    ]["number"]
+    assert landed_in != 61
     cards.get_by_role("button", name="Send back #61", exact=True).click()
     said = "Read the sub-issues a hundred at a time, not all at once."
     cards.get_by_role("textbox", name="What should the developer change?").fill(said)
     cards.get_by_role("button", name="Send", exact=True).click()
-    expect(page.get_by_text("Sent back #61")).to_be_visible()
+    expect(page.get_by_text(f"Sent back #{landed_in}", exact=True)).to_be_visible()
 
     # Posted as me on the card's issue, never as the app.
     mine = [
