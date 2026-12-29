@@ -5833,7 +5833,10 @@ in "Fixing".
 of `contracts/devflow/openapi.json`: `POST /devflow/api/fake/worker/run` with
 `{"project_id", "result"}`, `result` a result as above without `worker_id`, `branch` and
 `head_commit`; or `{"project_id", "keep_running": true}`, with no result needed, which takes the
-job and sends nothing back, as a worker still at it, answering `head_commit` null. Every job it
+job and sends nothing back, as a worker still at it, answering `head_commit` null; or
+`{"project_id", "quiet": true}`, with no result needed, which says hello, takes nothing and is left
+last heard from a minute past `RunStore.Silence` ago, answering `204`, so a test sees a worker gone
+quiet, a problem by `WorkerStates`, without waiting two minutes. Every job it
 takes, kept running or not, first posts the first three lines of its log through the same code the
 log route stores them with, a `system` line "Cloning <owner>/<name> at <base>", a `text` line and a
 `tool` line, so a run it ends has its log as a real worker's has. It says hello in the caller's project as `devflow-fake-worker` on the image expected,
