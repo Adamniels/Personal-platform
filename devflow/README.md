@@ -6265,8 +6265,10 @@ matched by `chosen` as the merge check matches them, null with none, and `answer
 `{"answer", "answered_at"}` or null; `can_send_back`, whether the card can be sent back now, see
 "Send back" below; and `sent_back`, `{"times", "pull_request", "comments"}`, its last send back, how
 many times it was sent back, the pull request `{"number", "url"}` it had landed in and the owner's
-words, or null when it never was. A project or feature the caller does not have is `404` "No
-such feature". It is `FeatureStory` and `FeatureEndpoints` in `src/DevFlow/Features/`. It also
+words, or null when it never was; and `pull_request`, `{"number", "url"}`, its pull request, the one it
+landed in once it is done, which "Sent back #<n>" names, or null before it has one. A project or
+feature the caller does not have is `404` "No such
+feature". It is `FeatureStory` and `FeatureEndpoints` in `src/DevFlow/Features/`. It also
 answers `runs`, the feature's own runs, none of its cards', a conflict's among them, newest first,
 each as "A card's page" answers a run, a whole feature's review among them, and `tokens` and
 `cache_reads`, summed over them by the same definition, 0 before any; `reviews`, the reviews of the whole feature,

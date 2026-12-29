@@ -51,6 +51,8 @@ public sealed class SendBackTests
         var story = await Story(jobs);
         Assert.True((bool)CardOf(story, Ending.First)["can_send_back"]!);
         Assert.False((bool)CardOf(story, Ending.Second)["can_send_back"]!);
+        // Each card says its pull request, the one the landed card landed in, which its toast names.
+        Assert.Equal(landedIn, (int)CardOf(story, Ending.First)["pull_request"]!["number"]!);
         Assert.Null(CardOf(story, Ending.First)["sent_back"]);
 
         // Sent back from the page: my comment, trimmed, on the card's issue, as me with my linked

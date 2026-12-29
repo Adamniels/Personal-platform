@@ -48,7 +48,12 @@ import own from "./feature.module.css";
 import { type FeatureMergeApi, MergeFeature } from "./feature-merge";
 import { headline, WayToDone, wayOf } from "./feature-way";
 import { Inline } from "./format";
-import { linkHeld, SEND_BACK_PROMPT, SendBackButton } from "./owner-actions";
+import {
+	linkHeld,
+	SEND_BACK_PROMPT,
+	SendBackButton,
+	sentBack,
+} from "./owner-actions";
 import { DevflowHeader, nameOf, projectSteps, ToProject } from "./page-header";
 import { Command } from "./project";
 import { type RunAgainApi, RunFeatureAgain, STOPPED_BY_YOU } from "./run-again";
@@ -57,7 +62,7 @@ import { RunNowAnyway, type RunNowApi } from "./run-now";
 import { cardScreenshot, Screenshots } from "./screenshots";
 import { cardPath } from "./sections";
 import {
-	canSendBack,
+	canSendBackFeature,
 	SendBack,
 	type SendBackFeature,
 } from "./send-back-feature";
@@ -346,7 +351,10 @@ export function FeaturePage({
 							</div>
 						</Panel>
 					)}
-					{canSendBack(story.state, story.pull_request?.number ?? null) ? (
+					{canSendBackFeature(
+						story.state,
+						story.pull_request?.number ?? null,
+					) ? (
 						<SendBack
 							projectId={project}
 							number={number}
@@ -356,7 +364,10 @@ export function FeaturePage({
 							on={FEATURE}
 							kind="ghost"
 							sentBack={(read: FeatureStory) =>
-								!canSendBack(read.state, read.pull_request?.number ?? null)
+								!canSendBackFeature(
+									read.state,
+									read.pull_request?.number ?? null,
+								)
 							}
 						/>
 					) : null}
@@ -964,7 +975,9 @@ function CardsPanel({
 														(each) =>
 															each.number === card.number && each.can_send_back,
 													),
-												toast: `Sent back #${card.number}`,
+												toast: sentBack(
+													card.pull_request?.number ?? card.number,
+												),
 											});
 											if (sent) setWriting(null);
 											return sent;

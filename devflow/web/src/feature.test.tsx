@@ -15,6 +15,7 @@ import { checkout } from "./feature";
 import own from "./feature.module.css";
 import type { FeatureMergeConfirmation } from "./feature-merge";
 import { path } from "./menu.testing";
+import { sentBack } from "./owner-actions";
 import type { RunLogPage } from "./run-log";
 import { cardPath, featureAt, featurePath } from "./sections";
 import type { Status } from "./status";
@@ -73,6 +74,10 @@ function story(overrides: Partial<FeatureStory> = {}): FeatureStory {
 				],
 				can_send_back: true,
 				sent_back: null,
+				pull_request: {
+					number: 77,
+					url: "https://github.com/Adamniels/Fodr/pull/77",
+				},
 			},
 			{
 				number: 40,
@@ -87,6 +92,7 @@ function story(overrides: Partial<FeatureStory> = {}): FeatureStory {
 				decisions: [],
 				can_send_back: false,
 				sent_back: null,
+				pull_request: null,
 			},
 		],
 		runs: [],
@@ -1000,6 +1006,36 @@ describe("sending a card back", () => {
 		expect(
 			screen.queryByLabelText("What should the developer change?"),
 		).toBeNull();
+	});
+
+	test("sending a card back from a feature's rows names its pull request", async () => {
+		// Read again once sent, the card no longer offered: then the toast,
+		// in the words Needs you and the board say it in, by the pull request
+		// the card landed in, never the card's own number.
+		const shown = story();
+		const sent = story({
+			cards: shown.cards.map((each) => ({ ...each, can_send_back: false })),
+		});
+		const loadFeature = vi
+			.fn()
+			.mockResolvedValueOnce(shown)
+			.mockResolvedValue(sent);
+		open({ loadFeature, sendBackCard: vi.fn(() => Promise.resolve()) });
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Send back #39" }),
+		);
+		fireEvent.change(
+			screen.getByLabelText("What should the developer change?"),
+			{ target: { value: "Round to 0.25 kg." } },
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+		expect(
+			await screen.findByText(sentBack(77), {}, { timeout: 3_000 }),
+		).toBeTruthy();
+		expect(sentBack(77)).toBe("Sent back #77");
+		expect(screen.queryByText("Sent back #39")).toBeNull();
 	});
 
 	test("offers it only on a card that can be sent back", async () => {
@@ -1988,6 +2024,10 @@ describe("the decisions, the cards and the side column", () => {
 			],
 			can_send_back: true,
 			sent_back: null,
+			pull_request: {
+				number: 81,
+				url: "https://github.com/Adamniels/Fodr/pull/81",
+			},
 		});
 		open({ loadFeature: () => Promise.resolve(both) });
 
@@ -2118,6 +2158,7 @@ describe("the decisions, the cards and the side column", () => {
 				},
 				comments: ["Keep the history's log on the run."],
 			},
+			pull_request: null,
 		});
 		const sendBackCard = vi.fn(() => Promise.resolve());
 		open({ loadFeature: () => Promise.resolve(sent), sendBackCard });
@@ -2518,13 +2559,13 @@ describe("merging and sending back say what they do until the page shows it", ()
 		expect(
 			await screen.findByText("Sent back feature #38", {}, READ),
 		).toBeTruthy();
-		expect(screen.queryByText("Sent back #39")).toBeNull();
+		expect(screen.queryByText("Sent back #77")).toBeNull();
 		show({
 			...waiting,
 			state: "fixing",
 			cards: waiting.cards.map((each) => ({ ...each, can_send_back: false })),
 		});
-		expect(await screen.findByText("Sent back #39", {}, READ)).toBeTruthy();
+		expect(await screen.findByText("Sent back #77", {}, READ)).toBeTruthy();
 	});
 });
 
