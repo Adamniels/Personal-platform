@@ -11,7 +11,7 @@ import {
 	Status,
 	Table,
 } from "@platform/ui";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { navigate, plainClick } from "./address";
 import type { GetAnswer } from "./api/client";
 import { ArrowUpRightIcon } from "./icons";
@@ -58,25 +58,28 @@ export function Projects({
 	const [projects, setProjects] = useState<Project[]>();
 	const [choosing, setChoosing] = useState(false);
 
-	const reload = useCallback(
-		() => loadProjects().then(setProjects, () => setProjects(undefined)),
-		[loadProjects],
-	);
-
-	useEffect(() => {
-		let current = true;
-		loadProjects().then(
+	// Each read is numbered, and only the newest one's answer is shown: the
+	// first read, slower now the summary reads every worker's state, may
+	// answer after the one a connect made, and would hide what was connected.
+	const reads = useRef(0);
+	const reload = useCallback(() => {
+		const read = ++reads.current;
+		return loadProjects().then(
 			(answer) => {
-				if (current) setProjects(answer);
+				if (read === reads.current) setProjects(answer);
 			},
 			() => {
-				if (current) setProjects(undefined);
+				if (read === reads.current) setProjects(undefined);
 			},
 		);
-		return () => {
-			current = false;
-		};
 	}, [loadProjects]);
+
+	useEffect(() => {
+		reload();
+		return () => {
+			reads.current++;
+		};
+	}, [reload]);
 
 	const heading = useId();
 

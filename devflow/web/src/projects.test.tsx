@@ -428,6 +428,40 @@ describe("the projects on the Projects page", () => {
 		);
 	});
 
+	test("a first read answered after the read a connect made does not hide what was connected", async () => {
+		// The page's first read is slow and answers last, from before the
+		// connect: the list the connect read is what stays.
+		let first: (projects: Project[]) => void = () => {};
+		const loadProjects = vi
+			.fn<() => Promise<Project[]>>()
+			.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						first = resolve;
+					}),
+			)
+			.mockImplementation(() => Promise.resolve([PLATFORM]));
+		renderProjects({ loadProjects });
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Connect a repository" }),
+		);
+		const mine = await screen.findByRole("region", { name: "Adamniels" });
+		fireEvent.click(
+			within(mine).getByRole("button", {
+				name: "Connect Adamniels/habit-tracker",
+			}),
+		);
+		const open = await screen.findByRole("link", {
+			name: "Open Adamniels/Personal-platform",
+		});
+
+		first([]);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(open.isConnected).toBe(true);
+		expect(screen.queryByText("No project connected yet")).toBeNull();
+	});
+
 	test("with the app installed nowhere, it says so and links to installing it", async () => {
 		renderProjects({
 			loadRepositories: vi.fn(() =>
