@@ -19,6 +19,16 @@ import {
 
 afterEach(cleanup);
 
+/** A project's workers when none has said hello. */
+const NO_WORKER: Project["summary"]["workers"] = {
+	count: 0,
+	online: 0,
+	working: false,
+	problems: 0,
+	held: null,
+	cannot_run: null,
+};
+
 const PLATFORM: Project = {
 	id: "0190a8f0-0000-7000-8000-000000000001",
 	installation_id: 41,
@@ -30,17 +40,14 @@ const PLATFORM: Project = {
 	paused_at: null,
 	summary: {
 		cards: { needs_you: 0, in_progress: 0, queued: 0, done: 0 },
-		workers: { count: 0, last_seen_at: null, held: null, cannot_run: null },
+		workers: NO_WORKER,
 		setting_up: null,
 		feature: null,
 	},
 };
 
-/** The test's clock: a minute after FODR's worker was last seen. */
-const NOW = Date.parse("2026-11-24T12:00:00+00:00");
-
 /** A project running: two of its nine cards need me, one builds, and its
- * worker was seen a minute ago. */
+ * worker is working, by Dev flow's rule of each worker's state. */
 const FODR: Project = {
 	...PLATFORM,
 	id: "0190a8f0-0000-7000-8000-000000000002",
@@ -50,7 +57,9 @@ const FODR: Project = {
 		cards: { needs_you: 2, in_progress: 1, queued: 3, done: 3 },
 		workers: {
 			count: 1,
-			last_seen_at: "2026-11-24T11:59:00+00:00",
+			online: 1,
+			working: true,
+			problems: 0,
 			held: null,
 			cannot_run: null,
 		},
@@ -118,7 +127,7 @@ function renderProjects(
 			return Promise.resolve();
 		}),
 	};
-	render(<Projects linked={true} now={() => NOW} {...actions} {...props} />);
+	render(<Projects linked={true} {...actions} {...props} />);
 	return actions;
 }
 
@@ -187,13 +196,64 @@ describe("the projects on the Projects page", () => {
 		expect(rows[1]?.textContent).toContain("Export the feeding plan");
 		expect(rows[1]?.textContent).toContain("1 / 3 landed");
 		expect(rows[2]?.textContent).toContain("Worker");
-		expect(rows[2]?.textContent).toContain("1 worker · seen 1 minute ago");
-		expect(within(rows[2] as HTMLElement).getByText("Running")).toBeTruthy();
+		expect(rows[2]?.textContent).toContain("1 worker online");
+		expect(within(rows[2] as HTMLElement).getByText("Working")).toBeTruthy();
 
 		// No banner: it can run.
 		expect(
 			within(card).queryByText("No worker yet, so no card can run."),
 		).toBeNull();
+	});
+
+	/** The worker row of a project of FODR's with these workers. */
+	const workerRow = async (change: Partial<Project["summary"]["workers"]>) => {
+		renderProjects({ projects: [{ ...FODR, summary: workers(change) }] });
+		const card = await screen.findByRole("article", { name: "Adamniels/fodr" });
+		const row = within(card)
+			.getAllByRole("listitem")
+			.find((item) => item.textContent?.startsWith("Worker"));
+		return row as HTMLElement | undefined;
+	};
+
+	test("a quiet worker reads as a problem on the Projects page", async () => {
+		// Its only worker silent for five minutes, which Dev flow's rule calls a
+		// problem past two: the page says what the summary says, and never
+		// Running, however recently it was seen.
+		const row = await workerRow({ online: 0, working: false, problems: 1 });
+		expect(row).toBeDefined();
+		const status = within(row as HTMLElement).getByText("Problem");
+		// In the tone Home says a worker's problem in.
+		expect(status.className).toMatch(/failed/);
+		expect(row?.textContent).toContain("0 workers online");
+		expect(row?.textContent).toContain("1 with a problem");
+		expect(within(row as HTMLElement).queryByText("Running")).toBeNull();
+		expect(within(row as HTMLElement).queryByText("Working")).toBeNull();
+		expect(within(row as HTMLElement).queryByText("Idle")).toBeNull();
+		cleanup();
+
+		// A problem wins over a worker that works beside it.
+		const both = await workerRow({ online: 1, working: true, problems: 1 });
+		expect(within(both as HTMLElement).getByText("Problem")).toBeTruthy();
+		expect(within(both as HTMLElement).queryByText("Working")).toBeNull();
+	});
+
+	test("the Projects page words workers as the Workers tab does", async () => {
+		const working = await workerRow({ online: 1, working: true, problems: 0 });
+		expect(working?.textContent).toContain("1 worker online");
+		expect(within(working as HTMLElement).getByText("Working")).toBeTruthy();
+		cleanup();
+
+		// Two on hold: online, and not working.
+		const held = await workerRow({ online: 2, working: false, problems: 0 });
+		expect(held?.textContent).toContain("2 workers online");
+		expect(held?.textContent).not.toContain("problem");
+		expect(within(held as HTMLElement).getByText("Idle")).toBeTruthy();
+		cleanup();
+
+		// No worker seen in the last day: the row is left out.
+		expect(await workerRow({ online: 0, working: false, problems: 0 })).toBe(
+			undefined,
+		);
 	});
 
 	test("a card's arrow link opens its project's page, and it has no Disconnect", async () => {
@@ -235,7 +295,7 @@ describe("the projects on the Projects page", () => {
 			summary: {
 				...FODR.summary,
 				cards: { needs_you: 0, in_progress: 0, queued: 0, done: 0 },
-				workers: { count: 0, last_seen_at: null, held: null, cannot_run: null },
+				workers: NO_WORKER,
 				feature: null,
 			},
 		};
@@ -294,7 +354,7 @@ describe("the projects on the Projects page", () => {
 					...FODR,
 					id: "none",
 					name: "none",
-					summary: workers({ count: 0, last_seen_at: null }),
+					summary: workers(NO_WORKER),
 				},
 			],
 		});

@@ -15,10 +15,9 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { navigate, plainClick } from "./address";
 import type { GetAnswer } from "./api/client";
 import { ArrowUpRightIcon } from "./icons";
-import { heldNotice, QUIET_MS } from "./project";
+import { heldNotice } from "./project";
 import styles from "./projects.module.css";
 import { projectPath } from "./sections";
-import { duration } from "./waiting";
 
 export type Project = GetAnswer<"/projects">["projects"][number];
 export type Connectable = GetAnswer<"/github/repositories">;
@@ -41,9 +40,6 @@ export type ProjectsApi = {
 export type ProjectsProps = ProjectsApi & {
 	/** Whether GitHub is linked, without which nothing can be connected. */
 	linked: boolean;
-	/** The time, in milliseconds since the epoch, a worker's last word is
-	 * told by; the clock unless a test passes its own. */
-	now?: () => number;
 };
 
 const fullName = (item: { owner: string; name: string }) =>
@@ -55,7 +51,6 @@ const fullName = (item: { owner: string; name: string }) =>
  * read. */
 export function Projects({
 	linked,
-	now = Date.now,
 	loadProjects,
 	loadRepositories,
 	connect,
@@ -119,7 +114,7 @@ export function Projects({
 			) : (
 				<div className={styles.cards}>
 					{projects.map((project) => (
-						<ProjectCard key={project.id} project={project} now={now()} />
+						<ProjectCard key={project.id} project={project} />
 					))}
 				</div>
 			)}
@@ -162,7 +157,7 @@ function PageLink({
  * cards need the owner; then at most three inset rows, what is building, its
  * open feature and its workers. A project whose
  * card needs the owner takes the accent border. */
-function ProjectCard({ project, now }: { project: Project; now: number }) {
+function ProjectCard({ project }: { project: Project }) {
 	const name = fullName(project);
 	const { cards } = project.summary;
 	const total = cards.needs_you + cards.in_progress + cards.queued + cards.done;
@@ -213,7 +208,7 @@ function ProjectCard({ project, now }: { project: Project; now: number }) {
 				) : total > 0 ? (
 					<Ticks needsYou={cards.needs_you} total={total} />
 				) : null}
-				<Rows project={project} total={total} now={now} />
+				<Rows project={project} total={total} />
 			</div>
 		</Card>
 	);
@@ -291,17 +286,9 @@ function cannotRunYet(summary: Project["summary"]): {
 }
 
 /** At most three inset rows: what is building and what is queued, the open
- * feature with its cards landed, and the workers with when one was last
- * seen; or, with no card yet, that there is none. */
-function Rows({
-	project,
-	total,
-	now,
-}: {
-	project: Project;
-	total: number;
-	now: number;
-}) {
+ * feature with its cards landed, and the workers by their state; or, with
+ * no card yet, that there is none. */
+function Rows({ project, total }: { project: Project; total: number }) {
 	const { cards, feature, workers } = project.summary;
 	const building = cards.in_progress + cards.queued > 0;
 	return (
@@ -334,40 +321,34 @@ function Rows({
 					}
 				/>
 			)}
-			{workers.count === 0 || workers.last_seen_at === null ? null : (
-				<WorkerRow
-					count={workers.count}
-					lastSeen={Date.parse(workers.last_seen_at)}
-					now={now}
-				/>
+			{workers.online + workers.problems === 0 ? null : (
+				<WorkerRow workers={workers} />
 			)}
 		</ul>
 	);
 }
 
-/** The workers' row: how many, and when the one seen last was seen, Running
- * while that is within QUIET_MS, as the project's page says it. */
-function WorkerRow({
-	count,
-	lastSeen,
-	now,
-}: {
-	count: number;
-	lastSeen: number;
-	now: number;
-}) {
-	const ago = Math.max(0, now - lastSeen);
-	const quiet = ago >= QUIET_MS;
-	const workers = `${count} ${count === 1 ? "worker" : "workers"}`;
+/** The workers' row, in the Workers tab's words: how many are online, and
+ * Working while one works, else Idle; Problem, in the tone Home says it in,
+ * while any has one, which wins over both. Each worker's state is Dev flow's,
+ * `WorkerStates`, the rule Home and the tab read: the page decides nothing of
+ * it. Left out with no worker seen in the last day. */
+function WorkerRow({ workers }: { workers: Project["summary"]["workers"] }) {
+	const { online, working, problems } = workers;
+	const title = `${online} ${online === 1 ? "worker online" : "workers online"}${
+		problems > 0 ? ` · ${problems} with a problem` : ""
+	}`;
 	return (
 		<Row
 			label="Worker"
-			title={`${workers} · ${quiet ? "not seen for" : "seen"} ${duration(ago)}${quiet ? "" : " ago"}`}
+			title={title}
 			end={
-				quiet ? (
-					<Status tone="idle">Not seen</Status>
+				problems > 0 ? (
+					<Status tone="failed">Problem</Status>
+				) : working ? (
+					<Status tone="running">Working</Status>
 				) : (
-					<Status tone="running">Running</Status>
+					<Status tone="idle">Idle</Status>
 				)
 			}
 		/>

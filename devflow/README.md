@@ -286,8 +286,11 @@ one tick per card, those that need the owner first in `--accent` and the rest in
 image named by its numbers, such as "2 of 9 cards need you"; past 48 cards the ticks touch, so the
 bar fits. Then at most three inset rows: Building,
 how many cards are in progress, or "Nothing in progress", and how many are queued; Feature, the
-open feature's title with "<landed> / <total> landed"; and Worker, how many and when the one seen
-last was seen, "Running" within ten minutes and "Not seen" after, as the project's page says it.
+open feature's title with "<landed> / <total> landed"; and Worker, in the Workers tab's words,
+"<n> workers online", "1 worker online" for one, with "· <n> with a problem" while any has one,
+and "Working" `running` while one works, else "Idle" `idle`, and "Problem" `failed`, as Home says it,
+while any has one, which wins over both; each worker's state is Dev flow's, `WorkerStates`, the one
+rule Home and the tab read, and the row is left out with no worker seen in the last day.
 A project with no card yet has one row, "Cards", "None yet". A project with a card that needs the
 owner takes the accent border. A project is disconnected from its settings page, see "A project's
 settings page" below, not from its card. A paused project, its `held` `paused` or `all_paused`,
@@ -2070,9 +2073,11 @@ and the origin check:
   says it, null before any, which a project's page puts in its header's line; `paused_at`, when the owner
   paused it, null while it is not paused on its own, which the page's header shows; and its `summary`, which
   the Projects page draws each project's card from:
-  `{"cards": {"needs_you", "in_progress", "queued", "done"}, "workers": {"count", "last_seen_at", "held", "cannot_run"}, "setting_up": {"done", "total"} | null, "feature": {"number", "title", "landed", "total"} | null}`.
+  `{"cards": {"needs_you", "in_progress", "queued", "done"}, "workers": {"count", "online", "working", "problems", "held", "cannot_run"}, "setting_up": {"done", "total"} | null, "feature": {"number", "title", "landed", "total"} | null}`.
   `cards` counts its cards by group, an ignored one in none; `workers` says how many have said
-  hello with its key, when the one seen last was seen, null with none, and `held` and `cannot_run`
+  hello with its key; of each slot's worker seen in the last day, by its state by `WorkerStates`, the
+  rule Home and the Workers tab read, `online`, how many are working, free or on hold, `working`,
+  whether one is working, and `problems`, how many have a problem; and `held` and `cannot_run`
   as `GET /devflow/api/projects/{id}/workers` answers them, see "Workers"; `setting_up` is its
   setup steps done of six while its state is `setting_up`, see "Setting up a project", and null
   once it is registered; `feature` is its open feature, neither merged, closed nor ignored, with
