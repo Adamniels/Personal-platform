@@ -152,6 +152,7 @@ public sealed class FakeEndpointsTests
         { "POST", "/devflow/api/fake/claude-login-age", """{"days": 340}""" },
         { "POST", "/devflow/api/fake/machine-age", """{"machine_id": "00000000-0000-4000-8000-000000000000", "minutes": 5}""" },
         { "POST", "/devflow/api/fake/usage-history", """{"project_id": "00000000-0000-4000-8000-000000000000", "days": []}""" },
+        { "PUT", "/devflow/api/fake/display-delay", """{"ms": 1000}""" },
         { "POST", "/devflow/api/fake/worker/run", "{}" },
     };
 

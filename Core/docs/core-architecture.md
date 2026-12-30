@@ -817,6 +817,17 @@ logged once with the feature's name and the reason, never the token, and the use
 placeholder whatever the reason. The fetching is `display::fetch_all` in `src/display.rs`, with
 the deadline, `DISPLAY_DEADLINE`, as a parameter so the tests can pass a short one.
 
+**The deadline is 500 ms, and only the browser tests' stack waits longer.** `CORE_DISPLAY_DEADLINE_MS`,
+read at start by `display::deadline_setting` as `CORE_BACKUP_STATUS_FILE` is read, sets it: unset is
+`DISPLAY_DEADLINE`, 500 ms; a whole number from 1 to 10000 is that many milliseconds; anything else
+stops the core with a message naming the setting, rather than running on a guess. The hosted copy
+and the plain dev stack leave it unset. The stack the browser tests start, in Dev flow's check
+(`.devflow/check.sh`) and in CI's `e2e` job, sets 3000, so a busy machine answering in 786 ms to
+1351 ms, as seen under load, does not turn the tiles the tests look at into "could not be reached";
+3000 stays under Playwright's 5000 ms for an expect. A longer wait everywhere would make Home slow
+for the owner whenever one feature is. That a feature missing the deadline is shown as not reached
+is proven in `tests/front_page.rs`, which sets the deadline per test, not in the browser tests.
+
 **Dev flow and review are the features on Home.** Dev flow's data is "Needs you", the workers and
 what happened: `needs`, the
 count of what needs the person, the one number the menu says too, and the first three items of

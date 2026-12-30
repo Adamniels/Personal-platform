@@ -184,7 +184,9 @@ fails:
   why. A test that fails against the containers because of the hosted shape, a file missing from an
   image or a wrong setting in the compose file, is fixed there and never marked. One test carries
   it: the front page has no backup line on the dev stack, where `CORE_BACKUP_STATUS_FILE` is unset,
-  and the hosted copy sets it.
+  and the hosted copy sets it. So does the test that Home still shows Dev flow when it answers about
+  a second late, `test_home_waits_for_a_slow_feature_on_the_test_stack`: the hosted copy keeps the
+  core's 500 ms deadline and has no fake to hold Dev flow's answer.
 - `hosted_only`, for a test that needs something only the hosted copy has: the backup line's tests,
   which need the backup job and its status file.
 - `serial`, for a test that changes state no account owns, so no two such tests run at once; see
@@ -192,6 +194,19 @@ fails:
 
 A plain `uv run pytest` is against the dev stack and leaves `hosted_only` out, through `addopts`.
 A `-m` on the command line replaces that one.
+
+## The test stack's display deadline
+
+The stack the suite runs against in Dev flow's check and in CI's `e2e` job differs from the hosted
+copy in one setting of the core: `CORE_DISPLAY_DEADLINE_MS=3000`, so the front page waits 3000 ms
+for each feature's display data rather than the product's 500. On a busy machine Dev flow answered
+Home in up to 1351 ms, and the tiles the tests look for said "could not be reached" instead. The
+tests themselves wait no longer and retry nothing; only the stack under them differs. The plain dev
+stack, `gate.sh --start-platform` included, and Dev flow's own start of the platform keep 500 ms; a
+run by hand on a busy machine can export the same setting before starting the core. A test that
+needs a feature shown as not reached does not rely on the deadline: it makes the feature not
+answer at all, and the deadline itself is the core's own tests'. See "What a feature exposes for the
+front page" in `Core/docs/core-architecture.md`.
 
 ## Against the hosted copy
 

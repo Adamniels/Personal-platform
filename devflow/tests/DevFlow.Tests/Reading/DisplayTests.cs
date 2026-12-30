@@ -3,9 +3,12 @@ using System.Text.Json.Nodes;
 
 using Dapper;
 
+using DevFlow.CodeHost;
 using DevFlow.Reading;
+using DevFlow.Settings;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DevFlow.Tests.Reading;
 
@@ -255,5 +258,40 @@ public sealed class DisplayTests
 
         Assert.Equal(asked, routes.Host.Calls.Count);
         AssertDisplay(Expected(0, 1, 1), display);
+    }
+
+    [Fact]
+    public async Task TheFakeHoldsTheCallersDisplayAsLongAsAsked()
+    {
+        await using var routes = await Routes.Start();
+        await routes.Project(Routes.User);
+        const string Delay = "/devflow/api/fake/display-delay";
+
+        // Held for the caller alone, and answered as it would be otherwise.
+        Assert.Equal(StatusCodes.Status204NoContent, (await routes.App.SendJson("PUT", Delay, Contract.Token, """{"ms": 400}""")).Response.StatusCode);
+        var delays = routes.App.Services.GetRequiredService<FakeDisplayDelays>();
+        Assert.Equal(TimeSpan.FromMilliseconds(400), delays.For(Routes.User));
+        Assert.Equal(TimeSpan.Zero, delays.For(Routes.Bob));
+        var held = System.Diagnostics.Stopwatch.StartNew();
+        AssertDisplay(Expected(0, 0, 1), await Displayed(routes));
+        Assert.True(held.Elapsed >= TimeSpan.FromMilliseconds(400), $"answered after {held.Elapsed}");
+
+        // 0 holds it no longer; what is not a number from 0 to 10000 is refused and changes nothing.
+        foreach (var refused in new[] { """{"ms": -1}""", """{"ms": 10001}""", """{"ms": "1000"}""", """{"ms": 1.5}""", "[]" })
+        {
+            Assert.Equal(StatusCodes.Status400BadRequest, (await routes.App.SendJson("PUT", Delay, Contract.Token, refused)).Response.StatusCode);
+        }
+
+        Assert.Equal(TimeSpan.FromMilliseconds(400), delays.For(Routes.User));
+        Assert.Equal(StatusCodes.Status204NoContent, (await routes.App.SendJson("PUT", Delay, Contract.Token, """{"ms": 0}""")).Response.StatusCode);
+        Assert.Equal(TimeSpan.Zero, delays.For(Routes.User));
+    }
+
+    [Fact]
+    public async Task NothingIsHeldInTheGitHubMode()
+    {
+        await using var devflow = await Harness.Start(Harness.Defaults with { CodeHost = CodeHostMode.GitHub }, codeHost: new FakeCodeHost());
+
+        Assert.Null(devflow.Services.GetService<FakeDisplayDelays>());
     }
 }

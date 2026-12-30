@@ -644,6 +644,38 @@ def test_home_shows_one_project_with_a_free_worker(
     capture(page, "home-workers-one")
 
 
+@pytest.mark.dev_stack_only(
+    reason="the hosted copy keeps the 500 ms deadline and has no fake to hold Dev flow"
+)
+def test_home_waits_for_a_slow_feature_on_the_test_stack(
+    page: Page, invite_code: str, viewport: str, base_url: str, devflow_world
+):
+    """Dev flow answering Home about a second late still shows its tile on
+    the stack the browser tests start, whose core waits 3000 ms for each
+    feature rather than the product's 500, so a busy machine does not hide
+    what these tests look at. Opened once, without open_home's tries, so
+    the one late answer is the one shown."""
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository()
+    with_setup(world)
+    project = connect_and_read(page, base_url, world, devflow_world)
+    registered(page, base_url, project)
+    held = page.request.put(
+        "/devflow/api/fake/display-delay",
+        data={"ms": 1000},
+        headers={"Origin": base_url},
+    )
+    assert held.status == 204, held.text()
+
+    started = datetime.now(UTC)
+    page.goto("/")
+    # The page came after the hold, so Dev flow's answer was the late one.
+    assert datetime.now(UTC) - started >= timedelta(seconds=1)
+    expect(workers_card(page)).to_be_visible()
+    expect(workers_card(page).locator("header .sum")).to_have_text("1 free")
+    expect(page.get_by_text("could not be reached")).to_have_count(0)
+
+
 def test_home_leaves_the_workers_out_with_no_project(
     page: Page, invite_code: str, base_url: str
 ):

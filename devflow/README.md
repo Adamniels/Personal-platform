@@ -1965,6 +1965,12 @@ of what Dev flow is:
   with the day's tokens as its input, no cache figures and 10 minutes of time, `204`; `404` for a
   project the caller does not have or that has no finished run, and `400` without `project_id` or
   `days`, or for a negative `days_ago` or `tokens`, naming it. See "Usage".
+- `PUT /devflow/api/fake/display-delay` with `{"ms": 1000}` holds the caller's
+  `GET /devflow/api/display` that many milliseconds before it answers, and `{"ms": 0}` no longer,
+  `204`; `400` for a number outside 0 to 10000. Only the caller's account is held, so tests running
+  at once are not slowed. A browser test uses it to see Home show a feature that answers late, on
+  the stack whose core waits longer than the product's 500 ms, see "What a feature exposes for the
+  front page" in `Core/docs/core-architecture.md`.
 - `POST /devflow/api/fake/push` with `{"repository": 1001, "branch": "main", "message": "…"}`
   pushes one commit on the branch of the caller's repository with that id, made in the fake's git
   repository on top of where the branch is, and lists it among the branch's changes as a push by the
