@@ -6259,9 +6259,11 @@ def _every_review_and_round(page: Page) -> Locator:
     return panel.get_by_role("list", name="Every review and round")
 
 
-def _look(page: Page, name: str) -> None:
+def _look(page: Page, name: str, middle: Locator | None = None) -> None:
     """The look checks every page is held to, the accessibility check, and its
-    screenshot."""
+    screenshot. A full page capture draws the fixed bottom menu where the
+    screen is, so with `middle` that element is brought to the middle of the
+    screen first: on a phone the menu then sits below it rather than over it."""
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (
         assert_headings_are_capitals,
@@ -6271,6 +6273,8 @@ def _look(page: Page, name: str) -> None:
     ):
         check(page)
     assert _axe_violations(page) == []
+    if middle is not None:
+        middle.evaluate("element => element.scrollIntoView({ block: 'center' })")
     capture(page, name)
 
 
@@ -11732,7 +11736,7 @@ def test_a_newer_version_is_offered(
         first["commit"],
         "up",
     )
-    _look(page, "try-newer")
+    _look(page, "try-newer", middle=offer)
 
     # Started again with it: a new copy of the newest commit, on the same
     # machine, its time starting anew.
@@ -11759,7 +11763,11 @@ def test_more_time_is_given(
     soon = card.get_by_text(re.compile(r"^It closes by itself in (10|9) min, at"))
     expect(soon).to_be_visible()
     expect(soon).to_contain_text(re.compile(r"at \d\d:\d\d\.$"))
-    _look(page, "try-closing-soon")
+    _look(
+        page,
+        "try-closing-soon",
+        middle=card.get_by_role("button", name="Keep it two more hours"),
+    )
     copy = page.request.get("/devflow/api/copy").json()
     up_at = datetime.fromisoformat(copy["up_at"])
     assert datetime.fromisoformat(copy["latest_close_at"]) == up_at + timedelta(hours=8)
