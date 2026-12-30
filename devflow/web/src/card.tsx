@@ -374,6 +374,7 @@ export function CardPage({
 		story.report === null ? null : (
 			<WhatItDid
 				report={story.report}
+				mine={story.owner_decisions}
 				pageOf={decisionPages(project, story, needsYou?.list)}
 			/>
 		);
@@ -629,9 +630,7 @@ function askedWords(
 	switch (story.state) {
 		case "waiting_for_owner":
 		case "ready": {
-			const mine =
-				story.report?.decisions.filter((decision) => decision.for_owner)
-					.length ?? 0;
+			const mine = story.owner_decisions.length;
 			return {
 				message: "It passed its check and its review, and waits for you.",
 				detail:
@@ -661,32 +660,34 @@ function askedWords(
 	}
 }
 
-/** Where each of the latest report's decisions for the owner is decided,
- * by its place in the report: a card of a feature's on its own page under
- * Needs you; a card on its own's on its item while it waits, since merging
- * it confirms them, and once merged on its decision issue's page under Needs
- * you while the issue is open, found on the list by the card, its pull
- * request and the choice, as an answer finds its decision; otherwise none. */
+/** A decision for the owner, from every build's and fix's report, named by
+ * the newest run that made it and its place in that report. */
+type OwnerDecision = CardStory["owner_decisions"][number];
+
+/** Where each of its decisions for the owner is decided: a card of a
+ * feature's on its own page under Needs you, by its run and place, as the
+ * feature's page names it; a card on its own's on its item while it waits,
+ * since merging it confirms them, and once merged on its decision issue's
+ * page under Needs you while the issue is open, found on the list by the
+ * card, its pull request and the choice, as an answer finds its decision;
+ * otherwise none. */
 function decisionPages(
 	project: string,
 	story: CardStory,
 	list: WaitingList | undefined,
-): (position: number) => string | null {
-	const run = story.report_run_id ?? null;
-	if (story.feature !== null && run !== null)
-		return (position) =>
-			itemPath(decisionKey(project, story.number, run, position));
-	if (story.feature !== null) return () => null;
+): (decision: OwnerDecision) => string | null {
+	if (story.feature !== null)
+		return (decision) =>
+			itemPath(
+				decisionKey(project, story.number, decision.run_id, decision.position),
+			);
 	if (story.state === "waiting_for_owner" || story.state === "ready")
 		return () => itemPath(`card/${project}/${story.number}`);
 	const pull = story.pull_request?.number;
-	const decisions = story.report?.decisions ?? [];
 	if (list === undefined || pull === undefined) return () => null;
 	const same = (one: string, other: string) =>
 		one.trim().toLowerCase() === other.trim().toLowerCase();
-	return (position) => {
-		const decision = decisions[position];
-		if (decision === undefined) return null;
+	return (decision) => {
 		const issue = list.decisions.find(
 			(each) =>
 				each.project_id === project &&
@@ -699,15 +700,18 @@ function decisionPages(
 }
 
 /** What the agent did, from the latest report: its summary, its Decisions,
- * those for the owner as rows that open their page and the rest behind a
- * button, and its Follow ups. Its tasks, tests and pages are under
- * "Technical details". An empty list is not shown. */
+ * those for the owner, from every build's and fix's report, as rows that
+ * open their page and the latest report's others behind a button, and its
+ * Follow ups. Its tasks, tests and pages are under "Technical details". An
+ * empty list is not shown. */
 function WhatItDid({
 	report,
+	mine,
 	pageOf,
 }: {
 	report: Report;
-	pageOf: (position: number) => string | null;
+	mine: readonly OwnerDecision[];
+	pageOf: (decision: OwnerDecision) => string | null;
 }) {
 	return (
 		<Panel
@@ -720,7 +724,7 @@ function WhatItDid({
 						<Inline text={report.summary} />
 					</p>
 				)}
-				<Decisions decisions={report.decisions} pageOf={pageOf} />
+				<Decisions mine={mine} decisions={report.decisions} pageOf={pageOf} />
 				<Section label="Follow ups" items={report.follow_ups} plain>
 					{(followUp) => <Inline text={followUp} />}
 				</Section>
@@ -823,28 +827,39 @@ function TechnicalDetails({ story }: { story: CardStory }) {
 	);
 }
 
-/** The report's decisions: those marked for the owner first, each on an inset
- * marked "For you", each headed by its question, or by what was chosen in a
- * report stored before decisions had one, a link to the page it is decided on
- * where it has one; and the others behind "Show the n it did not need you
- * for". */
+/** The decisions: those for the owner first, from every build's and fix's
+ * report as its feature's page shows them, each on an inset marked "For
+ * you", each headed by its question, or by what was chosen in a report
+ * stored before decisions had one, a link to the page it is decided on where
+ * it has one; and the latest report's others behind "Show the n it did not
+ * need you for". */
 function Decisions({
+	mine: forOwner,
 	decisions,
 	pageOf,
 }: {
+	mine: readonly OwnerDecision[];
 	decisions: Report["decisions"];
-	pageOf: (position: number) => string | null;
+	pageOf: (decision: OwnerDecision) => string | null;
 }) {
 	const [all, setAll] = useState(false);
 	const listId = useId();
 	const labelId = useId();
-	if (decisions.length === 0) return null;
-	const placed = decisions.map((decision, position) => ({
+	const mine = forOwner.map((decision) => ({
+		key: `for-you-${decision.run_id}-${decision.position}`,
 		decision,
-		position,
+		forYou: true,
+		page: pageOf(decision),
 	}));
-	const mine = placed.filter((each) => each.decision.for_owner);
-	const rest = placed.filter((each) => !each.decision.for_owner);
+	const rest = decisions
+		.map((decision, position) => ({
+			key: `more-${position}`,
+			decision,
+			forYou: decision.for_owner,
+			page: null,
+		}))
+		.filter((each) => !each.forYou);
+	if (mine.length === 0 && rest.length === 0) return null;
 	const shown = all ? [...mine, ...rest] : mine;
 	return (
 		<div className={styles.section}>
@@ -856,13 +871,10 @@ function Decisions({
 			</h3>
 			{shown.length === 0 ? null : (
 				<ul id={listId} aria-labelledby={labelId} className={styles.items}>
-					{shown.map(({ decision, position }) => {
-						const page = decision.for_owner ? pageOf(position) : null;
+					{shown.map(({ key, decision, forYou, page }) => {
 						return (
-							<li key={position} className={styles.item}>
-								{decision.for_owner ? (
-									<span className={styles.forYou}>For you</span>
-								) : null}{" "}
+							<li key={key} className={styles.item}>
+								{forYou ? <span className={styles.forYou}>For you</span> : null}{" "}
 								<span className={styles.chosen}>
 									{page === null ? (
 										<Inline text={headingOf(decision)} />
@@ -1092,7 +1104,7 @@ function RunEntry({ run, log }: { run: Run; log: LogSource }) {
 		>
 			<LineDetails facts={runFacts(run)}>
 				<Failure run={run} />
-				<CheckLine run={run} />
+				<CheckLine run={run} log={log} />
 				<RunLog run={run} title={title} source={log} />
 			</LineDetails>
 		</TimelineEntry>
@@ -1183,9 +1195,76 @@ function CheckOutput({
 }
 
 /** A check's exit code in words, as the page says it outside "Technical
- * details", where the code itself is. */
-export function checkWord(exitCode: number): "Passed" | "Failed" {
+ * details", where the code itself is; none for a check on the card's own
+ * recipe whose trial never ran it. */
+export function checkWord(
+	exitCode: number | null,
+): "Passed" | "Failed" | "Did not run" {
+	if (exitCode === null) return "Did not run";
 	return exitCode === 0 ? "Passed" : "Failed";
+}
+
+/** A check on the card's own recipe: how its trial ended, with its exit code,
+ * and a button that opens the trial run's whole log under it, read as any
+ * run's; a trial no worker ran has no run and no log, which it says. */
+function TrialLine({
+	check,
+	log,
+}: {
+	check: NonNullable<Run["check"]>;
+	log: LogSource;
+}) {
+	const [showing, setShowing] = useState(false);
+	const id = useId();
+	const trial = check.trial;
+	if (trial === null) return null;
+	const ended =
+		check.exit_code !== null
+			? `exited with ${check.exit_code}`
+			: trial.state === "lost"
+				? "was lost before its check ended"
+				: "failed before its check ran";
+	const run = trial.run_id;
+	return (
+		<>
+			<p className={styles.text}>
+				<span>
+					Its trial
+					{run === null ? null : (
+						<>
+							, run <code className={styles.code}>{run.slice(0, 8)}</code>
+						</>
+					)}
+					, {ended}
+					{run === null || !trial.has_log ? ", and has no log." : "."}
+				</span>
+				{run === null || !trial.has_log ? null : (
+					<>
+						{" · "}
+						<button
+							type="button"
+							className={styles.show}
+							aria-expanded={showing}
+							aria-controls={id}
+							onClick={() => setShowing((shown) => !shown)}
+						>
+							{showing ? "Hide the trial's log" : "The trial's log"}
+						</button>
+					</>
+				)}
+			</p>
+			{showing && run !== null ? (
+				<div id={id}>
+					<FinishedLog
+						project={log.project}
+						run={run}
+						label="Log of the trial"
+						load={log.load}
+					/>
+				</div>
+			) : null}
+		</>
+	);
 }
 
 /** A line's details in place, closed as the page opens: its facts in the
@@ -1211,9 +1290,10 @@ function LineDetails({
 }
 
 /** A run's check, whether it passed and the commit it ran on, with its
- * output behind Show output; nothing when no check ran. Its exit code is
- * under "Technical details". */
-function CheckLine({ run }: { run: Run }) {
+ * output behind Show output, and for one on the card's own recipe its
+ * trial, with the trial run's log; nothing when no check ran. Its exit
+ * code is under "Technical details", and the trial's in its line's. */
+function CheckLine({ run, log }: { run: Run; log: LogSource }) {
 	const [showing, setShowing] = useState(false);
 	const id = useId();
 	if (run.check === null) return null;
@@ -1243,6 +1323,7 @@ function CheckLine({ run }: { run: Run }) {
 				</button>
 			</p>
 			{showing ? <CheckOutput id={id} check={run.check} /> : null}
+			<TrialLine check={run.check} log={log} />
 		</>
 	);
 }
@@ -1413,7 +1494,7 @@ function RoundEntry({
 								: `, and the review of it ${AFTER[after.verdict] ?? `said ${after.verdict}`}.`}
 					</p>
 				)}
-				<CheckLine run={run} />
+				<CheckLine run={run} log={log} />
 				<RunLog run={run} title={title} source={log} />
 			</LineDetails>
 		</TimelineEntry>
@@ -1529,7 +1610,9 @@ function AtAGlance({ story }: { story: CardStory }) {
 						<div className={styles.fact}>
 							<dt>The check</dt>
 							<dd>
-								exit {built.check.exit_code}
+								{built.check.exit_code === null
+									? "no exit code"
+									: `exit ${built.check.exit_code}`}
 								{built.head_commit === null ? null : (
 									<>
 										{" "}
@@ -1700,7 +1783,9 @@ export function RunRow({
 				<span className={styles.check}>
 					<span className={styles.meta}>
 						<span>
-							Check exit {run.check.exit_code}
+							{run.check.exit_code === null
+								? "Check did not run"
+								: `Check exit ${run.check.exit_code}`}
 							{run.head_commit === null
 								? null
 								: ` on ${run.head_commit.slice(0, 7)}`}

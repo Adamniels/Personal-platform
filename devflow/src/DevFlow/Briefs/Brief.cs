@@ -173,7 +173,7 @@ public sealed record ReaderAgain(IReadOnlyList<string> Missing, string? Note, IR
 /// The briefs an agent gets, <c>developer.md</c>, <c>reviewer.md</c>, <c>conflict.md</c>,
 /// <c>feature-reviewer.md</c>, <c>feature-fixer.md</c> and <c>reader.md</c> beside this file, with
 /// the passages several share, <c>looking.md</c>, <c>tested.md</c> and <c>waiting.md</c>, the last
-/// in every brief whose agent runs the check, embedded in the assembly: the same text for every project, filled with one card, or
+/// in every brief whose agent runs tests or the check, embedded in the assembly: the same text for every project, filled with one card, or
 /// for a conflict one feature, and its project's facts.
 /// The card's title and body, and for a card of a feature the parent's, are the only text from
 /// GitHub in either, each quoted inside a fenced block longer than any run of backticks in them,

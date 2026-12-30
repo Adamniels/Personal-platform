@@ -103,9 +103,10 @@ public sealed class BoardRouteTests
             ["backlog", "queued", "in_progress", "needs_you", "done"],
             board["columns"]!.AsArray().Select(column => (string)column!["key"]!));
         // Backlog: 21, 31 and the whole of 20; queued: 22, 30, which 31 blocks, 50 and the whole of
-        // 10; in progress: 11; needs you: the project's number in the list of what needs me, 12, whose
-        // report of its own form is too thin for the feature's page to read decisions from; done: 40.
-        Assert.Equal([3, 4, 1, 1, 1], board["columns"]!.AsArray().Select(column => (int)column!["count"]!));
+        // 10; in progress: 11; needs you: the project's number in the list of what needs me, 12 and
+        // the two decisions its build marked for me, A and B, read from the report as stored by the
+        // merge check's rule, as the feature's page reads them; done: 40.
+        Assert.Equal([3, 4, 1, 3, 1], board["columns"]!.AsArray().Select(column => (int)column!["count"]!));
         var lanes = board["lanes"]!.AsArray();
         Assert.Equal([10, 20, null], lanes.Select(lane => (int?)lane!["number"]));
 

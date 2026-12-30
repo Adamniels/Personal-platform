@@ -161,6 +161,29 @@ public sealed class BoardLaneTests
         Assert.Equal(0, later.Columns.Single(column => column.Key == "done").Count);
     }
 
+    /// <summary>The owner's step left open after the merge keeps its feature's lane unfolded, past
+    /// the 14 days, with the step in Needs you, not among the done cards; closed, the lane folds and
+    /// leaves as any finished feature's.</summary>
+    [Fact]
+    public void AMergedFeatureWithAnOpenStepStaysUnfolded()
+    {
+        var merged = Now.AddDays(-20);
+        var feature = Feature(10, "merged", startedAt: merged.AddDays(-30), changedAt: merged);
+        BoardEntry built = Card(11, "done") with { Feature = 10, Position = 1, Open = false, Started = true, EndedAt = merged };
+        BoardEntry step = Card(12, "owner_step") with { Feature = 10, Position = 2 };
+
+        var board = Build([feature], [built, step]);
+
+        Assert.Equal([10, null], LaneNumbers(board));
+        var lane = board.Lanes[0];
+        Assert.False(lane.Collapsed);
+        Assert.Equal("needs_you", lane.Cards.Single(card => card.Number == 12 && !card.WholeFeature).Column);
+        Assert.Equal("done", lane.Cards.Single(card => card.Number == 11).Column);
+
+        // Closed by the owner, its card goes and the lane leaves with the 14 days passed.
+        Assert.Equal([null], LaneNumbers(Build([feature], [built])));
+    }
+
     [Fact]
     public void AFeatureHasACardForTheWholeOfIt()
     {

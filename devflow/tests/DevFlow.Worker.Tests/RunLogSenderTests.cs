@@ -119,6 +119,11 @@ public sealed class RunLogSenderTests
         bench.Clock.Advance(TimeSpan.FromSeconds(2));
         var taken = await bench.DevFlow.Next();
 
+        // Dev flow has the post, but the sender lets go of lines 1 to 3 only once it has handled
+        // the answer. With nothing new, Last waits for the post on its way and sends nothing more,
+        // so the lines below are added after 1 to 3 are gone, and the 5,000 kept are 4 on.
+        await bench.Sender.Last(Ct);
+
         // Each try sent the same lines, with the same seqs.
         Assert.All(new[] { away, unreachable, taken }, post => Assert.Equal([1L, 2L, 3L], post.Seqs));
         Assert.Equal(["one", "two", "three"], taken.Lines.Select(line => (string)line["text"]!));

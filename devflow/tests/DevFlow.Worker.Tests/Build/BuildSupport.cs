@@ -52,6 +52,13 @@ internal sealed class Bench : IAsyncDisposable
         Pages = new PageTools(Starter, Probe, Path.Combine(root, "browsers"), Path.Combine(bin, "playwright"));
         var settings = WorkerSettings.Load(Environment(("DEVFLOW_URL", jobs.Routes.App.Server.BaseAddress.ToString()), ("DEVFLOW_PROJECT_KEY", jobs.Key)), out _)!;
         _http = DevFlowClient.CreateHttpClient(settings, handler);
+        // Dev flow is in process, so no call to it is lost, and the worker's 30 seconds of real
+        // time would only count a busy machine's slow answer as Dev flow away. The worker then waits
+        // to try again on the bench's clock, which no test moves while a job runs, and the test
+        // hung until the check was ended at 75 minutes: on 2026-12-28 ConflictBuildTests and
+        // ReviewWorkerTests each hung so, in "Dev flow did not answer in time (30 seconds) for the
+        // result". The worker's timeout is WorkerLoopTests' to test.
+        _http.Timeout = Timeout.InfiniteTimeSpan;
         Client = new DevFlowClient(_http);
     }
 

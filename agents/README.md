@@ -264,18 +264,24 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
   words; the pull request and the merge, and for a card that waits for the owner its merge as
   Needs you has it, with the whole `head_commit` `devflow_merge` takes; the last run in
   full, its kind, result, reason and where the cause lay, its check's exit code and the lines
-  that show what failed, then the others; the
+  that show what failed, and for a check on the card's own recipe "Checked on its own recipe,
+  trial run <id>" with how the trial ended, or that its trial never ran the check and what it
+  stored, then the others; the
   latest report's summary, tasks and decisions; every review with its findings and its views on
   the decisions; the fix rounds with the comments they took and the agent's replies; CI's failures
   on the head; and the reading's questions. A feature's story lists its cards with their states and
-  reasons and the decisions they marked for the owner with his answers. A decision is told by the
+  reasons and the decisions they marked for the owner, from every build's and fix's report, each
+  with the run and position `devflow_answer` and `devflow_send_back` take to name it and his answer
+  or "not answered yet". A decision is told by the
   question it was asked as, where its report wrote one. Each run with a log says how to read it
-  with `devflow_run_log`.
+  with `devflow_run_log`, and so does the trial run of a check on the card's own recipe, whose
+  log is the check's, see "A card that changes `.devflow/`" in `devflow/README.md`.
 - **`devflow_run_log`** with a `run` pages through `GET /devflow/api/projects/{id}/runs/{run}/log`
   from the oldest, a thousand lines at a time, as Dev flow serves it, and keeps only the newest:
   200 lines, or `lines` up to 1,000, each cut at 2,000 characters and all at about 60,000, older
   lines going first. It says how many lines were left out before them, and links the whole log,
-  on the page of the `card` or `feature` given, else the project's. It reads the stored log, never
+  on the page of the `card` or `feature` given, else the project's, which is all those two do: a
+  trial's run, of no card, is read the same way. It reads the stored log, never
   the live stream: a run under way shows what it has logged so far.
 - **`devflow_usage`** reads `GET /devflow/api/usage` for a `period`, `7d`, `30d` or `all`: each
   project's runs, agent time, tokens and cache reads, its setup's, its ten features and cards that

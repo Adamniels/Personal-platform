@@ -21,6 +21,31 @@ public sealed record UnopenedDecision(
     string? ReviewerView,
     string Label);
 
+/// <summary>A decision for the owner of a card, once by what was chosen, as
+/// <see cref="DecisionStore.OfCards"/> reads it.</summary>
+/// <param name="CardNumber">The card's number.</param>
+/// <param name="RunId">The newest run whose report made it, which names it to be answered.</param>
+/// <param name="Position">Its place among that report's decisions, from 0.</param>
+/// <param name="Question">The newest report's question, null where it wrote none.</param>
+/// <param name="Chosen">What the newest report chose, trimmed.</param>
+/// <param name="Alternative">What it chose against, trimmed.</param>
+/// <param name="Why">Why, trimmed.</param>
+/// <param name="HeadCommit">The commit that run left, whose review gives the reviewer's view.</param>
+/// <param name="Answer">The answer that holds for it, <c>fine</c>, <c>sent_back</c> or
+/// <c>merged</c>; null while it is open.</param>
+/// <param name="AnsweredAt">When that answer was given; null while it is open.</param>
+public sealed record OwnerDecision(
+    int CardNumber,
+    Guid RunId,
+    int Position,
+    string? Question,
+    string Chosen,
+    string Alternative,
+    string Why,
+    string? HeadCommit,
+    string? Answer,
+    DateTimeOffset? AnsweredAt);
+
 /// <summary>
 /// The decisions the agent marked for the owner on a card Dev flow merged, in
 /// <c>decision_issues</c>, through the door as the project's user: recorded with the merge, their
@@ -54,10 +79,12 @@ public static class DecisionStore
     /// project <paramref name="project"/>, both SQL expressions of the caller's, as
     /// <see cref="MarkedFrom"/> finds them: once each by what was chosen, whatever its case and
     /// surrounding space, with the newest run's words, <c>chosen</c>, <c>alternative</c>,
-    /// <c>why</c> and <c>question</c>, null where it wrote none, and where it first appeared,
-    /// <c>first_at</c>, <c>first_run</c> and <c>first_place</c>, to order them by. Recording them
-    /// with a merge and listing a waiting card's read the same, so the decisions a card waits for are
-    /// the ones it shows.
+    /// <c>why</c> and <c>question</c>, null where it wrote none, where it first appeared,
+    /// <c>first_at</c>, <c>first_run</c> and <c>first_place</c>, to order them by, and where it was
+    /// made last, the newest run, <c>last_run</c>, and its place in that run's report from 0,
+    /// <c>last_place</c>, which name it to be answered. Recording them with a merge, listing a
+    /// waiting card and a feature's page read the same, so the decisions a card waits for are the
+    /// ones it shows.
     /// </summary>
     public static string ForOwnerSql(string project, string card) =>
         $"""
@@ -68,15 +95,82 @@ public static class DecisionStore
                    r.started_at, r.id AS run_id, d.ordinality
             {MarkedFrom(project, card)}
         ), newest AS (
-            SELECT DISTINCT ON (lower(chosen)) chosen, alternative, why, question FROM marked
+            SELECT DISTINCT ON (lower(chosen)) chosen, alternative, why, question, run_id, ordinality FROM marked
             ORDER BY lower(chosen), started_at DESC, run_id DESC, ordinality
         ), first AS (
             SELECT DISTINCT ON (lower(chosen)) lower(chosen) AS name, started_at, run_id, ordinality FROM marked
             ORDER BY lower(chosen), started_at, run_id, ordinality
         )
-        SELECT n.chosen, n.alternative, n.why, n.question, f.started_at AS first_at, f.run_id AS first_run, f.ordinality AS first_place
+        SELECT n.chosen, n.alternative, n.why, n.question, f.started_at AS first_at, f.run_id AS first_run, f.ordinality AS first_place,
+               n.run_id AS last_run, (n.ordinality - 1)::int AS last_place
         FROM newest n JOIN first f ON f.name = lower(n.chosen)
         """;
+
+    /// <summary>
+    /// Inside <paramref name="transaction"/>, the decisions for the owner of each card numbered in
+    /// <paramref name="cards"/> of the project, as <see cref="ForOwnerSql"/> finds them, by card and
+    /// in each card's order of where they first appeared: each named by its newest run and place,
+    /// with the commit that run left and the answer that holds for it. The answer given to the
+    /// newest time the choice was made of those answered holds, whichever it is, a <c>fine</c> or a
+    /// <c>merged</c> for every later time too; but a <c>sent_back</c> holds only up to the run it
+    /// was given on, so a choice made again after it is open again. See "The decisions are every
+    /// build's and fix's" in devflow/docs/devflow-architecture.md.
+    /// </summary>
+    public static async Task<IReadOnlyList<OwnerDecision>> OfCards(NpgsqlTransaction transaction, Guid projectId, IReadOnlyCollection<int> cards, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        ArgumentNullException.ThrowIfNull(cards);
+        var rows = await transaction.Connection!.QueryAsync<OwnerDecisionRow>(new CommandDefinition(
+            $"""
+            SELECT c.number AS CardNumber, o.last_run AS RunId, o.last_place AS Position, o.question AS Question, o.chosen AS Chosen,
+                   o.alternative AS Alternative, o.why AS Why, (SELECT head_commit FROM runs WHERE runs.id = o.last_run) AS HeadCommit,
+                   a.answer AS Answer, a.answered_at AS AnsweredAt, a.newest AS AnsweredNewest
+            FROM cards c
+            CROSS JOIN LATERAL ({ForOwnerSql("c.project_id", "c.number")}) o
+            LEFT JOIN LATERAL (
+                SELECT da.answer, da.answered_at, (m.id = o.last_run AND m.ordinality - 1 = o.last_place) AS newest
+                FROM (SELECT r.id, r.started_at, d.ordinality {MarkedFrom("c.project_id", "c.number")}
+                        AND lower(btrim(d.value->>'chosen')) = lower(o.chosen)) m
+                JOIN decision_answers da ON da.project_id = c.project_id AND da.run_id = m.id AND da.position = m.ordinality - 1
+                ORDER BY m.started_at DESC, m.id DESC, m.ordinality
+                LIMIT 1
+            ) a ON true
+            WHERE c.project_id = @projectId AND c.number = ANY (@cards)
+            ORDER BY c.number, o.first_at, o.first_run, o.first_place
+            """,
+            new { projectId, cards = cards.ToArray() },
+            transaction,
+            cancellationToken: cancellationToken));
+        return [.. rows.Select(row =>
+        {
+            var holds = row is { Answer: { } answer, AnsweredAt: not null } && (answer != "sent_back" || row.AnsweredNewest == true);
+            return new OwnerDecision(
+                row.CardNumber,
+                row.RunId,
+                row.Position,
+                row.Question,
+                row.Chosen,
+                row.Alternative,
+                row.Why,
+                row.HeadCommit,
+                holds ? row.Answer : null,
+                holds ? new DateTimeOffset(DateTime.SpecifyKind(row.AnsweredAt!.Value, DateTimeKind.Utc)) : null);
+        })];
+    }
+
+    /// <summary>Inside <paramref name="transaction"/>, whether the decision at
+    /// <paramref name="position"/>, from 0, of the report of <paramref name="runId"/> is one for the
+    /// owner of the card, by <see cref="MarkedFrom"/>, whether or not a newer report made it
+    /// again.</summary>
+    public static Task<bool> IsMarked(NpgsqlTransaction transaction, Guid projectId, int card, Guid runId, int position, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        return transaction.Connection!.ExecuteScalarAsync<bool>(new CommandDefinition(
+            $"SELECT EXISTS (SELECT 1 {MarkedFrom("@projectId", "@card")} AND r.id = @runId AND d.ordinality = @position + 1)",
+            new { projectId, card, runId, position },
+            transaction,
+            cancellationToken: cancellationToken));
+    }
 
     /// <summary>
     /// Records, inside the merge's <paramref name="transaction"/>, each decision marked
@@ -200,6 +294,10 @@ public static class DecisionStore
             transaction,
             cancellationToken: cancellationToken));
     }
+
+    private sealed record OwnerDecisionRow(
+        int CardNumber, Guid RunId, int Position, string? Question, string Chosen, string Alternative, string Why, string? HeadCommit,
+        string? Answer, DateTime? AnsweredAt, bool? AnsweredNewest);
 
     private sealed record RecordedRow(string? Question, string Chosen, string Alternative, string Why, string? ReviewerView);
 }
