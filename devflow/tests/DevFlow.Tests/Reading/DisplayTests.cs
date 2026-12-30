@@ -273,7 +273,7 @@ public sealed class DisplayTests
         Assert.Equal(TimeSpan.FromMilliseconds(400), delays.For(Routes.User));
         Assert.Equal(TimeSpan.Zero, delays.For(Routes.Bob));
         var held = System.Diagnostics.Stopwatch.StartNew();
-        AssertDisplay(Expected(0, 0, 1), await Displayed(routes));
+        AssertDisplay(Expected(0, 0, 1, stale: true), await Displayed(routes));
         Assert.True(held.Elapsed >= TimeSpan.FromMilliseconds(400), $"answered after {held.Elapsed}");
 
         // 0 holds it no longer; what is not a number from 0 to 10000 is refused and changes nothing.
