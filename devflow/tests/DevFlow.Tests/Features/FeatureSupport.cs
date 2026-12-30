@@ -70,6 +70,33 @@ internal static class FeaturePage
         return built;
     }
 
+    /// <summary>A decision of a report, marked for the owner unless <paramref name="forOwner"/> is
+    /// false.</summary>
+    public static JsonObject Decided(string chosen, string alternative = "Leave it as it was", string why = "It reads better", string question = "Should it change?", bool forOwner = true) =>
+        new() { ["question"] = question, ["chosen"] = chosen, ["alternative"] = alternative, ["why"] = why, ["for_owner"] = forOwner };
+
+    /// <summary>A fix of the first card that succeeded, stored as the build's run with its report
+    /// holding <paramref name="decisions"/> alone, <paramref name="hours"/> after the build, as a fix
+    /// whose report repeats none of the build's decisions it does not name. Its run's id.</summary>
+    public static async Task<Guid> FixDeciding(Jobs.Jobs jobs, int hours, params JsonObject[] decisions)
+    {
+        var id = Guid.CreateVersion7();
+        await using var admin = await jobs.Routes.Database.OpenAdmin(Ct);
+        await admin.ExecuteAsync(new CommandDefinition(
+            """
+            DROP TABLE IF EXISTS fixed;
+            CREATE TEMP TABLE fixed AS
+                SELECT * FROM runs WHERE project_id = @project AND card_number = @card AND kind = 'build' ORDER BY started_at LIMIT 1;
+            UPDATE fixed SET id = @id, kind = 'fix', from_commit = head_commit, fix_round = 1, started_at = started_at + make_interval(hours => @hours),
+                             finished_at = finished_at + make_interval(hours => @hours),
+                             report = jsonb_set(report, '{decisions}', @decisions::jsonb);
+            INSERT INTO runs SELECT * FROM fixed;
+            """,
+            new { project = jobs.Project, card = First, id, hours, decisions = new JsonArray([.. decisions.Select(each => (JsonNode)each.DeepClone())]).ToJsonString() },
+            cancellationToken: Ct));
+        return id;
+    }
+
     /// <summary>The merge commit Dev flow recorded on the feature's branch.</summary>
     public static async Task<string> MergeCommit(Jobs.Jobs jobs)
     {

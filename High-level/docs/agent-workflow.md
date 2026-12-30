@@ -131,13 +131,17 @@ the cards did not touch, Postgres connections and page loads timing out and the 
 so Dev flow stopped both, though the same check passed in turn. Each such stop costs about an
 hour and holds back every card after it, against about 3 minutes more a check in turn. The code
 that runs them at once stays, behind `LANES_AT_ONCE=1`, for a machine strong enough, and with it
-they run at once only when the worker's own memory limit is at least 6 GiB. A line is printed as
+they run at once only when the worker's own memory limit is at least 12 GiB. A line is printed as
 each area starts and ends, each area's output whole when it ends, and the failed areas' last,
-where the kept tail of the output has them. **The project's workers should have 6 GB**, "Memory
-per worker" in Dev flow: the check peaks near it even in turn, and Dev flow's C# tests hold about
-2 GiB and the browser tests with the platform about 3.2 GiB, the two that would overlap at once.
-Measured on 2026-12-14 on a worker with 6 GiB and 8 processors, a full check took 754 seconds at
-once against 923 in turn. What limits it is the processors,
+where the kept tail of the output has them. **The project's workers should have at least 6 GB**,
+"Memory per worker" in Dev flow, since the check peaks near it even in turn, and 12 GB to run the
+lanes at once: Dev flow's C# tests hold about 2 GiB and the browser tests with the platform about
+3.2 GiB, the two that overlap at once. At 6 GiB with no swap, on 2026-12-28, the kernel killed
+browsers and test processes at the limit and the check failed, and at 8 GiB, on 2026-12-30, it
+killed browsers again and five browser tests failed, so a worker of 6 or 8 GiB runs the lanes in
+turn even with `LANES_AT_ONCE=1`.
+Measured on 2026-12-14 on a worker with 6 GiB and 8 processors, a full check took 754 seconds
+at once against 923 in turn. What limits it is the processors,
 not the memory: side by side the two long areas kept 7 of 8 busy and each took about half
 again as long as alone, so more memory would not make it faster, and Dev flow's C# tests stay
 in one process, since four of them made the check slower. Running the core first cost nothing

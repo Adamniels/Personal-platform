@@ -114,6 +114,18 @@ function story(overrides: Partial<CardStory> = {}): CardStory {
 		ci_failures: [],
 		earlier_readings: [],
 		run_now: { outside_schedule: false, something_to_run: true, on: false },
+		owner_decisions: [
+			{
+				run_id: "01a3185c-5000-7000-8000-000000000001",
+				position: 0,
+				question: null,
+				chosen: "Show it on every list",
+				alternative: "Only on habits",
+				why: "The lists look the same",
+				reviewer_view: null,
+				answer: null,
+			},
+		],
 		...overrides,
 	};
 }

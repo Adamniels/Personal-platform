@@ -771,11 +771,12 @@ from the page", and the card is read again after it. Top to bottom:
     thin", the list "Questions then" and the list "Missing then".
   - "What the agent did", once a run has handed back a report, captioned "latest report", first for
     a card `done` or `merged` and after what comes first otherwise: its summary in body large;
-    "Decisions", with "<n> for you · <m> more", those the report marked for the owner first, each on
-    an inset marked "For you", its heading a link to the page it is decided on, and the others behind
-    "Show the <m> it did not need you for"; and "Follow ups". A decision of a card of a feature is
-    decided on its own page under Needs you, `decision/<project>/<card>/<run>/<position>`, by the
-    route's `report_run_id` and its place in the report; one of a card on its own on the card's item
+    "Decisions", with "<n> for you · <m> more", those for the owner first, the route's
+    `owner_decisions`, from every build's and fix's report as its feature's page shows them, each on
+    an inset marked "For you", its heading a link to the page it is decided on, and the latest
+    report's others behind "Show the <m> it did not need you for"; and "Follow ups". A decision of a
+    card of a feature is decided on its own page under Needs you,
+    `decision/<project>/<card>/<run>/<position>`, by its `run_id` and `position`; one of a card on its own on the card's item
     while it waits for him, since merging it confirms them, and once merged on the page of its
     decision issue under Needs you, `decision/<id>`, while that issue is open, found on the list by
     the card, its pull request and the choice; any other is no link. Its "Tasks" and
@@ -2272,7 +2273,8 @@ it waits, "Your step, which only you can do. <what it waits for>."; then:
   flow opened for decisions marked for the owner on cards it merged, see "The merge check", and
   `features` its features ready for the owner's review or waiting for him, see "Reviewing a
   feature". `feature_decisions` are the decisions a card of a feature not merged nor closed marked
-  for the owner in its latest report that he has not answered, each one, several of one card
+  for the owner in any report of its builds and fixes that succeeded, once each by what was chosen,
+  that he has not answered, each one, several of one card
   several items, from the moment its report is in, while the feature is being built too, oldest
   first by `at`, when its run ended: each with the feature's and the card's number and title, the
   `run_id` and `position` answering it names, its `question`, `chosen`, `alternative`, `why` and
@@ -6230,8 +6232,10 @@ being read or given up on is not among them, empty when there was none, see `Car
 `{"outside_schedule", "something_to_run", "on"}`, see "Run now anyway" under "Jobs", read in the
 same transaction, `something_to_run` false for a card of a feature, whose feature is run now
 instead. `report_run_id` is the run whose report `report` is, null with none, which names each of
-its decisions with its place in it, as a feature's decisions are named, see "A decision's page"
-under "The pages". A project or
+its decisions with its place in it. `owner_decisions` are its decisions for the owner from every
+report of its builds and fixes that succeeded, each as a card of "A feature's page" answers its
+`decisions`, with its `run_id` and `position`, so the card's page shows the same as its feature's,
+see "A decision's page" under "The pages". A project or
 card the caller does not have is `404` "No such card". It is `CardStory` and `CardEndpoints` in
 `src/DevFlow/Cards/`. The page is "A card's page" under "The pages"; a card in `owner_step` has the
 step's page, read from `GET /devflow/api/projects/{id}/steps/{number}` beside it, see "Your step"
@@ -6256,12 +6260,17 @@ one is opened; and `cards`, in position order, each `number`, `title`, `web_url`
 `reason` as the Cards route answers them, `fix_rounds`, 0 to 3, `tokens` by the one definition and
 `cache_reads`, summed over every run of the card, `screenshots`, as "A card's page" answers them, whose pictures
 are read through that card's `…/screenshots/{name}`, and `decisions`. A card's `decisions` are those
-its latest report marks for the owner, the report "A card's page" answers as `report`, so the two
-pages never disagree, in the report's order, each `run_id`, the run whose report it is,
-`position`, its place among that report's decisions from 0, `chosen`, `alternative`, `why`,
-`reviewer_view`, the reviewer's view of it in the newest review of the commit that run left,
+marked for the owner in any report of its builds and fixes that succeeded, by the rule the merge
+check reads, `DecisionStore.MarkedFrom`, so a fix whose report does not repeat the build's hides
+none, and "A card's page" answers the same as `owner_decisions`, so the two pages never disagree.
+The same choice, trimmed and compared without case, is one decision, placed where it first
+appeared, with the newest report's words: each `run_id`, the newest run whose report made it,
+`position`, its place among that report's decisions from 0, `question`, `chosen`, `alternative`,
+`why`, `reviewer_view`, the reviewer's view of it in the newest review of the commit that run left,
 matched by `chosen` as the merge check matches them, null with none, and `answer`,
-`{"answer", "answered_at"}` or null; `can_send_back`, whether the card can be sent back now, see
+`{"answer", "answered_at"}` or null, the answer that holds for it: a `fine` or `merged` given at
+any time the choice was made holds for every later time, a `sent_back` only up to the run it was
+given on, so the same choice made again after it is open again; `can_send_back`, whether the card can be sent back now, see
 "Send back" below; and `sent_back`, `{"times", "pull_request", "comments"}`, its last send back, how
 many times it was sent back, the pull request `{"number", "url"}` it had landed in and the owner's
 words, or null when it never was. A project or feature the caller does not have is `404` "No
@@ -6289,17 +6298,19 @@ see "Run now anyway" under "Jobs", read in the same transaction by `FeatureStory
 keeps the answer `fine`, "Keep the agent's choice" on the decision's page, to that decision, in one transaction with what it checks,
 and answers `{"answer", "answered_at"}`. Only a decision the page can show is answered: `run` a
 build or fix of a card of that feature, its report's decision at `position` marked for the owner,
-otherwise `404` "No such decision"; and that report still the card's latest, otherwise `409` "A
-newer report", so a page read before a newer run reads again rather than answering what the card no
-longer says. An answer is kept as first given, so answering again changes nothing and answers the
-one kept. Nothing is written to the code host. It is `DecisionAnswers` in `src/DevFlow/Features/`.
+otherwise `404` "No such decision"; and no newer report of the card making the same choice again,
+the run and position the page names it by, otherwise `409` "A newer report", so a page read before
+a newer run reads again rather than answering at a place the page no longer names it by. An answer
+is kept as first given, so answering again, or answering a choice made again that an earlier `fine`
+holds for, changes nothing and answers the one kept. Nothing is written to the code host. It is `DecisionAnswers` in `src/DevFlow/Features/`.
 
 **The table**, from `migrations/0028_decision_answers.sql`, guarded like every scoped table and
 following its project: `decision_answers`, `project_id`, `user_id`, `card_number`, `run_id`,
 referencing `runs` and deleted with it, `position`, `answer`, `fine`, `sent_back`, which
 "Sending a card back" gives, or `merged`, confirmed by merging, from
 `migrations/0034_feature_merge.sql`, see "Merging a feature", and `answered_at`, its primary key `(project_id, run_id, position)`,
-so a newer report's decisions are answered again. `migrations/0027_feature_page.sql` adds
+so an answer is kept per time a choice was made, and the page reads which holds, see the card's
+`decisions` above. `migrations/0027_feature_page.sql` adds
 `branch_watches.last_commit`, see "Watching branches", and `features.pull_request_url`, beside
 `pull_request_number`, both or neither, as a card's are.
 
@@ -6476,7 +6487,7 @@ other card it refuses as it does there,
 wait for. In this order:
   `404` "No such decision", as for `fine`; `422` for a comment missing, empty once trimmed
   or longer than 10,000 characters; `409` "A newer report"; `409` "This decision is answered", since
-  an answer is kept as first given; `409` "This card cannot be sent back now"; `409` without a usable
+  an answer is kept as first given, a `fine` to an earlier time the choice was made among them; `409` "This card cannot be sent back now"; `409` without a usable
   link; then GitHub is asked: `204` once posted, `409` "GitHub refused the comment" with its reason,
   and `503` when GitHub did not answer, after the project is read again, with no answer kept.
 - **The read.** Each read of the project reads the comments of the issue of every card that can be
@@ -7567,7 +7578,8 @@ and number, `{"project_id", "project_name", "owner", "number", "title", "web_url
 its page's `current` entry of `ci_failures`, each job's `answer` with it, which the item shows
 under the job as its page does, or null,
 `review` its latest, `{"verdict", "summary", "blocking", "commit"}` or null, and `unanswered` how
-many decisions its cards' latest reports marked for the owner have no answer, counted as its page
+many of the decisions its cards marked for the owner, in every report of their builds and fixes
+that succeeded, have no answer, counted as its page
 counts them, in the same transaction. Each is counted in `count`, in the nav's dot, `attention`,
 and in Home's `needs`, as every item is. The page shows its title, its state, why it
 waits, the review's verdict and summary, the decisions left to answer, "Open the feature", its page

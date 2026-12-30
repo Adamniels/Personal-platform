@@ -25,7 +25,7 @@
 # canary, the brain, the libraries and the C# services in one, the scripts, the frontends and e2e in
 # the other, each lane in this order, both on the one Postgres.
 # The lanes run in turn, and at once only with LANES_AT_ONCE=1 and a worker's own memory limit of
-# at least 6 GiB; they also run in turn after a failed setup, when each area does its own setup
+# at least 12 GiB; they also run in turn after a failed setup, when each area does its own setup
 # again. At once, the checks of #726 and #750, on 2026-12-27 and 2026-12-28, each failed twice on
 # tests the card did not touch, Postgres connections and page loads timing out and the browser
 # crashing at a load up to 33 on 8 processors, so Dev flow stopped both cards, an hour lost each
@@ -41,10 +41,14 @@
 # 20 to 37, and the same work cost 4,640 processor seconds against 3,722 in turn, so each took
 # about half again as long, 513 s against 341 s and 581 s against 334 s. The memory peaked at the
 # 6 GiB limit, about 5.2 GiB of it the two areas', with up to 800 MiB swapped, as in turn, where
-# the core's build does the same; hence the 6 GiB that LANES_AT_ONCE=1 needs. On 2026-12-20, on
-# such a worker, with the core compiled anew, a full check took 832 s with the core beside the
-# lanes and 820 s with it alone first: the core took 87 s and 77 s, and lane 1, with Dev flow's
-# 556 s, is the longer either way, so the core first cost no time that could be measured.
+# the core's build does the same. On 2026-12-28, on a worker of 6 GiB with no swap, the kernel
+# killed 59 processes at that limit, browsers among them, and e2e and Dev flow's tests failed;
+# and on 2026-12-30, on a worker of 8 GiB with no swap, it killed 7, and five browser tests
+# failed; hence the 12 GiB that LANES_AT_ONCE=1 needs, a worker of 6 or 8 GiB running the lanes
+# in turn even when asked. On 2026-12-20, on a worker of 6 GiB, with the core compiled anew, a
+# full check took 832 s with the core beside the lanes and 820 s with it alone first: the core
+# took 87 s and 77 s, and lane 1, with Dev flow's 556 s, is the longer either way, so the core
+# first cost no time that could be measured.
 #
 #   bash .devflow/check.sh
 #

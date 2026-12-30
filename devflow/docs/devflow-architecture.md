@@ -2476,23 +2476,36 @@ rather than one guessed from Dev flow's own merges. Its pictures are each card's
 card's own route, so they pass the same checks as everywhere, see "A code host's bytes handed to
 the browser".
 
-**The decisions are each card's latest report's.** What the page shows is what the card's page shows
-as its latest report, the newest build's or fix's that reads, so the two pages never disagree; a fix
-whose report decides again is asked about again. Each decision carries the reviewer's view from the
-newest review of the commit that report's run left, matched by what was chosen as a merge's decisions
-are. The texts are the agent's and the reviewer's, shown as text through `format.tsx`, see "Text
-read from a code host is data".
+**The decisions are every build's and fix's.** What the page shows is each decision the agent marked
+for the owner in any report of the card's builds and fixes that succeeded, the rule the merge check
+and a merge's decision issues read, `DecisionStore.MarkedFrom`, so a fix whose report holds only its
+own new decisions hides none of the build's. In #701 it did: the builds of #714 and #719 marked three
+decisions for the owner, each card had one fix whose report held only its own, and the page said 13
+where the pull requests held 16. The same choice, trimmed and compared without case, is one decision,
+with the words, run and position of the newest report that made it, placed where it first appeared.
+A decision a later fix undid without saying so is still shown: one too many costs a press, one too
+few is merged unseen, and the merge check has the same limit. Asking each fix to repeat what came
+before would depend on the agent remembering, so the briefs do not. The card's page shows the same
+decisions for the owner, and the latest report's others beside them, so the two pages never
+disagree. A merged feature asks for none again: a decision with no answer kept reads as `merged`,
+confirmed by the merge, also one of an older report shown only since. Each decision carries the
+reviewer's view from the newest review of the commit its newest run left, matched by what was
+chosen as a merge's decisions are. The texts are the agent's and the reviewer's, shown as text
+through `format.tsx`, see "Text read from a code host is data".
 
 **An answer stays in Dev flow and never reaches the code host.** `fine`, "Keep the agent's choice", is kept in
 `decision_answers`, per card, run and decision, and nothing is written to GitHub: nothing of a
 feature is in the default branch before the owner merges it, so there is no one on GitHub to tell,
 and an issue or a comment would be noise the owner then has to close, the reason a feature's
 decisions open no attention issue. Keeping it in Dev flow also keeps it out of what agents read: a
-comment on the card would be text a later brief could quote. An answer is kept as first given, and
-only a decision the page can show is answered, marked for the owner in the card's latest report; one
-from an older report is refused as `409`, so a page read before a newer run is read again rather than
-answering what the card no longer says. "Send back", the other answer, is below, and the
-confirmation of "Merging a feature into main" counts the decisions not answered.
+comment on the card would be text a later brief could quote. An answer is kept as first given, at
+the run and position the page names the decision by, its newest report's. A `fine` to any time a
+choice was made holds for the times it is made again, since the owner already agreed to it; a
+`sent_back` holds only up to the run it was given on, so an agent that makes the same choice again
+after being sent back asks again. Only a decision the page can show is answered: one a newer report
+made again is refused at its old run as `409`, so a page read before a newer run is read again
+rather than answering at a place the page no longer names it by. "Send back", the other answer, is
+below, and the confirmation of "Merging a feature into main" counts the decisions not answered.
 
 **Its decisions not answered also need the owner, in the one list.** A decision is shown on the
 feature's page, and each one not answered is also an item of the list of what needs the owner,

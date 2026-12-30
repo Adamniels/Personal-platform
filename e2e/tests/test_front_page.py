@@ -16,6 +16,7 @@ from conftest import (
     SCREENSHOTS,
     capture,
     link_github,
+    open_home,
     register_and_log_in,
     registered,
 )
@@ -97,7 +98,7 @@ def test_the_home_page_shows_what_is_due_in_review(
     add_card(page, compilers, "What does an LR parser build?")
     add_card(page, databases, "What does MVCC keep per row?")
 
-    page.goto("/")
+    open_home(page)
 
     card = review_card(page)
     expect(card).to_have_count(1)
@@ -117,7 +118,7 @@ def test_the_home_page_says_when_nothing_is_due_in_review(
     page: Page, invite_code: str, viewport: str, base_url: str
 ):
     register_and_log_in(page, invite_code, base_url)
-    page.goto("/")
+    open_home(page)
 
     # With no cards at all, Start review is there, disabled.
     card = review_card(page)
@@ -130,7 +131,7 @@ def test_the_home_page_says_when_nothing_is_due_in_review(
     deck = add_deck(page, "Databases")
     graded = add_card(page, deck, "What does MVCC keep per row?")
     review(page, "POST", f"/cards/{graded}/grades", {"rating": 3, "version": 1})
-    page.goto("/")
+    open_home(page)
 
     card = review_card(page)
     expect(card.locator(".key-fact")).to_have_text("Nothing due")
@@ -187,7 +188,7 @@ def test_home_leads_to_an_item_and_to_the_whole_list(
     project = connect_and_read(page, base_url, world, devflow_world)
     stop(page, base_url, project, devflow_world)
 
-    page.goto("/")
+    open_home(page)
 
     expect(page.get_by_role("heading", name="Home", level=1)).to_be_visible()
     expect(lede(page)).to_have_text("1 thing needs you.")
@@ -247,7 +248,7 @@ def test_home_leads_to_an_item_and_to_the_whole_list(
     ).to_be_visible()
 
     # And the whole list is one press away.
-    page.goto("/")
+    open_home(page)
     needs_card(page).get_by_role("link", name="Open the whole list").click()
     expect(page).to_have_url(f"{base_url}/devflow")
 
@@ -269,7 +270,7 @@ def test_home_says_when_nothing_needs_you(
     world = one_repository()
     add_pull_request(world, 306, labels=["owner-merge"])
     connect_and_read(page, base_url, world, devflow_world)
-    page.goto("/")
+    open_home(page)
 
     expect(lede(page)).to_have_text("Nothing needs you right now.")
     card = needs_card(page)
@@ -308,7 +309,7 @@ def test_home_is_read_again_when_the_person_comes_back(
     while they look at it."""
     register_and_log_in(page, invite_code, base_url)
     page.clock.install()
-    page.goto("/")
+    open_home(page)
     expect(review_card(page).locator(".key-fact")).to_have_text("Nothing due")
     page.evaluate("window.drawnBefore = true")
 
@@ -553,7 +554,7 @@ def test_home_shows_the_workers(
     # hay-analysis should have a worker on a machine that never started it.
     _not_heard(page, playwright, base_url, ids[2004])
 
-    page.goto("/")
+    open_home(page)
     card = workers_card(page)
     expect(card).to_be_visible()
     expect(card.locator("header .sum")).to_have_text(
@@ -629,7 +630,7 @@ def test_home_shows_one_project_with_a_free_worker(
     project = connect_and_read(page, base_url, world, devflow_world)
     registered(page, base_url, project)
 
-    page.goto("/")
+    open_home(page)
     card = workers_card(page)
     expect(card.locator("header .sum")).to_have_text("1 free")
     rows = worker_box(page, NAME).get_by_role("listitem")
@@ -647,7 +648,7 @@ def test_home_leaves_the_workers_out_with_no_project(
     page: Page, invite_code: str, base_url: str
 ):
     register_and_log_in(page, invite_code, base_url)
-    page.goto("/")
+    open_home(page)
     expect(page.get_by_role("heading", name="Home", level=1)).to_be_visible()
     expect(workers_card(page)).to_have_count(0)
 
@@ -706,7 +707,7 @@ def test_home_as_a_whole(
     assert merged.ok, merged.text()
     read(page, base_url, project)
 
-    page.goto("/")
+    open_home(page)
     expect(page.get_by_role("heading", name="Home", level=1)).to_be_visible()
     expect(workers_card(page)).to_be_visible()
 
