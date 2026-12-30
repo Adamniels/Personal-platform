@@ -183,6 +183,33 @@ const rule = (selector: string, phone = false): string => {
 };
 
 describe("the board", () => {
+	test("a merged feature with my step still open stays among the lanes", () => {
+		renderBoard({
+			columns: COLUMNS([0, 0, 0, 1, 2]),
+			lanes: [
+				lane(
+					516,
+					"merged",
+					[
+						card(517, "done", "Merged · 2 Dec"),
+						card(518, "needs_you", "Nothing blocks it", {
+							tags: ["Your step"],
+						}),
+					],
+					{ progress: { merged: 1, total: 2 }, merged_on: "2 Dec" },
+				),
+				lane(null, null, []),
+			],
+		});
+
+		// Not folded into the finished features, but a lane of its own, its
+		// step in Needs you rather than among its done cards.
+		expect(screen.queryByText(/Finished features/)).toBeNull();
+		const merged = laneOf("Feature #516");
+		expect(within(cell(merged, "Needs you")).getByText("#518")).toBeTruthy();
+		expect(within(cell(merged, "Done")).queryByText("#518")).toBeNull();
+	});
+
 	test("board shows five columns and a lane per feature", () => {
 		renderBoard();
 

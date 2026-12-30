@@ -86,17 +86,24 @@ public static partial class CardStore
     /// picked, so a run on it is still checked against what was picked. <c>changed_at</c> moves only
     /// when the state, the reason or what it waits for does. A card written in <c>owner_step</c>
     /// keeps its text, <see cref="StepText"/>, and who wrote it; every other card written keeps
-    /// none. A feature <c>closed</c> without merging
+    /// none. A card in <c>owner_step</c> not found any more because its feature's parent is closed,
+    /// as the feature's merge closes it, is kept, with its text, while its issue stays open, an
+    /// owner's step under that parent: the owner's step left for him after the merge keeps what to
+    /// do until he closes it, and then it goes. A feature <c>closed</c> without merging
     /// whose cards were told, not found any more, gives up the cards it kept. Last, a feature not
     /// found any more is deleted once no card refers to it, and marked unlabelled until then, so a
     /// closed feature labelled again later is a new one.
     /// </summary>
     /// <param name="readFrom">When the read began, before it asked the code host anything.</param>
-    public static async Task Store(NpgsqlTransaction transaction, Guid projectId, Guid userId, PickedProject found, DateTimeOffset readFrom, DateTimeOffset now, ILogger log, CancellationToken cancellationToken)
+    /// <param name="stepsUnderClosedParents">The open owner's steps the read found whose parent it
+    /// found closed, each with the parent's number, see
+    /// <see cref="Reading.ProjectIssues.StepsUnderClosedParents"/>.</param>
+    public static async Task Store(NpgsqlTransaction transaction, Guid projectId, Guid userId, PickedProject found, DateTimeOffset readFrom, DateTimeOffset now, ILogger log, IReadOnlyDictionary<int, int> stepsUnderClosedParents, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(found);
         ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(stepsUnderClosedParents);
         var stored = (await transaction.Connection!.QueryAsync<StoredCard>(new CommandDefinition(
             $"""
             SELECT number AS Number, state AS State, reason AS Reason, waits_for AS WaitsFor, unlabelled AS Unlabelled,
@@ -184,9 +191,27 @@ public static partial class CardStore
             transaction,
             cancellationToken: cancellationToken))).ToHashSet();
 
+        // The numbers of the features the owner's steps left after a merge are kept under, by id.
+        var stepFeatures = stored.Values.Any(card => card.State == OwnerStep && stepsUnderClosedParents.ContainsKey(card.Number))
+            ? (await transaction.Connection!.QueryAsync<(Guid Id, int Number)>(new CommandDefinition(
+                "SELECT id, number FROM features WHERE project_id = @projectId",
+                new { projectId },
+                transaction,
+                cancellationToken: cancellationToken))).ToDictionary(feature => feature.Id, feature => feature.Number)
+            : [];
         var numbers = placed.Select(entry => entry.Card.Number).ToHashSet();
         foreach (var gone in stored.Values.Where(card => !numbers.Contains(card.Number) && card.DroppedAt is null))
         {
+            // The owner's step under a feature whose parent closed, as its merge closes it, is kept
+            // while its issue is open: it is his to do after the merge, and keeps what to do.
+            if (gone.State == OwnerStep
+                && stepsUnderClosedParents.TryGetValue(gone.Number, out var parent)
+                && gone.FeatureId is { } under
+                && stepFeatures.GetValueOrDefault(under) == parent)
+            {
+                continue;
+            }
+
             // A card Dev flow carried to a merged pull request is kept: the pull request's Closes
             // line closed its issue as it merged, which takes it off the list, and the card is the
             // story of what was built; unless its feature gave it up.
