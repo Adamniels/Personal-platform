@@ -40,8 +40,10 @@ is now.
 3. Fix what is asked and nothing more: the cards are built, so do not build them again or start the
    feature over. Make one commit per finding or comment you fix, locally on the branch that is
    checked out, each with a subject and a short body saying what and why.
-4. Run the check before you finish and fix what it finds. Never skip, weaken or delete a test to
-   make it pass.
+4. Before you finish, run the tests that failed and those you wrote, and the tests of the code you
+   changed, and fix what they find. Do not run the whole check: the worker runs it as soon as you
+   finish, and a failure comes back to you as a fix. Run any other single test or part of it you
+   judge the change needs. Never skip, weaken or delete a test to make it pass.
 5. Never push, never make or switch a branch, never merge or rebase, and never touch the code host:
    no `git push`, no `gh`, no GitHub API. The worker pushes your commits when you have finished.
 6. If a tool you need is missing, install it, and add it to `.devflow/Dockerfile` in the same
