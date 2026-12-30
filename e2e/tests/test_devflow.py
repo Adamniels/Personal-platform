@@ -3283,6 +3283,90 @@ def test_a_cards_run_has_its_log(
     expect(build.get_by_role("log")).to_have_count(0)
 
 
+def test_a_check_on_its_own_recipe_links_its_trials_log(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """A card whose build changes .devflow/ is checked by a trial of its head,
+    on a worker built from its own recipe, and that check is killed: the
+    card's page names the trial's run with its exit code and last lines, and
+    opens that run's whole log, read as any run's. See "A card that changes
+    `.devflow/`" in devflow/README.md."""
+    register_and_log_in(page, invite_code, base_url)
+    project = _card_project(page, base_url, devflow_world)
+    built = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={
+            "project_id": project,
+            "result": {
+                "outcome": "succeeded",
+                "report": _report(),
+                "failure": None,
+                "check": {"exit_code": 0, "output": "Tests: 12 passed"},
+                "auth_method": "oauth_token",
+                "usage": {"num_turns": 23},
+                "duration_ms": 184213,
+                "stderr": "",
+            },
+            "changes": {
+                ".devflow/Dockerfile": (
+                    RECIPE + b"RUN apt-get install -y redis\n"
+                ).decode()
+            },
+        },
+        headers={"Origin": base_url},
+    )
+    assert built.status == 200, built.text()
+    head = built.json()["head_commit"]
+    # The trial's worker reads the check from the head's own project file.
+    staged = page.request.get("/devflow/api/fake/world").json()
+    add_file(
+        staged,
+        ".devflow/project.json",
+        json.dumps({"version": 1, "check": CHECK, "start": "", "url": ""}).encode(),
+        branch=head,
+    )
+    devflow_world(staged)
+
+    # The trial's check is killed.
+    output = "> npm ci && npm test\nRUN  src/list.test.tsx\nKilled"
+    tried = _fake_trial(
+        page,
+        base_url,
+        project,
+        for_check=True,
+        result={
+            "outcome": "succeeded",
+            "report": None,
+            "failure": None,
+            "check": {"exit_code": 137, "output": output},
+            "auth_method": None,
+            "usage": {},
+            "duration_ms": 61000,
+            "stderr": "",
+        },
+    )
+    assert tried["kind"] == "check" and tried["head_commit"] == head
+    trial_run = tried["job_id"]
+
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+    build = _entries(page).filter(has=page.locator("h3", has_text="Build"))
+    expect(build).to_have_count(1)
+    line = _line(build)
+    expect(line.get_by_text("Checked on its own recipe", exact=False)).to_be_visible()
+    expect(
+        line.get_by_text(f"Its trial, run {trial_run[:8]}, exited with 137.")
+    ).to_be_visible()
+    line.get_by_role("button", name="Show output").click()
+    expect(line.get_by_text("Killed", exact=False).first).to_be_visible()
+    line.get_by_role("button", name="The trial's log").click()
+    log = build.get_by_role("log", name="Log of the trial")
+    expect(log.get_by_text(f"at {head}, a trial of its recipe")).to_be_visible()
+    expect(log.get_by_text("The check exited with 137.")).to_be_visible()
+
+    _looks_right(page)
+    capture(page, "card-own-recipe-check")
+
+
 def test_the_card_page_shows_which_pages_the_agent_looked_at(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):

@@ -5863,7 +5863,10 @@ caller does not have, and `422` for a result that breaks a rule, checked before 
 When the fake's git makes no commit, the job ends instead as a failure outside the card, "The
 fake's git made no commit on the job's branch", so the card is `queued` again, and it answers `503`. A fix it carries the same way, its commit on top of the card's branch, which
 also moves an open pull request from the branch to it, as a push would; with `"leave_no_commit":
-true` it makes none and names the commit it was handed, as an agent that changed nothing. A reading
+true` it makes none and names the commit it was handed, as an agent that changed nothing. A
+build's commit changes no file, unless `"changes"` gives it files by path with their text, which it
+writes, so a test stages a card whose change touches `.devflow/` and is checked on its own recipe,
+see "A card that changes `.devflow/`"; every other commit the fake makes changes none. A reading
 it ends with the prepared result, the reading as its `report`, changing nothing and naming no
 commit, and then posts the questions' comments and marks the stops, as the opening loop would.
 
