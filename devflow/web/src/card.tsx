@@ -1104,7 +1104,7 @@ function RunEntry({ run, log }: { run: Run; log: LogSource }) {
 		>
 			<LineDetails facts={runFacts(run)}>
 				<Failure run={run} />
-				<CheckLine run={run} />
+				<CheckLine run={run} log={log} />
 				<RunLog run={run} title={title} source={log} />
 			</LineDetails>
 		</TimelineEntry>
@@ -1195,9 +1195,76 @@ function CheckOutput({
 }
 
 /** A check's exit code in words, as the page says it outside "Technical
- * details", where the code itself is. */
-export function checkWord(exitCode: number): "Passed" | "Failed" {
+ * details", where the code itself is; none for a check on the card's own
+ * recipe whose trial never ran it. */
+export function checkWord(
+	exitCode: number | null,
+): "Passed" | "Failed" | "Did not run" {
+	if (exitCode === null) return "Did not run";
 	return exitCode === 0 ? "Passed" : "Failed";
+}
+
+/** A check on the card's own recipe: how its trial ended, with its exit code,
+ * and a button that opens the trial run's whole log under it, read as any
+ * run's; a trial no worker ran has no run and no log, which it says. */
+function TrialLine({
+	check,
+	log,
+}: {
+	check: NonNullable<Run["check"]>;
+	log: LogSource;
+}) {
+	const [showing, setShowing] = useState(false);
+	const id = useId();
+	const trial = check.trial;
+	if (trial === null) return null;
+	const ended =
+		check.exit_code !== null
+			? `exited with ${check.exit_code}`
+			: trial.state === "lost"
+				? "was lost before its check ended"
+				: "failed before its check ran";
+	const run = trial.run_id;
+	return (
+		<>
+			<p className={styles.text}>
+				<span>
+					Its trial
+					{run === null ? null : (
+						<>
+							, run <code className={styles.code}>{run.slice(0, 8)}</code>
+						</>
+					)}
+					, {ended}
+					{run === null || !trial.has_log ? ", and has no log." : "."}
+				</span>
+				{run === null || !trial.has_log ? null : (
+					<>
+						{" · "}
+						<button
+							type="button"
+							className={styles.show}
+							aria-expanded={showing}
+							aria-controls={id}
+							onClick={() => setShowing((shown) => !shown)}
+						>
+							{showing ? "Hide the trial's log" : "The trial's log"}
+						</button>
+					</>
+				)}
+			</p>
+			{showing && run !== null ? (
+				<div id={id}>
+					<FinishedLog
+						project={log.project}
+						run={run}
+						label="Log of the trial"
+						load={log.load}
+					/>
+				</div>
+			) : null}
+		</>
+	);
 }
 
 /** A line's details in place, closed as the page opens: its facts in the
@@ -1223,9 +1290,10 @@ function LineDetails({
 }
 
 /** A run's check, whether it passed and the commit it ran on, with its
- * output behind Show output; nothing when no check ran. Its exit code is
- * under "Technical details". */
-function CheckLine({ run }: { run: Run }) {
+ * output behind Show output, and for one on the card's own recipe its
+ * trial, with the trial run's log; nothing when no check ran. Its exit
+ * code is under "Technical details", and the trial's in its line's. */
+function CheckLine({ run, log }: { run: Run; log: LogSource }) {
 	const [showing, setShowing] = useState(false);
 	const id = useId();
 	if (run.check === null) return null;
@@ -1255,6 +1323,7 @@ function CheckLine({ run }: { run: Run }) {
 				</button>
 			</p>
 			{showing ? <CheckOutput id={id} check={run.check} /> : null}
+			<TrialLine check={run.check} log={log} />
 		</>
 	);
 }
@@ -1425,7 +1494,7 @@ function RoundEntry({
 								: `, and the review of it ${AFTER[after.verdict] ?? `said ${after.verdict}`}.`}
 					</p>
 				)}
-				<CheckLine run={run} />
+				<CheckLine run={run} log={log} />
 				<RunLog run={run} title={title} source={log} />
 			</LineDetails>
 		</TimelineEntry>
@@ -1541,7 +1610,9 @@ function AtAGlance({ story }: { story: CardStory }) {
 						<div className={styles.fact}>
 							<dt>The check</dt>
 							<dd>
-								exit {built.check.exit_code}
+								{built.check.exit_code === null
+									? "no exit code"
+									: `exit ${built.check.exit_code}`}
 								{built.head_commit === null ? null : (
 									<>
 										{" "}
@@ -1712,7 +1783,9 @@ export function RunRow({
 				<span className={styles.check}>
 					<span className={styles.meta}>
 						<span>
-							Check exit {run.check.exit_code}
+							{run.check.exit_code === null
+								? "Check did not run"
+								: `Check exit ${run.check.exit_code}`}
 							{run.head_commit === null
 								? null
 								: ` on ${run.head_commit.slice(0, 7)}`}

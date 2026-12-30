@@ -17,13 +17,29 @@ namespace DevFlow.Cards;
 public sealed record CardPullRequest(int Number, string Url);
 
 /// <summary>The check a run's worker ran, and the last lines of what it printed.</summary>
+/// <param name="ExitCode">How it exited; null only for a check on the card's own recipe that never
+/// ran, its trial's image not built or its trial lost, which <see cref="Trial"/> says.</param>
+/// <param name="Output">Its last lines; for a trial that never ran it, what the trial stored, its
+/// image's build output or why it was lost.</param>
 /// <param name="Failures">The lines of its whole output that show what failed, which the page shows
 /// above the last lines: empty when nothing in it was recognised as a failure, null for a check that
 /// passed and one from before they were kept. See <see cref="Protocol.CheckFailures"/>.</param>
 /// <param name="OwnRecipe">Whether a trial ran it, on a worker built from the recipe of the run's
 /// head, because the card's change touches <c>.devflow/</c>, rather than the worker that ran the
 /// run: "Checked on its own recipe", see <see cref="Trials.CardTrials"/>.</param>
-public sealed record RunCheck(int ExitCode, string Output, bool OwnRecipe, string? Failures);
+/// <param name="Trial">The trial that ran it on the card's own recipe, once it ended; null for a
+/// check the run's own worker ran.</param>
+public sealed record RunCheck(int? ExitCode, string Output, bool OwnRecipe, string? Failures, RunTrial? Trial);
+
+/// <summary>The trial that ran a card's check on a worker built from the card's own recipe, once it
+/// ended; its exit code and last lines are the check's. See "Trying a recipe" in
+/// devflow/README.md.</summary>
+/// <param name="RunId">Its own run, of kind <c>trial</c>, whose whole log is read through
+/// <c>GET /devflow/api/projects/{id}/runs/{run}/log</c>; null when no worker was ever handed its
+/// check, its image not built or its worker never taking it.</param>
+/// <param name="State">How it ended: <c>passed</c>, <c>failed</c> or <c>lost</c>.</param>
+/// <param name="HasLog">Whether its run has lines of its log.</param>
+public sealed record RunTrial(Guid? RunId, string State, bool HasLog);
 
 /// <summary>One run of a card, or of a feature, as its page shows it. Every text from a worker or an
 /// agent is shown as text.</summary>
@@ -370,8 +386,14 @@ public static class CardStory
                r.fix_round AS FixRound, r.fix_review_id AS FixReviewId, r.owner_comments::text AS OwnerComments,
                r.screenshots::text AS Screenshots, r.screenshots_note AS ScreenshotsNote, r.stderr AS Stderr,
                EXISTS (SELECT 1 FROM run_log_lines l WHERE l.run_id = r.id) AS HasLog, r.log_pruned_at IS NOT NULL AS LogPruned,
-               r.recipe_trial_id IS NOT NULL AS OwnRecipe
+               r.recipe_trial_id IS NOT NULL AS OwnRecipe,
+               t.state AS TrialState, t.output AS TrialOutput, x.id AS TrialRunId,
+               EXISTS (SELECT 1 FROM run_log_lines l WHERE l.run_id = x.id) AS TrialHasLog
         FROM runs r JOIN workers w ON w.project_id = r.project_id AND w.id = r.worker_id
+        -- The trial that ran its check on the card's own recipe, once it ended, and the trial's own
+        -- run, which exists once a worker was handed its check.
+        LEFT JOIN recipe_trials t ON t.project_id = r.project_id AND t.id = r.recipe_trial_id AND t.ended_at IS NOT NULL
+        LEFT JOIN runs x ON x.project_id = t.project_id AND x.trial_id = t.id
         """;
 
     /// <summary>The re-runs of failed CI recorded as <paramref name="of"/>'s, oldest first, read
@@ -501,11 +523,30 @@ public static class CardStory
         row.AuthMethod,
         Usage.Tokens.OrNone(row.InputTokens, row.CacheCreationInputTokens, row.OutputTokens),
         row.CacheReadInputTokens,
-        row.CheckExitCode is { } exit ? new RunCheck(exit, row.CheckOutput ?? "", row.OwnRecipe, exit == 0 ? null : row.CheckFailures) : null,
+        Check(row),
         row.HeadCommit,
         row.Result is null or "succeeded" ? null : LastLines(row.Stderr ?? "", StderrLines),
         row.HasLog,
         row.LogPruned);
+
+    /// <summary>A run's check: the one its worker ran, or the one a trial ran on the card's own
+    /// recipe, named with its trial, even when the trial never ran it, its image not built or the
+    /// trial lost; null when no check ran.</summary>
+    private static RunCheck? Check(RunRow row)
+    {
+        var trial = row.TrialState is { } state ? new RunTrial(row.TrialRunId, state, row.TrialHasLog) : null;
+        if (row.CheckExitCode is null && trial is null)
+        {
+            return null;
+        }
+
+        return new RunCheck(
+            row.CheckExitCode,
+            row.CheckOutput ?? row.TrialOutput ?? "",
+            row.OwnRecipe,
+            row.CheckExitCode is 0 ? null : row.CheckFailures,
+            trial);
+    }
 
     /// <summary>The last <paramref name="count"/> lines of <paramref name="text"/>, all of it when it
     /// has no more.</summary>
@@ -562,7 +603,11 @@ public static class CardStory
         string? Stderr,
         bool HasLog,
         bool LogPruned,
-        bool OwnRecipe);
+        bool OwnRecipe,
+        string? TrialState,
+        string? TrialOutput,
+        Guid? TrialRunId,
+        bool TrialHasLog);
 
     /// <summary>A re-run as stored, set by property, since Dapper maps an array column only to a
     /// property.</summary>

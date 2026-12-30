@@ -13,6 +13,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ActionsApi } from "./actions";
 import { App } from "./app";
 import type { CardStory, Run } from "./card";
+import type { LoadRunLog } from "./run-log";
 import { cardPath } from "./sections";
 import type { Status } from "./status";
 import { HINT, HINT_NEEDED } from "./stopped-card";
@@ -48,6 +49,7 @@ function run(overrides: Partial<Run> = {}): Run {
 			exit_code: 0,
 			output: "Tests: 12 passed",
 			own_recipe: false,
+			trial: null,
 			failures: null,
 		},
 		head_commit: HEAD,
@@ -286,6 +288,7 @@ function open(
 	shown: CardStory,
 	waiting: WaitingList = list(),
 	after: WaitingList = waiting,
+	loadRunLog: LoadRunLog = () => new Promise(() => {}),
 ) {
 	window.history.pushState(null, "", path);
 	let current = waiting;
@@ -315,7 +318,7 @@ function open(
 			actions={actions}
 			card={{
 				loadCard,
-				loadRunLog: () => new Promise(() => {}),
+				loadRunLog,
 				runNow: () => Promise.resolve(),
 				backToSchedule: () => Promise.resolve(),
 			}}
@@ -577,6 +580,7 @@ describe("a card's page starts with what matters", () => {
 				exit_code: 2,
 				output: "FAIL list.test.tsx",
 				own_recipe: false,
+				trial: null,
 				failures: null,
 			},
 			head_commit: `def5678${"0".repeat(33)}`,
@@ -653,6 +657,96 @@ describe("a card's page starts with what matters", () => {
 		expect(shown).toContain("Fixing.");
 		// One line per run, with its result and date.
 		expect(lines[0]?.textContent).toMatch(/^18 Nov, 10:00/);
+	});
+});
+
+describe("a check on the card's own recipe", () => {
+	const TRIAL_RUN = "01a3185c-5000-7000-8000-0000000000f1";
+
+	test("a check on its own recipe links its trial's log", async () => {
+		const failed = run({
+			result: "check_failed",
+			reason: "The check failed with exit code 137",
+			check: {
+				exit_code: 137,
+				output: "> make check\nKilled",
+				own_recipe: true,
+				trial: { run_id: TRIAL_RUN, state: "failed", has_log: true },
+				failures: "",
+			},
+		});
+		const loadRunLog = vi.fn<LoadRunLog>(() =>
+			Promise.resolve({
+				lines: [
+					{
+						seq: 1,
+						at: "2026-11-18T10:04:00+00:00",
+						kind: "check",
+						text: "tests/test_devflow.py::test_board PASSED",
+					},
+				],
+				more: false,
+			}),
+		);
+		open(
+			page(),
+			story({ state: "queued", reason: null, runs: [failed] }),
+			list(),
+			list(),
+			loadRunLog,
+		);
+		await first();
+		const timeline = screen.getByRole("list", { name: "How it got here" });
+		const line = within(timeline);
+
+		// The check says it ran on its own recipe, the trial's exit code and
+		// its run, and its last lines behind Show output.
+		expect(line.getByText(/Check failed on/).textContent).toContain(
+			"Checked on its own recipe",
+		);
+		const trial = line.getByText(/^Its trial/);
+		expect(trial.textContent).toBe(
+			`Its trial, run ${TRIAL_RUN.slice(0, 8)}, exited with 137.`,
+		);
+		fireEvent.click(line.getByRole("button", { name: "Show output" }));
+		expect(line.getByText(/Killed/).textContent).toBe("> make check\nKilled");
+
+		// The trial run's whole log opens under it, read as any run's.
+		fireEvent.click(line.getByRole("button", { name: "The trial's log" }));
+		const log = await line.findByRole("log", { name: "Log of the trial" });
+		await waitFor(() =>
+			expect(log.textContent).toContain(
+				"tests/test_devflow.py::test_board PASSED",
+			),
+		);
+		expect(loadRunLog).toHaveBeenCalledWith(PROJECT, TRIAL_RUN, 0);
+	});
+
+	test("a trial that never ran its check says it has no log", async () => {
+		const failed = run({
+			result: "check_failed",
+			reason:
+				"No worker could be built from its own recipe, so the check did not run",
+			check: {
+				exit_code: null,
+				output: "ERROR: process did not complete successfully",
+				own_recipe: true,
+				trial: { run_id: null, state: "failed", has_log: false },
+				failures: null,
+			},
+		});
+		open(page(), story({ state: "queued", reason: null, runs: [failed] }));
+		await first();
+		const line = within(screen.getByRole("list", { name: "How it got here" }));
+		expect(line.getByText(/^Check did not run on/)).toBeTruthy();
+		expect(line.getByText(/^Its trial/).textContent).toBe(
+			"Its trial, failed before its check ran, and has no log.",
+		);
+		expect(line.queryByRole("button", { name: "The trial's log" })).toBeNull();
+		fireEvent.click(line.getByRole("button", { name: "Show output" }));
+		expect(
+			line.getByText("ERROR: process did not complete successfully"),
+		).toBeTruthy();
 	});
 });
 
