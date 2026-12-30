@@ -6259,9 +6259,11 @@ def _every_review_and_round(page: Page) -> Locator:
     return panel.get_by_role("list", name="Every review and round")
 
 
-def _look(page: Page, name: str) -> None:
+def _look(page: Page, name: str, middle: Locator | None = None) -> None:
     """The look checks every page is held to, the accessibility check, and its
-    screenshot."""
+    screenshot. A full page capture draws the fixed bottom menu where the
+    screen is, so with `middle` that element is brought to the middle of the
+    screen first: on a phone the menu then sits below it rather than over it."""
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (
         assert_headings_are_capitals,
@@ -6271,6 +6273,8 @@ def _look(page: Page, name: str) -> None:
     ):
         check(page)
     assert _axe_violations(page) == []
+    if middle is not None:
+        middle.evaluate("element => element.scrollIntoView({ block: 'center' })")
     capture(page, name)
 
 
@@ -11602,7 +11606,7 @@ def test_a_feature_is_tried_and_closed(
     card = _try_card(page)
     card.get_by_role("button", name="Close it").click()
     expect(card.get_by_text("Closed", exact=True)).to_be_visible()
-    expect(card.get_by_text("You closed it.")).to_be_visible()
+    expect(card.get_by_text("Closed. Nothing in it was kept.")).to_be_visible()
     expect(card.get_by_role("button", name="Try it")).to_be_visible()
     assert page.request.get("/devflow/api/copy").json()["state"] == "ended"
     page.goto("/devflow/running")
@@ -11653,6 +11657,147 @@ def test_a_start_that_failed_shows_why(
     again = page.request.get("/devflow/api/copy").json()
     assert again["id"] != failed
     assert again["state"] == "waiting"
+
+
+def _copy_up(page: Page, base_url: str, project: str, **fields) -> Locator:
+    """Asks for a copy of feature 60 from its page and takes it up through the
+    fake, once the toast of asking is gone. The card "Try it"."""
+    page.goto(f"/devflow/projects/{project}/features/60")
+    card = _try_card(page)
+    card.get_by_role("button", name="Try it").click()
+    expect(card.get_by_text("Waiting for a worker", exact=True)).to_be_visible()
+    expect(page.get_by_text("Trying The feature's branch", exact=True)).to_be_hidden(
+        timeout=15_000
+    )
+    _move_copy(page, base_url, "building")
+    _move_copy(page, base_url, "starting")
+    _move_copy(page, base_url, "up", address=TRY_ADDRESS, **fields)
+    expect(card.get_by_role("link", name="Open The feature's branch")).to_be_visible(
+        timeout=10_000
+    )
+    return card
+
+
+def test_a_newer_version_is_offered(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project = _tryable_feature(page, base_url, devflow_world)
+    card = _copy_up(page, base_url, project)
+    first = page.request.get("/devflow/api/copy").json()
+
+    # Two commits pushed on the feature's branch while he tries it, the newest
+    # with a .devflow/project.json a copy starts from, and the project read.
+    for message in ("Tidy the plan", "Show the plan on the phone"):
+        pushed = page.request.post(
+            "/devflow/api/fake/push",
+            data={
+                "repository": REPOSITORY,
+                "branch": FEATURE_BRANCH,
+                "message": message,
+            },
+            headers={"Origin": base_url},
+        )
+        assert pushed.status == 200, pushed.text()
+    head = pushed.json()["commit"]
+    world = page.request.get("/devflow/api/fake/world").json()
+    add_file(
+        world,
+        ".devflow/project.json",
+        json.dumps(
+            {
+                "version": 1,
+                "check": CHECK,
+                "start": "bash .devflow/start.sh",
+                "url": "http://localhost:5173/",
+                "login": TRY_LOGIN,
+            }
+        ).encode(),
+        branch=head,
+    )
+    devflow_world(world)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+
+    # The card says so, and nothing happens to the copy that is up.
+    page.reload()
+    card = _try_card(page)
+    offer = card.get_by_role("region", name="A newer version")
+    expect(
+        offer.get_by_text("There is a newer version, 2 changes ahead.")
+    ).to_be_visible(timeout=10_000)
+    expect(card.get_by_role("link", name="Open The feature's branch")).to_be_visible()
+    expect(card.get_by_text("Up", exact=True)).to_be_visible()
+    now = page.request.get("/devflow/api/copy").json()
+    assert (now["id"], now["commit"], now["state"]) == (
+        first["id"],
+        first["commit"],
+        "up",
+    )
+    _look(page, "try-newer", middle=offer)
+
+    # Started again with it: a new copy of the newest commit, on the same
+    # machine, its time starting anew.
+    offer.get_by_role("button", name="Start again with it").click()
+    expect(card.get_by_text("Waiting for a worker", exact=True)).to_be_visible()
+    again = page.request.get("/devflow/api/copy").json()
+    assert again["id"] != first["id"]
+    assert again["commit"] == head
+    assert again["machine"] == first["machine"]
+    assert again["close_at"] is None
+
+
+def test_more_time_is_given(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project = _tryable_feature(page, base_url, devflow_world)
+    # Up an hour and fifty minutes ago, so it closes by itself in ten.
+    card = _copy_up(page, base_url, project, up_minutes_ago=110)
+
+    # From fifteen minutes before its end the card says so, in the needs you
+    # colours, and nothing under Needs you counts it.
+    expect(card.get_by_text("Closing soon", exact=True)).to_be_visible()
+    soon = card.get_by_text(re.compile(r"^It closes by itself in (10|9) min, at"))
+    expect(soon).to_be_visible()
+    expect(soon).to_contain_text(re.compile(r"at \d\d:\d\d\.$"))
+    _look(
+        page,
+        "try-closing-soon",
+        middle=card.get_by_role("button", name="Keep it two more hours"),
+    )
+    copy = page.request.get("/devflow/api/copy").json()
+    up_at = datetime.fromisoformat(copy["up_at"])
+    assert datetime.fromisoformat(copy["latest_close_at"]) == up_at + timedelta(hours=8)
+
+    # Kept two more hours: its end moves, and it no longer says it closes soon.
+    card.get_by_role("button", name="Keep it two more hours").click()
+    expect(
+        page.get_by_text("Two more hours for The feature's branch", exact=True)
+    ).to_be_visible()
+    expect(soon).to_be_hidden()
+    expect(card.get_by_text("Up", exact=True)).to_be_visible()
+    copy = page.request.get("/devflow/api/copy").json()
+    assert datetime.fromisoformat(copy["close_at"]) == up_at + timedelta(hours=4)
+
+    # Twice more, and it closes eight hours after it was up, never later: there
+    # is no more time to give.
+    for hours in (6, 8):
+        card.get_by_role("button", name="Keep it two more hours").click()
+        for _ in range(50):
+            close_at = page.request.get("/devflow/api/copy").json()["close_at"]
+            if datetime.fromisoformat(close_at) == up_at + timedelta(hours=hours):
+                break
+            page.wait_for_timeout(200)
+        assert datetime.fromisoformat(close_at) == up_at + timedelta(hours=hours)
+    expect(card.get_by_role("button", name="Keep it two more hours")).to_have_count(0)
+    expect(card.get_by_role("button", name="Close it")).to_be_visible()
+    refused = page.request.post(
+        "/devflow/api/copy/more-time", headers={"Origin": base_url}
+    )
+    assert refused.status == 409, refused.text()
 
 
 def test_everything_works_at_phone_width(

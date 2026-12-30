@@ -38,7 +38,7 @@ public static class CopyEndpoints
             .RequireAuthorization(PlatformAuthPolicies.ApiAtRead)
             .WithName("getCopy")
             .WithSummary("The caller's copy of a feature")
-            .WithDescription("The caller's copy, the one not ended, or else the newest they asked for: its id, project_id, project, the repository's name, feature, its number, feature_title, commit, machine, the name of the machine chosen for it, null once that was removed, borrows, whether it takes the place of one of the project's workers, waits_for_place, whether it waits for that worker to finish its card and be gone, state, waiting, building, starting, up, failed or ended, address, where it opens once up, problem, why it failed, or why it ended when it was not closed, and asked_at, up_at, close_at, when it closes by itself, and ended_at, RFC 3339; commit_title, the first line of its commit's message, and commit_at, when that was committed, both null when GitHub did not answer them when it was asked for; and login, the made up account user and password its project's start creates, from the commit's .devflow/project.json, null for a project that names none. 204 when the caller never asked for one. Without a valid token, 401 with an empty body.")
+            .WithDescription("The caller's copy, the one not ended, or else the newest they asked for: its id, project_id, project, the repository's name, feature, its number, feature_title, commit, machine, the name of the machine chosen for it, null once that was removed, borrows, whether it takes the place of one of the project's workers, waits_for_place, whether it waits for that worker to finish its card and be gone, state, waiting, building, starting, up, failed or ended, address, where it opens once up, problem, why it failed, or why it ended when it was not closed, and asked_at, up_at, close_at, when it closes by itself, and ended_at, RFC 3339; commit_title, the first line of its commit's message, and commit_at, when that was committed, both null when GitHub did not answer them when it was asked for; and login, the made up account user and password its project's start creates, from the commit's .devflow/project.json, null for a project that names none; and latest_close_at, the latest it may close, eight hours after it was up, however much more time is given, null before. 204 when the caller never asked for one. Without a valid token, 401 with an empty body.")
             .Produces(StatusCodes.Status401Unauthorized);
 
         routes.MapDelete("/devflow/api/copy", async Task<Results<NoContent, ProblemHttpResult>> (HttpContext context, [FromServices] CopyStore store) =>
@@ -51,6 +51,22 @@ public static class CopyEndpoints
             .WithDescription("Ends the caller's copy that has not ended, and gives its place back: a worker it borrowed from is wanted again as its project's placements say now. 204. 404 when they have none open. Without a valid token, 401 with an empty body; a change from another origin, 403.")
             .Produces(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        routes.MapPost("/devflow/api/copy/more-time", async Task<Results<Ok<Copy>, ProblemHttpResult>> (HttpContext context, [FromServices] CopyStore store) =>
+                await store.GiveMoreTime(context.UserId(), context.RequestAborted) switch
+                {
+                    MoreTimeGiven.Given { Copy: var copy } => TypedResults.Ok(copy),
+                    MoreTimeGiven.NotUp => TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Not up", detail: "It is not up yet, so it has no end to move"),
+                    MoreTimeGiven.AtMost => TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "At most", detail: "It already closes eight hours after it was up, the longest a copy stays open"),
+                    _ => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No copy", detail: "you have no copy open"),
+                })
+            .RequireAuthorization(PlatformAuthPolicies.Api)
+            .WithName("giveCopyMoreTime")
+            .WithSummary("Keep the caller's copy open two more hours")
+            .WithDescription("Moves the end of the caller's copy that is up two hours later, never later than eight hours after it was up, its latest_close_at, and answers it as getCopy does, 200. 404 when they have none open; 409 with why, as detail, while it is not up yet, and when it already closes at the latest it may. Without a valid token, 401 with an empty body; a change from another origin, 403.")
+            .Produces(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         return routes;
     }

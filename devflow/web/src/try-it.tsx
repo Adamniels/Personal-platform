@@ -39,10 +39,18 @@ export type TryApi = {
 	askForCopy: (project: string, number: number) => Promise<void>;
 	/** Closes the caller's copy. */
 	closeCopy: () => Promise<void>;
+	/** Keeps the caller's copy open two more hours, never past eight after
+	 * it was up. */
+	giveMoreTime: () => Promise<void>;
 };
 
 /** How often the page reads the feature again while a copy is under way. */
 export const TRY_READ_EVERY_MS = 2_000;
+
+/** How often it reads it while a copy is up: often enough to see within a
+ * minute that it closed by itself, that its time runs out, or that its
+ * branch has moved on. */
+export const TRY_READ_UP_EVERY_MS = 30_000;
 
 /** The card's own key among what is under way on the feature's page. */
 export const TRYING = "try";
@@ -74,6 +82,37 @@ export const TRY_IT = "Try it";
 export const WHAT_IT_IS = "Open this feature as it is now, with made up data.";
 export const FIRST_START =
 	"The first start takes a while; the next ones are faster.";
+export const CLOSED = "Closed. Nothing in it was kept.";
+export const MORE_TIME = "Keep it two more hours";
+export const START_AGAIN = "Start again with it";
+
+/** That the feature's branch has moved on from the copy, by `behind`
+ * commits; the copy that is up stays as it is until he starts it again. */
+export function newer(behind: number): string {
+	return `There is a newer version, ${behind} ${behind === 1 ? "change" : "changes"} ahead.`;
+}
+
+/** How long before its end the card says the copy is closing. */
+export const CLOSING_SOON_MS = 15 * 60_000;
+
+/** Whether the copy that is up closes within CLOSING_SOON_MS of `at`. */
+export function closingSoon(
+	copy: Pick<Copy, "state" | "close_at"> | null | undefined,
+	at: number,
+): boolean {
+	if (copy?.state !== "up" || !copy.close_at) return false;
+	return Date.parse(copy.close_at) - at <= CLOSING_SOON_MS;
+}
+
+/** Whether its end can still be moved: it is up and closes before the latest
+ * it may. */
+export function moreTimeOffered(
+	copy: Pick<Copy, "state" | "close_at" | "latest_close_at"> | null | undefined,
+): boolean {
+	if (copy?.state !== "up" || !copy.close_at || !copy.latest_close_at)
+		return false;
+	return Date.parse(copy.close_at) < Date.parse(copy.latest_close_at);
+}
 
 /** Where the copy is, in the card's words. */
 export function tryState(
@@ -123,10 +162,14 @@ export function ours(address: string): boolean {
 	}
 }
 
-/** Reads the page's data again every TRY_READ_EVERY_MS while `on`, one read
- * at a time and only while the page is visible, as other actions are
- * followed. */
-export function useReadWhile(on: boolean, read: () => Promise<unknown>) {
+/** Reads the page's data again every `every` milliseconds, TRY_READ_EVERY_MS
+ * unless given, while `on`, one read at a time and only while the page is
+ * visible, as other actions are followed. */
+export function useReadWhile(
+	on: boolean,
+	read: () => Promise<unknown>,
+	every: number = TRY_READ_EVERY_MS,
+) {
 	const reading = useRef(read);
 	reading.current = read;
 	useEffect(() => {
@@ -144,14 +187,14 @@ export function useReadWhile(on: boolean, read: () => Promise<unknown>) {
 					}
 				}
 				if (alive) next();
-			}, TRY_READ_EVERY_MS);
+			}, every);
 		};
 		next();
 		return () => {
 			alive = false;
 			clearTimeout(timer);
 		};
-	}, [on]);
+	}, [on, every]);
 }
 
 const CLOCK = new Intl.DateTimeFormat("en-GB", {
@@ -197,10 +240,16 @@ export function TryIt({
 	const [confirming, setConfirming] = useState(false);
 	const copy = tried.copy ?? null;
 	const state = tryState(copy);
-	const { word, tone } = TRY_WORDS[state];
+	const soon = closingSoon(copy, now());
+	// From fifteen minutes before its end it says so in the needs you colours,
+	// on the card only: it is no item under Needs you and in no count.
+	const { word, tone } = soon
+		? { word: "Closing soon", tone: "needs-you" as const }
+		: TRY_WORDS[state];
 	const doing = acting.doing(TRYING);
 	const asking = pressed(doing, "ask");
 	const closing = pressed(doing, "close");
+	const keeping = pressed(doing, "more");
 
 	const ask = () =>
 		acting.act(TRYING, {
@@ -243,6 +292,29 @@ export function TryIt({
 			{label}
 		</Button>
 	);
+	const more = () =>
+		acting.act(TRYING, {
+			what: "more",
+			number: of.number,
+			words: "Keeping…",
+			request: () => api.giveMoreTime(),
+			shows: (read) => {
+				const next = read.try?.copy;
+				return !next || next.close_at !== copy?.close_at;
+			},
+			toast: `Two more hours for ${of.title}`,
+		});
+	const moreButton = moreTimeOffered(copy) ? (
+		<Button
+			kind="secondary"
+			busy={keeping.busy}
+			busyLabel={keeping.busyLabel}
+			disabled={keeping.locked}
+			onClick={() => void more()}
+		>
+			{MORE_TIME}
+		</Button>
+	) : null;
 	const closeButton = (
 		<Button
 			kind="secondary"
@@ -265,9 +337,12 @@ export function TryIt({
 				{state === "not_tried" || state === "closed" ? (
 					<>
 						{state === "closed" ? (
-							<p className={styles.muted}>
-								{copy?.problem ?? "You closed it."}
-							</p>
+							<>
+								<p className={styles.text}>{CLOSED}</p>
+								{copy?.problem ? (
+									<p className={styles.muted}>{`${copy.problem}.`}</p>
+								) : null}
+							</>
 						) : null}
 						<NotTried of={of} tried={tried} />
 						<div className={own.actions}>{tryButton(TRY_IT)}</div>
@@ -286,8 +361,20 @@ export function TryIt({
 					</>
 				) : state === "up" && copy ? (
 					<>
+						{soon && copy.close_at ? (
+							<ClosingSoon closeAt={copy.close_at} now={now} />
+						) : null}
+						{tried.behind ? (
+							<section className={own.newer} aria-label="A newer version">
+								<p className={styles.text}>{newer(tried.behind)}</p>
+								<div className={own.actions}>{tryButton(START_AGAIN)}</div>
+							</section>
+						) : null}
 						<Up of={of} copy={copy} clipboard={clipboard} now={now} />
-						<div className={own.actions}>{closeButton}</div>
+						<div className={own.actions}>
+							{moreButton}
+							{closeButton}
+						</div>
 					</>
 				) : copy ? (
 					<>
@@ -303,6 +390,7 @@ export function TryIt({
 				) : null}
 				<SaidLine said={acting.said(TRYING, "ask")} />
 				<SaidLine said={acting.said(TRYING, "close")} />
+				<SaidLine said={acting.said(TRYING, "more")} />
 			</div>
 			<Dialog
 				open={confirming}
@@ -409,6 +497,19 @@ function CopyLog({
 			hide="Hide the log"
 			always
 		/>
+	);
+}
+
+/** That it closes soon, and when, in the needs you colours. */
+function ClosingSoon({ closeAt, now }: { closeAt: string; now: () => number }) {
+	const left = Date.parse(closeAt) - now();
+	const minutes = Math.ceil(left / 60_000);
+	const when = minutes <= 1 ? "in less than a minute" : `in ${minutes} min`;
+	return (
+		<p className={own.soon}>
+			It closes by itself {when}, at{" "}
+			<time dateTime={closeAt}>{CLOCK.format(new Date(closeAt))}</time>.
+		</p>
 	);
 }
 

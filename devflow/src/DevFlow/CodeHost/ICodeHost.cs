@@ -112,6 +112,14 @@ public interface ICodeHost
     Task<CodeHostResult<IReadOnlyList<string>>> ChangedFiles(Guid userId, Repository repository, string from, string head, CancellationToken cancellationToken);
 
     /// <summary>
+    /// How many commits <paramref name="head"/> has that <paramref name="from"/> does not, both full
+    /// commit ids, as the host compares them, <c>from...head</c>: how far a branch has moved on from
+    /// a commit it was at. Read as the app, for a copy of a feature whose branch has moved on. Not
+    /// found when there is no such repository or commit.
+    /// </summary>
+    Task<CodeHostResult<int>> Ahead(Guid userId, Repository repository, string from, string head, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Whether <paramref name="head"/> holds <paramref name="commit"/>, both full commit ids: the
     /// commit is the head or one of its ancestors, as the host compares them,
     /// <c>commit...head</c>, with nothing of the commit's side the head lacks. Read as the app, for

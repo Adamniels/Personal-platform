@@ -119,3 +119,26 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+/* That it closes soon: the needs you colours, on the card only. */
+.soon {
+	margin: 0;
+	padding: 10px 14px;
+	border: 1px solid var(--accent-border);
+	border-radius: var(--radius-md);
+	background: var(--accent-soft);
+	color: var(--accent-text);
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+/* That the branch has moved on, with "Start again with it": an inset, since
+ * nothing happens to the copy until he starts it again. */
+.newer {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	padding: 10px 14px;
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+}

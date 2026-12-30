@@ -202,6 +202,7 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     private Func<Task>? _beforeBringIn;
     private BringInResult? _bringInAnswer;
     private IReadOnlyList<string>? _changedFilesAnswer;
+    private int _aheadAnswer = -1;
     private Func<Task>? _afterFeatureActivity;
     private int _listing;
     private int _mostAtOnce;
@@ -285,6 +286,15 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     {
         get => Volatile.Read(ref _changedFilesAnswer);
         set => Volatile.Write(ref _changedFilesAnswer, value);
+    }
+
+    /// <summary>When set, what comparing two commits for how far the head is ahead answers, as
+    /// found, whatever the commits: so a test of a copy whose branch moved on counts it without
+    /// commits in the fake's git.</summary>
+    public int? AheadAnswer
+    {
+        get => Volatile.Read(ref _aheadAnswer) is var staged and >= 0 ? staged : null;
+        set => Volatile.Write(ref _aheadAnswer, value ?? -1);
     }
 
     /// <summary>When set, opening a pull request answers that the host did not answer, and opens
@@ -486,6 +496,19 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
     {
         Record("DefaultBranch", userId, repository, "");
         return inner.DefaultBranch(userId, repository, cancellationToken);
+    }
+
+    public Task<CodeHostResult<int>> Ahead(Guid userId, CodeHost.Repository repository, string from, string head, CancellationToken cancellationToken)
+    {
+        Record("Ahead", userId, repository, $"{from}...{head}");
+        if (Unavailable.ContainsKey("Ahead"))
+        {
+            return Task.FromResult<CodeHostResult<int>>(new CodeHostResult<int>.Unavailable(RetryAt: null));
+        }
+
+        return AheadAnswer is { } staged
+            ? Task.FromResult<CodeHostResult<int>>(new CodeHostResult<int>.Found(staged))
+            : inner.Ahead(userId, repository, from, head, cancellationToken);
     }
 
     public Task<CodeHostResult<bool>> Holds(Guid userId, CodeHost.Repository repository, string head, string commit, CancellationToken cancellationToken)

@@ -73,6 +73,9 @@ internal sealed class ScrubbingCodeHost(ICodeHost inner, ProjectValues values) :
     public Task<CodeHostResult<bool>> Holds(Guid userId, Repository repository, string head, string commit, CancellationToken cancellationToken) =>
         inner.Holds(userId, repository, head, commit, cancellationToken);
 
+    public Task<CodeHostResult<int>> Ahead(Guid userId, Repository repository, string from, string head, CancellationToken cancellationToken) =>
+        inner.Ahead(userId, repository, from, head, cancellationToken);
+
     public Task<CodeHostResult<IReadOnlyList<string>>> ChangedFiles(Guid userId, Repository repository, string from, string head, CancellationToken cancellationToken) =>
         inner.ChangedFiles(userId, repository, from, head, cancellationToken);
 

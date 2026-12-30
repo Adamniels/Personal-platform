@@ -64,6 +64,8 @@ public static class CopyStates
 /// <param name="CommitAt">When its commit was committed, null with no title.</param>
 /// <param name="Login">The made up account its project's start creates, from the commit's
 /// <c>.devflow/project.json</c>, null for a project that names none.</param>
+/// <param name="LatestCloseAt">The latest it may close, <see cref="CopyStore.LastsAtMost"/> after it
+/// was up, however much more time is given; null before.</param>
 public sealed record Copy(
     Guid Id,
     Guid ProjectId,
@@ -83,7 +85,8 @@ public sealed record Copy(
     DateTimeOffset? EndedAt,
     string? CommitTitle = null,
     DateTimeOffset? CommitAt = null,
-    ProjectLogin? Login = null);
+    ProjectLogin? Login = null,
+    DateTimeOffset? LatestCloseAt = null);
 
 /// <summary>What a feature to try is, before a place is looked for.</summary>
 public abstract record CopyTarget
@@ -158,6 +161,12 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
     /// <summary>How long a copy is up before it closes by itself.</summary>
     public static readonly TimeSpan Lasts = TimeSpan.FromHours(2);
 
+    /// <summary>How much later "Keep it two more hours" moves its end.</summary>
+    public static readonly TimeSpan MoreTime = TimeSpan.FromHours(2);
+
+    /// <summary>The longest a copy is open after it was up, however much more time is given.</summary>
+    public static readonly TimeSpan LastsAtMost = TimeSpan.FromHours(8);
+
     /// <summary>A gigabyte as the Machines page counts memory, 2^30 bytes.</summary>
     public const long Gigabyte = 1L << 30;
 
@@ -204,7 +213,9 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
     /// Asks for a copy of the user's feature <paramref name="featureId"/> at
     /// <paramref name="commit"/>: the copy they have of it at that commit, or a new one, which ends
     /// the one they had, of any of their projects, and takes a place: on the machine with the most
-    /// room, or in a worker's place lent to it. With no place, nothing changes and why is said. The
+    /// room, or in a worker's place lent to it; or, for the copy they have of the same feature at
+    /// another commit, started again, the place that copy had, on the same machine while it is online. With no place,
+    /// nothing changes and why is said. The
     /// user's projects are taken first, so two askings at once follow one another and make one
     /// copy. A new copy keeps <paramref name="url"/>, where its commit's project answers inside its
     /// container, which the Tailscale node beside it serves, and to show once it is up the
@@ -242,33 +253,61 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
                 return new CopyAsked.Asked((await ReadIn(transaction, same.Id, cancellationToken))!, Made: false);
             }
 
-            // The copy the user had ends before a place is looked for, so its own place counts as
-            // free; with no place for the new one, it is kept as it was.
-            await transaction.SaveAsync("ask", cancellationToken);
-            if (current is { } before)
+            Guid machine;
+            Guid? slot;
+            DateTimeOffset? placeFreeAt = null;
+
+            // Started again with the newest commit of the same feature: the new copy takes the
+            // place of the one it replaces, its machine and any worker's place it borrows, as free
+            // as it was, and its time starts anew once it is up. Only while that machine is online:
+            // one that is gone would keep the new copy waiting, so it is placed anew instead.
+            var kept = current is { } replaced && replaced.FeatureId == featureId
+                ? await transaction.Connection!.QuerySingleOrDefaultAsync<(Guid Machine, Guid? Slot, DateTime? FreeAt)?>(new CommandDefinition(
+                    """
+                    SELECT c.machine_id, c.slot_id, c.place_free_at
+                    FROM copies c JOIN machines m ON m.id = c.machine_id
+                    WHERE c.id = @id AND m.last_seen_at > @since
+                    """,
+                    new { id = replaced.Id, since = now - MachineStore.OnlineFor },
+                    transaction,
+                    cancellationToken: cancellationToken))
+                : null;
+            if (current is { } again && kept is { } keeps)
             {
-                await EndIn(transaction, before.Id, before.ProjectId, CopyStates.Ended, null, now, cancellationToken);
+                (machine, slot, placeFreeAt) = (keeps.Machine, keeps.Slot, Utc(keeps.FreeAt));
+                await EndIn(transaction, again.Id, again.ProjectId, CopyStates.Ended, null, now, cancellationToken, sync: false);
+            }
+            else
+            {
+                // The copy the user had ends before a place is looked for, so its own place counts
+                // as free; with no place for the new one, it is kept as it was.
+                await transaction.SaveAsync("ask", cancellationToken);
+                if (current is { } before)
+                {
+                    await EndIn(transaction, before.Id, before.ProjectId, CopyStates.Ended, null, now, cancellationToken);
+                }
+
+                var place = await Choose(transaction, projectId, found.Name, found.Memory, cancellationToken);
+                if (place is Place.None { Why: var why })
+                {
+                    await transaction.RollbackAsync("ask", cancellationToken);
+                    return new CopyAsked.NoPlace(why);
+                }
+
+                (machine, slot) = place switch
+                {
+                    Place.Beside beside => (beside.Machine, (Guid?)null),
+                    Place.Borrow borrow => (borrow.Machine, (Guid?)borrow.Slot),
+                    _ => throw new InvalidOperationException("a place of no known kind"),
+                };
             }
 
-            var place = await Choose(transaction, projectId, found.Name, found.Memory, cancellationToken);
-            if (place is Place.None { Why: var why })
-            {
-                await transaction.RollbackAsync("ask", cancellationToken);
-                return new CopyAsked.NoPlace(why);
-            }
-
-            var (machine, slot) = place switch
-            {
-                Place.Beside beside => (beside.Machine, (Guid?)null),
-                Place.Borrow borrow => (borrow.Machine, (Guid?)borrow.Slot),
-                _ => throw new InvalidOperationException("a place of no known kind"),
-            };
             var id = Guid.CreateVersion7(now);
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO copies (id, project_id, user_id, feature_id, commit, machine_id, slot_id, state, asked_at, url,
+                INSERT INTO copies (id, project_id, user_id, feature_id, commit, machine_id, slot_id, place_free_at, state, asked_at, url,
                                     commit_title, commit_at, login_user, login_password)
-                SELECT @id, p.id, p.user_id, @featureId, @commit, @machine, @slot, 'waiting', @now, @url,
+                SELECT @id, p.id, p.user_id, @featureId, @commit, @machine, @slot, @placeFreeAt, 'waiting', @now, @url,
                        @title, @at, @user, @password
                 FROM projects p WHERE p.id = @projectId
                 """,
@@ -280,6 +319,7 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
                     commit,
                     machine,
                     slot,
+                    placeFreeAt,
                     now,
                     url = string.IsNullOrWhiteSpace(url) ? null : url,
                     title = summary is { Title: { Length: > 0 } title } ? (title.Length > 500 ? title[..500] : title) : null,
@@ -331,14 +371,16 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
     /// <summary>
     /// Moves the user's copy <paramref name="copyId"/> on, as its machine and its worker report it:
     /// forward through <see cref="CopyStates.Forward"/>, up only with <paramref name="address"/>,
-    /// from now until <see cref="Lasts"/> later; or <see cref="CopyStates.Failed"/> with
-    /// <paramref name="problem"/> from any state before it ends, which gives its place back. The
-    /// fake's machine and worker move it so until the real ones do.
+    /// from now, or from <paramref name="upAt"/> when it is given, until <see cref="Lasts"/> later; or
+    /// <see cref="CopyStates.Failed"/> with <paramref name="problem"/> from any state before it ends,
+    /// which gives its place back. The fake's machine and worker move it so until the real ones do,
+    /// and a test of its end gives it an earlier <paramref name="upAt"/>.
     /// </summary>
-    public async Task<CopyMoved> Move(Guid userId, Guid copyId, string state, string? address, string? problem, CancellationToken cancellationToken)
+    public async Task<CopyMoved> Move(Guid userId, Guid copyId, string state, string? address, string? problem, CancellationToken cancellationToken, DateTimeOffset? upAt = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         var now = Now();
+        var up = upAt is { } given ? given.AddTicks(-(given.Ticks % 10)) : now;
         return await database.InUserTransaction(userId, async transaction =>
         {
             await LockAll(transaction, cancellationToken);
@@ -383,7 +425,7 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
                     close_at = CASE WHEN @state = 'up' THEN @closeAt ELSE close_at END
                 WHERE id = @copyId
                 """,
-                new { copyId, state, address, now, closeAt = now + Lasts },
+                new { copyId, state, address, now = up, closeAt = up + Lasts },
                 transaction,
                 cancellationToken: cancellationToken));
             return CopyMoved.Moved;
@@ -441,8 +483,10 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
     /// <summary>Ends the copy, <paramref name="state"/> ended or failed, and brings its project's
     /// slots up to date, so a slot it borrowed is wanted again as its placement says, or not, and
     /// its own is not wanted; and asks its run under way to stop, as "Stop now" asks, so
-    /// its worker ends the project at its next post to the run's log.</summary>
-    private static async Task EndIn(NpgsqlTransaction transaction, Guid copyId, Guid projectId, string state, string? problem, DateTimeOffset now, CancellationToken cancellationToken)
+    /// its worker ends the project at its next post to the run's log. Without <paramref name="sync"/>
+    /// the slots are left for the caller, which brings them up to date once a new copy took its
+    /// place.</summary>
+    private static async Task EndIn(NpgsqlTransaction transaction, Guid copyId, Guid projectId, string state, string? problem, DateTimeOffset now, CancellationToken cancellationToken, bool sync = true)
     {
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             "UPDATE copies SET state = @state, problem = coalesce(@problem, problem), ended_at = @now WHERE id = @copyId AND ended_at IS NULL",
@@ -454,7 +498,10 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
             new { copyId, projectId, now },
             transaction,
             cancellationToken: cancellationToken));
-        await WorkerSlots.Sync(transaction, projectId, cancellationToken);
+        if (sync)
+        {
+            await WorkerSlots.Sync(transaction, projectId, cancellationToken);
+        }
     }
 
     /// <summary>Where a copy goes.</summary>
@@ -546,7 +593,8 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
         return row is null ? null : new Copy(
             row.Id, row.ProjectId, row.Project, row.Feature, row.FeatureTitle, row.Commit, row.Machine, row.Borrows, row.WaitsForPlace, row.State,
             row.Address, row.Problem, GitHubLink.Utc(row.AskedAt), Utc(row.UpAt), Utc(row.CloseAt), Utc(row.EndedAt),
-            row.CommitTitle, Utc(row.CommitAt), row is { LoginUser: { } user, LoginPassword: { } password } ? new ProjectLogin(user, password) : null);
+            row.CommitTitle, Utc(row.CommitAt), row is { LoginUser: { } user, LoginPassword: { } password } ? new ProjectLogin(user, password) : null,
+            Utc(row.UpAt) + LastsAtMost);
     }
 
     private static DateTimeOffset? Utc(DateTime? at) => at is { } value ? GitHubLink.Utc(value) : null;

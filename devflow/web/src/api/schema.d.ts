@@ -107,7 +107,7 @@ export interface paths {
         };
         /**
          * The caller's copy of a feature
-         * @description The caller's copy, the one not ended, or else the newest they asked for: its id, project_id, project, the repository's name, feature, its number, feature_title, commit, machine, the name of the machine chosen for it, null once that was removed, borrows, whether it takes the place of one of the project's workers, waits_for_place, whether it waits for that worker to finish its card and be gone, state, waiting, building, starting, up, failed or ended, address, where it opens once up, problem, why it failed, or why it ended when it was not closed, and asked_at, up_at, close_at, when it closes by itself, and ended_at, RFC 3339; commit_title, the first line of its commit's message, and commit_at, when that was committed, both null when GitHub did not answer them when it was asked for; and login, the made up account user and password its project's start creates, from the commit's .devflow/project.json, null for a project that names none. 204 when the caller never asked for one. Without a valid token, 401 with an empty body.
+         * @description The caller's copy, the one not ended, or else the newest they asked for: its id, project_id, project, the repository's name, feature, its number, feature_title, commit, machine, the name of the machine chosen for it, null once that was removed, borrows, whether it takes the place of one of the project's workers, waits_for_place, whether it waits for that worker to finish its card and be gone, state, waiting, building, starting, up, failed or ended, address, where it opens once up, problem, why it failed, or why it ended when it was not closed, and asked_at, up_at, close_at, when it closes by itself, and ended_at, RFC 3339; commit_title, the first line of its commit's message, and commit_at, when that was committed, both null when GitHub did not answer them when it was asked for; and login, the made up account user and password its project's start creates, from the commit's .devflow/project.json, null for a project that names none; and latest_close_at, the latest it may close, eight hours after it was up, however much more time is given, null before. 204 when the caller never asked for one. Without a valid token, 401 with an empty body.
          */
         get: operations["getCopy"];
         put?: never;
@@ -117,6 +117,26 @@ export interface paths {
          * @description Ends the caller's copy that has not ended, and gives its place back: a worker it borrowed from is wanted again as its project's placements say now. 204. 404 when they have none open. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         delete: operations["closeCopy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/devflow/api/copy/more-time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep the caller's copy open two more hours
+         * @description Moves the end of the caller's copy that is up two hours later, never later than eight hours after it was up, its latest_close_at, and answers it as getCopy does, 200. 404 when they have none open; 409 with why, as detail, while it is not up yet, and when it already closes at the latest it may. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         */
+        post: operations["giveCopyMoreTime"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2083,6 +2103,8 @@ export interface components {
             feature_title: string;
             /** Format: uuid */
             id: string;
+            /** Format: date-time */
+            latest_close_at?: null | string;
             login?: null | components["schemas"]["ProjectLogin"];
             machine: null | string;
             problem: null | string;
@@ -2377,6 +2399,8 @@ export interface components {
             web_url: string;
         };
         FeatureTry: {
+            /** Format: int32 */
+            behind?: null | number;
             borrows: boolean;
             copy: null | components["schemas"]["Copy"];
             first: boolean;
@@ -4030,6 +4054,51 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    giveCopyMoreTime: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Copy"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

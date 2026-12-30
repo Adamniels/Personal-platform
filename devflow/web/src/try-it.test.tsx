@@ -13,10 +13,13 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { useActing } from "./acting";
 import type { RunLogPage } from "./run-log";
 import {
+	CLOSED,
 	type Copy,
 	type FeatureTry,
 	FIRST_START,
+	MORE_TIME,
 	ours,
+	START_AGAIN,
 	TRY_IT,
 	TRY_READ_EVERY_MS,
 	type TryApi,
@@ -54,6 +57,13 @@ function copy(overrides: Partial<Copy> = {}): Copy {
 		login: { user: "maja@example.com", password: "try-it-1" },
 		...overrides,
 	};
+}
+
+/** Matches the paragraph whose whole text matches `pattern`, across the
+ * elements inside it. */
+function saying(pattern: RegExp) {
+	return (_: string, element: Element | null) =>
+		element?.tagName === "P" && pattern.test(element.textContent ?? "");
 }
 
 function tried(overrides: Partial<FeatureTry> = {}): FeatureTry {
@@ -128,6 +138,7 @@ function show(
 	const calls: TryApi = {
 		askForCopy: vi.fn(() => Promise.resolve()),
 		closeCopy: vi.fn(() => Promise.resolve()),
+		giveMoreTime: vi.fn(() => Promise.resolve()),
 		...api,
 	};
 	const read = vi.fn(reads ?? (() => Promise.resolve(first)));
@@ -210,7 +221,18 @@ describe("Try it", () => {
 			[
 				tried({ copy: copy({ state: "ended", ended_at: ASKED }) }),
 				"Closed",
-				"You closed it.",
+				"Closed. Nothing in it was kept.",
+			],
+			[
+				tried({
+					copy: copy({
+						state: "ended",
+						ended_at: ASKED,
+						problem: "Its time was up, so it closed by itself",
+					}),
+				}),
+				"Closed",
+				"Its time was up, so it closed by itself.",
 			],
 		];
 		for (const [state, word, line] of states) {
@@ -489,6 +511,102 @@ describe("Try it", () => {
 		);
 	});
 
+	test("an up copy closing soon says so, and is kept two more hours", async () => {
+		const at = (ms: number) => new Date(NOW + ms).toISOString();
+		const up = (closeIn: number) =>
+			tried({
+				copy: copy({
+					state: "up",
+					address: "https://try.tail1234.ts.net/",
+					up_at: at(-110 * 60_000),
+					close_at: at(closeIn),
+					latest_close_at: at(370 * 60_000),
+				}),
+			});
+		let state = up(10 * 60_000);
+		const { calls } = show(state, {
+			reads: () => Promise.resolve(state),
+			api: {
+				giveMoreTime: vi.fn(() => {
+					state = up(130 * 60_000);
+					return Promise.resolve();
+				}),
+			},
+		});
+		const shown = await card();
+		expect(shown.querySelector("h2")?.parentElement?.textContent).toBe(
+			"Try itClosing soon",
+		);
+		expect(
+			within(shown).getByText(
+				saying(/^It closes by itself in 10 min, at \d\d:\d\d\.$/),
+			),
+		).toBeTruthy();
+
+		fireEvent.click(within(shown).getByRole("button", { name: MORE_TIME }));
+		await waitFor(() => expect(calls.giveMoreTime).toHaveBeenCalled());
+		await waitFor(() =>
+			expect(screen.queryByText(/It closes by itself in/)).toBeNull(),
+		);
+		expect(shown.querySelector("h2")?.parentElement?.textContent).toBe(
+			"Try itUp",
+		);
+		expect(within(shown).getByRole("button", { name: MORE_TIME })).toBeTruthy();
+		cleanup();
+
+		// At the latest it may close, there is no more time to give.
+		show(
+			tried({
+				copy: copy({
+					state: "up",
+					address: "https://try.tail1234.ts.net/",
+					close_at: at(5 * 60_000),
+					latest_close_at: at(5 * 60_000),
+				}),
+			}),
+		);
+		const last = await card();
+		expect(
+			within(last).getByText(saying(/^It closes by itself in 5 min, at/)),
+		).toBeTruthy();
+		expect(within(last).queryByRole("button", { name: MORE_TIME })).toBeNull();
+		expect(within(last).getByRole("button", { name: "Close it" })).toBeTruthy();
+	});
+
+	test("an up copy whose branch moved on offers to start again with it", async () => {
+		const up = copy({ state: "up", address: "https://try.tail1234.ts.net/" });
+		const { calls } = show(tried({ copy: up, behind: 2 }));
+		const shown = await card();
+		const offer = within(shown).getByRole("region", {
+			name: "A newer version",
+		});
+		expect(
+			within(offer).getByText("There is a newer version, 2 changes ahead."),
+		).toBeTruthy();
+		// The copy that is up stays as it is meanwhile.
+		expect(
+			within(shown).getByRole("link", { name: "Open Feeding plan, version 2" }),
+		).toBeTruthy();
+		fireEvent.click(within(offer).getByRole("button", { name: START_AGAIN }));
+		await waitFor(() =>
+			expect(calls.askForCopy).toHaveBeenCalledWith(PROJECT, 38),
+		);
+		cleanup();
+
+		show(tried({ copy: up, behind: 1 }));
+		expect(
+			within(await card()).getByText(
+				"There is a newer version, 1 change ahead.",
+			),
+		).toBeTruthy();
+		cleanup();
+
+		show(tried({ copy: up }));
+		expect(
+			within(await card()).queryByRole("region", { name: "A newer version" }),
+		).toBeNull();
+	});
+
 	test("an up copy is closed with Close it", async () => {
 		let state = tried({
 			copy: copy({ state: "up", address: "https://try.tail1234.ts.net/" }),
@@ -506,7 +624,7 @@ describe("Try it", () => {
 			within(await card()).getByRole("button", { name: "Close it" }),
 		);
 		await waitFor(() => expect(calls.closeCopy).toHaveBeenCalled());
-		expect(await screen.findByText("You closed it.")).toBeTruthy();
+		expect(await screen.findByText(CLOSED)).toBeTruthy();
 		expect(screen.getByRole("button", { name: TRY_IT })).toBeTruthy();
 	});
 });

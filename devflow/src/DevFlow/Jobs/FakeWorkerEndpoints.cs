@@ -59,8 +59,10 @@ public sealed record FakeWorkerRun(Guid? ProjectId, ResultRequest? Result, bool?
 public sealed record FakeTrialAsk(Guid? ProjectId, string? Commit);
 
 /// <summary>What <c>POST /devflow/api/fake/copies/{id}</c> takes: the state the fake's machine or
-/// worker moves a copy to, its address once it is up, and why it failed.</summary>
-public sealed record FakeCopyMove(string? State, string? Address, string? Problem);
+/// worker moves a copy to, its address once it is up, and why it failed; and, moving it up, how many
+/// minutes ago it was up, so a test shows a copy near its end, which the clock of a running platform
+/// never reaches in a test's time.</summary>
+public sealed record FakeCopyMove(string? State, string? Address, string? Problem, int? UpMinutesAgo = null);
 
 /// <summary>A trial as the fake answers it, for a test to read how it ended.</summary>
 public sealed record FakeTrial(Guid Id, string Commit, string State, int? ExitCode, string? Output, string? Worker);
@@ -651,14 +653,20 @@ public static class FakeWorkerEndpoints
             ? TypedResults.Ok(trial)
             : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such trial", detail: "the trial does not exist");
 
-    private static async Task<Results<NoContent, ProblemHttpResult>> MoveCopy(Guid id, FakeCopyMove request, HttpContext context, [FromServices] Copies.CopyStore copies)
+    private static async Task<Results<NoContent, ProblemHttpResult>> MoveCopy(Guid id, FakeCopyMove request, HttpContext context, [FromServices] Copies.CopyStore copies, [FromServices] TimeProvider time)
     {
         if (request.State is not { } state || !(Copies.CopyStates.Forward.Contains(state) || state == Copies.CopyStates.Failed))
         {
             return Invalid("state is one of waiting, building, starting, up and failed");
         }
 
-        return await copies.Move(context.UserId(), id, state, request.Address, request.Problem, context.RequestAborted) switch
+        if (request.UpMinutesAgo is < 0 or > 600)
+        {
+            return Invalid("up_minutes_ago is 0 to 600");
+        }
+
+        return await copies.Move(context.UserId(), id, state, request.Address, request.Problem, context.RequestAborted,
+            request.UpMinutesAgo is { } ago ? time.GetUtcNow() - TimeSpan.FromMinutes(ago) : null) switch
         {
             Copies.CopyMoved.Moved => TypedResults.NoContent(),
             Copies.CopyMoved.NoCopy => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such copy", detail: "the copy does not exist"),
