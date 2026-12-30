@@ -1,5 +1,6 @@
 import { EmptyState, usePageArrival } from "@platform/ui";
 import { useEffect } from "react";
+import { Activity } from "./activity/activity";
 import { useMenuLinks, usePathname } from "./address";
 import styles from "./app.module.css";
 import { Ask } from "./ask/ask";
@@ -10,7 +11,6 @@ import { MemoryHeader, TITLE_ID } from "./page-header";
 import { AboutYou } from "./profile/profile";
 import { Rules } from "./rules/rules";
 import { pageAt, type Section, sectionAt } from "./sections";
-import { TimelineSection } from "./timeline/timeline";
 
 /** The sections that draw their own header, since its Add opens a form of
  * theirs. */
@@ -76,8 +76,8 @@ function SectionView({ section }: { section: Section }) {
 	if (section.key === "knowledge") return <Knowledge />;
 	if (section.key === "history") return <History />;
 	if (section.key === "everything") return <Everything />;
-	if (section.key === "timeline") return <TimelineSection />;
 	if (section.key === "ask") return <Ask />;
+	if (section.key === "activity") return <Activity />;
 	return (
 		<EmptyState
 			title={`Nothing in ${section.label} yet`}

@@ -354,7 +354,7 @@ public sealed class BrainReadToolTests
         Assert.Contains("worked", timeline, StringComparison.Ordinal);
         Assert.Contains("through an agent", timeline, StringComparison.Ordinal);
         Assert.Contains("> Did something.", timeline, StringComparison.Ordinal);
-        Assert.Contains("https://platform.test/brain/timeline", timeline, StringComparison.Ordinal);
+        Assert.Contains("https://platform.test/brain/activity", timeline, StringComparison.Ordinal);
         // The next page, for the model to ask for.
         Assert.Contains("page", timeline, StringComparison.Ordinal);
     }

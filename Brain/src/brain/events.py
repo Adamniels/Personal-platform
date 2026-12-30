@@ -28,6 +28,10 @@ from brain.errors import Refused
 
 type Connection = AsyncConnection[TupleRow]
 type Precision = Literal["instant", "day", "month", "year"]
+# Who an event came from, for the timeline: anyone; an agent key; the owner
+# in the app, the brain's own origin with no agent key; or a feature, any
+# other origin.
+type By = Literal["any", "agent", "owner", "feature"]
 
 # The origin the brain's own entries carry, written by the brain's code. The
 # endpoint features send events to refuses it.
@@ -228,6 +232,8 @@ async def timeline(
     before_id: UUID | None = None,
     limit: int,
     agent_key: UUID | None = None,
+    by: By = "any",
+    since: datetime | None = None,
 ) -> list[Event]:
     """The current user's events, newest recorded first and the id breaking
     a tie: at most `limit`, and only those that come after the place
@@ -235,19 +241,36 @@ async def timeline(
     starts after the last one shown. Events recorded together share a time,
     as an edit's two do, so `before` alone is every event recorded before
     it, and with `before_id` those recorded at it with a smaller id too. With
-    `agent_key`, only those recorded through that agent key."""
+    `agent_key`, only those recorded through that agent key. `by` keeps those
+    from one kind of caller, see `By`, and `since` only those recorded at it
+    or later."""
     cursor = await conn.execute(
         f"{_SELECT} WHERE (%(before)s::timestamptz IS NULL"
         " OR e.recorded_at < %(before)s::timestamptz"
         " OR (e.recorded_at = %(before)s::timestamptz"
         " AND e.id < %(before_id)s::uuid))"
         " AND (%(agent_key)s::uuid IS NULL OR e.agent_key_id = %(agent_key)s::uuid)"
+        " AND (%(since)s::timestamptz IS NULL"
+        " OR e.recorded_at >= %(since)s::timestamptz)"
+        f" AND {_BY[by]}"
         " ORDER BY e.recorded_at DESC, e.id DESC LIMIT %(limit)s",
         {
             "before": before,
             "before_id": before_id,
             "limit": limit,
             "agent_key": agent_key,
+            "since": since,
+            "brain": BRAIN_ORIGIN,
         },
     )
     return [_event(row) for row in await cursor.fetchall()]
+
+
+# The condition each `By` puts on an event, fixed text with no value of the
+# caller's in it.
+_BY: dict[str, str] = {
+    "any": "TRUE",
+    "agent": "e.agent_key_id IS NOT NULL",
+    "owner": "(e.origin = %(brain)s AND e.agent_key_id IS NULL)",
+    "feature": "e.origin <> %(brain)s",
+}

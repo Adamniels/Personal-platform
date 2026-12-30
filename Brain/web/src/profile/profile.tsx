@@ -7,6 +7,7 @@
 // the same form, in the category's row, with the kind and the category chosen.
 import { Button, Card, EmptyState } from "@platform/ui";
 import { type ReactNode, useId, useState } from "react";
+import { ThroughAgentsLine } from "../activity/through-agents";
 import { AddForm, EVERY_KIND } from "../entries/add-form";
 import { useEntries } from "../entries/entries";
 import styles from "../entries/entries.module.css";
@@ -147,6 +148,7 @@ function Content({
 					</ul>
 				</nav>
 			</div>
+			<ThroughAgentsLine />
 			{PARTS.map((part) => (
 				<Card
 					key={part.title}

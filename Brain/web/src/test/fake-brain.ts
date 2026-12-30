@@ -364,8 +364,22 @@ export function fakeBrain() {
 
 	/** The events newest recorded first, the id breaking a tie, as the brain
 	 * orders them: `limit` of them, 50 by default, and with `before` and
-	 * `before_id` only those after that place. */
+	 * `before_id` only those after that place; with `by` only those from an
+	 * agent key, the app without one, or another origin than the brain; and
+	 * with `since` only those recorded at it or later. */
 	function timeline(url: URL): Event[] {
+		const by = url.searchParams.get("by") ?? "any";
+		const since = url.searchParams.get("since");
+		const from = (event: Event) =>
+			by === "agent"
+				? event.agent_key_id !== null
+				: by === "owner"
+					? event.origin === "brain" && event.agent_key_id === null
+					: by === "feature"
+						? event.origin !== "brain"
+						: true;
+		const recent = (event: Event) =>
+			since === null || Date.parse(event.recorded_at) >= Date.parse(since);
 		const before = url.searchParams.get("before");
 		const beforeId = url.searchParams.get("before_id");
 		const limit = Number(url.searchParams.get("limit") ?? 50);
@@ -385,7 +399,7 @@ export function fakeBrain() {
 					Date.parse(b.recorded_at) - Date.parse(a.recorded_at) ||
 					b.id.localeCompare(a.id),
 			)
-			.filter(after)
+			.filter((event) => from(event) && recent(event) && after(event))
 			.slice(0, limit);
 	}
 
@@ -679,7 +693,7 @@ export function fakeBrain() {
 			item.inactive_reason = "superseded";
 			return make(item.kind as Kind, content, item.category, item.lineage_id);
 		},
-		/** An event on the timeline: what a feature sent, the evidence and
+		/** An event in Activity: what a feature sent, the evidence and
 		 * the rest given, or by default an entry made in the memory centre,
 		 * recorded and happened now. */
 		recorded(evidence: string, overrides: Partial<Event> = {}): Event {
