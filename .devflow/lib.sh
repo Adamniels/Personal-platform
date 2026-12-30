@@ -33,8 +33,9 @@ pw() { printf 'ci-only-%s' "$(printf '%s' "$1" | tr '[:upper:]_' '[:lower:]-')";
 SUPERUSER_PASSWORD=ci-only-superuser
 admin_url() { printf 'postgres://postgres:%s@127.0.0.1:5432/postgres' "$SUPERUSER_PASSWORD"; }
 
-# The ports the platform holds: Postgres, every service, and Caddy's.
-platform_ports() { echo 5432; bash scripts/dev/services.sh ports; echo 9443 9080 8000; }
+# The ports the platform holds: Postgres, every service, and Caddy's, 8009 the one a start makes
+# its account through.
+platform_ports() { echo 5432; bash scripts/dev/services.sh ports; echo 9443 9080 8000 8009; }
 
 # free_ports: stops whatever of this user's still listens on a platform port, such as a start
 # left running by the agent or a check that was ended, and fails when a port stays held.
@@ -260,4 +261,28 @@ platform_logs() {
     echo "--- $name"
     tail -n 30 "$logs/service-$name.log" 2> /dev/null
   done
+}
+
+# make_account <url> <origin>: .devflow/project.json's login made an account of the platform, as a
+# person makes one: an invite from the core's own command, then the registration form posted from
+# the origin to the platform at the url. For a start with DEVFLOW=1 only, whose Postgres is fresh.
+# The code reaches curl on its stdin, never as an argument; the password is made up and no secret.
+make_account() {
+  local url="$1" origin="$2" user password code answer
+  user="$(jq -r '.login.user // empty' .devflow/project.json)"
+  password="$(jq -r '.login.password // empty' .devflow/project.json)"
+  if [ -z "$user" ] || [ -z "$password" ]; then
+    echo "devflow: .devflow/project.json names no login to make" >&2
+    return 1
+  fi
+  code="$(cd Core && cargo run --locked -q -- invite 2> /dev/null)" || {
+    echo "devflow: the core made no invite" >&2
+    return 1
+  }
+  answer="$(printf '%s' "$code" | curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -X POST "$url/register" \
+    -H "Origin: $origin" --data-urlencode code@- --data-urlencode "email=$user" --data-urlencode "password=$password")"
+  case "$answer" in
+    "303 "*/login) echo "== the account $user is made" ;;
+    *) echo "devflow: registering $user answered $answer, not 303 to /login" >&2; return 1 ;;
+  esac
 }

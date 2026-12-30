@@ -12,6 +12,11 @@
 # core's cookies need https there, which the address has. Without it, http://localhost:8000 and
 # only that host, as before, which project.json's url and the pictures use.
 #
+# The account, with DEVFLOW=1 only: project.json's login, made with an invite from the core's own
+# command and the registration the platform has, so whoever tries the copy logs in with it. It is
+# made through a Caddy of its own on port 8009, before the one on port 8000 starts, so the
+# copy answers only once it has its account.
+#
 # The first start on a worker compiles the core and the C# services, so it takes minutes; later
 # ones reuse the builds in DEVFLOW_CACHE_DIR.
 set -uo pipefail
@@ -38,13 +43,24 @@ if [ -n "${DEVFLOW_ORIGIN:-}" ]; then
   fi
   site="http://:8000"
 fi
+seeding=""
+[ "${DEVFLOW:-}" = 1 ] && seeding=1
 
 echo "start: logs in $logs, the origin $origin"
 pg_stop
 free_ports || exit 1
 write_infra_env || exit 1
 pg_start || { echo "start: Postgres did not start"; exit 1; }
-platform_up "$origin" "$site" "$logs" --reach "$local_url" || exit 1
+if [ -n "$seeding" ]; then
+  # The services and the seed's own Caddy, then the account and the seed, then Caddy on port 8000.
+  platform_up "$origin" http://:8009 "$logs" --reach http://localhost:8009 || exit 1
+  seed_caddy="${started[${#started[@]} - 1]}"
+  make_account http://localhost:8009 "$origin" || exit 1
+  kill -- "-$seed_caddy" 2> /dev/null
+  caddy_up "$site" "$local_url" "$logs" || exit 1
+else
+  platform_up "$origin" "$site" "$logs" --reach "$local_url" || exit 1
+fi
 echo "start: ready at $origin"
 
 # Until it is ended: wait returns early only for a trapped signal.
