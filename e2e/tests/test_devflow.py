@@ -11185,6 +11185,93 @@ def test_a_step_is_done_from_its_page(
     _capture_whole(page, "needs-you-step-later", viewport)
 
 
+def _issue_of(world: dict, number: int) -> dict:
+    """The issue with the number in the world's one repository."""
+    return next(i for i in repository(world)["issues"] if i["number"] == number)
+
+
+def test_a_step_after_the_merge_waits_for_the_owner(
+    page: Page, invite_code: str, base_url: str, devflow_world, viewport: str
+):
+    """Merged, the app closes the cards still open and leaves my step after
+    them open, with nothing written on it: it is under "Needs you" with what
+    to do, and on the board it needs me rather than standing among the merged
+    feature's done cards."""
+    register_and_log_in(page, invite_code, base_url)
+    project, _, head = _reviewed_feature(
+        page, base_url, devflow_world, _verdict("approve"), steps=("Tell the family",)
+    )
+    world = page.request.get("/devflow/api/fake/world").json()
+    _issue_of(world, 62)["body"] = (
+        "Tell them the platform is ready.\n\n- [ ] Send the message"
+    )
+    devflow_world(world)
+    _read(page, base_url, project)
+
+    merged = page.request.post(
+        f"/devflow/api/projects/{project}/features/60/merge",
+        data={"head_commit": head},
+        headers={"Origin": base_url},
+    )
+    assert merged.ok, merged.text()
+
+    # I open card 61 again on GitHub before the app tells the feature's cards,
+    # so the merge has a card to close beside my step.
+    world = page.request.get("/devflow/api/fake/world").json()
+    _issue_of(world, 61)["open"] = True
+    _issue_of(world, 61).pop("closed_at", None)
+    devflow_world(world)
+
+    # The app's next minute closes 61 with its comment, and writes nothing on
+    # 62, which stays open.
+    def told(number: int) -> list[dict]:
+        return [
+            write
+            for write in _writes(page)
+            if write["number"] == number
+            and (
+                write["kind"] == "issue_closed"
+                or (write["body"] or "").startswith("Its feature, #60, was merged")
+            )
+        ]
+
+    for _ in range(90):
+        if any(write["kind"] == "comment" for write in told(61)):
+            break
+        page.wait_for_timeout(1_000)
+    else:
+        raise AssertionError("the app did not tell card 61 the feature merged")
+    assert told(62) == [], told(62)
+    assert _issue_of(page.request.get("/devflow/api/fake/world").json(), 62)["open"]
+
+    # Under "Needs you", my step waits for me, and opens with what to do.
+    _read(page, base_url, project)
+    page.goto("/devflow")
+    expect(_row(page, "Tell the family")).to_be_visible()
+    expect_page_count(page, "/devflow", "Needs you", 1)
+    _looks_right(page)
+    _capture_whole(page, "step-after-merge", viewport)
+    _row(page, "Tell the family").click()
+    expect(page.get_by_role("heading", name="Tell the family", level=1)).to_be_visible()
+    step_card = page.get_by_role("article", name="Tell the family")
+    expect(step_card.get_by_role("region", name="What to do")).to_contain_text(
+        "Tell them the platform is ready."
+    )
+    expect(step_card.get_by_role("button", name="Mark as done")).to_be_visible()
+    _looks_right(page)
+    _capture_whole(page, "step-after-merge-step", viewport)
+
+    # On the board it needs me, and is not among the merged feature's done
+    # cards.
+    page.goto(f"/devflow/projects/{project}")
+    _board_column(page, "Needs you")
+    expect(_board_cell(page, "Feature #60", "Needs you")).to_contain_text("#62")
+    expect(_board_cell(page, "Feature #60", "Done")).not_to_contain_text("#62")
+    expect(page.get_by_text("Finished features")).to_have_count(0)
+    _looks_right(page)
+    _capture_whole(page, "step-after-merge-board", viewport)
+
+
 # The question of the decision 62's report marks for the owner in
 # `_two_decisions`, after 61's.
 SECOND_ASKED = "Should a feature's cards keep the order they were planned in?"
