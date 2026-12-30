@@ -44,6 +44,11 @@ export type TryApi = {
 /** How often the page reads the feature again while a copy is under way. */
 export const TRY_READ_EVERY_MS = 2_000;
 
+/** How often it reads it while a copy is up: often enough to see within a
+ * minute that it closed by itself, that its time runs out, or that its
+ * branch has moved on. */
+export const TRY_READ_UP_EVERY_MS = 30_000;
+
 /** The card's own key among what is under way on the feature's page. */
 export const TRYING = "try";
 
@@ -74,6 +79,7 @@ export const TRY_IT = "Try it";
 export const WHAT_IT_IS = "Open this feature as it is now, with made up data.";
 export const FIRST_START =
 	"The first start takes a while; the next ones are faster.";
+export const CLOSED = "Closed. Nothing in it was kept.";
 
 /** Where the copy is, in the card's words. */
 export function tryState(
@@ -123,10 +129,14 @@ export function ours(address: string): boolean {
 	}
 }
 
-/** Reads the page's data again every TRY_READ_EVERY_MS while `on`, one read
- * at a time and only while the page is visible, as other actions are
- * followed. */
-export function useReadWhile(on: boolean, read: () => Promise<unknown>) {
+/** Reads the page's data again every `every` milliseconds, TRY_READ_EVERY_MS
+ * unless given, while `on`, one read at a time and only while the page is
+ * visible, as other actions are followed. */
+export function useReadWhile(
+	on: boolean,
+	read: () => Promise<unknown>,
+	every: number = TRY_READ_EVERY_MS,
+) {
 	const reading = useRef(read);
 	reading.current = read;
 	useEffect(() => {
@@ -144,14 +154,14 @@ export function useReadWhile(on: boolean, read: () => Promise<unknown>) {
 					}
 				}
 				if (alive) next();
-			}, TRY_READ_EVERY_MS);
+			}, every);
 		};
 		next();
 		return () => {
 			alive = false;
 			clearTimeout(timer);
 		};
-	}, [on]);
+	}, [on, every]);
 }
 
 const CLOCK = new Intl.DateTimeFormat("en-GB", {
@@ -265,9 +275,12 @@ export function TryIt({
 				{state === "not_tried" || state === "closed" ? (
 					<>
 						{state === "closed" ? (
-							<p className={styles.muted}>
-								{copy?.problem ?? "You closed it."}
-							</p>
+							<>
+								<p className={styles.text}>{CLOSED}</p>
+								{copy?.problem ? (
+									<p className={styles.muted}>{`${copy.problem}.`}</p>
+								) : null}
+							</>
 						) : null}
 						<NotTried of={of} tried={tried} />
 						<div className={own.actions}>{tryButton(TRY_IT)}</div>

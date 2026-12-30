@@ -4637,6 +4637,22 @@ the placements say now, so it is not when they changed to fewer workers meanwhil
 not wanted, and goes with the machine's next `sync`. A machine removed ends its copy first, with
 `problem` "Its machine was removed".
 
+**It closes by itself**, so none stays up forgotten, on its project's minute, beside the sweep of
+lost runs, `CopyStore.EndDue`, which asks the code host nothing and so runs whether or not it
+answers, and again once a read stored what it found, so a merge ends it on the read that saw it. A
+copy not ended ends `ended`, giving its place back in the same transaction, with `problem` the
+first that applies: "Its feature was merged, so it closed", "Its feature was closed, so it closed",
+for a feature closed or no longer picked, "Its time was up, so it closed by itself", once
+`close_at` has come, and "It waited more than two hours for a place, so it was ended", for one still
+`waiting` two hours, `CopyStore.WaitsAtMost`, after it was asked for, its worker's card taking
+longer or its machine never beginning it. One building or starting is not ended so: a start that
+never answers fails within 30 minutes by itself. Disconnecting its project deletes the copy with
+it, its slots and its run, so its machine's next `sync` lists no slot for it and the machine removes
+its container; a machine removed ends it, see above. A machine that was offline while its copy ended
+is answered at its next `sync` that the copy's slot is not wanted, and removes the container it left
+running and its image. Merging the feature or sending it back needs no closing first: a feature
+sent back keeps its copy, as what the owner is looking at.
+
 **One at a time.** A user has at most one copy not ended. Asking for another, of any of their
 projects, ends the one they have; asking again for the same feature at the same commit answers the
 one they have. Every change takes all the user's projects first, as removing a machine does, so two
@@ -6675,12 +6691,14 @@ it on phone, holds what the feature is made of:
   `.devflow/project.json` names a `login`; the commit by its title and age, "Show the plan · 2 h
   ago", or its short id when GitHub did not answer its title; when it closes by itself; and "Close
   it", `DELETE /devflow/api/copy`. Failed: why, its `problem`, the last lines of its log, "Try
-  again", which asks anew, and "Show the log". Closed: why it ended when it was not closed, or "You
-  closed it.", then as not tried. Asking and closing are followed as every action of the page is,
+  again", which asks anew, and "Show the log". Closed: "Closed. Nothing in it was kept.", then why it
+  ended when it was not closed, such as "Its time was up, so it closed by itself.", then as not
+  tried. Asking and closing are followed as every action of the page is,
   see "Acting from the page", a refusal said under the card as an alert; while the copy is under
   way the page reads the route again every two seconds, `TRY_READ_EVERY_MS`, only while it is
-  visible, until it is up, failed or ended. The command that checks the branch out stays under
-  "Technical details".
+  visible, until it is up, failed or ended, and while it is up every 30 seconds,
+  `TRY_READ_UP_EVERY_MS`, so it sees within a minute that the copy closed by itself. The command that
+  checks the branch out stays under "Technical details".
 - **"Cards"**, "<landed> of <all> landed" in mono on its right, an ignored card and the owner's
   step in neither, over a
   steps bar, one step per card, landed, the first not landed current, the rest to do: the list

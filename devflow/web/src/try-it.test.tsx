@@ -13,6 +13,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { useActing } from "./acting";
 import type { RunLogPage } from "./run-log";
 import {
+	CLOSED,
 	type Copy,
 	type FeatureTry,
 	FIRST_START,
@@ -210,7 +211,18 @@ describe("Try it", () => {
 			[
 				tried({ copy: copy({ state: "ended", ended_at: ASKED }) }),
 				"Closed",
-				"You closed it.",
+				"Closed. Nothing in it was kept.",
+			],
+			[
+				tried({
+					copy: copy({
+						state: "ended",
+						ended_at: ASKED,
+						problem: "Its time was up, so it closed by itself",
+					}),
+				}),
+				"Closed",
+				"Its time was up, so it closed by itself.",
 			],
 		];
 		for (const [state, word, line] of states) {
@@ -506,7 +518,7 @@ describe("Try it", () => {
 			within(await card()).getByRole("button", { name: "Close it" }),
 		);
 		await waitFor(() => expect(calls.closeCopy).toHaveBeenCalled());
-		expect(await screen.findByText("You closed it.")).toBeTruthy();
+		expect(await screen.findByText(CLOSED)).toBeTruthy();
 		expect(screen.getByRole("button", { name: TRY_IT })).toBeTruthy();
 	});
 });

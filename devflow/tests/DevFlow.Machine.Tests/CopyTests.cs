@@ -12,8 +12,8 @@ using static DevFlow.Machine.Tests.Support;
 using MachineRoutes = DevFlow.Tests.Machines.Machines;
 using Slots = DevFlow.Tests.Machines.Slots;
 
-// The test below is named as the card that asked for it names it, #725, rather than in Dev flow's
-// own PascalCase, so the card's acceptance finds it by name.
+// The tests below are named as the cards that asked for them name them, #725 and #728, rather
+// than in Dev flow's own PascalCase, so each card's acceptance finds them by name.
 #pragma warning disable CA1707
 
 namespace DevFlow.Machine.Tests;
@@ -89,6 +89,57 @@ public sealed class CopyTests
         await stop.CancelAsync();
         Assert.Equal(0, await run);
         Assert.Empty(error.ToString());
+        Assert.Contains($"Removed {Name}", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_machine_that_was_offline_removes_a_copy_that_ended_meanwhile()
+    {
+        await using var routes = await Routes.Start(settings: MachineRoutes.Settings(("DEVFLOW_WORKER_IMAGE", Image)));
+        using var folder = Folder();
+        using var docker = new FakeDocker();
+        using var line = new DevFlowLine(routes.App.Server.CreateHandler());
+        var machine = await Enroll(routes, folder.State, docker, line);
+        var project = await routes.Project(Routes.User);
+        DevFlow.Tests.Workers.RecipeTests.Stage(routes, Routes.User, (".devflow/Dockerfile", Commit, Encoding.UTF8.GetBytes(CopyRecipe)));
+        docker.HasImage(Image);
+        var copy = await Ask(routes, project, machine);
+        var store = routes.App.Services.GetRequiredService<CopyStore>();
+
+        // The machine starts the copy's worker, and then goes offline: its program stops.
+        var clock = new WatchedClock();
+        using (var first = CancellationTokenSource.CreateLinkedTokenSource(Ct))
+        {
+            var run = Program(["run"], folder.State, docker, line, Writer(out _), Writer(out var error), first.Token, clock);
+            Assert.Equal(Every, await clock.NextWait());
+            await Eventually(() => docker.RunKeys.Any(started => started.Name == Name));
+            await first.CancelAsync();
+            Assert.Equal(0, await run);
+            Assert.Empty(error.ToString());
+        }
+
+        // Meanwhile the copy is up, and its time runs out on its project's minute, with nothing said
+        // to its machine.
+        Assert.Equal(CopyMoved.Moved, await store.Move(Routes.User, copy.Copy, CopyStates.Starting, null, null, Ct));
+        Assert.Equal(CopyMoved.Moved, await store.Move(Routes.User, copy.Copy, CopyStates.Up, "https://try.example.ts.net", null, Ct));
+        routes.Time.Advance(CopyStore.Lasts);
+        Assert.Equal(1, await CopyStore.EndDue(routes.Door, Routes.User, project, routes.Time.GetUtcNow(), Ct));
+        Assert.Equal(CopyStates.Ended, (await store.Read(Routes.User, Ct))!.State);
+
+        // Back online, its first sync says the copy's slot is not wanted: the container it left
+        // running goes, and its image.
+        docker.Containers(FakeDocker.Container(Name, "running", Tag,
+            ("devflow.managed", "true"), ("devflow.slot", copy.Slot.ToString()), ("devflow.recipe_version", Commit),
+            ("devflow.base_image", Image), ("devflow.memory_gb", "2"), ("devflow.trial_image", Tag)));
+        var again = new WatchedClock();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var back = Program(["run"], folder.State, docker, line, Writer(out var output), Writer(out var failed), stop.Token, again);
+        Assert.Equal(Every, await again.NextWait());
+        await Eventually(() => docker.Calls.Any(call => call is ["rm", "-f", ..] && call[^1] == Name));
+        await Eventually(() => docker.Calls.Any(call => call is ["image", "rm", ..] && call[^1] == Tag));
+        await stop.CancelAsync();
+        Assert.Equal(0, await back);
+        Assert.Empty(failed.ToString());
         Assert.Contains($"Removed {Name}", output.ToString(), StringComparison.Ordinal);
     }
 

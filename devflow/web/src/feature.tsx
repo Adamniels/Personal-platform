@@ -62,7 +62,14 @@ import {
 	type SendBackFeature,
 } from "./send-back-feature";
 import { TechnicalFold } from "./technical-fold";
-import { type TryApi, TryIt, tryState, underWay, useReadWhile } from "./try-it";
+import {
+	TRY_READ_UP_EVERY_MS,
+	type TryApi,
+	TryIt,
+	tryState,
+	underWay,
+	useReadWhile,
+} from "./try-it";
 import { itemPath, linkable } from "./waiting";
 
 export type FeatureStory = components["schemas"]["FeatureStoryView"];
@@ -165,8 +172,10 @@ export function FeaturePage({
 	// feature shows its result; see src/acting.tsx.
 	const acting = useActing(story, load);
 	// A copy on its way up is read every two seconds, until it is up or
-	// failed; see src/try-it.tsx.
+	// failed, and one up every half minute, so the page sees its time run out
+	// and its branch move on; see src/try-it.tsx.
 	useReadWhile(underWay(tryState(story?.try?.copy)), load);
+	useReadWhile(tryState(story?.try?.copy) === "up", load, TRY_READ_UP_EVERY_MS);
 
 	useEffect(() => {
 		let current = true;

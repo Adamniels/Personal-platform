@@ -11602,7 +11602,7 @@ def test_a_feature_is_tried_and_closed(
     card = _try_card(page)
     card.get_by_role("button", name="Close it").click()
     expect(card.get_by_text("Closed", exact=True)).to_be_visible()
-    expect(card.get_by_text("You closed it.")).to_be_visible()
+    expect(card.get_by_text("Closed. Nothing in it was kept.")).to_be_visible()
     expect(card.get_by_role("button", name="Try it")).to_be_visible()
     assert page.request.get("/devflow/api/copy").json()["state"] == "ended"
     page.goto("/devflow/running")

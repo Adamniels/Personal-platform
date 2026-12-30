@@ -93,6 +93,10 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
             // And a trial whose worker never took its check, so it never holds its project's
             // later trials.
             await Trials.TrialStore.SweepNeverTaken(database, userId, projectId, Now(), cancellationToken);
+
+            // And a copy whose time is up, whose feature is merged or closed, or that waited too
+            // long for its place, so none stays up forgotten.
+            await Copies.CopyStore.EndDue(database, userId, projectId, Now(), cancellationToken);
         }
         catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -141,6 +145,7 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
                 }
 
                 await ReadRecipe(target, projectId, userId, cancellationToken);
+                await AfterStore(projectId, userId, cancellationToken);
                 return ReadResult.Read;
             }
             catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -574,6 +579,24 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Finding the lost runs of project {Project} failed; they are looked for again on its next read")]
     private static partial void LogSweepFailed(ILogger logger, Guid project, Exception failed);
+
+    /// <summary>What follows a read that was stored: a copy of a feature the read found merged or
+    /// closed ends now rather than on the next minute. A failure here never fails the read; the
+    /// next minute's sweep tries again.</summary>
+    private async Task AfterStore(Guid projectId, Guid userId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Copies.CopyStore.EndDue(database, userId, projectId, Now(), cancellationToken);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogCopiesFailed(log, projectId, error);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Ending or counting the copies of project {Project} failed; it is tried again on its next read")]
+    private static partial void LogCopiesFailed(ILogger logger, Guid project, Exception failed);
 
     /// <summary>
     /// Records the project's setup version as its default branch has it now, the newest commit that
