@@ -319,8 +319,9 @@ public static class FeatureStory
     /// <c>owner_step</c> with no card after it in the feature's order but another of his steps or an
     /// ignored one, in that order; then, once the feature is merged, each issue under it carrying the
     /// project's owner step label: open, by its number, and before them those closed since, done, by
-    /// when they were closed. Once the parent is closed by the merge its steps are no cards any more,
-    /// and a done one never is, since a closed card that never started is left out, so their place
+    /// when they were closed. Once the parent is closed by the merge an open step keeps its card,
+    /// see <see cref="CardStore.Store"/>, but a done one is no card any more, since a closed card
+    /// that never started is left out, so its place
     /// in the order is not kept; one closed before the merge was one between the cards, since a step
     /// after every card can be done only once the feature is merged, see
     /// <see cref="Boards.OwnerSteps"/>.

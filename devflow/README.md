@@ -547,7 +547,9 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
 - **A lane** per lane of the answer that is no finished feature, the region named "Feature
   #<number>", or "On their own" for the cards on their own: first those with work left, a card in
   another column than Done, then the others, each in the answer's order, `arranged` in
-  `src/board.tsx`. A merged or closed feature leaves the lanes for "Finished features", below;
+  `src/board.tsx`. A merged or closed feature leaves the lanes for "Finished features", below,
+  unless a card of it is in Needs you, such as the owner's step left open after the merge, which is
+  never hidden there;
   the cards on their own keep their lane. Its header: a chevron button, "Hide the
   cards of Feature #<n>" or "Show ...", `aria-expanded`, that collapses it; for a feature its mono
   "Feature #<n>", its title in the heading font at `--text-h2-size`, a link to the feature's page,
@@ -2813,7 +2815,9 @@ is his. A state with no row is refused, never placed by default. It counts in it
    or `ignored`, and an open issue with sub-issues that is no card and has no pick-up label, state
    `not_started`.
 3. Finished features, those `merged`, newest merge first, by `changed_at`, with `collapsed: true`
-   and all their cards, until 14 days after they merged, and then not at all.
+   and all their cards, until 14 days after they merged, and then not at all; but one with an
+   owner's step still open, his to do after the merge, has `collapsed: false` and stays until he
+   closes it.
 4. "On their own", always last.
 
 A labelled feature's lane holds its cards in sub-issue order, then its sub-issues that are no card,
@@ -7785,10 +7789,20 @@ it. Its branch is no longer watched, since the watch reads only the branches of 
 `FeatureOutcomes.TellPending` in `OpeningLoop`, after readiness, reads the parent's sub-issues as the
 app and closes each direct sub-issue in the repository still open, as the app with a `Post` key,
 after the comment "Its feature, #<parent>, was merged into `<default>` in #<pull>, so this card is
-closed."; one of the owner's own steps, a sub-issue the read found carrying the project's
-`owner_task_label`, is left open, since it is his to do once the feature is merged, by
-`OwnerSteps`, and the feature's way to done shows it current. The branch is left to GitHub's own
-setting to delete.
+closed.". The owner's own steps are left open: a sub-issue carrying the project's
+`owner_task_label`, as GitHub lists it then or as the read stored it, matched without regard to
+case, gets neither the comment nor a closing, and stays as he left it. A step is his to do once the
+feature is merged, by `OwnerSteps`, and closing it for him would make a step he has not done look
+done. So it stays under "Needs you" and on Home, counted with everything else that needs him, with
+its feature, and in Needs you on the board, its feature's lane unfolded and kept past the 14 days,
+rather than among the merged feature's done cards; the feature's way to done shows it current. Its
+card in `owner_step` is kept, with what to do as its last read before the merge found it, while its
+issue is open under the closed parent, `CardStore.Store` by
+`ProjectIssues.StepsUnderClosedParents`, where any other card no longer found goes, so its page
+still says what to do. It is done when he closes it, by Mark as done or on GitHub: its card goes on
+the next read, it leaves what needs him, and the feature's page lists it done. It holds nothing back,
+since the feature is merged already, and Dev flow never reminds him of it. The branch is left to
+GitHub's own setting to delete.
 
 **A pull request closed without merging.** The read makes the feature `closed`, no reason, and its
 branch is no longer watched. On the next minute each card Dev flow keeps for the feature whose issue

@@ -2616,7 +2616,8 @@ describe("where its workers run", () => {
 
 		// Placed nowhere yet: it says to choose, and lists each machine, online
 		// or not, with a number to choose, and the memory each worker gets.
-		expect(where.getByText(CHOOSE_WHERE)).toBeTruthy();
+		// The region is drawn before the machines answer, so it waits for them.
+		expect(await where.findByText(CHOOSE_WHERE)).toBeTruthy();
 		const [mini, studio] = within(
 			where.getByRole("list", { name: "Machines" }),
 		).getAllByRole("listitem");
