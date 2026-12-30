@@ -34,6 +34,11 @@ public interface ICodeHost
     /// <summary>The check runs on a commit, the latest of each name and app.</summary>
     Task<CodeHostResult<IReadOnlyList<CheckRun>>> CheckRuns(Guid userId, Repository repository, string commit, CancellationToken cancellationToken);
 
+    /// <summary>The commit with the full id <paramref name="commit"/>: its title, the first line of
+    /// its message, and when it was committed. Not found for a commit the repository does not
+    /// hold.</summary>
+    Task<CodeHostResult<CommitSummary>> Commit(Guid userId, Repository repository, string commit, CancellationToken cancellationToken);
+
     /// <summary>A file's bytes on a branch.</summary>
     Task<CodeHostResult<byte[]>> File(Guid userId, Repository repository, string path, string branch, CancellationToken cancellationToken);
 

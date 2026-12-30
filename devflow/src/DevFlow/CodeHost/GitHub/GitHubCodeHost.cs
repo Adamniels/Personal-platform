@@ -99,6 +99,28 @@ public sealed partial class GitHubCodeHost : ICodeHost, ICodeHostSignIn, IDispos
             runs => (IReadOnlyList<CheckRun>)[.. runs.Select(run =>
                 new CheckRun(run.Name, ToCheckStatus(run.Status), run.Conclusion is null ? null : ToConclusion(run.Conclusion), run.App.Slug))]);
 
+    /// <summary>
+    /// <c>GET /repos/{owner}/{repo}/commits?sha=…&amp;per_page=1</c>, the history from the commit,
+    /// of which the first is the commit itself: its message's first line and its committer's date.
+    /// The same answer <see cref="DefaultBranchFile"/> reads. An answer whose first commit is
+    /// another, or has no message or date, does not parse; anything but a full commit id is never
+    /// sent.
+    /// </summary>
+    public async Task<CodeHostResult<CommitSummary>> Commit(Guid userId, Repository repository, string commit, CancellationToken cancellationToken)
+    {
+        if (!CommitId().IsMatch(commit))
+        {
+            throw new ArgumentException("a commit is read by its full id");
+        }
+
+        return Map(
+            await Get(repository, Address($"{Repo(repository)}/commits?sha={commit}&per_page=1"), GitHubHttp.JsonMediaType, cancellationToken),
+            page => Parse<IReadOnlyList<CommitAnswer>>(page.Body) is [{ } first, ..] && first.Sha == commit
+                && first.Commit is { Message: { } message, Committer.Date: { } at }
+                ? new CommitSummary(message.Split('\n', 2)[0].Trim(), at)
+                : throw new JsonException("no such commit first"));
+    }
+
     /// <summary>The file's bytes as they are, by the raw media type; each segment of the path
     /// escaped and its slashes kept, the branch a query value.</summary>
     public async Task<CodeHostResult<byte[]>> File(Guid userId, Repository repository, string path, string branch, CancellationToken cancellationToken)

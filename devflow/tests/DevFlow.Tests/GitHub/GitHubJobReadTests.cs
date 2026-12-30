@@ -45,6 +45,30 @@ public sealed class GitHubJobReadTests
     }
 
     [Fact]
+    public async Task ACommitIsReadByItsTitleAndWhenItWasCommitted()
+    {
+        using var host = new GitHubHost();
+        var listed = Fixture.Node("commits-path.json")[0]!;
+        var commit = (string)listed["sha"]!;
+        host.Stub.Answer = request => request.Path == $"{Repo}/commits"
+            ? StubGitHub.Json(Fixture.Text("commits-path.json"))
+            : new HttpResponseMessage(HttpStatusCode.NotFound);
+
+        var read = Results.Value(await host.CodeHost.Commit(GitHubHost.User, GitHubHost.Platform, commit, Ct));
+
+        // The first line of its message alone, and its committer's date.
+        Assert.Equal("Add DevFlow.Protocol and use it from the worker routes", read.Title);
+        Assert.Equal(DateTimeOffset.Parse((string)listed["commit"]!["committer"]!["date"]!, System.Globalization.CultureInfo.InvariantCulture), read.At);
+        var request = Assert.Single(host.Stub.Reads);
+        Assert.Equal(new Dictionary<string, string> { ["sha"] = commit, ["per_page"] = "1" }, request.Query);
+
+        // A list that starts at another commit is no answer about this one, and nothing but a full
+        // commit id is ever sent.
+        Assert.Equal("Unavailable { RetryAt =  }", (await host.CodeHost.Commit(GitHubHost.User, GitHubHost.Platform, new string('a', 40), Ct)).ToString());
+        await Assert.ThrowsAsync<ArgumentException>(() => host.CodeHost.Commit(GitHubHost.User, GitHubHost.Platform, "main", Ct));
+    }
+
+    [Fact]
     public async Task TheFilesAHeadChangedAreCompared()
     {
         const string From = "e437065c9ae0bd12e33d638268ef827aacace112";

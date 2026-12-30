@@ -115,6 +115,8 @@ function open(api: Partial<FeatureApi> = {}) {
 		mergeFeature: vi.fn(() => Promise.resolve()),
 		sendBack: vi.fn(() => Promise.resolve()),
 		sendBackCard: vi.fn(() => Promise.resolve()),
+		askForCopy: vi.fn(() => Promise.resolve()),
+		closeCopy: vi.fn(() => Promise.resolve()),
 		runFeatureAgain: vi.fn(() => Promise.resolve()),
 		runNow: vi.fn(() => Promise.resolve()),
 		backToSchedule: vi.fn(() => Promise.resolve()),
@@ -251,6 +253,47 @@ describe("a feature's page", () => {
 		expect(link.getAttribute("href")).toBe(cardPath(PROJECT, 39));
 		expect(rows[0]?.textContent).toContain("#39");
 		expect(rows[1]?.textContent).toContain("#40The plan page");
+	});
+
+	test("Try it is beside the way to done, first in that column, on a feature that can be tried", async () => {
+		const tryable = {
+			offered: true,
+			borrows: false,
+			first: true,
+			copy: null,
+			waits_for: null,
+			run: null,
+			log_tail: [],
+			other: null,
+		};
+		open({
+			loadFeature: vi.fn(() => Promise.resolve(story({ try: tryable }))),
+		});
+		const tryIt = await screen.findByRole("article", { name: "Try it" });
+		const column = tryIt.parentElement;
+		expect(column?.firstElementChild).toBe(tryIt);
+		expect(
+			within(column as HTMLElement).getByRole("article", { name: "Cards" }),
+		).toBeTruthy();
+		// A secondary button, never the page's primary, and no step of the way.
+		expect(
+			within(tryIt).getByRole("button", { name: "Try it" }).className,
+		).not.toMatch(/primary/);
+		expect(
+			within(screen.getByRole("list", { name: "The way to done" })).queryByText(
+				"Try it",
+			),
+		).toBeNull();
+		cleanup();
+
+		// Merged, or with nothing on its branch, it is not offered.
+		open({
+			loadFeature: vi.fn(() =>
+				Promise.resolve(story({ try: { ...tryable, offered: false } })),
+			),
+		});
+		await screen.findByRole("article", { name: "Cards" });
+		expect(screen.queryByRole("article", { name: "Try it" })).toBeNull();
 	});
 
 	test("copies the checkout command", async () => {
@@ -1300,6 +1343,8 @@ describe("merging the feature", () => {
 					mergeFeature: () => Promise.resolve(),
 					sendBack: () => new Promise(() => {}),
 					sendBackCard: () => new Promise(() => {}),
+					askForCopy: () => Promise.resolve(),
+					closeCopy: () => Promise.resolve(),
 					runFeatureAgain: () => new Promise(() => {}),
 					runNow: () => Promise.resolve(),
 					backToSchedule: () => Promise.resolve(),

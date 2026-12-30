@@ -2555,8 +2555,11 @@ A feature has a page of its own, as a card has. It first followed the mockup's f
 spec's round 7, then `docs/redesign/feature-page.png`; since "Find your way around" it starts with
 its way to done, how far it is from done in one look with one button for what the owner can do
 now, then its cards, decisions and screenshots beside it, and its branch, reviews and own runs
-folded under "Technical details", out of the way but never taken away. "Trying a feature is its branch and its screenshots for now", until a copy of it, see "Trying a feature", is started from the page: the page
-gives the command that checks the branch out and the pictures the worker took, and runs nothing. A
+folded under "Technical details", out of the way but never taken away. A feature is tried from its
+page: the card "Try it", beside the way to done and first in that column, starts a copy of it with
+made up data, see "Trying a feature", and gives its address, a secondary action that decides
+nothing and is no step of the way; the pictures the worker took stay beside it, and the command
+that checks the branch out stays under "Technical details" for whoever wants it by hand. A
 card's fix rounds and tokens are on its own page; tokens are shown, not cost, as the spec's round 7
 says.
 
