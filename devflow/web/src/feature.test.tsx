@@ -448,6 +448,7 @@ describe("a feature's page", () => {
 									exit_code: 0,
 									output: "Tests: 40 passed",
 									own_recipe: false,
+									trial: null,
 									failures: null,
 								},
 								head_commit: COMMIT,

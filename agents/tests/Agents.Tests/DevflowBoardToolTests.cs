@@ -23,7 +23,7 @@ public sealed class DevflowBoardToolTests
     private static readonly string CardPage = $"{Origin}/devflow/projects/{FakeDevflow.ProjectId}/cards/667";
 
     /// <summary>A run as the card's story answers one.</summary>
-    private static JsonObject Run(string id, string kind, string? result, string? reason = null, bool? inCard = null, JsonObject? check = null) => new()
+    internal static JsonObject Run(string id, string kind, string? result, string? reason = null, bool? inCard = null, JsonObject? check = null) => new()
     {
         ["id"] = id,
         ["kind"] = kind,
@@ -46,7 +46,7 @@ public sealed class DevflowBoardToolTests
 
     /// <summary>A stopped card's story, with a check that failed, a report, a review and a fix
     /// round that took one of the owner's comments.</summary>
-    private static JsonObject Stopped(string reviewSummary = "Looks fine apart from the test.", string comment = "Please also cover the empty log.") => new()
+    internal static JsonObject Stopped(string reviewSummary = "Looks fine apart from the test.", string comment = "Please also cover the empty log.") => new()
     {
         ["number"] = 667,
         ["repository"] = "Adamniels/Personal-platform",

@@ -51,8 +51,11 @@ namespace DevFlow.Jobs;
 /// <paramref name="ForCheck"/> then names a check's, or passes it without one; a trial's check it
 /// left running with <paramref name="KeepRunning"/> is ended so by its next run with
 /// <paramref name="Trial"/>. A trial under way, as a valid setup asks for one, passes before a
-/// setup's next job is asked for, as a check handed unasked does.</summary>
-public sealed record FakeWorkerRun(Guid? ProjectId, ResultRequest? Result, bool? LeaveNoCommit = null, IReadOnlyDictionary<string, byte[]>? Pictures = null, bool? KeepRunning = null, bool? ForCheck = null, bool? Setup = null, bool? SettingsWait = null, bool? Trial = null);
+/// setup's next job is asked for, as a check handed unasked does. With <paramref name="Changes"/>,
+/// a build's commit writes each file by its path with its text, so the card's change touches it,
+/// as one under <c>.devflow/</c> sends its check to a trial; every other commit the fake makes
+/// changes no file.</summary>
+public sealed record FakeWorkerRun(Guid? ProjectId, ResultRequest? Result, bool? LeaveNoCommit = null, IReadOnlyDictionary<string, byte[]>? Pictures = null, bool? KeepRunning = null, bool? ForCheck = null, bool? Setup = null, bool? SettingsWait = null, bool? Trial = null, IReadOnlyDictionary<string, string>? Changes = null);
 
 /// <summary>What the fake asks for: a trial of <paramref name="Commit"/> in the caller's project,
 /// as the slices after this one ask for one.</summary>
@@ -523,7 +526,7 @@ public static class FakeWorkerEndpoints
             return TypedResults.Ok(new FakeWorkerRan(job.JobId, job.Kind, job.Card?.Number, job.Branch, null, job.Brief));
         }
 
-        var commit = await fake.CommitOnBranch(userId, repository, job.Branch, job.Base, message, committer, cancellationToken);
+        var commit = await fake.CommitOnBranch(userId, repository, job.Branch, job.Base, message, committer, cancellationToken, request.Changes);
         // With no commit the chain did not get as far as the prepared result says, so the job ends
         // as a failure outside the card instead: the card goes back to queued, as it would for a
         // real worker whose push failed, rather than moving on with nothing on its branch.
