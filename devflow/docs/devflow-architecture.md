@@ -1522,7 +1522,7 @@ that has not started at the next read, within a minute. Comparing the record bef
 card again and before merging stays with the later parts.
 
 The brief also says what ending a turn means, in "Waiting for something long",
-`src/DevFlow/Briefs/waiting.md`, which every brief whose agent runs the check holds, word for word.
+`src/DevFlow/Briefs/waiting.md`, which every brief whose agent runs tests or the check holds, word for word.
 The agent is one headless run whose last answer is the report, see "The agent interface" in
 `devflow/README.md`: when it ends its turn, Claude Code asks for the report at once, and nothing it
 was waiting for brings it back. On 2026-12-14 the build of #624 started a check of about 15 minutes
@@ -1533,6 +1533,18 @@ it needs runs, to wait for what takes longer than a foreground command may, 10 m
 foreground commands that loop until it has ended, and that time left is no reason to report
 `stopped`. Dev flow does not start the agent again after a report given too early: that would change
 how a run is judged, and waits for the passage not being enough.
+
+**The worker's check runs once.** A build or a fix runs the tests the card names and those it
+wrote, or those that failed, and the tests of the code it changed, and not the whole check: the
+worker runs that as soon as the agent finishes, and it is the one Dev flow judges, see "The brief"
+under "Jobs" in `devflow/README.md`. Until #791 step 4 of the developer's and the feature fixer's
+briefs said to run the check before finishing, so every card's run ran it twice, at 12 to 45 minutes
+each on the Mac mini, and a card whose check failed on something outside it spent hours. Accepted: a
+failure outside the card's own tests is found by the worker's check and comes back as a fix round
+rather than being fixed in the same run, which costs less now and then than the check twice in every
+run. The agent still runs any single test or part of the check it judges it needs, and the text names
+no project's commands. The conflicts keep running the check, since a conflict's worker pushes the
+merge only once its own check passed, see "A conflict" in `devflow/README.md`.
 
 **The rules are the program's, the facts are the project's**, as the spec's "Decided" has it. The
 brief is one template, the same for every project: how to work, tests first and one commit per
