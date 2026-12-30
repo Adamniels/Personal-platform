@@ -32,8 +32,11 @@ You are on the branch `{{branch}}`, made from `{{base}}`, and it is checked out.
    behaviour is missing, not a typo or a missing fixture.
 3. Work the card's tasks in order when it lists them, one commit per task, made locally on the
    branch that is checked out, each with a subject and a short body saying what and why.
-4. Run the check before you finish and fix what it finds. Never skip, weaken or delete a test to
-   make it pass.
+4. Before you finish, run the tests the card names and those you wrote, or for a fix the ones that
+   failed, and the tests of the code you changed, and fix what they find. Do not run the whole
+   check: the worker runs it as soon as you finish, and a failure comes back to you as a fix. Run
+   any other single test or part of it you judge the change needs. Never skip, weaken or delete a
+   test to make it pass.
 5. Never push, never make or switch a branch, and never touch the code host: no `git push`, no
    `gh`, no GitHub API. The worker pushes your commits when you have finished.
 6. If a tool you need is missing, install it, and add it to `.devflow/Dockerfile` in the same
