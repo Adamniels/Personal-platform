@@ -378,6 +378,41 @@ def test_a_provisional_topics_page_offers_promote_and_no_level(
     expect(panel.get_by_role("button", name="Promote", exact=True)).to_have_count(0)
 
 
+def test_i_retire_a_topic_nothing_is_about(
+    page: Page, invite_code: str, base_url: str, viewport: str
+):
+    # A topic a test made, with nothing about it, can be retired from its
+    # page: it leaves Knowledge, and is kept, to come back when named again.
+    open_knowledge(page, invite_code, base_url)
+    add_topic(page, "Postgres", level="Working")
+    add_topic(page, "test1")
+
+    # Something is about Postgres, its level, so it offers no Retire topic.
+    open_topic(page, "Postgres")
+    panel = knowledge(page)
+    expect(panel.get_by_role("button", name="Same as…", exact=True)).to_be_visible()
+    expect(panel.get_by_role("button", name="Retire topic", exact=True)).to_have_count(
+        0
+    )
+    back_to_knowledge(page)
+
+    open_topic(page, "test1")
+    panel.get_by_role("button", name="Retire topic", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Retire test1?")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text(
+        "Nothing is about it. It comes back if anything names it again."
+    )
+    expect(dialog.get_by_role("button", name="Cancel", exact=True)).to_be_visible()
+    capture(page, "retire-topic")
+
+    dialog.get_by_role("button", name="Retire", exact=True).click()
+    expect(dialog).to_be_hidden()
+    expect(page).to_have_url(re.compile(r"/brain/knowledge$"))
+    expect(row(page, "Postgres")).to_be_visible()
+    expect(row(page, "test1")).to_have_count(0)
+
+
 def test_on_phone_the_table_shows_the_topic_with_level_and_focus_under_it(
     page: Page, invite_code: str, base_url: str
 ):

@@ -100,7 +100,7 @@ The tools, `AgentsApp.Tools`:
 | `brain_item`        | `read`       | One item whole: what it says, its evidence and every version             |
 | `brain_now`         | `read`       | Who the owner is, his rules, and what is going on now, see "The brain"   |
 | `brain_history`     | `read`       | His history entries and decisions, or the timeline of events, by page    |
-| `brain_name`        | `change`     | Makes topics and named things, and links, merges or unlinks topics       |
+| `brain_name`        | `change`     | Makes topics and named things, links, merges or unlinks topics, and retires one nothing is about |
 | `brain_record_event` | `change`    | Records an event, marked by the brain as come through this key           |
 | `brain_change_item` | `everything` | Adds, edits, replaces, confirms, retires or restores what the brain says about the owner, asking him every time |
 | `devflow_board`     | `read`       | A Dev flow project's board, its lanes and cards, see "Dev flow" below    |
@@ -196,8 +196,11 @@ share: the calls, the brain's refusals as sentences, and the item, event and top
   `same`, `separate`, `broader` and `related` call the topic routes of the same names, the topics
   given by slug or id and found through `GET /brain/api/topics`; `unlink` ends every relation that
   holds between two topics, either way round and read through their other names, with
-  `POST /brain/api/topic-relations/{id}/end`. Topics only: a contradiction between items, and
-  ending one, stay the owner's.
+  `POST /brain/api/topic-relations/{id}/end`; `retire` retires a topic nothing is about,
+  `POST /brain/api/topics/{id}/retire`, which the brain marks with the key, and answers with the
+  brain's reason, what is about it, when it refuses. A retired topic is kept and comes back when
+  anything names it again. Topics only: a contradiction between items, and ending one, stay the
+  owner's.
 - **`brain_record_event`**, at `change`, records an event with `POST /brain/api/events`: a verb,
   readable evidence, at most one topic or named thing, and when it happened and how precisely. It
   sends origin `agents`, an empty payload and a new idempotency key unless given one, and no

@@ -158,4 +158,36 @@ public sealed class BrainChangeToolTests
         Assert.Contains("no topic \"flink\"", unknown, StringComparison.Ordinal);
         Assert.DoesNotContain(brain.Requests, r => r.PathAndQuery.EndsWith("/related", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task BrainNameRetiresATopic()
+    {
+        var brain = new FakeBrain();
+        brain.Answer = sent => (sent.Method, sent.PathAndQuery) switch
+        {
+            ("GET", "/brain/api/topics") => FakeBrain.Json(HttpStatusCode.OK, new JsonArray(
+                FakeBrain.Topic(Kafka, "kafka", "Kafka"),
+                FakeBrain.Topic(Streams, "streams", "Streams"))),
+            var (m, p) when m == "POST" && p == $"/brain/api/topics/{Kafka}/retire" => new HttpResponseMessage(HttpStatusCode.NoContent),
+            var (m, p) when m == "POST" && p == $"/brain/api/topics/{Streams}/retire" =>
+                FakeBrain.Detail(HttpStatusCode.Conflict, "streams is not retired: 2 entries are about it"),
+            _ => null,
+        };
+        await using var agents = await Harness.Start(brain: brain);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Change));
+
+        // By slug, found in the brain's list, and retired by its id, with no body.
+        var retired = await Text(client, "brain_name", new() { ["action"] = "retire", ["topic"] = "kafka" });
+        var sent = brain.Requests[^1];
+        Assert.Equal(("POST", $"/brain/api/topics/{Kafka}/retire"), (sent.Method, sent.PathAndQuery));
+        Assert.Null(sent.Body);
+        Assert.Contains("Retired the topic kafka", retired, StringComparison.Ordinal);
+        Assert.Contains("comes back", retired, StringComparison.Ordinal);
+        Assert.Contains("https://platform.test/brain/knowledge", retired, StringComparison.Ordinal);
+
+        // Refused, it says the brain's reason, what is about the topic.
+        var refused = await Error(client, "brain_name", new() { ["action"] = "retire", ["topic"] = "streams" });
+        Assert.Contains("(409)", refused, StringComparison.Ordinal);
+        Assert.Contains("2 entries are about it", refused, StringComparison.Ordinal);
+    }
 }

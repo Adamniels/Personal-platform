@@ -393,7 +393,7 @@ async def answer_topics(
     """The answer to `question` asked at `now`: what the route answers, and
     what an evaluation case asks."""
     named = {
-        slug: await topics.by_slug(conn, slug)
+        slug: await topics.listed_by_slug(conn, slug)
         for slug in dict.fromkeys(question.topics)
     }
     under: dict[UUID, list[retrieval.Narrower]] = {}
@@ -526,7 +526,7 @@ async def answer_history(
     answered_entity: EventEntity | None = None
     subject: retrieval.Subject | None = None
     if question.topic is not None:
-        named = await topics.by_slug(conn, question.topic)
+        named = await topics.listed_by_slug(conn, question.topic)
         if named is not None:
             target = await topics.get(conn, named.resolves_to)
             assert target is not None

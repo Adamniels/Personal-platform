@@ -68,6 +68,17 @@ internal static partial class BrainCalls
         return await Answer(response, response.StatusCode == HttpStatusCode.Created ? HttpStatusCode.Created : HttpStatusCode.OK, cancellationToken);
     }
 
+    /// <summary>A POST with no body to a route that answers <c>204</c> when it is done.</summary>
+    /// <exception cref="McpException">The brain refused it; the message says why.</exception>
+    public static async Task Done(PlatformServices services, string path, CancellationToken cancellationToken)
+    {
+        using var response = await services.Send(PlatformService.Brain, new HttpRequestMessage(HttpMethod.Post, path), cancellationToken);
+        if (response.StatusCode != HttpStatusCode.NoContent)
+        {
+            throw new McpException(await Why(response, cancellationToken));
+        }
+    }
+
     private static async Task<JsonNode> Answer(HttpResponseMessage response, HttpStatusCode expected, CancellationToken cancellationToken)
     {
         if (response.StatusCode != expected)

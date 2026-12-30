@@ -157,18 +157,21 @@ def documented(
     *,
     body: type[BaseModel] | None = None,
     path: tuple[str, ...] = (),
+    path_schemas: dict[str, dict[str, Any]] | None = None,
     query: type[BaseModel] | None = None,
 ) -> dict[str, Any]:
     """The schema for what an endpoint reads itself: a JSON body of `body`,
-    the ids in its address, each a UUID, and the fields of `query` as its
-    query string."""
+    the ids in its address, each a UUID unless `path_schemas` gives it a
+    schema of its own, as a slug's, and the fields of `query` as its query
+    string."""
     extra: dict[str, Any] = {}
+    own = path_schemas or {}
     parameters = [
         {
             "name": name,
             "in": "path",
             "required": True,
-            "schema": {"type": "string", "format": "uuid"},
+            "schema": own.get(name, {"type": "string", "format": "uuid"}),
         }
         for name in path
     ]
