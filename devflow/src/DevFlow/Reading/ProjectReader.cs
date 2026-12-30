@@ -93,8 +93,16 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
             // And a trial whose worker never took its check, so it never holds its project's
             // later trials.
             await Trials.TrialStore.SweepNeverTaken(database, userId, projectId, Now(), cancellationToken);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogSweepFailed(log, projectId, error);
+        }
 
-            // And a copy whose time is up, whose feature is merged or closed, or that waited too
+        // Guarded on their own, so a sweep of runs that fails does not keep a copy up.
+        try
+        {
+            // A copy whose time is up, whose feature is merged or closed, or that waited too
             // long for its place, so none stays up forgotten.
             await Copies.CopyStore.EndDue(database, userId, projectId, Now(), cancellationToken);
 

@@ -134,6 +134,34 @@ public sealed class CopyNewerTests
         Assert.Contains(await Slots(routes, project), each => each.Id == slot && !each.Wanted);
     }
 
+    [Fact]
+    public async Task Starting_again_when_its_machine_went_offline_finds_another_place()
+    {
+        await using var routes = await Routes.Start();
+        var project = await Project(routes, Routes.User);
+        await Feature(routes, Routes.User, project);
+        var (mini, _) = await Machine(routes, Routes.User, "mac-mini", 8);
+        var first = (Guid)(await Asked(routes, project))["id"]!;
+        await CopyEndTests.Up(routes, first);
+
+        // Its machine is no longer seen, another is online, and the branch moves on.
+        await using (var admin = await routes.Database.OpenAdmin(Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                "UPDATE machines SET last_seen_at = last_seen_at - interval '10 minutes' WHERE id = @mini", new { mini }, cancellationToken: Ct));
+        }
+
+        await Machine(routes, Routes.User, "studio", 32);
+        await MoveBranch(routes, project, Newer);
+        Stage(routes, Newer);
+
+        // Started again, it does not wait on the machine that is gone: it is placed anew.
+        var again = await Asked(routes, project);
+        Assert.Equal(Newer, (string)again["commit"]!);
+        Assert.Equal("studio", (string)again["machine"]!);
+        Assert.Contains(await Rows(routes), row => row.Id == first && row.State == CopyStates.Ended);
+    }
+
     /// <summary>The feature's branch, as its watch last recorded it, moved on to
     /// <paramref name="commit"/>, set as the superuser.</summary>
     private static async Task MoveBranch(Routes routes, Guid project, string commit)

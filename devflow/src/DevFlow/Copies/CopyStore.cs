@@ -214,7 +214,7 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
     /// <paramref name="commit"/>: the copy they have of it at that commit, or a new one, which ends
     /// the one they had, of any of their projects, and takes a place: on the machine with the most
     /// room, or in a worker's place lent to it; or, for the copy they have of the same feature at
-    /// another commit, started again, the place that copy had, on the same machine. With no place,
+    /// another commit, started again, the place that copy had, on the same machine while it is online. With no place,
     /// nothing changes and why is said. The
     /// user's projects are taken first, so two askings at once follow one another and make one
     /// copy. A new copy keeps <paramref name="url"/>, where its commit's project answers inside its
@@ -256,17 +256,25 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
             Guid machine;
             Guid? slot;
             DateTimeOffset? placeFreeAt = null;
-            if (current is { } again && again.FeatureId == featureId)
-            {
-                // Started again with the newest commit of the same feature: the new copy takes the
-                // place of the one it replaces, its machine and any worker's place it borrows, as
-                // free as it was, and its time starts anew once it is up.
-                var kept = await transaction.Connection!.QuerySingleAsync<(Guid Machine, Guid? Slot, DateTime? FreeAt)>(new CommandDefinition(
-                    "SELECT machine_id, slot_id, place_free_at FROM copies WHERE id = @id",
-                    new { id = again.Id },
+
+            // Started again with the newest commit of the same feature: the new copy takes the
+            // place of the one it replaces, its machine and any worker's place it borrows, as free
+            // as it was, and its time starts anew once it is up. Only while that machine is online:
+            // one that is gone would keep the new copy waiting, so it is placed anew instead.
+            var kept = current is { } replaced && replaced.FeatureId == featureId
+                ? await transaction.Connection!.QuerySingleOrDefaultAsync<(Guid Machine, Guid? Slot, DateTime? FreeAt)?>(new CommandDefinition(
+                    """
+                    SELECT c.machine_id, c.slot_id, c.place_free_at
+                    FROM copies c JOIN machines m ON m.id = c.machine_id
+                    WHERE c.id = @id AND m.last_seen_at > @since
+                    """,
+                    new { id = replaced.Id, since = now - MachineStore.OnlineFor },
                     transaction,
-                    cancellationToken: cancellationToken));
-                (machine, slot, placeFreeAt) = (kept.Machine, kept.Slot, Utc(kept.FreeAt));
+                    cancellationToken: cancellationToken))
+                : null;
+            if (current is { } again && kept is { } keeps)
+            {
+                (machine, slot, placeFreeAt) = (keeps.Machine, keeps.Slot, Utc(keeps.FreeAt));
                 await EndIn(transaction, again.Id, again.ProjectId, CopyStates.Ended, null, now, cancellationToken, sync: false);
             }
             else
