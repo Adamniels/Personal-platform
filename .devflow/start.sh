@@ -13,12 +13,12 @@
 # core's cookies need https there, which the address has. Without it, http://localhost:8000 and
 # only that host, as before, which project.json's url and the pictures use.
 #
-# The account, with DEVFLOW=1 only: project.json's login, made with an invite from the core's own
-# command and the registration the platform has, so whoever tries the copy logs in with it. Then
-# demo/seed, when the file is there and may be run, fills it, see "Trying a feature" in
-# devflow/README.md for what it is given. Both go through a Caddy of their own on port 8009,
-# before the one on port 8000 starts, so the copy answers only once it is filled; a seed that fails
-# fails the start, so nobody tries a half filled copy.
+# The account, with DEVFLOW=1 only: login_user and login_password in lib.sh, demo@example.com, made
+# with an invite from the core's own command and the registration the platform has, so whoever tries
+# the copy logs in with it. Then demo/seed, when the file is there and may be run, fills it, see
+# "Trying a feature" in devflow/README.md for what it is given. Both go through a Caddy of their own
+# on port 8009, before the one on port 8000 starts, so the copy answers only once it is filled; a
+# seed that fails fails the start, so nobody tries a half filled copy.
 #
 # The first start on a worker compiles the core and the C# services, so it takes minutes; later
 # ones reuse the builds in DEVFLOW_CACHE_DIR.
@@ -66,8 +66,8 @@ if [ -n "$seeding" ]; then
   if [ -x demo/seed ]; then
     echo "== demo/seed"
     DEMO_ORIGIN="$origin" DEMO_URL=http://localhost:8009 \
-      DEMO_USER="$(jq -r '.login.user' .devflow/project.json)" \
-      DEMO_PASSWORD="$(jq -r '.login.password' .devflow/project.json)" \
+      DEMO_USER="$(login_user)" \
+      DEMO_PASSWORD="$(login_password)" \
       demo/seed || { echo "start: demo/seed failed, so the copy is not started"; exit 1; }
   fi
   kill -- "-$seed_caddy" 2> /dev/null

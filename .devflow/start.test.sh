@@ -19,8 +19,8 @@ cd "$(dirname "$0")/.." || exit 1
 . .devflow/lib.sh
 
 work="$(mktemp -d /tmp/devflow-start-test.XXXXXX)"
-user="$(jq -r '.login.user' .devflow/project.json)"
-password="$(jq -r '.login.password' .devflow/project.json)"
+user="$(login_user)"
+password="$(login_password)"
 host=try.test:8443
 origin="https://$host"
 failures=0
@@ -177,7 +177,7 @@ EOF
   current=test_the_made_up_account_can_log_in
   got="$(log_in "$origin" "$origin")"
   case "$got" in
-    "303 "*__Host-access*) pass "project.json's account logs in: $got" ;;
+    "303 "*__Host-access*) pass "the start's account logs in: $got" ;;
     *) fail "logging in as $user answered $got, not 303 with the access cookie" ;;
   esac
   current=test_the_account_is_made_only_with_DEVFLOW_set

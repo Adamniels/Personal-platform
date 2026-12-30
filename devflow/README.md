@@ -4694,9 +4694,10 @@ This platform's own start, `.devflow/start.sh`, is the example. Without `DEVFLOW
 `http://localhost:8000` for that host alone, as the check's pictures need; with it, every service in
 `infra/services.json` is given it as its `public_origin` and Caddy listens on port 8000 for any host.
 The core's cookies need https, which the address has. With `DEVFLOW=1` it makes `demo@example.com`,
-the `login` of its `project.json`, with an invite from `platform_core invite` and the registration
-form, as a person registers, so nothing in the core changes for it; then runs `demo/seed`, when the
-file is there and may be run, from the repository's top, with `DEMO_ORIGIN`, the origin,
+with a made up password of 21 characters, `login_user` and `login_password` in `.devflow/lib.sh`,
+with an invite from `platform_core invite` and the registration form, as a person registers, so
+nothing in the core changes for it; then runs `demo/seed`, when the file is there and may be run,
+from the repository's top, with `DEMO_ORIGIN`, the origin,
 `DEMO_URL`, where the seed reaches the platform, `DEMO_USER` and `DEMO_PASSWORD`, the account's.
 The seed logs in as a program does, posting the login form with `Origin: $DEMO_ORIGIN`, never
 through a browser, and fails with a code other than 0, which fails the start. The account and the
@@ -4706,6 +4707,13 @@ environment holds, so its banner "Fake GitHub. Nothing here is real." shows in t
 `start: ready at <origin>` once it may be opened. Its tests, `.devflow/start.test.sh`, start it as
 a copy does, behind a Caddy that plays the node at `https://try.test:8443`, and as before; Dev
 flow's check runs them after its lanes whenever e2e runs its whole suite.
+
+Its `project.json` names no `login` yet. The Dev flow that tries a change to `.devflow/` is the
+released one, and one released before `login` refuses a `project.json` that has it, so no check of
+this project would run. So the account is in `.devflow/lib.sh` for now, and the card "Try it" shows
+no login until `project.json` names it, with the same user and password, once the Dev flow that
+reads it is released; `login_user` and `login_password` take `project.json`'s `login` once it is
+there.
 
 The routes, the user's, in `CopyEndpoints`:
 

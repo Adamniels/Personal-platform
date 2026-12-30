@@ -263,18 +263,24 @@ platform_logs() {
   done
 }
 
-# make_account <url> <origin>: .devflow/project.json's login made an account of the platform, as a
-# person makes one: an invite from the core's own command, then the registration form posted from
-# the origin to the platform at the url. For a start with DEVFLOW=1 only, whose Postgres is fresh.
-# The code reaches curl on its stdin, never as an argument; the password is made up and no secret.
+# The made up account a start with DEVFLOW=1 makes, which a copy of a feature is tried with: no
+# secret, and never one, since it is shown to whoever tries the copy. It belongs in
+# .devflow/project.json's login, but the Dev flow that tries this project's recipe was released
+# before that field and refuses a project.json that has it, so until it knows the field the account
+# is written here; project.json's login, once it names one, wins.
+DEMO_LOGIN_USER=demo@example.com
+DEMO_LOGIN_PASSWORD=try-it-before-merging
+login_user() { jq -r --arg d "$DEMO_LOGIN_USER" '.login.user // $d' .devflow/project.json; }
+login_password() { jq -r --arg d "$DEMO_LOGIN_PASSWORD" '.login.password // $d' .devflow/project.json; }
+
+# make_account <url> <origin>: login_user's account, with login_password, made an account of the
+# platform, as a person makes one: an invite from the core's own command, then the registration
+# form posted from the origin to the platform at the url. For a start with DEVFLOW=1 only, whose
+# Postgres is fresh. The code reaches curl on its stdin, never as an argument; the password is made
+# up and no secret.
 make_account() {
   local url="$1" origin="$2" user password code answer
-  user="$(jq -r '.login.user // empty' .devflow/project.json)"
-  password="$(jq -r '.login.password // empty' .devflow/project.json)"
-  if [ -z "$user" ] || [ -z "$password" ]; then
-    echo "devflow: .devflow/project.json names no login to make" >&2
-    return 1
-  fi
+  user="$(login_user)" && password="$(login_password)" || return 1
   code="$(cd Core && cargo run --locked -q -- invite 2> /dev/null)" || {
     echo "devflow: the core made no invite" >&2
     return 1
