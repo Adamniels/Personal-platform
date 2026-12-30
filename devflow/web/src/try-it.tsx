@@ -84,6 +84,13 @@ export const FIRST_START =
 	"The first start takes a while; the next ones are faster.";
 export const CLOSED = "Closed. Nothing in it was kept.";
 export const MORE_TIME = "Keep it two more hours";
+export const START_AGAIN = "Start again with it";
+
+/** That the feature's branch has moved on from the copy, by `behind`
+ * commits; the copy that is up stays as it is until he starts it again. */
+export function newer(behind: number): string {
+	return `There is a newer version, ${behind} ${behind === 1 ? "change" : "changes"} ahead.`;
+}
 
 /** How long before its end the card says the copy is closing. */
 export const CLOSING_SOON_MS = 15 * 60_000;
@@ -356,6 +363,12 @@ export function TryIt({
 					<>
 						{soon && copy.close_at ? (
 							<ClosingSoon closeAt={copy.close_at} now={now} />
+						) : null}
+						{tried.behind ? (
+							<section className={own.newer} aria-label="A newer version">
+								<p className={styles.text}>{newer(tried.behind)}</p>
+								<div className={own.actions}>{tryButton(START_AGAIN)}</div>
+							</section>
 						) : null}
 						<Up of={of} copy={copy} clipboard={clipboard} now={now} />
 						<div className={own.actions}>

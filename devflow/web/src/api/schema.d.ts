@@ -2399,6 +2399,8 @@ export interface components {
             web_url: string;
         };
         FeatureTry: {
+            /** Format: int32 */
+            behind?: null | number;
             borrows: boolean;
             copy: null | components["schemas"]["Copy"];
             first: boolean;

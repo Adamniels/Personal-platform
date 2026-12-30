@@ -97,6 +97,9 @@ public sealed partial class ProjectReader(UserDb database, ICodeHost host, TimeP
             // And a copy whose time is up, whose feature is merged or closed, or that waited too
             // long for its place, so none stays up forgotten.
             await Copies.CopyStore.EndDue(database, userId, projectId, Now(), cancellationToken);
+
+            // And, the branches watched, how far a copy's branch has moved on from it.
+            await Copies.CopyStore.CountNewer(database, host, userId, projectId, new Repository(target.Installation, target.RepositoryId, target.Owner, target.Name), cancellationToken);
         }
         catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

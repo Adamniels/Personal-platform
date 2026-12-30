@@ -11674,6 +11674,77 @@ def _copy_up(page: Page, base_url: str, project: str, **fields) -> Locator:
     return card
 
 
+def test_a_newer_version_is_offered(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project = _tryable_feature(page, base_url, devflow_world)
+    card = _copy_up(page, base_url, project)
+    first = page.request.get("/devflow/api/copy").json()
+
+    # Two commits pushed on the feature's branch while he tries it, the newest
+    # with a .devflow/project.json a copy starts from, and the project read.
+    for message in ("Tidy the plan", "Show the plan on the phone"):
+        pushed = page.request.post(
+            "/devflow/api/fake/push",
+            data={
+                "repository": REPOSITORY,
+                "branch": FEATURE_BRANCH,
+                "message": message,
+            },
+            headers={"Origin": base_url},
+        )
+        assert pushed.status == 200, pushed.text()
+    head = pushed.json()["commit"]
+    world = page.request.get("/devflow/api/fake/world").json()
+    add_file(
+        world,
+        ".devflow/project.json",
+        json.dumps(
+            {
+                "version": 1,
+                "check": CHECK,
+                "start": "bash .devflow/start.sh",
+                "url": "http://localhost:5173/",
+                "login": TRY_LOGIN,
+            }
+        ).encode(),
+        branch=head,
+    )
+    devflow_world(world)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+
+    # The card says so, and nothing happens to the copy that is up.
+    page.reload()
+    card = _try_card(page)
+    offer = card.get_by_role("region", name="A newer version")
+    expect(
+        offer.get_by_text("There is a newer version, 2 changes ahead.")
+    ).to_be_visible(timeout=10_000)
+    expect(card.get_by_role("link", name="Open The feature's branch")).to_be_visible()
+    expect(card.get_by_text("Up", exact=True)).to_be_visible()
+    now = page.request.get("/devflow/api/copy").json()
+    assert (now["id"], now["commit"], now["state"]) == (
+        first["id"],
+        first["commit"],
+        "up",
+    )
+    _look(page, "try-newer")
+
+    # Started again with it: a new copy of the newest commit, on the same
+    # machine, its time starting anew.
+    offer.get_by_role("button", name="Start again with it").click()
+    expect(card.get_by_text("Waiting for a worker", exact=True)).to_be_visible()
+    again = page.request.get("/devflow/api/copy").json()
+    assert again["id"] != first["id"]
+    assert again["commit"] == head
+    assert again["machine"] == first["machine"]
+    assert again["close_at"] is None
+
+
 def test_more_time_is_given(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):

@@ -2739,6 +2739,13 @@
       },
       "FeatureTry": {
         "properties": {
+          "behind": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "borrows": {
             "type": "boolean"
           },

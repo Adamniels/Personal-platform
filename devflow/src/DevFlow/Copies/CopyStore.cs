@@ -213,7 +213,9 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
     /// Asks for a copy of the user's feature <paramref name="featureId"/> at
     /// <paramref name="commit"/>: the copy they have of it at that commit, or a new one, which ends
     /// the one they had, of any of their projects, and takes a place: on the machine with the most
-    /// room, or in a worker's place lent to it. With no place, nothing changes and why is said. The
+    /// room, or in a worker's place lent to it; or, for the copy they have of the same feature at
+    /// another commit, started again, the place that copy had, on the same machine. With no place,
+    /// nothing changes and why is said. The
     /// user's projects are taken first, so two askings at once follow one another and make one
     /// copy. A new copy keeps <paramref name="url"/>, where its commit's project answers inside its
     /// container, which the Tailscale node beside it serves, and to show once it is up the
@@ -251,33 +253,53 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
                 return new CopyAsked.Asked((await ReadIn(transaction, same.Id, cancellationToken))!, Made: false);
             }
 
-            // The copy the user had ends before a place is looked for, so its own place counts as
-            // free; with no place for the new one, it is kept as it was.
-            await transaction.SaveAsync("ask", cancellationToken);
-            if (current is { } before)
+            Guid machine;
+            Guid? slot;
+            DateTimeOffset? placeFreeAt = null;
+            if (current is { } again && again.FeatureId == featureId)
             {
-                await EndIn(transaction, before.Id, before.ProjectId, CopyStates.Ended, null, now, cancellationToken);
+                // Started again with the newest commit of the same feature: the new copy takes the
+                // place of the one it replaces, its machine and any worker's place it borrows, as
+                // free as it was, and its time starts anew once it is up.
+                var kept = await transaction.Connection!.QuerySingleAsync<(Guid Machine, Guid? Slot, DateTime? FreeAt)>(new CommandDefinition(
+                    "SELECT machine_id, slot_id, place_free_at FROM copies WHERE id = @id",
+                    new { id = again.Id },
+                    transaction,
+                    cancellationToken: cancellationToken));
+                (machine, slot, placeFreeAt) = (kept.Machine, kept.Slot, Utc(kept.FreeAt));
+                await EndIn(transaction, again.Id, again.ProjectId, CopyStates.Ended, null, now, cancellationToken, sync: false);
+            }
+            else
+            {
+                // The copy the user had ends before a place is looked for, so its own place counts
+                // as free; with no place for the new one, it is kept as it was.
+                await transaction.SaveAsync("ask", cancellationToken);
+                if (current is { } before)
+                {
+                    await EndIn(transaction, before.Id, before.ProjectId, CopyStates.Ended, null, now, cancellationToken);
+                }
+
+                var place = await Choose(transaction, projectId, found.Name, found.Memory, cancellationToken);
+                if (place is Place.None { Why: var why })
+                {
+                    await transaction.RollbackAsync("ask", cancellationToken);
+                    return new CopyAsked.NoPlace(why);
+                }
+
+                (machine, slot) = place switch
+                {
+                    Place.Beside beside => (beside.Machine, (Guid?)null),
+                    Place.Borrow borrow => (borrow.Machine, (Guid?)borrow.Slot),
+                    _ => throw new InvalidOperationException("a place of no known kind"),
+                };
             }
 
-            var place = await Choose(transaction, projectId, found.Name, found.Memory, cancellationToken);
-            if (place is Place.None { Why: var why })
-            {
-                await transaction.RollbackAsync("ask", cancellationToken);
-                return new CopyAsked.NoPlace(why);
-            }
-
-            var (machine, slot) = place switch
-            {
-                Place.Beside beside => (beside.Machine, (Guid?)null),
-                Place.Borrow borrow => (borrow.Machine, (Guid?)borrow.Slot),
-                _ => throw new InvalidOperationException("a place of no known kind"),
-            };
             var id = Guid.CreateVersion7(now);
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO copies (id, project_id, user_id, feature_id, commit, machine_id, slot_id, state, asked_at, url,
+                INSERT INTO copies (id, project_id, user_id, feature_id, commit, machine_id, slot_id, place_free_at, state, asked_at, url,
                                     commit_title, commit_at, login_user, login_password)
-                SELECT @id, p.id, p.user_id, @featureId, @commit, @machine, @slot, 'waiting', @now, @url,
+                SELECT @id, p.id, p.user_id, @featureId, @commit, @machine, @slot, @placeFreeAt, 'waiting', @now, @url,
                        @title, @at, @user, @password
                 FROM projects p WHERE p.id = @projectId
                 """,
@@ -289,6 +311,7 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
                     commit,
                     machine,
                     slot,
+                    placeFreeAt,
                     now,
                     url = string.IsNullOrWhiteSpace(url) ? null : url,
                     title = summary is { Title: { Length: > 0 } title } ? (title.Length > 500 ? title[..500] : title) : null,
@@ -452,8 +475,10 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
     /// <summary>Ends the copy, <paramref name="state"/> ended or failed, and brings its project's
     /// slots up to date, so a slot it borrowed is wanted again as its placement says, or not, and
     /// its own is not wanted; and asks its run under way to stop, as "Stop now" asks, so
-    /// its worker ends the project at its next post to the run's log.</summary>
-    private static async Task EndIn(NpgsqlTransaction transaction, Guid copyId, Guid projectId, string state, string? problem, DateTimeOffset now, CancellationToken cancellationToken)
+    /// its worker ends the project at its next post to the run's log. Without <paramref name="sync"/>
+    /// the slots are left for the caller, which brings them up to date once a new copy took its
+    /// place.</summary>
+    private static async Task EndIn(NpgsqlTransaction transaction, Guid copyId, Guid projectId, string state, string? problem, DateTimeOffset now, CancellationToken cancellationToken, bool sync = true)
     {
         await transaction.Connection!.ExecuteAsync(new CommandDefinition(
             "UPDATE copies SET state = @state, problem = coalesce(@problem, problem), ended_at = @now WHERE id = @copyId AND ended_at IS NULL",
@@ -465,7 +490,10 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
             new { copyId, projectId, now },
             transaction,
             cancellationToken: cancellationToken));
-        await WorkerSlots.Sync(transaction, projectId, cancellationToken);
+        if (sync)
+        {
+            await WorkerSlots.Sync(transaction, projectId, cancellationToken);
+        }
     }
 
     /// <summary>Where a copy goes.</summary>

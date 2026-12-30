@@ -39,6 +39,9 @@ public sealed record CopyRun(Guid Id, bool HasLog, bool LogPruned);
 /// <see cref="CopyStore.TailLines"/>, oldest first; empty otherwise.</param>
 /// <param name="Other">The user's copy of another feature, not ended, which asking for this one
 /// would close; null when they have none.</param>
+/// <param name="Behind">How many commits that copy, not ended, is behind its feature's branch as Dev
+/// flow last recorded it, once counted on the project's minute; null when it is not behind or that
+/// is not counted yet. Starting it again takes the newer one.</param>
 public sealed record FeatureTry(
     bool Offered,
     bool Borrows,
@@ -47,7 +50,8 @@ public sealed record FeatureTry(
     string? WaitsFor,
     CopyRun? Run,
     IReadOnlyList<string> LogTail,
-    OtherCopy? Other);
+    OtherCopy? Other,
+    int? Behind = null);
 
 public sealed partial class CopyStore
 {
@@ -95,6 +99,7 @@ public sealed partial class CopyStore
         string? waitsFor = null;
         CopyRun? run = null;
         IReadOnlyList<string> tail = [];
+        int? behind = null;
         if (copy is not null)
         {
             if (copy.WaitsForPlace)
@@ -115,6 +120,15 @@ public sealed partial class CopyStore
                     transaction,
                     cancellationToken: cancellationToken));
             }
+
+            behind = await transaction.Connection!.QuerySingleOrDefaultAsync<int?>(new CommandDefinition(
+                $"""
+                SELECT c.newer_by FROM copies c JOIN features ON features.project_id = c.project_id AND features.id = c.feature_id
+                WHERE c.id = @id AND c.ended_at IS NULL AND c.newer_by > 0 AND c.newer_commit = {Jobs.JobStore.FeatureHeadOf}
+                """,
+                new { id = copy.Id },
+                transaction,
+                cancellationToken: cancellationToken));
 
             run = await transaction.Connection!.QuerySingleOrDefaultAsync<CopyRun>(new CommandDefinition(
                 """
@@ -145,7 +159,7 @@ public sealed partial class CopyStore
             new { projectId, feature = feature.Id },
             transaction,
             cancellationToken: cancellationToken));
-        return new FeatureTry(offered, borrows, feature.First, copy, waitsFor, run, tail, other);
+        return new FeatureTry(offered, borrows, feature.First, copy, waitsFor, run, tail, other, behind);
     }
 
     /// <summary>The last <see cref="TailLines"/> lines of <paramref name="entries"/>, the log's last

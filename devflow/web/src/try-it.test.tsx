@@ -19,6 +19,7 @@ import {
 	FIRST_START,
 	MORE_TIME,
 	ours,
+	START_AGAIN,
 	TRY_IT,
 	TRY_READ_EVERY_MS,
 	type TryApi,
@@ -570,6 +571,40 @@ describe("Try it", () => {
 		).toBeTruthy();
 		expect(within(last).queryByRole("button", { name: MORE_TIME })).toBeNull();
 		expect(within(last).getByRole("button", { name: "Close it" })).toBeTruthy();
+	});
+
+	test("an up copy whose branch moved on offers to start again with it", async () => {
+		const up = copy({ state: "up", address: "https://try.tail1234.ts.net/" });
+		const { calls } = show(tried({ copy: up, behind: 2 }));
+		const shown = await card();
+		const offer = within(shown).getByRole("region", {
+			name: "A newer version",
+		});
+		expect(
+			within(offer).getByText("There is a newer version, 2 changes ahead."),
+		).toBeTruthy();
+		// The copy that is up stays as it is meanwhile.
+		expect(
+			within(shown).getByRole("link", { name: "Open Feeding plan, version 2" }),
+		).toBeTruthy();
+		fireEvent.click(within(offer).getByRole("button", { name: START_AGAIN }));
+		await waitFor(() =>
+			expect(calls.askForCopy).toHaveBeenCalledWith(PROJECT, 38),
+		);
+		cleanup();
+
+		show(tried({ copy: up, behind: 1 }));
+		expect(
+			within(await card()).getByText(
+				"There is a newer version, 1 change ahead.",
+			),
+		).toBeTruthy();
+		cleanup();
+
+		show(tried({ copy: up }));
+		expect(
+			within(await card()).queryByRole("region", { name: "A newer version" }),
+		).toBeNull();
 	});
 
 	test("an up copy is closed with Close it", async () => {

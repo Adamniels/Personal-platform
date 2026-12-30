@@ -4653,9 +4653,24 @@ is answered at its next `sync` that the copy's slot is not wanted, and removes t
 running and its image. Merging the feature or sending it back needs no closing first: a feature
 sent back keeps its copy, as what the owner is looking at.
 
+**When the branch moves on.** A copy never follows its branch: it would change under the owner
+while he tries it. On its project's minute, once the branches were watched, `CopyStore.CountNewer`
+compares each copy not ended whose feature's branch is now at another commit, one it has not counted
+yet, with that commit, `ICodeHost.Ahead`, GitHub's `compare/{copy}...{head}` `ahead_by`, as the
+app, and keeps it on the copy as `newer_commit` and `newer_by`, from
+`migrations/0102_copy_newer.sql`; one the code host does not answer is compared again on the next
+minute. The feature's story then says how many commits the copy is behind, `try.behind`, while
+`newer_commit` is still where the branch is, and the card "Try it" says "There is a newer version,
+2 changes ahead." with "Start again with it". Nothing happens to the copy until he does. Starting
+again asks for a copy as "Try it" does, at the newest commit: a copy of the same feature at another
+commit is replaced by one that keeps its place, the same machine and any worker's place it
+borrows, as free as it was, its slots brought up to date once, so a lent worker is not wanted back
+in between; and its time starts anew once it is up.
+
 **One at a time.** A user has at most one copy not ended. Asking for another, of any of their
 projects, ends the one they have; asking again for the same feature at the same commit answers the
-one they have. Every change takes all the user's projects first, as removing a machine does, so two
+one they have. Asking for the same feature at another commit starts it again in its place, see
+"When the branch moves on". Every change takes all the user's projects first, as removing a machine does, so two
 askings at once make one copy. Another user's copy is never seen or ended.
 
 **Not work.** A copy is started also while its project is paused, outside its schedules, past its
@@ -4700,7 +4715,8 @@ An agent's token gets no level on asking or closing, so an agent never starts a 
 with its project or its feature: `id`, `project_id`, `user_id`, `feature_id`, `commit`, `machine_id`,
 null only once it ended and its machine was removed, `slot_id`, the worker slot it borrows or null,
 `state`, `address`, `problem`, `place_free_at`, `asked_at` and `asked`, the order it was asked in,
-`up_at`, `close_at` and `ended_at`, set with `failed` and `ended`. A unique index holds one not ended
+`up_at`, `close_at` and `ended_at`, set with `failed` and `ended`. `newer_commit` and `newer_by`, from
+`migrations/0102_copy_newer.sql`, say where its branch moved on to and by how many commits. A unique index holds one not ended
 for each user. The same migration adds `try` to `worker_slots.kind` and `machines.keep_free_gb`.
 
 **In the fake mode**, `POST /devflow/api/fake/copies/{id}` with `{"state", "address", "problem"}`
@@ -4710,9 +4726,9 @@ takes a copy through its states as its machine and worker will: forward through 
 `failed` with a problem from any state before it ends, which gives its place back. `204`; `404` for no such
 copy of the caller's; `409` for a state it does not move to from where it is.
 
-**Its tests** are `tests/DevFlow.Tests/Copies/`: `CopyPlaceTests` and `CopyRunTests`, named as the
-cards name them, and `CopyStateTests`; `tests/DevFlow.Worker.Tests/Copies/TryJobTests`, the
-worker's side; and `tests/DevFlow.Machine.Tests/CopyTests`, the machine's.
+**Its tests** are `tests/DevFlow.Tests/Copies/`: `CopyPlaceTests`, `CopyRunTests`, `CopyEndTests` and
+`CopyNewerTests`, named as the cards name them, and `CopyStateTests`;
+`tests/DevFlow.Worker.Tests/Copies/TryJobTests`, the worker's side; and `tests/DevFlow.Machine.Tests/CopyTests`, the machine's.
 
 ## The worker
 
@@ -6596,9 +6612,11 @@ the project has been up before; `copy`, the caller's newest copy of this feature
 copy waits for the worker whose place it takes, the title of the card or feature that worker is
 busy with, null otherwise; `run`, `{"id", "has_log", "log_pruned"}`, the copy's run once it was
 handed out, null before; `log_tail`, for a copy that `failed`, the last 20 lines of its run's log,
-oldest first, `CopyStore.TailLines`, empty otherwise; and `other`, `{"project_id", "project",
+oldest first, `CopyStore.TailLines`, empty otherwise; `other`, `{"project_id", "project",
 "feature", "feature_title", "state"}`, the caller's copy of another feature not ended, which
-asking for this one closes, null when none. None of it is read from the code host, so the page
+asking for this one closes, null when none; and `behind`, how many commits that copy, not ended,
+is behind the feature's branch, once counted, null otherwise, see "When the branch moves on" under
+"Trying a feature". None of it is read from the code host, so the page
 reads it every two seconds while a copy is under way.
 
 **Answering.** `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`
@@ -6705,6 +6723,9 @@ it on phone, holds what the feature is made of:
   `close_at`, `CLOSING_SOON_MS`, its status is "Closing soon" in the `needs-you` tone, with "It
   closes by itself in 10 min, at 16:05." above its link in the needs you colours, `--accent-soft`
   and `--accent-text`; it is said on the card only, no item under "Needs you" and in no count.
+  With `behind` set, "There is a newer version, 2 changes ahead.", or "1 change", on a
+  `--surface-2` inset named "A newer version", with "Start again with it", which asks for a copy
+  of the newest commit, in the copy's place.
   Failed: why, its `problem`, the last lines of its log, "Try
   again", which asks anew, and "Show the log". Closed: "Closed. Nothing in it was kept.", then why it
   ended when it was not closed, such as "Its time was up, so it closed by itself.", then as not
