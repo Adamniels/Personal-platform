@@ -4681,9 +4681,18 @@ The routes, the user's, in `CopyEndpoints`:
   it was committed, read once from GitHub when it was asked for, `GET /repos/{owner}/{repo}/commits?sha=<commit>&per_page=1`,
   `ICodeHost.Commit`, and both null when GitHub did not answer, which refuses nothing; and `login`,
   `{"user", "password"}`, the commit's `.devflow/project.json` `login`, made up data kept with the
-  copy from `migrations/0101_copy_shown.sql`, null for a project that names none. `204` when they never asked for one. An agent's token reads it at `read`.
+  copy from `migrations/0101_copy_shown.sql`, null for a project that names none; and
+  `latest_close_at`, the latest it may close, eight hours after it was up, null before. `204` when
+  they never asked for one. An agent's token reads it at `read`.
 - `DELETE /devflow/api/copy`, origin checked, closes the copy not ended and gives its place back,
   `204`; `404` when there is none.
+- `POST /devflow/api/copy/more-time`, origin checked, "Keep it two more hours": the copy that is
+  up closes two hours later than it was to, `CopyStore.MoreTime`, never later than eight hours
+  after it was up, `CopyStore.LastsAtMost`, and is answered as `GET` answers it, `200`; `404` when
+  there is none open, `409` with why while it is not up yet, "It is not up yet, so it has no end to
+  move", and once it closes at the latest it may, "It already closes eight hours after it was up,
+  the longest a copy stays open". Under all the user's projects, as every change to a copy, so it
+  never crosses the minute that ends it.
 
 An agent's token gets no level on asking or closing, so an agent never starts a copy.
 
@@ -4696,8 +4705,9 @@ for each user. The same migration adds `try` to `worker_slots.kind` and `machine
 
 **In the fake mode**, `POST /devflow/api/fake/copies/{id}` with `{"state", "address", "problem"}`
 takes a copy through its states as its machine and worker will: forward through `waiting`,
-`building`, `starting` and `up`, `up` only with an address, from now until `close_at`; or `failed`
-with a problem from any state before it ends, which gives its place back. `204`; `404` for no such
+`building`, `starting` and `up`, `up` only with an address, from now until `close_at`, or with
+`"up_minutes_ago"`, 0 to 600, from so many minutes ago, so a test shows a copy near its end; or
+`failed` with a problem from any state before it ends, which gives its place back. `204`; `404` for no such
 copy of the caller's; `409` for a state it does not move to from where it is.
 
 **Its tests** are `tests/DevFlow.Tests/Copies/`: `CopyPlaceTests` and `CopyRunTests`, named as the
@@ -6689,8 +6699,13 @@ it on phone, holds what the feature is made of:
   in `.ts.net` and no port, and otherwise a line saying it is not opened from here; the address in
   mono with "Copy"; the login's user and password, each with "Copy", for a project whose
   `.devflow/project.json` names a `login`; the commit by its title and age, "Show the plan · 2 h
-  ago", or its short id when GitHub did not answer its title; when it closes by itself; and "Close
-  it", `DELETE /devflow/api/copy`. Failed: why, its `problem`, the last lines of its log, "Try
+  ago", or its short id when GitHub did not answer its title; when it closes by itself; "Keep it
+  two more hours", `POST /devflow/api/copy/more-time`, while it closes before its
+  `latest_close_at`; and "Close it", `DELETE /devflow/api/copy`. From fifteen minutes before
+  `close_at`, `CLOSING_SOON_MS`, its status is "Closing soon" in the `needs-you` tone, with "It
+  closes by itself in 10 min, at 16:05." above its link in the needs you colours, `--accent-soft`
+  and `--accent-text`; it is said on the card only, no item under "Needs you" and in no count.
+  Failed: why, its `problem`, the last lines of its log, "Try
   again", which asks anew, and "Show the log". Closed: "Closed. Nothing in it was kept.", then why it
   ended when it was not closed, such as "Its time was up, so it closed by itself.", then as not
   tried. Asking and closing are followed as every action of the page is,

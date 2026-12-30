@@ -17,6 +17,7 @@ import {
 	type Copy,
 	type FeatureTry,
 	FIRST_START,
+	MORE_TIME,
 	ours,
 	TRY_IT,
 	TRY_READ_EVERY_MS,
@@ -55,6 +56,13 @@ function copy(overrides: Partial<Copy> = {}): Copy {
 		login: { user: "maja@example.com", password: "try-it-1" },
 		...overrides,
 	};
+}
+
+/** Matches the paragraph whose whole text matches `pattern`, across the
+ * elements inside it. */
+function saying(pattern: RegExp) {
+	return (_: string, element: Element | null) =>
+		element?.tagName === "P" && pattern.test(element.textContent ?? "");
 }
 
 function tried(overrides: Partial<FeatureTry> = {}): FeatureTry {
@@ -129,6 +137,7 @@ function show(
 	const calls: TryApi = {
 		askForCopy: vi.fn(() => Promise.resolve()),
 		closeCopy: vi.fn(() => Promise.resolve()),
+		giveMoreTime: vi.fn(() => Promise.resolve()),
 		...api,
 	};
 	const read = vi.fn(reads ?? (() => Promise.resolve(first)));
@@ -499,6 +508,68 @@ describe("Try it", () => {
 		await waitFor(() =>
 			expect(calls.askForCopy).toHaveBeenCalledWith(PROJECT, 38),
 		);
+	});
+
+	test("an up copy closing soon says so, and is kept two more hours", async () => {
+		const at = (ms: number) => new Date(NOW + ms).toISOString();
+		const up = (closeIn: number) =>
+			tried({
+				copy: copy({
+					state: "up",
+					address: "https://try.tail1234.ts.net/",
+					up_at: at(-110 * 60_000),
+					close_at: at(closeIn),
+					latest_close_at: at(370 * 60_000),
+				}),
+			});
+		let state = up(10 * 60_000);
+		const { calls } = show(state, {
+			reads: () => Promise.resolve(state),
+			api: {
+				giveMoreTime: vi.fn(() => {
+					state = up(130 * 60_000);
+					return Promise.resolve();
+				}),
+			},
+		});
+		const shown = await card();
+		expect(shown.querySelector("h2")?.parentElement?.textContent).toBe(
+			"Try itClosing soon",
+		);
+		expect(
+			within(shown).getByText(
+				saying(/^It closes by itself in 10 min, at \d\d:\d\d\.$/),
+			),
+		).toBeTruthy();
+
+		fireEvent.click(within(shown).getByRole("button", { name: MORE_TIME }));
+		await waitFor(() => expect(calls.giveMoreTime).toHaveBeenCalled());
+		await waitFor(() =>
+			expect(screen.queryByText(/It closes by itself in/)).toBeNull(),
+		);
+		expect(shown.querySelector("h2")?.parentElement?.textContent).toBe(
+			"Try itUp",
+		);
+		expect(within(shown).getByRole("button", { name: MORE_TIME })).toBeTruthy();
+		cleanup();
+
+		// At the latest it may close, there is no more time to give.
+		show(
+			tried({
+				copy: copy({
+					state: "up",
+					address: "https://try.tail1234.ts.net/",
+					close_at: at(5 * 60_000),
+					latest_close_at: at(5 * 60_000),
+				}),
+			}),
+		);
+		const last = await card();
+		expect(
+			within(last).getByText(saying(/^It closes by itself in 5 min, at/)),
+		).toBeTruthy();
+		expect(within(last).queryByRole("button", { name: MORE_TIME })).toBeNull();
+		expect(within(last).getByRole("button", { name: "Close it" })).toBeTruthy();
 	});
 
 	test("an up copy is closed with Close it", async () => {

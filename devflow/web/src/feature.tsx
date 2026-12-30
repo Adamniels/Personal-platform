@@ -151,6 +151,7 @@ export function FeaturePage({
 	loadRunLog,
 	askForCopy,
 	closeCopy,
+	giveMoreTime,
 }: FeaturePageProps) {
 	const [story, setStory] = useState<FeatureStory | null>();
 	const [failed, setFailed] = useState(false);
@@ -310,7 +311,7 @@ export function FeaturePage({
 								name: nameOf(story.repository),
 							}}
 							tried={story.try}
-							api={{ askForCopy, closeCopy }}
+							api={{ askForCopy, closeCopy, giveMoreTime }}
 							acting={acting}
 							copy={copy}
 							log={{ project, load: loadRunLog }}

@@ -443,6 +443,9 @@ const featureApi: FeatureApi = {
 	closeCopy: async () => {
 		await client.send("DELETE", "/copy");
 	},
+	giveMoreTime: async () => {
+		await client.send("POST", "/copy/more-time");
+	},
 };
 
 /** A feature's decision answered, through Dev flow's API, as the caller,

@@ -119,3 +119,15 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+/* That it closes soon: the needs you colours, on the card only. */
+.soon {
+	margin: 0;
+	padding: 10px 14px;
+	border: 1px solid var(--accent-border);
+	border-radius: var(--radius-md);
+	background: var(--accent-soft);
+	color: var(--accent-text);
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}

@@ -124,6 +124,7 @@ function openAt(path: string, pauses: PausesApi = RUNS) {
 				sendBackCard: () => Promise.resolve(),
 				askForCopy: () => Promise.resolve(),
 				closeCopy: () => Promise.resolve(),
+				giveMoreTime: () => Promise.resolve(),
 			}}
 			running={{
 				loadRunning: () => new Promise(() => {}),

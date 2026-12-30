@@ -64,6 +64,8 @@ public static class CopyStates
 /// <param name="CommitAt">When its commit was committed, null with no title.</param>
 /// <param name="Login">The made up account its project's start creates, from the commit's
 /// <c>.devflow/project.json</c>, null for a project that names none.</param>
+/// <param name="LatestCloseAt">The latest it may close, <see cref="CopyStore.LastsAtMost"/> after it
+/// was up, however much more time is given; null before.</param>
 public sealed record Copy(
     Guid Id,
     Guid ProjectId,
@@ -83,7 +85,8 @@ public sealed record Copy(
     DateTimeOffset? EndedAt,
     string? CommitTitle = null,
     DateTimeOffset? CommitAt = null,
-    ProjectLogin? Login = null);
+    ProjectLogin? Login = null,
+    DateTimeOffset? LatestCloseAt = null);
 
 /// <summary>What a feature to try is, before a place is looked for.</summary>
 public abstract record CopyTarget
@@ -157,6 +160,12 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
 {
     /// <summary>How long a copy is up before it closes by itself.</summary>
     public static readonly TimeSpan Lasts = TimeSpan.FromHours(2);
+
+    /// <summary>How much later "Keep it two more hours" moves its end.</summary>
+    public static readonly TimeSpan MoreTime = TimeSpan.FromHours(2);
+
+    /// <summary>The longest a copy is open after it was up, however much more time is given.</summary>
+    public static readonly TimeSpan LastsAtMost = TimeSpan.FromHours(8);
 
     /// <summary>A gigabyte as the Machines page counts memory, 2^30 bytes.</summary>
     public const long Gigabyte = 1L << 30;
@@ -331,14 +340,16 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
     /// <summary>
     /// Moves the user's copy <paramref name="copyId"/> on, as its machine and its worker report it:
     /// forward through <see cref="CopyStates.Forward"/>, up only with <paramref name="address"/>,
-    /// from now until <see cref="Lasts"/> later; or <see cref="CopyStates.Failed"/> with
-    /// <paramref name="problem"/> from any state before it ends, which gives its place back. The
-    /// fake's machine and worker move it so until the real ones do.
+    /// from now, or from <paramref name="upAt"/> when it is given, until <see cref="Lasts"/> later; or
+    /// <see cref="CopyStates.Failed"/> with <paramref name="problem"/> from any state before it ends,
+    /// which gives its place back. The fake's machine and worker move it so until the real ones do,
+    /// and a test of its end gives it an earlier <paramref name="upAt"/>.
     /// </summary>
-    public async Task<CopyMoved> Move(Guid userId, Guid copyId, string state, string? address, string? problem, CancellationToken cancellationToken)
+    public async Task<CopyMoved> Move(Guid userId, Guid copyId, string state, string? address, string? problem, CancellationToken cancellationToken, DateTimeOffset? upAt = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         var now = Now();
+        var up = upAt is { } given ? given.AddTicks(-(given.Ticks % 10)) : now;
         return await database.InUserTransaction(userId, async transaction =>
         {
             await LockAll(transaction, cancellationToken);
@@ -383,7 +394,7 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
                     close_at = CASE WHEN @state = 'up' THEN @closeAt ELSE close_at END
                 WHERE id = @copyId
                 """,
-                new { copyId, state, address, now, closeAt = now + Lasts },
+                new { copyId, state, address, now = up, closeAt = up + Lasts },
                 transaction,
                 cancellationToken: cancellationToken));
             return CopyMoved.Moved;
@@ -546,7 +557,8 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
         return row is null ? null : new Copy(
             row.Id, row.ProjectId, row.Project, row.Feature, row.FeatureTitle, row.Commit, row.Machine, row.Borrows, row.WaitsForPlace, row.State,
             row.Address, row.Problem, GitHubLink.Utc(row.AskedAt), Utc(row.UpAt), Utc(row.CloseAt), Utc(row.EndedAt),
-            row.CommitTitle, Utc(row.CommitAt), row is { LoginUser: { } user, LoginPassword: { } password } ? new ProjectLogin(user, password) : null);
+            row.CommitTitle, Utc(row.CommitAt), row is { LoginUser: { } user, LoginPassword: { } password } ? new ProjectLogin(user, password) : null,
+            Utc(row.UpAt) + LastsAtMost);
     }
 
     private static DateTimeOffset? Utc(DateTime? at) => at is { } value ? GitHubLink.Utc(value) : null;

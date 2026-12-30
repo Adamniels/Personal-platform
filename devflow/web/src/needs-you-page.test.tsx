@@ -206,6 +206,7 @@ function open(
 				sendBackCard: () => Promise.resolve(),
 				askForCopy: () => Promise.resolve(),
 				closeCopy: () => Promise.resolve(),
+				giveMoreTime: () => Promise.resolve(),
 				runFeatureAgain: () => Promise.resolve(),
 				runNow: () => Promise.resolve(),
 				backToSchedule: () => Promise.resolve(),

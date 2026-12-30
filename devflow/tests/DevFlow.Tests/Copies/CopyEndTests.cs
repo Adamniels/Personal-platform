@@ -60,6 +60,59 @@ public sealed class CopyEndTests
     }
 
     [Fact]
+    public async Task More_time_adds_two_hours_and_never_past_eight()
+    {
+        await using var routes = await Routes.Start();
+        var project = await Project(routes, Routes.User);
+        await Feature(routes, Routes.User, project);
+        await Machine(routes, Routes.User, "mac-mini", 8);
+        var copy = (Guid)(await Asked(routes, project))["id"]!;
+
+        // Not up, it has no end to move; with none open, there is nothing to give it to.
+        var notUp = await MoreTime(routes);
+        Assert.Equal(StatusCodes.Status409Conflict, notUp.Response.StatusCode);
+        Assert.Equal("It is not up yet, so it has no end to move", (string)(await Json(notUp))["detail"]!);
+
+        await Up(routes, copy);
+        var up = (await Read(routes))!;
+        var upAt = At(up["up_at"]);
+        Assert.Equal(upAt + CopyStore.Lasts, At(up["close_at"]));
+        Assert.Equal(upAt + CopyStore.LastsAtMost, At(up["latest_close_at"]));
+
+        // Each two hours later, answered as the copy is read, until eight hours after it was up.
+        foreach (var hours in new[] { 4, 6, 8 })
+        {
+            var given = await MoreTime(routes);
+            Assert.Equal(StatusCodes.Status200OK, given.Response.StatusCode);
+            Assert.Equal(upAt + TimeSpan.FromHours(hours), At((await Json(given))["close_at"]));
+            Assert.Equal(upAt + TimeSpan.FromHours(hours), At((await Read(routes))!["close_at"]));
+        }
+
+        var most = await MoreTime(routes);
+        Assert.Equal(StatusCodes.Status409Conflict, most.Response.StatusCode);
+        Assert.Equal("It already closes eight hours after it was up, the longest a copy stays open", (string)(await Json(most))["detail"]!);
+        Assert.Equal(upAt + CopyStore.LastsAtMost, At((await Read(routes))!["close_at"]));
+
+        // One given more time when its end was not a whole two hours from the most stops there.
+        await using (var admin = await routes.Database.OpenAdmin(Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition("UPDATE copies SET close_at = up_at + interval '7 hours' WHERE id = @copy", new { copy }, cancellationToken: Ct));
+        }
+
+        Assert.Equal(upAt + CopyStore.LastsAtMost, At((await Json(await MoreTime(routes)))["close_at"]));
+
+        // It closes at its new end, and not before; a change from another origin changes nothing.
+        Assert.Equal(StatusCodes.Status403Forbidden, (await routes.App.Send("POST", MoreTimePath, Contract.Token, ("Origin", "https://elsewhere.example"))).Response.StatusCode);
+        routes.Time.Advance(CopyStore.LastsAtMost - TimeSpan.FromSeconds(1));
+        await Minute(routes, project);
+        Assert.Equal(CopyStates.Up, (await Stored(routes)).State);
+        routes.Time.Advance(TimeSpan.FromSeconds(1));
+        await Minute(routes, project);
+        Assert.Equal(CopyStates.Ended, (await Stored(routes)).State);
+        Assert.IsType<MoreTimeGiven.NoCopy>(await Store(routes).GiveMoreTime(Routes.User, Ct));
+    }
+
+    [Fact]
     public async Task a_copy_that_never_came_up_does_not_wait_for_it()
     {
         await using var routes = await Routes.Start();
@@ -169,6 +222,15 @@ public sealed class CopyEndTests
 
         Assert.Equal(CopyMoved.Moved, await Store(routes).Move(Routes.User, copy, CopyStates.Up, "https://try.example.ts.net", null, Ct));
     }
+
+    private const string MoreTimePath = "/devflow/api/copy/more-time";
+
+    /// <summary>"Keep it two more hours", as the page sends it.</summary>
+    private static Task<HttpContext> MoreTime(Routes routes) =>
+        routes.App.Send("POST", MoreTimePath, Contract.Token, ("Origin", "https://platform.test"));
+
+    private static DateTimeOffset At(System.Text.Json.Nodes.JsonNode? node) =>
+        DateTimeOffset.Parse((string)node!, System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The user's copy, read from the store, since the clock moved past their token.</summary>
     private static async Task<Copy> Stored(Routes routes) => (await Store(routes).Read(Routes.User, Ct))!;

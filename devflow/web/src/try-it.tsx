@@ -39,6 +39,9 @@ export type TryApi = {
 	askForCopy: (project: string, number: number) => Promise<void>;
 	/** Closes the caller's copy. */
 	closeCopy: () => Promise<void>;
+	/** Keeps the caller's copy open two more hours, never past eight after
+	 * it was up. */
+	giveMoreTime: () => Promise<void>;
 };
 
 /** How often the page reads the feature again while a copy is under way. */
@@ -80,6 +83,29 @@ export const WHAT_IT_IS = "Open this feature as it is now, with made up data.";
 export const FIRST_START =
 	"The first start takes a while; the next ones are faster.";
 export const CLOSED = "Closed. Nothing in it was kept.";
+export const MORE_TIME = "Keep it two more hours";
+
+/** How long before its end the card says the copy is closing. */
+export const CLOSING_SOON_MS = 15 * 60_000;
+
+/** Whether the copy that is up closes within CLOSING_SOON_MS of `at`. */
+export function closingSoon(
+	copy: Pick<Copy, "state" | "close_at"> | null | undefined,
+	at: number,
+): boolean {
+	if (copy?.state !== "up" || !copy.close_at) return false;
+	return Date.parse(copy.close_at) - at <= CLOSING_SOON_MS;
+}
+
+/** Whether its end can still be moved: it is up and closes before the latest
+ * it may. */
+export function moreTimeOffered(
+	copy: Pick<Copy, "state" | "close_at" | "latest_close_at"> | null | undefined,
+): boolean {
+	if (copy?.state !== "up" || !copy.close_at || !copy.latest_close_at)
+		return false;
+	return Date.parse(copy.close_at) < Date.parse(copy.latest_close_at);
+}
 
 /** Where the copy is, in the card's words. */
 export function tryState(
@@ -207,10 +233,16 @@ export function TryIt({
 	const [confirming, setConfirming] = useState(false);
 	const copy = tried.copy ?? null;
 	const state = tryState(copy);
-	const { word, tone } = TRY_WORDS[state];
+	const soon = closingSoon(copy, now());
+	// From fifteen minutes before its end it says so in the needs you colours,
+	// on the card only: it is no item under Needs you and in no count.
+	const { word, tone } = soon
+		? { word: "Closing soon", tone: "needs-you" as const }
+		: TRY_WORDS[state];
 	const doing = acting.doing(TRYING);
 	const asking = pressed(doing, "ask");
 	const closing = pressed(doing, "close");
+	const keeping = pressed(doing, "more");
 
 	const ask = () =>
 		acting.act(TRYING, {
@@ -253,6 +285,29 @@ export function TryIt({
 			{label}
 		</Button>
 	);
+	const more = () =>
+		acting.act(TRYING, {
+			what: "more",
+			number: of.number,
+			words: "Keeping…",
+			request: () => api.giveMoreTime(),
+			shows: (read) => {
+				const next = read.try?.copy;
+				return !next || next.close_at !== copy?.close_at;
+			},
+			toast: `Two more hours for ${of.title}`,
+		});
+	const moreButton = moreTimeOffered(copy) ? (
+		<Button
+			kind="secondary"
+			busy={keeping.busy}
+			busyLabel={keeping.busyLabel}
+			disabled={keeping.locked}
+			onClick={() => void more()}
+		>
+			{MORE_TIME}
+		</Button>
+	) : null;
 	const closeButton = (
 		<Button
 			kind="secondary"
@@ -299,8 +354,14 @@ export function TryIt({
 					</>
 				) : state === "up" && copy ? (
 					<>
+						{soon && copy.close_at ? (
+							<ClosingSoon closeAt={copy.close_at} now={now} />
+						) : null}
 						<Up of={of} copy={copy} clipboard={clipboard} now={now} />
-						<div className={own.actions}>{closeButton}</div>
+						<div className={own.actions}>
+							{moreButton}
+							{closeButton}
+						</div>
 					</>
 				) : copy ? (
 					<>
@@ -316,6 +377,7 @@ export function TryIt({
 				) : null}
 				<SaidLine said={acting.said(TRYING, "ask")} />
 				<SaidLine said={acting.said(TRYING, "close")} />
+				<SaidLine said={acting.said(TRYING, "more")} />
 			</div>
 			<Dialog
 				open={confirming}
@@ -422,6 +484,19 @@ function CopyLog({
 			hide="Hide the log"
 			always
 		/>
+	);
+}
+
+/** That it closes soon, and when, in the needs you colours. */
+function ClosingSoon({ closeAt, now }: { closeAt: string; now: () => number }) {
+	const left = Date.parse(closeAt) - now();
+	const minutes = Math.ceil(left / 60_000);
+	const when = minutes <= 1 ? "in less than a minute" : `in ${minutes} min`;
+	return (
+		<p className={own.soon}>
+			It closes by itself {when}, at{" "}
+			<time dateTime={closeAt}>{CLOCK.format(new Date(closeAt))}</time>.
+		</p>
 	);
 }
 

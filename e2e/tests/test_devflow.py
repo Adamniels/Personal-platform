@@ -11655,6 +11655,72 @@ def test_a_start_that_failed_shows_why(
     assert again["state"] == "waiting"
 
 
+def _copy_up(page: Page, base_url: str, project: str, **fields) -> Locator:
+    """Asks for a copy of feature 60 from its page and takes it up through the
+    fake, once the toast of asking is gone. The card "Try it"."""
+    page.goto(f"/devflow/projects/{project}/features/60")
+    card = _try_card(page)
+    card.get_by_role("button", name="Try it").click()
+    expect(card.get_by_text("Waiting for a worker", exact=True)).to_be_visible()
+    expect(page.get_by_text("Trying The feature's branch", exact=True)).to_be_hidden(
+        timeout=15_000
+    )
+    _move_copy(page, base_url, "building")
+    _move_copy(page, base_url, "starting")
+    _move_copy(page, base_url, "up", address=TRY_ADDRESS, **fields)
+    expect(card.get_by_role("link", name="Open The feature's branch")).to_be_visible(
+        timeout=10_000
+    )
+    return card
+
+
+def test_more_time_is_given(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project = _tryable_feature(page, base_url, devflow_world)
+    # Up an hour and fifty minutes ago, so it closes by itself in ten.
+    card = _copy_up(page, base_url, project, up_minutes_ago=110)
+
+    # From fifteen minutes before its end the card says so, in the needs you
+    # colours, and nothing under Needs you counts it.
+    expect(card.get_by_text("Closing soon", exact=True)).to_be_visible()
+    soon = card.get_by_text(re.compile(r"^It closes by itself in (10|9) min, at"))
+    expect(soon).to_be_visible()
+    expect(soon).to_contain_text(re.compile(r"at \d\d:\d\d\.$"))
+    _look(page, "try-closing-soon")
+    copy = page.request.get("/devflow/api/copy").json()
+    up_at = datetime.fromisoformat(copy["up_at"])
+    assert datetime.fromisoformat(copy["latest_close_at"]) == up_at + timedelta(hours=8)
+
+    # Kept two more hours: its end moves, and it no longer says it closes soon.
+    card.get_by_role("button", name="Keep it two more hours").click()
+    expect(
+        page.get_by_text("Two more hours for The feature's branch", exact=True)
+    ).to_be_visible()
+    expect(soon).to_be_hidden()
+    expect(card.get_by_text("Up", exact=True)).to_be_visible()
+    copy = page.request.get("/devflow/api/copy").json()
+    assert datetime.fromisoformat(copy["close_at"]) == up_at + timedelta(hours=4)
+
+    # Twice more, and it closes eight hours after it was up, never later: there
+    # is no more time to give.
+    for hours in (6, 8):
+        card.get_by_role("button", name="Keep it two more hours").click()
+        for _ in range(50):
+            close_at = page.request.get("/devflow/api/copy").json()["close_at"]
+            if datetime.fromisoformat(close_at) == up_at + timedelta(hours=hours):
+                break
+            page.wait_for_timeout(200)
+        assert datetime.fromisoformat(close_at) == up_at + timedelta(hours=hours)
+    expect(card.get_by_role("button", name="Keep it two more hours")).to_have_count(0)
+    expect(card.get_by_role("button", name="Close it")).to_be_visible()
+    refused = page.request.post(
+        "/devflow/api/copy/more-time", headers={"Origin": base_url}
+    )
+    assert refused.status == 409, refused.text()
+
+
 def test_everything_works_at_phone_width(
     page: Page, invite_code: str, base_url: str, devflow_world
 ):
