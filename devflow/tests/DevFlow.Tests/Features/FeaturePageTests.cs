@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 
 using Dapper;
 
+using DevFlow.Features;
 using DevFlow.Tests.Jobs;
 using DevFlow.Tests.PullRequests;
 
@@ -227,5 +228,86 @@ public sealed class FeaturePageTests
         Assert.True(JsonNode.DeepEquals(
             JsonNode.Parse("""[{"number": 15, "title": "Tell the family", "done": true}, {"number": 16, "title": "Try it on the phone", "done": false}]"""),
             merged!["owner_steps"]), merged!["owner_steps"]!.ToJsonString());
+    }
+
+    /// <summary>A fix whose report holds only its own new decision for the owner hides none of the
+    /// build's: the feature's story, the waiting list and its count, and the merge's unanswered all
+    /// hold the build's decision and the fix's, in the order they first appeared.</summary>
+    [Fact]
+    public async Task ADecisionOfTheBuildStaysAfterAFixThatDoesNotRepeatIt()
+    {
+        await using var jobs = await Feature();
+        await Landed(jobs);
+        var build = (await jobs.Runs()).Single(run => run.CardNumber == First && run.Kind == "build");
+        var (_, before) = await Built.Get(jobs, "/devflow/api/waiting");
+
+        var fix = await FixDeciding(jobs, 1, Decided("Keep the order of the sub-issues", forOwner: false), Decided("Count only the open habits", "Count every habit", "The closed ones are done"));
+
+        var (_, story) = await Built.Get(jobs, PathOf(jobs.Project));
+        var decisions = story!["cards"]![0]!["decisions"]!.AsArray();
+        Assert.Equal(
+            [(build.Id, 1, "Show it on every list"), (fix, 1, "Count only the open habits")],
+            decisions.Select(each => (Guid.Parse((string)each!["run_id"]!), (int)each["position"]!, (string)each["chosen"]!)));
+        Assert.All(decisions, each => Assert.Null(each!["answer"]));
+        Assert.Equal(("Count every habit", "The closed ones are done"), ((string)decisions[1]!["alternative"]!, (string)decisions[1]!["why"]!));
+
+        // "Needs you" lists both, and counts the one more.
+        var (_, after) = await Built.Get(jobs, "/devflow/api/waiting");
+        Assert.Equal(
+            [(build.Id, 1), (fix, 1)],
+            after!["feature_decisions"]!.AsArray().Select(each => (Guid.Parse((string)each!["run_id"]!), (int)each["position"]!)));
+        Assert.Equal((int)before!["count"]! + 1, (int)after["count"]!);
+
+        // Merging confirms both.
+        var read = await FeatureStory.Of(jobs.Routes.Door, User, jobs.Project, Parent, Ct);
+        Assert.Equal(2, FeatureMergeConfirmation.Of(read!, "main", 52, "https://github.com/Adamniels/Personal-platform/pull/52", "abc").Unanswered);
+    }
+
+    /// <summary>The same choice in the build and the fix, differing in case and surrounding space,
+    /// is one decision, with the fix's words, run and position.</summary>
+    [Fact]
+    public async Task ADecisionMadeAgainIsShownOnce()
+    {
+        await using var jobs = await Feature();
+        await Landed(jobs);
+
+        var fix = await FixDeciding(jobs, 1, Decided("  show it on EVERY list ", "Only on the habits list", "Every list shares one component", "Should each list say when it is empty?"));
+
+        var (_, story) = await Built.Get(jobs, PathOf(jobs.Project));
+        var decision = Assert.Single(story!["cards"]![0]!["decisions"]!.AsArray())!;
+        Assert.Equal(fix, Guid.Parse((string)decision["run_id"]!));
+        Assert.Equal(0, (int)decision["position"]!);
+        Assert.Equal(
+            ("Should each list say when it is empty?", "show it on EVERY list", "Only on the habits list", "Every list shares one component"),
+            ((string)decision["question"]!, (string)decision["chosen"]!, (string)decision["alternative"]!, (string)decision["why"]!));
+        var (_, waiting) = await Built.Get(jobs, "/devflow/api/waiting");
+        Assert.Equal(fix, Guid.Parse((string)Assert.Single(waiting!["feature_decisions"]!.AsArray())!["run_id"]!));
+    }
+
+    /// <summary>A feature merged before a build's decision was shown, as before every report was
+    /// read, asks for none again: the decision its fix did not repeat reads as confirmed by the merge,
+    /// and answering it keeps nothing.</summary>
+    [Fact]
+    public async Task ADecisionOfAMergedFeatureIsNotAskedAgain()
+    {
+        await using var jobs = await Feature();
+        await Landed(jobs);
+        var fix = await FixDeciding(jobs, 1, Decided("Count only the open habits"));
+        await using (var admin = await jobs.Routes.Database.OpenAdmin(Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                "UPDATE features SET state = 'merged', merged_at = now() WHERE project_id = @project AND number = @number",
+                new { project = jobs.Project, number = Parent },
+                cancellationToken: Ct));
+        }
+
+        var (_, story) = await Built.Get(jobs, PathOf(jobs.Project));
+        var decisions = story!["cards"]![0]!["decisions"]!.AsArray();
+        Assert.Equal(2, decisions.Count);
+        Assert.All(decisions, each => Assert.Equal("merged", (string)each!["answer"]!["answer"]!));
+        var answered = await jobs.Routes.App.SendJson("POST", FinePath(jobs.Project, fix, 0), Contract.Token, "{}");
+        Assert.Equal(StatusCodes.Status200OK, answered.Response.StatusCode);
+        Assert.Equal("merged", (string)JsonNode.Parse(await Harness.Body(answered))!["answer"]!);
+        Assert.Empty(await Answers(jobs));
     }
 }

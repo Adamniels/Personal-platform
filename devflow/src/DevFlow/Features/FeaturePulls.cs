@@ -78,9 +78,10 @@ public static class FeaturePulls
             return;
         }
 
-        foreach (var card in story.Cards)
+        // Every decision its page showed open, read as stored, since the page now shows them merged.
+        foreach (var decision in await Decisions.DecisionStore.OfCards(transaction, projectId, [.. story.Cards.Select(card => card.Number)], cancellationToken))
         {
-            foreach (var decision in card.Decisions.Where(decision => decision.Answer is null))
+            if (decision.Answer is null)
             {
                 await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                     """
@@ -88,7 +89,7 @@ public static class FeaturePulls
                     VALUES (@projectId, @userId, @card, @run, @position, 'merged', @now)
                     ON CONFLICT (project_id, run_id, position) DO NOTHING
                     """,
-                    new { projectId, userId, card = card.Number, run = decision.RunId, position = decision.Position, now },
+                    new { projectId, userId, card = decision.CardNumber, run = decision.RunId, position = decision.Position, now },
                     transaction,
                     cancellationToken: cancellationToken));
             }

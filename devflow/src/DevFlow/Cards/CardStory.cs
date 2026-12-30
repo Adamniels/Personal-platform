@@ -200,6 +200,10 @@ public sealed record CardReply(string? To, string? About, string Answer);
 /// there was none.</param>
 /// <param name="CiFailures">Why CI failed for good on each of its heads whose failed jobs' logs
 /// Dev flow read, oldest first; empty when there was none.</param>
+/// <param name="OwnerDecisions">The decisions for the owner of every report of its builds and fixes
+/// that succeeded, once each by what was chosen, in the order they first appeared, as its feature's
+/// page shows them, see <see cref="Decisions.DecisionStore.OfCards"/>; its <paramref name="Report"/>
+/// shows the latest report's others.</param>
 /// <param name="RunNow">What its page says of "Run now anyway", see "Schedules" under "Jobs" in
 /// devflow/README.md; null only for a card that is gone.</param>
 /// <param name="ReportRunId">The run whose report <paramref name="Report"/> is, which names each of
@@ -224,6 +228,7 @@ public sealed record CardStoryView(
     IReadOnlyList<Readings.CardReadingView> EarlierReadings,
     IReadOnlyList<CardCiRerun> CiReruns,
     IReadOnlyList<CardCiFailure> CiFailures,
+    IReadOnlyList<Features.FeatureDecision> OwnerDecisions,
     Jobs.RunNowState? RunNow = null,
     Guid? ReportRunId = null);
 
@@ -341,6 +346,7 @@ public static class CardStory
                 await CiReruns(transaction, projectId, Merging.CiRerunOf.Card(number), cancellationToken),
                 // The head merging names, as "Needs you" names it, until the card is done.
                 await CardCiFailures.Of(transaction, projectId, Merging.CiRerunOf.Card(number), card.State == "done" ? null : card.MergeableCommit ?? head, cancellationToken),
+                Features.FeatureStory.Decisions(await Decisions.DecisionStore.OfCards(transaction, projectId, [number], cancellationToken), reviews),
                 await Jobs.RunNowStore.StateIn(transaction, projectId, Jobs.RunNowOf.Card, number, now, cancellationToken),
                 reported.Report is null ? null : reported.Run.Id);
         }, cancellationToken);

@@ -119,6 +119,18 @@ function story(overrides: Partial<CardStory> = {}): CardStory {
 		earlier_readings: [],
 		run_now: { outside_schedule: false, something_to_run: false, on: false },
 		report_run_id: "01a3185c-5000-7000-8000-000000000001",
+		owner_decisions: [
+			{
+				run_id: "01a3185c-5000-7000-8000-000000000001",
+				position: 0,
+				question: "Does the empty state show on every list?",
+				chosen: "Show it on every list",
+				alternative: "Only on habits",
+				why: "The lists look the same",
+				reviewer_view: null,
+				answer: null,
+			},
+		],
 		...overrides,
 	};
 }
@@ -843,6 +855,48 @@ describe("a card that needs the owner acts as its item does", () => {
 			expect(screen.queryByRole("article", { name: "What now?" })).toBeNull(),
 		);
 		expect(screen.getAllByText("Queued").length).toBeGreaterThan(0);
+	});
+
+	test("a decision for him of an earlier report stays beside the latest report's, each opening its page", async () => {
+		const build = "01a3185c-5000-7000-8000-00000000000b";
+		open(
+			page(),
+			story({
+				state: "done",
+				feature: { number: 10, title: "Habits" },
+				owner_decisions: [
+					{
+						run_id: build,
+						position: 1,
+						question: "Should the count leave out closed habits?",
+						chosen: "Count only the open habits",
+						alternative: "Count every habit",
+						why: "The closed ones are done",
+						reviewer_view: null,
+						answer: null,
+					},
+					...story().owner_decisions,
+				],
+			}),
+		);
+		const did = await screen.findByRole("article", {
+			name: "What the agent did",
+		});
+		expect(did.textContent).toContain("2 for you · 1 more");
+		expect(
+			within(did)
+				.getByRole("link", {
+					name: "Should the count leave out closed habits?",
+				})
+				.getAttribute("href"),
+		).toBe(`/devflow?item=decision/${PROJECT}/4/${build}/1`);
+		expect(
+			within(did)
+				.getByRole("link", { name: "Does the empty state show on every list?" })
+				.getAttribute("href"),
+		).toBe(
+			`/devflow?item=decision/${PROJECT}/4/01a3185c-5000-7000-8000-000000000001/0`,
+		);
 	});
 
 	test("what is asked of him is said by the state, and a decision for him opens its page", async () => {

@@ -183,7 +183,7 @@ public sealed class DevflowBoardToolTests
                 ["reason"] = "Check failed",
                 ["fix_rounds"] = 1,
                 ["tokens"] = 100,
-                ["decisions"] = new JsonArray(new JsonObject { ["chosen"] = "A", ["alternative"] = "B", ["why"] = "C", ["reviewer_view"] = null, ["answer"] = null }),
+                ["decisions"] = new JsonArray(new JsonObject { ["run_id"] = "01a3185c-5000-7000-8000-000000000001", ["position"] = 0, ["chosen"] = "A", ["alternative"] = "B", ["why"] = "C", ["reviewer_view"] = null, ["answer"] = null }),
                 ["sent_back"] = null,
             }),
             ["runs"] = new JsonArray(),
@@ -201,13 +201,76 @@ public sealed class DevflowBoardToolTests
         Assert.StartsWith("Feature #656 \"Access for Claude and other agents\" of Adamniels/Personal-platform.", text, StringComparison.Ordinal);
         Assert.Contains("State: Building.", text, StringComparison.Ordinal);
         Assert.Contains("- #667 \"Claude reads Dev flow's board\": Stopped, why: \"Check failed\".", text, StringComparison.Ordinal);
-        Assert.Contains("A decision marked for the owner, not answered yet: chose \"A\" over \"B\", because \"C\".", text, StringComparison.Ordinal);
+        Assert.Contains("A decision marked for the owner, run 01a3185c-5000-7000-8000-000000000001 position 0, not answered yet: chose \"A\" over \"B\", because \"C\".", text, StringComparison.Ordinal);
         Assert.Contains("No run yet.", text, StringComparison.Ordinal);
 
         var missing = await Error(client, "devflow_card", new() { ["number"] = 9 });
         Assert.Contains("Adamniels/Personal-platform has no card or feature #9 in Dev flow.", missing, StringComparison.Ordinal);
         var unknown = await Error(client, "devflow_card", new() { ["number"] = 9, ["project"] = "habits" });
         Assert.Contains("no project of the owner's named \"habits\"; the projects are Adamniels/Personal-platform", unknown, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Devflow_card_gives_a_decisions_run_and_position()
+    {
+        var devflow = new FakeDevflow();
+        devflow.Routes[FakeDevflow.Project("/features/656")] = new JsonObject
+        {
+            ["number"] = 656,
+            ["title"] = "Access for Claude and other agents",
+            ["web_url"] = "https://github.com/Adamniels/Personal-platform/issues/656",
+            ["state"] = "building",
+            ["reason"] = null,
+            ["branch"] = null,
+            ["pull_request"] = null,
+            ["cards"] = new JsonArray(new JsonObject
+            {
+                ["number"] = 667,
+                ["title"] = "Claude reads Dev flow's board",
+                ["state"] = "done",
+                ["reason"] = null,
+                ["fix_rounds"] = 1,
+                ["tokens"] = 100,
+                // The build's decision, answered, and the fix's, which its report alone holds.
+                ["decisions"] = new JsonArray(
+                    new JsonObject
+                    {
+                        ["run_id"] = "01a3185c-5000-7000-8000-00000000000b",
+                        ["position"] = 1,
+                        ["question"] = "Should it page?",
+                        ["chosen"] = "Page",
+                        ["alternative"] = "All at once",
+                        ["why"] = "Logs are long",
+                        ["reviewer_view"] = null,
+                        ["answer"] = new JsonObject { ["answer"] = "fine", ["answered_at"] = "2026-12-20T10:00:00Z" },
+                    },
+                    new JsonObject
+                    {
+                        ["run_id"] = "01a3185c-5000-7000-8000-00000000000f",
+                        ["position"] = 0,
+                        ["question"] = "Should it count?",
+                        ["chosen"] = "Count",
+                        ["alternative"] = "Do not",
+                        ["why"] = "It helps",
+                        ["reviewer_view"] = null,
+                        ["answer"] = null,
+                    }),
+                ["sent_back"] = null,
+            }),
+            ["runs"] = new JsonArray(),
+            ["reviews"] = new JsonArray(),
+            ["rounds"] = new JsonArray(),
+            ["merge"] = null,
+            ["stopped_by_owner"] = false,
+            ["ci_failures"] = new JsonArray(),
+        };
+        await using var agents = await Harness.Start(devflow: devflow);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Read));
+
+        var text = await Text(client, "devflow_card", new() { ["number"] = 656 });
+
+        Assert.Contains("A decision marked for the owner, run 01a3185c-5000-7000-8000-00000000000b position 1, answered fine on ", text, StringComparison.Ordinal);
+        Assert.Contains("A decision marked for the owner, run 01a3185c-5000-7000-8000-00000000000f position 0, not answered yet, asked as \"Should it count?\": chose \"Count\"", text, StringComparison.Ordinal);
     }
 
     [Fact]

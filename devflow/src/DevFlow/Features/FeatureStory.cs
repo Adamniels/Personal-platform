@@ -3,6 +3,7 @@ using System.Text.Json;
 using Dapper;
 
 using DevFlow.Cards;
+using DevFlow.Decisions;
 using DevFlow.Jobs;
 using DevFlow.Protocol;
 using DevFlow.Reviews;
@@ -25,9 +26,11 @@ public sealed record FeatureBranch(string Name, string? Commit);
 /// <param name="AnsweredAt">When it was first given.</param>
 public sealed record DecisionAnswer(string Answer, DateTimeOffset AnsweredAt);
 
-/// <summary>A decision a card's latest report marked for the owner, as the feature's page shows it.
-/// Every text is the agent's or the reviewer's and shown as text.</summary>
-/// <param name="RunId">The run whose report it is, among the card's runs.</param>
+/// <summary>A decision a report of a card's builds and fixes that succeeded marked for the owner,
+/// once by what was chosen, as the feature's page shows it. Every text is the agent's or the
+/// reviewer's and shown as text.</summary>
+/// <param name="RunId">The newest run whose report made it, among the card's runs, which names it
+/// to be answered.</param>
 /// <param name="Position">Its place among that report's decisions, from 0, the one marked or
 /// not.</param>
 /// <param name="Question">The decision asked as a question, which heads it; null in a report stored
@@ -67,8 +70,8 @@ public sealed record CardSentBack(int Times, CardPullRequest PullRequest, IReadO
 /// <param name="Screenshots">The pictures of its head commit, as its own page has them, read
 /// through <c>getCardScreenshot</c>; null when its newest build or fix that succeeded tried
 /// none.</param>
-/// <param name="Decisions">The decisions its latest report marked for the owner, in the report's
-/// order.</param>
+/// <param name="Decisions">The decisions every report of its builds and fixes that succeeded
+/// marked for the owner, once each by what was chosen, in the order they first appeared.</param>
 /// <param name="CanSendBack">Whether it can be sent back now: it landed in the feature's branch, and
 /// the feature is neither merged nor closed, by <see cref="SendingBack.Sendable"/>.</param>
 /// <param name="SentBack">Its last send back, null when it was never sent back.</param>
@@ -196,7 +199,7 @@ public static class FeatureStory
         var feature = await transaction.Connection!.QuerySingleOrDefaultAsync<FeatureRow>(new CommandDefinition(
             $"""
             SELECT f.id AS Id, f.number AS Number, f.title AS Title, f.web_url AS WebUrl, f.state AS State, f.reason AS Reason,
-                   f.stopped_by_owner_at IS NOT NULL AS StoppedByOwner,
+                   f.stopped_by_owner_at IS NOT NULL AS StoppedByOwner, CASE WHEN f.state = 'merged' THEN coalesce(f.merged_at, f.changed_at) END AS MergedAt,
                    CASE WHEN f.branch_base_commit IS NULL THEN NULL ELSE f.branch END AS Branch,
                    coalesce(b.last_commit, f.branch_base_commit) AS BranchCommit,
                    f.pull_request_number AS PullRequestNumber, f.pull_request_url AS PullRequestUrl, f.fix_round AS FixRounds,
@@ -239,15 +242,11 @@ public static class FeatureStory
             new { projectId, numbers },
             transaction,
             cancellationToken: cancellationToken))).ToLookup(run => run.CardNumber);
-        var answers = (await transaction.Connection!.QueryAsync<AnswerRow>(new CommandDefinition(
-            """
-            SELECT run_id AS RunId, position AS Position, answer AS Answer, answered_at AS AnsweredAt
-            FROM decision_answers WHERE project_id = @projectId AND card_number = ANY (@numbers)
-            """,
-            new { projectId, numbers },
-            transaction,
-            cancellationToken: cancellationToken))).ToDictionary(answer => (answer.RunId, answer.Position));
+        var marked = (await DecisionStore.OfCards(transaction, projectId, numbers, cancellationToken)).ToLookup(decision => decision.CardNumber);
 
+        // Merging the feature confirmed every decision not answered, a decision of an older report
+        // shown only since among them, so none of a merged feature is asked again.
+        var confirmed = feature.MergedAt is { } mergedAt ? new DecisionAnswer("merged", new DateTimeOffset(DateTime.SpecifyKind(mergedAt, DateTimeKind.Utc))) : null;
         var shown = new List<FeatureCard>(cards.Count);
         foreach (var card in cards)
         {
@@ -264,7 +263,7 @@ public static class FeatureStory
                 ofCard.Sum(run => run.Tokens),
                 ofCard.Sum(run => run.CacheReads),
                 CardScreenshots.Of(built?.HeadCommit, built?.Screenshots, built?.ScreenshotsNote),
-                Decisions(ofCard, reviews, answers),
+                Decisions(marked[card.Number], reviews, confirmed),
                 card.CanSendBack,
                 card is { SentBacks: > 0, SentBackFrom: { } from, SentBackFromUrl: { } fromUrl }
                     ? new CardSentBack(card.SentBacks, new CardPullRequest(from, fromUrl), JsonSerializer.Deserialize<List<string>>(card.SentBackComments ?? "[]") ?? [])
@@ -376,49 +375,36 @@ public static class FeatureStory
                 cancellationToken: cancellationToken))).ToDictionary(merge => merge.Commit, merge => merge.Parent, StringComparer.Ordinal);
 
     /// <summary>
-    /// The decisions marked for the owner in the card's latest report, the newest build's or fix's
-    /// that reads, as the card's page shows it, see <see cref="CardStory.Read"/>; each with
-    /// the view on it of the newest review of the commit that run left, matched by what was chosen
-    /// whatever its case and surrounding space, as a merge's decisions are, and the answer kept for
-    /// it by that run and its place in the report.
+    /// The decisions marked for the owner in every report of the card's builds and fixes that
+    /// succeeded, once each by what was chosen, as <see cref="DecisionStore.OfCards"/>
+    /// reads them, the merge check's rule, so a fix whose report does not repeat a build's decision
+    /// hides none; each named by the newest run that made it and its place in that report, with the
+    /// view on it of the newest review of the commit that run left, matched by what was chosen
+    /// whatever its case and surrounding space, as a merge's decisions are, and the answer that
+    /// holds for it, or <paramref name="confirmed"/> for one with none.
     /// </summary>
-    private static List<FeatureDecision> Decisions(
-        IReadOnlyList<RunRow> runs, IReadOnlyList<KeptReview> reviews, IReadOnlyDictionary<(Guid, int), AnswerRow> answers)
-    {
-        var latest = runs.Where(run => run.Kind is Job.Build or Job.Fix)
-            .Select(run => (Run: run, Report: CardStory.Read(run.Report)))
-            .FirstOrDefault(each => each.Report is not null);
-        if (latest.Report is not { } report)
+    internal static List<FeatureDecision> Decisions(IEnumerable<OwnerDecision> marked, IReadOnlyList<KeptReview> reviews, DecisionAnswer? confirmed = null) =>
+        [.. marked.Select(decision =>
         {
-            return [];
-        }
-
-        var review = latest.Run.HeadCommit is { } commit ? reviews.FirstOrDefault(each => each.Commit == commit) : null;
-        return [.. report.Decisions
-            .Select((decision, position) => (Decision: decision, Position: position))
-            .Where(each => each.Decision.ForOwner)
-            .Select(each => new FeatureDecision(
-                latest.Run.Id,
-                each.Position,
-                each.Decision.Question,
-                each.Decision.Chosen,
-                each.Decision.Alternative,
-                each.Decision.Why,
-                review?.Verdict.ForOwner.FirstOrDefault(view => SameDecision(view.Decision, each.Decision.Chosen))?.View is { } view
+            var review = decision.HeadCommit is { } commit ? reviews.FirstOrDefault(each => each.Commit == commit) : null;
+            return new FeatureDecision(
+                decision.RunId,
+                decision.Position,
+                decision.Question,
+                decision.Chosen,
+                decision.Alternative,
+                decision.Why,
+                review?.Verdict.ForOwner.FirstOrDefault(view => SameDecision(view.Decision, decision.Chosen))?.View is { } view
                     && !string.IsNullOrWhiteSpace(view) ? view : null,
-                answers.TryGetValue((latest.Run.Id, each.Position), out var answer)
-                    ? new DecisionAnswer(answer.Answer, new DateTimeOffset(DateTime.SpecifyKind(answer.AnsweredAt, DateTimeKind.Utc)))
-                    : null))];
-    }
+                decision is { Answer: { } answer, AnsweredAt: { } at } ? new DecisionAnswer(answer, at) : confirmed);
+        })];
 
     private static bool SameDecision(string one, string other) =>
         string.Equals(one.Trim(), other.Trim(), StringComparison.OrdinalIgnoreCase);
 
     private sealed record FeatureRow(
-        Guid Id, int Number, string Title, string WebUrl, string State, string? Reason, bool StoppedByOwner, string? Branch, string? BranchCommit, int? PullRequestNumber, string? PullRequestUrl, int FixRounds,
+        Guid Id, int Number, string Title, string WebUrl, string State, string? Reason, bool StoppedByOwner, DateTime? MergedAt, string? Branch, string? BranchCommit, int? PullRequestNumber, string? PullRequestUrl, int FixRounds,
         string? MergeInto, string? Head, string Repository, string? DefaultBranch);
-
-    private sealed record AnswerRow(Guid RunId, int Position, string Answer, DateTime AnsweredAt);
 
     private sealed record CardRow(
         int Number, string Title, string WebUrl, string State, string? Reason, int FixRounds, bool CanSendBack, int SentBacks, int? SentBackFrom, string? SentBackFromUrl, string? SentBackComments);

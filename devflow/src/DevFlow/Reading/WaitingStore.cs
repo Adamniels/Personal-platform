@@ -314,8 +314,8 @@ public sealed record FeatureItemReview(string Verdict, string Summary, int Block
 /// <param name="PullRequestNumber">The feature's pull request's number, null before it is opened.</param>
 /// <param name="PullRequestUrl">Where it is on the code host, null before it is opened.</param>
 /// <param name="Review">Its latest review, null before any.</param>
-/// <param name="Unanswered">How many decisions its cards' latest reports marked for the owner he has
-/// not answered on its page.</param>
+/// <param name="Unanswered">How many of the decisions its cards marked for the owner, in every report
+/// of their builds and fixes that succeeded, he has not answered on its page.</param>
 /// <param name="ChangedAt">When it came to be where it is.</param>
 /// <param name="Merge">"Merge into &lt;default&gt;" when it is offered for merging, as on its page;
 /// null when it is not.</param>
