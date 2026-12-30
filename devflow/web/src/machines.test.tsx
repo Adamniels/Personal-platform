@@ -121,6 +121,7 @@ function open(path: string, machinesApi: MachinesApi) {
 				loadRunning: () => new Promise(() => {}),
 				stopRun: () => Promise.resolve(),
 				runNow: () => Promise.resolve(),
+				closeCopy: () => Promise.resolve(),
 				openEvents: fakeEvents().open,
 			}}
 			pauses={{

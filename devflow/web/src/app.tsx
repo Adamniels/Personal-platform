@@ -548,6 +548,9 @@ const runningApi: RunningApi = {
 		);
 	},
 	openEvents,
+	closeCopy: async () => {
+		await client.send("DELETE", "/copy");
+	},
 };
 
 /** Acting on what waits, through Dev flow's API, as the caller. */

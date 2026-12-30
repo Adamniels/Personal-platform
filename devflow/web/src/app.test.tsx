@@ -129,6 +129,7 @@ function openAt(path: string, pauses: PausesApi = RUNS) {
 				loadRunning: () => new Promise(() => {}),
 				stopRun: () => Promise.resolve(),
 				runNow: () => Promise.resolve(),
+				closeCopy: () => Promise.resolve(),
 				openEvents: () => ({
 					addEventListener: () => {},
 					close: () => {},

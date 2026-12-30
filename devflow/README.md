@@ -1016,8 +1016,17 @@ way of the owner's projects, oldest first, from `GET /devflow/api/running`, see 
 The menu's row carries the number of busy workers, "Running now 2", and none when no worker is
 busy; the list is read as the page loads and every minute for that count, and while the page
 shows, its stream, `GET /devflow/api/running/events`, keeps it current. The stream's list wins over
-a read that was under way when it came: the read is cancelled and its older answer never shown. A
-run is an `article` named by what it runs, `#51 Share a plan by link`, in the Card rule of
+a read that was under way when it came: the read is cancelled and its older answer never shown.
+
+The owner's copy of a feature, while it has not ended, is a row of its own above the runs, from
+the list's `copy`, see "Trying a feature": an `article` "You are trying <feature>", the project's
+name under it, where it is in words, "Waiting", "Building", "Starting" or "Up", "Open <feature>"
+in a new tab once it is up at an address of the owner's Tailscale network, "Open the feature", its
+page, where the card "Try it" shows how far it has come, and "Close it", `DELETE
+/devflow/api/copy`, which reads the list again. A copy is no work: it is counted in no busy worker,
+so neither the menu's number nor "Nothing is running" counts it, and its run is no panel.
+
+A run is an `article` named by what it runs, `#51 Share a plan by link`, in the Card rule of
 `design/DESIGN.md`:
 
 - its title, the card's or the feature's number in the mono font and its title, or "Setting up"
