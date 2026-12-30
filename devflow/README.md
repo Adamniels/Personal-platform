@@ -4482,7 +4482,15 @@ only while the card still waits for it, where the trial holds it and the run its
 recheck; one that moved on, closed, merged, unlabelled or stopped, stays where it is, and a lost trial
 of it is not asked for again. A conflict is not tried, since
 its worker pushes the merge only once its own check passed. The card's page and its pull request say
-"Checked on its own recipe". Tests: `tests/DevFlow.Tests/Trials/CardTrialTests.cs`.
+"Checked on its own recipe". The card's check names its trial once the trial ended: the trial's
+own run, of kind `trial`, whose whole log `GET /devflow/api/projects/{id}/runs/{run}/log` reads as
+any run's, how the trial ended, `passed`, `failed` or `lost`, and its exit code and the last 200
+lines it stored, nothing new kept. A trial whose image did not build, or whose worker never took
+its check, has no run and no log: its check shows no exit code and the trial's stored output, the
+build's or why it was lost. The card's page opens that log under the check, and `devflow_card`
+says "Checked on its own recipe, trial run <id>" and points at `devflow_run_log` for it, see
+`agents/README.md`. Tests: `tests/DevFlow.Tests/Trials/CardTrialTests.cs` and
+`tests/DevFlow.Tests/Cards/CardStoryTests.cs`.
 
 **Its settings**, from the environment:
 
@@ -6184,9 +6192,13 @@ failure whether it lay in the card, true for `failed_in_card`, `report_invalid`,
 `check_failed` and false for `failed_outside_card` and `lost`, null otherwise, `auth_method`,
 `tokens`, `input_tokens + cache_creation_input_tokens + output_tokens` by `Tokens.Of`, and
 `cache_reads`, beside them and never in them, each null when Claude gave none of their figures,
-`check`, `{"exit_code", "output", "own_recipe"}` or null when it did not run, `own_recipe` true
-when a trial ran it on a worker built from the head's own `.devflow/`, see "A card that changes
-`.devflow/`" under "The worker", and `result` `trying` while that trial runs,
+`check`, `{"exit_code", "output", "failures", "own_recipe", "trial"}` or null when it did not run,
+`own_recipe` true when a trial ran it on a worker built from the head's own `.devflow/`, see "A card
+that changes `.devflow/`" under "The worker", and `result` `trying` while that trial runs; once it
+ended, `trial` is `{"run_id", "state", "has_log"}`, `run_id` the trial's own run, whose log the
+route above reads, null when no worker was handed its check, and `exit_code` is null only then,
+when the trial never ran the check, its `output` what the trial stored; `trial` null for a check
+the run's own worker ran,
 `head_commit`, for a review the commit it reviewed, and `stderr_tail`, for a run that failed the
 last 50 lines of the stderr its worker sent, stored scrubbed as "A project's values" says, so
 nothing is scrubbed again here, empty when it sent none, and null for a run that succeeded or
