@@ -100,7 +100,7 @@ public static class MachineEndpoints
 
         routes.MapPost(MachineApi.SyncPath, (MachineSyncRequest request, HttpContext context, [FromServices] MachineStore store) => Sync(request, context, store, image))
             .MachineRoute("machineSync", "A machine reports what it runs and is told its slots",
-                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false; and slots, how each slot stands on the machine as the program last reconciled it, at most 256, each slot_id, given once, state, starting, building, rebuilding, replacing, running, waiting or failed, and problem, 1 to 500 characters, not only spaces, or null. Stores each reported slot's state and problem when it is one of the machine's, a slot it says nothing of keeping what it had, and another machine's changing nothing. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, but one lent to a copy of a feature, whose place it frees then, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, a copy's try slot among them, by project: id, project_id, project_name, the project's name as containers are named, kind, worker, setup, trial or try, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, the commit of the trial it is for for a trial slot, the copy's commit for a try slot, null for a setup slot, trial, the trial a trial slot is for, the oldest of its project's not ended, null for any other slot and for a trial slot no trial wants, copy, the copy a try slot is for, not ended, null for any other, busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost, and retry, true once after the owner pressed \"Try again\" on the slot, which this sync clears, so the program tries again at once a build or a start that failed. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
+                "listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false; and slots, how each slot stands on the machine as the program last reconciled it, at most 256, each slot_id, given once, state, starting, building, rebuilding, replacing, running, waiting or failed, and problem, 1 to 500 characters, not only spaces, or null, and address, for a try slot, the address of the Tailscale node beside its copy, https:// and a host ending in .ts.net with no port or path, which may be left out or null. Stores each reported slot's state and problem when it is one of the machine's, and an address as where its copy, not ended and with none yet, is opened, which its job waits for, a slot it says nothing of keeping what it had, and another machine's changing nothing. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, but one lent to a copy of a feature, whose place it frees then, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, a copy's try slot among them, by project: id, project_id, project_name, the project's name as containers are named, kind, worker, setup, trial or try, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, the commit of the trial it is for for a trial slot, the copy's commit for a try slot, null for a setup slot, trial, the trial a trial slot is for, the oldest of its project's not ended, null for any other slot and for a trial slot no trial wants, copy, the copy a try slot is for, not ended, null for any other, busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost, and retry, true once after the owner pressed \"Try again\" on the slot, which this sync clears, so the program tries again at once a build or a start that failed. Never another machine's slots. 422 naming a field that is missing or breaks a rule.",
                 StatusCodes.Status422UnprocessableEntity)
             .Produces<MachineSyncAnswer>(StatusCodes.Status200OK);
 
@@ -109,6 +109,17 @@ public static class MachineEndpoints
                 "A new worker key for the slot, dfw_ and the base64url of 32 random bytes, answered this once as key with Cache-Control: no-store, which the machine program hands the worker it starts there through its environment. Dev flow keeps only its SHA-256. It replaces the slot's last key at once, so a worker holding that one is refused from its next request; another slot's key is untouched. The program asks for one each time it starts a worker; for a trial slot, the trial it is for begins building. 409 for a slot of the machine's that is not wanted, since no worker is to start in it; 404 for any other slot, another machine's or another user's among them, the same as for none.",
                 StatusCodes.Status404NotFound, StatusCodes.Status409Conflict)
             .Produces<SlotKeyAnswer>(StatusCodes.Status200OK);
+
+        routes.MapPost(MachineApi.SlotTailscaleRoute, SlotTailscale)
+            .MachineRoute("machineSlotTailscale", "A machine gets the Tailscale key for the node beside a copy",
+                $"For a wanted try slot of the machine's whose copy of a feature has not ended: key, the secret of the owner's Tailscale OAuth client with {Tailscale.TailscaleKeys.NodeOptions} added, so the node stays and needs no approval, and url, where the copy's project answers inside its container, which the node serves on 443; answered with Cache-Control: no-store, and handed by the machine program to the node through the docker process's environment alone. 409 with why, as detail, when the owner has given no key, saying where to give it. 404 for any other slot, one not wanted, of another kind, another machine's or another user's among them, the same as for none.",
+                StatusCodes.Status404NotFound, StatusCodes.Status409Conflict)
+            .Produces<TailscaleKeyAnswer>(StatusCodes.Status200OK);
+
+        routes.MapPost(MachineApi.CopyNodeFailedRoute, CopyNodeFailed)
+            .MachineRoute("machineCopyNodeFailed", "A machine reports that the node beside a copy failed",
+                $"reason, what the Tailscale node beside the copy of a feature came to, in words, with its last lines, 1 to {CopyNodeFailedRequest.MostReason} characters: it exited, Tailscale refusing the key among the reasons, or had no name within two minutes. The copy, while it has not ended, ends failed with it, and gives its place back. 204, also for a copy that had ended already, which keeps how it ended. 404 for a copy that is not on the machine, another machine's and another user's among them, the same as for none. 422 naming reason when it is missing or breaks its rule.",
+                StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity);
 
         routes.MapGet(MachineApi.SlotRecipeRoute, SlotRecipe)
             .MachineRoute("machineSlotRecipe", "A machine fetches the recipe of one of its worker slots",
@@ -248,6 +259,11 @@ public static class MachineEndpoints
             {
                 errors[$"{field}.problem"] = [$"must be text of 1 to {SlotStates.MostProblem} characters, not only spaces, or null"];
             }
+
+            if (report.Address is { } address && !TryAddress.IsOne(address))
+            {
+                errors[$"{field}.address"] = [$"must be https:// and a host ending in {TryAddress.Domain}, with no port or path, or null"];
+            }
         }
     }
 
@@ -271,6 +287,30 @@ public static class MachineEndpoints
         }
 
         return await copies.BuildFailed(context.Machine(), id, output, context.RequestAborted)
+            ? TypedResults.NoContent()
+            : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such copy", detail: "this machine has no such copy");
+    }
+
+    private static async Task<Results<Ok<TailscaleKeyAnswer>, ProblemHttpResult>> SlotTailscale(Guid id, HttpContext context, [FromServices] Tailscale.TailscaleKeys keys)
+    {
+        // Kept by no cache on the way, whatever it answers.
+        context.Response.Headers.CacheControl = "no-store";
+        return await keys.ForNode(context.Machine(), id, context.RequestAborted) switch
+        {
+            Tailscale.NodeKey.Given { Key: var key, Url: var url } => TypedResults.Ok(new TailscaleKeyAnswer(key, url)),
+            Tailscale.NodeKey.Missing { Why: var why } => TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "No Tailscale key", detail: why),
+            _ => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such slot", detail: "this machine has no copy to start in such a slot"),
+        };
+    }
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> CopyNodeFailed(Guid id, CopyNodeFailedRequest request, HttpContext context, [FromServices] Copies.CopyStore copies)
+    {
+        if (request.Reason is not { } reason || reason.Trim().Length == 0 || reason.Length > CopyNodeFailedRequest.MostReason)
+        {
+            return WorkerEndpoints.Invalid(new Dictionary<string, string[]> { ["reason"] = [$"must be text of 1 to {CopyNodeFailedRequest.MostReason} characters, not only spaces"] });
+        }
+
+        return await copies.NodeFailed(context.Machine(), id, reason, context.RequestAborted)
             ? TypedResults.NoContent()
             : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such copy", detail: "this machine has no such copy");
     }

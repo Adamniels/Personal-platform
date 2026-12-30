@@ -6,6 +6,7 @@
 # - `info`, `ps`: <name>.out is written to standard output, <name>.err to standard error, and
 #   <name>.exit holds the exit code, 0 when missing. `ps ... --format {{.Image}}` answers
 #   ps-images the same way, the image of every container, the owner's too.
+#   `ps ... --filter label=devflow.node_for ...` answers ps-nodes the same way, the Tailscale nodes.
 # - `image inspect <image>`: there when images/<image, with / and : as _> exists, else "No such
 #   image", exit 1, as docker answers.
 # - `image ls --format ... <repository>`: each line of images.list, every image made, that starts
@@ -15,9 +16,13 @@
 #   and builds/<tag, with / and : as _>, and makes the image there; build.err and build.exit fail
 #   it, and then no image is made.
 # - `container inspect --format ... <name>`: containers/<name> is its labels as JSON when it
-#   exists, else "No such container", exit 1.
-# - `run ... --name <name> ...`: appends the name, a tab and $DEVFLOW_PROJECT_KEY, the one value it
-#   reads from its environment, to run.keys; run.err and run.exit fail it.
+#   exists, else "No such container", exit 1. With the format `{{.State.StartedAt}}`, started-<name>
+#   is when it last started, the same way.
+# - `run ... --name <name> ...`: appends the name, a tab, $DEVFLOW_PROJECT_KEY, a tab and $TS_AUTHKEY,
+#   the values it reads from its environment, to run.keys; run.err and run.exit fail it.
+# - `pull <image>`: makes the image, as `build` does; pull.err and pull.exit fail it.
+# - `exec <name> ...`: exec-<name>.out, .err and .exit, as above; with none, it fails.
+# - `logs ... <name>`: logs-<name>.out and .err, as above.
 # - `rm -f <name>`: removes containers/<name>; rm.err and rm.exit fail it.
 #
 # A command it has no answer for exits 125, as docker does for a command it does not know.
@@ -39,6 +44,7 @@ case "$1" in
   ps)
     for argument in "$@"; do
       if [ "$argument" = "{{.Image}}" ]; then answer ps-images; exit 0; fi
+      if [ "$argument" = "label=devflow.node_for" ]; then answer ps-nodes; exit 0; fi
     done
     answer ps
     exit 0 ;;
@@ -75,6 +81,13 @@ case "$1" in
     echo "$tag" >> "$here/images.list"
     exit 0 ;;
   container)
+    for argument in "$@"; do
+      if [ "$argument" = "{{.State.StartedAt}}" ]; then
+        if [ -f "$here/started-$last" ]; then cat "$here/started-$last"; exit 0; fi
+        echo "Error response from daemon: No such container: $last" >&2
+        exit 1
+      fi
+    done
     if [ -f "$here/containers/$last" ]; then cat "$here/containers/$last"; exit 0; fi
     echo "Error response from daemon: No such container: $last" >&2
     exit 1 ;;
@@ -84,9 +97,22 @@ case "$1" in
       if [ "$previous" = "--name" ]; then name=$argument; fi
       previous=$argument
     done
-    printf '%s\t%s\n' "$name" "${DEVFLOW_PROJECT_KEY-}" >> "$here/run.keys"
+    printf '%s\t%s\t%s\n' "$name" "${DEVFLOW_PROJECT_KEY-}" "${TS_AUTHKEY-}" >> "$here/run.keys"
     answer run
     echo "4c01db0b339c"
+    exit 0 ;;
+  pull)
+    answer pull
+    mkdir -p "$here/images" && : > "$here/images/$(file "$last")"
+    exit 0 ;;
+  exec)
+    if [ ! -f "$here/exec-$2.out" ] && [ ! -f "$here/exec-$2.exit" ]; then
+      echo "Error response from daemon: container $2 is not running" >&2; exit 1
+    fi
+    answer "exec-$2"
+    exit 0 ;;
+  logs)
+    answer "logs-$last"
     exit 0 ;;
   rm)
     answer rm

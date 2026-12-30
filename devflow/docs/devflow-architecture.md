@@ -1239,7 +1239,7 @@ is "Installing it" in `devflow/README.md`.
 The owner tries a feature before he merges it, in a copy of it: its branch, at one commit, run with
 made up data on one of his machines. The feature "Try a feature before it is merged", #721, builds
 it card by card; its first, #724, decides where a copy runs and stores it, #725 starts it and keeps
-it running, and the cards after it give it an address and show it. The routes and the table are "Trying a feature" in
+it running, #726 gives it an address of its own, and the cards after it show it. The routes and the table are "Trying a feature" in
 `devflow/README.md`.
 
 **Memory decides, not a rule about workers.** The owner's words were that a copy should "take turns
@@ -1298,8 +1298,34 @@ mounted in a worker that builds cards, since unapproved code writes to it and a 
 not read what it left. Like a card's check, a copy's code reaches the internet from its container:
 the same risk a worker already takes with every card it checks, accepted for the same reason, that
 the container holds nothing worth taking, and that cutting it off would break every `start` that
-installs its packages. What it may not reach is the owner's data and the platform, which its address,
-the next card, keeps apart.
+installs its packages. What it may not reach is the owner's data and the platform, which its address
+keeps apart.
+
+**A name of its own, not a port.** A copy is opened at the address of a Tailscale node beside it,
+`https://try.<the owner's tailnet>.ts.net`, never at another port of the platform's own name. A
+browser sends a host's cookies to every port of it, so a copy at `platform.test:8443` would be sent
+the owner's real session, `__Host-` cookie and all, see `Core/src/cookies.rs`, and its unapproved
+code could act as him on the platform. A name of its own has no cookie of his, and being under
+`.ts.net` it is no subdomain of the platform's either, which a cookie for a parent domain could reach.
+Dev flow keeps an address only when it is `https` and its host ends in `.ts.net`, so the page never
+shows or opens another that a machine reported. The node joins the copy's network
+namespace and nothing else, in userspace, so the copy's code has no route into the tailnet, and the
+copy publishes no port on the machine, so the node is the only way in. Its state is a volume kept on
+the machine, so its name and certificate stay: a new node for every copy would get a new name each
+time and spend Let's Encrypt's weekly certificates for it. The key is an OAuth client's secret,
+which mints a key for the node each time it joins, rather than an auth key, which runs out within 90
+days; it is answered only to a machine with a copy to start, and handed to the node in the
+environment alone.
+
+**What the tag's rule stops, and what it does not.** The node is tagged `tag:try`, and the owner's
+access rule lets his devices reach `tag:try` on 443 and lets `tag:try` reach nothing. So a copy's
+code, even one that took over the node, cannot reach his other machines, the platform, or Dev flow
+through the tailnet, and a tagged node is no user, so it holds none of his rights there. It does not
+stop anyone already on his tailnet, or on his own network beside it, from opening the copy: whoever
+can reach `tag:try` on 443 sees what the owner sees, and the made up login the copy shows, its
+`login` in `project.json`, is no secret by construction. Accepted, since a copy holds only made up
+data and closes within hours, and the tailnet is his alone; a rule narrower than
+`autogroup:member`, his own devices by name, closes it further, and is his to write.
 
 ## Setting up a project
 

@@ -24,6 +24,10 @@ internal enum AnswerKind
     /// <summary>No answer, a timeout or a <c>5xx</c>: Dev flow is away.</summary>
     Away,
 
+    /// <summary><c>409</c>: Dev flow will not, now, for the reason in <see cref="Answer.Detail"/>,
+    /// its problem's detail.</summary>
+    Conflict,
+
     /// <summary>Any other answer, which this program does not know.</summary>
     Unexpected,
 }
@@ -160,6 +164,17 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts,
     /// <c>404</c>, both <see cref="AnswerKind.Unexpected"/>.</summary>
     public Task<Answer> NewKey(Guid slotId, CancellationToken cancellationToken) =>
         Post<object?>(MachineApi.SlotKeyPath(slotId), null, cancellationToken);
+
+    /// <summary>The Tailscale key for the node beside the copy on the try slot
+    /// <paramref name="slotId"/>, answered as a <see cref="TailscaleKeyAnswer"/>; no key given is
+    /// <c>409</c>, and a slot with no copy to start <c>404</c>, both <see cref="AnswerKind.Unexpected"/>.</summary>
+    public Task<Answer> TailscaleKey(Guid slotId, CancellationToken cancellationToken) =>
+        Post<object?>(MachineApi.SlotTailscalePath(slotId), null, cancellationToken);
+
+    /// <summary>Reports that the node beside the copy <paramref name="copyId"/> failed, at
+    /// <see cref="MachineApi.CopyNodeFailedPath"/>, for <paramref name="reason"/>.</summary>
+    public Task<Answer> CopyNodeFailed(Guid copyId, string reason, CancellationToken cancellationToken) =>
+        Post(MachineApi.CopyNodeFailedPath(copyId), new CopyNodeFailedRequest(reason), cancellationToken);
 
     /// <summary>
     /// The project's recipe, fetched with <paramref name="key"/>, a slot's key, in place of the
@@ -418,6 +433,8 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts,
                     return new Answer(AnswerKind.Refused, status);
                 case HttpStatusCode.UnprocessableEntity:
                     return new Answer(AnswerKind.Invalid, $"{status}: {await Detail(response, stopping)}");
+                case HttpStatusCode.Conflict:
+                    return new Answer(AnswerKind.Conflict, await Detail(response, stopping));
                 case >= HttpStatusCode.InternalServerError:
                     return new Answer(AnswerKind.Away, $"Dev flow answered {status}");
                 default:
@@ -438,7 +455,8 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts,
         }
     }
 
-    /// <summary>What a <c>422</c> says is wrong: its problem's errors, each field and its message.</summary>
+    /// <summary>What a <c>422</c> says is wrong: its problem's errors, each field and its message; or
+    /// for any other problem, its detail.</summary>
     private static async Task<string> Detail(HttpResponseMessage response, CancellationToken stopping)
     {
         try
@@ -452,6 +470,13 @@ internal sealed class MachineClient(HttpClient http) : ISlotKeys, IBaseContexts,
                     field.Value.ValueKind == JsonValueKind.Array
                         ? $"{field.Name}: {string.Join(", ", field.Value.EnumerateArray().Select(message => message.ToString()))}"
                         : $"{field.Name}: {field.Value}"));
+            }
+
+            if (problem.RootElement.ValueKind == JsonValueKind.Object
+                && problem.RootElement.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String
+                && detail.GetString() is { Length: > 0 } said)
+            {
+                return said;
             }
         }
         catch (JsonException)

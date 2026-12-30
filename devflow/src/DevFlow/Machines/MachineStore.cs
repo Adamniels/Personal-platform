@@ -175,6 +175,15 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
         var now = Now();
         var rows = await database.InUserTransaction<(List<SlotRow> Slots, HashSet<Guid> Retried, List<Guid> Freed)?>(caller.UserId, async transaction =>
         {
+            // The projects of the machine's slots first, shared, by id: every change to what is
+            // wanted holds its project's row before it changes a slot, ending a copy among them, so
+            // this sync waits for one under way rather than taking the same slots in another order,
+            // which Postgres ends as a deadlock, failing the sync. Syncs share them with each other.
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                "SELECT id FROM projects WHERE id IN (SELECT project_id FROM worker_slots WHERE machine_id = @machineId) ORDER BY id FOR SHARE",
+                new { caller.MachineId },
+                transaction,
+                cancellationToken: cancellationToken));
             if (await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                     "UPDATE machines SET last_seen_at = @now WHERE id = @machineId",
                     new { caller.MachineId, now },
@@ -199,6 +208,28 @@ public sealed class MachineStore(UserDb database, TimeProvider time)
                         ids = reports.Select(report => report.SlotId!.Value).ToArray(),
                         states = reports.Select(report => report.State!).ToArray(),
                         problems = reports.Select(report => report.Problem).ToArray(),
+                    },
+                    transaction,
+                    cancellationToken: cancellationToken));
+            }
+
+            // The address of the node beside a copy, which its job waits for: kept once, so where the
+            // copy is opened never moves under it. Only a try slot of the machine's own.
+            var addressed = reports.Where(report => report.Address is not null).ToList();
+            if (addressed.Count > 0)
+            {
+                await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                    $"""
+                    UPDATE copies c SET origin = r.address
+                    FROM unnest(@ids, @addresses) AS r(id, address)
+                    JOIN worker_slots s ON s.id = r.id AND s.machine_id = @machineId AND s.kind = '{Placements.WorkerSlots.Try}'
+                    WHERE c.project_id = s.project_id AND c.machine_id = s.machine_id AND c.ended_at IS NULL AND c.origin IS NULL
+                    """,
+                    new
+                    {
+                        caller.MachineId,
+                        ids = addressed.Select(report => report.SlotId!.Value).ToArray(),
+                        addresses = addressed.Select(report => report.Address!).ToArray(),
                     },
                     transaction,
                     cancellationToken: cancellationToken));

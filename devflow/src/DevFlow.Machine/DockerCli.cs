@@ -92,6 +92,91 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
         return containers;
     }
 
+    public async Task<IReadOnlyList<DockerNode>> Nodes(CancellationToken cancellationToken)
+    {
+        var outcome = await Run(["ps", "--all", "--filter", $"label={DockerLabels.NodeFor}", "--format", "{{json .}}"], cancellationToken);
+        if (outcome.ExitCode != 0)
+        {
+            throw new DockerFailedException(Reason(outcome.Problem("docker ps")));
+        }
+
+        var nodes = new List<DockerNode>();
+        foreach (var line in Lines(outcome.Stdout))
+        {
+            if (ReadNode(line) is { } node)
+            {
+                nodes.Add(node);
+            }
+        }
+
+        return nodes;
+    }
+
+    public async Task Pull(string image, CancellationToken cancellationToken)
+    {
+        var outcome = await Run(["pull", image], cancellationToken, limit: BuildLimit);
+        if (outcome.ExitCode != 0)
+        {
+            throw new DockerFailedException(Reason(outcome.Problem("docker pull")));
+        }
+    }
+
+    public async Task<string?> Exec(string name, IReadOnlyList<string> command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        try
+        {
+            var outcome = await Run(["exec", name, .. command], cancellationToken);
+            return outcome.ExitCode == 0 ? outcome.Stdout : null;
+        }
+        catch (DockerFailedException)
+        {
+            return null;
+        }
+    }
+
+    public async Task<string> Logs(string name, int lines, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // docker writes the container's output to its own and its errors to its own.
+            var outcome = await Run(["logs", "--tail", lines.ToString(System.Globalization.CultureInfo.InvariantCulture), name], cancellationToken);
+            return outcome.ExitCode == 0 ? (outcome.Stdout + outcome.Stderr).Trim() : "";
+        }
+        catch (DockerFailedException)
+        {
+            return "";
+        }
+    }
+
+    public async Task<DateTimeOffset?> StartedAt(string name, CancellationToken cancellationToken)
+    {
+        var outcome = await Run(["container", "inspect", "--format", "{{.State.StartedAt}}", name], cancellationToken);
+        if (outcome.ExitCode != 0)
+        {
+            return NoSuch(outcome, "container") ? null : throw new DockerFailedException(Reason(outcome.Problem("docker container inspect")));
+        }
+
+        return Instant(outcome.Stdout.Trim());
+    }
+
+    /// <summary>A time as Docker prints it, RFC 3339 with up to nine digits of a second, of which
+    /// .NET reads seven; null for one never started, Go's zero time, or one it cannot read.</summary>
+    internal static DateTimeOffset? Instant(string text)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(text, @"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)$");
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var fraction = match.Groups[2].Value;
+        var read = match.Groups[1].Value + (fraction.Length > 0 ? "." + fraction[..Math.Min(fraction.Length, 7)] : "") + match.Groups[3].Value;
+        return DateTimeOffset.TryParse(read, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at) && at.Year > 1
+            ? at
+            : null;
+    }
+
     public async Task<bool> ImageExists(string image, CancellationToken cancellationToken)
     {
         var outcome = await Run(["image", "inspect", "--format", "{{.Id}}", image], cancellationToken);
@@ -272,6 +357,51 @@ internal sealed class DockerCli(string docker = "docker") : IDocker
         {
             return null;
         }
+    }
+
+    /// <summary>One line of <c>docker ps --format '{{json .}}'</c> as a Tailscale node of the
+    /// program's own; null for any other container.</summary>
+    private static DockerNode? ReadNode(string line)
+    {
+        try
+        {
+            using var parsed = JsonDocument.Parse(line);
+            var container = parsed.RootElement;
+            if (container.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var labels = LabelsOf(Text(container, "Labels"));
+            if (labels.GetValueOrDefault(DockerLabels.Managed) != "true" || labels.ContainsKey(DockerLabels.Slot)
+                || !Guid.TryParse(labels.GetValueOrDefault(DockerLabels.NodeFor), out var slot) || slot == Guid.Empty)
+            {
+                return null;
+            }
+
+            var state = Text(container, "State");
+            return new DockerNode(slot, Text(container, "Names").Split(',')[0], state.Length > 0 ? Cut(state) : "unknown");
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The labels of <c>docker ps</c>, one text, <c>key=value</c> joined by commas.</summary>
+    private static Dictionary<string, string> LabelsOf(string text)
+    {
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var label in text.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var equals = label.IndexOf('=', StringComparison.Ordinal);
+            if (equals > 0)
+            {
+                labels[label[..equals]] = label[(equals + 1)..];
+            }
+        }
+
+        return labels;
     }
 
     private static string Text(JsonElement container, string name) =>

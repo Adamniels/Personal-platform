@@ -197,9 +197,10 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
     /// the one they had, of any of their projects, and takes a place: on the machine with the most
     /// room, or in a worker's place lent to it. With no place, nothing changes and why is said. The
     /// user's projects are taken first, so two askings at once follow one another and make one
-    /// copy.
+    /// copy. A new copy keeps <paramref name="url"/>, where its commit's project answers inside its
+    /// container, which the Tailscale node beside it serves.
     /// </summary>
-    public async Task<CopyAsked> Ask(Guid userId, Guid projectId, Guid featureId, string commit, CancellationToken cancellationToken)
+    public async Task<CopyAsked> Ask(Guid userId, Guid projectId, Guid featureId, string commit, CancellationToken cancellationToken, string? url = null)
     {
         var now = Now();
         return await database.InUserTransaction<CopyAsked>(userId, async transaction =>
@@ -253,10 +254,10 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
             var id = Guid.CreateVersion7(now);
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO copies (id, project_id, user_id, feature_id, commit, machine_id, slot_id, state, asked_at)
-                SELECT @id, p.id, p.user_id, @featureId, @commit, @machine, @slot, 'waiting', @now FROM projects p WHERE p.id = @projectId
+                INSERT INTO copies (id, project_id, user_id, feature_id, commit, machine_id, slot_id, state, asked_at, url)
+                SELECT @id, p.id, p.user_id, @featureId, @commit, @machine, @slot, 'waiting', @now, @url FROM projects p WHERE p.id = @projectId
                 """,
-                new { id, projectId, featureId, commit, machine, slot, now },
+                new { id, projectId, featureId, commit, machine, slot, now, url = string.IsNullOrWhiteSpace(url) ? null : url },
                 transaction,
                 cancellationToken: cancellationToken));
             await WorkerSlots.Sync(transaction, projectId, cancellationToken);

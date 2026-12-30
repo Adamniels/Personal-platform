@@ -136,6 +136,20 @@ internal sealed class FakeWorkerHost : IWorkerHost
         _workers.Remove(worker);
         return Task.CompletedTask;
     }
+
+    // No copy here has a node: these tests are of the workers alone.
+    public Task<IReadOnlyList<HostedNode>> Nodes(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<HostedNode>>([]);
+
+    public Task<StartOutcome> StartNode(MachineSlot slot, TailscaleKeyAnswer key, CancellationToken cancellationToken) =>
+        Task.FromResult<StartOutcome>(new StartOutcome.Started());
+
+    public Task<string?> NodeAddress(HostedNode node, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+    public Task<bool> NodeBehind(HostedNode node, HostedWorker copy, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    public Task<string> NodeLines(HostedNode node, CancellationToken cancellationToken) => Task.FromResult("");
+
+    public Task RemoveNode(HostedNode node, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>Dev flow's slot keys in memory: each asked for is new, <c>dfw_</c> and a count, and
@@ -158,6 +172,10 @@ internal sealed class FakeSlotKeys : ISlotKeys
         made.Add(key);
         return Task.FromResult(new Answer(AnswerKind.Answered, "200", JsonSerializer.SerializeToElement(new SlotKeyAnswer(key), WorkerApi.Json)));
     }
+
+    /// <summary>No Tailscale key, as for an owner who gave none.</summary>
+    public Task<Answer> TailscaleKey(Guid slotId, CancellationToken cancellationToken) =>
+        Task.FromResult(new Answer(AnswerKind.Conflict, "no key"));
 }
 
 /// <summary>Dev flow with no packed base context, as on the dev stack, unless a test gives

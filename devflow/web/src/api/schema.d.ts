@@ -246,6 +246,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/machine/copies/{id}/node-failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A machine reports that the node beside a copy failed
+         * @description reason, what the Tailscale node beside the copy of a feature came to, in words, with its last lines, 1 to 500 characters: it exited, Tailscale refusing the key among the reasons, or had no name within two minutes. The copy, while it has not ended, ends failed with it, and gives its place back. 204, also for a copy that had ended already, which keeps how it ended. 404 for a copy that is not on the machine, another machine's and another user's among them, the same as for none. 422 naming reason when it is missing or breaks its rule. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         */
+        post: operations["machineCopyNodeFailed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/machine/enroll": {
         parameters: {
             query?: never;
@@ -326,6 +346,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/machine/slots/{id}/tailscale": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A machine gets the Tailscale key for the node beside a copy
+         * @description For a wanted try slot of the machine's whose copy of a feature has not ended: key, the secret of the owner's Tailscale OAuth client with ?ephemeral=false&preauthorized=true added, so the node stays and needs no approval, and url, where the copy's project answers inside its container, which the node serves on 443; answered with Cache-Control: no-store, and handed by the machine program to the node through the docker process's environment alone. 409 with why, as detail, when the owner has given no key, saying where to give it. 404 for any other slot, one not wanted, of another kind, another machine's or another user's among them, the same as for none. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         */
+        post: operations["machineSlotTailscale"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/machine/sync": {
         parameters: {
             query?: never;
@@ -337,7 +377,7 @@ export interface paths {
         put?: never;
         /**
          * A machine reports what it runs and is told its slots
-         * @description listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false; and slots, how each slot stands on the machine as the program last reconciled it, at most 256, each slot_id, given once, state, starting, building, rebuilding, replacing, running, waiting or failed, and problem, 1 to 500 characters, not only spaces, or null. Stores each reported slot's state and problem when it is one of the machine's, a slot it says nothing of keeping what it had, and another machine's changing nothing. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, but one lent to a copy of a feature, whose place it frees then, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, a copy's try slot among them, by project: id, project_id, project_name, the project's name as containers are named, kind, worker, setup, trial or try, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, the commit of the trial it is for for a trial slot, the copy's commit for a try slot, null for a setup slot, trial, the trial a trial slot is for, the oldest of its project's not ended, null for any other slot and for a trial slot no trial wants, copy, the copy a try slot is for, not ended, null for any other, busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost, and retry, true once after the owner pressed "Try again" on the slot, which this sync clears, so the program tries again at once a build or a start that failed. Never another machine's slots. 422 naming a field that is missing or breaks a rule. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
+         * @description listed, whether Docker listed the containers this time, false while it could not; containers, each container of its own the machine program runs: slot_id, the slot it was started for, state, Docker's, recipe_version, the recipe it was built from, null for a setup worker, and base_image; at most 256, and none when listed is false; and slots, how each slot stands on the machine as the program last reconciled it, at most 256, each slot_id, given once, state, starting, building, rebuilding, replacing, running, waiting or failed, and problem, 1 to 500 characters, not only spaces, or null, and address, for a try slot, the address of the Tailscale node beside its copy, https:// and a host ending in .ts.net with no port or path, which may be left out or null. Stores each reported slot's state and problem when it is one of the machine's, and an address as where its copy, not ended and with none yet, is opened, which its job waits for, a slot it says nothing of keeping what it had, and another machine's changing nothing. Marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is reported, but one lent to a copy of a feature, whose place it frees then, only when listed is true, and answers base_image, DEVFLOW_WORKER_IMAGE, and slots, every slot left on the machine, wanted or not, a copy's try slot among them, by project: id, project_id, project_name, the project's name as containers are named, kind, worker, setup, trial or try, number, wanted, memory_gb, the project's memory per worker, recipe_version, the project's recipe as last read for a worker slot, the commit of the trial it is for for a trial slot, the copy's commit for a try slot, null for a setup slot, trial, the trial a trial slot is for, the oldest of its project's not ended, null for any other slot and for a trial slot no trial wants, copy, the copy a try slot is for, not ended, null for any other, busy, whether a worker of the slot holds a run in progress, handed out and not ended or found lost, and retry, true once after the owner pressed "Try again" on the slot, which this sync clears, so the program tries again at once a build or a start that failed. Never another machine's slots. 422 naming a field that is missing or breaks a rule. Takes the machine's key as Authorization: Bearer dfm_…, and nothing else: without a key a machine has now, 401 with an empty body. No Origin is needed, and no cookie is read or set.
          */
         post: operations["machineSync"];
         delete?: never;
@@ -749,7 +789,7 @@ export interface paths {
         put?: never;
         /**
          * Ask for a copy of a feature, to try it
-         * @description Asks for a copy of the feature at the commit its branch is at as Dev flow last recorded it, which never moves, and answers it as getCopy does, 200. A copy the caller has of the same feature at the same commit is answered as it is; any other they have, of any project, ends, so they have one at a time. Its place: among the caller's machines online, the one with the most room for the project's memory per worker, Docker's memory less every wanted slot's and less what it keeps free, also one with no worker of the project; else the place of one of the project's own workers, an idle one's before a busy one's, which finishes its card first and gets its place back when the copy ends; never another project's. A copy is not work: a pause, the schedules, the daily budget or a usage limit hold none. 404 for a project the caller does not have or a feature it does not have. 409 with why, as detail, for a feature that cannot be tried, merged, closed, with no branch or nothing on it, for a commit whose .devflow/project.json is missing, not valid, or has no start or no url, and for no place anywhere, no machine online or too little memory on every one with no worker of the project to lend its place; nothing changes then. 503 when the code host did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Asks for a copy of the feature at the commit its branch is at as Dev flow last recorded it, which never moves, and answers it as getCopy does, 200. A copy the caller has of the same feature at the same commit is answered as it is; any other they have, of any project, ends, so they have one at a time. Its place: among the caller's machines online, the one with the most room for the project's memory per worker, Docker's memory less every wanted slot's and less what it keeps free, also one with no worker of the project; else the place of one of the project's own workers, an idle one's before a busy one's, which finishes its card first and gets its place back when the copy ends; never another project's. A copy is not work: a pause, the schedules, the daily budget or a usage limit hold none. 404 for a project the caller does not have or a feature it does not have. 409 with why, as detail, while the caller has given no Tailscale key, saying where to give it, for a feature that cannot be tried, merged, closed, with no branch or nothing on it, for a commit whose .devflow/project.json is missing, not valid, or has no start or no url, and for no place anywhere, no machine online or too little memory on every one with no worker of the project to lend its place; nothing changes then. 503 when the code host did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         post: operations["askForCopy"];
         delete?: never;
@@ -1422,6 +1462,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/tailscale-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's Tailscale key, for trying features
+         * @description Whether one is set and when it was given. Never the key or any part of it. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         */
+        get: operations["getTailscaleKey"];
+        /**
+         * Give Dev flow the caller's Tailscale key, for trying features
+         * @description The secret of an OAuth client made in Tailscale whose tag is tag:try, sealed in the vault and replacing any before it, given now. The space around it is dropped. Answers the status it leaves, never the key. 422 naming key for anything that is not tskey-client- followed by letters, digits and dashes, an auth key among them, and nothing is stored; Dev flow does not ask Tailscale whether it works, and a copy it is refused for fails saying so. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         */
+        put: operations["setTailscaleKey"];
+        post?: never;
+        /**
+         * Remove the caller's Tailscale key
+         * @description Forgets the key and its sealed secret, so no new copy can be asked for until another is given. A node that joined already stays in the caller's network. 204, whether or not there was one. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         */
+        delete: operations["removeTailscaleKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/time-zone": {
         parameters: {
             query?: never;
@@ -2021,6 +2089,9 @@ export interface components {
             /** Format: date-time */
             up_at: null | string;
             waits_for_place: boolean;
+        };
+        CopyNodeFailedRequest: {
+            reason: null | string;
         };
         DecisionAnswer: {
             answer: string;
@@ -2636,6 +2707,7 @@ export interface components {
             wanted: boolean;
         };
         MachineSlotReport: {
+            address?: null | string;
             problem: null | string;
             /** Format: uuid */
             slot_id: null | string;
@@ -3366,6 +3438,18 @@ export interface components {
         };
         /** Format: binary */
         Stream: string;
+        TailscaleKeyAnswer: {
+            key: string;
+            url: string;
+        };
+        TailscaleKeyRequest: {
+            key: null | string;
+        };
+        TailscaleKeyStatus: {
+            /** Format: date-time */
+            given_at: null | string;
+            set: boolean;
+        };
         TimeZoneAnswer: {
             time_zone: string;
         };
@@ -4153,6 +4237,55 @@ export interface operations {
             };
         };
     };
+    machineCopyNodeFailed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyNodeFailedRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
     machineEnroll: {
         parameters: {
             query?: never;
@@ -4327,6 +4460,53 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    machineSlotTailscale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TailscaleKeyAnswer"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7160,6 +7340,98 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DevFlowStatus"];
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTailscaleKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TailscaleKeyStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setTailscaleKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TailscaleKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TailscaleKeyStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
+    removeTailscaleKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {
