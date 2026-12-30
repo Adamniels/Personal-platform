@@ -1087,7 +1087,7 @@ public sealed class BriefTests
     }
 
     /// <summary>
-    /// Every brief whose agent runs the check, a build, a card's fix, a feature's fix, a feature's
+    /// Every brief whose agent runs tests or the check, a build, a card's fix, a feature's fix, a feature's
     /// conflict and a card's conflict, says once, word for word, that ending a turn ends the run and
     /// how to wait for a command longer than one may take, as Settled in #638: the build of #624
     /// ended its turn while its check ran and reported <c>stopped</c> with time left.
@@ -1175,4 +1175,69 @@ public sealed class BriefTests
         // A fix no CI started has none of it.
         Assert.DoesNotContain("### The CI that failed", Brief.Fixer(Card, Facts, new FixInput(1, null, null, [], 3)), StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// A build runs the tests the card names, those it wrote and those of the code it changed, not
+    /// the whole check, as Settled in #791: the worker runs the whole check as soon as the agent
+    /// finishes and a failure comes back as a fix, so a card's run runs it once, not twice.
+    /// </summary>
+    [Fact]
+    public void DeveloperBriefRunsTheCardsTestsNotTheWholeCheck()
+    {
+        var brief = Flat(Brief.Developer(Card, Facts));
+        Assert.Contains("run the tests the card names and those you wrote, or for a fix the ones that failed, and the tests of the code you changed", brief, StringComparison.Ordinal);
+        Assert.Contains("Do not run the whole check: the worker runs it as soon as you finish", brief, StringComparison.Ordinal);
+        Assert.DoesNotContain("Run the check before you finish", brief, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A fix, a whole feature's and a card's, built from the developer's template, runs what failed
+    /// and the tests of the code it changed, not the whole check, the same way.
+    /// </summary>
+    [Fact]
+    public void FeatureFixerBriefRunsTheFailedTestsNotTheWholeCheck()
+    {
+        var fix = new FixInput(1, null, null, ["Name it EmptyList."], 3);
+        var feature = Flat(Brief.FeatureFixer(Feature, Facts, fix));
+        Assert.Contains("run the tests that failed and those you wrote, and the tests of the code you changed", feature, StringComparison.Ordinal);
+        Assert.Contains("Do not run the whole check: the worker runs it as soon as you finish", feature, StringComparison.Ordinal);
+        Assert.DoesNotContain("Run the check before you finish", feature, StringComparison.Ordinal);
+
+        var card = Flat(Brief.Fixer(Card, Facts, fix));
+        Assert.Contains("for a fix the ones that failed", card, StringComparison.Ordinal);
+        Assert.DoesNotContain("Run the check before you finish", card, StringComparison.Ordinal);
+    }
+
+    /// <summary>A conflict's worker pushes the merge only once its own check passed, so both
+    /// conflict briefs still tell the agent to run the check.</summary>
+    [Fact]
+    public void ConflictBriefsStillRunTheCheck()
+    {
+        foreach (var brief in new[] { Brief.Conflict(Feature, Conflict), Brief.CardConflict(Card, Feature, Conflict) })
+        {
+            Assert.Contains("Run the check, below, and fix what the resolution broke", Flat(brief), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>Every brief whose step on running tests changed still forbids making a test pass by
+    /// skipping, weakening or deleting it.</summary>
+    [Fact]
+    public void NoBriefWeakensATestToPass()
+    {
+        var fix = new FixInput(1, null, null, ["Name it EmptyList."], 3);
+        var briefs = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["build"] = Brief.Developer(Card, Facts),
+            ["card's fix"] = Brief.Fixer(Card, Facts, fix),
+            ["feature's fix"] = Brief.FeatureFixer(Feature, Facts, fix),
+        };
+        foreach (var (kind, brief) in briefs)
+        {
+            Assert.True(Flat(brief).Contains("Never skip, weaken or delete a test to make it pass.", StringComparison.Ordinal), kind);
+        }
+    }
+
+    /// <summary>The brief with each run of white space, a wrapped line's break and indent among
+    /// them, as one space, so a sentence is found however the template wraps it.</summary>
+    private static string Flat(string brief) => Regex.Replace(brief, @"\s+", " ");
 }

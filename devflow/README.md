@@ -5721,7 +5721,10 @@ check, the branch and its base, and the job, `start` and `url`, for the section 
 own pages, `Briefs/looking.md`, described in "Screenshots". It says: the card is the work, written by the owner; the project's
 facts are in its `CLAUDE.md` or `AGENTS.md`, its docs and `.devflow/project.json`, whose `check`
 judges the work; write the tests first and watch them fail; one commit per task, locally on the
-branch checked out; never push, make a branch or touch the code host; install a missing tool and add
+branch checked out; before finishing, run the tests the card names and those it wrote, or for a fix
+those that failed, and the tests of the code it changed, never skipping, weakening or deleting a
+test to make it pass, but not the whole check, which the worker runs as soon as it finishes, a
+failure coming back as a fix, see "The worker's check runs once" in `docs/devflow-architecture.md`; never push, make a branch or touch the code host; install a missing tool and add
 it to `.devflow/Dockerfile`; no `Co-Authored-By` or "Generated with" lines; never ask, decide with
 its own recommendation and record each decision, asked as a plain question, marked `for_owner`
 where the owner would want a say; a card that contradicts itself or cannot be built is reported `stopped`; anything not the card
@@ -5735,8 +5738,8 @@ is, with no placeholders: ending a turn ends the run, so never end one while som
 still running or write that the work will continue later; one command may take at most 10 minutes,
 so what takes longer runs in the background with its output and exit code written to a file, and is
 waited for with foreground commands that each loop for up to about 9 minutes; and time left is no
-reason to report `stopped`. Every brief whose agent runs the check holds it once, word for word: the
-build, a card's fix, which is built from this template, a feature's fix, `feature-fixer.md`, and
+reason to report `stopped`. Every brief whose agent runs tests or the check holds it once, word for
+word: the build, a card's fix, which is built from this template, a feature's fix, `feature-fixer.md`, and
 the two conflicts, `conflict.md` and `card-conflict.md`, where it stands after "What to do" and the
 check it ends with. A card's fix brief also holds, for a round failed CI started, `### The CI that
 failed`, each failed job under its `F` label, see "The brief" under "Fixing". The reader, the reviewers and the setup run no check and do not hold it. See
@@ -7662,7 +7665,9 @@ data, word for word a card's with the feature in the card's place, the blocking 
 first where behaviour changes, or argue in `replies`, the nits when cheap, and each of his comments
 fenced as his input, each under its label, with one reply asked for each `B` and `C` label. One reply is asked for each `F` label too when there
 are any. The
-replies are checked as a card's fix's are, see "The replies are checked" under "Fixing".
+replies are checked as a card's fix's are, see "The replies are checked" under "Fixing". Its how to work runs the tests
+that failed, those it wrote and those of the code it changed, and leaves the whole check to the
+worker, as a build does, see "The brief" under "Jobs".
 
 **On the worker** it is carried as a card's fix, "The worker" says with what differences: pushed to
 the feature's branch, never forced, only once the agent succeeded with a `done` report and its
