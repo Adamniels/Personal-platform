@@ -387,6 +387,12 @@ internal sealed class CountingCodeHost(ICodeHost inner) : ICodeHost
         return inner.DefaultBranchFile(userId, repository, path, cancellationToken);
     }
 
+    public Task<CodeHostResult<CommitSummary>> Commit(Guid userId, CodeHost.Repository repository, string commit, CancellationToken cancellationToken)
+    {
+        Record("Commit", userId, repository, commit);
+        return inner.Commit(userId, repository, commit, cancellationToken);
+    }
+
     public Task<CodeHostResult<string>> BranchHead(Guid userId, CodeHost.Repository repository, string branch, CancellationToken cancellationToken)
     {
         Record("BranchHead", userId, repository, branch);

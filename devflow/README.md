@@ -1016,8 +1016,17 @@ way of the owner's projects, oldest first, from `GET /devflow/api/running`, see 
 The menu's row carries the number of busy workers, "Running now 2", and none when no worker is
 busy; the list is read as the page loads and every minute for that count, and while the page
 shows, its stream, `GET /devflow/api/running/events`, keeps it current. The stream's list wins over
-a read that was under way when it came: the read is cancelled and its older answer never shown. A
-run is an `article` named by what it runs, `#51 Share a plan by link`, in the Card rule of
+a read that was under way when it came: the read is cancelled and its older answer never shown.
+
+The owner's copy of a feature, while it has not ended, is a row of its own above the runs, from
+the list's `copy`, see "Trying a feature": an `article` "You are trying <feature>", the project's
+name under it, where it is in words, "Waiting", "Building", "Starting" or "Up", "Open <feature>"
+in a new tab once it is up at an address of the owner's Tailscale network, "Open the feature", its
+page, where the card "Try it" shows how far it has come, and "Close it", `DELETE
+/devflow/api/copy`, which reads the list again. A copy is no work: it is counted in no busy worker,
+so neither the menu's number nor "Nothing is running" counts it, and its run is no panel.
+
+A run is an `article` named by what it runs, `#51 Share a plan by link`, in the Card rule of
 `design/DESIGN.md`:
 
 - its title, the card's or the feature's number in the mono font and its title, or "Setting up"
@@ -4493,8 +4502,9 @@ taking another. The fake tends the setup after a trial's end, as after a setup's
 
 A copy of a feature is its branch, at one commit, run with made up data on one of the owner's
 machines, so he tries it before he merges it. This part decides where a copy runs, builds and
-starts it, gives it an address of its own and keeps it running until it is closed; showing it is a later
-card of "Try a feature before it is merged". Why memory
+starts it, gives it an address of its own and keeps it running until it is closed; the feature's
+page shows it with the card "Try it", see "A feature's page", and Running now with a row of its
+own, see "Running now". Why memory
 decides, and why a worker's place is lent only when it must be, is "Trying a feature" in
 `docs/devflow-architecture.md`. The code is `src/DevFlow/Copies/`.
 
@@ -4646,12 +4656,16 @@ The routes, the user's, in `CopyEndpoints`:
   commit that is missing, not valid, or has no `start` or no `url`, and for no place, nothing
   changed then; `503` when the code host did not answer.
 - `GET /devflow/api/copy` answers the caller's copy not ended, or else the newest they asked for,
-  `{"id", "project_id", "project", "feature", "feature_title", "commit", "machine", "borrows", "waits_for_place", "state", "address", "problem", "asked_at", "up_at", "close_at", "ended_at"}`:
+  `{"id", "project_id", "project", "feature", "feature_title", "commit", "machine", "borrows", "waits_for_place", "state", "address", "problem", "asked_at", "up_at", "close_at", "ended_at", "commit_title", "commit_at", "login"}`:
   `machine` the name of the machine chosen, null once it was removed; `borrows`, whether it takes a
   worker's place; `waits_for_place`, whether it waits for that worker to be gone; `state`,
   `waiting`, `building`, `starting`, `up`, `failed` or `ended`; `address` once it is up; `problem`,
   why it failed or why it ended when it was not closed; and `close_at`, two hours after it was up,
-  `CopyStore.Lasts`. `204` when they never asked for one. An agent's token reads it at `read`.
+  `CopyStore.Lasts`; `commit_title`, the first line of its commit's message, and `commit_at`, when
+  it was committed, read once from GitHub when it was asked for, `GET /repos/{owner}/{repo}/commits?sha=<commit>&per_page=1`,
+  `ICodeHost.Commit`, and both null when GitHub did not answer, which refuses nothing; and `login`,
+  `{"user", "password"}`, the commit's `.devflow/project.json` `login`, made up data kept with the
+  copy from `migrations/0101_copy_shown.sql`, null for a project that names none. `204` when they never asked for one. An agent's token reads it at `read`.
 - `DELETE /devflow/api/copy`, origin checked, closes the copy not ended and gives its place back,
   `204`; `404` when there is none.
 
@@ -6547,7 +6561,19 @@ one, in their order, and, once the feature is merged, the issues under it carryi
 closed; read from `project_issues`, since merging closes the parent and a closed step that never
 started is no card, so a done step's place in the order is not kept, and one closed before the
 merge was one between the cards; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`,
-see "Run now anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`.
+see "Run now anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`; and `try`, what the card "Try it" shows, read in the same transaction by `CopyStore.ForFeature`, see "Trying a feature":
+`offered`, whether the feature has a branch with something on it and is neither merged nor
+closed, the rule asking for a copy keeps; `borrows`, whether a copy asked for now would take the
+place of one of the project's workers, by the same choice asking makes; `first`, whether no copy of
+the project has been up before; `copy`, the caller's newest copy of this feature as
+`GET /devflow/api/copy` answers one, null when they never asked for one; `waits_for`, while that
+copy waits for the worker whose place it takes, the title of the card or feature that worker is
+busy with, null otherwise; `run`, `{"id", "has_log", "log_pruned"}`, the copy's run once it was
+handed out, null before; `log_tail`, for a copy that `failed`, the last 20 lines of its run's log,
+oldest first, `CopyStore.TailLines`, empty otherwise; and `other`, `{"project_id", "project",
+"feature", "feature_title", "state"}`, the caller's copy of another feature not ended, which
+asking for this one closes, null when none. None of it is read from the code host, so the page
+reads it every two seconds while a copy is under way.
 
 **Answering.** `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`
 keeps the answer `fine`, "Keep the agent's choice" on the decision's page, to that decision, in one transaction with what it checks,
@@ -6630,6 +6656,31 @@ one that cannot be read an alert. Top to bottom:
 Beside the way to done a side column, "Main plus side panel" in `design/DESIGN.md`, stacking under
 it on phone, holds what the feature is made of:
 
+- **"Try it"**, first in the column, `src/try-it.tsx`, on a feature `try.offered` says can be
+  tried, or whose copy has not ended: a card with its state's status label on its right, "Not
+  tried", "Waiting for a worker", "Waiting for a machine", "Building", "Starting", "Up", "Failed"
+  or "Closed". Its buttons are secondary, never the page's primary, and it is no step of the way
+  to done, since trying decides nothing. Not tried: "Open this feature as it is now, with made up
+  data.", "Building in <project> waits while you try it." when `borrows`, and "Try it", which asks
+  for a copy, `POST …/features/{number}/copy`; with `other` set it first opens the dialog "Close
+  <other feature> and try this one?", "Close and try", since a user has one copy at a time. Under
+  way: the step list "Starting the copy", "Finding a place", "Building" and "Starting", the current
+  one with what it waits for in words, "Waits for <waits_for> to finish", "Waits for a worker of
+  <project> to finish its card" while that worker holds no run, or "Waits for <machine> to begin
+  it"; how long it has taken, "2 min 5 s so far"; "The first start takes a while; the next ones are
+  faster." when `first`; "Show the log" once it has a run; and "Close it". Up: "Open <feature>", a
+  link in a new tab, only for an address of the owner's Tailscale network, `https`, a host ending
+  in `.ts.net` and no port, and otherwise a line saying it is not opened from here; the address in
+  mono with "Copy"; the login's user and password, each with "Copy", for a project whose
+  `.devflow/project.json` names a `login`; the commit by its title and age, "Show the plan · 2 h
+  ago", or its short id when GitHub did not answer its title; when it closes by itself; and "Close
+  it", `DELETE /devflow/api/copy`. Failed: why, its `problem`, the last lines of its log, "Try
+  again", which asks anew, and "Show the log". Closed: why it ended when it was not closed, or "You
+  closed it.", then as not tried. Asking and closing are followed as every action of the page is,
+  see "Acting from the page", a refusal said under the card as an alert; while the copy is under
+  way the page reads the route again every two seconds, `TRY_READ_EVERY_MS`, only while it is
+  visible, until it is up, failed or ended. The command that checks the branch out stays under
+  "Technical details".
 - **"Cards"**, "<landed> of <all> landed" in mono on its right, an ignored card and the owner's
   step in neither, over a
   steps bar, one step per card, landed, the first not landed current, the rest to do: the list

@@ -1,0 +1,121 @@
+/* The card "Try it" on a feature's page, beside the way to done. Tokens only, design/DESIGN.md. */
+
+.card {
+	min-width: 0;
+}
+
+/* Its buttons, side by side, wrapping at phone width. */
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+}
+
+.steps {
+	margin: 0;
+}
+
+.mono {
+	margin: 0;
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	line-height: var(--text-mono-line);
+	overflow-wrap: anywhere;
+}
+
+/* "Open <feature>": a link that opens a new tab, drawn as a secondary
+ * button, never the page's primary. */
+.open {
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	align-self: flex-start;
+	max-width: 100%;
+	min-height: var(--control-h);
+	padding: 6px 18px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-full);
+	color: var(--text);
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	font-weight: 500;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+.open:hover {
+	background: var(--surface-2);
+}
+
+/* Its facts, a label over each value, so a long address wraps rather than
+ * scrolling sideways at phone width. */
+.facts {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	margin: 0;
+}
+
+.fact {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-width: 0;
+}
+
+.fact dt {
+	color: var(--text-2);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+}
+
+.fact dd {
+	margin: 0;
+}
+
+.value {
+	overflow-wrap: anywhere;
+}
+
+/* A value in mono on an inset, with "Copy" beside it. */
+.copyLine {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+	min-width: 0;
+}
+
+.copyLine code {
+	flex: 1 1 12ch;
+	min-width: 0;
+	padding: 6px 10px;
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+}
+
+.commitTitle {
+	font-weight: 600;
+}
+
+/* Why it failed, the attention text. */
+.problem {
+	margin: 0;
+	color: var(--accent-text);
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+/* The last lines of its log, as the project printed them. */
+.tail {
+	margin: 0;
+	padding: 8px 12px;
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	line-height: var(--text-mono-line);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

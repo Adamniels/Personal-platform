@@ -31,6 +31,9 @@ internal sealed class ScrubbingCodeHost(ICodeHost inner, ProjectValues values) :
     public Task<CodeHostResult<IReadOnlyList<CheckRun>>> CheckRuns(Guid userId, Repository repository, string commit, CancellationToken cancellationToken) =>
         inner.CheckRuns(userId, repository, commit, cancellationToken);
 
+    public Task<CodeHostResult<CommitSummary>> Commit(Guid userId, Repository repository, string commit, CancellationToken cancellationToken) =>
+        inner.Commit(userId, repository, commit, cancellationToken);
+
     public Task<CodeHostResult<byte[]>> File(Guid userId, Repository repository, string path, string branch, CancellationToken cancellationToken) =>
         inner.File(userId, repository, path, branch, cancellationToken);
 

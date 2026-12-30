@@ -150,6 +150,7 @@ function open(path: string, loadUsage: UsageApi["loadUsage"]) {
 				loadRunning: () => new Promise(() => {}),
 				stopRun: () => Promise.resolve(),
 				runNow: () => Promise.resolve(),
+				closeCopy: () => Promise.resolve(),
 				openEvents: fakeEvents().open,
 			}}
 			usage={{ loadUsage }}

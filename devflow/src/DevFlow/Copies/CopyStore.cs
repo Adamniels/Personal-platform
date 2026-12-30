@@ -6,6 +6,7 @@ using DevFlow.CodeHost;
 using DevFlow.Link;
 using DevFlow.Machines;
 using DevFlow.Placements;
+using DevFlow.Setup;
 
 using Npgsql;
 
@@ -58,6 +59,11 @@ public static class CopyStates
 /// <param name="UpAt">When it was up, null before.</param>
 /// <param name="CloseAt">When it closes by itself, from when it was up; null before.</param>
 /// <param name="EndedAt">When it failed or ended, null while it holds its place.</param>
+/// <param name="CommitTitle">The first line of its commit's message, null when the code host did not
+/// answer it.</param>
+/// <param name="CommitAt">When its commit was committed, null with no title.</param>
+/// <param name="Login">The made up account its project's start creates, from the commit's
+/// <c>.devflow/project.json</c>, null for a project that names none.</param>
 public sealed record Copy(
     Guid Id,
     Guid ProjectId,
@@ -74,7 +80,10 @@ public sealed record Copy(
     DateTimeOffset AskedAt,
     DateTimeOffset? UpAt,
     DateTimeOffset? CloseAt,
-    DateTimeOffset? EndedAt);
+    DateTimeOffset? EndedAt,
+    string? CommitTitle = null,
+    DateTimeOffset? CommitAt = null,
+    ProjectLogin? Login = null);
 
 /// <summary>What a feature to try is, before a place is looked for.</summary>
 public abstract record CopyTarget
@@ -198,9 +207,12 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
     /// room, or in a worker's place lent to it. With no place, nothing changes and why is said. The
     /// user's projects are taken first, so two askings at once follow one another and make one
     /// copy. A new copy keeps <paramref name="url"/>, where its commit's project answers inside its
-    /// container, which the Tailscale node beside it serves.
+    /// container, which the Tailscale node beside it serves, and to show once it is up the
+    /// made up account <paramref name="login"/> its project's start creates and the commit's
+    /// <paramref name="summary"/>, its title and age, each null when not known.
     /// </summary>
-    public async Task<CopyAsked> Ask(Guid userId, Guid projectId, Guid featureId, string commit, CancellationToken cancellationToken, string? url = null)
+    public async Task<CopyAsked> Ask(
+        Guid userId, Guid projectId, Guid featureId, string commit, CancellationToken cancellationToken, string? url = null, ProjectLogin? login = null, CommitSummary? summary = null)
     {
         var now = Now();
         return await database.InUserTransaction<CopyAsked>(userId, async transaction =>
@@ -254,10 +266,27 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
             var id = Guid.CreateVersion7(now);
             await transaction.Connection!.ExecuteAsync(new CommandDefinition(
                 """
-                INSERT INTO copies (id, project_id, user_id, feature_id, commit, machine_id, slot_id, state, asked_at, url)
-                SELECT @id, p.id, p.user_id, @featureId, @commit, @machine, @slot, 'waiting', @now, @url FROM projects p WHERE p.id = @projectId
+                INSERT INTO copies (id, project_id, user_id, feature_id, commit, machine_id, slot_id, state, asked_at, url,
+                                    commit_title, commit_at, login_user, login_password)
+                SELECT @id, p.id, p.user_id, @featureId, @commit, @machine, @slot, 'waiting', @now, @url,
+                       @title, @at, @user, @password
+                FROM projects p WHERE p.id = @projectId
                 """,
-                new { id, projectId, featureId, commit, machine, slot, now, url = string.IsNullOrWhiteSpace(url) ? null : url },
+                new
+                {
+                    id,
+                    projectId,
+                    featureId,
+                    commit,
+                    machine,
+                    slot,
+                    now,
+                    url = string.IsNullOrWhiteSpace(url) ? null : url,
+                    title = summary is { Title: { Length: > 0 } title } ? (title.Length > 500 ? title[..500] : title) : null,
+                    at = summary?.At,
+                    user = login?.User,
+                    password = login?.Password,
+                },
                 transaction,
                 cancellationToken: cancellationToken));
             await WorkerSlots.Sync(transaction, projectId, cancellationToken);
@@ -447,9 +476,14 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
     /// slot's and less what it keeps free; else a worker slot of the project on one, an idle
     /// worker's before a busy one's, then by the Machines page's order and the highest number; else
     /// none, saying what is missing.</summary>
-    private async Task<Place> Choose(NpgsqlTransaction transaction, Guid projectId, string project, int memory, CancellationToken cancellationToken)
+    private Task<Place> Choose(NpgsqlTransaction transaction, Guid projectId, string project, int memory, CancellationToken cancellationToken) =>
+        ChooseAt(transaction, projectId, project, memory, time.GetUtcNow(), cancellationToken);
+
+    /// <summary><see cref="Choose"/> as it chooses at <paramref name="now"/>, which the feature's page
+    /// asks too, to say before a copy is asked for whether it would take a worker's place.</summary>
+    private static async Task<Place> ChooseAt(NpgsqlTransaction transaction, Guid projectId, string project, int memory, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var since = time.GetUtcNow() - MachineStore.OnlineFor;
+        var since = now - MachineStore.OnlineFor;
         var online = (await transaction.Connection!.QueryAsync<(Guid Id, long? Room)>(new CommandDefinition(
             $"""
             SELECT m.id,
@@ -498,7 +532,8 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
                    c.commit AS Commit, m.name AS Machine, c.slot_id IS NOT NULL AS Borrows,
                    c.slot_id IS NOT NULL AND c.place_free_at IS NULL AND c.ended_at IS NULL AS WaitsForPlace,
                    c.state AS State, c.address AS Address, c.problem AS Problem,
-                   c.asked_at AS AskedAt, c.up_at AS UpAt, c.close_at AS CloseAt, c.ended_at AS EndedAt
+                   c.asked_at AS AskedAt, c.up_at AS UpAt, c.close_at AS CloseAt, c.ended_at AS EndedAt,
+                   c.commit_title AS CommitTitle, c.commit_at AS CommitAt, c.login_user AS LoginUser, c.login_password AS LoginPassword
             FROM copies c
             JOIN projects p ON p.id = c.project_id
             JOIN features f ON f.project_id = c.project_id AND f.id = c.feature_id
@@ -510,7 +545,8 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
             cancellationToken: cancellationToken));
         return row is null ? null : new Copy(
             row.Id, row.ProjectId, row.Project, row.Feature, row.FeatureTitle, row.Commit, row.Machine, row.Borrows, row.WaitsForPlace, row.State,
-            row.Address, row.Problem, GitHubLink.Utc(row.AskedAt), Utc(row.UpAt), Utc(row.CloseAt), Utc(row.EndedAt));
+            row.Address, row.Problem, GitHubLink.Utc(row.AskedAt), Utc(row.UpAt), Utc(row.CloseAt), Utc(row.EndedAt),
+            row.CommitTitle, Utc(row.CommitAt), row is { LoginUser: { } user, LoginPassword: { } password } ? new ProjectLogin(user, password) : null);
     }
 
     private static DateTimeOffset? Utc(DateTime? at) => at is { } value ? GitHubLink.Utc(value) : null;
@@ -528,5 +564,6 @@ public sealed partial class CopyStore(UserDb database, TimeProvider time)
 
     private sealed record CopyRow(
         Guid Id, Guid ProjectId, string Project, int Feature, string FeatureTitle, string Commit, string? Machine, bool Borrows, bool WaitsForPlace,
-        string State, string? Address, string? Problem, DateTime AskedAt, DateTime? UpAt, DateTime? CloseAt, DateTime? EndedAt);
+        string State, string? Address, string? Problem, DateTime AskedAt, DateTime? UpAt, DateTime? CloseAt, DateTime? EndedAt,
+        string? CommitTitle, DateTime? CommitAt, string? LoginUser, string? LoginPassword);
 }

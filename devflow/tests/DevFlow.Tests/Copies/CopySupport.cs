@@ -62,10 +62,11 @@ internal static class Copying
     /// watched at <paramref name="head"/>, or with no branch when <paramref name="branch"/> is
     /// false, inserted as the superuser; and the project's repository staged with a
     /// <c>.devflow/project.json</c> at <paramref name="head"/> with <paramref name="start"/> and
-    /// <paramref name="url"/>.
+    /// <paramref name="url"/>, or <paramref name="projectFile"/> whole when it is given.
     /// </summary>
     public static async Task<Guid> Feature(Routes routes, Guid user, Guid project, int number = 10, string head = Head, bool branch = true, string state = "building",
-        string start = "bash .devflow/start.sh", string url = "http://localhost:5173", long repository = Reading.Reading.RepositoryId, string name = "Personal-platform")
+        string start = "bash .devflow/start.sh", string url = "http://localhost:5173", long repository = Reading.Reading.RepositoryId, string name = "Personal-platform",
+        string? projectFile = null)
     {
         var id = Guid.CreateVersion7();
         await using (var admin = await routes.Database.OpenAdmin(Ct))
@@ -91,7 +92,7 @@ internal static class Copying
             }
         }
 
-        var file = Encoding.UTF8.GetBytes(Jobs.Jobs.ProjectFile(start: start, url: url));
+        var file = Encoding.UTF8.GetBytes(projectFile ?? Jobs.Jobs.ProjectFile(start: start, url: url));
         routes.Fake.Replace(user, new FakeWorld(
         [
             new FakeInstallation(Reading.Reading.Installation, "Adamniels",

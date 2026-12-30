@@ -107,7 +107,7 @@ export interface paths {
         };
         /**
          * The caller's copy of a feature
-         * @description The caller's copy, the one not ended, or else the newest they asked for: its id, project_id, project, the repository's name, feature, its number, feature_title, commit, machine, the name of the machine chosen for it, null once that was removed, borrows, whether it takes the place of one of the project's workers, waits_for_place, whether it waits for that worker to finish its card and be gone, state, waiting, building, starting, up, failed or ended, address, where it opens once up, problem, why it failed, or why it ended when it was not closed, and asked_at, up_at, close_at, when it closes by itself, and ended_at, RFC 3339. 204 when the caller never asked for one. Without a valid token, 401 with an empty body.
+         * @description The caller's copy, the one not ended, or else the newest they asked for: its id, project_id, project, the repository's name, feature, its number, feature_title, commit, machine, the name of the machine chosen for it, null once that was removed, borrows, whether it takes the place of one of the project's workers, waits_for_place, whether it waits for that worker to finish its card and be gone, state, waiting, building, starting, up, failed or ended, address, where it opens once up, problem, why it failed, or why it ended when it was not closed, and asked_at, up_at, close_at, when it closes by itself, and ended_at, RFC 3339; commit_title, the first line of its commit's message, and commit_at, when that was committed, both null when GitHub did not answer them when it was asked for; and login, the made up account user and password its project's start creates, from the commit's .devflow/project.json, null for a project that names none. 204 when the caller never asked for one. Without a valid token, 401 with an empty body.
          */
         get: operations["getCopy"];
         put?: never;
@@ -767,7 +767,7 @@ export interface paths {
         };
         /**
          * A feature's whole story so far
-         * @description The feature as last read, its number, title, web_url, state and reason, null when there is nothing to say; its branch, the name and the commit it was at after the newest change its watch judged, or the one it was made at before any, null before the branch is made; its pull_request to the default branch, number and url, null before one is opened; and its cards in their sub-issue order, each with its number, title, web_url, state, reason, fix_rounds, the tokens of all its runs, input_tokens + cache_creation_input_tokens + output_tokens, and their cache reads beside them, the screenshots of its head commit as getCard has them, read through getCardScreenshot, and the decisions its latest report marked for the owner, each with the run_id of that report's run, its position among the report's decisions, what was chosen, the alternative, why, the reviewer_view from the newest review of the commit that run left, null without one, and the answer, fine or sent_back, null before one, can_send_back, whether the card has landed in the feature's branch of a feature neither merged nor closed, so it can be sent back, and sent_back, its last send back, how many times, the pull request it had landed in and the owner's comments, null when it was never sent back; its own runs, each with has_log and log_pruned as getCard has them, with tokens and cache_reads, their sums by the same definition, and the reviews of the whole feature, newest first; fix_rounds, the rounds its reviews have started; and rounds, each fix of the whole feature newest first, as getCard has a card's rounds; and run_now, what the page says of running it outside its project's schedules: outside_schedule, whether its project is outside them now, something_to_run, whether it has something left to run, and on, whether runFeatureNow's override of it holds. Read from what Dev flow stored, never from GitHub; every text from GitHub or an agent is to be shown as text. 404 for a project or a feature the caller does not have. Without a valid token, 401 with an empty body.
+         * @description The feature as last read, its number, title, web_url, state and reason, null when there is nothing to say; its branch, the name and the commit it was at after the newest change its watch judged, or the one it was made at before any, null before the branch is made; its pull_request to the default branch, number and url, null before one is opened; and its cards in their sub-issue order, each with its number, title, web_url, state, reason, fix_rounds, the tokens of all its runs, input_tokens + cache_creation_input_tokens + output_tokens, and their cache reads beside them, the screenshots of its head commit as getCard has them, read through getCardScreenshot, and the decisions its latest report marked for the owner, each with the run_id of that report's run, its position among the report's decisions, what was chosen, the alternative, why, the reviewer_view from the newest review of the commit that run left, null without one, and the answer, fine or sent_back, null before one, can_send_back, whether the card has landed in the feature's branch of a feature neither merged nor closed, so it can be sent back, and sent_back, its last send back, how many times, the pull request it had landed in and the owner's comments, null when it was never sent back; its own runs, each with has_log and log_pruned as getCard has them, with tokens and cache_reads, their sums by the same definition, and the reviews of the whole feature, newest first; fix_rounds, the rounds its reviews have started; and rounds, each fix of the whole feature newest first, as getCard has a card's rounds; and run_now, what the page says of running it outside its project's schedules: outside_schedule, whether its project is outside them now, something_to_run, whether it has something left to run, and on, whether runFeatureNow's override of it holds; and try, what the card "Try it" shows: offered, whether it has a branch with something on it and is neither merged nor closed; borrows, whether a copy asked for now would take the place of one of the project's workers, which finishes its card first and waits; first, whether no copy of the project has been up before; copy, the caller's newest copy of this feature as getCopy answers one, null when they never asked for one; waits_for, while that copy waits for the worker whose place it takes, the title of the card or feature that worker is busy with, null otherwise; run, that copy's run once handed out, its id, has_log and log_pruned, read through readRunLog, null before; log_tail, for a copy that failed, the last 20 lines of its run's log, oldest first, empty otherwise; and other, the caller's copy of another feature not ended, which asking for this one closes, its project_id, project, feature, feature_title and state, null when none. Read from what Dev flow stored, never from GitHub; every text from GitHub or an agent is to be shown as text. 404 for a project or a feature the caller does not have. Without a valid token, 401 with an empty body.
          */
         get: operations["getFeature"];
         put?: never;
@@ -789,7 +789,7 @@ export interface paths {
         put?: never;
         /**
          * Ask for a copy of a feature, to try it
-         * @description Asks for a copy of the feature at the commit its branch is at as Dev flow last recorded it, which never moves, and answers it as getCopy does, 200. A copy the caller has of the same feature at the same commit is answered as it is; any other they have, of any project, ends, so they have one at a time. Its place: among the caller's machines online, the one with the most room for the project's memory per worker, Docker's memory less every wanted slot's and less what it keeps free, also one with no worker of the project; else the place of one of the project's own workers, an idle one's before a busy one's, which finishes its card first and gets its place back when the copy ends; never another project's. A copy is not work: a pause, the schedules, the daily budget or a usage limit hold none. 404 for a project the caller does not have or a feature it does not have. 409 with why, as detail, while the caller has given no Tailscale key, saying where to give it, for a feature that cannot be tried, merged, closed, with no branch or nothing on it, for a commit whose .devflow/project.json is missing, not valid, or has no start or no url, and for no place anywhere, no machine online or too little memory on every one with no worker of the project to lend its place; nothing changes then. 503 when the code host did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Asks for a copy of the feature at the commit its branch is at as Dev flow last recorded it, which never moves, and answers it as getCopy does, 200, keeping the commit's title and when it was committed, which GitHub not answering leaves out, and the login of its .devflow/project.json. A copy the caller has of the same feature at the same commit is answered as it is; any other they have, of any project, ends, so they have one at a time. Its place: among the caller's machines online, the one with the most room for the project's memory per worker, Docker's memory less every wanted slot's and less what it keeps free, also one with no worker of the project; else the place of one of the project's own workers, an idle one's before a busy one's, which finishes its card first and gets its place back when the copy ends; never another project's. A copy is not work: a pause, the schedules, the daily budget or a usage limit hold none. 404 for a project the caller does not have or a feature it does not have. 409 with why, as detail, while the caller has given no Tailscale key, saying where to give it, for a feature that cannot be tried, merged, closed, with no branch or nothing on it, for a commit whose .devflow/project.json is missing, not valid, or has no start or no url, and for no place anywhere, no machine online or too little memory on every one with no worker of the project to lend its place; nothing changes then. 503 when the code host did not answer. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         post: operations["askForCopy"];
         delete?: never;
@@ -1411,7 +1411,7 @@ export interface paths {
         };
         /**
          * The caller's runs under way
-         * @description Every run under way of the caller's projects, oldest first, as Running now shows each: its project, its worker by the name it said hello with, its kind, state, running or checking once its check runs, stopping when the caller marked it to stop and its worker has not ended it yet, its card's or its feature's number and title, null for a setup's run or a check, a fix's round, the model its job was handed out with, null for a check, when it started, its tokens so far, input_tokens + cache_creation_input_tokens + output_tokens, and its cache reads so far beside them; busy_workers, how many workers hold them; and next, the cards that come next, Next up: every card of the caller's projects queued, waiting to be read, or waiting for its review or its fix round, with no run under way, in each project's queue order and across projects by priority label and then age, at most 50, each with its project, number, title, state, the job due for it, the sentence of the reason the one rule gives it, null for one that runs as soon as a worker asks, and where that reason is acted on, link, card with link_card, waiting_for_you, project_page, settings, schedules, the card "When it runs" on its project's settings page, or budget, the card "Usage" there, where its daily budget is raised, null where it has no place, feature, the number of the feature it is a card of, null for a card on its own, and run_now, whether the one rule holds it only for its project's schedules, so runFeatureNow on its feature, or runCardNow on a card on its own, would run it; and next_more, how many come after those 50. Without a valid token, 401 with an empty body.
+         * @description Every run under way of the caller's projects, oldest first, as Running now shows each: its project, its worker by the name it said hello with, its kind, state, running or checking once its check runs, stopping when the caller marked it to stop and its worker has not ended it yet, its card's or its feature's number and title, null for a setup's run or a check, a fix's round, the model its job was handed out with, null for a check, when it started, its tokens so far, input_tokens + cache_creation_input_tokens + output_tokens, and its cache reads so far beside them; busy_workers, how many workers hold them; and next, the cards that come next, Next up: every card of the caller's projects queued, waiting to be read, or waiting for its review or its fix round, with no run under way, in each project's queue order and across projects by priority label and then age, at most 50, each with its project, number, title, state, the job due for it, the sentence of the reason the one rule gives it, null for one that runs as soon as a worker asks, and where that reason is acted on, link, card with link_card, waiting_for_you, project_page, settings, schedules, the card "When it runs" on its project's settings page, or budget, the card "Usage" there, where its daily budget is raised, null where it has no place, feature, the number of the feature it is a card of, null for a card on its own, and run_now, whether the one rule holds it only for its project's schedules, so runFeatureNow on its feature, or runCardNow on a card on its own, would run it; and next_more, how many come after those 50; and copy, the caller's copy of a feature not ended, a row of its own and counted in no busy worker, with project_id, project, the repository's name, feature, its number, feature_title, state, waiting, building, starting or up, and address, where it opens once up, null before; null when they have none. Without a valid token, 401 with an empty body.
          */
         get: operations["listRunning"];
         put?: never;
@@ -2074,12 +2074,16 @@ export interface components {
             close_at: null | string;
             commit: string;
             /** Format: date-time */
+            commit_at?: null | string;
+            commit_title?: null | string;
+            /** Format: date-time */
             ended_at: null | string;
             /** Format: int32 */
             feature: number;
             feature_title: string;
             /** Format: uuid */
             id: string;
+            login?: null | components["schemas"]["ProjectLogin"];
             machine: null | string;
             problem: null | string;
             project: string;
@@ -2092,6 +2096,12 @@ export interface components {
         };
         CopyNodeFailedRequest: {
             reason: null | string;
+        };
+        CopyRun: {
+            has_log: boolean;
+            /** Format: uuid */
+            id: string;
+            log_pruned: boolean;
         };
         DecisionAnswer: {
             answer: string;
@@ -2363,7 +2373,18 @@ export interface components {
             title: string;
             /** Format: int64 */
             tokens: number;
+            try?: null | components["schemas"]["FeatureTry"];
             web_url: string;
+        };
+        FeatureTry: {
+            borrows: boolean;
+            copy: null | components["schemas"]["Copy"];
+            first: boolean;
+            log_tail: string[];
+            offered: boolean;
+            other: null | components["schemas"]["OtherCopy"];
+            run: null | components["schemas"]["CopyRun"];
+            waits_for: null | string;
         };
         FeatureView: {
             cards: components["schemas"]["CardView"][];
@@ -2746,6 +2767,15 @@ export interface components {
             /** Format: uuid */
             worker_id: null | string;
         };
+        OtherCopy: {
+            /** Format: int32 */
+            feature: number;
+            feature_title: string;
+            project: string;
+            /** Format: uuid */
+            project_id: string;
+            state: string;
+        };
         OwnItem: components["schemas"]["OwnItemProjectStoppedItem"] | components["schemas"]["OwnItemBudgetReachedItem"];
         OwnItemBudgetReachedItem: {
             /** Format: int64 */
@@ -2840,6 +2870,10 @@ export interface components {
         };
         ProjectList: {
             projects: components["schemas"]["ListedProject"][];
+        };
+        ProjectLogin: {
+            password: string;
+            user: string;
         };
         ProjectSchedules: {
             /** Format: date-time */
@@ -3111,9 +3145,20 @@ export interface components {
             /** Format: double */
             run_budget_usd: null | number;
         };
+        RunningCopy: {
+            address: null | string;
+            /** Format: int32 */
+            feature: number;
+            feature_title: string;
+            project: string;
+            /** Format: uuid */
+            project_id: string;
+            state: string;
+        };
         RunningList: {
             /** Format: int32 */
             busy_workers: number;
+            copy?: null | components["schemas"]["RunningCopy"];
             next: components["schemas"]["NextCard"][];
             /** Format: int32 */
             next_more: number;

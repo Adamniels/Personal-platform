@@ -434,6 +434,15 @@ const featureApi: FeatureApi = {
 			{ comment },
 		);
 	},
+	askForCopy: async (project, number) => {
+		await client.send(
+			"POST",
+			`/projects/${encodeURIComponent(project)}/features/${number}/copy`,
+		);
+	},
+	closeCopy: async () => {
+		await client.send("DELETE", "/copy");
+	},
 };
 
 /** A feature's decision answered, through Dev flow's API, as the caller,
@@ -539,6 +548,9 @@ const runningApi: RunningApi = {
 		);
 	},
 	openEvents,
+	closeCopy: async () => {
+		await client.send("DELETE", "/copy");
+	},
 };
 
 /** Acting on what waits, through Dev flow's API, as the caller. */

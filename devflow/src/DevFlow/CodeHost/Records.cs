@@ -309,3 +309,8 @@ public sealed record BranchActivity(long Id, string Before, string After, DateTi
 
 /// <summary>Who a commit is made as.</summary>
 public sealed record Committer(string Name, string Email);
+
+/// <summary>A commit as a copy of a feature names it.</summary>
+/// <param name="Title">The first line of its message.</param>
+/// <param name="At">When it was committed.</param>
+public sealed record CommitSummary(string Title, DateTimeOffset At);

@@ -204,6 +204,8 @@ function open(
 				mergeFeature: () => Promise.resolve(),
 				sendBack: () => Promise.resolve(),
 				sendBackCard: () => Promise.resolve(),
+				askForCopy: () => Promise.resolve(),
+				closeCopy: () => Promise.resolve(),
 				runFeatureAgain: () => Promise.resolve(),
 				runNow: () => Promise.resolve(),
 				backToSchedule: () => Promise.resolve(),

@@ -142,6 +142,13 @@ public sealed partial class GitHubCodeHost
     /// gives neither, since it is only ever shown.</summary>
     private static string AccountName(AccountAnswer? account) => account?.Login ?? account?.Slug ?? Ghost;
 
-    /// <summary>A commit in a list of commits, of which the adapter reads its id.</summary>
-    private sealed record CommitAnswer(string Sha);
+    /// <summary>A commit in a list of commits, of which the adapter reads its id, and for
+    /// reading one commit its message and its committer's date.</summary>
+    private sealed record CommitAnswer(string Sha, CommitDetailAnswer? Commit = null);
+
+    /// <summary>A listed commit's own part: its message and who committed it when.</summary>
+    private sealed record CommitDetailAnswer(string? Message, CommitPersonAnswer? Committer);
+
+    /// <summary>Who made a commit, of which only when is read.</summary>
+    private sealed record CommitPersonAnswer(DateTimeOffset? Date);
 }
