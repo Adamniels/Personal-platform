@@ -29,6 +29,8 @@
 # setup, when each area does its own setup again. A failed core stops no lane. A line is printed as
 # each area starts and ends, an area's output when it passes, and the failed areas' output last,
 # then a line per area. The pictures in e2e/screenshots/ are emptied once, before the lanes part.
+# When e2e runs its whole suite, the tests of Dev flow's start, .devflow/start.test.sh, run after
+# the lanes, alone, since they start the platform themselves on the ports e2e's holds.
 #
 # What it takes. A full check on 2026-12-14, on a worker with 6 GiB and 8 processors, took 754 s
 # with the lanes at once and 923 s in turn. The processors limit it: while Dev flow's C# tests and
@@ -358,8 +360,27 @@ echo
 lanes_run
 [ "$?" = 0 ] || failed=1
 
+# The start, .devflow/start.test.sh, as a copy of a feature runs it: it starts the platform itself,
+# three times, on the ports e2e's own holds, so it runs after the lanes, alone, on a Postgres of its
+# own, and whenever e2e runs its whole suite, so the start is tried whenever the whole platform is,
+# a change under .devflow/ among them. It takes some minutes, the frontends built and every service
+# migrated on each start.
+start_summary=""
+if [ "$(area e2e)" = true ] && [ "$scope" = all ]; then
+  echo
+  echo "=== start"
+  start="$(date +%s)"
+  pg_stop
+  if bash .devflow/start.test.sh; then
+    start_summary="ok start ($(( $(date +%s) - start ))s)"$'\n'
+  else
+    start_summary="FAIL start ($(( $(date +%s) - start ))s)"$'\n'
+    failed=1
+  fi
+fi
+
 echo
-printf '%s%s' "$summary" "$lanes_summary"
+printf '%s%s%s' "$summary" "$lanes_summary" "$start_summary"
 [ "$(area hosted)" = true ] && echo "skip hosted (it builds and runs the images; CI's hosted job runs infra/hosted/check.sh)"
 if [ "$failed" = 0 ]; then
   echo "check: passed"

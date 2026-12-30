@@ -2,7 +2,8 @@
 # Dev flow's start: the whole platform from this working copy, as e2e.yml starts it, behind a
 # Caddy on port 8000, with a throwaway Postgres made fresh on every start, so only what the
 # migrations create exists. Runs until it is ended, then stops what it started. Says
-# `start: ready at <origin>` once it may be opened.
+# `start: ready at <origin>` once it may be opened. Dev flow in it always fakes GitHub, as the end to
+# end tests run it, whatever the environment says: no GitHub App, no request to GitHub.
 #
 #   bash .devflow/start.sh
 #
@@ -13,9 +14,11 @@
 # only that host, as before, which project.json's url and the pictures use.
 #
 # The account, with DEVFLOW=1 only: project.json's login, made with an invite from the core's own
-# command and the registration the platform has, so whoever tries the copy logs in with it. It is
-# made through a Caddy of its own on port 8009, before the one on port 8000 starts, so the
-# copy answers only once it has its account.
+# command and the registration the platform has, so whoever tries the copy logs in with it. Then
+# demo/seed, when the file is there and may be run, fills it, see "Trying a feature" in
+# devflow/README.md for what it is given. Both go through a Caddy of their own on port 8009,
+# before the one on port 8000 starts, so the copy answers only once it is filled; a seed that fails
+# fails the start, so nobody tries a half filled copy.
 #
 # The first start on a worker compiles the core and the C# services, so it takes minutes; later
 # ones reuse the builds in DEVFLOW_CACHE_DIR.
@@ -46,6 +49,10 @@ fi
 seeding=""
 [ "${DEVFLOW:-}" = 1 ] && seeding=1
 
+# The fake code host, and nothing of GitHub's, whatever the caller's environment holds.
+export DEVFLOW_CODE_HOST=fake
+for var in $(compgen -e | grep '^DEVFLOW_GITHUB_'); do unset "$var"; done
+
 echo "start: logs in $logs, the origin $origin"
 pg_stop
 free_ports || exit 1
@@ -56,6 +63,13 @@ if [ -n "$seeding" ]; then
   platform_up "$origin" http://:8009 "$logs" --reach http://localhost:8009 || exit 1
   seed_caddy="${started[${#started[@]} - 1]}"
   make_account http://localhost:8009 "$origin" || exit 1
+  if [ -x demo/seed ]; then
+    echo "== demo/seed"
+    DEMO_ORIGIN="$origin" DEMO_URL=http://localhost:8009 \
+      DEMO_USER="$(jq -r '.login.user' .devflow/project.json)" \
+      DEMO_PASSWORD="$(jq -r '.login.password' .devflow/project.json)" \
+      demo/seed || { echo "start: demo/seed failed, so the copy is not started"; exit 1; }
+  fi
   kill -- "-$seed_caddy" 2> /dev/null
   caddy_up "$site" "$local_url" "$logs" || exit 1
 else
