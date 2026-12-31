@@ -1,7 +1,7 @@
 // A list of entries, each corrected in place, with its earlier versions and retiring from its "⋯"
 // menu, and marked when it came through an agent key, as "Editing
 // changes provenance, and every edit records a judgment" in Brain/docs/trust-model.md has them.
-// Nothing here deletes anything: a retired entry stays in Everything, where it can come back.
+// Nothing here deletes anything: a retired entry stays, found by Activity's search, where it can come back.
 import { Dialog, Menu, MenuItem, useToast } from "@platform/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { AgentBadge } from "./agent-badge";
@@ -212,7 +212,7 @@ export function RetireDialog({
 			onConfirm={onConfirm}
 			onCancel={onCancel}
 		>
-			It stops being used. It stays in Everything, where you can bring it back.
+			It stops being used. It stays in Activity, where you can bring it back.
 		</Dialog>
 	);
 }

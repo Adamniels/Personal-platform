@@ -11,15 +11,15 @@ import {
 	useToast,
 } from "@platform/ui";
 import { useId, useState } from "react";
-import type { components } from "../api/schema";
-import { stateOf } from "../everything/state";
+import { stateOf } from "../activity/state";
 import {
 	kindWord,
 	originWords,
 	provenanceWord,
 	storeWord,
 	verbWords,
-} from "../everything/words";
+} from "../activity/words";
+import type { components } from "../api/schema";
 import { writtenWhen } from "../history/when";
 import { SubjectBadges } from "../subjects/subject-fields";
 import styles from "./answer.module.css";

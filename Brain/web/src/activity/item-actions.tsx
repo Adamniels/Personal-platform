@@ -19,13 +19,13 @@ import {
 import { EntryForm } from "../entries/entry-form";
 import { RetireDialog } from "../entries/entry-list";
 import section from "../entries/section.module.css";
-import { itemPath } from "./everything-paths";
+import { entryPath } from "./activity-paths";
 import page from "./item-page.module.css";
 import {
 	type ListedItem,
 	useEndContradiction,
 	useMarkContradicting,
-} from "./queries";
+} from "./items";
 import type { Kind } from "./words";
 
 /** The kinds the brain takes a correction of, `POST /items/{id}/edit`. A
@@ -79,7 +79,7 @@ export function ItemActions({
 		const corrected = await edit.mutateAsync({ entry: item, content });
 		toast.success("Entry saved");
 		// The correction is a new version, with a page of its own.
-		navigate(`${itemPath(corrected.id)}${search}`, { replace: true });
+		navigate(`${entryPath(corrected.id)}${search}`, { replace: true });
 	}
 
 	async function retireItem() {

@@ -1,5 +1,5 @@
-// What Everything calls the brain's kinds, stores and verbs, in words the owner reads, as the
-// slice for Everything settles them. The kinds are the sections an entry belongs to: a state is
+// What Activity calls the brain's kinds, stores and verbs, in words the owner reads, as the
+// slice for Everything settled them. The kinds are the sections an entry belongs to: a state is
 // what Now holds, so it is called Now.
 import type { components } from "../api/schema";
 

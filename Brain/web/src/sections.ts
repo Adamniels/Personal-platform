@@ -7,8 +7,8 @@ export type Section = {
 	label: string;
 	path: string;
 	/** Whether an address one level under the section's is one of its pages,
-	 * as a topic's page is under Knowledge, a decision's under History and an
-	 * item's under Everything. */
+	 * as a topic's page is under Knowledge, a decision's under History and
+	 * an entry's under Activity. */
 	pages?: true;
 };
 
@@ -22,14 +22,13 @@ export const SECTIONS: readonly Section[] = [
 		pages: true,
 	},
 	{ key: "history", label: "History", path: "/brain/history", pages: true },
+	{ key: "ask", label: "Ask", path: "/brain/ask" },
 	{
-		key: "everything",
-		label: "Everything",
-		path: "/brain/everything",
+		key: "activity",
+		label: "Activity",
+		path: "/brain/activity",
 		pages: true,
 	},
-	{ key: "ask", label: "Ask", path: "/brain/ask" },
-	{ key: "activity", label: "Activity", path: "/brain/activity" },
 ];
 
 function trimmed(pathname: string): string {
@@ -47,7 +46,7 @@ export function sectionAt(pathname: string): Section | undefined {
 }
 
 /** The page under a section an address names, a topic's slug under
- * Knowledge, a decision's id under History or an item's under Everything,
+ * Knowledge, a decision's id under History or an entry's under Activity,
  * or undefined for the section itself or an address deeper than one
  * level. */
 export function pageAt(section: Section, pathname: string): string | undefined {

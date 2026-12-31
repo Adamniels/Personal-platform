@@ -31,21 +31,12 @@ function title() {
 
 afterEach(cleanup);
 
-const NAMES = [
-	"About you",
-	"Rules",
-	"Knowledge",
-	"History",
-	"Everything",
-	"Ask",
-	"Activity",
-];
+const NAMES = ["About you", "Rules", "Knowledge", "History", "Ask", "Activity"];
 const PATHS = [
 	"/brain",
 	"/brain/rules",
 	"/brain/knowledge",
 	"/brain/history",
-	"/brain/everything",
 	"/brain/ask",
 	"/brain/activity",
 ];
@@ -135,6 +126,19 @@ describe("the address decides the section, and the page starts with its name", (
 		expect(title().textContent).toBe("Not found");
 		expect(window.location.pathname).toBe("/brain/now");
 	});
+
+	test("Everything is no longer a section, nor its pages, and nothing forwards them", () => {
+		for (const address of [
+			"/brain/everything",
+			"/brain/everything/0196f5a8-3c1e-7d2a-9b4f-5e6a7b8c9d0e",
+		]) {
+			openAt(address);
+
+			expect(title().textContent).toBe("Not found");
+			expect(window.location.pathname).toBe(address);
+			cleanup();
+		}
+	});
 });
 
 describe("a topic, a decision and an item have a path back", () => {
@@ -164,9 +168,9 @@ describe("a topic, a decision and an item have a path back", () => {
 				"Use one Postgres",
 			],
 			[
-				`/brain/everything/${item.id}?kind=rule`,
-				"Everything",
-				"/brain/everything?kind=rule",
+				`/brain/activity/${item.id}?kind=rule`,
+				"Activity",
+				"/brain/activity?kind=rule",
 				"Be concise",
 			],
 		] as const) {

@@ -2,8 +2,9 @@
 // POST under /ask/ that changes nothing, and each declares whether it is about now or about
 // history, "Response shape" in "Retrieval: per feature calls over shared primitives" in
 // Brain/docs/brain-architecture.md. The routes are "Asking" in Brain/README.md.
+
+import type { Subject } from "../activity/search-filters";
 import type { components } from "../api/schema";
-import type { Subject } from "../everything/filters";
 
 type Schemas = components["schemas"];
 

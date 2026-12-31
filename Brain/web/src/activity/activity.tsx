@@ -1,10 +1,13 @@
-// Activity: what happened in Memory, newest recorded first, grouped under the day each was
+// Activity: finding anything in Memory, and what happened in it. At its top, a search over every
+// entry, src/activity/search.tsx, whose results show in place of the events while it holds words
+// or a filter. Under it, the events, newest recorded first, grouped under the day each was
 // recorded, in plain words, and who did it: Everyone, Through an agent, You in the app or
 // Features, the choice kept in the address as `?by=`. Each event is what was done, its readable
 // evidence, linking to the entry it is about or made, and where it came from; its technical
 // details, its verb, origin, source, when it happened and was recorded, and its evidence, fold
 // away. "The shape" in Brain/docs/event-model.md has an event. The payload is for features and is
-// not shown, and nothing here changes an event, since events are append only.
+// not shown, and nothing here changes an event, since events are append only. An entry's page is
+// one level under Activity, /brain/activity/<id>.
 import {
 	Badge,
 	Button,
@@ -16,39 +19,63 @@ import {
 	TimelineEntry,
 } from "@platform/ui";
 import { useEffect, useId, useRef, useState } from "react";
-import { navigate, useSearch } from "../address";
+import { navigate, usePathname, useSearch } from "../address";
 import { AgentBadge } from "../entries/agent-badge";
 import styles from "../entries/entries.module.css";
 import section from "../entries/section.module.css";
-import { itemPath } from "../everything/everything-paths";
-import { BRAIN_ORIGIN, verbWords } from "../everything/words";
 import { writtenWhen } from "../history/when";
 import { Link } from "../link";
+import { pageAt, sectionAt } from "../sections";
 import layout from "./activity.module.css";
+import { entryPath } from "./activity-paths";
 import { activityPath, type By, byFrom, WHO } from "./by";
+import { ItemPage } from "./item-page";
 import { type Event, useEvents } from "./queries";
+import { Results, SearchRow, useChangeSearch } from "./search";
+import { filtersFrom, searching } from "./search-filters";
 import { dayHeading, dayKey, entryTime } from "./when";
+import { BRAIN_ORIGIN, verbWords } from "./words";
 
+/** Activity, or an entry's page when the address names one under it. */
 export function Activity() {
-	const by = byFrom(useSearch());
+	const pathname = usePathname();
+	const here = sectionAt(pathname);
+	const id = here && pageAt(here, pathname);
+	return id === undefined ? <Overview /> : <ItemPage id={id} />;
+}
+
+/** The search, and under it its results while it holds anything, or the
+ * events by who. The search row stays as one turns into the other, so
+ * typing goes on in its field. */
+function Overview() {
+	const search = useSearch();
+	const filters = filtersFrom(search);
+	const active = searching(filters);
+	const by = byFrom(search);
+	const onChange = useChangeSearch(filters);
 	return (
 		<div className={section.section}>
-			<Tabs
-				label="Who"
-				value={by}
-				onChange={(value) => navigate(activityPath(value as By))}
-			>
-				{WHO.map((each) => (
-					<Tab key={each.value} value={each.value}>
-						{each.word}
-					</Tab>
-				))}
-				{WHO.map((each) => (
-					<TabPanel key={each.value} value={each.value}>
-						{each.value === by ? <Events by={by} /> : null}
-					</TabPanel>
-				))}
-			</Tabs>
+			<SearchRow filters={filters} active={active} onChange={onChange} />
+			{active ? (
+				<Results filters={filters} />
+			) : (
+				<Tabs
+					label="Who"
+					value={by}
+					onChange={(value) => navigate(activityPath(value as By))}
+				>
+					{WHO.map((each) => (
+						<Tab key={each.value} value={each.value}>
+							{each.word}
+						</Tab>
+					))}
+					{WHO.map((each) => (
+						<TabPanel key={each.value} value={each.value}>
+							{each.value === by ? <Events by={by} /> : null}
+						</TabPanel>
+					))}
+				</Tabs>
+			)}
 		</div>
 	);
 }
@@ -182,7 +209,7 @@ function Entry({ event }: { event: Event }) {
 			time={entryTime(event)}
 			title={
 				item ? (
-					<Link className={layout.link} href={itemPath(item)}>
+					<Link className={layout.link} href={entryPath(item)}>
 						{line}
 					</Link>
 				) : (
