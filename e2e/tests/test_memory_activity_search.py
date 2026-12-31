@@ -197,10 +197,10 @@ def test_activity_search_finds_any_entry(page: Page, invite_code: str, base_url:
     search_for(page, "")
     kind = search_row(page).get_by_label("Kind", exact=True)
     for word, text, place in [
-        ("Profile", "Honesty over comfort", "About you · Values"),
+        ("About you", "Honesty over comfort", "About you · Values"),
         ("Rule", "Be brief, always", "Rules"),
         ("Level", "Level for Rust: working", "Knowledge · Rust"),
-        ("Now", "Writing the thesis", "About you · Going on now"),
+        ("Going on now", "Writing the thesis", "About you · Going on now"),
         ("History", "Took the compilers course", "History"),
         ("Decision", "Keep the brain its own service", "History"),
     ]:
@@ -230,7 +230,7 @@ def test_activity_search_finds_any_entry(page: Page, invite_code: str, base_url:
     expect(entries(page)).to_have_text(
         ["Level for Rust: working", "Honesty over comfort"]
     )
-    kind.select_option(label="Profile")
+    kind.select_option(label="About you")
     expect(entries(page)).to_have_text(["Honesty over comfort"])
     subject.select_option(label="Any")
     kind.select_option(label="Rule")
@@ -286,7 +286,7 @@ def test_an_entrys_page_is_under_activity(page: Page, invite_code: str, base_url
     )
     expect(where_you_are(page)).to_have_text(re.compile(r"^Activity"))
     facts = main(page).get_by_role("list", name="Facts")
-    expect(facts).to_contain_text("Profile")
+    expect(facts).to_contain_text("About you")
     expect(facts).to_contain_text("Profile store")
     expect(facts).to_contain_text("Entered by hand")
     expect(facts).to_have_css("font-family", re.compile("JetBrains Mono"))

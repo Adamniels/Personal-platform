@@ -730,9 +730,9 @@ the brain has recorded, newest recorded first, over `GET /events`. Each entry ha
 level under it.
 
 - The search row, the package's `FilterRow` named "Search Memory", wrapping: Search; "Include
-  retired", the package's `Switch`; Kind and Subject selects, Kind one of Profile, Rule, Level,
-  Focus, Now, History or Decision, Subject a canonical topic or a named thing; and Clear while it
-  holds anything. It is kept in the query string beside `by`, `q`, `retired=1`, `kind`, `topic` or
+  retired", the package's `Switch`; Kind and Subject selects, Kind one of About you, Rule,
+  Level, Focus, Going on now, History or Decision, Subject a canonical topic or a named thing; and
+  Clear while it holds anything. It is kept in the query string beside `by`, `q`, `retired=1`, `kind`, `topic` or
   `entity`, and `page`, so a reload or a shared link shows the same results
   (`src/activity/search-filters.ts`). There is no primary button: adding happens on the page an
   entry belongs to, and nothing acts on many entries.

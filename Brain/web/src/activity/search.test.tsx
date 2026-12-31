@@ -163,12 +163,14 @@ describe("each result", () => {
 			if (!found) throw new Error(`no result holds ${text}`);
 			return found.querySelector("p")?.textContent;
 		};
-		expect(result("Honesty, said kindly")).toBe("ProfileAbout you · Values");
+		expect(result("Honesty, said kindly")).toBe("About youAbout you · Values");
 		expect(result("Honesty over comfort")).toBe(
-			"ProfileAbout you · ValuesReplaced",
+			"About youAbout you · ValuesReplaced",
 		);
 		expect(result("Keep answers short")).toBe("RuleRulesRetired");
-		expect(result("Learning Rust")).toBe("NowAbout you · Going on now");
+		expect(result("Learning Rust")).toBe(
+			"Going on nowAbout you · Going on now",
+		);
 		expect(result("Be concise")).toBe(
 			"RuleRulesAgentCame through an agent key",
 		);

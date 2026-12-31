@@ -1,17 +1,17 @@
 // What Activity calls the brain's kinds, stores and verbs, in words the owner reads, as the
-// slice for Everything settled them. The kinds are the sections an entry belongs to: a state is
-// what Now holds, so it is called Now.
+// slice for Everything settled them. The kinds are named as the memory centre names them where
+// they live and in its add form: a profile entry is About you, and a state is Going on now.
 import type { components } from "../api/schema";
 
 type Item = components["schemas"]["Item"];
 export type Kind = Item["kind"];
 
 export const KINDS: readonly { value: Kind; word: string }[] = [
-	{ value: "profile", word: "Profile" },
+	{ value: "profile", word: "About you" },
 	{ value: "rule", word: "Rule" },
 	{ value: "topic_level", word: "Level" },
 	{ value: "topic_focus", word: "Focus" },
-	{ value: "state", word: "Now" },
+	{ value: "state", word: "Going on now" },
 	{ value: "history", word: "History" },
 	{ value: "decision", word: "Decision" },
 ];
