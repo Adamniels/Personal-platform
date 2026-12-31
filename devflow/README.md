@@ -4694,6 +4694,45 @@ askings at once make one copy. Another user's copy is never seen or ended.
 **Not work.** A copy is started also while its project is paused, outside its schedules, past its
 daily budget or at a usage limit, and counts in no usage and no limit.
 
+**What a project does to be tried.** Its `start` runs as the copy's, in a container whose only way
+in is the Tailscale node beside it, which takes https at the address and sends it on, with the
+address's own name as its host, to the port of `url`. So a project that is to be tried:
+
+- with `DEVFLOW_ORIGIN` set, answers on the port of `url` for any host, and takes that origin as its
+  own wherever it checks one, cookies and forms among them; without it, starts as before;
+- with `DEVFLOW=1`, makes the account `login` in `.devflow/project.json` names, a made up user and
+  password, no secret, which the card "Try it" shows to whoever tries it, and fills the copy with
+  made up data, only ever made up: nothing of the owner's is in the container to copy;
+- fakes everything outside it, a code host above all: a copy holds no key that writes anywhere, and
+  must send nothing out;
+- answers `url` only once it is ready to be tried, since the copy is `up` from the first answer
+  below 500, and exits when it cannot be, so the copy fails saying so rather than half started.
+
+This platform's own start, `.devflow/start.sh`, is the example. Without `DEVFLOW_ORIGIN` it answers at
+`http://localhost:8000` for that host alone, as the check's pictures need; with it, every service in
+`infra/services.json` is given it as its `public_origin` and Caddy listens on port 8000 for any host.
+The core's cookies need https, which the address has. With `DEVFLOW=1` it makes `demo@example.com`,
+with a made up password of 21 characters, `login_user` and `login_password` in `.devflow/lib.sh`,
+with an invite from `platform_core invite` and the registration form, as a person registers, so
+nothing in the core changes for it; then runs `demo/seed`, when the file is there and may be run,
+from the repository's top, with `DEMO_ORIGIN`, the origin,
+`DEMO_URL`, where the seed reaches the platform, `DEMO_USER` and `DEMO_PASSWORD`, the account's.
+The seed logs in as a program does, posting the login form with `Origin: $DEMO_ORIGIN`, never
+through a browser, and fails with a code other than 0, which fails the start. The account and the
+seed go through a Caddy of their own on `http://localhost:8009`, and Caddy on port 8000 starts only
+after them, so the copy answers once it is filled. Dev flow in it always fakes GitHub, whatever the
+environment holds, so its banner "Fake GitHub. Nothing here is real." shows in the copy. It prints
+`start: ready at <origin>` once it may be opened. Its tests, `.devflow/start.test.sh`, start it as
+a copy does, behind a Caddy that plays the node at `https://try.test:8443`, and as before; Dev
+flow's check runs them after its lanes whenever e2e runs its whole suite.
+
+Its `project.json` names no `login` yet. The Dev flow that tries a change to `.devflow/` is the
+released one, and one released before `login` refuses a `project.json` that has it, so no check of
+this project would run. So the account is in `.devflow/lib.sh` for now, and the card "Try it" shows
+no login until `project.json` names it, with the same user and password, once the Dev flow that
+reads it is released; `login_user` and `login_password` take `project.json`'s `login` once it is
+there.
+
 The routes, the user's, in `CopyEndpoints`:
 
 - `POST /devflow/api/projects/{id}/features/{number}/copy`, origin checked, asks for a copy and

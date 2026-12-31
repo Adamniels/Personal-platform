@@ -208,7 +208,10 @@ public sealed class TailscaleNodeTests
         Assert.Contains("Connections on the Projects page", ended.Problem, StringComparison.Ordinal);
         Assert.Contains("requested tags [tag:try] are invalid or not permitted", ended.Problem, StringComparison.Ordinal);
         Assert.DoesNotContain("kTest1CNTRL", ended.Problem, StringComparison.Ordinal);
-        Assert.Contains(world.Docker.Calls, call => call is ["rm", "-f", Node]);
+
+        // The node goes only once Dev flow has answered the failure, so under load it may not be
+        // gone yet when the answer is seen: wait for it rather than look once.
+        await world.Until(() => world.Docker.Calls.Any(call => call is ["rm", "-f", Node]));
         await world.Stop();
         Assert.DoesNotContain("kTest1CNTRL", world.Output.ToString(), StringComparison.Ordinal);
     }

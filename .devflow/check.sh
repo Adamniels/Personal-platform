@@ -35,6 +35,8 @@
 # passes, and the failed areas' output last, then a line per area, the setup first, as
 # "ok e2e (513s, peak 5.1 GiB)", and last "peak of the check: 6.3 GiB". The pictures in
 # e2e/screenshots/ are emptied once, before the lanes part.
+# When e2e runs its whole suite, the tests of Dev flow's start, .devflow/start.test.sh, run after
+# the lanes, alone, since they start the platform themselves on the ports e2e's holds.
 #
 # The peak. Each line's peak is the most memory the whole worker used while that step ran, the
 # setup or an area, sampled from its cgroup's memory.current once a second by
@@ -388,8 +390,27 @@ echo
 lanes_run
 [ "$?" = 0 ] || failed=1
 
+# The start, .devflow/start.test.sh, as a copy of a feature runs it: it starts the platform itself,
+# three times, on the ports e2e's own holds, so it runs after the lanes, alone, on a Postgres of its
+# own, and whenever e2e runs its whole suite, so the start is tried whenever the whole platform is,
+# a change under .devflow/ among them. It takes some minutes, the frontends built and every service
+# migrated on each start.
+start_summary=""
+if [ "$(area e2e)" = true ] && [ "$scope" = all ]; then
+  echo
+  echo "=== start"
+  start="$(date +%s)"
+  pg_stop
+  if bash .devflow/start.test.sh; then
+    start_summary="ok start ($(( $(date +%s) - start ))s)"$'\n'
+  else
+    start_summary="FAIL start ($(( $(date +%s) - start ))s)"$'\n'
+    failed=1
+  fi
+fi
+
 echo
-printf '%s%s' "$summary" "$lanes_summary"
+printf '%s%s%s' "$summary" "$lanes_summary" "$start_summary"
 [ "$(area hosted)" = true ] && echo "skip hosted (it builds and runs the images; CI's hosted job runs infra/hosted/check.sh)"
 if [ "$failed" = 0 ]; then
   echo "check: passed"

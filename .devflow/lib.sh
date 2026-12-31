@@ -33,8 +33,9 @@ pw() { printf 'ci-only-%s' "$(printf '%s' "$1" | tr '[:upper:]_' '[:lower:]-')";
 SUPERUSER_PASSWORD=ci-only-superuser
 admin_url() { printf 'postgres://postgres:%s@127.0.0.1:5432/postgres' "$SUPERUSER_PASSWORD"; }
 
-# The ports the platform holds: Postgres, every service, and Caddy's.
-platform_ports() { echo 5432; bash scripts/dev/services.sh ports; echo 9443 9080 8000; }
+# The ports the platform holds: Postgres, every service, and Caddy's, 8009 the one a start makes
+# its account through.
+platform_ports() { echo 5432; bash scripts/dev/services.sh ports; echo 9443 9080 8000 8009; }
 
 # free_ports: stops whatever of this user's still listens on a platform port, such as a start
 # left running by the agent or a check that was ended, and fails when a port stays held.
@@ -158,20 +159,30 @@ all_answer() {
   done
 }
 
-# platform_up <origin> <site address> <log folder> [--built] [--migrated]: the platform as e2e.yml
-# starts it, with Postgres already up: every frontend built (unless --built), Core/.env written with
-# a fresh key, every service migrated (unless --migrated) and started in the background, every
-# health path answering 200 on its service's own port within six minutes, the first start compiling
-# the core and the C# services, and only then Caddy started and every health path answering 200
-# through it. Caddy starts last so the origin answers nothing until every service does: Dev flow's
-# worker takes its pictures once the origin's root answers, and with Caddy first the core answered
-# while Dev flow still started, so a picture of /devflow was Caddy's empty 502. Fails with each
-# service's log tail when one never answers.
+# platform_up <origin> <site address> <log folder> [--built] [--migrated] [--reach <url>]: the
+# platform as e2e.yml starts it, with Postgres already up: every frontend built (unless --built),
+# Core/.env written with a fresh key, every service migrated (unless --migrated) and started in the
+# background, every health path answering 200 on its service's own port within six minutes, the
+# first start compiling the core and the C# services, and only then Caddy started at the site
+# address, see caddy_up. Every service checks a change against the origin, which is the site
+# address too unless Caddy answers there for any host, such as http://:8000 behind a copy's
+# Tailscale node; --reach is then where this machine reaches that Caddy, the origin by default.
+# Caddy starts last so the origin answers nothing until every service does: Dev flow's worker takes
+# its pictures once the origin's root answers, and with Caddy first the core answered while Dev flow
+# still started, so a picture of /devflow was Caddy's empty 502. Fails with each service's log tail
+# when one never answers.
 platform_up() {
-  local origin="$1" site="$2" logs="$3" built="" migrated="" var name health_path up port
-  local -a direct proxied
-  for var in "${@:4}"; do
-    case "$var" in --built) built=1 ;; --migrated) migrated=1 ;; *) echo "platform_up: $var?" >&2; return 1 ;; esac
+  local origin="$1" site="$2" logs="$3" built="" migrated="" reach="$1" var name health_path up port
+  local -a direct
+  shift 3
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --built) built=1 ;;
+      --migrated) migrated=1 ;;
+      --reach) reach="${2:?platform_up: --reach needs a url}"; shift ;;
+      *) echo "platform_up: $1?" >&2; return 1 ;;
+    esac
+    shift
   done
   export SQLX_OFFLINE=true
   # Each service checks every change against the origin the browser sends, this one here.
@@ -185,7 +196,6 @@ platform_up() {
     echo "CORE_APP_DATABASE_URL=postgres://core_app:$(pw CORE_APP_PASSWORD)@127.0.0.1:5432/core"
   } > Core/.env
   (cd Core && run cargo run --locked -q -- keygen >> .env) || return 1
-  caddyfile "$site" "$logs/Caddyfile" || return 1
   if [ -z "$migrated" ]; then
     for name in $(bash scripts/dev/services.sh names); do
       run bash scripts/dev/services.sh run "$name" migrate || return 1
@@ -194,32 +204,91 @@ platform_up() {
   for name in $(bash scripts/dev/services.sh names); do
     start_bg "$name" "$logs/service-$name.log" bash scripts/dev/services.sh run "$name" start
   done
-  # Each health path on its service's own port, then the same paths through Caddy.
-  direct=() proxied=()
+  # Each health path on its service's own port, then, in caddy_up, the same paths through Caddy.
+  direct=()
   while read -r port health_path; do
     direct+=("http://127.0.0.1:$port$health_path")
-    proxied+=("$origin$health_path")
   done < <(jq -r '.services[] | select(.health != null) | "\(.port) \(.health)"' infra/services.json)
   up=false
   for _ in $(seq 1 180); do
     all_answer "${direct[@]}" && up=true && break
     sleep 2
   done
-  if [ "$up" = true ]; then
-    start_bg caddy "$logs/caddy.log" caddy run --adapter caddyfile --config "$logs/Caddyfile"
-    up=false
-    for _ in $(seq 1 30); do
-      all_answer "${proxied[@]}" && up=true && break
-      sleep 1
-    done
-  fi
   if [ "$up" != true ]; then
-    echo "the platform never answered 200 on every health path at $origin; the logs end:"
-    for name in caddy $(bash scripts/dev/services.sh names); do
-      echo "--- $name"
-      tail -n 30 "$logs/service-$name.log" 2> /dev/null || tail -n 30 "$logs/$name.log" 2> /dev/null
-    done
+    platform_logs "$logs" "at $origin"
     return 1
   fi
+  caddy_up "$site" "$reach" "$logs" || return 1
   echo "== the platform is up at $origin"
+}
+
+# caddy_up <site address> <url> <log folder>: Caddy started at the site address, in front of the
+# services already up, until every health path answers 200 through it at the url, where this
+# machine reaches it, within 30 seconds. Its Caddyfile and log are named for the site's port, such
+# as caddy-8000.log, so a start may run two.
+caddy_up() {
+  local site="$1" reach="$2" logs="$3" health_path up name
+  local -a proxied
+  name="caddy-${site##*:}"
+  caddyfile "$site" "$logs/$name.Caddyfile" || return 1
+  start_bg "$name" "$logs/$name.log" caddy run --adapter caddyfile --config "$logs/$name.Caddyfile"
+  proxied=()
+  while read -r health_path; do
+    proxied+=("$reach$health_path")
+  done < <(jq -r '.services[] | select(.health != null) | .health' infra/services.json)
+  up=false
+  for _ in $(seq 1 30); do
+    all_answer "${proxied[@]}" && up=true && break
+    sleep 1
+  done
+  if [ "$up" != true ]; then
+    platform_logs "$logs" "through Caddy at $reach"
+    return 1
+  fi
+}
+
+# platform_logs <log folder> <where>: says the platform never answered there, then the tail of
+# each Caddy's log and each service's.
+platform_logs() {
+  local logs="$1" name file
+  echo "the platform never answered 200 on every health path $2; the logs end:"
+  for file in "$logs"/caddy-*.log; do
+    [ -f "$file" ] || continue
+    echo "--- ${file##*/}"
+    tail -n 30 "$file"
+  done
+  for name in $(bash scripts/dev/services.sh names); do
+    echo "--- $name"
+    tail -n 30 "$logs/service-$name.log" 2> /dev/null
+  done
+}
+
+# The made up account a start with DEVFLOW=1 makes, which a copy of a feature is tried with: no
+# secret, and never one, since it is shown to whoever tries the copy. It belongs in
+# .devflow/project.json's login, but the Dev flow that tries this project's recipe was released
+# before that field and refuses a project.json that has it, so until it knows the field the account
+# is written here; project.json's login, once it names one, wins.
+DEMO_LOGIN_USER=demo@example.com
+DEMO_LOGIN_PASSWORD=try-it-before-merging
+login_user() { jq -r --arg d "$DEMO_LOGIN_USER" '.login.user // $d' .devflow/project.json; }
+login_password() { jq -r --arg d "$DEMO_LOGIN_PASSWORD" '.login.password // $d' .devflow/project.json; }
+
+# make_account <url> <origin>: login_user's account, with login_password, made an account of the
+# platform, as a person makes one: an invite from the core's own command, then the registration
+# form posted from the origin to the platform at the url. For a start with DEVFLOW=1 only, whose
+# Postgres is fresh. The code reaches curl on its stdin, never as an argument; the password is made
+# up and no secret.
+make_account() {
+  local url="$1" origin="$2" user password code answer
+  user="$(login_user)" && password="$(login_password)" || return 1
+  code="$(cd Core && cargo run --locked -q -- invite 2> /dev/null)" || {
+    echo "devflow: the core made no invite" >&2
+    return 1
+  }
+  answer="$(printf '%s' "$code" | curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -X POST "$url/register" \
+    -H "Origin: $origin" --data-urlencode code@- --data-urlencode "email=$user" --data-urlencode "password=$password")"
+  case "$answer" in
+    "303 "*/login) echo "== the account $user is made" ;;
+    *) echo "devflow: registering $user answered $answer, not 303 to /login" >&2; return 1 ;;
+  esac
 }
