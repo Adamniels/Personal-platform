@@ -319,9 +319,9 @@ entry; a feature whose icon `ICONS` does not hold, or that names none, gets the 
 Memory, to `/brain`, opens the brain's memory centre. The brain is not a feature and has no
 registry entry, so the link and its pages are fixed in `nav.js`, as Home and Settings are, rather
 than coming from `/api/nav`; they change with `Brain/web/src/sections.ts`. Its pages, in order, are
-About you (`/brain`), Rules, Knowledge, History, Everything, Ask and Activity, each at
-`/brain/<name>`. Now is part of About you and Activity took Timeline's place, so neither is a
-page any more, and their old addresses are not forwarded.
+About you (`/brain`), Rules, Knowledge, History, Ask and Activity, each at `/brain/<name>`. Now is
+part of About you, Activity took Timeline's place, and its search took Everything's, so none of
+them is a page any more, and their old addresses are not forwarded.
 
 A part with pages, Dev flow, Review and Memory, is a button with `aria-expanded`, its pages listed
 under it, each a link, so it can be opened in a new tab; Home and Settings are links. Several

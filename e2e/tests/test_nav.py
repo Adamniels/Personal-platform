@@ -689,7 +689,6 @@ PARTS_WITH_PAGES = [
             "Rules",
             "Knowledge",
             "History",
-            "Everything",
             "Ask",
             "Activity",
         ],

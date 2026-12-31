@@ -98,12 +98,6 @@ PAGES = [
     Entry(
         "memory: history", "/brain/history", True, text("Nothing in your history yet")
     ),
-    Entry(
-        "memory: everything",
-        "/brain/everything",
-        True,
-        text("Nothing in your memory yet"),
-    ),
     Entry("memory: activity", "/brain/activity", True, text("Nothing recorded yet")),
     Entry("memory: ask", "/brain/ask", True, text("Nothing asked yet")),
     Entry(
@@ -406,7 +400,7 @@ def test_a_page_starts_with_its_content(
             "Keep one Postgres with a database per service",
             None,
         ),
-        ("an item", f"/brain/everything/{item['id']}", "Be concise", None),
+        ("an entry", f"/brain/activity/{item['id']}", "Be concise", None),
     ]:
         title_of = page.get_by_role("heading", name=title, level=1, exact=True)
         check(name, path, title_of, shot)
