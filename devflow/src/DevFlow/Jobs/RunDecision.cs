@@ -607,13 +607,13 @@ public static class RunDecision
                        {JobStore.RunNowKindSql} AS RunNowKind,
                        (SELECT l.given_at FROM claude_logins l WHERE l.user_id = p.user_id) AS LoginGivenAt,
                        (SELECT ps.runs_on FROM project_settings ps WHERE ps.project_id = p.id) AS RunsOn,
-                       EXISTS (SELECT 1 FROM workers s WHERE s.project_id = p.id AND s.last_seen_at >= @seenSince) AS WorkerSeen,
+                       EXISTS (SELECT 1 FROM workers s WHERE s.project_id = p.id AND s.last_seen_at >= @seenSince AND {Placements.WorkerSlots.TakesWorkSql("s")}) AS WorkerSeen,
                        lent.feature_title AS LentFor, lent.close_at AS LentUntil
                 FROM projects p
                 LEFT JOIN LATERAL (
                     SELECT w.* FROM workers w
                     CROSS JOIN LATERAL (SELECT {Workers.WorkerStore.RebuildSql}) rb
-                    WHERE w.project_id = p.id AND (@workerId::uuid IS NULL OR w.id = @workerId)
+                    WHERE w.project_id = p.id AND (@workerId::uuid IS NULL OR w.id = @workerId) AND {Placements.WorkerSlots.TakesWorkSql("w")}
                     ORDER BY w.last_seen_at >= @seenSince DESC, rb.rebuild IS NULL DESC, w.last_seen_at DESC, w.id
                     LIMIT 1) w ON true
                 LEFT JOIN project_waits pw ON pw.project_id = p.id
@@ -622,7 +622,7 @@ public static class RunDecision
                     JOIN features lf ON lf.project_id = lc.project_id AND lf.id = lc.feature_id
                     WHERE lc.project_id = p.id AND lc.ended_at IS NULL AND lc.slot_id IS NOT NULL
                       AND NOT EXISTS (SELECT 1 FROM workers lw JOIN worker_slots ls ON ls.id = lw.slot_id
-                                      WHERE lw.project_id = p.id AND ls.wanted AND lw.last_seen_at >= @seenSince)) lent ON true
+                                      WHERE lw.project_id = p.id AND ls.wanted AND lw.last_seen_at >= @seenSince AND ls.kind NOT IN ('{Placements.WorkerSlots.Trial}', '{Placements.WorkerSlots.Try}'))) lent ON true
                 WHERE p.id = @projectId AND (@workerId::uuid IS NULL OR w.id IS NOT NULL)
                 """;
 
@@ -732,15 +732,15 @@ public static class RunDecision
                 parameters,
                 transaction,
                 cancellationToken: cancellationToken));
-            // Every worker seen lately is busy when none of them is free; the one whose run started
-            // first is named, as the likeliest to be free next.
+            // Every worker seen lately that takes the rule's work is busy when none of them is free; the
+            // one whose run started first is named, as the likeliest to be free next.
             var named = await transaction.Connection!.QuerySingleOrDefaultAsync<string?>(new CommandDefinition(
-                """
+                $"""
                 SELECT w.name FROM workers w
                 JOIN runs r ON r.project_id = w.project_id AND r.worker_id = w.id AND r.finished_at IS NULL
-                WHERE w.project_id = @projectId AND w.last_seen_at >= @seenSince
+                WHERE w.project_id = @projectId AND w.last_seen_at >= @seenSince AND {Placements.WorkerSlots.TakesWorkSql("w")}
                   AND NOT EXISTS (SELECT 1 FROM workers f
-                                  WHERE f.project_id = w.project_id AND f.last_seen_at >= @seenSince
+                                  WHERE f.project_id = w.project_id AND f.last_seen_at >= @seenSince AND {Placements.WorkerSlots.TakesWorkSql("f")}
                                     AND NOT EXISTS (SELECT 1 FROM runs fr WHERE fr.project_id = f.project_id AND fr.worker_id = f.id AND fr.finished_at IS NULL))
                 ORDER BY r.started_at, r.id
                 LIMIT 1

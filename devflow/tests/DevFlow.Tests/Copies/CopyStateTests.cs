@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
 
+using Dapper;
+
 using DevFlow.Copies;
 using DevFlow.Jobs;
 using DevFlow.Tests.Link;
@@ -125,5 +127,45 @@ public sealed class CopyStateTests
             routes.Time.GetUtcNow(), Lent: new WaitReason.Trying("Feature 10", null));
         var decision = Assert.IsType<Decision.Wait>(RunDecision.Of(situation));
         Assert.Equal("On hold: you are trying Feature 10", decision.Reason.Sentence);
+    }
+
+    [Fact]
+    public async Task TheCopysOwnWorkerIsNeverAWorkerOfTheProject()
+    {
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(1)]);
+        var started = await CopyRuns.Start(jobs, new string('c', 40));
+        await CopyRuns.Hello(jobs, started.Key, started.Commit);
+
+        // The project's own worker was last heard from a day ago: only the copy's worker is seen.
+        var now = jobs.Routes.Time.GetUtcNow();
+        await using (var admin = await jobs.Routes.Database.OpenAdmin(CopyRuns.Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                "UPDATE workers SET last_seen_at = @old WHERE id = @worker",
+                new { old = now.AddDays(-1).UtcDateTime, worker = Jobs.Jobs.FirstWorker },
+                cancellationToken: CopyRuns.Ct));
+        }
+
+        // Beside the workers, no worker of the project takes its card.
+        var beside = await RunDecision.ReadForPage(jobs.Routes.Door, Jobs.Jobs.User, jobs.Project, Jobs.Jobs.Image, now, CopyRuns.Ct);
+        Assert.NotNull(beside);
+        Assert.False(beside.WorkerSeen);
+        Assert.IsType<WaitReason.NoWorker>(Assert.IsType<Decision.Wait>(RunDecision.Of(beside)).Reason);
+
+        // In the place of the project's only worker, its card waits for the copy, saying so.
+        await using (var admin = await jobs.Routes.Database.OpenAdmin(CopyRuns.Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE copies SET slot_id = (SELECT id FROM worker_slots WHERE project_id = @project AND kind = 'worker'), place_free_at = @now WHERE id = @copy;
+                UPDATE worker_slots SET wanted = false WHERE project_id = @project AND kind = 'worker';
+                """,
+                new { project = jobs.Project, copy = started.Copy, now = now.UtcDateTime },
+                cancellationToken: CopyRuns.Ct));
+        }
+
+        var lent = await RunDecision.ReadForPage(jobs.Routes.Door, Jobs.Jobs.User, jobs.Project, Jobs.Jobs.Image, now, CopyRuns.Ct);
+        Assert.NotNull(lent);
+        Assert.Equal("On hold: you are trying Feature 10", Assert.IsType<Decision.Wait>(RunDecision.Of(lent)).Reason.Sentence);
     }
 }

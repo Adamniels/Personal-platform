@@ -49,6 +49,13 @@ public static class WorkerSlots
     /// without, its setup step and its Workers card say to choose where its workers run.</summary>
     public const string PlacedSql = "EXISTS (SELECT 1 FROM worker_placements pl WHERE pl.project_id = p.id AND pl.workers > 0)";
 
+    /// <summary>Whether the worker <paramref name="worker"/> takes its project's work by the rule,
+    /// as SQL: one of a worker or setup slot, or of none. A trial's worker and a copy's are handed
+    /// their own one run and nothing else, see <c>Jobs.Dispatcher.Next</c>, so the rule never counts
+    /// them as the project's workers.</summary>
+    public static string TakesWorkSql(string worker) =>
+        $"NOT EXISTS (SELECT 1 FROM worker_slots ks WHERE ks.id = {worker}.slot_id AND ks.kind IN ('{Trial}', '{Try}'))";
+
     /// <summary>
     /// Takes the project's row for the rest of <paramref name="transaction"/>, so two changes to
     /// what it wants follow one another, and each sees what the last committed. Every caller takes
