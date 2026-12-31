@@ -30,6 +30,8 @@ pub const MAX_BYTES: usize = 64 * 1024;
 pub const AVAILABLE: &str = "available";
 pub const STATUS: &str = "status";
 pub const HISTORY: &str = "history";
+/// The core's one file there, the request it writes for the program.
+pub const REQUEST: &str = "request";
 
 /// The path from the setting's value: None when unset, refused when not
 /// absolute, so a typo cannot quietly turn the page off.
@@ -134,6 +136,9 @@ pub struct Folder {
     /// When the running release was released, from the newest `released`
     /// line of `history` for it, or `status` when that is the release.
     pub released_at: Option<OffsetDateTime>,
+    /// Whether a `request` is there, which the program has not taken yet:
+    /// anything at the path counts, since the program takes or refuses it.
+    pub requested: bool,
 }
 
 impl Folder {
@@ -283,7 +288,47 @@ pub async fn read(dir: &Path) -> Folder {
         available,
         status,
         released_at,
+        requested: requested(dir).await,
     }
+}
+
+// Whether anything is at `request`, a link or a folder included, without
+// following it. A problem looking, other than nothing there, counts as a
+// request waiting, so nothing more is asked for while it is not known.
+async fn requested(dir: &Path) -> bool {
+    match tokio::fs::symlink_metadata(dir.join(REQUEST)).await {
+        Ok(_) => true,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+        Err(err) => {
+            eprintln!("could not look for {}: {err}", dir.join(REQUEST).display());
+            true
+        }
+    }
+}
+
+/// Asks the program for a release of `commit`: `request` in `dir`, as
+/// `release <commit>` and a newline, written to a temporary file there,
+/// `.tmp.request.<random>`, and renamed into place, so the program never
+/// reads half of it. The temporary file is removed when the rename fails.
+pub async fn write_request(dir: &Path, commit: &Commit) -> std::io::Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let temporary = dir.join(format!(".tmp.{REQUEST}.{}", uuid::Uuid::now_v7().simple()));
+    let written = async {
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .await?;
+        file.write_all(format!("release {}\n", commit.as_str()).as_bytes())
+            .await?;
+        file.sync_all().await?;
+        tokio::fs::rename(&temporary, dir.join(REQUEST)).await
+    }
+    .await;
+    if written.is_err() {
+        let _ = tokio::fs::remove_file(&temporary).await;
+    }
+    written
 }
 
 // The file's bytes, or None. Its first MAX_BYTES and one more, so `lines` can
