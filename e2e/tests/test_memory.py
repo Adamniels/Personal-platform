@@ -30,7 +30,6 @@ SECTIONS = [
     ("Rules", "/brain/rules"),
     ("Knowledge", "/brain/knowledge"),
     ("History", "/brain/history"),
-    ("Ask", "/brain/ask"),
     ("Activity", "/brain/activity"),
 ]
 
@@ -110,6 +109,35 @@ def test_an_unknown_section_says_so(page: Page, invite_code: str, base_url: str)
     expect(page.get_by_text("There is no such section", exact=True)).to_be_visible()
     page.get_by_role("link", name="Go to About you", exact=True).click()
     expect(page.get_by_role("main", name="About you")).to_be_visible()
+
+
+def test_ask_is_no_longer_a_page(
+    page: Page, invite_code: str, base_url: str, viewport: str
+):
+    open_memory(page, invite_code, base_url)
+    expect_menu_drawn(page)
+
+    # The menu lists Memory's five pages, and nothing else.
+    names = [name for name, _ in SECTIONS]
+    assert names == ["About you", "Rules", "Knowledge", "History", "Activity"]
+    if viewport == "desktop":
+        pages = page.locator("platform-nav .side ul.pages").get_by_role("link")
+        expect(pages).to_have_text(names)
+    else:
+        options = (
+            page.locator("platform-nav")
+            .get_by_label("Page", exact=True)
+            .locator("option")
+        )
+        expect(options).to_have_text(names)
+
+    page.goto("/brain/ask")
+
+    # Not forwarded: Memory's not found, at the address asked for.
+    expect(page).to_have_url(f"{base_url}/brain/ask")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Not found")
+    expect(page.get_by_text("There is no such section", exact=True)).to_be_visible()
+    capture(page, "memory-ask-not-found")
 
 
 def test_without_a_session_the_core_decides(

@@ -31,13 +31,12 @@ function title() {
 
 afterEach(cleanup);
 
-const NAMES = ["About you", "Rules", "Knowledge", "History", "Ask", "Activity"];
+const NAMES = ["About you", "Rules", "Knowledge", "History", "Activity"];
 const PATHS = [
 	"/brain",
 	"/brain/rules",
 	"/brain/knowledge",
 	"/brain/history",
-	"/brain/ask",
 	"/brain/activity",
 ];
 
@@ -52,13 +51,12 @@ describe("the address decides the section, and the page starts with its name", (
 			expect(
 				screen.queryByRole("navigation", { name: "Where you are" }),
 			).toBeNull();
-			// The menu is the way between the sections. Ask's own questions
-			// and Activity's who filter are tabs within their pages, and no others are.
+			// The menu is the way between the sections. Activity's who filter
+			// is tabs within its page, and no other page has any.
 			expect(screen.queryByRole("tablist", { name: "Memory sections" })).toBe(
 				null,
 			);
-			if (name !== "Ask" && name !== "Activity")
-				expect(screen.queryAllByRole("tab")).toEqual([]);
+			if (name !== "Activity") expect(screen.queryAllByRole("tab")).toEqual([]);
 			expect(document.title).toBe(`${name} · Memory · Platform`);
 			cleanup();
 		});
@@ -125,6 +123,13 @@ describe("the address decides the section, and the page starts with its name", (
 
 		expect(title().textContent).toBe("Not found");
 		expect(window.location.pathname).toBe("/brain/now");
+	});
+
+	test("Ask is no longer a section, and nothing forwards it", () => {
+		openAt("/brain/ask");
+
+		expect(title().textContent).toBe("Not found");
+		expect(window.location.pathname).toBe("/brain/ask");
 	});
 
 	test("Everything is no longer a section, nor its pages, and nothing forwards them", () => {
