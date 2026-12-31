@@ -29,9 +29,16 @@ public static class DisplayEndpoints
 
         routes.MapGet("/devflow/api/display", async (HttpContext context, [FromServices] WaitingStore store, [FromServices] ClaudeLogins logins, [FromServices] UserDb database, [FromServices] WorkerImage image, [FromServices] TimeProvider time) =>
             {
+                // Held first only in the fake mode, and only for an account a browser test asked
+                // to be answered late; in the GitHub mode there is nothing to hold.
+                if (context.RequestServices.GetService<FakeDisplayDelays>() is { } delays)
+                {
+                    await delays.Hold(context.UserId(), context.RequestAborted);
+                }
+
                 // The list, the workers, the login and what happened are read at once, each in its own transaction,
                 // so the answer takes the longest of them rather than their sum: the core waits for it
-                // at most 500 ms. The workers wait for the list only to name what a free one says
+                // 500 ms by default. The workers wait for the list only to name what a free one says
                 // waits for the owner.
                 var list = store.For(context.UserId(), context.RequestAborted);
                 var workers = WorkerStates.For(database, context.UserId(), image.Name, time.GetUtcNow(), DisplayData.WaitingOf(list), context.RequestAborted);

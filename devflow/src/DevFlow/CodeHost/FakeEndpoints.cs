@@ -1,6 +1,7 @@
 using Dapper;
 
 using DevFlow.Api;
+using DevFlow.Reading;
 
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -23,6 +24,11 @@ public sealed record FakeClaudeLoginAge(int Days);
 /// <param name="MachineId">The caller's machine.</param>
 /// <param name="Minutes">How many minutes ago it is to have been last seen.</param>
 public sealed record FakeMachineAge(Guid? MachineId, int Minutes);
+
+/// <summary>What <c>PUT /devflow/api/fake/display-delay</c> takes.</summary>
+/// <param name="Ms">How many milliseconds the caller's <c>GET /devflow/api/display</c> is held
+/// before it answers, from 0, not held, to <see cref="FakeDisplayDelays.MaxMilliseconds"/>.</param>
+public sealed record FakeDisplayDelay(int Ms);
 
 /// <summary>What <c>POST /devflow/api/fake/push</c> takes.</summary>
 /// <param name="Repository">The id of the caller's repository, in any of its world's
@@ -122,6 +128,21 @@ public static class FakeEndpoints
             }
 
             host.SetUnavailable(context.UserId(), body!.Unavailable);
+            return TypedResults.NoContent();
+        });
+
+        // Holds the caller's display answers, so a browser test sees how Home shows a feature
+        // that answers late, on its own account alone.
+        fake.MapPut("/display-delay", async Task<Results<NoContent, ProblemHttpResult>> (HttpContext context, [FromServices] FakeDisplayDelays delays) =>
+        {
+            var (body, error) = await FakeJson.Read<FakeDisplayDelay>(context.Request.Body, context.RequestAborted);
+            error ??= body is { Ms: < 0 or > FakeDisplayDelays.MaxMilliseconds } ? new Malformed("ms", $"is not from 0 to {FakeDisplayDelays.MaxMilliseconds}") : null;
+            if (error is not null)
+            {
+                return Refused("The delay is malformed", error);
+            }
+
+            delays.Set(context.UserId(), body!.Ms);
             return TypedResults.NoContent();
         });
 

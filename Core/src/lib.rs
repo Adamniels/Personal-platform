@@ -143,6 +143,11 @@ pub async fn serve() -> Result<(), Box<dyn Error>> {
         Some(path) => println!("backup status from {}", path.display()),
         None => println!("no backup status, {} is unset", backup_status::SETTING),
     }
+    let display_deadline = display::deadline_setting(env::var_os(display::DEADLINE_SETTING))?;
+    println!(
+        "the front page waits {} ms for each feature",
+        display_deadline.as_millis()
+    );
     let registry_path = registry::path(env::var_os("CORE_FEATURE_REGISTRY"));
     let registry = Registry::load(&registry_path)
         .map_err(|err| format!("could not load the feature registry: {err}"))?;
@@ -157,6 +162,7 @@ pub async fn serve() -> Result<(), Box<dyn Error>> {
 
     let mut state = AppState::new(pool, signing_key, access_token_lifetime, registry).await?;
     state.backup_status_file = backup_status_file;
+    state.display_deadline = display_deadline;
     let app = app(state, origin);
 
     let listener = TcpListener::bind(addr)

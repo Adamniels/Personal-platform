@@ -248,6 +248,11 @@ e2e_area() {
   else
     case "$passed" in *" web "*) ready=--built ;; esac
   fi
+  # The front page waits 3000 ms for each feature's display data here, not the product's 500, so a
+  # busy worker answering late does not fail a test of what Home shows. Only the check's stack sets
+  # it: platform_up writes the same Core/.env for start.sh, whose stack keeps 500 ms. See "What a
+  # feature exposes for the front page" in Core/docs/core-architecture.md.
+  export CORE_DISPLAY_DEADLINE_MS=3000
   # shellcheck disable=SC2086
   platform_up "$origin" "$origin" "$logs" $ready
   cd e2e
