@@ -1,0 +1,283 @@
+#!/usr/bin/env bash
+# Offline tests for release-agent.sh, the release program. It runs a copy of the program in a fake
+# clone, with its folder a temporary one, and fake `git`, `date` and `bash` first on PATH: `bash`
+# answers for release.sh, from settings the test gives it, and runs anything else with the real
+# bash, so no test touches a remote, Docker or the hosted copy.
+# Run: bash scripts/deploy/release-agent.test.sh
+# Written for bash 3.2, the one macOS ships.
+set -uo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/../.." && pwd -P)"
+real_bash="$(command -v bash)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+pass=0
+fail=0
+
+ok() { echo "ok   $1"; pass=$((pass + 1)); }
+bad() { echo "FAIL $1"; [ -n "${2:-}" ] && printf '     %s\n' "$2"; fail=$((fail + 1)); }
+
+MAIN=1111111111111111111111111111111111111111
+PREV=2222222222222222222222222222222222222222
+RUN=3333333333333333333333333333333333333333
+OLD=4444444444444444444444444444444444444444
+M1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+M2=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+NOW=2026-12-31T10:00:00Z
+
+# --- The fakes. -----------------------------------------------------------------------------------
+#
+# Each appends a line to $FAKE_LOG.
+#
+# git: `fetch` fails with FAKE_FETCH_FAIL set; `rev-parse` answers FAKE_MAIN for origin/main; `log`
+# prints $FAKE_DIR/merges, and records the range it was given.
+#
+# date: prints FAKE_NOW.
+#
+# bash: for a path ending in release.sh, records the path, its argument, the folder it runs in and
+# RELEASE_ROOT, copies the folder's `status` to $FAKE_DIR/status-during, prints FAKE_OUTPUT, writes
+# the commit to the clone's infra/hosted/.release when FAKE_EXIT is 0 and FAKE_NO_RECORD is unset,
+# and exits FAKE_EXIT. Anything else it records and runs with the real bash.
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/git" << 'EOF'
+#!/usr/bin/env bash
+echo "git $* (in $(pwd))" >> "$FAKE_LOG"
+case "$*" in
+  "fetch "*)
+    [ -n "${FAKE_FETCH_FAIL:-}" ] && { echo "fatal: unable to access the remote" >&2; exit 128; }
+    exit 0 ;;
+  "rev-parse --verify --quiet origin/main^{commit}") echo "$FAKE_MAIN" ;;
+  "log "*) cat "$FAKE_DIR/merges" 2> /dev/null ;;
+esac
+exit 0
+EOF
+cat > "$tmp/bin/date" << 'EOF'
+#!/bin/sh
+echo "$FAKE_NOW"
+EOF
+cat > "$tmp/bin/bash" << EOF
+#!$real_bash
+case "\${1:-}" in
+  */release.sh)
+    echo "release.sh \$1 \$2 in \$(pwd -P) RELEASE_ROOT=\${RELEASE_ROOT:-}" >> "\$FAKE_LOG"
+    cp "\$PLATFORM_RELEASES_DIR/status" "\$FAKE_DIR/status-during" 2> /dev/null
+    printf '%b' "\${FAKE_OUTPUT:-}"
+    if [ "\${FAKE_EXIT:-0}" = 0 ] && [ -z "\${FAKE_NO_RECORD:-}" ]; then
+      echo "\$2" > "\$PLATFORM_CLONE/infra/hosted/.release"
+    fi
+    exit "\${FAKE_EXIT:-0}" ;;
+esac
+echo "bash \$*" >> "\$FAKE_LOG"
+exec "$real_bash" "\$@"
+EOF
+chmod +x "$tmp/bin/git" "$tmp/bin/date" "$tmp/bin/bash"
+
+# --- The fake clone and the folder. ---------------------------------------------------------------
+
+clone="$tmp/platform"
+dir="$tmp/platform-releases"
+mkdir -p "$clone/scripts/deploy" "$clone/infra/hosted"
+cp "$root/scripts/deploy/release-agent.sh" "$root/scripts/deploy/release.sh" "$clone/scripts/deploy/"
+
+OUTPUT_OK="==> 1. Preflight\nrelease: releasing X, after Y\n==> 2. Fetch and choose\nbuilding...\n==> 9. Record\nrelease: released it, running:\ncore Up\n"
+
+reset_state() {
+  rm -rf "$dir" "$tmp/log" "$tmp/out" "$tmp/status-during" "$tmp/merges"
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+  : > "$tmp/log"
+  echo "$RUN" > "$clone/infra/hosted/.release"
+  printf '%s released\n' "2026-12-01T10:00:00Z $PREV" "2026-12-02T10:00:00Z $RUN" > "$dir/history"
+  printf '%s\n' "$M1 Merge pull request #2 from b" "$M2 Merge pull request #1 from a" > "$tmp/merges"
+  unset FAKE_FETCH_FAIL FAKE_OUTPUT FAKE_EXIT FAKE_NO_RECORD
+  export FAKE_OUTPUT="$OUTPUT_OK"
+}
+
+# start: one start of the program, from /tmp, its output, the program's log, in $tmp/out.
+start() {
+  (cd /tmp && FAKE_LOG="$tmp/log" FAKE_DIR="$tmp" FAKE_MAIN="$MAIN" FAKE_NOW="$NOW" \
+    PLATFORM_RELEASES_DIR="$dir" PLATFORM_CLONE="$clone" PATH="$tmp/bin:$PATH" \
+    "$real_bash" "$clone/scripts/deploy/release-agent.sh" > "$tmp/out" 2>&1)
+  rc=$?
+}
+
+request() { printf '%s' "$1" > "$dir/request"; }
+ran_release() { grep -q '^release.sh ' "$tmp/log"; }
+value() { sed -n "s/^$2 //p" "$dir/$1" | head -n 1; }
+out() { tr '\n' ' ' < "$tmp/out"; }
+
+# --- every_start_writes_what_can_be_released ------------------------------------------------------
+
+reset_state
+start
+expected="running $RUN
+previous $PREV
+main $MAIN
+checked $NOW
+merge $M1 Merge pull request #2 from b
+merge $M2 Merge pull request #1 from a"
+if [ "$rc" -eq 0 ] && [ "$(cat "$dir/available" 2> /dev/null)" = "$expected" ] &&
+  grep -q "^git fetch --quiet origin main (in $clone)" "$tmp/log" &&
+  grep -q "^git log --first-parent --format=%H %s $RUN..origin/main" "$tmp/log" &&
+  ! grep -qE '^git (checkout|reset|switch|merge|pull)' "$tmp/log" &&
+  [ -z "$(ls -A "$dir" | grep -vxE 'available|history')" ]; then
+  ok every_start_writes_what_can_be_released
+else
+  bad every_start_writes_what_can_be_released "rc=$rc; $(tr '\n' '|' < "$dir/available" 2> /dev/null); $(ls -A "$dir" | tr '\n' ' '); $(out)"
+fi
+
+# Written by rename: the file is replaced, never written in place.
+reset_state
+echo "old" > "$dir/available"
+ln "$dir/available" "$tmp/old-available"
+start
+if [ "$(cat "$tmp/old-available")" = old ] && grep -q "^main $MAIN" "$dir/available"; then
+  ok available_is_written_by_rename
+else
+  bad available_is_written_by_rename "$(cat "$tmp/old-available")"
+fi
+rm -f "$tmp/old-available"
+
+# The log says what started it.
+reset_state
+start
+first="$(head -n 1 "$tmp/out")"
+request "release $MAIN"
+FAKE_OUTPUT="" start
+second="$(head -n 1 "$tmp/out")"
+if [[ "$first" == *"started by the interval"* ]] && [[ "$second" == *"started by a change"* ]]; then
+  ok the_log_says_what_started_it
+else
+  bad the_log_says_what_started_it "$first / $second"
+fi
+
+# --- a_failed_fetch_keeps_what_was_there ----------------------------------------------------------
+
+reset_state
+echo "main $OLD" > "$dir/available"
+export FAKE_FETCH_FAIL=1
+start
+if [ "$(cat "$dir/available")" = "main $OLD" ] && grep -q 'git fetch origin main failed' "$tmp/out" &&
+  grep -q 'unable to access the remote' "$tmp/out"; then
+  ok a_failed_fetch_keeps_what_was_there
+else
+  bad a_failed_fetch_keeps_what_was_there "$(cat "$dir/available"); $(out)"
+fi
+
+# --- a_release_made_by_hand_is_recorded -----------------------------------------------------------
+
+reset_state
+echo "$OLD" > "$clone/infra/hosted/.release"
+start
+if [ "$(tail -n 1 "$dir/history")" = "$NOW $OLD released" ] && [ "$(value available previous)" = "$RUN" ] &&
+  [ "$(value available running)" = "$OLD" ]; then
+  ok a_release_made_by_hand_is_recorded
+else
+  bad a_release_made_by_hand_is_recorded "$(tr '\n' '|' < "$dir/history"); $(tr '\n' '|' < "$dir/available")"
+fi
+start
+if [ "$(grep -c "$OLD" "$dir/history")" -eq 1 ]; then
+  ok a_release_made_by_hand_is_recorded_once
+else
+  bad a_release_made_by_hand_is_recorded_once "$(tr '\n' '|' < "$dir/history")"
+fi
+
+# --- a_malformed_request_runs_nothing -------------------------------------------------------------
+
+missed=""
+for text in "" "release" "release $MAIN extra" "release ${MAIN}1" "release 111111111111" \
+  "release $(echo "$MAIN" | tr 1 A)" "Release $MAIN" "release  $MAIN" "release $MAIN
+release $MAIN" "release main" "release --upload-pack=evil"; do
+  reset_state
+  request "$text"
+  start
+  if ran_release || [ -e "$dir/request" ] || [ "$(value status state)" != failed ] ||
+    ! grep -q "^message .*not 'release <commit>'" "$dir/status"; then
+    missed="$missed [$text]"
+  fi
+done
+reset_state
+mkdir "$dir/request"
+start
+if ran_release || [ -e "$dir/request" ] || [ "$(value status state)" != failed ]; then missed="$missed [a folder]"; fi
+reset_state
+head -c 5000 /dev/zero | tr '\0' x > "$dir/request"
+start
+if ran_release || [ -e "$dir/request" ] || [ "$(value status state)" != failed ]; then missed="$missed [a large file]"; fi
+if [ -z "$missed" ]; then
+  ok a_malformed_request_runs_nothing
+else
+  bad a_malformed_request_runs_nothing "not refused:$missed"
+fi
+
+missed=""
+for c in "$OLD" "$RUN" "$M2"; do
+  reset_state
+  request "release $c"
+  start
+  if ran_release || [ -e "$dir/request" ] || [ "$(value status state)" != failed ] ||
+    ! grep -q "^message $c is neither the newest main, $MAIN, nor the previous release, $PREV" "$dir/status"; then
+    missed="$missed $c"
+  fi
+done
+if [ -z "$missed" ]; then
+  ok any_other_commit_is_refused
+else
+  bad any_other_commit_is_refused "not refused:$missed; $(tr '\n' '|' < "$dir/status")"
+fi
+
+# --- two_starts_never_release_twice ---------------------------------------------------------------
+
+reset_state
+sleep 30 &
+holder=$!
+mkdir "$dir/running.lock"
+echo "$holder" > "$dir/running.lock/pid"
+printf 'state running\ncommit %s\n' "$MAIN" > "$dir/status"
+echo "main $OLD" > "$dir/available"
+request "release $MAIN"
+before="$(cd "$dir" && ls -A | sort | tr '\n' ' ')"
+start
+after="$(cd "$dir" && ls -A | sort | tr '\n' ' ')"
+if ! ran_release && ! grep -q '^git ' "$tmp/log" && [ "$before" = "$after" ] &&
+  [ "$(cat "$dir/running.lock/pid")" = "$holder" ] && [ "$(value status state)" = running ] &&
+  [ "$(cat "$dir/available")" = "main $OLD" ] && [ "$(cat "$dir/request")" = "release $MAIN" ] &&
+  grep -q "a release runs, as process $holder" "$tmp/out"; then
+  ok two_starts_never_release_twice
+else
+  bad two_starts_never_release_twice "$before / $after; $(out)"
+fi
+kill "$holder" 2> /dev/null
+wait "$holder" 2> /dev/null
+
+# A lock whose process is gone is taken over, and its release said to have stopped.
+reset_state
+"$real_bash" -c 'exit 0' &
+gone=$!
+wait "$gone"
+mkdir "$dir/running.lock"
+echo "$gone" > "$dir/running.lock/pid"
+printf 'state running\ncommit %s\nstep 3. Build\nstarted 2026-12-30T10:00:00Z\n' "$MAIN" > "$dir/status"
+start
+if [ ! -e "$dir/running.lock" ] && [ "$(value status state)" = failed ] &&
+  [ "$(value status message)" = "the release program stopped during the release; read ~/Library/Logs/platform-release.log and 'Releasing' in infra/hosted/README.md" ] &&
+  [ "$(value status commit)" = "$MAIN" ] && [ "$(tail -n 1 "$dir/history")" = "$NOW $MAIN failed" ] &&
+  grep -q "^main $MAIN" "$dir/available" && grep -q "took over the lock of process $gone" "$tmp/out"; then
+  ok a_lock_whose_process_is_gone_is_taken_over
+else
+  bad a_lock_whose_process_is_gone_is_taken_over "$(tr '\n' '|' < "$dir/status"); $(out)"
+fi
+
+# No lock while status says running: the program stopped during it, as after a restart.
+reset_state
+printf 'state running\ncommit %s\n' "$MAIN" > "$dir/status"
+start
+if [ "$(value status state)" = failed ] && [ "$(tail -n 1 "$dir/history")" = "$NOW $MAIN failed" ]; then
+  ok a_status_left_running_says_failed
+else
+  bad a_status_left_running_says_failed "$(tr '\n' '|' < "$dir/status")"
+fi
+
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]
