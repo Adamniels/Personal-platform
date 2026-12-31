@@ -36,7 +36,8 @@ NOW=2026-12-31T10:00:00Z
 # date: prints FAKE_NOW.
 #
 # bash: for a path ending in release.sh, records the path, its argument, the folder it runs in and
-# RELEASE_ROOT, copies the folder's `status` to $FAKE_DIR/status-during, prints FAKE_OUTPUT, writes
+# RELEASE_ROOT, copies the folder's `status` to $FAKE_DIR/status-during, writes the lock's `started`
+# and the start time ps gives its `pid` to $FAKE_DIR/lock-during, prints FAKE_OUTPUT, writes
 # the commit to the clone's infra/hosted/.release when FAKE_EXIT is 0 and FAKE_NO_RECORD is unset,
 # and exits FAKE_EXIT. Anything else it records and runs with the real bash.
 mkdir -p "$tmp/bin"
@@ -62,6 +63,8 @@ case "\${1:-}" in
   */release.sh)
     echo "release.sh \$1 \$2 in \$(pwd -P) RELEASE_ROOT=\${RELEASE_ROOT:-}" >> "\$FAKE_LOG"
     cp "\$PLATFORM_RELEASES_DIR/status" "\$FAKE_DIR/status-during" 2> /dev/null
+    lock="\$PLATFORM_RELEASES_DIR/running.lock"
+    { cat "\$lock/started"; ps -o lstart= -p "\$(cat "\$lock/pid")"; } > "\$FAKE_DIR/lock-during" 2> /dev/null
     printf '%b' "\${FAKE_OUTPUT:-}"
     if [ "\${FAKE_EXIT:-0}" = 0 ] && [ -z "\${FAKE_NO_RECORD:-}" ]; then
       echo "\$2" > "\$PLATFORM_CLONE/infra/hosted/.release"
@@ -83,7 +86,7 @@ cp "$root/scripts/deploy/release-agent.sh" "$root/scripts/deploy/release.sh" "$c
 OUTPUT_OK="==> 1. Preflight\nrelease: releasing X, after Y\n==> 2. Fetch and choose\nbuilding...\n==> 9. Record\nrelease: released it, running:\ncore Up\n"
 
 reset_state() {
-  rm -rf "$dir" "$tmp/log" "$tmp/out" "$tmp/status-during" "$tmp/merges"
+  rm -rf "$dir" "$tmp/log" "$tmp/out" "$tmp/status-during" "$tmp/lock-during" "$tmp/merges"
   mkdir -p "$dir"
   chmod 700 "$dir"
   : > "$tmp/log"
@@ -244,6 +247,7 @@ reset_state
 sleep 30 &
 holder=$!
 mkdir "$dir/running.lock"
+ps -o lstart= -p "$holder" > "$dir/running.lock/started"
 echo "$holder" > "$dir/running.lock/pid"
 printf 'state running\ncommit %s\n' "$MAIN" > "$dir/status"
 echo "main $OLD" > "$dir/available"
@@ -251,13 +255,46 @@ request "release $MAIN"
 before="$(cd "$dir" && ls -A | sort | tr '\n' ' ')"
 start
 after="$(cd "$dir" && ls -A | sort | tr '\n' ' ')"
-if ! ran_release && ! grep -q '^git ' "$tmp/log" && [ "$before" = "$after" ] &&
+if [ -s "$dir/running.lock/started" ] && ! ran_release && ! grep -q '^git ' "$tmp/log" && [ "$before" = "$after" ] &&
   [ "$(cat "$dir/running.lock/pid")" = "$holder" ] && [ "$(value status state)" = running ] &&
   [ "$(cat "$dir/available")" = "main $OLD" ] && [ "$(cat "$dir/request")" = "release $MAIN" ] &&
   grep -q "a release runs, as process $holder" "$tmp/out"; then
   ok two_starts_never_release_twice
 else
   bad two_starts_never_release_twice "$before / $after; $(out)"
+fi
+
+# A lock from before `started` was recorded, with only `pid`, is judged by kill -0 alone, so a
+# release running while the change lands is left alone. The same live holder is used.
+reset_state
+mkdir "$dir/running.lock"
+echo "$holder" > "$dir/running.lock/pid"
+printf 'state running\ncommit %s\n' "$MAIN" > "$dir/status"
+request "release $MAIN"
+start
+if ! ran_release && [ "$(cat "$dir/running.lock/pid")" = "$holder" ] && [ ! -e "$dir/running.lock/started" ] &&
+  [ "$(value status state)" = running ] && [ "$(cat "$dir/request")" = "release $MAIN" ] &&
+  grep -q "a release runs, as process $holder" "$tmp/out"; then
+  ok a_lock_without_a_start_time_is_judged_by_its_pid
+else
+  bad a_lock_without_a_start_time_is_judged_by_its_pid "$(out)"
+fi
+
+# A lock whose pid now names another live process, one started at another time, as after a
+# restart reuses the pid, is taken over like one whose process is gone.
+reset_state
+mkdir "$dir/running.lock"
+echo "Mon Jan  1 00:00:00 2024" > "$dir/running.lock/started"
+echo "$holder" > "$dir/running.lock/pid"
+printf 'state running\ncommit %s\nstep 3. Build\nstarted 2026-12-30T10:00:00Z\n' "$MAIN" > "$dir/status"
+start
+if [ ! -e "$dir/running.lock" ] && kill -0 "$holder" 2> /dev/null && [ "$(value status state)" = failed ] &&
+  [ "$(value status message)" = "the release program stopped during the release; read ~/Library/Logs/platform-release.log and 'Releasing' in infra/hosted/README.md" ] &&
+  [ "$(value status commit)" = "$MAIN" ] && [ "$(tail -n 1 "$dir/history")" = "$NOW $MAIN failed" ] &&
+  grep -q "^main $MAIN" "$dir/available" && grep -q "took over the lock of process $holder" "$tmp/out"; then
+  ok a_lock_whose_pid_is_reused_is_taken_over
+else
+  bad a_lock_whose_pid_is_reused_is_taken_over "$(tr '\n' '|' < "$dir/status"); $(out)"
 fi
 kill "$holder" 2> /dev/null
 wait "$holder" 2> /dev/null
@@ -320,6 +357,14 @@ if [ "$rc" -eq 0 ] && [ -n "$call" ] &&
   ok a_request_runs_the_release_and_records_it
 else
   bad a_request_runs_the_release_and_records_it "call: $call; during: $(echo "$during" | tr '\n' '|'); status: $(tr '\n' '|' < "$dir/status" 2> /dev/null); $(out)"
+fi
+
+# The lock a release runs under names its process and the start time ps gives that process.
+lock_started="$(sed -n 1p "$tmp/lock-during" 2> /dev/null)"
+if [ -n "$lock_started" ] && [ "$(sed -n 2p "$tmp/lock-during")" = "$lock_started" ]; then
+  ok a_release_holds_the_lock_with_its_start_time
+else
+  bad a_release_holds_the_lock_with_its_start_time "$(tr '\n' '|' < "$tmp/lock-during" 2> /dev/null)"
 fi
 
 # --- a_failed_release_says_so ---------------------------------------------------------------------

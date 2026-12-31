@@ -330,7 +330,8 @@ file:
   line, and its end.
 - `history`, by the program: one line per release, `<time> <commit> <state>`, `released`,
   `rolled_back` or `failed`.
-- `running.lock`, a folder made by `mkdir` while a start runs, holding `pid`, its process.
+- `running.lock`, a folder made by `mkdir` while a start runs, holding `pid`, its process, and
+  `started`, that process's start time as `ps -o lstart=` prints it.
 
 Times are UTC, as `2026-12-31T10:00:00Z`.
 
@@ -338,8 +339,11 @@ Times are UTC, as `2026-12-31T10:00:00Z`.
 says which. Each start:
 
 1. takes the lock. One whose process still runs is left alone, and the start changes nothing,
-   `request` included, so two starts never release twice. One whose process is gone, after a
-   restart or a kill, is taken over. Then a `status` still saying `running` becomes `failed`, with
+   `request` included, so two starts never release twice: its `pid` is alive and that process
+   started at the time `started` records. A lock from before `started` was recorded, with only
+   `pid`, is judged by its `pid` being alive alone. One whose process is gone, after a restart or a
+   kill, is taken over, and so is one whose `pid` now names another process, started at another
+   time, as macOS may give a restart's old process id to a new one. Then a `status` still saying `running` becomes `failed`, with
    a `failed` line in `history` and the message "the release program stopped during the release;
    read ~/Library/Logs/platform-release.log and 'Releasing' in infra/hosted/README.md": read the
    log, and `infra/hosted/.release` for what runs;
