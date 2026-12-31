@@ -51,8 +51,13 @@ namespace DevFlow.Jobs;
 /// <paramref name="ForCheck"/> then names a check's, or passes it without one; a trial's check it
 /// left running with <paramref name="KeepRunning"/> is ended so by its next run with
 /// <paramref name="Trial"/>. A trial under way, as a valid setup asks for one, passes before a
-/// setup's next job is asked for, as a check handed unasked does.</summary>
-public sealed record FakeWorkerRun(Guid? ProjectId, ResultRequest? Result, bool? LeaveNoCommit = null, IReadOnlyDictionary<string, byte[]>? Pictures = null, bool? KeepRunning = null, bool? ForCheck = null, bool? Setup = null, bool? SettingsWait = null, bool? Trial = null);
+/// setup's next job is asked for, as a check handed unasked does. With <paramref name="Changes"/>,
+/// a build's commit writes each file by its path with its text, so the card's change touches it,
+/// as one under <c>.devflow/</c> sends its check to a trial; every other commit the fake makes
+/// changes no file. With <paramref name="Quiet"/>, it says hello and takes nothing, and is then
+/// left as last heard from a minute past <see cref="RunStore.Silence"/> ago, as a worker gone
+/// quiet, which no route makes otherwise; no result is needed then.</summary>
+public sealed record FakeWorkerRun(Guid? ProjectId, ResultRequest? Result, bool? LeaveNoCommit = null, IReadOnlyDictionary<string, byte[]>? Pictures = null, bool? KeepRunning = null, bool? ForCheck = null, bool? Setup = null, bool? SettingsWait = null, bool? Trial = null, IReadOnlyDictionary<string, string>? Changes = null, bool? Quiet = null);
 
 /// <summary>What the fake asks for: a trial of <paramref name="Commit"/> in the caller's project,
 /// as the slices after this one ask for one.</summary>
@@ -236,9 +241,9 @@ public static class FakeWorkerEndpoints
     {
         var cancellationToken = context.RequestAborted;
         var keepRunning = request.KeepRunning == true;
-        if (request.ProjectId is not { } projectId || (request.Result is null && !keepRunning && request.Trial != true))
+        if (request.ProjectId is not { } projectId || (request.Result is null && !keepRunning && request.Trial != true && request.Quiet != true))
         {
-            return Invalid("project_id and result are both required, unless keep_running or trial is true");
+            return Invalid("project_id and result are both required, unless keep_running, trial or quiet is true");
         }
 
         // The prepared result is checked before a job is taken, with stand ins for what the fake
@@ -276,6 +281,18 @@ public static class FakeWorkerEndpoints
         }
 
         await workers.Hello(caller, new WorkerHello(WorkerId, Name, request.Setup == true ? WorkerApi.NoVersion : list.RecipeVersion ?? "fake", image.Name), cancellationToken);
+        if (request.Quiet == true)
+        {
+            // Heard from last a minute past the silence that makes a worker a problem, as one gone
+            // quiet; it takes nothing.
+            await database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                "UPDATE workers SET last_seen_at = @heard WHERE project_id = @projectId AND id = @worker",
+                new { heard = Now(time) - RunStore.Silence - TimeSpan.FromMinutes(1), projectId, worker = WorkerId },
+                transaction,
+                cancellationToken: cancellationToken)), cancellationToken);
+            return TypedResults.NoContent();
+        }
+
         // Whether a finished feature needs its review, or is ready, is decided on the minute, and an
         // approved card due for it is checked for a merge; a worker asks after a minute has, so the
         // fake does both first, and a test that reads a project and then asks finds its feature's
@@ -534,7 +551,7 @@ public static class FakeWorkerEndpoints
             return TypedResults.Ok(new FakeWorkerRan(job.JobId, job.Kind, job.Card?.Number, job.Branch, null, job.Brief));
         }
 
-        var commit = await fake.CommitOnBranch(userId, repository, job.Branch, job.Base, message, committer, cancellationToken);
+        var commit = await fake.CommitOnBranch(userId, repository, job.Branch, job.Base, message, committer, cancellationToken, request.Changes);
         // With no commit the chain did not get as far as the prepared result says, so the job ends
         // as a failure outside the card instead: the card goes back to queued, as it would for a
         // real worker whose push failed, rather than moving on with nothing on its branch.

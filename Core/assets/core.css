@@ -553,6 +553,29 @@ input[aria-invalid="true"] {
   user-select: all;
 }
 
+/* The command that connects Claude Code, under the key: mono on the same
+   inset, wrapping anywhere rather than pushing the page sideways on phone,
+   and plain selectable text where the Copy button cannot copy it. */
+.new-key h3 {
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.new-key .command {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.new-key .copy-row {
+  margin: var(--space-2) 0;
+}
+
 /* One key: an inset row, its name and level over a mono line of when it
    was made and last used, and its button on the right, wrapping under on
    phone. */

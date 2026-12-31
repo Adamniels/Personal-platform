@@ -185,11 +185,12 @@ public sealed partial class FakeCodeHost : IDisposable
     /// <summary>
     /// Makes a commit on <paramref name="branch"/> in the repository's git repository, as a worker's
     /// push would leave it, by <paramref name="committer"/>, on top of <paramref name="baseBranch"/>
-    /// when it has a commit and as the first commit otherwise, with its tree unchanged; and points
+    /// when it has a commit and as the first commit otherwise, with its tree unchanged but for
+    /// <paramref name="files"/>, each path written with its text, so the commit changes them; and points
     /// the branch at it, and any open pull request from the branch at it too, as a push would. The
     /// fake worker's, so a test's chain has a branch to open a pull request from. Its id, or null when the repository is not the world's or git fails.
     /// </summary>
-    internal async Task<string?> CommitOnBranch(Guid userId, Repository repository, string branch, string baseBranch, string message, Committer committer, CancellationToken cancellationToken)
+    internal async Task<string?> CommitOnBranch(Guid userId, Repository repository, string branch, string baseBranch, string message, Committer committer, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? files = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(branch);
         ArgumentNullException.ThrowIfNull(committer);
@@ -203,7 +204,7 @@ public sealed partial class FakeCodeHost : IDisposable
         {
             // The branch is moved wherever it was, as a forced push would move it.
             var parent = await BranchCommit(userId, repository, baseBranch, cancellationToken);
-            if (await Import(userId, repository, branch, parent is null ? [] : [parent], message, committer, force: true, cancellationToken) is not { } id)
+            if (await Import(userId, repository, branch, parent is null ? [] : [parent], message, committer, force: true, cancellationToken, files) is not { } id)
             {
                 return null;
             }
@@ -1055,14 +1056,18 @@ public sealed partial class FakeCodeHost : IDisposable
     /// <summary>
     /// One commit by <paramref name="committer"/> on <paramref name="branch"/>, with
     /// <paramref name="parents"/> in order and the first parent's tree, or the empty tree with
-    /// none, the fake's commits never changing one, made with one <c>git fast-import</c>: the
+    /// none, changed only by <paramref name="files"/>, each path written with its text, made with
+    /// one <c>git fast-import</c>: the
     /// commit, the branch moved to it, and its id printed back. Without <paramref name="force"/> the
     /// branch is moved only when the commit holds where it was, as an unforced push. Its id, or null
-    /// when git fails or the branch or committer cannot be written into the stream.
+    /// when git fails or the branch, the committer or a file's path cannot be written into the
+    /// stream.
     /// </summary>
-    private async Task<string?> Import(Guid userId, Repository repository, string branch, IReadOnlyList<string> parents, string message, Committer committer, bool force, CancellationToken cancellationToken)
+    private async Task<string?> Import(Guid userId, Repository repository, string branch, IReadOnlyList<string> parents, string message, Committer committer, bool force, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? files = null)
     {
+        files ??= new Dictionary<string, string>();
         if (branch.Any(c => char.IsControl(c) || char.IsWhiteSpace(c))
+            || files.Keys.Any(path => path.Length == 0 || path[0] is '"' or '/' || path.Any(char.IsControl))
             || $"{committer.Name}{committer.Email}".Any(c => char.IsControl(c) || c is '<' or '>')
             || !parents.All(parent => FullId().IsMatch(parent)))
         {
@@ -1079,6 +1084,11 @@ public sealed partial class FakeCodeHost : IDisposable
         for (var each = 0; each < parents.Count; each++)
         {
             stream.Append(each == 0 ? "from " : "merge ").Append(parents[each]).Append('\n');
+        }
+
+        foreach (var (path, content) in files)
+        {
+            stream.Append(CultureInfo.InvariantCulture, $"M 100644 inline {path}\ndata {Encoding.UTF8.GetByteCount(content)}\n{content}\n");
         }
 
         stream.Append("\nget-mark :1\n");

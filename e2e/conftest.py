@@ -278,6 +278,20 @@ def register_and_log_in(page: Page, invite_code: str, base_url: str) -> str:
     return email
 
 
+def open_home(page: Page, tries: int = 10) -> None:
+    """Opens Home, and again while a feature's piece of it says it could not
+    be reached. On the stack the suite starts the core gives each feature
+    3000 ms, CORE_DISPLAY_DEADLINE_MS, rather than the product's 500, see "The
+    test stack's display deadline" in README.md; a service that is still
+    starting, or a run by hand on the plain dev stack, can miss it now and
+    then, a placeholder the page never replaces. After `tries` the page is
+    left as it is, so the test's own expectations say what is missing."""
+    for _ in range(tries):
+        page.goto("/")
+        if page.get_by_text("could not be reached").count() == 0:
+            return
+
+
 def sections(page: Page, label: str) -> Locator:
     """The control that picks among a page's tabs named `label`: the tab list,
     or, on phone when there are more than five tabs, the select `Tabs` shows

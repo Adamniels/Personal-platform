@@ -94,6 +94,75 @@ public sealed class DevflowRunToolTests
         Assert.Contains("is no run id", await Error(client, "devflow_run_log", new() { ["run"] = "the last one" }), StringComparison.Ordinal);
     }
 
+    /// <summary>The run of the trial that ran a card's check on its own recipe.</summary>
+    private const string TrialRunId = "0190a8f0-0000-7000-8000-0000000000c7";
+
+    [Fact]
+    public async Task Devflow_card_names_the_trial_run_of_a_check_on_its_own_recipe()
+    {
+        var devflow = new FakeDevflow();
+        var story = DevflowBoardToolTests.Stopped();
+        story["runs"]![0]!["check"] = new JsonObject
+        {
+            ["exit_code"] = 137,
+            ["output"] = "> bash .devflow/check.sh\n== e2e\nKilled",
+            ["own_recipe"] = true,
+            ["failures"] = null,
+            ["trial"] = new JsonObject { ["run_id"] = TrialRunId, ["state"] = "failed", ["has_log"] = true },
+        };
+        devflow.Routes[FakeDevflow.Project("/cards/667")] = story;
+        await using var agents = await Harness.Start(devflow: devflow);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Read));
+
+        var text = await Text(client, "devflow_card", new() { ["number"] = 667 });
+
+        // The check names the trial's run, with its exit code and its last lines, and where its
+        // whole log is read.
+        Assert.Contains($"   Its check: exit 137. Checked on its own recipe, trial run {TrialRunId}, which failed.\n", text, StringComparison.Ordinal);
+        Assert.Contains("> == e2e\n   > Killed", text, StringComparison.Ordinal);
+        Assert.Contains($"   The trial's whole log, its check's: devflow_run_log with project {FakeDevflow.ProjectId}, run {TrialRunId} and card 667.\n", text, StringComparison.Ordinal);
+
+        // A trial whose image did not build has no run, no exit code and no log: what it stored
+        // is shown instead.
+        story["runs"]![0]!["check"] = new JsonObject
+        {
+            ["exit_code"] = null,
+            ["output"] = "ERROR: failed to solve: process \"/bin/sh -c false\" did not complete successfully",
+            ["own_recipe"] = true,
+            ["failures"] = null,
+            ["trial"] = new JsonObject { ["run_id"] = null, ["state"] = "failed", ["has_log"] = false },
+        };
+        text = await Text(client, "devflow_card", new() { ["number"] = 667 });
+        Assert.Contains("   Its check: no exit code. Checked on its own recipe, by a trial that failed before a worker ran its check, so it has no run and no log; what the trial stored is below.\n", text, StringComparison.Ordinal);
+        Assert.Contains("did not complete successfully", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("The trial's whole log", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Devflow_run_log_reads_a_trial_run()
+    {
+        var devflow = new FakeDevflow();
+        devflow.Routes[FakeDevflow.Project($"/runs/{TrialRunId}/log?after=0")] = new JsonObject
+        {
+            ["lines"] = new JsonArray(
+                new JsonObject { ["seq"] = 1, ["at"] = "2026-12-24T09:00:00Z", ["kind"] = "system", ["text"] = "Checking Adamniels/Personal-platform at abcdef1, a trial of its recipe" },
+                new JsonObject { ["seq"] = 2, ["at"] = "2026-12-24T09:01:00Z", ["kind"] = "check", ["text"] = "Killed" },
+                new JsonObject { ["seq"] = 3, ["at"] = "2026-12-24T09:01:00Z", ["kind"] = "system", ["text"] = "The check exited with 137." }),
+            ["more"] = false,
+        };
+        await using var agents = await Harness.Start(devflow: devflow);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Read));
+
+        var text = await Text(client, "devflow_run_log", new() { ["run"] = TrialRunId, ["card"] = 795 });
+
+        Assert.StartsWith($"The log of run {TrialRunId} of Adamniels/Personal-platform, 3 lines stored", text, StringComparison.Ordinal);
+        Assert.Contains("> 09:00:00 system: Checking Adamniels/Personal-platform at abcdef1, a trial of its recipe\n", text, StringComparison.Ordinal);
+        Assert.Contains("> 09:01:00 check: Killed\n", text, StringComparison.Ordinal);
+        Assert.EndsWith("> 09:01:00 system: The check exited with 137.", text, StringComparison.Ordinal);
+        // The card only makes the link.
+        Assert.Contains($"{Origin}/devflow/projects/{FakeDevflow.ProjectId}/cards/795", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Devflow_usage_counts_each_project()
     {

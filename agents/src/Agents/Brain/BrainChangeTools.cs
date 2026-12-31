@@ -26,17 +26,17 @@ public sealed class BrainChangeTools
     /// name; the brain adds the key it came through as the source.</summary>
     public const string Origin = "agents";
 
-    private static readonly string[] Actions = ["topic", "entity", "promote", "same", "separate", "broader", "related", "unlink"];
+    private static readonly string[] Actions = ["topic", "entity", "promote", "same", "separate", "broader", "related", "unlink", "retire"];
 
     private static readonly string[] Precisions = ["instant", "day", "month", "year"];
 
     [McpServerTool(Name = "brain_name", Destructive = false, Idempotent = false, OpenWorld = false)]
     [ToolLevel(Level.Change)]
-    [Description("Names and links things in the owner's brain, one action per call. action=topic makes a topic, a name and optionally a slug; action=entity makes a named thing, such as a project, a name and optionally a label. With a topic, by slug or id: promote makes a provisional topic canonical; same makes it another name for the other topic; separate makes such a name its own topic again; broader puts it under the other, broader topic; related relates it to the other; unlink ends every link between it and the other. Topics only, never items: what the brain says about the owner is not changed here.")]
+    [Description("Names and links things in the owner's brain, one action per call. action=topic makes a topic, a name and optionally a slug; action=entity makes a named thing, such as a project, a name and optionally a label. With a topic, by slug or id: promote makes a provisional topic canonical; same makes it another name for the other topic; separate makes such a name its own topic again; broader puts it under the other, broader topic; related relates it to the other; unlink ends every link between it and the other; retire takes a topic nothing is about, such as one a test made, out of every list, kept and back as soon as anything names it again, and is refused, saying what, while an entry, a link or another name is about it. Topics only, never items: what the brain says about the owner is not changed here.")]
     public static async Task<string> Name(
         PlatformServices services,
         AgentsSettings settings,
-        [Description("topic, entity, promote, same, separate, broader, related or unlink.")] string action,
+        [Description("topic, entity, promote, same, separate, broader, related, unlink or retire.")] string action,
         [Description("The name of the topic or named thing to make.")] string? name = null,
         [Description("The new topic's slug, lowercase letters, digits and hyphens; made from the name when left out.")] string? slug = null,
         [Description("The new named thing's label, such as project.")] string? label = null,
@@ -96,6 +96,10 @@ public sealed class BrainChangeTools
                     var separated = await BrainCalls.Post(services, $"/brain/api/topics/{id}/separate", null, cancellationToken);
                     return $"The topic {TopicText(separated)} is its own topic again. Its page: {page}";
                 }
+
+            case "retire":
+                await BrainCalls.Done(services, $"/brain/api/topics/{id}/retire", cancellationToken);
+                return $"Retired the topic {slugOf}, id {id}: it is left out of every list of topics and kept, marked as retired through this agent key, and comes back as soon as anything names {slugOf} again. Knowledge: {Answers.Link(origin, BrainCalls.KnowledgePath)}";
         }
 
         var two = Find(topics, Required(other, "other", "the other topic"));

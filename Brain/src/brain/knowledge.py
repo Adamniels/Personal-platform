@@ -80,7 +80,7 @@ async def view(
         LEFT JOIN newest l ON l.topic_id = t.id AND l.kind = 'topic_level'
         LEFT JOIN newest f ON f.topic_id = t.id AND f.kind = 'topic_focus'
         LEFT JOIN history h ON h.topic_id = t.id
-        WHERE t.alias_of IS NULL
+        WHERE t.alias_of IS NULL AND t.retired_at IS NULL
           AND (%(level)s::text IS NULL OR l.value = %(level)s)
           AND (%(focus)s::text IS NULL OR f.value = %(focus)s)
           AND (%(state)s::text IS NULL OR t.state = %(state)s)

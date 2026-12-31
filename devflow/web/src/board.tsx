@@ -131,13 +131,17 @@ const FINISHED = ["merged", "closed"];
 
 /** The board's lanes as the page draws them: those with work left first,
  * then the others, each in the route's order, the finished features left
- * out for the list under the board. The cards on their own keep their lane. */
+ * out for the list under the board, but for one with something that needs
+ * the owner, such as his own step after the merge, which is never hidden
+ * there. The cards on their own keep their lane. */
 export function arranged(board: Board): {
 	lanes: BoardLane[];
 	finished: BoardLane[];
 } {
 	const isFinished = (lane: BoardLane) =>
-		lane.kind === "feature" && FINISHED.includes(lane.state ?? "");
+		lane.kind === "feature" &&
+		FINISHED.includes(lane.state ?? "") &&
+		!lane.cards.some((card) => card.column === "needs_you");
 	const left = (lane: BoardLane) =>
 		lane.cards.some((card) => card.column !== "done");
 	const open = board.lanes.filter((lane) => !isFinished(lane));

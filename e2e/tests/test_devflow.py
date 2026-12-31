@@ -23,6 +23,7 @@ from conftest import (
     expect_page_count,
     fake_check,
     link_github,
+    open_home,
     press_part,
     register_and_log_in,
     registered,
@@ -810,7 +811,7 @@ def test_the_nav_shows_the_number_when_something_waits(
     _stopped_project(page, base_url, devflow_world, project)
     _forget_attention(page)
 
-    page.goto("/")
+    open_home(page)
 
     # The stopped project waits for you, so its number rather than the dot.
     link = _devflow_link(page)
@@ -1093,6 +1094,44 @@ def test_a_worker_that_said_hello_is_listed(
     expect(
         details.get_by_text("platform-hosted/devflow-worker:2026.11.17")
     ).to_be_visible()
+
+
+def test_projects_page_shows_a_quiet_worker_as_a_problem(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository()
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    full_name = f"{repository(world)['owner']}/{repository(world)['name']}"
+
+    # The fake's worker says hello and is then last heard from past the two
+    # minutes after which Dev flow's one rule of each worker's state calls it
+    # a problem.
+    quiet = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={"project_id": project, "quiet": True},
+        headers={"Origin": base_url},
+    )
+    assert quiet.status == 204, quiet.text()
+
+    # The Projects page says Problem, never Running, as Home and the tab do.
+    page.goto("/devflow/projects")
+    card = page.get_by_role("article", name=full_name, exact=True)
+    row = card.get_by_role("listitem").filter(has_text=re.compile(r"^Worker"))
+    expect(row).to_contain_text("0 workers online")
+    expect(row).to_contain_text("1 with a problem")
+    expect(row.get_by_text("Problem", exact=True)).to_be_visible()
+    expect(row.get_by_text("Running", exact=True)).to_have_count(0)
+    expect(row.get_by_text("Working", exact=True)).to_have_count(0)
+    capture(page, "projects-workers-problem")
+
+    # The project's Workers tab says the same of its worker.
+    card.get_by_role("link", name=f"Open {full_name}").click()
+    workers = _workers(page)
+    listed = workers.get_by_role("list", name="Workers", exact=True)
+    expect(listed.get_by_text("Problem", exact=True)).to_be_visible()
+    expect(workers.get_by_text("workers online", exact=True)).to_be_visible()
 
 
 def test_i_set_a_projects_settings(
@@ -2185,7 +2224,7 @@ def test_dev_flow_tells_me_when_my_claude_login_is_due(
 
     # Home's Needs you and the nav's dot say it too.
     _forget_attention(page)
-    page.goto("/")
+    open_home(page)
     card = page.get_by_role("article").filter(
         has=page.get_by_role("heading", name="Needs you", level=2)
     )
@@ -3336,6 +3375,90 @@ def test_a_cards_run_has_its_log(
     # Hide log closes it again.
     build.get_by_role("button", name="Hide log").click()
     expect(build.get_by_role("log")).to_have_count(0)
+
+
+def test_a_check_on_its_own_recipe_links_its_trials_log(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """A card whose build changes .devflow/ is checked by a trial of its head,
+    on a worker built from its own recipe, and that check is killed: the
+    card's page names the trial's run with its exit code and last lines, and
+    opens that run's whole log, read as any run's. See "A card that changes
+    `.devflow/`" in devflow/README.md."""
+    register_and_log_in(page, invite_code, base_url)
+    project = _card_project(page, base_url, devflow_world)
+    built = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={
+            "project_id": project,
+            "result": {
+                "outcome": "succeeded",
+                "report": _report(),
+                "failure": None,
+                "check": {"exit_code": 0, "output": "Tests: 12 passed"},
+                "auth_method": "oauth_token",
+                "usage": {"num_turns": 23},
+                "duration_ms": 184213,
+                "stderr": "",
+            },
+            "changes": {
+                ".devflow/Dockerfile": (
+                    RECIPE + b"RUN apt-get install -y redis\n"
+                ).decode()
+            },
+        },
+        headers={"Origin": base_url},
+    )
+    assert built.status == 200, built.text()
+    head = built.json()["head_commit"]
+    # The trial's worker reads the check from the head's own project file.
+    staged = page.request.get("/devflow/api/fake/world").json()
+    add_file(
+        staged,
+        ".devflow/project.json",
+        json.dumps({"version": 1, "check": CHECK, "start": "", "url": ""}).encode(),
+        branch=head,
+    )
+    devflow_world(staged)
+
+    # The trial's check is killed.
+    output = "> npm ci && npm test\nRUN  src/list.test.tsx\nKilled"
+    tried = _fake_trial(
+        page,
+        base_url,
+        project,
+        for_check=True,
+        result={
+            "outcome": "succeeded",
+            "report": None,
+            "failure": None,
+            "check": {"exit_code": 137, "output": output},
+            "auth_method": None,
+            "usage": {},
+            "duration_ms": 61000,
+            "stderr": "",
+        },
+    )
+    assert tried["kind"] == "check" and tried["head_commit"] == head
+    trial_run = tried["job_id"]
+
+    page.goto(f"/devflow/projects/{project}/cards/{CARD}")
+    build = _entries(page).filter(has=page.locator("h3", has_text="Build"))
+    expect(build).to_have_count(1)
+    line = _line(build)
+    expect(line.get_by_text("Checked on its own recipe", exact=False)).to_be_visible()
+    expect(
+        line.get_by_text(f"Its trial, run {trial_run[:8]}, exited with 137.")
+    ).to_be_visible()
+    line.get_by_role("button", name="Show output").click()
+    expect(line.get_by_text("Killed", exact=False).first).to_be_visible()
+    line.get_by_role("button", name="The trial's log").click()
+    log = build.get_by_role("log", name="Log of the trial")
+    expect(log.get_by_text(f"at {head}, a trial of its recipe")).to_be_visible()
+    expect(log.get_by_text("The check exited with 137.")).to_be_visible()
+
+    _looks_right(page)
+    capture(page, "card-own-recipe-check")
 
 
 def test_the_card_page_shows_which_pages_the_agent_looked_at(
@@ -6129,13 +6252,19 @@ def test_a_features_card_lands_in_its_branch(
 
 
 def _landed_feature(
-    page: Page, base_url: str, devflow_world, next_running: bool = True
+    page: Page,
+    base_url: str,
+    devflow_world,
+    next_running: bool = True,
+    fixed: dict | None = None,
 ) -> str:
     """Connects a repository with a labelled feature of three cards, 61, 62 and
     63 under 60, and the project's .devflow/project.json; the fake worker
     builds 61 with `_report()`, which marks a decision for the owner, and two
     pictures of one page, CI passes on it and the reviewer approves, so Dev
-    flow merges it into the feature's branch; then 62 is handed out and kept
+    flow merges it into the feature's branch; with `fixed`, a fix's report,
+    the reviewer asks for changes first, and the fix ends with that report,
+    whose commit CI passes on and the reviewer approves; then 62 is handed out and kept
     running, unless `next_running` is false, when it stays queued. The
     project's id."""
     world = one_repository()
@@ -6201,6 +6330,14 @@ def _landed_feature(
     )
     assert refreshed.status == 204, refreshed.text()
     _stage_ci(page, devflow_world, ran.json()["head_commit"], [check_run("test")])
+    if fixed is not None:
+        _fake_review(page, base_url, project, _verdict("changes", [READ_ONCE]))
+        fix = _fake_fix(page, base_url, project, fixed)
+        refreshed = page.request.post(
+            f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+        )
+        assert refreshed.status == 204, refreshed.text()
+        _stage_ci(page, devflow_world, fix["head_commit"], [check_run("test")])
     _fake_review(page, base_url, project, _verdict("approve"))
     assert len([write for write in _writes(page) if write["kind"] == "merge"]) == 1
     refreshed = page.request.post(
@@ -6364,15 +6501,13 @@ def test_a_decision_is_headed_by_its_question(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
     """A decision is written as a question the owner can answer without having
-    read the code, and the feature's page heads it with that question. One
-    from a report without a question, as one stored before decisions had one,
-    is headed by what was chosen, as before."""
+    read the code, and the feature's page heads it with that question. A
+    report without one is refused, and its decision is not shown."""
     register_and_log_in(page, invite_code, base_url)
     project = _landed_feature(page, base_url, devflow_world, next_running=False)
 
     # 62's build hands back a report whose decision has no question. The form
-    # refuses it, so the card stops, and its report is kept as it came, as a
-    # report from before questions is.
+    # refuses it, so the card stops, and its report is kept as it came.
     before = {
         **_report(),
         "decisions": [
@@ -6406,24 +6541,17 @@ def test_a_decision_is_headed_by_its_question(
     decisions = wants.get_by_role("list", name="Decisions for you").get_by_role(
         "listitem"
     )
-    expect(decisions).to_have_count(2)
     # 61's, headed by its question; what was chosen is on its page.
+    expect(decisions).to_have_count(1)
     asked = decisions.nth(0)
     expect(asked).to_contain_text("#61 · Read the sub-issues")
     expect(asked).to_contain_text(ASKED)
     expect(asked).not_to_contain_text("Show it on every list")
-    # 62's, headed by what was chosen.
-    chosen = decisions.nth(1)
-    expect(chosen).to_contain_text("#62 · Show each feature")
-    expect(chosen).to_contain_text("Keep the cards in the order they were planned")
-    # Its page, headed the same.
-    chosen.get_by_role("link").click()
-    expect(
-        page.get_by_role(
-            "heading", name="Keep the cards in the order they were planned", level=1
-        )
-    ).to_be_visible()
-    page.go_back()
+    # 62's is not one for me: only the reports of builds and fixes that
+    # succeeded count, as the merge check counts them, and the form refused
+    # it. One stored before decisions had a question is headed by what was
+    # chosen, which feature.test.tsx shows, since no run can store one now.
+    expect(wants).not_to_contain_text("Keep the cards in the order they were planned")
     _look(page, "devflow-decision-question")
 
 
@@ -6462,6 +6590,82 @@ def test_i_answer_a_decision_fine_as_it_is(
     _look(page, "devflow-feature-decision-answered")
 
 
+READ_ONCE = {
+    "blocking": True,
+    "file": "web/src/list.tsx",
+    "line": 42,
+    "what": "The empty state is read once",
+    "why": "A list emptied later shows nothing",
+}
+
+FIX_ASKED = "Should the count leave out the closed habits?"
+
+
+def test_a_fix_keeps_the_builds_decision_for_the_owner(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    """61's build marks a decision for me and its fix's report holds only one
+    of its own: the feature's page, the card's page and Needs you all show the
+    build's beside the fix's, and the build's is answered from its page."""
+    register_and_log_in(page, invite_code, base_url)
+    report = _fix_report()
+    report["decisions"] = [
+        {
+            "question": FIX_ASKED,
+            "chosen": "Count only the open habits",
+            "alternative": "Count every habit",
+            "why": "The closed ones are done",
+            "for_owner": True,
+        }
+    ]
+    project = _landed_feature(
+        page, base_url, devflow_world, next_running=False, fixed=report
+    )
+
+    # The feature's page: the build's, then the fix's.
+    page.goto(f"/devflow/projects/{project}/features/60")
+    wants = page.get_by_role("article", name="What the agents want you to know")
+    decisions = wants.get_by_role("list", name="Decisions for you").get_by_role(
+        "listitem"
+    )
+    expect(decisions).to_have_count(2)
+    expect(decisions.nth(0)).to_contain_text(ASKED)
+    expect(decisions.nth(1)).to_contain_text(FIX_ASKED)
+    _look(page, "feature-decisions-after-fix")
+
+    # The card's page shows the same two for me.
+    page.goto(f"/devflow/projects/{project}/cards/61")
+    did = page.get_by_role("article", name="What the agent did")
+    mine = did.get_by_role("list", name="Decisions").get_by_role("listitem")
+    expect(mine).to_have_count(2)
+    expect(mine.nth(0)).to_contain_text(ASKED)
+    expect(mine.nth(1)).to_contain_text(FIX_ASKED)
+    expect(did).to_contain_text("2 for you")
+    _look(page, "card-decisions-after-fix")
+
+    # Needs you lists both.
+    page.goto("/devflow")
+    expect_page_count(page, "/devflow", "Needs you", 2)
+    queue = _queue(page)
+    expect(
+        queue.get_by_role("link", name=re.compile(f"^{re.escape(ASKED)} "))
+    ).to_have_count(1)
+    expect(
+        queue.get_by_role("link", name=re.compile(f"^{re.escape(FIX_ASKED)} "))
+    ).to_have_count(1)
+
+    # The build's is answered from its page, opened from the feature's.
+    page.goto(f"/devflow/projects/{project}/features/60")
+    wants = page.get_by_role("article", name="What the agents want you to know")
+    wants.get_by_role("link", name=re.compile(re.escape(ASKED))).click()
+    page.get_by_role("button", name="Keep the agent's choice").click()
+    expect(page.get_by_role("article", name="Your answer")).to_contain_text(
+        "You kept the agent's choice."
+    )
+    page.goto("/devflow")
+    expect_page_count(page, "/devflow", "Needs you", 1)
+
+
 def test_i_send_a_card_back_from_the_features_page(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
@@ -6474,11 +6678,18 @@ def test_i_send_a_card_back_from_the_features_page(
     expect(cards.get_by_role("button", name="Send back #62", exact=True)).to_have_count(
         0
     )
+    # The toast names the pull request it landed in, as Needs you and the
+    # board say it, never the card's own number.
+    story = page.request.get(f"/devflow/api/projects/{project}/features/60").json()
+    landed_in = next(card for card in story["cards"] if card["number"] == 61)[
+        "pull_request"
+    ]["number"]
+    assert landed_in != 61
     cards.get_by_role("button", name="Send back #61", exact=True).click()
     said = "Read the sub-issues a hundred at a time, not all at once."
     cards.get_by_role("textbox", name="What should the developer change?").fill(said)
     cards.get_by_role("button", name="Send", exact=True).click()
-    expect(page.get_by_text("Sent back #61")).to_be_visible()
+    expect(page.get_by_text(f"Sent back #{landed_in}", exact=True)).to_be_visible()
 
     # Posted as me on the card's issue, never as the app.
     mine = [
@@ -11266,6 +11477,93 @@ def test_a_step_is_done_from_its_page(
     expect(later.get_by_role("button", name="Mark as done")).to_have_count(0)
     _looks_right(page)
     _capture_whole(page, "needs-you-step-later", viewport)
+
+
+def _issue_of(world: dict, number: int) -> dict:
+    """The issue with the number in the world's one repository."""
+    return next(i for i in repository(world)["issues"] if i["number"] == number)
+
+
+def test_a_step_after_the_merge_waits_for_the_owner(
+    page: Page, invite_code: str, base_url: str, devflow_world, viewport: str
+):
+    """Merged, the app closes the cards still open and leaves my step after
+    them open, with nothing written on it: it is under "Needs you" with what
+    to do, and on the board it needs me rather than standing among the merged
+    feature's done cards."""
+    register_and_log_in(page, invite_code, base_url)
+    project, _, head = _reviewed_feature(
+        page, base_url, devflow_world, _verdict("approve"), steps=("Tell the family",)
+    )
+    world = page.request.get("/devflow/api/fake/world").json()
+    _issue_of(world, 62)["body"] = (
+        "Tell them the platform is ready.\n\n- [ ] Send the message"
+    )
+    devflow_world(world)
+    _read(page, base_url, project)
+
+    merged = page.request.post(
+        f"/devflow/api/projects/{project}/features/60/merge",
+        data={"head_commit": head},
+        headers={"Origin": base_url},
+    )
+    assert merged.ok, merged.text()
+
+    # I open card 61 again on GitHub before the app tells the feature's cards,
+    # so the merge has a card to close beside my step.
+    world = page.request.get("/devflow/api/fake/world").json()
+    _issue_of(world, 61)["open"] = True
+    _issue_of(world, 61).pop("closed_at", None)
+    devflow_world(world)
+
+    # The app's next minute closes 61 with its comment, and writes nothing on
+    # 62, which stays open.
+    def told(number: int) -> list[dict]:
+        return [
+            write
+            for write in _writes(page)
+            if write["number"] == number
+            and (
+                write["kind"] == "issue_closed"
+                or (write["body"] or "").startswith("Its feature, #60, was merged")
+            )
+        ]
+
+    for _ in range(90):
+        if any(write["kind"] == "comment" for write in told(61)):
+            break
+        page.wait_for_timeout(1_000)
+    else:
+        raise AssertionError("the app did not tell card 61 the feature merged")
+    assert told(62) == [], told(62)
+    assert _issue_of(page.request.get("/devflow/api/fake/world").json(), 62)["open"]
+
+    # Under "Needs you", my step waits for me, and opens with what to do.
+    _read(page, base_url, project)
+    page.goto("/devflow")
+    expect(_row(page, "Tell the family")).to_be_visible()
+    expect_page_count(page, "/devflow", "Needs you", 1)
+    _looks_right(page)
+    _capture_whole(page, "step-after-merge", viewport)
+    _row(page, "Tell the family").click()
+    expect(page.get_by_role("heading", name="Tell the family", level=1)).to_be_visible()
+    step_card = page.get_by_role("article", name="Tell the family")
+    expect(step_card.get_by_role("region", name="What to do")).to_contain_text(
+        "Tell them the platform is ready."
+    )
+    expect(step_card.get_by_role("button", name="Mark as done")).to_be_visible()
+    _looks_right(page)
+    _capture_whole(page, "step-after-merge-step", viewport)
+
+    # On the board it needs me, and is not among the merged feature's done
+    # cards.
+    page.goto(f"/devflow/projects/{project}")
+    _board_column(page, "Needs you")
+    expect(_board_cell(page, "Feature #60", "Needs you")).to_contain_text("#62")
+    expect(_board_cell(page, "Feature #60", "Done")).not_to_contain_text("#62")
+    expect(page.get_by_text("Finished features")).to_have_count(0)
+    _looks_right(page)
+    _capture_whole(page, "step-after-merge-board", viewport)
 
 
 # The question of the decision 62's report marks for the owner in

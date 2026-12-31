@@ -1,6 +1,7 @@
 using Dapper;
 
 using DevFlow.Cards;
+using DevFlow.Decisions;
 
 using Npgsql;
 
@@ -22,8 +23,8 @@ public abstract record AnswerOutcome
     /// for them in that run's report.</summary>
     public sealed record NoSuchDecision : AnswerOutcome;
 
-    /// <summary>The run's report is no longer the card's latest, so the page that showed it is
-    /// older than what the card says now.</summary>
+    /// <summary>A newer report of the card made the same choice again, so the page that showed
+    /// it at this run is older than what the card says now.</summary>
     public sealed record Superseded : AnswerOutcome;
 }
 
@@ -38,16 +39,16 @@ public abstract record DecisionFound
     /// <param name="Card">The card whose report it is in.</param>
     /// <param name="Chosen">What the agent chose.</param>
     /// <param name="Alternative">What it chose against.</param>
-    /// <param name="Answered">Whether an answer is kept for it already.</param>
+    /// <param name="Answer">The answer that holds for it already, null while it is open.</param>
     /// <param name="Sendable">Whether its card can be sent back now, by
     /// <see cref="SendingBack.Sendable"/>.</param>
-    public sealed record Shown(int Card, string Chosen, string Alternative, bool Answered, bool Sendable) : DecisionFound;
+    public sealed record Shown(int Card, string Chosen, string Alternative, DecisionAnswer? Answer, bool Sendable) : DecisionFound;
 
     /// <summary>The user has no such project or feature, or no card of it has that decision marked
     /// for them in that run's report.</summary>
     public sealed record NoSuchDecision : DecisionFound;
 
-    /// <summary>The run's report is no longer the card's latest.</summary>
+    /// <summary>A newer report of the card made the same choice again.</summary>
     public sealed record Superseded : DecisionFound;
 }
 
@@ -63,15 +64,17 @@ public static class DecisionAnswers
     /// <summary>The answer <c>fine</c>, "Fine as it is", to the decision at
     /// <paramref name="position"/> of the report of <paramref name="runId"/>, a run of a card of
     /// the user's feature <paramref name="feature"/>, when that decision is marked for the owner
-    /// and that report is still the card's latest, the one its page shows, as
-    /// <see cref="CardStory.Read"/> reads it. Kept once, in one transaction with what it checked:
-    /// an answer already kept for it, whatever it is, is kept as it was.</summary>
+    /// and no newer report of the card makes the same choice again, so the feature's page names it
+    /// by that run, see <see cref="Find"/>. Kept once, in one transaction with what it checked: an
+    /// answer that holds for it already, whatever it is and whichever time the choice was made it
+    /// was given to, is kept as it was.</summary>
     public static async Task<AnswerOutcome> Fine(UserDb database, Guid userId, Guid projectId, int feature, Guid runId, int position, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(database);
         return await database.InUserTransaction<AnswerOutcome>(userId, async transaction =>
             await Find(transaction, projectId, feature, runId, position, cancellationToken) switch
             {
+                DecisionFound.Shown { Answer: { } held } => new AnswerOutcome.Kept(held),
                 DecisionFound.Shown shown => new AnswerOutcome.Kept(await Keep(transaction, projectId, userId, shown.Card, runId, position, "fine", now, cancellationToken)),
                 DecisionFound.Superseded => new AnswerOutcome.Superseded(),
                 _ => new AnswerOutcome.NoSuchDecision(),
@@ -100,14 +103,18 @@ public static class DecisionAnswers
         return await database.InUserTransaction(userId, transaction => Keep(transaction, projectId, userId, card, runId, position, "sent_back", now, cancellationToken), cancellationToken);
     }
 
-    /// <summary>The decision as the feature's page can show it: its run a build or fix of a card of
-    /// the feature, its report's decision at the position marked for the owner, and that report the
-    /// card's latest that reads.</summary>
+    /// <summary>The decision as the feature's page shows it: its run a build or fix of a card of
+    /// the feature, its report's decision at the position one for the owner by the merge check's
+    /// rule, <see cref="DecisionStore.MarkedFrom"/>, and no newer report of the card making the same
+    /// choice again, by <see cref="DecisionStore.OfCards"/>, which names each decision by the newest
+    /// run that made it. One of a merged feature with no answer kept is answered <c>merged</c>, as its
+    /// page shows it.</summary>
     private static async Task<DecisionFound> Find(NpgsqlTransaction transaction, Guid projectId, int feature, Guid runId, int position, CancellationToken cancellationToken)
     {
         var card = await transaction.Connection!.QuerySingleOrDefaultAsync<CardRow>(new CommandDefinition(
             $"""
-            SELECT r.card_number AS Number, {SendingBack.Sendable} AS Sendable
+            SELECT r.card_number AS Number, {SendingBack.Sendable} AS Sendable,
+                   CASE WHEN f.state = 'merged' THEN coalesce(f.merged_at, f.changed_at) END AS MergedAt
             FROM runs r
             JOIN cards ON cards.project_id = r.project_id AND cards.number = r.card_number
             JOIN features f ON f.project_id = cards.project_id AND f.id = cards.feature_id
@@ -116,39 +123,21 @@ public static class DecisionAnswers
             new { projectId, runId, feature },
             transaction,
             cancellationToken: cancellationToken));
-        if (card is null)
+        if (card is null || position < 0 || !await DecisionStore.IsMarked(transaction, projectId, card.Number, runId, position, cancellationToken))
         {
             return new DecisionFound.NoSuchDecision();
         }
 
-        var number = card.Number;
-        var reports = await transaction.Connection!.QueryAsync<(Guid Id, string? Report)>(new CommandDefinition(
-            """
-            SELECT id, report::text FROM runs
-            WHERE project_id = @projectId AND card_number = @number AND kind IN ('build', 'fix')
-            ORDER BY started_at DESC, id DESC
-            """,
-            new { projectId, number },
-            transaction,
-            cancellationToken: cancellationToken));
-        var read = reports.Select(each => (each.Id, Report: CardStory.Read(each.Report))).Where(each => each.Report is not null).ToList();
-        if (read.FirstOrDefault(each => each.Id == runId).Report?.Decisions is not { } decisions
-            || position < 0 || position >= decisions.Count || !decisions[position].ForOwner)
-        {
-            return new DecisionFound.NoSuchDecision();
-        }
-
-        if (read[0].Id != runId)
-        {
-            return new DecisionFound.Superseded();
-        }
-
-        var answered = await transaction.Connection!.ExecuteScalarAsync<bool>(new CommandDefinition(
-            "SELECT EXISTS (SELECT 1 FROM decision_answers WHERE project_id = @projectId AND run_id = @runId AND position = @position)",
-            new { projectId, runId, position },
-            transaction,
-            cancellationToken: cancellationToken));
-        return new DecisionFound.Shown(number, decisions[position].Chosen, decisions[position].Alternative, answered, card.Sendable);
+        var decisions = await DecisionStore.OfCards(transaction, projectId, [card.Number], cancellationToken);
+        return decisions.FirstOrDefault(each => each.RunId == runId && each.Position == position) is { } decision
+            ? new DecisionFound.Shown(
+                card.Number,
+                decision.Chosen,
+                decision.Alternative,
+                decision is { Answer: { } answer, AnsweredAt: { } at } ? new DecisionAnswer(answer, at)
+                    : card.MergedAt is { } merged ? new DecisionAnswer("merged", new DateTimeOffset(DateTime.SpecifyKind(merged, DateTimeKind.Utc))) : null,
+                card.Sendable)
+            : new DecisionFound.Superseded();
     }
 
     /// <summary>Keeps <paramref name="answer"/> to the decision unless one is kept already, and
@@ -172,5 +161,5 @@ public static class DecisionAnswers
         return new DecisionAnswer(kept.Answer, new DateTimeOffset(DateTime.SpecifyKind(kept.AnsweredAt, DateTimeKind.Utc)));
     }
 
-    private sealed record CardRow(int Number, bool Sendable);
+    private sealed record CardRow(int Number, bool Sendable, DateTime? MergedAt);
 }

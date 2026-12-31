@@ -40,7 +40,7 @@ public static class ProjectEndpoints
         projects.MapGet("", async (HttpContext context, [FromServices] ProjectStore store, [FromServices] Reading.WaitingStore waiting) =>
                 TypedResults.Ok(ProjectList.NeedingYou(await store.List(context.UserId(), context.RequestAborted), await waiting.For(context.UserId(), context.RequestAborted))))
             .ReadRoute("listProjects", "The caller's projects",
-                "Each connected repository, by owner and name, with last_read_at, when its last read that succeeded was, null before any; paused_at, when the caller paused it, null while it is not paused on its own, a pause of everything being in held; and its summary, computed from what Dev flow stored: cards, its cards counted by group, needs_you, the project's number in GET /devflow/api/waiting, every item of it that is the project's, as its board's Needs you says it, in_progress (reading, building, checking, reviewing and fixing), queued (queued and held) and done, an ignored card in none; workers, how many have said hello, last_seen_at, when the one seen last was seen, null with none, and held and cannot_run, the values listWorkers answers; setting_up, its setup steps done of total, six, while its state is setting_up, null once it is registered; and feature, its open feature, neither merged, closed nor ignored, with the most cards landed, the lowest number among equals, its number, title, landed, its cards in done, and total, its cards but an ignored one, null with none open.");
+                "Each connected repository, by owner and name, with last_read_at, when its last read that succeeded was, null before any; paused_at, when the caller paused it, null while it is not paused on its own, a pause of everything being in held; and its summary, computed from what Dev flow stored: cards, its cards counted by group, needs_you, the project's number in GET /devflow/api/waiting, every item of it that is the project's, as its board's Needs you says it, in_progress (reading, building, checking, reviewing and fixing), queued (queued and held) and done, an ignored card in none; workers, count, how many have said hello, and, of each slot's worker seen in the last day by its state, the one rule getDisplay and listWorkers read, online, how many are working, free or on hold, working, whether one is working, and problems, how many have a problem, not heard from for two minutes or not started by their slot; and held and cannot_run, the values listWorkers answers; setting_up, its setup steps done of total, six, while its state is setting_up, null once it is registered; and feature, its open feature, neither merged, closed nor ignored, with the most cards landed, the lowest number among equals, its number, title, landed, its cards in done, and total, its cards but an ignored one, null with none open.");
 
         projects.MapPost("", Connect)
             .Route("connectRepository", "Connect a repository, which makes it a project",
@@ -74,8 +74,8 @@ public static class ProjectEndpoints
                 StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity);
 
         projects.MapPut("/{id:guid}/worker-memory", SaveMemory)
-            .Route("saveWorkerMemory", "Change a project's memory per worker",
-                "Takes worker_memory_gb, the memory each of the project's workers is given, its setup worker's too, a whole number of gigabytes from 1 to 16, else 422 naming it, and answers it as saved. A new project's is 2. getProjectSettings answers it, and saveProjectSettings never changes it. Does not do the project's setup step settings. 404 for a project the caller does not have.",
+            .EverythingRoute("saveWorkerMemory", "Change a project's memory per worker",
+                "Takes worker_memory_gb, the memory each of the project's workers is given, its setup worker's too, a whole number of gigabytes from 1 to 16, else 422 naming it, and answers it as saved. A new project's is 2. getProjectSettings answers it, and saveProjectSettings never changes it. An agent token at everything may call it too, as the owner's devflow_change_settings does. Does not do the project's setup step settings. 404 for a project the caller does not have.",
                 StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity);
 
         return routes;
@@ -248,8 +248,8 @@ public static class ProjectEndpoints
 
     /// <summary>A route as <see cref="Route(RouteHandlerBuilder, string, string, string, int[])"/>
     /// makes one, that an agent token at <c>everything</c> may call too, in the <c>Authorization</c>
-    /// header: only the owner's models and budgets, never what protects him. See "Agents" in
-    /// devflow/README.md.</summary>
+    /// header: only the owner's models, budgets and memory per worker, never what protects him.
+    /// See "Agents" in devflow/README.md.</summary>
     private static RouteHandlerBuilder EverythingRoute(this RouteHandlerBuilder route, string name, string summary, string description, params int[] problems) =>
         Route(route, PlatformAuthPolicies.ApiAtEverything, name, summary, description, problems);
 

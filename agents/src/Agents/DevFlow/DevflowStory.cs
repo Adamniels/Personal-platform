@@ -115,7 +115,8 @@ internal static class DevflowStory
             foreach (var decision in Each(card, "decisions"))
             {
                 var answer = decision["answer"] is JsonObject answered ? $"answered {S(answered, "answer")} on {Time(answered["answered_at"])}" : "not answered yet";
-                text.Append(CultureInfo.InvariantCulture, $"   A decision marked for the owner, {answer}{Asked(decision)}: chose {Said(S(decision, "chosen"))} over {Said(S(decision, "alternative"))}, because {Said(S(decision, "why"))}");
+                // Its run and position name it to devflow_answer and devflow_send_back.
+                text.Append(CultureInfo.InvariantCulture, $"   A decision marked for the owner, run {S(decision, "run_id")} position {L(decision, "position")}, {answer}{Asked(decision)}: chose {Said(S(decision, "chosen"))} over {Said(S(decision, "alternative"))}, because {Said(S(decision, "why"))}");
                 if (S(decision, "reviewer_view") is { } view)
                 {
                     text.Append(CultureInfo.InvariantCulture, $"; the reviewer's view: {Said(view)}");
@@ -172,13 +173,24 @@ internal static class DevflowStory
         Run(text, last, of);
         if (last["check"] is JsonObject check)
         {
-            text.Append(CultureInfo.InvariantCulture, $"   Its check: exit {(int)check["exit_code"]!}{(B(check, "own_recipe") ? ", checked on its own recipe" : "")}.\n");
+            var exit = L(check, "exit_code");
+            if (check["trial"] is JsonObject trial)
+            {
+                Trial(text, check, trial, exit);
+            }
+            else
+            {
+                text.Append("   Its check: ").Append(Exit(exit)).Append(B(check, "own_recipe") ? ", checked on its own recipe.\n" : ".\n");
+            }
+
             var failures = S(check, "failures");
             var output = failures ?? S(check, "output");
-            if (!string.IsNullOrWhiteSpace(output) && (int)check["exit_code"]! != 0)
+            if (!string.IsNullOrWhiteSpace(output) && exit != 0)
             {
                 text.Append(Quoted(failures is null ? "the check's output, its last lines" : "the check's output, the lines that show what failed", Tail(output, OutputLines))).Append('\n');
             }
+
+            TrialLogHint(text, last, of, project, number);
         }
 
         if (S(last, "stderr_tail") is { Length: > 0 } stderr && S(last, "result") is not ("succeeded" or null))
@@ -195,6 +207,7 @@ internal static class DevflowStory
                 text.Append("- ");
                 Run(text, run, of);
                 LogHint(text, run, of, project, number);
+                TrialLogHint(text, run, of, project, number);
             }
         }
     }
@@ -229,6 +242,30 @@ internal static class DevflowStory
             }
 
             text.Append('\n');
+        }
+    }
+
+    /// <summary>A check a trial ran on a worker built from the card's own recipe: the trial's run,
+    /// whose log is the check's, how it ended and its exit code, or that it never ran the check.</summary>
+    private static void Trial(StringBuilder text, JsonNode check, JsonNode trial, long? exit)
+    {
+        var state = S(trial, "state");
+        text.Append("   Its check: ").Append(Exit(exit)).Append(". ");
+        text.Append(S(trial, "run_id") is { } run
+            ? string.Create(CultureInfo.InvariantCulture, $"Checked on its own recipe, trial run {run}, which {(state == "lost" ? "was lost" : state)}")
+            : string.Create(CultureInfo.InvariantCulture, $"Checked on its own recipe, by a trial that {(state == "lost" ? "was lost" : state)} before a worker ran its check, so it has no run and no log"));
+        text.Append(exit is null && S(check, "output") is { Length: > 0 } ? "; what the trial stored is below.\n" : ".\n");
+    }
+
+    private static string Exit(long? exit) => exit is { } code ? string.Create(CultureInfo.InvariantCulture, $"exit {code}") : "no exit code";
+
+    /// <summary>Where the whole log of the trial that ran a run's check on its own recipe is read,
+    /// for a trial whose run has one.</summary>
+    private static void TrialLogHint(StringBuilder text, JsonNode run, string of, Project project, int number)
+    {
+        if (run["check"]?["trial"] is JsonObject trial && S(trial, "run_id") is { } trialRun && B(trial, "has_log"))
+        {
+            text.Append(CultureInfo.InvariantCulture, $"   The trial's whole log, its check's: devflow_run_log with project {project.Id}, run {trialRun} and {of} {number}.\n");
         }
     }
 
