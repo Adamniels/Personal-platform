@@ -174,7 +174,7 @@ against a fictional person's memory on every change, see "Evaluating".
     `inactive`), `topic`, a slug, and `entity`, a name. A topic matches through aliases on either
     side, and only itself, not the topics under it; a name matches without letter case. Each also
     carries its currency as the now view reads it, `last_supported_at` and `stale`, computed when
-    read by `brain.now_and_history.currency`, so a list of every item, such as Everything, needs no
+    read by `brain.now_and_history.currency`, so a list of every item, such as Activity's search, needs no
     other call: every item has a last support, and only an active state is ever stale.
   - `GET /brain/api/items/{id}`, one item with its subjects, its `evidence`, oldest first, each with
     its kind and the event's id, verb, origin, source, evidence and times, and its `relations`, on
@@ -558,8 +558,8 @@ Each section is a page of Memory in the menu, which is the only way between them
 address. A page starts with the package's `PageHeader`, `src/page-header.tsx`: its `h1` is the
 section's name, which names the page's `main` and the browser tab, "Rules · Memory · Platform", and
 About you alone carries the line "What the platform and its agents believe about you. Correct
-anything that is wrong." under it. A topic's, a decision's and an item's page draw their own header, the title as it
-was written, with the path "Knowledge / <topic>", "History / <decision>" or "Everything / <item>".
+anything that is wrong." under it. A topic's, a decision's and an entry's page draw their own header, the title as it
+was written, with the path "Knowledge / <topic>", "History / <decision>" or "Activity / <entry>".
 Going to another page scrolls to the top and moves the focus to its title, `usePageArrival`. The
 menu marks the page's section, a section's own page marking the section it belongs to, by the
 `section` attribute of the page's `<platform-nav>`, which `src/app.tsx` sets; the menu is told no
@@ -571,21 +571,21 @@ name for the page, which names itself:
 | Rules      | `/brain/rules`      |
 | Knowledge  | `/brain/knowledge`  |
 | History    | `/brain/history`    |
-| Everything | `/brain/everything` |
 | Ask        | `/brain/ask`        |
 | Activity   | `/brain/activity`   |
 
 The address is the state, through the History API and no router library (`src/address.ts`): the
 menu's page and the path's links push their address, Back and Forward come back as `popstate`, and
 an address that names no section shows a not found state, `/brain/now` among them since Now became
-part of About you, and `/brain/timeline` since Activity took its place: nothing forwards them.
+part of About you, `/brain/timeline` since Activity took its place, and `/brain/everything` since
+Activity's search did: nothing forwards them.
 The brain answers `index.html` for any single
 segment under `/brain/` other than `api` and `assets`, so the list of sections lives in
 `src/sections.ts` alone, for a slug under `/brain/knowledge/`, a topic's page, and for an id under
 `/brain/history/`, written as the API writes one, a decision's page, and for an id under
-`/brain/everything/`, the same way, an item's page: the three sections with pages of their own.
-Anything deeper is `404`. A section may keep its state in the query string as well, as Everything
-keeps its filters (`useSearch` in `src/address.ts`).
+`/brain/activity/`, the same way, an entry's page: the three sections with pages of their own.
+Anything deeper is `404`. A section may keep its state in the query string as well, as Activity
+keeps its search and its who filter (`useSearch` in `src/address.ts`).
 
 **About you and Rules** are where the owner enters by hand who he is, how the platform should work
 with him and what is going on now, `src/profile/`, `src/now/` and `src/rules/` over the shared
@@ -624,7 +624,7 @@ pieces in `src/entries/`:
   its text in place and saves it with `edit`, a new version; the same text again sends nothing. Earlier versions lists the older
   ones from `versions`, oldest first, each with when it was made in the mono font. Retire asks
   first, in the package's `Dialog`, and then a toast "Entry retired" offers Undo, which calls
-  `restore`. Nothing is deleted: a retired entry stays in Everything.
+  `restore`. Nothing is deleted: a retired entry stays, and Activity's search finds it.
 - **Adding** is one form, `src/entries/add-form.tsx`, named "Add to memory", opened in place under
   the header as a card, or in a category's row from its "+ Add". It asks first what it is, a radio
   a kind, each with its line: About you, "Who you are, your goals, values, interests, preferences
@@ -711,52 +711,59 @@ the topic routes, "Subjects" above:
   what was rejected. "Replace with a newer decision…" asks for the newer one from a select of the
   other active decisions and calls `replace`; a replaced decision carries the `idle` status
   "Replaced" and offers no replacing, and focus goes to its title. Marking two decisions as
-  contradicting belongs to an item's page in Everything, not here.
+  contradicting belongs to an entry's page under Activity, not here.
 
-**Everything** is every item the brain holds, active or not, the general item browser,
-`src/everything/`, over `GET /items` and `GET /search`:
+**Activity** is one page for finding anything in Memory and for what happened in it, `src/activity/`:
+at its top a search over every entry, over `GET /items` and `GET /search`, and under it every event
+the brain has recorded, newest recorded first, over `GET /events`. Each entry has its page one
+level under it.
 
-- The package's `Table`: Entry, the text cut to one line, a link to the item's page; Kind, a `Badge`,
-  Profile, Rule, Level, Focus, Now, History or Decision; About, its subjects; Last supported, a day
-  in the mono font; and State, a `Status`. Kind and Last supported fold under the entry on phone,
-  and About is left out. Newest support first, and sortable by last supported only. Fifty rows a
-  page, with the package's `Paging`.
-- A state is one of the brain's four (`src/everything/state.ts`): Active, tone `done`; Still true?,
+- The search row, the package's `FilterRow` named "Search Memory", wrapping: Search; "Include
+  retired", the package's `Switch`; Kind and Subject selects, Kind one of Profile, Rule, Level,
+  Focus, Now, History or Decision, Subject a canonical topic or a named thing; and Clear while it
+  holds anything. It is kept in the query string beside `by`, `q`, `retired=1`, `kind`, `topic` or
+  `entity`, and `page`, so a reload or a shared link shows the same results
+  (`src/activity/search-filters.ts`). There is no primary button: adding happens on the page an
+  entry belongs to, and nothing acts on many entries.
+- While it holds words or a filter, its results show in place of the events, and clearing it shows
+  the events again, with the same `by`. The results are a count in the mono font, "3 entries", and
+  a list on the events' panel, newest support first, each entry its text, wrapping, a link to its
+  page that carries the search along; where a search found its words; its kind as a `Badge`; where
+  it belongs, "About you · Values", "About you · Going on now", "Rules", "Knowledge · <topic>" or
+  "History"; its state as a `Status` when it is not simply Active; and the "Agent" badge where it
+  came through an agent key. On phone the line under the entry wraps, and nothing scrolls sideways.
+  Fifty a page, with the package's `Paging` when there are more.
+- A state is one of the brain's four (`src/activity/state.ts`): Active, tone `done`; Still true?,
   `needs-you`, for an active state nothing has supported for sixty days; Replaced, `idle`, for an
-  earlier version or a decision another replaced; and Retired, `idle`.
-- The filter row: Search, and Kind, State and Subject selects, State at "Active and Still true?"
-  unless changed, Subject a canonical topic or a named thing. Each filter not at its default is also
-  a removable `FilterPill`. The filters and the page are kept in the query string, `q`, `kind`,
-  `state`, `topic` or `entity`, `page`, and `sort=oldest` when sorted that way, so a reload or a
-  shared link shows the same list. There is no primary button: adding happens in the section an
-  entry belongs to, and nothing acts on many rows.
-- Without search words the list is every item, every version, filtered here. With them it comes
-  from `GET /search`, asked once typing pauses, up to its limit of 200, with `include_inactive`
-  when the State filter asks for what is not active, and each row shows the excerpt under its
-  entry. The excerpt is split on `<mark>` and `</mark>`, the brain's five escapes are read back as
-  text, and it is never set as HTML (`src/everything/excerpt.tsx`). Subject and the states the
-  brain cannot ask for are filtered in the page after that limit, so on a large memory a narrow
-  search can miss matches, and the line that names the limit counts what the search found before
-  those filters. Paging `GET /search` on the server would end both.
-- An item's page, `/brain/everything/<id>`, read from the same list and `GET /items/{id}`: the
-  path back that keeps the filters, which the item's link carried; its full text as its title and
-  its state; a
-  line of facts in the mono font, its kind, its store, "Entered by hand" and when; its subjects;
-  "Why the brain holds this", the events behind it as a `Timeline`, each verb in plain words, "You
-  entered this", "You corrected this", "You retired this", "You brought this back", "You confirmed
-  this", "You decided this", or a feature's verb with its name, then its evidence and where it came
-  from; "Versions", oldest first, when there is more than one; and "Related", what it replaces,
-  what replaced it and what it contradicts, each a link.
-- An active item offers Edit, for a profile entry, a rule or a state, the kinds `edit` corrects,
+  earlier version or a decision another replaced; and Retired, `idle`. Without "Include retired"
+  only Active and Still true? are found; with it, every version.
+- Without search words the results are every item, every version, filtered here. With them they
+  come from `GET /search`, asked once typing pauses, up to its limit of 200, with
+  `include_inactive` when "Include retired" is on, and each shows the excerpt under its entry. The
+  excerpt is split on `<mark>` and `</mark>`, the brain's five escapes are read back as text, and
+  it is never set as HTML (`src/activity/excerpt.tsx`). Subject is filtered in the page after that
+  limit, so on a large memory a narrow search can miss matches, and the line that names the limit
+  counts what the search found before it. Paging `GET /search` on the server would end both.
+- An entry's page, `/brain/activity/<id>`, read from the same list and `GET /items/{id}`: the path
+  "Activity / <entry>", whose link keeps the search, which the entry's link carried; its full text
+  as its title and its state; a line of facts in the mono font, its kind, its store, "Entered by
+  hand" and when; its subjects; "Why the brain holds this", the events behind it as a `Timeline`,
+  each verb in plain words, "You entered this", "You corrected this", "You retired this", "You
+  brought this back", "You confirmed this", "You decided this", or a feature's verb with its name,
+  then its evidence and where it came from; "Versions", oldest first, when there is more than one;
+  and "Related", what it replaces, what replaced it and what it contradicts, each a link.
+- An active entry offers Edit, for a profile entry, a rule or a state, the kinds `edit` corrects,
   and Retire; a retired one Bring back; an active decision "Mark as contradicting…", which asks for
   the other with a select and calls `contradicts`, and Related offers Take back on a
-  contradiction, which ends it. A replaced item offers none. Correcting and retiring are About you's
-  form, dialog and toasts with the same words; a correction is a new version, so the page moves to
-  it. Nothing on these pages is called delete: removing for good is `brain purge`, from a terminal.
+  contradiction, which ends it. A replaced entry offers none. Correcting and retiring are About
+  you's form, dialog and toasts with the same words; a correction is a new version, so the page
+  moves to it. Nothing on these pages is called delete: removing for good is `brain purge`, from a
+  terminal.
+- `/brain/everything` is no page: it shows the not found state, as any unknown address does, and an
+  entry's old address, `/brain/everything/<id>`, is a `404`, as any address below a section with
+  no pages there is. Nothing forwards them; the MCP service links an entry under Activity.
 
-**Activity** is what happened in Memory and who did it: every event the brain has recorded, newest
-recorded first, `src/activity/`, over `GET /events`. The search over every entry and an entry's
-page come with the next card; until then it holds the events alone.
+The events:
 
 - "Who", the package's `Tabs`: Everyone, Through an agent, You in the app and Features, each
   showing only its events, GET /events' `by` as `any`, `agent`, `owner` and `feature`. The choice
@@ -765,7 +772,7 @@ page come with the next card; until then it holds the events alone.
   state says what would show there.
 - Under a heading per day each was recorded, in the owner's time, "Today", "Yesterday", then the
   date, each day the package's `Timeline`. An entry is its time in the mono font; its title, the
-  verb in plain words as Everything writes it (`verbWords` in `src/everything/words.ts`), then the
+  verb in plain words as an entry's page writes it (`verbWords` in `src/activity/words.ts`), then the
   evidence; a line with where it came from, "Memory" for the brain's own or the feature's name,
   its subject as a badge when it has one, and the "Agent" badge where it came through an agent
   key; and "Technical details", a native `details`, closed until opened, holding its verb, origin,
@@ -776,7 +783,7 @@ page come with the next card; until then it holds the events alone.
   recorded to the day (`src/activity/when.ts`): something from 2021 entered today should not read
   as today's news. A month or a year falls on no one day, so it always shows both.
 - An entry about an item, its `subject_item`, or that made one, its `made_item`, links its whole
-  title to the item's page in Everything. A correction records two events at once, that the old
+  title to the entry's page under Activity. A correction records two events at once, that the old
   version was corrected and the new one entered, so both show.
 - The first fifty load with the page. "Show earlier", a secondary button at the foot, loads the
   next fifty after the last one shown, by its `recorded_at` and `id`, while the last page came back
@@ -802,7 +809,7 @@ its own surface" in `docs/brain-architecture.md` has it:
   history?" and "What is going on now?". Under it, "About", a select of Now, the default, and
   History, sent as `mode`, and what the question needs: for what they know, topics chosen one at a
   time from a select of the canonical ones, in the order chosen, each a removable `FilterPill`, at
-  most fifty; for the history, one topic or one named thing, a select written as Everything's
+  most fifty; for the history, one topic or one named thing, a select written as Activity's search's
   Subject filter writes it. "Ask" is the one primary button. Nothing is sent until it is pressed,
   and changing the question, the mode or what is asked about clears the answer, so the answer on
   the page is always the one to the form above it. The question is not kept in the address.
@@ -814,7 +821,7 @@ its own surface" in `docs/brain-architecture.md` has it:
   each narrower topic under it, marked "Through" with the chain that led to it; the history the
   subject's group with its narrower topics the same way; what is going on now one list. A topic the
   brain does not know says "Nothing known about <topic>".
-- Each item is a card: its text and its state as Everything writes it; a line in the mono font of
+- Each item is a card: its text and its state as Activity writes it; a line in the mono font of
   its kind, its store, entered by hand or derived, and its support as counts, "Supported by 2
   entries, last on 12 Nov", with the year only when it is another, since the brain returns no
   score; its subjects; and "Why", its evidence as a `Timeline`, closed until opened.

@@ -75,7 +75,7 @@ public sealed class BrainChangeTools
 
             var made = await BrainCalls.Post(services, "/brain/api/entities", body, cancellationToken);
             var labelled = (string?)made["label"] is { } l ? $", a {l}" : "";
-            return $"Made the named thing \"{(string?)made["name"]}\"{labelled}, id {(string?)made["id"]}. Find what is about it with brain_search and entity. Everything in the brain: {Answers.Link(origin, BrainCalls.EverythingPath)}";
+            return $"Made the named thing \"{(string?)made["name"]}\"{labelled}, id {(string?)made["id"]}. Find what is about it with brain_search and entity. Find anything in the brain with Activity's search: {Answers.Link(origin, BrainCalls.ActivityPath)}";
         }
 
         var topics = (await BrainCalls.Read(services, "/brain/api/topics", cancellationToken)).AsArray().OfType<JsonNode>().ToList();

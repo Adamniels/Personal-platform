@@ -4,7 +4,6 @@ import { Activity } from "./activity/activity";
 import { useMenuLinks, usePathname } from "./address";
 import styles from "./app.module.css";
 import { Ask } from "./ask/ask";
-import { Everything } from "./everything/everything";
 import { History } from "./history/history";
 import { Knowledge } from "./knowledge/knowledge";
 import { MemoryHeader, TITLE_ID } from "./page-header";
@@ -19,7 +18,7 @@ const OWN_HEADER: ReadonlySet<string> = new Set(["about", "rules", "history"]);
 /** The memory centre's frame: the section the address names, starting with
  * its header, its name in the menu, and its content. The menu is the way
  * between the sections; a page under one, a topic's, a decision's or an
- * item's, draws its own header, with the path back. The page's `main` is
+ * entry's, draws its own header, with the path back. The page's `main` is
  * named by its title. */
 export function App() {
 	const pathname = usePathname();
@@ -75,7 +74,6 @@ function SectionView({ section }: { section: Section }) {
 	if (section.key === "rules") return <Rules />;
 	if (section.key === "knowledge") return <Knowledge />;
 	if (section.key === "history") return <History />;
-	if (section.key === "everything") return <Everything />;
 	if (section.key === "ask") return <Ask />;
 	if (section.key === "activity") return <Activity />;
 	return (

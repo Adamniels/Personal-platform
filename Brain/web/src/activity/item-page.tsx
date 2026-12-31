@@ -1,4 +1,4 @@
-// An item's own page, at /brain/everything/<id>: its full text and its facts, its state, why the
+// An entry's own page, at /brain/activity/<id>: its full text and its facts, its state, why the
 // brain holds it, the events behind it as evidence, its versions and what it is related to. The
 // way back keeps the list's filters, which the address carries. "Editing changes provenance, and
 // every edit records a judgment" in Brain/docs/trust-model.md is why each correction and
@@ -18,7 +18,7 @@ import section from "../entries/section.module.css";
 import { writtenWhen } from "../history/when";
 import { Link } from "../link";
 import { MemoryHeader } from "../page-header";
-import { EVERYTHING_PATH, itemPath } from "./everything-paths";
+import { ACTIVITY_PATH, entryPath } from "./activity-paths";
 import { ItemActions, TakeBack } from "./item-actions";
 import page from "./item-page.module.css";
 import {
@@ -27,7 +27,7 @@ import {
 	useEverything,
 	useItem,
 	useVersions,
-} from "./queries";
+} from "./items";
 import { stateOf } from "./state";
 import {
 	dayOf,
@@ -46,7 +46,7 @@ export function ItemPage({ id }: { id: string }) {
 	const heading = useRef<HTMLHeadingElement>(null);
 	const listed = everything.data?.find((item) => item.id === id);
 	// The way back keeps the list's filters.
-	const back = `${EVERYTHING_PATH}${search}`;
+	const back = `${ACTIVITY_PATH}${search}`;
 	const state = listed ? stateOf(listed) : undefined;
 
 	// The header comes first in every state, so its title, where the focus
@@ -55,7 +55,7 @@ export function ItemPage({ id }: { id: string }) {
 		<>
 			<MemoryHeader
 				kind="item"
-				path={[{ label: "Everything", href: back }]}
+				path={[{ label: "Activity", href: back }]}
 				title={listed?.content ?? "Entry"}
 				titleRef={heading}
 				status={
@@ -75,7 +75,7 @@ export function ItemPage({ id }: { id: string }) {
 					detail="The address names nothing the brain holds for you."
 					action={
 						<Link className={page.link} href={back}>
-							Go to Everything
+							Go to Activity
 						</Link>
 					}
 				/>
@@ -233,7 +233,7 @@ function Versions({ id, search }: { id: string; search: string }) {
 							) : (
 								<Link
 									className={page.link}
-									href={`${itemPath(version.id)}${search}`}
+									href={`${entryPath(version.id)}${search}`}
 								>
 									{version.content}
 								</Link>
@@ -290,7 +290,7 @@ function Related({
 						word={word}
 						other={other}
 						since={relation.created_at}
-						href={`${itemPath(other.id)}${search}`}
+						href={`${entryPath(other.id)}${search}`}
 						takeBack={relation.kind === "contradicts"}
 					/>
 				))}

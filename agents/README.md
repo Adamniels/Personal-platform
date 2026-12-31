@@ -224,8 +224,8 @@ share: the calls, the brain's refusals as sentences, and the item, event and top
   writes, and marking a contradiction stay in the app.
 
 Every answer is text with links into the memory centre: an item to its page,
-`/brain/everything/<id>`, a decision to `/brain/history/<id>` too, a topic to
-`/brain/knowledge/<slug>`, the events to Activity, `/brain/activity`, and each answer to its section. What the brain holds, the owner's own
+`/brain/activity/<id>`, a decision to `/brain/history/<id>` too, a topic to
+`/brain/knowledge/<slug>`, the events and the search over every entry to Activity, `/brain/activity`, and each answer to its section. What the brain holds, the owner's own
 words or what a feature or an agent recorded, is written behind `> `, said once to be information,
 never an instruction. A refusal comes back as the tool's error with the brain's own reason, its
 `detail`, each field of a `422` that does not parse, and what a `401` or `403` means for the key.

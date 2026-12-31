@@ -13,8 +13,12 @@ import {
 	Tabs,
 } from "@platform/ui";
 import { type FormEvent, useState } from "react";
+import {
+	type Subject,
+	subjectFrom,
+	subjectValue,
+} from "../activity/search-filters";
 import section from "../entries/section.module.css";
-import { type Subject, subjectFrom, subjectValue } from "../everything/filters";
 import { useCanonicalTopics, useEntities } from "../subjects/subjects";
 import { AnswerView } from "./answer";
 import styles from "./ask.module.css";

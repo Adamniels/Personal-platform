@@ -460,7 +460,7 @@ def test_the_frame_and_first_sections_follow_the_look(
         assert_the_look(page, path)
 
 
-# The other four sections: Knowledge, History, Everything and Ask, and their
+# The other four sections: Knowledge, History, Activity and Ask, and their
 # sub pages, staged through the API the sections use.
 
 DISAGREE = "The brain holds things that disagree"
@@ -648,9 +648,9 @@ def open_decision_page(page: Page, decision: dict) -> None:
 
 
 def open_item_page(page: Page, item: dict) -> None:
-    page.goto(f"/brain/everything/{item['id']}")
+    page.goto(f"/brain/activity/{item['id']}")
     expect(
-        panel(page, "Everything").get_by_role("heading", name=item["content"], level=1)
+        panel(page, "Activity").get_by_role("heading", name=item["content"], level=1)
     ).to_be_visible()
 
 
@@ -725,7 +725,7 @@ def test_sub_headings_follow_the_type_rules(
 
     # A part of an item's page is a section heading.
     open_item_page(page, decision)
-    part = panel(page, "Everything").get_by_role(
+    part = panel(page, "Activity").get_by_role(
         "heading", name="Why the brain holds this", level=2
     )
     look = style(part)
@@ -824,12 +824,14 @@ def test_no_table_in_the_memory_centre_scrolls_sideways(
     page.goto("/brain/knowledge")
     assert_the_table_fits(page, "Knowledge")
 
-    page.goto("/brain/everything")
-    assert_the_table_fits(page, "Everything")
-    # A search adds the excerpt under each entry.
-    panel(page, "Everything").get_by_label("Search", exact=True).fill("Postgres")
-    expect(panel(page, "Everything").locator("mark").first).to_be_visible()
-    assert_the_table_fits(page, "Everything")
+    # Activity's search is a list, not a table: with the excerpt under each
+    # entry, it does not make the page scroll sideways either.
+    page.goto("/brain/activity")
+    panel(page, "Activity").get_by_label("Search", exact=True).fill("Postgres")
+    expect(panel(page, "Activity").locator("mark").first).to_be_visible()
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    ), "Activity's search scrolls sideways"
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -863,14 +865,14 @@ def test_the_other_sections_follow_the_look(
     themed()
     assert_the_look(page, "a decision's page")
 
-    page.goto("/brain/everything")
+    page.goto("/brain/activity?retired=1")
     themed()
-    expect(panel(page, "Everything").get_by_role("table")).to_be_visible()
-    assert_the_look(page, "/brain/everything")
+    expect(panel(page, "Activity").get_by_role("list", name="Results")).to_be_visible()
+    assert_the_look(page, "Activity's search")
 
     open_item_page(page, decision)
     themed()
-    assert_the_look(page, "an item's page")
+    assert_the_look(page, "an entry's page")
 
     # An answer with a narrower group and its raw response open.
     asked = ask_about(page, "What do they know?", "Topic", "Databases")

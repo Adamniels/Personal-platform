@@ -108,7 +108,6 @@
     { name: "Rules", path: "/brain/rules" },
     { name: "Knowledge", path: "/brain/knowledge" },
     { name: "History", path: "/brain/history" },
-    { name: "Everything", path: "/brain/everything" },
     { name: "Ask", path: "/brain/ask" },
     { name: "Activity", path: "/brain/activity" },
   ];

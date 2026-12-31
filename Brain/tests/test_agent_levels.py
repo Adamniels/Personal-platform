@@ -304,9 +304,9 @@ def test_brain_pages_stay_closed_to_agents(
 
     for path in [
         "/brain",
-        "/brain/everything",
+        "/brain/activity",
         "/brain/knowledge/postgres",
-        f"/brain/everything/{item['id']}",
+        f"/brain/activity/{item['id']}",
         f"/brain/history/{item['id']}",
     ]:
         response = caller.get(path)

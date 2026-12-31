@@ -162,7 +162,7 @@ describe("activity", () => {
 		expect(timeline.queryByRole("button")).toBeNull();
 	});
 
-	test("an event about an item, or that made one, links to its page in Everything", async () => {
+	test("an event about an item, or that made one, links to its page under Activity", async () => {
 		const brain = fakeBrain();
 		const item = brain.add("profile", "Lives in Uppsala", "values");
 		brain.recorded('Entered by hand as profile: "Lives in Uppsala"', {
@@ -178,15 +178,15 @@ describe("activity", () => {
 		const entered = await timeline.findByRole("link", {
 			name: /You entered this/,
 		});
-		expect(entered.getAttribute("href")).toBe(`/brain/everything/${item.id}`);
+		expect(entered.getAttribute("href")).toBe(`/brain/activity/${item.id}`);
 		const retired = timeline.getByRole("link", { name: /You retired this/ });
-		expect(retired.getAttribute("href")).toBe(`/brain/everything/${item.id}`);
+		expect(retired.getAttribute("href")).toBe(`/brain/activity/${item.id}`);
 		// About no item, it links nowhere.
 		const shown = await entry(timeline, "Shown an article.");
 		expect(within(shown).queryByRole("link")).toBeNull();
 
 		fireEvent.click(retired);
-		expect(window.location.pathname).toBe(`/brain/everything/${item.id}`);
+		expect(window.location.pathname).toBe(`/brain/activity/${item.id}`);
 	});
 
 	test("Show earlier loads the next fifty after the last one shown", async () => {

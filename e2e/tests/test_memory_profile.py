@@ -102,7 +102,7 @@ def retire_and_undo(page: Page, scope: Locator, text: str) -> None:
     expect(dialog).to_be_visible()
     expect(
         dialog.get_by_text(
-            "It stops being used. It stays in Everything, where you can bring it back."
+            "It stops being used. It stays in Activity, where you can bring it back."
         )
     ).to_be_visible()
     dialog.get_by_role("button", name="Retire entry", exact=True).click()

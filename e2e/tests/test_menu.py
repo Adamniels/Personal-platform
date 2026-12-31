@@ -39,7 +39,6 @@ PAGES = {
         ("Rules", "/brain/rules"),
         ("Knowledge", "/brain/knowledge"),
         ("History", "/brain/history"),
-        ("Everything", "/brain/everything"),
         ("Ask", "/brain/ask"),
         ("Activity", "/brain/activity"),
     ],

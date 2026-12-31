@@ -209,13 +209,13 @@ def test_activity_shows_what_happened_by_day(
     retired = activity(page).get_by_role(
         "link", name='You retired this Retired by hand: "Answer briefly"'
     )
-    expect(retired).to_have_attribute("href", f"/brain/everything/{rule['id']}")
+    expect(retired).to_have_attribute("href", f"/brain/activity/{rule['id']}")
     entered = activity(page).get_by_role(
         "link", name=re.compile("You entered this Entered by hand as rule")
     )
-    expect(entered).to_have_attribute("href", f"/brain/everything/{rule['id']}")
+    expect(entered).to_have_attribute("href", f"/brain/activity/{rule['id']}")
     retired.click()
-    expect(page).to_have_url(f"{base_url}/brain/everything/{rule['id']}")
+    expect(page).to_have_url(f"{base_url}/brain/activity/{rule['id']}")
     expect(
         page.get_by_role("main").get_by_role("heading", name="Answer briefly", level=1)
     ).to_be_visible()
