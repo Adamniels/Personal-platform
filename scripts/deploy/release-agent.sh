@@ -98,6 +98,82 @@ newest_released() {
   awk -v except="${1:-}" '$3 == "released" && $2 != except { c = $2 } END { if (c != "") print c }' "$dir/history"
 }
 
+# --- The run, in the copy. ------------------------------------------------------------------------
+#
+# bash release-agent.sh --run <commit>, from the copy in its mktemp -d folder, with the lock held
+# by this same process, since the start execs it. Never run by hand.
+
+# commit, work, started, step and state are global, since finish, on EXIT, reads them after
+# run_release has returned.
+run_release() {
+  local code message="" rolled_back=0 line out
+  commit="$1" work="$2" step=""
+  out="$work/log"
+  : > "$out"
+  started="$(now)"
+  # Whatever ends this process, the lock goes, and a status still running says it stopped.
+  state=running
+  finish() {
+    if [ "$state" = running ]; then
+      write_status failed "$commit" "$step" "$started" "$(now)" "" "$stopped_message"
+      add_history "$commit" failed
+    fi
+    rm -rf "$lock" "$work"
+  }
+  trap finish EXIT
+  trap 'exit 143' TERM
+  trap 'exit 130' INT
+
+  write_status running "$commit" "" "$started" "" "" ""
+  put log < /dev/null
+  say "releasing $commit: bash release.sh $commit, from a copy in $work, in $clone"
+
+  # The output, line by line: each kept in the log, which the folder's `log` is renamed from at
+  # each step and message, and each `==>` and `release:` line in `status`.
+  { (cd "$clone" && RELEASE_ROOT="$clone" bash "$work/release.sh" "$commit" < /dev/null 2>&1); echo "exit $?"; } |
+    while IFS= read -r line; do
+      case "$line" in
+        "exit "[0-9]*) printf '%s\n' "${line#exit }" > "$work/exit" ;;
+        "==> "*)
+          printf '%s\n' "$line" >> "$out"
+          step="${line#==> }"
+          put log < "$out"
+          write_status running "$commit" "$step" "$started" "" "" "$message"
+          ;;
+        "release: "*)
+          printf '%s\n' "$line" >> "$out"
+          message="${line#release: }"
+          case "$message" in "rolled back: "*) : > "$work/rolled-back" ;; esac
+          put log < "$out"
+          write_status running "$commit" "$step" "$started" "" "" "$message"
+          ;;
+        *) printf '%s\n' "$line" >> "$out" ;;
+      esac
+    done
+  code="$(cat "$work/exit" 2> /dev/null)"
+  code="${code:-1}"
+  step="$(sed -n 's/^==> //p' "$out" | tail -n 1)"
+  message="$(sed -n 's/^release: //p' "$out" | tail -n 1)"
+  [ -e "$work/rolled-back" ] && rolled_back=1
+
+  if [ "$code" = 0 ] && [ "$(running_commit)" = "$commit" ]; then
+    state=released
+  elif [ "$code" = 0 ]; then
+    state=failed
+    message="release.sh ended with 0, but infra/hosted/.release does not name $commit"
+  elif [ "$rolled_back" -eq 1 ]; then
+    state=rolled_back
+  else
+    state=failed
+  fi
+  put log < "$out"
+  write_status "$state" "$commit" "$step" "$started" "$(now)" "$code" "$message"
+  add_history "$commit" "$state"
+  say "release of $commit ended: $state, release.sh exited $code${message:+; $message}"
+  # What can be released changed with what runs.
+  cd "$clone" && write_available
+}
+
 # --- A start. -------------------------------------------------------------------------------------
 
 # take_lock: holds the lock for this process, or returns 1 when another process holds it.
@@ -214,11 +290,26 @@ start() {
     exit 0
   fi
 
-  say "took the request for $commit"
+  work="$(mktemp -d)" || {
+    refuse "$commit" "could not make a temporary folder for the release"
+    exit 0
+  }
+  if ! cp "$clone/scripts/deploy/release-agent.sh" "$clone/scripts/deploy/release.sh" "$work/"; then
+    rm -rf "$work"
+    refuse "$commit" "could not copy release.sh from $clone"
+    exit 0
+  fi
+  # The copy runs the release as this same process, so the lock still names it.
+  trap - EXIT
+  exec bash "$work/release-agent.sh" --run "$commit" "$work"
 }
 
 case "${1:-}" in
   "") start ;;
+  --run)
+    [ "$#" -eq 3 ] || exit 2
+    run_release "$2" "$3"
+    ;;
   *)
     echo "usage: bash scripts/deploy/release-agent.sh" >&2
     exit 2

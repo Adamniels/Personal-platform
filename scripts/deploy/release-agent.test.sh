@@ -211,6 +211,17 @@ else
   bad a_malformed_request_runs_nothing "not refused:$missed"
 fi
 
+# --- the_previous_release_can_be_released_again ---------------------------------------------------
+
+reset_state
+request "release $PREV"
+start
+if ran_release && [ "$(value status state)" = released ] && [ "$(value status commit)" = "$PREV" ]; then
+  ok the_previous_release_can_be_released_again
+else
+  bad the_previous_release_can_be_released_again "$(tr '\n' '|' < "$dir/status" 2> /dev/null); $(out)"
+fi
+
 missed=""
 for c in "$OLD" "$RUN" "$M2"; do
   reset_state
@@ -277,6 +288,82 @@ if [ "$(value status state)" = failed ] && [ "$(tail -n 1 "$dir/history")" = "$N
   ok a_status_left_running_says_failed
 else
   bad a_status_left_running_says_failed "$(tr '\n' '|' < "$dir/status")"
+fi
+
+# --- a_request_runs_the_release_and_records_it ----------------------------------------------------
+
+reset_state
+request "release $MAIN"
+start
+during="$(cat "$tmp/status-during" 2> /dev/null)"
+call="$(grep '^release.sh ' "$tmp/log")"
+path="${call#release.sh }"
+path="${path%% *}"
+expected_status="state released
+commit $MAIN
+step 9. Record
+started $NOW
+ended $NOW
+exit 0
+message released it, running:"
+if [ "$rc" -eq 0 ] && [ -n "$call" ] &&
+  [ "$call" = "release.sh $path $MAIN in $(cd "$clone" && pwd -P) RELEASE_ROOT=$clone" ] &&
+  [[ "$path" != "$clone"* ]] && [ ! -e "$path" ] &&
+  grep -qE "^bash .*/release-agent.sh --run $MAIN " "$tmp/log" &&
+  ! grep -qE "^bash $clone/scripts/deploy/release-agent.sh --run" "$tmp/log" &&
+  [[ "$during" == *"state running"* ]] && [[ "$during" == *"commit $MAIN"* ]] &&
+  [ "$(cat "$dir/status")" = "$expected_status" ] &&
+  [ "$(cat "$dir/log")" = "$(printf '%b' "$OUTPUT_OK" | sed '$!b')" ] &&
+  [ "$(tail -n 1 "$dir/history")" = "$NOW $MAIN released" ] && [ ! -e "$dir/request" ] &&
+  [ ! -e "$dir/running.lock" ] && [ "$(value available running)" = "$MAIN" ] &&
+  [ "$(value available previous)" = "$RUN" ] && [ -z "$(ls -A "$dir" | grep '^\.tmp')" ]; then
+  ok a_request_runs_the_release_and_records_it
+else
+  bad a_request_runs_the_release_and_records_it "call: $call; during: $(echo "$during" | tr '\n' '|'); status: $(tr '\n' '|' < "$dir/status" 2> /dev/null); $(out)"
+fi
+
+# --- a_failed_release_says_so ---------------------------------------------------------------------
+
+reset_state
+request "release $MAIN"
+FAKE_EXIT=1 FAKE_OUTPUT="==> 1. Preflight\n==> 3. Build, as x\nrelease: the build failed\nrelease: nothing was started or stopped: the containers that were serving still are\n" start
+if [ "$(value status state)" = failed ] && [ "$(value status exit)" = 1 ] &&
+  [ "$(value status step)" = "3. Build, as x" ] &&
+  [ "$(value status message)" = "nothing was started or stopped: the containers that were serving still are" ] &&
+  [ "$(tail -n 1 "$dir/history")" = "$NOW $MAIN failed" ] && [ "$(value available running)" = "$RUN" ] &&
+  [ ! -e "$dir/running.lock" ]; then
+  ok a_failed_release_says_so
+else
+  bad a_failed_release_says_so "$(tr '\n' '|' < "$dir/status")"
+fi
+
+reset_state
+request "release $MAIN"
+FAKE_EXIT=1 FAKE_OUTPUT="==> 8. Health\nrelease: the release did not answer: rolling back\nrelease: rolled back: $RUN is serving again, and $MAIN is not recorded as released\n" start
+if [ "$(value status state)" = rolled_back ] && [ "$(value status exit)" = 1 ] &&
+  [ "$(value status message)" = "rolled back: $RUN is serving again, and $MAIN is not recorded as released" ] &&
+  [ "$(tail -n 1 "$dir/history")" = "$NOW $MAIN rolled_back" ]; then
+  ok a_release_that_rolled_back_says_rolled_back
+else
+  bad a_release_that_rolled_back_says_rolled_back "$(tr '\n' '|' < "$dir/status")"
+fi
+
+reset_state
+request "release $MAIN"
+FAKE_EXIT=1 FAKE_OUTPUT="release: rolled back to $RUN, but the previous release did not answer either; read the logs:\nrelease:   docker compose logs\n" start
+if [ "$(value status state)" = failed ]; then
+  ok a_rollback_that_did_not_answer_is_failed
+else
+  bad a_rollback_that_did_not_answer_is_failed "$(tr '\n' '|' < "$dir/status")"
+fi
+
+reset_state
+request "release $MAIN"
+FAKE_NO_RECORD=1 start
+if [ "$(value status state)" = failed ] && grep -q '^message .*does not name' "$dir/status"; then
+  ok a_release_that_recorded_nothing_is_failed
+else
+  bad a_release_that_recorded_nothing_is_failed "$(tr '\n' '|' < "$dir/status")"
 fi
 
 echo "$pass passed, $fail failed"
