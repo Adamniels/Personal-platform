@@ -188,8 +188,8 @@ function topicAction(id: string, action: string): string {
 }
 
 /** A change to the vocabulary: promoting a topic, marking it the same as
- * another or separating it, placing it under another or taking a relation
- * back. A refusal, such as a loop, raises its toast. */
+ * another or separating it, retiring it, placing it under another or taking
+ * a relation back. A refusal, such as a loop, raises its toast. */
 function useVocabularyChange<Variables>(
 	send: (variables: Variables) => Promise<unknown>,
 ) {
@@ -222,6 +222,16 @@ export function useSeparate() {
 	const client = useClient();
 	return useVocabularyChange((id: string) =>
 		client.send<Topic>("POST", topicAction(id, "separate")),
+	);
+}
+
+/** Retires a topic nothing is about: it leaves Knowledge and every list of
+ * topics, and is kept, coming back when anything names it again. A topic in
+ * use is refused, 409, with what is about it, which raises its toast. */
+export function useRetire() {
+	const client = useClient();
+	return useVocabularyChange((id: string) =>
+		client.send("POST", topicAction(id, "retire")),
 	);
 }
 

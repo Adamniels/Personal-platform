@@ -116,6 +116,8 @@ public sealed class AgentEverythingTests
             ("POST", P($"/features/10/decisions/{some}/0/send-back"), """{"comment": "Not this way."}"""),
             ("PUT", P("/schedules"), """{"runs_by": "always", "schedules": []}"""),
             ("PUT", P("/run-settings"), RunSettings().ToJsonString()),
+            ("PUT", P("/worker-memory"), """{"worker_memory_gb": 4}"""),
+            ("POST", $"/devflow/api/decisions/{some}/answer", "{}"),
             ("POST", P("/stop-now"), "{}"),
         };
         foreach (var (method, path, body) in calls)

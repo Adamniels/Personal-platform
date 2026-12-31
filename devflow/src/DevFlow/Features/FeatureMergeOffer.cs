@@ -21,8 +21,8 @@ public sealed record FeatureMergeOffer(string Into, string HeadCommit);
 /// otherwise.</param>
 /// <param name="OpenFindings">With <c>changes</c>, the blocking findings of that review, in its
 /// order; empty otherwise.</param>
-/// <param name="Unanswered">How many decisions its cards' latest reports marked for the owner have
-/// no answer, as its page counts them, each of which merging confirms.</param>
+/// <param name="Unanswered">How many of the decisions its cards marked for the owner, in every
+/// report of their builds and fixes that succeeded, have no answer, as its page counts them, each of which merging confirms.</param>
 public sealed record FeatureMergeConfirmation(
     int Number,
     string Title,

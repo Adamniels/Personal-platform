@@ -87,6 +87,10 @@ jobs:
           workspaces: Core
 
       # 0.0.0.0 for the reason given at "Migrate and start every service".
+      # The front page waits 3000 ms for each feature's display data on this
+      # stack, not the product's 500, so a busy runner answering late does
+      # not fail a test of what Home shows. See "What a feature exposes for
+      # the front page" in Core/docs/core-architecture.md.
       - name: Write Core/.env
         working-directory: Core
         run: |
@@ -94,6 +98,7 @@ jobs:
             echo CORE_LISTEN_ADDR=0.0.0.0:8080
             echo CORE_PUBLIC_ORIGIN=https://platform.test
             echo "CORE_APP_DATABASE_URL=$CORE_APP_DATABASE_URL"
+            echo CORE_DISPLAY_DEADLINE_MS=3000
           } > .env
           cargo run --locked -q -- keygen >> .env
 

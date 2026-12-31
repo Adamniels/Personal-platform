@@ -36,7 +36,7 @@ public sealed class CardTrialTests
     private static readonly DevFlow.CodeHost.Repository Repo = Jobs.FeatureJobs.Repo;
 
     /// <summary>A recipe a card's agent wrote.</summary>
-    private const string Recipe = "ARG DEVFLOW_BASE\nFROM ${DEVFLOW_BASE}\nRUN apt-get install -y postgresql-client\n";
+    internal const string Recipe = "ARG DEVFLOW_BASE\nFROM ${DEVFLOW_BASE}\nRUN apt-get install -y postgresql-client\n";
 
     /// <summary>The worker the project's normal slot runs, saying its own check failed: a check on the
     /// default branch's recipe, which a card changing the recipe is not judged by.</summary>
@@ -317,7 +317,7 @@ public sealed class CardTrialTests
     /// the default branch's project file staged on the branch too, so a trial of the commit finds its
     /// check, unless the commit writes that file. The commit.
     /// </summary>
-    private static async Task<string> Changes(Jobs.Jobs jobs, JsonObject job, string path, string text, string? from = null)
+    internal static async Task<string> Changes(Jobs.Jobs jobs, JsonObject job, string path, string text, string? from = null)
     {
         var branch = (string)job["branch"]!;
         var parentBranch = from ?? (string)job["base"]!;
@@ -358,7 +358,7 @@ public sealed class CardTrialTests
 
     /// <summary>The worker's result for <paramref name="job"/>: succeeded, its check exiting with
     /// <paramref name="exit"/>, naming <paramref name="head"/>, or no commit for a recheck.</summary>
-    private static Task<HttpContext> Send(Jobs.Jobs jobs, JsonObject job, string? head, int exit, string output)
+    internal static Task<HttpContext> Send(Jobs.Jobs jobs, JsonObject job, string? head, int exit, string output)
     {
         var recheck = (string)job["kind"]! == Job.Recheck;
         var result = Jobs.Jobs.Result(Jobs.Jobs.FirstWorker, (string)job["branch"]!, recheck ? null : Built.Report(), exit);
@@ -376,7 +376,7 @@ public sealed class CardTrialTests
 
     /// <summary>The project's trial under way does not build: its machine takes the slot's key and
     /// reports the build's output.</summary>
-    private static async Task NotBuilt(Jobs.Jobs jobs, string output)
+    internal static async Task NotBuilt(Jobs.Jobs jobs, string output)
     {
         await SetupRunTests.TrialKey(jobs);
         Guid trial;

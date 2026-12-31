@@ -105,7 +105,8 @@ public static class BoardLanes
     /// <see cref="NotStarted"/>, with its sub-issues that are no card, by number. A card among its
     /// sub-issues is on its own.</item>
     /// <item>Finished features, merged, newest merge first, collapsed, with all their cards; not at
-    /// all once <see cref="Kept"/> has passed since they merged.</item>
+    /// all once <see cref="Kept"/> has passed since they merged; but one with an owner's step still
+    /// open, his to do after the merge, is not collapsed and stays until he closes it.</item>
     /// <item>"On their own", last, always: every other card and issue, in the order cards are
     /// handed out, high, none, low, each oldest first by number, except those in Done, which come
     /// after the rest by when they ended, newest first.</item>
@@ -168,17 +169,20 @@ public static class BoardLanes
         foreach (var feature in features)
         {
             var isFinished = feature.State == "merged";
-            if (isFinished && now >= feature.ChangedAt + Kept)
+            var own = cards.Where(card => card.Feature == feature.Number).OrderBy(card => card.Position).ThenBy(card => card.Number).ToList();
+            var closedSubs = loose.Where(issue => issue.Parent == feature.Number).OrderBy(issue => issue.Number);
+            // The owner's step left open after the merge is his to do: its lane stays, unfolded,
+            // until he closes it, so it never hides among the feature's done cards.
+            var stepLeft = own.Concat(closedSubs).Any(entry => entry.IsOwnerStep);
+            if (isFinished && !stepLeft && now >= feature.ChangedAt + Kept)
             {
                 continue;
             }
 
-            var own = cards.Where(card => card.Feature == feature.Number).OrderBy(card => card.Position).ThenBy(card => card.Number).ToList();
-            var closedSubs = loose.Where(issue => issue.Parent == feature.Number).OrderBy(issue => issue.Number);
             var lane = new BoardLane(
                 "feature", feature.Number, feature.Title, feature.WebUrl, feature.State,
                 new BoardProgress(own.Count(card => card.State == "done"), own.Count),
-                isFinished,
+                isFinished && !stepLeft,
                 isFinished ? BoardPlace.Day(feature.ChangedAt, zone) : null,
                 BoardActions.For(new BoardLaneFacts(feature.State, feature.ForReview, own.Any(card => card.Started))),
                 [.. DoneLast([.. own.Concat(closedSubs).Where(entry => isFinished || Recent(entry)).Select(entry => (Entry: entry, Card: Shown(entry, onItsOwn: false)))]), Whole(feature, own)]);

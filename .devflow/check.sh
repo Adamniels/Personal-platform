@@ -24,11 +24,26 @@
 # Then the areas, in two lanes, by scripts/dev/check-lanes.sh: the core when e2e does not run,
 # canary, the brain, the libraries and the C# services in one, the scripts, the frontends and e2e in
 # the other, each lane in this order, both on the one Postgres.
-# The lanes run at once when the worker's own memory limit is at least 6 GiB, and in turn otherwise,
-# so a worker with Dev flow's default of 2 GB runs as before; they also run in turn after a failed
-# setup, when each area does its own setup again. A failed core stops no lane. A line is printed as
-# each area starts and ends, an area's output when it passes, and the failed areas' output last,
-# then a line per area. The pictures in e2e/screenshots/ are emptied once, before the lanes part.
+# The lanes run in turn, and at once only with LANES_AT_ONCE=1 and a worker's own memory limit of
+# at least 12 GiB; they also run in turn after a failed setup, when each area does its own setup
+# again. At once, the checks of #726 and #750, on 2026-12-27 and 2026-12-28, each failed twice on
+# tests the card did not touch, Postgres connections and page loads timing out and the browser
+# crashing at a load up to 33 on 8 processors, so Dev flow stopped both cards, an hour lost each
+# and every card after them held back, while the same check in turn passed: a check must fail only
+# when the work is wrong, and in turn costs about 3 minutes, 923 s against 754 s below. A failed
+# core stops no lane. A line is printed as each area starts and ends, an area's output when it
+# passes, and the failed areas' output last, then a line per area, the setup first, as
+# "ok e2e (513s, peak 5.1 GiB)", and last "peak of the check: 6.3 GiB". The pictures in
+# e2e/screenshots/ are emptied once, before the lanes part.
+#
+# The peak. Each line's peak is the most memory the whole worker used while that step ran, the
+# setup or an area, sampled from its cgroup's memory.current once a second by
+# scripts/dev/check-lanes.sh, and the last line's the highest of them all, in GiB. It is the
+# worker's, not the step's alone: the agent, Postgres and what an earlier step left running count
+# too, and with LANES_AT_ONCE=1 it is both lanes together. A spike shorter than a second can be
+# missed. Without a cgroup file, on a laptop, the peaks are left out. It says where the memory goes
+# so the check can be brought back under a worker's limit; it changes nothing in how the check
+# runs.
 #
 # What it takes. A full check on 2026-12-14, on a worker with 6 GiB and 8 processors, took 754 s
 # with the lanes at once and 923 s in turn. The processors limit it: while Dev flow's C# tests and
@@ -36,10 +51,14 @@
 # 20 to 37, and the same work cost 4,640 processor seconds against 3,722 in turn, so each took
 # about half again as long, 513 s against 341 s and 581 s against 334 s. The memory peaked at the
 # 6 GiB limit, about 5.2 GiB of it the two areas', with up to 800 MiB swapped, as in turn, where
-# the core's build does the same; hence the 6 GiB at which the lanes run at once. On 2026-12-20, on
-# such a worker, with the core compiled anew, a full check took 832 s with the core beside the
-# lanes and 820 s with it alone first: the core took 87 s and 77 s, and lane 1, with Dev flow's
-# 556 s, is the longer either way, so the core first cost no time that could be measured.
+# the core's build does the same. On 2026-12-28, on a worker of 6 GiB with no swap, the kernel
+# killed 59 processes at that limit, browsers among them, and e2e and Dev flow's tests failed;
+# and on 2026-12-30, on a worker of 8 GiB with no swap, it killed 7, and five browser tests
+# failed; hence the 12 GiB that LANES_AT_ONCE=1 needs, a worker of 6 or 8 GiB running the lanes
+# in turn even when asked. On 2026-12-20, on a worker of 6 GiB, with the core compiled anew, a
+# full check took 832 s with the core beside the lanes and 820 s with it alone first: the core
+# took 87 s and 77 s, and lane 1, with Dev flow's 556 s, is the longer either way, so the core
+# first cost no time that could be measured.
 #
 #   bash .devflow/check.sh
 #
@@ -229,6 +248,11 @@ e2e_area() {
   else
     case "$passed" in *" web "*) ready=--built ;; esac
   fi
+  # The front page waits 3000 ms for each feature's display data here, not the product's 500, so a
+  # busy worker answering late does not fail a test of what Home shows. Only the check's stack sets
+  # it: platform_up writes the same Core/.env for start.sh, whose stack keeps 500 ms. See "What a
+  # feature exposes for the front page" in Core/docs/core-architecture.md.
+  export CORE_DISPLAY_DEADLINE_MS=3000
   # shellcheck disable=SC2086
   platform_up "$origin" "$origin" "$logs" $ready
   cd e2e
@@ -311,22 +335,28 @@ pg_start || { echo "check: Postgres did not start"; exit 1; }
 echo
 echo "=== setup"
 start="$(date +%s)"
+lanes_peak_start "$logs/setup.peak"
 run_area setup setup_area
-if [ "$?" = 0 ]; then
+rc=$?
+took="$(( $(date +%s) - start ))s"
+lanes_peak_stop "$logs/setup.peak"
+took="$took$(lanes_peak_note "$logs/setup.peak")"
+if [ "$rc" = 0 ]; then
   prepared=1
-  summary="ok setup ($(( $(date +%s) - start ))s)"$'\n'
+  summary="ok setup ($took)"$'\n'
 else
   # Each area does its own steps again, as before the lanes, so a failure is told by the area it
   # breaks, and they run in turn, since two of them would build into the same folder at once.
-  summary="FAIL setup ($(( $(date +%s) - start ))s)"$'\n'
+  summary="FAIL setup ($took)"$'\n'
   lanes_turn=1
   echo "check: the setup failed, so every area does its own setup, and the lanes run in turn"
 fi
 
 # The lanes: the languages' tests in one, the scripts, the frontends and e2e in the other, both on
-# the one Postgres, at once when the worker has the memory; see scripts/dev/check-lanes.sh. When
-# e2e runs, the core runs alone before them, in lane 0, since e2e runs `cargo run` in the same
-# CARGO_TARGET_DIR the core's area compiles in, and beside it e2e's first tests failed.
+# the one Postgres, in turn unless LANES_AT_ONCE=1 asks and the worker has the memory; see
+# scripts/dev/check-lanes.sh. When e2e runs, the core runs alone before them, in lane 0, since e2e
+# runs `cargo run` in the same CARGO_TARGET_DIR the core's area compiles in, and beside it e2e's
+# first tests failed.
 core_lane=1
 [ "$(area e2e)" = true ] && core_lane=0
 [ "$(area core)" = true ] && lane_area "$core_lane" core run_area core core_area

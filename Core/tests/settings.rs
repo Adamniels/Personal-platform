@@ -72,3 +72,40 @@ fn a_backup_status_path_that_is_not_absolute_refuses_startup() {
         );
     }
 }
+
+#[test]
+fn a_display_deadline_that_is_not_a_number_of_ms_stops_the_core() {
+    for bad in ["0", "10001", "-1", "1.5", "abc", "", "3000ms"] {
+        let output = start(&[("CORE_DISPLAY_DEADLINE_MS", bad)]);
+        let stderr = stderr(&output);
+        assert!(!output.status.success(), "{bad:?} started: {stderr}");
+        assert!(
+            stderr.contains("CORE_DISPLAY_DEADLINE_MS"),
+            "{bad:?}: {stderr}"
+        );
+        assert!(
+            !stderr.contains("CORE_APP_DATABASE_URL"),
+            "{bad:?} got as far as the database: {stderr}"
+        );
+    }
+
+    // Unset, or a whole number in range, is accepted, so the core goes on to
+    // ask for its database.
+    for good in [None, Some("1"), Some("3000"), Some("10000")] {
+        let extra: Vec<(&str, &str)> = good
+            .map(|ms| ("CORE_DISPLAY_DEADLINE_MS", ms))
+            .into_iter()
+            .collect();
+        let output = start(&extra);
+        let stderr = stderr(&output);
+        assert!(!output.status.success(), "{good:?} started: {stderr}");
+        assert!(
+            stderr.contains("CORE_APP_DATABASE_URL"),
+            "{good:?}: {stderr}"
+        );
+        assert!(
+            !stderr.contains("CORE_DISPLAY_DEADLINE_MS"),
+            "{good:?}: {stderr}"
+        );
+    }
+}

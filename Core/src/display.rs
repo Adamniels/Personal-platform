@@ -8,6 +8,7 @@ use crate::registry::{Feature, Registry};
 use reqwest::StatusCode;
 use reqwest::header::ACCEPT;
 use std::error::Error;
+use std::ffi::OsString;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +16,38 @@ use std::time::Duration;
 /// How long the front page waits for one feature, for the whole exchange:
 /// connecting, the headers and the body.
 pub const DISPLAY_DEADLINE: Duration = Duration::from_millis(500);
+
+/// The setting that changes the deadline, a whole number of milliseconds.
+/// Unset, as everywhere but the stack the browser tests start, it is
+/// `DISPLAY_DEADLINE`.
+pub const DEADLINE_SETTING: &str = "CORE_DISPLAY_DEADLINE_MS";
+
+/// The most the setting may be: ten seconds, longer than anyone waits for a
+/// page.
+pub const MAX_DEADLINE_MS: u64 = 10_000;
+
+/// The deadline from the setting's value: `DISPLAY_DEADLINE` when unset, that
+/// many milliseconds for a whole number from 1 to `MAX_DEADLINE_MS`, and
+/// refused otherwise, so a typo stops the core rather than running on a guess.
+pub fn deadline_setting(value: Option<OsString>) -> Result<Duration, String> {
+    let Some(value) = value else {
+        return Ok(DISPLAY_DEADLINE);
+    };
+    let refused = || {
+        format!(
+            "{DEADLINE_SETTING}='{}' is not a whole number of milliseconds from 1 to {MAX_DEADLINE_MS}",
+            value.to_string_lossy()
+        )
+    };
+    let text = value.to_str().ok_or_else(refused)?;
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(refused());
+    }
+    match text.parse::<u64>() {
+        Ok(ms) if (1..=MAX_DEADLINE_MS).contains(&ms) => Ok(Duration::from_millis(ms)),
+        _ => Err(refused()),
+    }
+}
 
 /// The largest answer read from a feature, in bytes. Display data is a
 /// handful of fields; anything bigger is a bug in the feature, and reading it
@@ -154,4 +187,46 @@ fn unreachable(err: reqwest::Error) -> Unavailable {
         source = cause.source();
     }
     Unavailable::Unreachable(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_deadline_comes_from_its_setting() {
+        assert_eq!(
+            deadline_setting(Some("3000".into())),
+            Ok(Duration::from_millis(3000))
+        );
+        assert_eq!(deadline_setting(None), Ok(Duration::from_millis(500)));
+        assert_eq!(deadline_setting(None), Ok(DISPLAY_DEADLINE));
+        assert_eq!(
+            deadline_setting(Some("1".into())),
+            Ok(Duration::from_millis(1))
+        );
+        assert_eq!(
+            deadline_setting(Some("10000".into())),
+            Ok(Duration::from_millis(10_000))
+        );
+    }
+
+    #[test]
+    fn a_display_deadline_out_of_range_or_not_whole_is_refused() {
+        for value in [
+            "0",
+            "10001",
+            "-1",
+            "+5",
+            "1.5",
+            "abc",
+            "",
+            " 300",
+            "3000ms",
+            "99999999999999999999999",
+        ] {
+            let err = deadline_setting(Some(value.into())).unwrap_err();
+            assert!(err.contains(DEADLINE_SETTING), "{value:?}: {err}");
+        }
+    }
 }

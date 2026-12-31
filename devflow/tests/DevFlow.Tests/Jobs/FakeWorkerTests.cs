@@ -93,6 +93,31 @@ public sealed class FakeWorkerTests
         Assert.Equal(StatusCodes.Status204NoContent, (await Run(jobs, Prepared())).Response.StatusCode);
     }
 
+    /// <summary>A build given changes writes them in its commit, so a test stages a card whose
+    /// change touches <c>.devflow/</c>, which is then checked on its own recipe.</summary>
+    [Fact]
+    public async Task ABuildGivenChangesWritesThemInItsCommit()
+    {
+        await using var jobs = await Jobs.Start([Jobs.Card(4, "Add the empty state")]);
+        const string Recipe = "ARG DEVFLOW_BASE\nFROM ${DEVFLOW_BASE}\nRUN apt-get install -y redis-server\n";
+
+        var response = await jobs.Routes.App.SendJson("POST", Path, Contract.Token, new JsonObject
+        {
+            ["project_id"] = jobs.Project,
+            ["result"] = Prepared(),
+            ["changes"] = new JsonObject { [".devflow/Dockerfile"] = Recipe },
+        }.ToJsonString());
+
+        Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
+        var head = (string)(await Workers.Workers.Json(response))["head_commit"]!;
+        var platform = new DevFlow.CodeHost.Repository(Reading.Reading.Installation, Reading.Reading.RepositoryId, "Adamniels", "Personal-platform");
+        var clone = Assert.IsType<CodeHostResult<Uri>.Found>(await jobs.Fake.CloneAddress(Jobs.User, platform, Jobs.Ct)).Value;
+        Assert.Equal(".devflow/Dockerfile", await Git(clone.LocalPath, "diff", "--name-only", $"{head}^", head));
+        Assert.Equal(Recipe.TrimEnd(), await Git(clone.LocalPath, "show", $"{head}:.devflow/Dockerfile"));
+        // Its check runs next on its own recipe.
+        Assert.Equal(("trying", "checking"), (Assert.Single(await jobs.Runs()).Result, (await jobs.Card(4)).State));
+    }
+
     [Fact]
     public async Task AMachineTheUserNamedLikeTheFakesIsNotTaken()
     {

@@ -27,15 +27,23 @@ specification asks of a server over HTTP against DNS rebinding. An agent sends n
 ## Connecting Claude Code
 
 Make a key on `/settings/agents`, at the level the chat needs, `everything` only for a chat you sit
-in yourself. Then add the service to your own Claude Code configuration, at user scope, so the key
-is kept in your home folder and never in a repository:
+in yourself. The answer to the making shows, under the key, the whole command that adds the service
+to your own Claude Code configuration, with the platform's origin and the key filled in, and a Copy
+button. Paste it in a terminal on the computer where Claude Code runs, then start Claude Code again.
+It is, for reference:
 
 ```zsh
-claude mcp add --transport http --scope user platform https://platform.test/mcp --header "Authorization: Bearer pak_…"
+claude mcp remove platform --scope user 2>/dev/null; claude mcp add --transport http --scope user platform https://platform.test/mcp --header "Authorization: Bearer pak_…"
 ```
 
-with the platform's origin in place of `https://platform.test` on the Mac mini, and the key in
-place of `pak_…`. Never put it in a project's `.mcp.json` or anywhere else a repository holds.
+with the origin the page is served on in place of `https://platform.test`, and the key in place of
+`pak_…`. It works at user scope, so the key is kept in your home folder and never in a repository,
+and the server is always called `platform`: the remove takes away one already there, with an older
+key, and the `;`, not `&&`, runs the add whether or not there was one, so a new key replaces the old
+one rather than adding a second server. No other server is touched. The old key still works until
+you take it away on the page. Never put a key in a project's `.mcp.json` or anywhere else a
+repository holds. The key also ends up in the terminal's history file, as well as in
+`~/.claude.json`, where Claude Code keeps it anyway; taking it away on the page is what ends it.
 
 The questions, the ones `everything` tools ask before each call, need **Claude Code v2.1.199 or
 later**: older versions, and other programs, may ignore the mark below and run the tool without
@@ -92,7 +100,7 @@ The tools, `AgentsApp.Tools`:
 | `brain_item`        | `read`       | One item whole: what it says, its evidence and every version             |
 | `brain_now`         | `read`       | Who the owner is, his rules, and what is going on now, see "The brain"   |
 | `brain_history`     | `read`       | His history entries and decisions, or the timeline of events, by page    |
-| `brain_name`        | `change`     | Makes topics and named things, and links, merges or unlinks topics       |
+| `brain_name`        | `change`     | Makes topics and named things, links, merges or unlinks topics, and retires one nothing is about |
 | `brain_record_event` | `change`    | Records an event, marked by the brain as come through this key           |
 | `brain_change_item` | `everything` | Adds, edits, replaces, confirms, retires or restores what the brain says about the owner, asking him every time |
 | `devflow_board`     | `read`       | A Dev flow project's board, its lanes and cards, see "Dev flow" below    |
@@ -108,10 +116,10 @@ The tools, `AgentsApp.Tools`:
 | `devflow_refresh`   | `change`     | Reads a project from GitHub again now                                    |
 | `devflow_run`       | `everything` | Starts, runs now or by schedule, runs again, stops a run, or stops a project now |
 | `devflow_send_back` | `everything` | Sends a card, a feature or a decision back with the owner's comment     |
-| `devflow_answer`    | `everything` | Answers a card's questions, or a decision fine as it is                  |
+| `devflow_answer`    | `everything` | Answers a card's questions, a feature's decision fine as it is, or a merged card's decision on its issue |
 | `devflow_mark_done` | `everything` | Marks an issue done, closing it as completed                            |
 | `devflow_merge`     | `everything` | Merges a card, or a feature into its default branch, at the commit shown |
-| `devflow_change_settings` | `everything` | Changes a project's schedule, models and budgets, nothing else    |
+| `devflow_change_settings` | `everything` | Changes a project's schedule, models, budgets and memory per worker, nothing else |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
 
@@ -188,8 +196,11 @@ share: the calls, the brain's refusals as sentences, and the item, event and top
   `same`, `separate`, `broader` and `related` call the topic routes of the same names, the topics
   given by slug or id and found through `GET /brain/api/topics`; `unlink` ends every relation that
   holds between two topics, either way round and read through their other names, with
-  `POST /brain/api/topic-relations/{id}/end`. Topics only: a contradiction between items, and
-  ending one, stay the owner's.
+  `POST /brain/api/topic-relations/{id}/end`; `retire` retires a topic nothing is about,
+  `POST /brain/api/topics/{id}/retire`, which the brain marks with the key, and answers with the
+  brain's reason, what is about it, when it refuses. A retired topic is kept and comes back when
+  anything names it again. Topics only: a contradiction between items, and ending one, stay the
+  owner's.
 - **`brain_record_event`**, at `change`, records an event with `POST /brain/api/events`: a verb,
   readable evidence, at most one topic or named thing, and when it happened and how precisely. It
   sends origin `agents`, an empty payload and a new idempotency key unless given one, and no
@@ -246,25 +257,32 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
   flow did not make, daily budgets reached, pull requests waiting for his merge and why Merge is
   not offered yet, stopped cards and features with why they stopped, cards too thin to build and
   what they lack, questions with the reader's recommendations, features ready for him, decisions
-  to look at, projects that cannot be read, setups; and a stale read or an expired GitHub link.
+  to look at, each with the id `devflow_answer` takes, projects that cannot be read, setups; and a
+  stale read or an expired GitHub link.
 - **`devflow_card`** with a `number` reads `GET /devflow/api/projects/{id}/cards/{number}`, or
   `.../features/{number}` when no card has it, so "why did this card stop?" is this call alone:
   the state as the page says it, with the page's Needs you banner, and the reason in the page's
   words; the pull request and the merge, and for a card that waits for the owner its merge as
   Needs you has it, with the whole `head_commit` `devflow_merge` takes; the last run in
   full, its kind, result, reason and where the cause lay, its check's exit code and the lines
-  that show what failed, then the others; the
+  that show what failed, and for a check on the card's own recipe "Checked on its own recipe,
+  trial run <id>" with how the trial ended, or that its trial never ran the check and what it
+  stored, then the others; the
   latest report's summary, tasks and decisions; every review with its findings and its views on
   the decisions; the fix rounds with the comments they took and the agent's replies; CI's failures
   on the head; and the reading's questions. A feature's story lists its cards with their states and
-  reasons and the decisions they marked for the owner with his answers. A decision is told by the
+  reasons and the decisions they marked for the owner, from every build's and fix's report, each
+  with the run and position `devflow_answer` and `devflow_send_back` take to name it and his answer
+  or "not answered yet". A decision is told by the
   question it was asked as, where its report wrote one. Each run with a log says how to read it
-  with `devflow_run_log`.
+  with `devflow_run_log`, and so does the trial run of a check on the card's own recipe, whose
+  log is the check's, see "A card that changes `.devflow/`" in `devflow/README.md`.
 - **`devflow_run_log`** with a `run` pages through `GET /devflow/api/projects/{id}/runs/{run}/log`
   from the oldest, a thousand lines at a time, as Dev flow serves it, and keeps only the newest:
   200 lines, or `lines` up to 1,000, each cut at 2,000 characters and all at about 60,000, older
   lines going first. It says how many lines were left out before them, and links the whole log,
-  on the page of the `card` or `feature` given, else the project's. It reads the stored log, never
+  on the page of the `card` or `feature` given, else the project's, which is all those two do: a
+  trial's run, of no card, is read the same way. It reads the stored log, never
   the live stream: a run under way shows what it has logged so far.
 - **`devflow_usage`** reads `GET /devflow/api/usage` for a `period`, `7d`, `30d` or `all`: each
   project's runs, agent time, tokens and cache reads, its setup's, its ten features and cards that
@@ -307,6 +325,12 @@ feature's parent when no card has it, read first as `devflow_card` reads it.
   id and the reading whose questions are shown, and posts `answers`, one per question in their
   order, each `{"accept": true}` or `{"text": "…"}`, to `POST /devflow/api/cards/{id}/answers`;
   with a `run` and a `position`, it answers that decision fine, `…/decisions/{run}/{position}/fine`.
+  With a `decision` alone, the `id` of a merged card's decision that `devflow_waiting` lists under
+  Decisions to look at, it finds it among `decisions` in `GET /devflow/api/waiting` and posts
+  `comment`, the owner's words exactly as given or left out, to
+  `POST /devflow/api/decisions/{id}/answer`, which posts it, or "Looked at it: the decision
+  stands." when he gave none, on the decision's issue and closes it, both as his account, so
+  GitHub stays the record. It sends nothing back: a fix is a new card.
 - **`devflow_mark_done`** posts the board's `done`, closing the issue as completed.
 - **`devflow_merge`** posts `head_commit` to `…/cards/{number}/merge` or `…/features/{number}/merge`,
   Dev flow's own merge with the button's checks, as the owner's linked account, never with `gh`
@@ -320,7 +344,9 @@ feature's parent when no card has it, read first as `devflow_card` reads it.
   list of windows, go to `PUT …/schedules`, the other kept as `GET …/schedules` has it. The models,
   `reading`, `building` and `reviewing`, `budget`, `tokens` and `cap`, 0 for off, go to
   `PUT …/run-settings`, the six at once, the rest as `GET …/settings` has them. That route takes
-  the models and budgets alone: the trusted accounts, the paths that wait for the owner, the labels
+  the models and budgets alone. `memory`, the memory per worker, 1 to 16 whole gigabytes, refused
+  outside them before Dev flow is asked, goes to `PUT …/worker-memory` alone, which
+  `devflow_settings` then shows. The trusted accounts, the paths that wait for the owner, the labels
   and every other setting have no route an agent token reaches.
 
 Every answer starts with the page in Dev flow it is about. Titles, decisions and Dev flow's sentences, which

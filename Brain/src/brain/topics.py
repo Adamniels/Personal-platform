@@ -8,6 +8,11 @@ deleted. See "Relations" in docs/event-model.md. Nothing else is rewritten when 
 happens. Whatever names the alias keeps naming it, and is read as the target,
 through `resolve`, so separating the two again loses nothing.
 
+A topic nothing is about may be retired: it leaves every list and search of
+topics, and stays, read by its id or slug, until anything names it again and
+brings it back, `retire` and `naming`. See the `topics` table in
+docs/data-model.md.
+
 Every function here takes a connection from `brain.db.transaction`, so it
 acts for that transaction's user, and row level security hides every other
 user's rows: a topic of theirs is not found, exactly like one that never
@@ -45,6 +50,14 @@ class Topic:
     state: State
     alias_of: UUID | None
     created_at: datetime
+    # When it was retired, or None for a topic in every list.
+    retired_at: datetime | None
+    # The agent key whose token retired it, None when the owner's app did;
+    # kept when it comes back.
+    retired_agent_key_id: UUID | None
+    # Whether anything is about it, `IN_USE`: only a topic not in use may be
+    # retired.
+    in_use: bool
 
     @property
     def resolves_to(self) -> UUID:
@@ -53,7 +66,24 @@ class Topic:
         return self.alias_of or self.id
 
 
-COLUMNS = "id, slug, name, state, alias_of, created_at"
+# Whether anything is about the topic `t`: an item, active or inactive, names
+# it, a relation that holds has it at either end, another topic is an alias of
+# it, or it is an alias. Events are not counted: they record what happened,
+# and a topic an event named is retired all the same, to come back with the
+# next one.
+IN_USE = (
+    "(t.alias_of IS NOT NULL"
+    " OR EXISTS (SELECT FROM item_subjects s WHERE s.topic_id = t.id)"
+    " OR EXISTS (SELECT FROM topics a WHERE a.alias_of = t.id)"
+    " OR EXISTS (SELECT FROM topic_relations r WHERE r.ended_at IS NULL"
+    " AND t.id IN (r.from_topic, r.to_topic)))"
+)
+
+# What every read of a topic selects, from `topics t`, in `Topic`'s order.
+COLUMNS = (
+    "t.id, t.slug, t.name, t.state, t.alias_of, t.created_at,"
+    f" t.retired_at, t.retired_agent_key_id, {IN_USE}"
+)
 
 # The kinds of relation between topics. A text column, checked here rather
 # than in the database, so a new kind is a change to this list and not a
@@ -100,10 +130,24 @@ async def create(
 ) -> Topic:
     """A new topic for the current user. Through the API it is always
     canonical; a provisional one is made by an event about a topic the user
-    does not have yet. A slug the user already has is a `Conflict`."""
+    does not have yet. A slug the user already has is a `Conflict`, unless
+    its topic is retired: then that topic comes back, with its id and its
+    name, made canonical when a canonical one was asked for, and nothing new
+    is made. Under the user's lock, as every change to the vocabulary."""
+    await lock_vocabulary(conn)
+    found = await by_slug(conn, slug)
+    if found is not None:
+        if found.retired_at is None:
+            raise Conflict(f"there is already a topic {slug}")
+        found = await _bring_back(conn, found)
+        # A retired topic is never an alias, so it may be promoted.
+        if state == "canonical" and found.state != "canonical":
+            found = await _set(conn, found.id, "state", "canonical")
+        return found
     try:
         cursor = await conn.execute(
-            f"INSERT INTO topics ({COLUMNS}, user_id)"
+            "INSERT INTO topics AS t"
+            " (id, slug, name, state, alias_of, created_at, user_id)"
             f" VALUES (%s, %s, %s, %s, NULL, %s, {CURRENT_USER_SQL})"
             f" RETURNING {COLUMNS}",
             (uuid7(), slug, name, state, now),
@@ -116,41 +160,149 @@ async def create(
 
 
 async def get(conn: Connection, topic_id: UUID) -> Topic | None:
+    """The current user's topic with `topic_id`, a retired one included."""
     cursor = await conn.execute(
-        f"SELECT {COLUMNS} FROM topics WHERE id = %s", (topic_id,)
+        f"SELECT {COLUMNS} FROM topics t WHERE t.id = %s", (topic_id,)
     )
     row = await cursor.fetchone()
     return Topic(*row) if row is not None else None
 
 
 async def by_slug(conn: Connection, slug: str) -> Topic | None:
+    """The current user's topic with `slug`, a retired one included."""
     cursor = await conn.execute(
-        f"SELECT {COLUMNS} FROM topics WHERE slug = %s", (slug,)
+        f"SELECT {COLUMNS} FROM topics t WHERE t.slug = %s", (slug,)
     )
     row = await cursor.fetchone()
     return Topic(*row) if row is not None else None
 
 
-async def named(conn: Connection, slug: str, *, now: datetime) -> Topic:
-    """The current user's topic with `slug`, as it is, an alias included, or
-    a new provisional one named by its slug when there is none. What an event
-    about a topic is recorded on: created silently, see "Topic vocabulary" in
-    docs/event-model.md. Created under the user's lock, so two events naming
-    the same new slug make one topic."""
+async def listed_by_slug(conn: Connection, slug: str) -> Topic | None:
+    """The current user's topic with `slug`, unless it is retired: what a
+    search or a question by slug finds, since a retired topic is left out of
+    them."""
     found = await by_slug(conn, slug)
+    return found if found is not None and found.retired_at is None else None
+
+
+async def naming(conn: Connection, slug: str) -> Topic | None:
+    """The current user's topic with `slug`, as it is, an alias included, or
+    None: what a change that names a topic, an event or an entry, is about.
+    A retired one comes back, since something is about it again. Its row is
+    held until the transaction ends, so a retiring of it at the same moment
+    either waits for this change, and finds it in use, or is done first, and
+    is undone here."""
+    cursor = await conn.execute(
+        "SELECT t.id FROM topics t WHERE t.slug = %s FOR SHARE", (slug,)
+    )
+    row = await cursor.fetchone()
+    if row is None:
+        return None
+    found = await get(conn, row[0])
+    assert found is not None
+    if found.retired_at is not None:
+        found = await _bring_back(conn, found)
+    return found
+
+
+async def named(conn: Connection, slug: str, *, now: datetime) -> Topic:
+    """The current user's topic with `slug`, as it is, an alias included, a
+    retired one brought back, or a new provisional one named by its slug when
+    there is none. What an event about a topic is recorded on: created
+    silently, see "Topic vocabulary" in docs/event-model.md. Created under
+    the user's lock, so two events naming the same new slug make one topic.
+    A topic brought back keeps the state it had."""
+    found = await naming(conn, slug)
     if found is not None:
         return found
     await lock_vocabulary(conn)
-    found = await by_slug(conn, slug)
+    found = await naming(conn, slug)
     if found is not None:
         return found
     return await create(conn, slug, slug, now=now, state="provisional")
 
 
 async def everything(conn: Connection) -> list[Topic]:
-    """Every topic the current user has, aliases included, by slug."""
-    cursor = await conn.execute(f"SELECT {COLUMNS} FROM topics ORDER BY slug")
+    """Every topic the current user has, aliases included, by slug. A retired
+    one is left out."""
+    cursor = await conn.execute(
+        f"SELECT {COLUMNS} FROM topics t WHERE t.retired_at IS NULL ORDER BY t.slug"
+    )
     return [Topic(*row) for row in await cursor.fetchall()]
+
+
+async def _about(conn: Connection, topic: Topic) -> list[str]:
+    """What is about the topic, each as a phrase, or nothing: what `IN_USE`
+    reads, said the way a refusal to retire it says it."""
+    cursor = await conn.execute(
+        "SELECT"
+        " (SELECT count(DISTINCT s.item_id) FROM item_subjects s"
+        "  WHERE s.topic_id = %(id)s),"
+        " (SELECT count(*) FROM topic_relations r WHERE r.ended_at IS NULL"
+        "  AND %(id)s IN (r.from_topic, r.to_topic)),"
+        " (SELECT coalesce(array_agg(a.slug ORDER BY a.slug), '{}')"
+        "  FROM topics a WHERE a.alias_of = %(id)s),"
+        " (SELECT target.slug FROM topics target WHERE target.id = %(alias_of)s)",
+        {"id": topic.id, "alias_of": topic.alias_of},
+    )
+    row = await cursor.fetchone()
+    assert row is not None
+    entries, relations, aliases, target = row
+    found = []
+    if entries:
+        found.append(
+            f"{entries} {'entry is' if entries == 1 else 'entries are'} about it"
+        )
+    if relations:
+        found.append(
+            f"{relations} {'relation holds' if relations == 1 else 'relations hold'}"
+            " on it"
+        )
+    if aliases:
+        names = ", ".join(aliases)
+        found.append(
+            f"{names} {'is another name' if len(aliases) == 1 else 'are other names'}"
+            " for it"
+        )
+    if target is not None:
+        found.append(f"it is another name for {target}")
+    return found
+
+
+async def retire(
+    conn: Connection, topic_id: UUID, *, now: datetime, agent_key_id: UUID | None
+) -> None:
+    """Retires a topic nothing is about at `now`, marked with `agent_key_id`
+    when an agent's token asked: it leaves every list and search of topics,
+    and its row stays. A topic that is already retired is left as it is.
+
+    A `Conflict` when anything is about it, saying what: an item, active or
+    inactive, a relation that holds, an alias of it, or its being an alias
+    itself. Under the user's lock, and with its row held, so nothing can
+    name it between the check and the change, see `naming`."""
+    await lock_vocabulary(conn)
+    cursor = await conn.execute(
+        "SELECT t.id FROM topics t WHERE t.id = %s FOR UPDATE", (topic_id,)
+    )
+    if await cursor.fetchone() is None:
+        raise NotFound
+    topic = await get(conn, topic_id)
+    assert topic is not None
+    if topic.retired_at is not None:
+        return
+    about = await _about(conn, topic)
+    if about:
+        raise Conflict(f"{topic.slug} is not retired: {'; '.join(about)}")
+    await conn.execute(
+        "UPDATE topics SET retired_at = %s, retired_agent_key_id = %s WHERE id = %s",
+        (now, agent_key_id, topic_id),
+    )
+
+
+async def _bring_back(conn: Connection, topic: Topic) -> Topic:
+    """A retired topic in every list again. The mark of who retired it
+    stays."""
+    return await _set(conn, topic.id, "retired_at", None)
 
 
 async def resolve(conn: Connection, topic_id: UUID) -> UUID | None:
@@ -160,18 +312,28 @@ async def resolve(conn: Connection, topic_id: UUID) -> UUID | None:
     return topic.resolves_to if topic is not None else None
 
 
-async def _found(conn: Connection, topic_id: UUID) -> Topic:
+async def _present(conn: Connection, topic_id: UUID) -> Topic | None:
+    """The topic a change to the vocabulary names, or None. A retired one
+    comes back, since something names it again."""
     topic = await get(conn, topic_id)
+    if topic is not None and topic.retired_at is not None:
+        topic = await _bring_back(conn, topic)
+    return topic
+
+
+async def _found(conn: Connection, topic_id: UUID) -> Topic:
+    topic = await _present(conn, topic_id)
     if topic is None:
         raise NotFound
     return topic
 
 
 async def _set(conn: Connection, topic_id: UUID, column: str, value: object) -> Topic:
-    # Only the two columns the app role may update, see the migration.
-    assert column in ("state", "alias_of")
+    # Only the columns the app role may update, see the migrations;
+    # retired_agent_key_id is written by `retire` alone.
+    assert column in ("state", "alias_of", "retired_at")
     cursor = await conn.execute(
-        f"UPDATE topics SET {column} = %s WHERE id = %s RETURNING {COLUMNS}",
+        f"UPDATE topics AS t SET {column} = %s WHERE t.id = %s RETURNING {COLUMNS}",
         (value, topic_id),
     )
     row = await cursor.fetchone()
@@ -205,7 +367,7 @@ async def same_as(conn: Connection, topic_id: UUID, target_id: UUID) -> Topic:
     topic = await _found(conn, topic_id)
     if target_id == topic_id:
         raise Refused("a topic is not the same as itself")
-    target = await get(conn, target_id)
+    target = await _present(conn, target_id)
     if target is None:
         raise Refused("there is no such topic to be the same as")
     if topic.alias_of is not None:
@@ -280,7 +442,7 @@ async def add_broader(
     `Conflict`."""
     await lock_vocabulary(conn)
     under = await _found(conn, topic_id)
-    over = await get(conn, broader_id)
+    over = await _present(conn, broader_id)
     if over is None:
         raise Refused("there is no such topic to be under")
     if over.resolves_to == under.resolves_to:
@@ -304,7 +466,7 @@ async def add_related(
     is a `Conflict`."""
     await lock_vocabulary(conn)
     one = await _found(conn, topic_id)
-    other = await get(conn, related_id)
+    other = await _present(conn, related_id)
     if other is None:
         raise Refused("there is no such topic to be related to")
     if other.resolves_to == one.resolves_to:

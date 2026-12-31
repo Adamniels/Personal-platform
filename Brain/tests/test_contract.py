@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 
+from brain import topics
 from brain.app import create_app
 from brain.settings import load
 from tests.harness import MINIMAL_ENV
@@ -32,3 +33,20 @@ def test_the_committed_schema_matches_the_app() -> None:
         "the brain's schema changed, regenerate contracts/brain/openapi.json "
         "with UPDATE_CONTRACTS=1 and review the diff"
     )
+
+
+def test_a_slug_in_an_address_is_described_as_a_slug() -> None:
+    document = create_app(load(MINIMAL_ENV)).openapi()
+    route = document["paths"]["/brain/api/topics/slug/{slug}"]["get"]
+    (slug,) = [each for each in route["parameters"] if each["name"] == "slug"]
+    assert slug["schema"] == {
+        "type": "string",
+        "pattern": topics.SLUG_PATTERN,
+        "maxLength": topics.SLUG_MAX,
+    }
+
+
+def test_retiring_says_why_it_is_refused() -> None:
+    document = create_app(load(MINIMAL_ENV)).openapi()
+    route = document["paths"]["/brain/api/topics/{id}/retire"]["post"]
+    assert "Something is about the topic" in route["responses"]["409"]["description"]

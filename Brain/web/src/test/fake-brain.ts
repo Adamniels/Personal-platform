@@ -134,9 +134,43 @@ export function fakeBrain() {
 			alias_of: null,
 			resolves_to: id,
 			created_at: now(),
+			retired_at: null,
+			retired_agent_key_id: null,
+			in_use: false,
 		};
 		topics.push(topic);
 		return topic;
+	}
+
+	/** What is about a topic, as the brain says it when it refuses to retire
+	 * one: an entry, active or not, a relation that holds, an alias of it, or
+	 * its being an alias. */
+	function about(topic: Topic): string[] {
+		const found: string[] = [];
+		const entries = items.filter((item) =>
+			item.topics.some(({ id }) => id === topic.id),
+		).length;
+		if (entries > 0) found.push(`${entries} entries are about it`);
+		const holding = relations.filter(
+			(relation) =>
+				relation.ended_at === null &&
+				(relation.from_topic === topic.id || relation.to_topic === topic.id),
+		).length;
+		if (holding > 0) found.push(`${holding} relations hold on it`);
+		if (topics.some(({ alias_of }) => alias_of === topic.id)) {
+			found.push("another topic is another name for it");
+		}
+		if (topic.alias_of !== null) found.push("it is another name for another");
+		return found;
+	}
+
+	/** The topics the brain lists: none retired, each saying whether it is in
+	 * use. */
+	function listedTopics(): Topic[] {
+		return topics
+			.filter(({ retired_at }) => retired_at === null)
+			.map((topic) => ({ ...topic, in_use: about(topic).length > 0 }))
+			.sort((a, b) => a.slug.localeCompare(b.slug));
 	}
 
 	function resolve(topicId: string): string {
@@ -175,7 +209,9 @@ export function fakeBrain() {
 				: null;
 		};
 		return topics
-			.filter(({ alias_of }) => alias_of === null)
+			.filter(
+				({ alias_of, retired_at }) => alias_of === null && retired_at === null,
+			)
 			.sort((a, b) => a.slug.localeCompare(b.slug))
 			.map((topic) => ({
 				id: topic.id,
@@ -363,11 +399,9 @@ export function fakeBrain() {
 			return json(200, knowledge());
 		}
 		if (method === "GET" && path === "/topics") {
-			return json(
-				200,
-				[...topics].sort((a, b) => a.slug.localeCompare(b.slug)),
-			);
+			return json(200, listedTopics());
 		}
+
 		if (method === "GET" && path === "/history") {
 			return json(200, historyView(url));
 		}
@@ -470,6 +504,19 @@ export function fakeBrain() {
 			}
 			const item = make(kind, content, fields.category ?? null);
 			return json(201, detail(item));
+		}
+		const retire = /^\/topics\/([^/]+)\/retire$/.exec(path);
+		const retiring = retire && topics.find(({ id }) => id === retire[1]);
+		if (retire && !retiring) return json(404, { detail: "Not Found" });
+		if (retiring) {
+			const inUse = about(retiring);
+			if (inUse.length > 0) {
+				return json(409, {
+					detail: `${retiring.slug} is not retired: ${inUse.join("; ")}`,
+				});
+			}
+			retiring.retired_at ??= now();
+			return new Response(null, { status: 204 });
 		}
 		const promote = /^\/topics\/([^/]+)\/promote$/.exec(path);
 		const promoted = promote && topics.find(({ id }) => id === promote[1]);

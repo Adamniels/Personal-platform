@@ -186,19 +186,35 @@ async fn take_away(addr: std::net::SocketAddr, token: &str, id: Uuid) -> Respons
     .await
 }
 
-// The one key a page shows, `pak_` and its secret, or None.
+// The one key a page shows, `pak_` and its secret, or None. The answer to
+// the making shows it twice, alone and in the command that connects Claude
+// Code, and never another key.
 fn shown_key(body: &str) -> Option<String> {
-    let at = body.find(agent_keys::PREFIX)?;
-    let key: String = body[at..]
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+    let keys: Vec<String> = body
+        .match_indices(agent_keys::PREFIX)
+        .map(|(at, _)| {
+            body[at..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .collect()
+        })
         .collect();
-    assert_eq!(
-        body.matches(agent_keys::PREFIX).count(),
-        1,
+    let key = keys.first()?.clone();
+    assert!(
+        keys.len() <= 2 && keys.iter().all(|k| *k == key),
         "more than one key on the page: {body}"
     );
     Some(key)
+}
+
+// The command that connects Claude Code with `key`, as the page shows it,
+// HTML escaped.
+fn connect_command(key: &str) -> String {
+    format!(
+        "claude mcp remove platform --scope user 2&#62;/dev/null; \
+         claude mcp add --transport http --scope user platform {PLATFORM}/mcp \
+         --header &#34;Authorization: Bearer {key}&#34;"
+    )
 }
 
 async fn exchange(addr: std::net::SocketAddr, key: &str) -> u16 {
@@ -427,6 +443,80 @@ async fn a_made_key_is_shown_once() {
     assert_eq!(landed.status, 200);
     assert_eq!(shown_key(&landed.body), None, "{}", landed.body);
 
+    db.close().await;
+}
+
+#[tokio::test]
+async fn the_made_key_comes_with_the_command_that_connects_claude_code() {
+    let db = common::TestDb::new().await;
+    let (addr, state) = serve(db.pool.clone()).await;
+    let (_, token) = logged_in(&db.pool, &state).await;
+
+    let response = make(addr, &token, "Claude", "change", PASSWORD).await;
+    assert_eq!(response.status, 200, "{}", response.body);
+    assert_eq!(response.header("cache-control"), Some("no-store"));
+    let key = shown_key(&response.body).expect("the made key on the answer");
+    let command = connect_command(&key);
+    assert_eq!(
+        response.body.matches(&command).count(),
+        1,
+        "{command} not once in {}",
+        response.body
+    );
+    // The key alone still comes first, for any other client, then the
+    // command, with what to do with it, and the script of its Copy button.
+    let alone = response
+        .body
+        .find(&format!(r#"<code class="key">{key}</code>"#))
+        .expect("the key alone");
+    assert!(alone < response.body.find(&command).unwrap());
+    assert!(
+        response.body.contains(
+            "Paste it in a terminal on the computer where Claude Code runs, then start Claude Code again."
+        ),
+        "{}",
+        response.body
+    );
+    assert!(
+        response
+            .body
+            .contains(r#"<script src="/assets/copy.js" defer></script>"#),
+        "{}",
+        response.body
+    );
+
+    // The list, read again, holds neither the key nor the command.
+    let page = get(addr, PATH, Some(&token)).await;
+    assert_eq!(page.status, 200);
+    assert!(!page.body.contains(&key), "{}", page.body);
+    assert!(!page.body.contains("claude mcp"), "{}", page.body);
+    assert!(!page.body.contains("/assets/copy.js"), "{}", page.body);
+
+    db.close().await;
+}
+
+#[tokio::test]
+async fn the_copy_script_is_served_with_a_validator() {
+    let db = common::TestDb::new().await;
+    let (addr, _) = serve(db.pool.clone()).await;
+    let script = get(addr, "/assets/copy.js", None).await;
+    assert_eq!(script.status, 200, "{}", script.body);
+    assert_eq!(
+        script.header("content-type"),
+        Some("text/javascript; charset=utf-8")
+    );
+    assert_eq!(script.header("cache-control"), Some("no-cache"));
+    assert!(script.header("etag").is_some());
+    assert!(
+        script.body.contains("navigator.clipboard.writeText"),
+        "{}",
+        script.body
+    );
+    assert!(
+        script.body.contains("Select and copy it"),
+        "{}",
+        script.body
+    );
     db.close().await;
 }
 

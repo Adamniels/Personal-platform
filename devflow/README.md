@@ -296,8 +296,11 @@ one tick per card, those that need the owner first in `--accent` and the rest in
 image named by its numbers, such as "2 of 9 cards need you"; past 48 cards the ticks touch, so the
 bar fits. Then at most three inset rows: Building,
 how many cards are in progress, or "Nothing in progress", and how many are queued; Feature, the
-open feature's title with "<landed> / <total> landed"; and Worker, how many and when the one seen
-last was seen, "Running" within ten minutes and "Not seen" after, as the project's page says it.
+open feature's title with "<landed> / <total> landed"; and Worker, in the Workers tab's words,
+"<n> workers online", "1 worker online" for one, with "· <n> with a problem" while any has one,
+and "Working" `running` while one works, else "Idle" `idle`, and "Problem" `failed`, as Home says it,
+while any has one, which wins over both; each worker's state is Dev flow's, `WorkerStates`, the one
+rule Home and the tab read, and the row is left out with no worker seen in the last day.
 A project with no card yet has one row, "Cards", "None yet". A project with a card that needs the
 owner takes the accent border. A project is disconnected from its settings page, see "A project's
 settings page" below, not from its card. A paused project, its `held` `paused` or `all_paused`,
@@ -557,7 +560,9 @@ Its design is `docs/board/board-desktop.png`, and its style "Kanban column and c
 - **A lane** per lane of the answer that is no finished feature, the region named "Feature
   #<number>", or "On their own" for the cards on their own: first those with work left, a card in
   another column than Done, then the others, each in the answer's order, `arranged` in
-  `src/board.tsx`. A merged or closed feature leaves the lanes for "Finished features", below;
+  `src/board.tsx`. A merged or closed feature leaves the lanes for "Finished features", below,
+  unless a card of it is in Needs you, such as the owner's step left open after the merge, which is
+  never hidden there;
   the cards on their own keep their lane. Its header: a chevron button, "Hide the
   cards of Feature #<n>" or "Show ...", `aria-expanded`, that collapses it; for a feature its mono
   "Feature #<n>", its title in the heading font at `--text-h2-size`, a link to the feature's page,
@@ -779,11 +784,12 @@ from the page", and the card is read again after it. Top to bottom:
     thin", the list "Questions then" and the list "Missing then".
   - "What the agent did", once a run has handed back a report, captioned "latest report", first for
     a card `done` or `merged` and after what comes first otherwise: its summary in body large;
-    "Decisions", with "<n> for you · <m> more", those the report marked for the owner first, each on
-    an inset marked "For you", its heading a link to the page it is decided on, and the others behind
-    "Show the <m> it did not need you for"; and "Follow ups". A decision of a card of a feature is
-    decided on its own page under Needs you, `decision/<project>/<card>/<run>/<position>`, by the
-    route's `report_run_id` and its place in the report; one of a card on its own on the card's item
+    "Decisions", with "<n> for you · <m> more", those for the owner first, the route's
+    `owner_decisions`, from every build's and fix's report as its feature's page shows them, each on
+    an inset marked "For you", its heading a link to the page it is decided on, and the latest
+    report's others behind "Show the <m> it did not need you for"; and "Follow ups". A decision of a
+    card of a feature is decided on its own page under Needs you,
+    `decision/<project>/<card>/<run>/<position>`, by its `run_id` and `position`; one of a card on its own on the card's item
     while it waits for him, since merging it confirms them, and once merged on the page of its
     decision issue under Needs you, `decision/<id>`, while that issue is open, found on the list by
     the card, its pull request and the choice; any other is no link. Its "Tasks" and
@@ -1986,6 +1992,12 @@ of what Dev flow is:
   with the day's tokens as its input, no cache figures and 10 minutes of time, `204`; `404` for a
   project the caller does not have or that has no finished run, and `400` without `project_id` or
   `days`, or for a negative `days_ago` or `tokens`, naming it. See "Usage".
+- `PUT /devflow/api/fake/display-delay` with `{"ms": 1000}` holds the caller's
+  `GET /devflow/api/display` that many milliseconds before it answers, and `{"ms": 0}` no longer,
+  `204`; `400` for a number outside 0 to 10000. Only the caller's account is held, so tests running
+  at once are not slowed. A browser test uses it to see Home show a feature that answers late, on
+  the stack whose core waits longer than the product's 500 ms, see "What a feature exposes for the
+  front page" in `Core/docs/core-architecture.md`.
 - `POST /devflow/api/fake/push` with `{"repository": 1001, "branch": "main", "message": "…"}`
   pushes one commit on the branch of the caller's repository with that id, made in the fake's git
   repository on top of where the branch is, and lists it among the branch's changes as a push by the
@@ -2094,9 +2106,11 @@ and the origin check:
   says it, null before any, which a project's page puts in its header's line; `paused_at`, when the owner
   paused it, null while it is not paused on its own, which the page's header shows; and its `summary`, which
   the Projects page draws each project's card from:
-  `{"cards": {"needs_you", "in_progress", "queued", "done"}, "workers": {"count", "last_seen_at", "held", "cannot_run"}, "setting_up": {"done", "total"} | null, "feature": {"number", "title", "landed", "total"} | null}`.
+  `{"cards": {"needs_you", "in_progress", "queued", "done"}, "workers": {"count", "online", "working", "problems", "held", "cannot_run"}, "setting_up": {"done", "total"} | null, "feature": {"number", "title", "landed", "total"} | null}`.
   `cards` counts its cards by group, an ignored one in none; `workers` says how many have said
-  hello with its key, when the one seen last was seen, null with none, and `held` and `cannot_run`
+  hello with its key; of each slot's worker seen in the last day, by its state by `WorkerStates`, the
+  rule Home and the Workers tab read, `online`, how many are working, free or on hold, `working`,
+  whether one is working, and `problems`, how many have a problem; and `held` and `cannot_run`
   as `GET /devflow/api/projects/{id}/workers` answers them, see "Workers"; `setting_up` is its
   setup steps done of six while its state is `setting_up`, see "Setting up a project", and null
   once it is registered; `feature` is its open feature, neither merged, closed nor ignored, with
@@ -2294,7 +2308,8 @@ it waits, "Your step, which only you can do. <what it waits for>."; then:
   flow opened for decisions marked for the owner on cards it merged, see "The merge check", and
   `features` its features ready for the owner's review or waiting for him, see "Reviewing a
   feature". `feature_decisions` are the decisions a card of a feature not merged nor closed marked
-  for the owner in its latest report that he has not answered, each one, several of one card
+  for the owner in any report of its builds and fixes that succeeded, once each by what was chosen,
+  that he has not answered, each one, several of one card
   several items, from the moment its report is in, while the feature is being built too, oldest
   first by `at`, when its run ended: each with the feature's and the card's number and title, the
   `run_id` and `position` answering it names, its `question`, `chosen`, `alternative`, `why` and
@@ -2835,7 +2850,9 @@ is his. A state with no row is refused, never placed by default. It counts in it
    or `ignored`, and an open issue with sub-issues that is no card and has no pick-up label, state
    `not_started`.
 3. Finished features, those `merged`, newest merge first, by `changed_at`, with `collapsed: true`
-   and all their cards, until 14 days after they merged, and then not at all.
+   and all their cards, until 14 days after they merged, and then not at all; but one with an
+   owner's step still open, his to do after the merge, has `collapsed: false` and stays until he
+   closes it.
 4. "On their own", always last.
 
 A labelled feature's lane holds its cards in sub-issue order, then its sub-issues that are no card,
@@ -3335,7 +3352,8 @@ The routes, every one the user's, origin checked, in `PlacementEndpoints` and `P
   that does not exist; a body of `null` is `422` naming `placements`. A machine kept keeps when it
   was placed, unless it rises from 0. `404` as above.
 - `PUT /devflow/api/projects/{id}/worker-memory` takes `{"worker_memory_gb"}`, a whole number from
-  1 to 16, else `422` naming it, and answers it as saved. `404` as above.
+  1 to 16, else `422` naming it, and answers it as saved. `404` as above. It is at `everything`, so
+  `devflow_change_settings` reaches it, see "Agents".
 - `POST /devflow/api/projects/{id}/slots/{slot}/retry`, "Try again" on a slot, with no body, marks
   the slot, so its machine's next `sync` answers it as `retry: true`, once, and the machine program
   tries again at once a build or a start of its worker that failed, see "Replacing" under "The
@@ -4787,7 +4805,15 @@ only while the card still waits for it, where the trial holds it and the run its
 recheck; one that moved on, closed, merged, unlabelled or stopped, stays where it is, and a lost trial
 of it is not asked for again. A conflict is not tried, since
 its worker pushes the merge only once its own check passed. The card's page and its pull request say
-"Checked on its own recipe". Tests: `tests/DevFlow.Tests/Trials/CardTrialTests.cs`.
+"Checked on its own recipe". The card's check names its trial once the trial ended: the trial's
+own run, of kind `trial`, whose whole log `GET /devflow/api/projects/{id}/runs/{run}/log` reads as
+any run's, how the trial ended, `passed`, `failed` or `lost`, and its exit code and the last 200
+lines it stored, nothing new kept. A trial whose image did not build, or whose worker never took
+its check, has no run and no log: its check shows no exit code and the trial's stored output, the
+build's or why it was lost. The card's page opens that log under the check, and `devflow_card`
+says "Checked on its own recipe, trial run <id>" and points at `devflow_run_log` for it, see
+`agents/README.md`. Tests: `tests/DevFlow.Tests/Trials/CardTrialTests.cs` and
+`tests/DevFlow.Tests/Cards/CardStoryTests.cs`.
 
 **Its settings**, from the environment:
 
@@ -6033,7 +6059,10 @@ check, the branch and its base, and the job, `start` and `url`, for the section 
 own pages, `Briefs/looking.md`, described in "Screenshots". It says: the card is the work, written by the owner; the project's
 facts are in its `CLAUDE.md` or `AGENTS.md`, its docs and `.devflow/project.json`, whose `check`
 judges the work; write the tests first and watch them fail; one commit per task, locally on the
-branch checked out; never push, make a branch or touch the code host; install a missing tool and add
+branch checked out; before finishing, run the tests the card names and those it wrote, or for a fix
+those that failed, and the tests of the code it changed, never skipping, weakening or deleting a
+test to make it pass, but not the whole check, which the worker runs as soon as it finishes, a
+failure coming back as a fix, see "The worker's check runs once" in `docs/devflow-architecture.md`; never push, make a branch or touch the code host; install a missing tool and add
 it to `.devflow/Dockerfile`; no `Co-Authored-By` or "Generated with" lines; never ask, decide with
 its own recommendation and record each decision, asked as a plain question, marked `for_owner`
 where the owner would want a say; a card that contradicts itself or cannot be built is reported `stopped`; anything not the card
@@ -6047,8 +6076,8 @@ is, with no placeholders: ending a turn ends the run, so never end one while som
 still running or write that the work will continue later; one command may take at most 10 minutes,
 so what takes longer runs in the background with its output and exit code written to a file, and is
 waited for with foreground commands that each loop for up to about 9 minutes; and time left is no
-reason to report `stopped`. Every brief whose agent runs the check holds it once, word for word: the
-build, a card's fix, which is built from this template, a feature's fix, `feature-fixer.md`, and
+reason to report `stopped`. Every brief whose agent runs tests or the check holds it once, word for
+word: the build, a card's fix, which is built from this template, a feature's fix, `feature-fixer.md`, and
 the two conflicts, `conflict.md` and `card-conflict.md`, where it stands after "What to do" and the
 check it ends with. A card's fix brief also holds, for a round failed CI started, `### The CI that
 failed`, each failed job under its `F` label, see "The brief" under "Fixing". The reader, the reviewers and the setup run no check and do not hold it. See
@@ -6152,7 +6181,10 @@ in "Fixing".
 of `contracts/devflow/openapi.json`: `POST /devflow/api/fake/worker/run` with
 `{"project_id", "result"}`, `result` a result as above without `worker_id`, `branch` and
 `head_commit`; or `{"project_id", "keep_running": true}`, with no result needed, which takes the
-job and sends nothing back, as a worker still at it, answering `head_commit` null. Every job it
+job and sends nothing back, as a worker still at it, answering `head_commit` null; or
+`{"project_id", "quiet": true}`, with no result needed, which says hello, takes nothing and is left
+last heard from a minute past `RunStore.Silence` ago, answering `204`, so a test sees a worker gone
+quiet, a problem by `WorkerStates`, without waiting two minutes. Every job it
 takes, kept running or not, first posts the first three lines of its log through the same code the
 log route stores them with, a `system` line "Cloning <owner>/<name> at <base>", a `text` line and a
 `tool` line, so a run it ends has its log as a real worker's has. It says hello in the caller's project as `devflow-fake-worker` on the image expected,
@@ -6170,7 +6202,10 @@ caller does not have, and `422` for a result that breaks a rule, checked before 
 When the fake's git makes no commit, the job ends instead as a failure outside the card, "The
 fake's git made no commit on the job's branch", so the card is `queued` again, and it answers `503`. A fix it carries the same way, its commit on top of the card's branch, which
 also moves an open pull request from the branch to it, as a push would; with `"leave_no_commit":
-true` it makes none and names the commit it was handed, as an agent that changed nothing. A reading
+true` it makes none and names the commit it was handed, as an agent that changed nothing. A
+build's commit changes no file, unless `"changes"` gives it files by path with their text, which it
+writes, so a test stages a card whose change touches `.devflow/` and is checked on its own recipe,
+see "A card that changes `.devflow/`"; every other commit the fake makes changes none. A reading
 it ends with the prepared result, the reading as its `report`, changing nothing and naming no
 commit, and then posts the questions' comments and marks the stops, as the opening loop would.
 
@@ -6499,9 +6534,13 @@ failure whether it lay in the card, true for `failed_in_card`, `report_invalid`,
 `check_failed` and false for `failed_outside_card` and `lost`, null otherwise, `auth_method`,
 `tokens`, `input_tokens + cache_creation_input_tokens + output_tokens` by `Tokens.Of`, and
 `cache_reads`, beside them and never in them, each null when Claude gave none of their figures,
-`check`, `{"exit_code", "output", "own_recipe"}` or null when it did not run, `own_recipe` true
-when a trial ran it on a worker built from the head's own `.devflow/`, see "A card that changes
-`.devflow/`" under "The worker", and `result` `trying` while that trial runs,
+`check`, `{"exit_code", "output", "failures", "own_recipe", "trial"}` or null when it did not run,
+`own_recipe` true when a trial ran it on a worker built from the head's own `.devflow/`, see "A card
+that changes `.devflow/`" under "The worker", and `result` `trying` while that trial runs; once it
+ended, `trial` is `{"run_id", "state", "has_log"}`, `run_id` the trial's own run, whose log the
+route above reads, null when no worker was handed its check, and `exit_code` is null only then,
+when the trial never ran the check, its `output` what the trial stored; `trial` null for a check
+the run's own worker ran,
 `head_commit`, for a review the commit it reviewed, and `stderr_tail`, for a run that failed the
 last 50 lines of the stderr its worker sent, stored scrubbed as "A project's values" says, so
 nothing is scrubbed again here, empty when it sent none, and null for a run that succeeded or
@@ -6550,8 +6589,10 @@ being read or given up on is not among them, empty when there was none, see `Car
 `{"outside_schedule", "something_to_run", "on"}`, see "Run now anyway" under "Jobs", read in the
 same transaction, `something_to_run` false for a card of a feature, whose feature is run now
 instead. `report_run_id` is the run whose report `report` is, null with none, which names each of
-its decisions with its place in it, as a feature's decisions are named, see "A decision's page"
-under "The pages". A project or
+its decisions with its place in it. `owner_decisions` are its decisions for the owner from every
+report of its builds and fixes that succeeded, each as a card of "A feature's page" answers its
+`decisions`, with its `run_id` and `position`, so the card's page shows the same as its feature's,
+see "A decision's page" under "The pages". A project or
 card the caller does not have is `404` "No such card". It is `CardStory` and `CardEndpoints` in
 `src/DevFlow/Cards/`. The page is "A card's page" under "The pages"; a card in `owner_step` has the
 step's page, read from `GET /devflow/api/projects/{id}/steps/{number}` beside it, see "Your step"
@@ -6576,16 +6617,23 @@ one is opened; and `cards`, in position order, each `number`, `title`, `web_url`
 `reason` as the Cards route answers them, `fix_rounds`, 0 to 3, `tokens` by the one definition and
 `cache_reads`, summed over every run of the card, `screenshots`, as "A card's page" answers them, whose pictures
 are read through that card's `…/screenshots/{name}`, and `decisions`. A card's `decisions` are those
-its latest report marks for the owner, the report "A card's page" answers as `report`, so the two
-pages never disagree, in the report's order, each `run_id`, the run whose report it is,
-`position`, its place among that report's decisions from 0, `chosen`, `alternative`, `why`,
-`reviewer_view`, the reviewer's view of it in the newest review of the commit that run left,
+marked for the owner in any report of its builds and fixes that succeeded, by the rule the merge
+check reads, `DecisionStore.MarkedFrom`, so a fix whose report does not repeat the build's hides
+none, and "A card's page" answers the same as `owner_decisions`, so the two pages never disagree.
+The same choice, trimmed and compared without case, is one decision, placed where it first
+appeared, with the newest report's words: each `run_id`, the newest run whose report made it,
+`position`, its place among that report's decisions from 0, `question`, `chosen`, `alternative`,
+`why`, `reviewer_view`, the reviewer's view of it in the newest review of the commit that run left,
 matched by `chosen` as the merge check matches them, null with none, and `answer`,
-`{"answer", "answered_at"}` or null; `can_send_back`, whether the card can be sent back now, see
+`{"answer", "answered_at"}` or null, the answer that holds for it: a `fine` or `merged` given at
+any time the choice was made holds for every later time, a `sent_back` only up to the run it was
+given on, so the same choice made again after it is open again; `can_send_back`, whether the card can be sent back now, see
 "Send back" below; and `sent_back`, `{"times", "pull_request", "comments"}`, its last send back, how
 many times it was sent back, the pull request `{"number", "url"}` it had landed in and the owner's
-words, or null when it never was. A project or feature the caller does not have is `404` "No
-such feature". It is `FeatureStory` and `FeatureEndpoints` in `src/DevFlow/Features/`. It also
+words, or null when it never was; and `pull_request`, `{"number", "url"}`, its pull request, the one it
+landed in once it is done, which "Sent back #<n>" names, or null before it has one. A project or
+feature the caller does not have is `404` "No such
+feature". It is `FeatureStory` and `FeatureEndpoints` in `src/DevFlow/Features/`. It also
 answers `runs`, the feature's own runs, none of its cards', a conflict's among them, newest first,
 each as "A card's page" answers a run, a whole feature's review among them, and `tokens` and
 `cache_reads`, summed over them by the same definition, 0 before any; `reviews`, the reviews of the whole feature,
@@ -6623,17 +6671,19 @@ reads it every two seconds while a copy is under way.
 keeps the answer `fine`, "Keep the agent's choice" on the decision's page, to that decision, in one transaction with what it checks,
 and answers `{"answer", "answered_at"}`. Only a decision the page can show is answered: `run` a
 build or fix of a card of that feature, its report's decision at `position` marked for the owner,
-otherwise `404` "No such decision"; and that report still the card's latest, otherwise `409` "A
-newer report", so a page read before a newer run reads again rather than answering what the card no
-longer says. An answer is kept as first given, so answering again changes nothing and answers the
-one kept. Nothing is written to the code host. It is `DecisionAnswers` in `src/DevFlow/Features/`.
+otherwise `404` "No such decision"; and no newer report of the card making the same choice again,
+the run and position the page names it by, otherwise `409` "A newer report", so a page read before
+a newer run reads again rather than answering at a place the page no longer names it by. An answer
+is kept as first given, so answering again, or answering a choice made again that an earlier `fine`
+holds for, changes nothing and answers the one kept. Nothing is written to the code host. It is `DecisionAnswers` in `src/DevFlow/Features/`.
 
 **The table**, from `migrations/0028_decision_answers.sql`, guarded like every scoped table and
 following its project: `decision_answers`, `project_id`, `user_id`, `card_number`, `run_id`,
 referencing `runs` and deleted with it, `position`, `answer`, `fine`, `sent_back`, which
 "Sending a card back" gives, or `merged`, confirmed by merging, from
 `migrations/0034_feature_merge.sql`, see "Merging a feature", and `answered_at`, its primary key `(project_id, run_id, position)`,
-so a newer report's decisions are answered again. `migrations/0027_feature_page.sql` adds
+so an answer is kept per time a choice was made, and the page reads which holds, see the card's
+`decisions` above. `migrations/0027_feature_page.sql` adds
 `branch_watches.last_commit`, see "Watching branches", and `features.pull_request_url`, beside
 `pull_request_number`, both or neither, as a card's are.
 
@@ -6845,7 +6895,7 @@ other card it refuses as it does there,
 wait for. In this order:
   `404` "No such decision", as for `fine`; `422` for a comment missing, empty once trimmed
   or longer than 10,000 characters; `409` "A newer report"; `409` "This decision is answered", since
-  an answer is kept as first given; `409` "This card cannot be sent back now"; `409` without a usable
+  an answer is kept as first given, a `fine` to an earlier time the choice was made among them; `409` "This card cannot be sent back now"; `409` without a usable
   link; then GitHub is asked: `204` once posted, `409` "GitHub refused the comment" with its reason,
   and `503` when GitHub did not answer, after the project is read again, with no answer kept.
 - **The read.** Each read of the project reads the comments of the issue of every card that can be
@@ -7580,6 +7630,21 @@ open decision issues were opened with, only when it has one, and closes those no
 one leaves the list once the owner closes it on GitHub, or takes its label off; a list GitHub did
 not answer closes nothing that minute and fails nothing else of the read.
 
+**Answering one without opening GitHub**, `POST /devflow/api/decisions/{id}/answer`,
+`answerDecisionIssue` in `Acting/ActionEndpoints.cs`, by the `id` the list gives, with
+`{"comment"}`, does what the owner does by hand: it posts his comment, trimmed and with nothing
+added, or "Looked at it: the decision stands." when he gave none, on the decision's issue, then
+closes the issue, both as his linked GitHub account and never as the app, so GitHub stays the
+record and Dev flow keeps no answer of its own. Once GitHub has closed it the row is closed too,
+`DecisionStore.Answered`, so the decision leaves the list at once rather than on the next read. A
+fix is still a new card: answering sends nothing back. In order: `404` for a decision the caller
+does not have or whose issue is not opened; `422` for a comment over 10,000 characters; `409`
+"This decision is answered" when its issue is closed, as the last read or an earlier answer left
+it, so a second answer posts no second comment; `409` when GitHub is not linked or the link has
+expired; then GitHub is asked, `409` when it refuses the comment or the close, saying the comment
+was posted in the second case, and `503` when it did not answer, after the project is read again.
+It is at `everything`, so `devflow_answer` reaches it, see "Agents".
+
 **The tables**, from `migrations/0022_merge_check.sql`, `migrations/0023_decision_issues.sql` and
 `migrations/0026_landed_cards.sql`: `cards` gains `merge_check_due`, and `landing_told_for`, the pull
 request whose landing in its feature's branch its issue was told of, null until then, and from
@@ -7936,7 +8001,8 @@ and number, `{"project_id", "project_name", "owner", "number", "title", "web_url
 its page's `current` entry of `ci_failures`, each job's `answer` with it, which the item shows
 under the job as its page does, or null,
 `review` its latest, `{"verdict", "summary", "blocking", "commit"}` or null, and `unanswered` how
-many decisions its cards' latest reports marked for the owner have no answer, counted as its page
+many of the decisions its cards marked for the owner, in every report of their builds and fixes
+that succeeded, have no answer, counted as its page
 counts them, in the same transaction. Each is counted in `count`, in the nav's dot, `attention`,
 and in Home's `needs`, as every item is. The page shows its title, its state, why it
 waits, the review's verdict and summary, the decisions left to answer, "Open the feature", its page
@@ -8013,7 +8079,9 @@ data, word for word a card's with the feature in the card's place, the blocking 
 first where behaviour changes, or argue in `replies`, the nits when cheap, and each of his comments
 fenced as his input, each under its label, with one reply asked for each `B` and `C` label. One reply is asked for each `F` label too when there
 are any. The
-replies are checked as a card's fix's are, see "The replies are checked" under "Fixing".
+replies are checked as a card's fix's are, see "The replies are checked" under "Fixing". Its how to work runs the tests
+that failed, those it wrote and those of the code it changed, and leaves the whole check to the
+worker, as a build does, see "The brief" under "Jobs".
 
 **On the worker** it is carried as a card's fix, "The worker" says with what differences: pushed to
 the feature's branch, never forced, only once the agent succeeded with a `done` report and its
@@ -8146,10 +8214,20 @@ it. Its branch is no longer watched, since the watch reads only the branches of 
 `FeatureOutcomes.TellPending` in `OpeningLoop`, after readiness, reads the parent's sub-issues as the
 app and closes each direct sub-issue in the repository still open, as the app with a `Post` key,
 after the comment "Its feature, #<parent>, was merged into `<default>` in #<pull>, so this card is
-closed."; one of the owner's own steps, a sub-issue the read found carrying the project's
-`owner_task_label`, is left open, since it is his to do once the feature is merged, by
-`OwnerSteps`, and the feature's way to done shows it current. The branch is left to GitHub's own
-setting to delete.
+closed.". The owner's own steps are left open: a sub-issue carrying the project's
+`owner_task_label`, as GitHub lists it then or as the read stored it, matched without regard to
+case, gets neither the comment nor a closing, and stays as he left it. A step is his to do once the
+feature is merged, by `OwnerSteps`, and closing it for him would make a step he has not done look
+done. So it stays under "Needs you" and on Home, counted with everything else that needs him, with
+its feature, and in Needs you on the board, its feature's lane unfolded and kept past the 14 days,
+rather than among the merged feature's done cards; the feature's way to done shows it current. Its
+card in `owner_step` is kept, with what to do as its last read before the merge found it, while its
+issue is open under the closed parent, `CardStore.Store` by
+`ProjectIssues.StepsUnderClosedParents`, where any other card no longer found goes, so its page
+still says what to do. It is done when he closes it, by Mark as done or on GitHub: its card goes on
+the next read, it leaves what needs him, and the feature's page lists it done. It holds nothing back,
+since the feature is merged already, and Dev flow never reminds him of it. The branch is left to
+GitHub's own setting to delete.
 
 **A pull request closed without merging.** The read makes the feature `closed`, no reason, and its
 branch is no longer watched. On the next minute each card Dev flow keeps for the feature whose issue
@@ -8531,13 +8609,13 @@ owner, for the owner's own projects alone:
 | ------ | ----------------------------------------------------------------------------------------------- |
 | `read` | `GET /devflow/api/projects`, and under `/devflow/api/projects/{id}`: `/board`, `/cards`, `/cards/{number}`, `/features/{number}`, `/features/{number}/merge` (the merge's confirmation, not the merge), `/runs/{run}/log` (not `/log/events`), `/schedules`, `/workers` and `/settings`; `GET /devflow/api/waiting`, `/running` (not `/running/events`), `/usage`, `/status`, `/paused` and `/time-zone` |
 | `change` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/hold`, `/release`, `/review`, `/unreview` and `/priority`, each written on GitHub as the owner's linked account as from the page, and `POST /refresh`; `PUT /devflow/api/paused` and `PUT /devflow/api/projects/{id}/paused`, pausing and continuing |
-| `everything` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/start`, `/back_to_backlog` and `/done`; `POST` and `DELETE /cards/{number}/run-now` and `/features/{number}/run-now`; `POST /cards/{number}/run-again` and `/features/{number}/run-again`; `POST /cards/{number}/send-back`, `/features/{number}/send-back` and `/features/{number}/decisions/{run}/{position}/send-back`; `POST /features/{number}/decisions/{run}/{position}/fine`; `POST /cards/{number}/drop`; `POST /cards/{number}/merge` and `/features/{number}/merge`, each taking `head_commit`, the commit the owner was shown, and refused as from the page when the head has moved or what must pass has not; `POST /runs/{run}/stop` and `POST /stop-now`; `PUT /schedules`; and `PUT /run-settings`, the models and budgets alone, below. And `POST /devflow/api/cards/{id}/answers`. Each writes on GitHub, where it writes, as the owner's linked account, never as the app |
+| `everything` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/start`, `/back_to_backlog` and `/done`; `POST` and `DELETE /cards/{number}/run-now` and `/features/{number}/run-now`; `POST /cards/{number}/run-again` and `/features/{number}/run-again`; `POST /cards/{number}/send-back`, `/features/{number}/send-back` and `/features/{number}/decisions/{run}/{position}/send-back`; `POST /features/{number}/decisions/{run}/{position}/fine`; `POST /cards/{number}/drop`; `POST /cards/{number}/merge` and `/features/{number}/merge`, each taking `head_commit`, the commit the owner was shown, and refused as from the page when the head has moved or what must pass has not; `POST /runs/{run}/stop` and `POST /stop-now`; `PUT /schedules`; `PUT /run-settings`, the models and budgets alone, below; and `PUT /worker-memory`, the memory per worker. And `POST /devflow/api/cards/{id}/answers` and `POST /devflow/api/decisions/{id}/answer`, a merged card's decision answered on its issue. Each writes on GitHub, where it writes, as the owner's linked account, never as the app |
 
 Every other route names no level, so an agent token is no token there and gets `401`, as without
 one: every other change, `PUT /devflow/api/projects/{id}/settings`, the time zone and `POST …/resume`, which accepts commits on the
 default branch rather than continuing a pause, among them; the live streams; and what the owner
 never lets an agent near, the project's values, its setup, the GitHub link and the repositories to connect, connecting and disconnecting a
-project, the machines and their enrollment, placements, worker memory, the Claude login and the
+project, the machines and their enrollment, placements, the Claude login and the
 API key, the fake worker and the fake's addresses, the front page's display and the nav bar's
 attention. The worker and machine routes take only their own keys. A project's settings hold no
 secret: labels, logins, models, limits and switches, by name; a setting that ever held one would

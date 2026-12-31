@@ -74,6 +74,12 @@ public static class DevFlowApp
         // The clock decides when a link's state and a user's token expire; a test's comes first.
         builder.Services.TryAddSingleton(TimeProvider.System);
         AddCodeHost(builder.Services, settings);
+        // How long a browser test asked its account's display answers to be held, only in the
+        // fake mode, where PUT /devflow/api/fake/display-delay sets it.
+        if (settings.CodeHost == CodeHostMode.Fake)
+        {
+            builder.Services.TryAddSingleton(new FakeDisplayDelays());
+        }
 
         // snake_case on the wire, as review's, the brain's and canary's JSON is. A number is a JSON
         // number, never a string holding one, which the web defaults would accept.
@@ -115,7 +121,7 @@ public static class DevFlowApp
         // repository" in devflow/README.md.
         builder.Services.AddSingleton(provider => new ProjectStore(
             database, provider.GetRequiredService<UserTokens>(), provider.GetRequiredService<ICodeHost>(), provider.GetRequiredService<TimeProvider>(),
-            provider.GetRequiredService<ClaudeLogins>()));
+            provider.GetRequiredService<ClaudeLogins>(), provider.GetRequiredService<WorkerImage>()));
         // A project's settings, made with it. See "Cards" in devflow/README.md.
         builder.Services.AddSingleton(new ProjectSettingsStore(database));
         // Reading each project into the snapshot the pages read, the one seam that asks for a read,

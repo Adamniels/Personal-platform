@@ -15,9 +15,10 @@ namespace Agents.Tests;
 
 /// <summary>
 /// The Dev flow tools at change, pausing, holding, prioritising, marking for review and reading a
-/// project again, against Dev flow answered from memory: what each asks Dev flow, and the text it
-/// answers. Whether Dev flow takes the token at each route, and writes as the owner, is Dev flow's
-/// own test, <c>tests/DevFlow.Tests/AgentLevelTests.cs</c>.
+/// project again, and the two at everything the card #796 added to, answering a merged card's
+/// decision and changing the memory per worker, against Dev flow answered from memory: what each
+/// asks Dev flow, and the text it answers. Whether Dev flow takes the token at each route, and
+/// writes as the owner, is Dev flow's own test, <c>tests/DevFlow.Tests/AgentLevelTests.cs</c>.
 /// </summary>
 public sealed class DevflowChangeToolTests
 {
@@ -194,5 +195,131 @@ public sealed class DevflowChangeToolTests
         // A read that takes longer than a read is given is Dev flow not answering in time.
         devflow.Delay = sent => sent.Method == "GET" ? TimeSpan.FromSeconds(3) : TimeSpan.Zero;
         Assert.Contains("Dev flow did not answer in time", await Error(client, "devflow_board", new()), StringComparison.Ordinal);
+    }
+
+    private static readonly Guid DecisionId = Guid.Parse("0190a8f0-0000-7000-8000-0000000000b1");
+
+    /// <summary>Dev flow with one decision of a merged card waiting on its issue, #812, as
+    /// <c>GET /devflow/api/waiting</c> lists it, and each change answered 204.</summary>
+    private static FakeDevflow WithDecision()
+    {
+        var devflow = Accepting();
+        devflow.Routes["/devflow/api/waiting"] = new JsonObject
+        {
+            ["count"] = 1,
+            ["decisions"] = new JsonArray(new JsonObject
+            {
+                ["id"] = DecisionId.ToString(),
+                ["project_id"] = FakeDevflow.ProjectId.ToString(),
+                ["project_name"] = "Personal-platform",
+                ["owner"] = "Adamniels",
+                ["card_number"] = 20,
+                ["card_title"] = "Empty lists",
+                ["card_url"] = "https://github.com/Adamniels/Personal-platform/issues/20",
+                ["pull_request_number"] = 799,
+                ["pull_request_url"] = "https://github.com/Adamniels/Personal-platform/pull/799",
+                ["issue_number"] = 812,
+                ["issue_url"] = "https://github.com/Adamniels/Personal-platform/issues/812",
+                ["question"] = "Should every list say when it is empty?",
+                ["chosen"] = "Show it on every list",
+                ["alternative"] = "Only on habits",
+                ["why"] = "The lists look the same",
+                ["reviewer_view"] = null,
+                ["opened_at"] = "2026-12-30T10:00:00Z",
+            }),
+        };
+        return devflow;
+    }
+
+    [Fact]
+    public async Task Devflow_answer_answers_a_standalone_decision()
+    {
+        var devflow = WithDecision();
+        await using var agents = await Harness.Start(devflow: devflow);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Everything));
+
+        // devflow_waiting names the decision by the id devflow_answer takes.
+        var waiting = await Text(client, "devflow_waiting", new());
+        Assert.Contains($"Decision {DecisionId}", waiting, StringComparison.Ordinal);
+
+        // With his words: posted on its issue and closed, through Dev flow's route.
+        var answered = await Text(client, "devflow_answer", new() { ["decision"] = DecisionId.ToString(), ["comment"] = "Keep it on every list." });
+        Assert.Contains("Answered the decision on card #20 of Adamniels/Personal-platform", answered, StringComparison.Ordinal);
+        Assert.Contains("closed its issue #812", answered, StringComparison.Ordinal);
+        Assert.Contains("https://github.com/Adamniels/Personal-platform/issues/812", answered, StringComparison.Ordinal);
+
+        // Without words, the route posts that the decision stands.
+        Assert.Contains("the decision stands", await Text(client, "devflow_answer", new() { ["decision"] = DecisionId.ToString() }), StringComparison.Ordinal);
+
+        Assert.Equal(
+            [
+                ("POST", $"/devflow/api/decisions/{DecisionId}/answer", """{"comment":"Keep it on every list."}"""),
+                ("POST", $"/devflow/api/decisions/{DecisionId}/answer", "{}"),
+            ],
+            Changes(devflow));
+
+        // A decision not on the list is said so, and nothing is sent.
+        Assert.Contains("devflow_waiting", await Error(client, "devflow_answer", new() { ["decision"] = Guid.NewGuid().ToString() }), StringComparison.Ordinal);
+        Assert.Equal(2, Changes(devflow).Count);
+    }
+
+    /// <summary>Dev flow whose project's settings hold its memory per worker, changed by
+    /// <c>PUT …/worker-memory</c> as Dev flow changes it, with what <c>devflow_settings</c> reads
+    /// beside them.</summary>
+    private static FakeDevflow WithMemory()
+    {
+        var devflow = new FakeDevflow();
+        var settings = new JsonObject { ["model_reading"] = "opus", ["model_building"] = "opus", ["model_reviewing"] = "opus", ["worker_memory_gb"] = 2 };
+        devflow.Routes[FakeDevflow.Project("/settings")] = settings;
+        devflow.Routes[FakeDevflow.Project("/schedules")] = new JsonObject { ["runs_by"] = "always", ["time_zone"] = "Europe/Stockholm", ["schedules"] = new JsonArray() };
+        devflow.Routes[FakeDevflow.Project("/workers")] = new JsonObject { ["workers"] = new JsonArray(), ["slots"] = new JsonArray() };
+        devflow.Routes["/devflow/api/paused"] = new JsonObject { ["paused"] = false };
+        devflow.Routes["/devflow/api/status"] = new JsonObject { ["code_host"] = "github", ["github"] = new JsonObject { ["state"] = "linked", ["login"] = "Adamniels" } };
+        devflow.Answer = sent =>
+        {
+            if (sent.Method != "PUT" || sent.PathAndQuery != FakeDevflow.Project("/worker-memory"))
+            {
+                return null;
+            }
+
+            settings["worker_memory_gb"] = sent.Body!["worker_memory_gb"]!.DeepClone();
+            return FakeReview.Json(HttpStatusCode.OK, new JsonObject { ["worker_memory_gb"] = sent.Body["worker_memory_gb"]!.DeepClone() });
+        };
+        return devflow;
+    }
+
+    [Fact]
+    public async Task Devflow_change_settings_changes_the_memory_per_worker()
+    {
+        var devflow = WithMemory();
+        await using var agents = await Harness.Start(devflow: devflow);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Everything));
+
+        var changed = await Text(client, "devflow_change_settings", new() { ["memory"] = 6 });
+        Assert.Contains("- Memory per worker: 2 GB to 6 GB.", changed, StringComparison.Ordinal);
+        Assert.Contains($"{Origin}/devflow/projects/{FakeDevflow.ProjectId}/settings", changed, StringComparison.Ordinal);
+
+        // Through worker-memory alone: no other setting is sent.
+        Assert.Equal([("PUT", FakeDevflow.Project("/worker-memory"), """{"worker_memory_gb":6}""")], Changes(devflow));
+
+        // And devflow_settings shows it.
+        Assert.Contains("Memory per worker: 6 GB.", await Text(client, "devflow_settings", new()), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(17)]
+    [InlineData(-2)]
+    public async Task Devflow_change_settings_refuses_memory_outside_1_to_16(int memory)
+    {
+        var devflow = WithMemory();
+        await using var agents = await Harness.Start(devflow: devflow);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Everything));
+
+        var error = await Error(client, "devflow_change_settings", new() { ["memory"] = memory, ["building"] = "sonnet" });
+        Assert.Contains("memory is 1 to 16 whole gigabytes", error, StringComparison.Ordinal);
+
+        // Refused before Dev flow is asked anything.
+        Assert.Empty(Changes(devflow));
     }
 }

@@ -4,6 +4,7 @@ using DevFlow.ClaudeLogin;
 using DevFlow.CodeHost;
 using DevFlow.Jobs;
 using DevFlow.Link;
+using DevFlow.Settings;
 using DevFlow.Setup;
 using DevFlow.Stops;
 using DevFlow.Watching;
@@ -91,7 +92,7 @@ public abstract record ProjectOutcome<T>
 /// door as the user, and listing answers each project with its summary, from
 /// <paramref name="logins"/> as the workers list and the setup route answer them. See "Connecting a repository" in devflow/README.md.
 /// </summary>
-public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost host, TimeProvider time, ClaudeLogins logins)
+public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost host, TimeProvider time, ClaudeLogins logins, WorkerImage image)
 {
     /// <summary>The installations the person can reach, each with its repositories, sorted by
     /// account and by owner and name, each marked when it is already a project; and where to
@@ -191,18 +192,22 @@ public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost h
     /// one query each in one transaction. <c>held</c> is the workers list's, the pauses, the project's
     /// hold and then the user's Claude login for a project on the subscription, and <c>cannot_run</c> its too; setting up is
     /// <see cref="SetupStore.Of"/>, asked only for a project not registered, since its values step
-    /// is worked out from the newest setup report in C#. See "Projects" in
+    /// is worked out from the newest setup report in C#; and the workers are counted by their states,
+    /// <see cref="WorkerStates.CountedFor"/>. See "Projects" in
     /// devflow/docs/devflow-architecture.md.
     /// </summary>
     public async Task<IReadOnlyList<ListedProject>> List(Guid userId, CancellationToken cancellationToken)
     {
+        // Each worker's state by the one rule Home and the Workers tab read, read at once in its
+        // own transaction.
+        var now = time.GetUtcNow();
+        var states = WorkerStates.CountedFor(database, userId, image.Name, now, cancellationToken);
         var (projects, cards, features) = await database.InUserTransaction(userId, async transaction =>
         {
             var projects = await transaction.Connection!.QueryAsync<Row>(new CommandDefinition(
                 $"""
                 SELECT p.id AS Id, p.installation_id AS InstallationId, p.repository_id AS RepositoryId, p.owner AS Owner, p.name AS Name, p.created_at AS CreatedAt,
                        (SELECT count(*)::int FROM workers w WHERE w.project_id = p.id) AS Workers,
-                       (SELECT max(w.last_seen_at) FROM workers w WHERE w.project_id = p.id) AS LastSeenAt,
                        coalesce({Jobs.Pauses.PauseSql}, {WatchStore.HoldSql}) AS Held,
                        p.paused_at AS PausedAt,
                        {ProjectWaits.CannotRunReasonSql} AS CannotRunReason,
@@ -213,7 +218,7 @@ public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost h
                 FROM projects p
                 ORDER BY lower(p.owner), lower(p.name), p.id
                 """,
-                new { watchedSince = time.GetUtcNow() - BranchWatch.UnwatchedAfter, now = time.GetUtcNow() },
+                new { watchedSince = now - BranchWatch.UnwatchedAfter, now },
                 transaction,
                 cancellationToken: cancellationToken));
             var cards = await transaction.Connection!.QueryAsync<CountsRow>(new CommandDefinition(
@@ -253,6 +258,7 @@ public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost h
             return (projects.ToList(), cards.ToDictionary(row => row.ProjectId), features.ToDictionary(row => row.ProjectId));
         }, cancellationToken);
 
+        var workerStates = await states;
         // Asked once, and only when a project whose jobs carry the subscription has no hold of its
         // own that already says why.
         ClaudeLoginStatus? login = null;
@@ -277,9 +283,12 @@ public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost h
             var feature = features.TryGetValue(row.Id, out var open)
                 ? new FeatureProgress(open.Number, open.Title, open.Landed, open.Total)
                 : null;
+            var (online, working, problems) = workerStates.GetValueOrDefault(row.Id);
             var workers = new WorkersHealth(
                 row.Workers,
-                row.LastSeenAt is { } seen ? GitHubLink.Utc(seen) : null,
+                online,
+                working,
+                problems,
                 row.Held ?? (login is null ? null : Dispatcher.HeldFor(login, row.RunsOn, row.Limited)),
                 row.CannotRunReason is { } reason ? ProjectWaits.CannotRun(row.Name, reason) : null);
             listed.Add(new ListedProject(row.Id, row.InstallationId, row.RepositoryId, row.Owner, row.Name, GitHubLink.Utc(row.CreatedAt),
@@ -315,7 +324,7 @@ public sealed class ProjectStore(UserDb database, UserTokens tokens, ICodeHost h
     };
 
     private sealed record Row(Guid Id, long InstallationId, long RepositoryId, string Owner, string Name, DateTime CreatedAt,
-        int Workers, DateTime? LastSeenAt, string? Held, DateTime? PausedAt, string? CannotRunReason, bool Registered, DateTime? LastReadAt, string RunsOn, bool Limited);
+        int Workers, string? Held, DateTime? PausedAt, string? CannotRunReason, bool Registered, DateTime? LastReadAt, string RunsOn, bool Limited);
 
     private sealed record CountsRow(Guid ProjectId, int NeedsYou, int InProgress, int Queued, int Done);
 
