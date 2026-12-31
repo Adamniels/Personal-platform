@@ -181,10 +181,16 @@ EOF
     *) fail "logging in as $user answered $got, not 303 with the access cookie" ;;
   esac
   current=test_the_account_is_made_only_with_DEVFLOW_set
-  case "$got" in
-    "303 "*) pass "with DEVFLOW=1 the account is made" ;;
-    *) fail "with DEVFLOW=1 there is no account $user" ;;
-  esac
+  # The start made the account itself, before the seed ran: the seed is given it, never makes it.
+  made="$(grep -n "^== the account $user is made$" "$work/copy.log" | head -n 1 | cut -d: -f1)"
+  seeded="$(grep -n '^== demo/seed$' "$work/copy.log" | head -n 1 | cut -d: -f1)"
+  if [ -z "$made" ]; then
+    fail "with DEVFLOW=1 the start's log never says it made the account $user"
+  elif [ -n "$seeded" ] && [ "$made" -gt "$seeded" ]; then
+    fail "with DEVFLOW=1 the account was made only after demo/seed ran"
+  else
+    pass "with DEVFLOW=1 the start makes the account $user before the seed runs"
+  fi
 
   current=test_dev_flow_in_a_copy_is_the_fake_one
   cookie="$(sed -n -E 's/^[Ss]et-[Cc]ookie: (__Host-access=[^;]+).*/\1/p' "$work/headers" | tr -d '\r')"
@@ -272,6 +278,9 @@ if start_platform "$work/before.log"; then
   fi
 
   current=test_the_account_is_made_only_with_DEVFLOW_set
+  if grep -q '^== the account ' "$work/before.log"; then
+    fail "without DEVFLOW=1 the start's log says it made an account"
+  fi
   got="$(log_in http://localhost:8000 http://localhost:8000)"
   case "$got" in
     "303 "*) fail "without DEVFLOW=1 there is an account $user" ;;
