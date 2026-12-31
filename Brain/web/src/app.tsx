@@ -3,7 +3,6 @@ import { useEffect } from "react";
 import { Activity } from "./activity/activity";
 import { useMenuLinks, usePathname } from "./address";
 import styles from "./app.module.css";
-import { Ask } from "./ask/ask";
 import { History } from "./history/history";
 import { Knowledge } from "./knowledge/knowledge";
 import { MemoryHeader, TITLE_ID } from "./page-header";
@@ -74,7 +73,6 @@ function SectionView({ section }: { section: Section }) {
 	if (section.key === "rules") return <Rules />;
 	if (section.key === "knowledge") return <Knowledge />;
 	if (section.key === "history") return <History />;
-	if (section.key === "ask") return <Ask />;
 	if (section.key === "activity") return <Activity />;
 	return (
 		<EmptyState

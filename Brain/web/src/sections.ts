@@ -22,7 +22,6 @@ export const SECTIONS: readonly Section[] = [
 		pages: true,
 	},
 	{ key: "history", label: "History", path: "/brain/history", pages: true },
-	{ key: "ask", label: "Ask", path: "/brain/ask" },
 	{
 		key: "activity",
 		label: "Activity",

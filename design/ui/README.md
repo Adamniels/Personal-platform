@@ -95,7 +95,7 @@ included, and each follows its entry in section 4 of `DESIGN.md`.
   does. An option holds text alone, so it shows the text of the tab's label and drops any markup
   in it. Give every `Tab` its `TabPanel`, since each tab names its panel. A part's pages are not
   tabs: the menu is the way between them, and each page starts with a `PageHeader`. `Tabs` stays
-  for what one page switches within itself, as Ask in Memory does.
+  for what one page switches within itself, as Activity's who filter in Memory does.
 - `PageHeader`: how every page starts, "Page header" in section 2 of `DESIGN.md`. From the top:
   `path`, the pages above this one as `{ label, href }` links, left out on a page of the menu,
   drawn as a `nav` named "Where you are" with "/" between them and `here`, the current page, last
