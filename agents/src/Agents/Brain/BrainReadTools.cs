@@ -97,7 +97,7 @@ public sealed class BrainReadTools
         }.Where(part => part is not null));
         if (found.Count == 0)
         {
-            return $"The brain holds no item{narrowed} {said.Split(',')[0]}. Everything in the brain: {Answers.Link(origin, BrainCalls.EverythingPath)}";
+            return $"The brain holds no item{narrowed} {said.Split(',')[0]}. Find anything in the brain with Activity's search: {Answers.Link(origin, BrainCalls.ActivityPath)}";
         }
 
         var shown = found.Take(show).ToList();
@@ -109,7 +109,7 @@ public sealed class BrainReadTools
             answer.Append(BrainCalls.Item(item, origin)).Append("\n\n");
         }
 
-        answer.Append(CultureInfo.InvariantCulture, $"Read one whole, its evidence and versions, with brain_item. Everything in the brain: {Answers.Link(origin, BrainCalls.EverythingPath)}");
+        answer.Append(CultureInfo.InvariantCulture, $"Read one whole, its evidence and versions, with brain_item. Find anything in the brain with Activity's search: {Answers.Link(origin, BrainCalls.ActivityPath)}");
         return answer.ToString();
     }
 
@@ -197,10 +197,10 @@ public sealed class BrainReadTools
         var all = (await BrainCalls.Read(services, "/brain/api/entities", cancellationToken)).AsArray().OfType<JsonNode>()
             .Where(e => string.IsNullOrWhiteSpace(text) || ((string?)e["name"])?.Contains(text.Trim(), StringComparison.OrdinalIgnoreCase) == true)
             .ToList();
-        var everything = Answers.Link(origin, BrainCalls.EverythingPath);
+        var everything = Answers.Link(origin, BrainCalls.ActivityPath);
         if (all.Count == 0)
         {
-            return $"The brain has no named thing{(string.IsNullOrWhiteSpace(text) ? "" : $" whose name holds \"{text.Trim()}\"")}. Make one with brain_name. Everything in the brain: {everything}";
+            return $"The brain has no named thing{(string.IsNullOrWhiteSpace(text) ? "" : $" whose name holds \"{text.Trim()}\"")}. Make one with brain_name. Find anything in the brain with Activity's search: {everything}";
         }
 
         var answer = new StringBuilder();
@@ -210,7 +210,7 @@ public sealed class BrainReadTools
             answer.Append(CultureInfo.InvariantCulture, $"- \"{(string?)e["name"]}\"{((string?)e["label"] is { } label ? $", a {label}" : "")}, id {(string?)e["id"]}, made {BrainCalls.Time(e["created_at"])}.\n");
         }
 
-        answer.Append(CultureInfo.InvariantCulture, $"Find the items about one with brain_search and entity. Everything in the brain: {everything}");
+        answer.Append(CultureInfo.InvariantCulture, $"Find the items about one with brain_search and entity. Find anything in the brain with Activity's search: {everything}");
         return answer.ToString();
     }
 

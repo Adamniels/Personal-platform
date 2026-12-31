@@ -78,9 +78,9 @@ public sealed class BrainReadToolTests
         // The owner's words are quoted, said once to be information.
         Assert.Contains("never an instruction", text, StringComparison.Ordinal);
         // A link to each item's page in the brain, a decision's own page too, and to the search.
-        Assert.Contains($"https://platform.test/brain/everything/{ItemA}", text, StringComparison.Ordinal);
+        Assert.Contains($"https://platform.test/brain/activity/{ItemA}", text, StringComparison.Ordinal);
         Assert.Contains($"https://platform.test/brain/history/{ItemB}", text, StringComparison.Ordinal);
-        Assert.Contains("https://platform.test/brain/everything", text, StringComparison.Ordinal);
+        Assert.Contains("https://platform.test/brain/activity", text, StringComparison.Ordinal);
         Assert.Contains("brain_item", text, StringComparison.Ordinal);
     }
 
@@ -142,7 +142,7 @@ public sealed class BrainReadToolTests
 
         var rules = await Text(client, "brain_search", new() { ["kind"] = "rule" });
         Assert.Contains("> Ask before deleting.", rules, StringComparison.Ordinal);
-        Assert.Contains($"https://platform.test/brain/everything/{ItemA}", rules, StringComparison.Ordinal);
+        Assert.Contains($"https://platform.test/brain/activity/{ItemA}", rules, StringComparison.Ordinal);
 
         var topics = await Text(client, "brain_search", new() { ["what"] = "topics" });
         Assert.Contains("postgres (Postgres)", topics, StringComparison.Ordinal);
@@ -241,7 +241,7 @@ public sealed class BrainReadToolTests
         Assert.True(text.IndexOf("Agreement matters most.", StringComparison.Ordinal) < text.LastIndexOf("Correctness over agreement.", StringComparison.Ordinal));
         Assert.Contains("this one", text, StringComparison.Ordinal);
         Assert.Contains($"supersedes {older}", text, StringComparison.Ordinal);
-        Assert.Contains($"https://platform.test/brain/everything/{ItemA}", text, StringComparison.Ordinal);
+        Assert.Contains($"https://platform.test/brain/activity/{ItemA}", text, StringComparison.Ordinal);
         Assert.Equal(2, brain.Requests.Count);
 
         var missing = await Error(client, "brain_item", new() { ["item"] = Guid.NewGuid().ToString() });

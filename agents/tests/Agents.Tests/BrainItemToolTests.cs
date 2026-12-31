@@ -34,6 +34,49 @@ public sealed class BrainItemToolTests
     }
 
     [Fact]
+    public async Task AnEntrysLinkIsUnderActivity()
+    {
+        // An entry's page is under Activity, /brain/activity/<id>, and the way to find anything is
+        // Activity's search: no answer links to Everything, which is no longer a page.
+        var found = FakeBrain.Item(ItemId, "rule", "Keep answers short.");
+        found.Remove("topics");
+        found.Remove("entities");
+        found["subjects"] = new JsonObject { ["topics"] = new JsonArray(), ["entities"] = new JsonArray() };
+        found["last_supported_at"] = "2026-12-20T10:00:00Z";
+        found["stale"] = false;
+        found["evidence"] = new JsonArray();
+        found["excerpt"] = "Keep <mark>answers</mark> short.";
+        var brain = new FakeBrain();
+        brain.Answer = sent => (sent.Method, sent.PathAndQuery) switch
+        {
+            ("GET", "/brain/api/search?q=answers&limit=20") => FakeBrain.Json(HttpStatusCode.OK, new JsonArray(found)),
+            ("GET", "/brain/api/search?q=zeppelin&limit=20") => FakeBrain.Json(HttpStatusCode.OK, new JsonArray()),
+            ("GET", "/brain/api/entities") => FakeBrain.Json(HttpStatusCode.OK, new JsonArray()),
+            ("POST", "/brain/api/items") => FakeBrain.Json(HttpStatusCode.Created, Marked(NewerId, "rule", "Answer in English.")),
+            _ => null,
+        };
+        await using var agents = await Harness.Start(brain: brain);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Everything, keyId: KeyId));
+
+        var searched = await ReviewToolCall.Text(client, "brain_search", new() { ["text"] = "answers" });
+        var none = await ReviewToolCall.Text(client, "brain_search", new() { ["text"] = "zeppelin" });
+        var named = await ReviewToolCall.Text(client, "brain_search", new() { ["what"] = "entities" });
+        var added = await ReviewToolCall.Text(client, "brain_change_item", new() { ["action"] = "add", ["kind"] = "rule", ["text"] = "Answer in English." });
+
+        Assert.Contains($"https://platform.test/brain/activity/{ItemId}", searched, StringComparison.Ordinal);
+        Assert.Contains($"https://platform.test/brain/activity/{NewerId}", added, StringComparison.Ordinal);
+        foreach (var answer in new[] { searched, none, named })
+        {
+            Assert.Contains("https://platform.test/brain/activity", answer, StringComparison.Ordinal);
+        }
+
+        foreach (var answer in new[] { searched, none, named, added })
+        {
+            Assert.DoesNotContain("/brain/everything", answer, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task Brain_change_item_carries_requires_user_interaction()
     {
         await using var agents = await Harness.Start(brain: new FakeBrain());
@@ -88,7 +131,7 @@ public sealed class BrainItemToolTests
         Assert.Equal(new JsonObject { ["kind"] = "rule", ["content"] = Stored }.ToJsonString(), sent.Body!.ToJsonString());
         Assert.Contains("through an agent", added, StringComparison.Ordinal);
         Assert.Contains(KeyId.ToString(), added, StringComparison.Ordinal);
-        Assert.Contains($"https://platform.test/brain/everything/{ItemId}", added, StringComparison.Ordinal);
+        Assert.Contains($"https://platform.test/brain/activity/{ItemId}", added, StringComparison.Ordinal);
 
         // An edit reads the item's kind and sends the new text as given.
         var edited = await ReviewToolCall.Text(client, "brain_change_item", new() { ["action"] = "edit", ["item"] = ItemId.ToString(), ["text"] = Edited });
