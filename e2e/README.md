@@ -108,6 +108,13 @@ uv run pytest --part 2/4
   standard input to it, to a temporary file renamed over it as the backup job does. `check.sh` sets
   both to a `docker compose ... exec -T backup`; without them a test that needs the file fails
   saying so. No test helper is in the backup image.
+- `release_files` is a function: `release_files(files)` writes the release program's files that
+  Settings › Release reads, `available`, `status` and `history`, from a dictionary of each name and
+  its text, each by renaming a temporary file into place as the program does, and removes those the
+  dictionary leaves out; what the folder held is put back after the test. The folder is the one the
+  core reads as `CORE_RELEASES_DIR`, named here by `E2E_RELEASES_DIR`, which every stack the suite
+  runs against sets, see "The test stack's releases folder"; without it a test that needs the
+  folder fails saying so. A test that uses it is marked `serial`, since the folder is the stack's.
 - `devflow_world` is a function: `devflow_world(world)` replaces Dev flow's fake code host's world
   for the account the page is logged in as, by a `PUT /devflow/api/fake/world` through the page's
   own session, with the platform's origin, so it lands in this test's account and no other. Call it
@@ -208,16 +215,30 @@ needs a feature shown as not reached does not rely on the deadline: it makes the
 answer at all, and the deadline itself is the core's own tests'. See "What a feature exposes for the
 front page" in `Core/docs/core-architecture.md`.
 
+## The test stack's releases folder
+
+Settings › Release reads the files the release program writes in a folder shared with the core,
+`CORE_RELEASES_DIR`, which the plain dev stack leaves unset, so the page says it is not set up. The
+stacks the suite runs against each set it to a folder of their own and give the suite the same path
+as `E2E_RELEASES_DIR`, so a test can put the page in the state it is about with `release_files`:
+Dev flow's check and `gate.sh` a folder in their logs, which `gate.sh --start-platform` prints,
+CI's `e2e` job one under the runner's temporary folder, and `infra/hosted/check.sh` the one it
+mounts into the hosted core as `/releases`. A run by hand against a stack started otherwise
+exports both before starting the core. See "The release page" in `Core/docs/core-architecture.md`.
+
 ## Against the hosted copy
 
 `bash infra/hosted/check.sh`, from the repository root, starts a throwaway hosted copy, runs one
 `backup now` in it, and runs, from this folder, with `<exec>` standing for
-`docker compose -p hostedcheck --env-file <its env file> -f infra/hosted/compose.yaml exec -T`:
+`docker compose -p hostedcheck --env-file <its env file> -f infra/hosted/compose.yaml exec -T`, and
+`<its releases folder>` for the folder under its temporary one that it mounts into the core as
+`/releases`:
 
 ```zsh
 E2E_CORE_COMMAND="<exec> core platform_core" \
   E2E_BACKUP_STATUS_READ="<exec> backup cat /status/backup.json" \
   E2E_BACKUP_STATUS_WRITE="<exec> backup sh -c 'cat > /status/backup.json.tmp && mv /status/backup.json.tmp /status/backup.json'" \
+  E2E_RELEASES_DIR=<its releases folder> \
   uv run pytest --base-url https://platform.test:9443 -m "not dev_stack_only"
 ```
 

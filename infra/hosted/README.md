@@ -335,6 +335,18 @@ file:
 
 Times are UTC, as `2026-12-31T10:00:00Z`.
 
+**The folder in the core.** `compose.yaml` mounts the folder into the `core` service at
+`/releases`, read and write, and into no other service, and sets `CORE_RELEASES_DIR=/releases`,
+from which Settings › Release reads `available`, `status` and `history` each time it is opened,
+see "The release page" in `Core/docs/core-architecture.md`. The folder on the Mac mini is
+`${HOME}/platform-releases`, the one the install makes, unless `PLATFORM_RELEASES_HOST_DIR` in
+`.env` names another; `check.sh` sets it to a folder under its own temporary one, open to every
+user since the core's user in the container is not the host's, and hands that folder to the suite
+as `E2E_RELEASES_DIR`, so a hosted check never writes a request the real program would run. A
+folder that does not exist when the copy starts is made by Docker, which on Linux makes it root's,
+hence `check.sh` making its own first. Without the setting, as in development, the page says
+releasing from it is not set up.
+
 **What a start does.** The program starts when `request` changes and every 60 seconds, and its log
 says which. Each start:
 

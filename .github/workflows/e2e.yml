@@ -90,15 +90,20 @@ jobs:
       # The front page waits 3000 ms for each feature's display data on this
       # stack, not the product's 500, so a busy runner answering late does
       # not fail a test of what Home shows. See "What a feature exposes for
-      # the front page" in Core/docs/core-architecture.md.
+      # the front page" in Core/docs/core-architecture.md. The core reads
+      # Settings › Release from a folder of this run's own, which the suite
+      # writes the release program's files in, as E2E_RELEASES_DIR below;
+      # see "The release page" there.
       - name: Write Core/.env
         working-directory: Core
         run: |
+          mkdir -p "$RUNNER_TEMP/releases"
           {
             echo CORE_LISTEN_ADDR=0.0.0.0:8080
             echo CORE_PUBLIC_ORIGIN=https://platform.test
             echo "CORE_APP_DATABASE_URL=$CORE_APP_DATABASE_URL"
             echo CORE_DISPLAY_DEADLINE_MS=3000
+            echo "CORE_RELEASES_DIR=$RUNNER_TEMP/releases"
           } > .env
           cargo run --locked -q -- keygen >> .env
 
@@ -213,6 +218,7 @@ jobs:
         env:
           TESTS: ${{ inputs.tests || 'all' }}
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          E2E_RELEASES_DIR: ${{ runner.temp }}/releases
         run: |
           set -euf
           files=""

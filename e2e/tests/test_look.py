@@ -84,6 +84,7 @@ PAGES = [
         "change password", "/settings/password", True, heading("Change your password")
     ),
     Entry("agent keys", "/settings/agents", True, heading("Agent keys")),
+    Entry("release", "/settings/release", True, heading("Release")),
     Entry("log out", "/auth/logout", True, heading("Log out")),
     Entry("canary", "/canary", True, heading("Canary")),
     Entry(

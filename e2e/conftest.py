@@ -221,6 +221,61 @@ def backup_status() -> Iterator[Callable[[dict], None]]:
     _run(write, REPOSITORY, stdin=original)
 
 
+RELEASE_FILES = ("available", "status", "history")
+
+
+def releases_dir(environ: Mapping[str, str]) -> Path:
+    """The folder the core reads Settings › Release from, CORE_RELEASES_DIR,
+    as this machine sees it: E2E_RELEASES_DIR, which the stacks the suite
+    runs against set, Dev flow's check, CI's e2e job, gate.sh and
+    infra/hosted/check.sh. Without it a test that needs the folder fails
+    saying so. Set but empty counts as unset."""
+    configured = environ.get("E2E_RELEASES_DIR", "")
+    if not configured.strip():
+        pytest.fail(
+            "E2E_RELEASES_DIR is not set: this test needs the core's releases "
+            "folder, CORE_RELEASES_DIR, which the suite's stacks give it; see "
+            "e2e/README.md",
+            pytrace=False,
+        )
+    return Path(configured)
+
+
+@pytest.fixture
+def release_files() -> Iterator[Callable[[dict[str, str]], None]]:
+    """A function that writes the release program's files the page reads,
+    such as {"available": "...", "status": "..."}, each by renaming a
+    temporary file into place as the program does, and removes those the
+    dictionary leaves out. What the folder held is put back after the test,
+    which is marked serial, since the folder is the stack's, not an
+    account's."""
+    folder = releases_dir(os.environ)
+    original = {
+        name: (folder / name).read_bytes()
+        for name in RELEASE_FILES
+        if (folder / name).is_file()
+    }
+
+    def put(name: str, content: bytes | None) -> None:
+        path = folder / name
+        if content is None:
+            path.unlink(missing_ok=True)
+            return
+        temporary = folder / f".tmp.{name}.{uuid.uuid4().hex}"
+        temporary.write_bytes(content)
+        temporary.chmod(0o644)
+        temporary.replace(path)
+
+    def write(files: dict[str, str]) -> None:
+        for name in RELEASE_FILES:
+            text = files.get(name)
+            put(name, None if text is None else text.encode())
+
+    yield write
+    for name in RELEASE_FILES:
+        put(name, original.get(name))
+
+
 @pytest.fixture(params=list(VIEWPORTS), ids=lambda name: name)
 def viewport(request, page) -> str:
     """Runs the test once per viewport and sizes the page to it."""

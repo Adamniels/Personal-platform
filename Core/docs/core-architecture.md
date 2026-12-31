@@ -714,8 +714,8 @@ email, then rows to `/settings/password`, to `/settings/agents`, the theme butto
 `/auth/logout`, each an inset row pressed whole; the theme button is `<platform-theme>` from
 `/design/nav.js`, the code the menu's own button runs, so there is one implementation. System has
 the backup line, from `templates/backup_line.html`, the one file the front page includes too, so
-both say it the same way, and "Login check (Canary)", a link to `/canary`: the page never calls
-Canary. Like every core page it needs a user's session and names no level, so an agent token never
+both say it the same way, the row "Release" to Settings › Release, see "The release page" below,
+and "Login check (Canary)", a link to `/canary`: the page never calls Canary. Like every core page it needs a user's session and names no level, so an agent token never
 opens it. `/settings/password` and `/settings/agents` carry `current="settings"`, so the menu marks
 Settings on them, and start with the path PageHeader draws, "Settings / Change password" and
 "Settings / Agent keys", Settings a link back, from `templates/settings_path.html` in the
@@ -900,6 +900,46 @@ would need it to listen, and to be up when the page loads. A table would give th
 write grant on a database it should only read, and put the record of whether backups work inside
 the thing being backed up. A file in a volume the job writes and the core only reads keeps each
 side to what it already does, and says the truth even when Postgres is the thing that is down.
+
+## The release page
+
+Settings › Release, `/settings/release`, is where the owner sees what runs on the hosted copy and
+what a release would bring, `src/release_page.rs` and `templates/release.html`, reached from the
+row "Release", "Put a new version of the platform into use", in the settings page's System card.
+It never talks to GitHub or to the release program: it reads what the program last wrote in the
+folder they share, see "Releasing from a page" in `infra/hosted/README.md` for the program and its
+files. Top to bottom: **Running**, the running commit's first 12 characters in the mono font, when
+it was released and the previous release; **New on main**, the newest `main` and each merge since
+what runs, its subject and its commit, or "Nothing new since the running release"; **Last
+release**, its state as a status label, released in Done's look, running in Running's, rolled back
+in Needs you's and failed in Failed's, each with its own word, then its commit, when it started and
+ended, and its message, or "No release has run from this page yet." while there is no `status`;
+then when `main` was last checked. Each time is relative, with the exact time in UTC in its
+`title`, as the backup line's. Releasing is not on it yet. Like every core page under Settings it
+needs a user's session and names no level, so an agent token never opens it, carries
+`current="settings"`, and starts with the path "Settings / Release".
+
+**What it reads.** `CORE_RELEASES_DIR`, an absolute path, is the folder; the hosted compose file
+mounts the Mac mini's `~/platform-releases` into the core alone at `/releases` and sets it there.
+Unset, as on the laptop, the page says "Releasing from this page is not set up on this copy." and
+reads nothing; a relative path stops startup naming the setting. The browser tests' stacks set it
+to a folder of their own, see "The test stack's releases folder" in `e2e/README.md`. Each time the
+page is asked for, `releases::read` in `src/releases.rs` reads `available`, `status` and `history`
+once each, at most 64 KiB of each, `history` its last 64 KiB since it only grows, and only a
+regular file, so a pipe or a folder at the path is never waited on. Each line is a key and its
+value after the first space: a key the core does not know is ignored, a value that is missing or
+does not read, a commit that is not 40 lowercase hex or a time that is not RFC 3339, is "not
+known", and a line the limit cuts is left out. A file that is missing, cannot be read, or holds no
+line the core knows is not known as a whole; with neither `available` nor `status` known the page
+says "The release program has not written anything yet. Is it installed?" When the running
+release was made is the newest `released` line of `history` for it, or the end of `status` when
+that release is the one running. Reading never fails the page, the stance of the backup line
+above.
+
+**Files, not a call**, for the reason the feature gives: the program runs outside Docker, as the
+owner's user, and anything that let a container call it would let whoever gets into a container
+reach the computer. The core and the program each write only their own files, each by renaming
+a temporary one into place, so neither reads half a file.
 
 
 ---
