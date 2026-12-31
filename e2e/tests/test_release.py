@@ -1,7 +1,8 @@
 """Settings › Release, the core's /settings/release: what runs on the hosted
 copy, what is new on main since, and how the last release went, from the
 files the release program writes in the folder it shares with the core. See
-"The release page" in Core/docs/core-architecture.md."""
+"The release page" in Core/docs/core-architecture.md. Releasing writes
+`request` there, which the suite reads in its own folder, never the real one."""
 
 import re
 from datetime import UTC, datetime, timedelta
@@ -9,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from playwright.sync_api import Page, expect
 
-from conftest import capture, register_and_log_in
+from conftest import capture, log_in, register, register_and_log_in, release_request
 from conftest import open_settings as open_from_menu
 from look import assert_nothing_scrolls_sideways
 
@@ -94,3 +95,80 @@ def test_the_release_page_shows_what_is_new(
     assert_nothing_scrolls_sideways(page)
     page.evaluate("document.fonts.ready.then(() => null)")
     capture(page, "release-page")
+
+
+@pytest.mark.serial
+def test_i_release_from_the_page(
+    page: Page, invite_code: str, base_url: str, viewport: str, release_files
+):
+    release_files(released_with_three_new())
+    email, password = register(page, invite_code)
+    log_in(page, email, password)
+    expect(page).to_have_url(f"{base_url}/")
+    page.goto("/settings/release")
+    main = page.get_by_role("main")
+    main_commit = MERGES[0][0]
+
+    # Release, the page's one primary button, opens the dialog: the commit,
+    # the merges it brings, the backup, the password, Cancel first.
+    main.get_by_role("button", name="Release", exact=True).click()
+    dialog = page.get_by_role("dialog", name=f"Release {main_commit[:12]}?")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator(".merge .subject")).to_have_text(
+        [subject for _, subject in MERGES]
+    )
+    expect(dialog).to_contain_text("A backup is taken before anything changes.")
+    expect(dialog.get_by_role("button")).to_have_text(["Cancel", "Release"])
+    field = dialog.get_by_label("Current password")
+    expect(field).to_be_focused()
+    page.evaluate("document.fonts.ready.then(() => null)")
+    capture(page, "release-dialog")
+
+    # Cancel asks for nothing.
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+    assert release_request() is None
+
+    # A wrong password comes back in the dialog, empty, and asks for nothing.
+    main.get_by_role("button", name="Release", exact=True).click()
+    dialog.get_by_label("Current password").fill("not-the-password")
+    dialog.get_by_role("button", name="Release").click()
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_role("alert")).to_have_text(
+        "Error: Current password is incorrect."
+    )
+    expect(dialog.get_by_label("Current password")).to_have_value("")
+    assert release_request() is None
+
+    # The right one asks for the release, and the page says so.
+    dialog.get_by_label("Current password").fill(password)
+    dialog.get_by_role("button", name="Release").click()
+    expect(page).to_have_url(f"{base_url}/settings/release?asked=1")
+    expect(main.get_by_role("status")).to_have_text(
+        "Release asked for. It starts within a minute."
+    )
+    assert release_request() == f"release {main_commit}\n"
+    # While it waits, nothing more is offered.
+    expect(main.get_by_role("button", name=re.compile("^Release"))).to_have_count(0)
+    expect(main).to_contain_text("A release is asked for or running.")
+
+
+@pytest.mark.serial
+def test_i_release_the_previous_one_again(
+    page: Page, invite_code: str, base_url: str, release_files
+):
+    release_files(released_with_three_new())
+    email, password = register(page, invite_code)
+    log_in(page, email, password)
+    expect(page).to_have_url(f"{base_url}/")
+    page.goto("/settings/release")
+
+    main = page.get_by_role("main")
+    main.get_by_role("button", name=f"Release {PREVIOUS[:12]} again").click()
+    dialog = page.get_by_role("dialog", name=f"Release {PREVIOUS[:12]} again?")
+    expect(dialog).to_contain_text("This puts the previous version back.")
+    expect(dialog.get_by_role("button")).to_have_text(["Cancel", "Release again"])
+    dialog.get_by_label("Current password").fill(password)
+    dialog.get_by_role("button", name="Release again").click()
+    expect(page).to_have_url(f"{base_url}/settings/release?asked=1")
+    assert release_request() == f"release {PREVIOUS}\n"

@@ -1121,7 +1121,7 @@ a.worker-row:hover {
 
 /* Each merge since what runs: an inset row, its subject at weight 500, its
    commit in mono under it. */
-.release .merges {
+:is(.release, .release-dialog) .merges {
   display: flex;
   flex-direction: column;
   gap: var(--inset-gap);
@@ -1130,7 +1130,7 @@ a.worker-row:hover {
   list-style: none;
 }
 
-.release .merge {
+:is(.release, .release-dialog) .merge {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1140,12 +1140,12 @@ a.worker-row:hover {
   background: var(--surface-2);
 }
 
-.release .merge .subject {
+:is(.release, .release-dialog) .merge .subject {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
 
-.release .merge .commit {
+:is(.release, .release-dialog) .merge .commit {
   color: var(--text-2);
 }
 
@@ -1179,4 +1179,121 @@ a.worker-row:hover {
 .status.needs-you {
   background: var(--accent-soft);
   color: var(--accent-text);
+}
+
+/* Release and "Release … again", each its card's action, last. Release is
+   the page's one primary button, though it opens a dialog rather than
+   sending a form. */
+.release .release-action {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.page button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 1px solid var(--accent-border);
+  font-weight: 600;
+}
+
+.page button.primary:hover {
+  background: var(--accent);
+}
+
+/* What a refused asking says, above the cards. */
+.page > .release-refused {
+  margin: 0 0 var(--space-4);
+}
+
+/* The release dialogs, the "Dialog" of design/DESIGN.md, as design/ui's:
+   the browser's modal dialog in the top layer, at most 480px, a floating
+   layer so it has --shadow-2, and on phone a full width sheet on the bottom
+   edge. The padding is on the form, so only a click on the backdrop targets
+   the dialog itself. */
+.release-dialog {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-2);
+}
+
+.release-dialog::backdrop {
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.release-dialog .dialog-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-6);
+}
+
+.release-dialog h2 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-h2-size);
+  line-height: var(--text-h2-line);
+  font-weight: 600;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+/* The commit in the title keeps its own case, in mono, so it reads as the
+   commit it is: capitals would make it another one. */
+.release-dialog h2 .commit {
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  font-weight: 500;
+  text-transform: none;
+}
+
+.release-dialog .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  color: var(--text-2);
+}
+
+.release-dialog .dialog-body p {
+  margin: 0;
+}
+
+/* Many merges scroll inside the dialog, so its buttons stay in view. */
+.release-dialog .merges {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.release-dialog .merge .commit {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: var(--text-mono-line);
+}
+
+.release-dialog .dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.page button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 639.98px) {
+  .release-dialog {
+    max-width: 100%;
+    max-height: 100%;
+    margin: auto 0 0;
+    border-bottom-width: 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
 }

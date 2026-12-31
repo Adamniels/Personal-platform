@@ -347,6 +347,17 @@ folder that does not exist when the copy starts is made by Docker, which on Linu
 hence `check.sh` making its own first. Without the setting, as in development, the page says
 releasing from it is not set up.
 
+**Releasing on the page.** Settings › Release offers Release when `main` is not what runs, and
+"Release <previous> again" when there is a previous release, neither while `status` says `running`
+or a `request` waits. Each asks in a dialog what it releases, the merges it brings or that a
+migration since the previous one is not undone, and for the owner's current password. The core
+then checks, with `available` read again, that the commit is the newest `main` or the previous
+release and not what runs, and that nothing runs or waits, writes `request` as
+`release <commit>` by renaming `.tmp.request.<random>`, and says "Release asked for. It starts
+within a minute.": the program takes it at its next start, by `WatchPaths` or the 60 seconds.
+An agent token never reaches the page or its `POST`, at any level. See "The release page" in
+`Core/docs/core-architecture.md` for each check and what it answers.
+
 **What a start does.** The program starts when `request` changes and every 60 seconds, and its log
 says which. Each start:
 

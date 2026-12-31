@@ -1,6 +1,7 @@
 //! The core's own HTML: askama templates in templates/, checked at compile
 //! time and escaped by default, through one base layout, and the assets the
-//! core serves: its stylesheet, Home's one script and the Copy button's. The
+//! core serves: its stylesheet, Home's one script, the Copy button's and
+//! the release dialogs'. The
 //! nav bar and the design files every page links are served by the proxy
 //! from design/. No build step, see "The core's frontend" in
 //! docs/core-architecture.md.
@@ -21,6 +22,10 @@ static HOME_SCRIPT_ETAG: LazyLock<HeaderValue> = LazyLock::new(|| etag_of(HOME_S
 const COPY_SCRIPT: &str = include_str!("../assets/copy.js");
 
 static COPY_SCRIPT_ETAG: LazyLock<HeaderValue> = LazyLock::new(|| etag_of(COPY_SCRIPT));
+
+const RELEASE_SCRIPT: &str = include_str!("../assets/release.js");
+
+static RELEASE_SCRIPT_ETAG: LazyLock<HeaderValue> = LazyLock::new(|| etag_of(RELEASE_SCRIPT));
 
 // A strong validator from an asset's contents, so a browser checking back
 // gets 304 until the file changes and the new one at once after.
@@ -98,6 +103,16 @@ pub async fn copy_script(headers: HeaderMap) -> Response {
         COPY_SCRIPT,
         "text/javascript; charset=utf-8",
         &COPY_SCRIPT_ETAG,
+    )
+}
+
+/// `GET /assets/release.js`, the release dialogs of Settings › Release.
+pub async fn release_script(headers: HeaderMap) -> Response {
+    asset(
+        &headers,
+        RELEASE_SCRIPT,
+        "text/javascript; charset=utf-8",
+        &RELEASE_SCRIPT_ETAG,
     )
 }
 

@@ -1,20 +1,28 @@
 //! Settings › Release, `/settings/release`: what runs on the hosted copy,
 //! what is new on `main` since, and how the last release went, from what the
 //! release program last wrote in the folder it shares with the core, read
-//! when the page is asked for. No button yet. The page takes a `Session`,
-//! which only a user's token opens, so an agent token never reaches it. See
-//! "The release page" in docs/core-architecture.md, and src/releases.rs for
-//! the reading.
+//! when the page is asked for; and Release, which asks the program for the
+//! newest `main`, or the previous release again, in a dialog that asks for
+//! the current password. The answer writes `request` in the folder and the
+//! program does the rest. The page and its `POST` take a `Session`, which
+//! only a user's token opens, so an agent token never reaches either, and the
+//! `POST` is behind the core's Origin check. See "The release page" in
+//! docs/core-architecture.md, and src/releases.rs for the folder.
 
 use crate::backup_status::LineTime;
-use crate::releases::{self, Folder, State};
+use crate::change_password::INCORRECT_CURRENT;
+use crate::pages::{FormError, Page};
+use crate::releases::{self, Commit, Folder, State};
 use crate::session::Session;
-use crate::{AppState, pages::Page};
+use crate::{AppState, accounts, password};
 use askama::Template;
 use axum::Router;
-use axum::extract::State as Shared;
-use axum::response::{IntoResponse, Response};
+use axum::extract::{DefaultBodyLimit, Form, Query, State as Shared};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
+use serde::Deserialize;
+use std::error::Error;
 use time::OffsetDateTime;
 
 /// The page.
@@ -26,8 +34,22 @@ pub const NOT_KNOWN: &str = "not known";
 pub const NOTHING_NEW: &str = "Nothing new since the running release";
 pub const NO_RELEASE_YET: &str = "No release has run from this page yet.";
 
+/// Where an asking lands, so a reload shows the confirmation rather than
+/// posting again.
+const ASKED_PATH: &str = "/settings/release?asked=1";
+
+pub const ASKED: &str = "Release asked for. It starts within a minute.";
+pub const BUSY: &str = "A release is asked for or running. Another can be asked for when it ends.";
+pub const NOT_OFFERED: &str = "Only the newest main or the previous release can be released here.";
+pub const NOT_WRITTEN: &str = "The release could not be asked for: the core could not write in the folder it shares with the release program.";
+
 pub fn routes() -> Router<AppState> {
-    Router::new().route(PATH, get(show))
+    Router::new().route(
+        PATH,
+        get(show)
+            .post(submit)
+            .layer(DefaultBodyLimit::max(4 * 1024)),
+    )
 }
 
 /// A commit as the page shows it: its first 12 characters, and the whole
@@ -133,6 +155,68 @@ impl View {
     }
 }
 
+/// What can be asked for now: the newest `main` when it is not what runs,
+/// and the previous release when there is one; neither while a release runs
+/// or a request waits. The page offers these and the `POST` takes only them,
+/// each from the folder as it is read then.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Offers {
+    /// A release runs, by `status`, or a `request` waits for the program.
+    pub busy: bool,
+    pub release: Option<Commit>,
+    pub again: Option<Commit>,
+}
+
+impl Offers {
+    pub fn of(folder: &Folder) -> Offers {
+        let busy = folder.requested
+            || folder
+                .status
+                .as_ref()
+                .is_some_and(|status| status.state == Some(State::Running));
+        let available = folder.available.as_ref();
+        let running = available.and_then(|a| a.running.as_ref());
+        let offered = |commit: Option<&Commit>| {
+            commit
+                .filter(|commit| !busy && Some(*commit) != running)
+                .cloned()
+        };
+        Offers {
+            busy,
+            release: offered(available.and_then(|a| a.main.as_ref())),
+            again: offered(available.and_then(|a| a.previous.as_ref())),
+        }
+    }
+
+    /// Which of the two `commit` is, the newest `main` first.
+    fn which(&self, commit: &Commit) -> Option<Which> {
+        if self.release.as_ref() == Some(commit) {
+            Some(Which::Release)
+        } else if self.again.as_ref() == Some(commit) {
+            Some(Which::Again)
+        } else {
+            None
+        }
+    }
+}
+
+/// The two dialogs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    Release,
+    Again,
+}
+
+impl Which {
+    /// The dialog's name in the page, its id `<name>-dialog`.
+    pub fn id(self) -> &'static str {
+        match self {
+            Which::Release => "release",
+            Which::Again => "again",
+        }
+    }
+}
+
 #[derive(Template)]
 #[template(path = "release.html")]
 struct ReleasePage {
@@ -140,21 +224,158 @@ struct ReleasePage {
     not_set_up: bool,
     /// None when the program has written nothing the core can read.
     view: Option<View>,
+    /// The newest `main` and the previous release, when each is offered.
+    release: Option<Shown>,
+    again: Option<Shown>,
+    busy: bool,
+    /// The dialog a refused password opens again, with its error.
+    open: Option<Which>,
+    error: Option<FormError<'static>>,
+    /// Why an asking was refused, above the cards.
+    refused: Option<&'static str>,
+    asked: bool,
 }
 
-async fn show(Shared(state): Shared<AppState>, _session: Session) -> Response {
-    let page = match state.releases_dir.as_deref() {
-        None => ReleasePage {
-            not_set_up: true,
+impl ReleasePage {
+    fn of(folder: Option<Folder>) -> ReleasePage {
+        let mut page = ReleasePage {
+            not_set_up: folder.is_none(),
             view: None,
-        },
-        Some(dir) => {
-            let folder = releases::read(dir).await;
-            ReleasePage {
-                not_set_up: false,
-                view: View::of(folder, OffsetDateTime::now_utc()),
-            }
+            release: None,
+            again: None,
+            busy: false,
+            open: None,
+            error: None,
+            refused: None,
+            asked: false,
+        };
+        if let Some(folder) = folder {
+            let offers = Offers::of(&folder);
+            page.release = offers.release.as_ref().map(Shown::of);
+            page.again = offers.again.as_ref().map(Shown::of);
+            page.busy = offers.busy;
+            page.view = View::of(folder, OffsetDateTime::now_utc());
         }
-    };
+        page
+    }
+
+    // Whether the dialog `id`, `release` or `again`, opens with the page.
+    fn is_open(&self, id: &str) -> bool {
+        self.open.map(Which::id) == Some(id)
+    }
+
+    // The password's error, in the dialog it came from only.
+    fn error_in(&self, id: &str) -> Option<&'static str> {
+        if self.is_open(id) {
+            crate::pages::error_on(&self.error, "current_password")
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ShownQuery {
+    asked: Option<String>,
+}
+
+// Every field may be missing, so a form without one is refused rather than
+// answered with axum's bare 422.
+#[derive(Deserialize)]
+struct ReleaseForm {
+    #[serde(default)]
+    commit: String,
+    #[serde(default)]
+    current_password: String,
+}
+
+async fn folder(state: &AppState) -> Option<Folder> {
+    match state.releases_dir.as_deref() {
+        None => None,
+        Some(dir) => Some(releases::read(dir).await),
+    }
+}
+
+async fn show(
+    Shared(state): Shared<AppState>,
+    _session: Session,
+    Query(query): Query<ShownQuery>,
+) -> Response {
+    let mut page = ReleasePage::of(folder(&state).await);
+    page.asked = query.asked.is_some() && !page.not_set_up;
     Page(page).into_response()
+}
+
+/// Whether `current` is the password of the account `session` belongs to,
+/// as the agent keys page checks it: an account that is gone or not active
+/// gets the same answer as a wrong password, after a hash has been verified.
+async fn password_matches(
+    state: &AppState,
+    session: &Session,
+    current: &str,
+) -> Result<bool, Box<dyn Error + Send + Sync>> {
+    let Some(account) = accounts::find_by_id(&state.pool, session.account_id).await? else {
+        password::verify(current, &state.dummy_hash).await?;
+        return Ok(false);
+    };
+    Ok(password::verify(current, &account.password_hash).await? && account.is_active())
+}
+
+// The checks in the order of what they cost: the folder, read again now,
+// says whether anything can be asked for and whether the commit is one of
+// the two offered; then the password. Only then is `request` written, and the
+// answer is a redirect to the confirmation, so a reload does not post again.
+// A refusal is the page again, never with the password in it, and nothing of
+// the password is logged. `Session` comes before the form, so a request
+// without one is sent away before its body is read.
+async fn submit(
+    Shared(state): Shared<AppState>,
+    session: Session,
+    Form(form): Form<ReleaseForm>,
+) -> Response {
+    let Some(dir) = state.releases_dir.clone() else {
+        return (StatusCode::NOT_FOUND, Page(ReleasePage::of(None))).into_response();
+    };
+    let folder = releases::read(&dir).await;
+    let offers = Offers::of(&folder);
+    let refused = |status: StatusCode, message: &'static str, folder: Folder| {
+        let mut page = ReleasePage::of(Some(folder));
+        page.refused = Some(message);
+        (status, Page(page)).into_response()
+    };
+    if offers.busy {
+        return refused(StatusCode::CONFLICT, BUSY, folder);
+    }
+    let commit = Commit::parse(&form.commit);
+    let Some((commit, which)) = commit.and_then(|c| offers.which(&c).map(|which| (c, which)))
+    else {
+        return refused(StatusCode::UNPROCESSABLE_ENTITY, NOT_OFFERED, folder);
+    };
+    match password_matches(&state, &session, &form.current_password).await {
+        Ok(true) => {}
+        Ok(false) => {
+            let mut page = ReleasePage::of(Some(folder));
+            page.open = Some(which);
+            page.error = Some(FormError::on("current_password", INCORRECT_CURRENT));
+            return (StatusCode::UNPROCESSABLE_ENTITY, Page(page)).into_response();
+        }
+        Err(err) => {
+            eprintln!("checking the password for a release failed: {err}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Internal server error\n").into_response();
+        }
+    }
+    match releases::write_request(&dir, &commit).await {
+        Ok(()) => {
+            println!("release of {} asked for", commit.as_str());
+            Redirect::to(ASKED_PATH).into_response()
+        }
+        Err(err) => {
+            eprintln!(
+                "could not write the release request in {}: {err}",
+                dir.display()
+            );
+            let folder = releases::read(&dir).await;
+            refused(StatusCode::INTERNAL_SERVER_ERROR, NOT_WRITTEN, folder)
+        }
+    }
 }

@@ -736,6 +736,14 @@ element it names with `navigator.clipboard.writeText` and says "Copied"; where t
 it says "Select and copy it", and the command stays selectable text in its `<pre>`. No inline
 script, and the page works without it.
 
+**The release dialogs have one, `/assets/release.js`**, served the same way, and loaded only by
+Settings › Release when it offers a release. A button with `data-dialog` opens the dialog it
+names with `showModal`; Cancel, Escape and the backdrop close it; a dialog with `data-open`, the
+one a refused password came from, opens with the page. Once its form is sent its confirming
+button says "Releasing…", `aria-busy`, and Cancel is `aria-disabled` and Cancel, Escape and the
+backdrop do nothing until the answer replaces the page, as the dialog rule of `design/DESIGN.md`
+says. Without it the buttons open nothing, so releasing from the page needs the script.
+
 
 **Where this stops being the right tool**, written down now so it is recognised rather than
 discovered. It holds while the front page is something you read and click through. The moment you
@@ -915,9 +923,11 @@ release**, its state as a status label, released in Done's look, running in Runn
 in Needs you's and failed in Failed's, each with its own word, then its commit, when it started and
 ended, and its message, or "No release has run from this page yet." while there is no `status`;
 then when `main` was last checked. Each time is relative, with the exact time in UTC in its
-`title`, as the backup line's. Releasing is not on it yet. Like every core page under Settings it
-needs a user's session and names no level, so an agent token never opens it, carries
-`current="settings"`, and starts with the path "Settings / Release".
+`title`, as the backup line's. Release, the page's one primary button, is the action of New on
+main, and "Release <previous, 12 characters> again", a secondary one, the action of Running, see
+"Releasing" below. Like every core page under Settings it needs a user's session and names no
+level, so an agent token never opens it, carries `current="settings"`, and starts with the path
+"Settings / Release".
 
 **What it reads.** `CORE_RELEASES_DIR`, an absolute path, is the folder; the hosted compose file
 mounts the Mac mini's `~/platform-releases` into the core alone at `/releases` and sets it there.
@@ -940,6 +950,42 @@ above.
 owner's user, and anything that let a container call it would let whoever gets into a container
 reach the computer. The core and the program each write only their own files, each by renaming
 a temporary one into place, so neither reads half a file.
+
+**Releasing.** Release is offered when `available` names a newest `main` that is not the running
+commit, and "Release <previous> again" when it names a previous release that is not the running
+one; neither while `status` says `running` or a `request` is there, anything at the path, which
+the program has not taken yet, and the page says instead "A release is asked for or running.
+Another can be asked for when it ends." Each opens its dialog, the native modal `dialog` by
+`/assets/release.js`, see "The core's frontend": "Release <12 characters>?", the merges it brings,
+"A backup is taken before anything changes.", the field "Current password", then Cancel and
+Release, the commit in the title in the mono font and its own case, since the heading font's capitals
+would make it another; or "Release <12 characters> again?", "This puts the previous version back. A migration
+since it is not undone, so the release may refuse.", the field, Cancel and "Release again". Each
+form posts `commit`, the whole 40 characters, and `current_password` to `POST /settings/release`.
+
+**What the `POST` checks**, in the order of what each costs, all of it behind the Origin check and
+with a user's `Session`, so an agent token of any level, in the header or the cookie, is sent to
+the deciding endpoint before its body is read and writes nothing:
+
+1. the setting: unset, the answer is 404 and the page saying it is not set up;
+2. the folder, read again now, as the page reads it: while a release runs or a request waits, 409
+   and the page with "Error: A release is asked for or running. …";
+3. the commit: 40 lowercase hex, and the newest `main` or the previous release as `Offers` in
+   `src/release_page.rs` offers them from that reading, never what runs; anything else is 422 and
+   "Error: Only the newest main or the previous release can be released here.";
+4. the current password, as the agent keys page checks it, an account that is gone or not active
+   answered as a wrong password after a hash is verified: a refused one is 422, the page with its
+   dialog open again, `data-open`, and "Current password is incorrect." under the field, the form
+   empty. Nothing of the password is logged.
+
+Then `releases::write_request` writes `request` as `release <commit>` and a newline, to
+`.tmp.request.<random>` in the folder and renamed into place, and the answer is a redirect to
+`/settings/release?asked=1`, which says "Release asked for. It starts within a minute.", so a
+reload never posts again; the program takes the request at its next start, within the minute. A
+write that fails is logged, the temporary file removed, and the page says the core could not write
+in the folder. Two askings at the same moment can both pass the checks, and the rename leaves one
+request of the two, each a commit the program would take; the program refuses anything else
+itself. Following the release on the page is the next card's.
 
 
 ---

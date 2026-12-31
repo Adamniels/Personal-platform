@@ -111,10 +111,12 @@ uv run pytest --part 2/4
 - `release_files` is a function: `release_files(files)` writes the release program's files that
   Settings › Release reads, `available`, `status` and `history`, from a dictionary of each name and
   its text, each by renaming a temporary file into place as the program does, and removes those the
-  dictionary leaves out; what the folder held is put back after the test. The folder is the one the
-  core reads as `CORE_RELEASES_DIR`, named here by `E2E_RELEASES_DIR`, which every stack the suite
-  runs against sets, see "The test stack's releases folder"; without it a test that needs the
-  folder fails saying so. A test that uses it is marked `serial`, since the folder is the stack's.
+  dictionary leaves out, and the `request` the core writes with them; what the folder held is put
+  back after the test. `release_request()` reads that `request`, or None, as the program would.
+  The folder is the one the core reads as `CORE_RELEASES_DIR`, named here by `E2E_RELEASES_DIR`,
+  which every stack the suite runs against sets, see "The test stack's releases folder"; without
+  it a test that needs the folder fails saying so. A test that uses it is marked `serial`, since
+  the folder is the stack's.
 - `devflow_world` is a function: `devflow_world(world)` replaces Dev flow's fake code host's world
   for the account the page is logged in as, by a `PUT /devflow/api/fake/world` through the page's
   own session, with the platform's origin, so it lands in this test's account and no other. Call it

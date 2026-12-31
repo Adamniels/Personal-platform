@@ -206,6 +206,7 @@ pub fn app(state: AppState, origin: PublicOrigin) -> Router {
         .route("/assets/core.css", get(pages::stylesheet))
         .route("/assets/home.js", get(pages::home_script))
         .route("/assets/copy.js", get(pages::copy_script))
+        .route("/assets/release.js", get(pages::release_script))
         .merge(jwks::routes())
         .merge(nav::routes())
         .merge(registration::routes())

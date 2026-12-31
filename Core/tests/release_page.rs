@@ -11,7 +11,9 @@ use platform_core::claims::Level;
 use platform_core::origin::PublicOrigin;
 use platform_core::registry::Registry;
 use platform_core::signing_key::SigningKey;
-use platform_core::{AppState, DEFAULT_ACCESS_TOKEN_LIFETIME, accounts, agent_keys, sessions};
+use platform_core::{
+    AppState, DEFAULT_ACCESS_TOKEN_LIFETIME, accounts, agent_keys, password, sessions,
+};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use time::format_description::well_known::Rfc3339;
@@ -22,6 +24,11 @@ use uuid::Uuid;
 const PLATFORM: &str = "https://platform.test";
 const PATH: &str = "/settings/release";
 const NOTHING_YET: &str = "The release program has not written anything yet. Is it installed?";
+// Form encoding needs nothing escaped in these, so they are sent as they are.
+const PASSWORD: &str = "the-owners-password-long-enough";
+const WRONG: &str = "not-the-password-at-all";
+const INCORRECT: &str = "Current password is incorrect.";
+const ASKED: &str = "Release asked for. It starts within a minute.";
 
 const RUNNING: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const PREVIOUS: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567";
@@ -30,7 +37,7 @@ const SECOND: &str = "beef0000beef0000beef0000beef0000beef0000";
 const THIRD: &str = "dead0000dead0000dead0000dead0000dead0000";
 
 // The core with the releases folder `releases_dir`, as CORE_RELEASES_DIR
-// sets it, and an account logged in to it.
+// sets it, and an account with PASSWORD logged in to it.
 async fn serve(
     db: &common::TestDb,
     releases_dir: Option<PathBuf>,
@@ -47,8 +54,9 @@ async fn serve(
 
     let id = Uuid::now_v7();
     let now = OffsetDateTime::now_utc();
+    let hash = password::hash(PASSWORD).await.unwrap();
     assert!(
-        accounts::create(&db.pool, id, &format!("{id}@example.com"), "x", now)
+        accounts::create(&db.pool, id, &format!("{id}@example.com"), &hash, now)
             .await
             .unwrap()
     );
@@ -391,6 +399,390 @@ async fn the_release_page_needs_a_session() {
             assert!(!page.body.contains(&RUNNING[..12]), "{path}");
         }
     }
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    db.close().await;
+}
+
+// POSTs the release form, `commit` and `current_password`, from the
+// platform's origin, with the access cookie and the bearer header each if
+// given, following no redirect.
+async fn post(
+    addr: SocketAddr,
+    cookie: Option<&str>,
+    bearer: Option<&str>,
+    origin: Option<&str>,
+    body: &str,
+) -> Answer {
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let mut request = client
+        .post(format!("http://{addr}{PATH}"))
+        .header(
+            header::CONTENT_TYPE.as_str(),
+            "application/x-www-form-urlencoded",
+        )
+        .body(body.to_owned());
+    if let Some(origin) = origin {
+        request = request.header(header::ORIGIN.as_str(), origin);
+    }
+    if let Some(token) = cookie {
+        request = request.header(header::COOKIE.as_str(), format!("__Host-access={token}"));
+    }
+    if let Some(token) = bearer {
+        request = request.header(header::AUTHORIZATION.as_str(), format!("Bearer {token}"));
+    }
+    let response = request.send().await.unwrap();
+    let status = response.status().as_u16();
+    let location = response
+        .headers()
+        .get(header::LOCATION.as_str())
+        .map(|value| value.to_str().unwrap().to_owned());
+    let body = response.text().await.unwrap();
+    Answer {
+        status,
+        location,
+        body,
+    }
+}
+
+// Asks for `commit` as the owner's dialog does.
+async fn release(addr: SocketAddr, token: &str, commit: &str, password: &str) -> Answer {
+    post(
+        addr,
+        Some(token),
+        None,
+        Some(PLATFORM),
+        &format!("commit={commit}&current_password={password}"),
+    )
+    .await
+}
+
+// What the folder holds but the program's own files: the request, and
+// anything left behind writing it.
+fn written(dir: &Path) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .map(|entry| entry.file_name().into_string().unwrap())
+        .filter(|name| !["available", "status", "history"].contains(&name.as_str()))
+        .map(|name| {
+            let content = std::fs::read_to_string(dir.join(&name)).unwrap_or_default();
+            (name, content)
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+// The opening buttons the page offers, by what they say.
+fn offered(body: &str) -> (bool, bool) {
+    (
+        body.contains(r#"data-dialog="release-dialog""#),
+        body.contains(r#"data-dialog="again-dialog""#),
+    )
+}
+
+#[tokio::test]
+async fn releasing_writes_the_request() {
+    let db = common::TestDb::new().await;
+    let dir = scratch();
+    released(&dir, OffsetDateTime::now_utc());
+    let (addr, _, _, token) = serve(&db, Some(dir.clone())).await;
+
+    // The page offers Release, the one primary button, with its dialog: the
+    // commit, the merges it brings, the backup, the password, Cancel first.
+    let page = get(addr, PATH, Some(&token), None).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert_eq!(offered(&page.body), (true, true), "{}", page.body);
+    assert!(
+        page.body.contains(
+            r#"<button type="button" class="primary" data-dialog="release-dialog">Release</button>"#
+        ),
+        "{}",
+        page.body
+    );
+    let start = page.body.find(r#"id="release-dialog""#).unwrap();
+    let dialog = &page.body[start..start + page.body[start..].find("</dialog>").unwrap()];
+    assert!(
+        dialog.contains(&format!(
+            r#"<h2 id="release-dialog-title">Release <code class="commit">{}</code>?</h2>"#,
+            &MAIN[..12]
+        )),
+        "{dialog}"
+    );
+    assert!(dialog.contains("Merge pull request #811 from memory search"));
+    assert!(dialog.contains("A backup is taken before anything changes."));
+    assert!(dialog.contains("Current password"));
+    assert!(dialog.contains(&format!(r#"name="commit" value="{MAIN}""#)));
+    let cancel = dialog.find(">Cancel</button>").unwrap();
+    let confirm = dialog
+        .find(r#"<button type="submit">Release</button>"#)
+        .unwrap();
+    assert!(cancel < confirm, "{dialog}");
+
+    let answer = release(addr, &token, MAIN, PASSWORD).await;
+    assert_eq!(answer.status, 303, "{}", answer.body);
+    assert_eq!(
+        answer.location.as_deref(),
+        Some("/settings/release?asked=1")
+    );
+    assert_eq!(
+        written(&dir),
+        vec![("request".to_owned(), format!("release {MAIN}\n"))]
+    );
+
+    let page = get(addr, "/settings/release?asked=1", Some(&token), None).await;
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains(ASKED), "{}", page.body);
+    assert!(!page.body.contains(PASSWORD));
+    // A request waits, so nothing more is offered.
+    assert_eq!(offered(&page.body), (false, false), "{}", page.body);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    db.close().await;
+}
+
+#[tokio::test]
+async fn the_previous_release_can_be_asked_for() {
+    let db = common::TestDb::new().await;
+    let dir = scratch();
+    released(&dir, OffsetDateTime::now_utc());
+    let (addr, _, _, token) = serve(&db, Some(dir.clone())).await;
+
+    let page = get(addr, PATH, Some(&token), None).await;
+    assert!(
+        page.body.contains(&format!(
+            r#"<button type="button" data-dialog="again-dialog">Release {} again</button>"#,
+            &PREVIOUS[..12]
+        )),
+        "{}",
+        page.body
+    );
+    let start = page.body.find(r#"id="again-dialog""#).unwrap();
+    let dialog = &page.body[start..start + page.body[start..].find("</dialog>").unwrap()];
+    assert!(
+        dialog.contains(&format!(
+            r#"<h2 id="again-dialog-title">Release <code class="commit">{}</code> again?</h2>"#,
+            &PREVIOUS[..12]
+        )),
+        "{dialog}"
+    );
+    assert!(dialog.contains(
+        "This puts the previous version back. A migration since it is not undone, so the release may refuse."
+    ));
+    assert!(dialog.contains(r#"<button type="submit">Release again</button>"#));
+
+    let answer = release(addr, &token, PREVIOUS, PASSWORD).await;
+    assert_eq!(answer.status, 303, "{}", answer.body);
+    assert_eq!(
+        answer.location.as_deref(),
+        Some("/settings/release?asked=1")
+    );
+    assert_eq!(
+        written(&dir),
+        vec![("request".to_owned(), format!("release {PREVIOUS}\n"))]
+    );
+
+    // Without a previous release, the button is not offered.
+    std::fs::remove_file(dir.join("request")).unwrap();
+    std::fs::write(
+        dir.join("available"),
+        format!("running {RUNNING}\nmain {MAIN}\n"),
+    )
+    .unwrap();
+    let page = get(addr, PATH, Some(&token), None).await;
+    assert_eq!(offered(&page.body), (true, false), "{}", page.body);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_wrong_password_writes_nothing() {
+    let db = common::TestDb::new().await;
+    let dir = scratch();
+    released(&dir, OffsetDateTime::now_utc());
+    let (addr, _, _, token) = serve(&db, Some(dir.clone())).await;
+
+    for (case, body) in [
+        ("wrong", format!("commit={MAIN}&current_password={WRONG}")),
+        ("empty", format!("commit={MAIN}&current_password=")),
+        ("missing", format!("commit={MAIN}")),
+    ] {
+        let answer = post(addr, Some(&token), None, Some(PLATFORM), &body).await;
+        assert_eq!(answer.status, 422, "{case}: {}", answer.body);
+        common::forms::assert_refused_on(&answer.body, "current_password", INCORRECT);
+        // The dialog it came from opens again, its form empty.
+        assert!(
+            answer.body.contains(r#"id="release-dialog" data-open"#),
+            "{case}: {}",
+            answer.body
+        );
+        assert!(!answer.body.contains(WRONG), "{case}");
+        assert!(!answer.body.contains(ASKED), "{case}");
+        assert_eq!(written(&dir), vec![], "{case}");
+    }
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    db.close().await;
+}
+
+#[tokio::test]
+async fn another_commit_is_refused() {
+    let db = common::TestDb::new().await;
+    let dir = scratch();
+    released(&dir, OffsetDateTime::now_utc());
+    let (addr, _, _, token) = serve(&db, Some(dir.clone())).await;
+
+    for commit in [
+        // A merge on main that is not the newest, what runs, and one unknown.
+        SECOND,
+        RUNNING,
+        "1111111111111111111111111111111111111111",
+        // Not 40 lowercase hex.
+        "",
+        &MAIN[..12],
+        &MAIN.to_uppercase(),
+        &format!("{MAIN}0"),
+        "release",
+    ] {
+        let answer = release(addr, &token, commit, PASSWORD).await;
+        assert_eq!(answer.status, 422, "{commit}: {}", answer.body);
+        assert!(
+            answer
+                .body
+                .contains("Only the newest main or the previous release can be released here."),
+            "{commit}: {}",
+            answer.body
+        );
+        assert!(!answer.body.contains(ASKED), "{commit}");
+        assert_eq!(written(&dir), vec![], "{commit}");
+    }
+
+    // The commit is checked against `available` as it is then: once main
+    // has moved on, the one the page offered is refused.
+    std::fs::write(
+        dir.join("available"),
+        format!("running {RUNNING}\nprevious {PREVIOUS}\nmain {SECOND}\n"),
+    )
+    .unwrap();
+    let answer = release(addr, &token, MAIN, PASSWORD).await;
+    assert_eq!(answer.status, 422, "{}", answer.body);
+    assert_eq!(written(&dir), vec![]);
+
+    // Without the setting nothing can be asked for.
+    let (addr_unset, _, _, token_unset) = serve(&db, None).await;
+    let answer = release(addr_unset, &token_unset, MAIN, PASSWORD).await;
+    assert_eq!(answer.status, 404, "{}", answer.body);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    db.close().await;
+}
+
+#[tokio::test]
+async fn nothing_is_asked_while_a_release_runs() {
+    let db = common::TestDb::new().await;
+    let dir = scratch();
+    let now = OffsetDateTime::now_utc();
+    let (addr, _, _, token) = serve(&db, Some(dir.clone())).await;
+    const BUSY: &str = "A release is asked for or running. Another can be asked for when it ends.";
+
+    // A release running.
+    released(&dir, now);
+    std::fs::write(
+        dir.join("status"),
+        format!(
+            "state running\ncommit {MAIN}\nstep 3. Build\nstarted {}\n",
+            rfc(now)
+        ),
+    )
+    .unwrap();
+    let page = get(addr, PATH, Some(&token), None).await;
+    assert_eq!(page.status, 200);
+    assert_eq!(offered(&page.body), (false, false), "{}", page.body);
+    assert!(page.body.contains(BUSY), "{}", page.body);
+    for commit in [MAIN, PREVIOUS] {
+        let answer = release(addr, &token, commit, PASSWORD).await;
+        assert_eq!(answer.status, 409, "{commit}: {}", answer.body);
+        assert!(answer.body.contains(BUSY), "{commit}");
+        assert_eq!(written(&dir), vec![], "{commit}");
+    }
+
+    // A request already there, which the program has not taken yet.
+    released(&dir, now);
+    std::fs::write(dir.join("request"), format!("release {PREVIOUS}\n")).unwrap();
+    let page = get(addr, PATH, Some(&token), None).await;
+    assert_eq!(offered(&page.body), (false, false), "{}", page.body);
+    assert!(page.body.contains(BUSY), "{}", page.body);
+    for commit in [MAIN, PREVIOUS] {
+        let answer = release(addr, &token, commit, PASSWORD).await;
+        assert_eq!(answer.status, 409, "{commit}: {}", answer.body);
+        assert_eq!(
+            written(&dir),
+            vec![("request".to_owned(), format!("release {PREVIOUS}\n"))],
+            "{commit}"
+        );
+    }
+
+    // When main is what runs, Release is not offered, nor asked for.
+    std::fs::remove_file(dir.join("request")).unwrap();
+    std::fs::write(
+        dir.join("available"),
+        format!("running {MAIN}\nprevious {RUNNING}\nmain {MAIN}\n"),
+    )
+    .unwrap();
+    let page = get(addr, PATH, Some(&token), None).await;
+    assert_eq!(offered(&page.body), (false, true), "{}", page.body);
+    let answer = release(addr, &token, MAIN, PASSWORD).await;
+    assert_eq!(answer.status, 422, "{}", answer.body);
+    assert_eq!(written(&dir), vec![]);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    db.close().await;
+}
+
+#[tokio::test]
+async fn an_agent_token_never_releases() {
+    let db = common::TestDb::new().await;
+    let dir = scratch();
+    released(&dir, OffsetDateTime::now_utc());
+    let (addr, state, id, token) = serve(&db, Some(dir.clone())).await;
+    let body = format!("commit={MAIN}&current_password={PASSWORD}");
+
+    for level in [Level::Read, Level::Change, Level::Everything] {
+        let key = agent_keys::create(&db.pool, id, "Claude", level, OffsetDateTime::now_utc())
+            .await
+            .unwrap();
+        let agent =
+            state
+                .issuer
+                .issue_agent(id, key.id, level, Uuid::now_v7(), OffsetDateTime::now_utc());
+        for (cookie, bearer) in [(Some(agent.as_str()), None), (None, Some(agent.as_str()))] {
+            let answer = post(addr, cookie, bearer, Some(PLATFORM), &body).await;
+            assert_eq!(answer.status, 303, "{level:?} {cookie:?} {bearer:?}");
+            assert!(
+                answer
+                    .location
+                    .as_deref()
+                    .unwrap()
+                    .starts_with("/auth/refresh?return_to="),
+                "{level:?}"
+            );
+            assert_eq!(written(&dir), vec![], "{level:?}");
+        }
+    }
+
+    // Nor does a post without a session, or from another origin with one.
+    let answer = post(addr, None, None, Some(PLATFORM), &body).await;
+    assert_eq!(answer.status, 303);
+    for origin in [None, Some("https://evil.test")] {
+        let answer = post(addr, Some(&token), None, origin, &body).await;
+        assert_eq!(answer.status, 403, "{origin:?}");
+    }
+    assert_eq!(written(&dir), vec![]);
 
     std::fs::remove_dir_all(&dir).unwrap();
     db.close().await;
