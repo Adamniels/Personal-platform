@@ -1,5 +1,8 @@
-/* A topic's page under its header: its level and focus, then its cards in
- * a row of cards, section 2 of design/DESIGN.md. */
+/* A topic's page under its header: the line of where it sits, how well he
+ * knows it and his focus, then its cards in a row of cards, section 2 of
+ * design/DESIGN.md. The provisional topics' list, provisional.tsx, and the
+ * form asking for another topic, choose-topic.tsx, use its rows and forms
+ * too. */
 
 .note {
 	margin: 0;
@@ -13,52 +16,209 @@
 	overflow-wrap: anywhere;
 }
 
-/* The level and focus on the left, the buttons on their right, moving under
- * them when the row is too narrow. */
-.facts {
+/* The header's actions: "Study it in Review", then the "⋯" menu. */
+.headerActions {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: flex-end;
-	gap: var(--space-3) var(--space-6);
+	align-items: center;
+	gap: var(--space-3);
 }
 
-.settings {
+/* A link to another part of the platform, not an action, so it looks like a
+ * link. */
+.study {
+	border-radius: var(--radius-sm);
+	color: var(--info);
+	font-weight: 600;
+}
+
+/* One line of where it sits: Under, Includes, Related and Also called, each
+ * a caption before its names, wrapping as words do. */
+.place {
 	display: flex;
 	flex-wrap: wrap;
-	gap: var(--space-3) var(--space-6);
+	gap: var(--space-1) var(--space-4);
 	margin: 0;
+	color: var(--text);
+	min-width: 0;
 }
 
-.settings dt {
+.part {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.partLabel {
 	color: var(--text-2);
 	font-size: var(--text-caption-size);
 	line-height: var(--text-caption-line);
 	font-weight: 500;
 }
 
-.settings dd {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: var(--space-2);
-	margin: var(--space-1) 0 0;
+.alias {
 	color: var(--text);
+	overflow-wrap: anywhere;
 }
 
-.meaning {
+/* How well and Focus, one above the other, a control's parts apart. */
+.settings {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	min-width: 0;
+}
+
+.choice {
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.legend {
+	margin: 0 0 var(--space-2);
+	padding: 0;
 	color: var(--text-2);
 	font-size: var(--text-caption-size);
 	line-height: var(--text-caption-line);
+	font-weight: 500;
 }
 
-.unset {
+/* The four levels side by side on desktop, each at least 200px, stacking
+ * when the row is too narrow. */
+.levels {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+	gap: var(--inset-gap);
+}
+
+/* A level is an inset row with its radio, its bars and word, and its line;
+ * the one chosen gets the border of what is selected. */
+.level {
+	box-sizing: border-box;
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-2);
+	min-height: var(--row-h);
+	min-width: 0;
+	padding: 8px 12px;
+	background: var(--surface-2);
+	border: 1px solid transparent;
+	border-radius: var(--radius-md);
+	cursor: pointer;
+}
+
+.level:has(input:checked) {
+	border-color: var(--text);
+}
+
+.level input {
+	flex: none;
+	margin: 3px 0 0;
+	accent-color: var(--info);
+}
+
+.levelText {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	min-width: 0;
+}
+
+.levelWord {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	color: var(--text);
+	font-weight: 600;
+}
+
+.line {
 	color: var(--text-2);
+	font-size: var(--text-caption-size);
+	line-height: var(--text-caption-line);
+	overflow-wrap: anywhere;
 }
 
-.actions {
+/* Focus, a segmented control: "Tabs" in section 4 of design/DESIGN.md, its
+ * track and segments, over native radios, since a focus is a value set and
+ * not a panel shown. On phone it is the full width with equal segments. */
+.segments {
+	box-sizing: border-box;
+	display: inline-flex;
+	flex-wrap: wrap;
+	max-width: 100%;
+	padding: 4px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-full);
+	background: var(--surface);
+}
+
+.segment {
+	box-sizing: border-box;
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 0;
+	height: var(--control-h);
+	padding: 0 16px;
+	border-radius: var(--radius-full);
+	color: var(--text-2);
+	font-weight: 500;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.segment:has(input:checked) {
+	background: var(--text);
+	color: var(--bg);
+	font-weight: 600;
+}
+
+.segment:has(input:focus-visible) {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+}
+
+.segment > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+@media (max-width: 639.98px) {
+	.segments {
+		display: flex;
+		flex-wrap: nowrap;
+	}
+
+	.segment {
+		flex: 1 1 0;
+		padding: 0 4px;
+		font-size: var(--text-small-size);
+		line-height: var(--text-small-line);
+	}
+}
+
+.hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
+/* A provisional topic's line and its Promote. */
+.promote {
 	display: flex;
 	flex-wrap: wrap;
-	gap: var(--space-2);
+	align-items: center;
+	gap: var(--space-3);
 }
 
 /* The cards, a row of cards as section 2 of design/DESIGN.md has it: a
@@ -114,11 +274,6 @@
 	min-width: 0;
 }
 
-.alias {
-	color: var(--text);
-	overflow-wrap: anywhere;
-}
-
 .misconception dl {
 	margin: 0;
 }
@@ -148,10 +303,10 @@
 	min-width: 0;
 }
 
-.pair {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
-	gap: var(--space-3);
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
 }
 
 /* A form opened under a row of a list, the full width of the row. */

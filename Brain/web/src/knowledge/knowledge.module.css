@@ -41,11 +41,38 @@
 	gap: var(--space-2);
 }
 
-/* A row's Edit. On phone Level and Focus fold into the line under the topic
- * and are not columns, so the row has nothing to edit in place; the topic's
- * page, a tap away, edits them. */
-@media (max-width: 639.98px) {
-	.rowEdit {
-		display: none;
-	}
+/* What a focus filter's tab shows: the search row, then the table. */
+.panel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	min-width: 0;
+}
+
+/* A level: its four bars, then its word. */
+.steps {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	white-space: nowrap;
+}
+
+/* Four short bars, filled up to the level in --text, the rest in
+ * --surface-3. */
+.bars {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	flex: none;
+}
+
+.bar {
+	width: 14px;
+	height: 6px;
+	border-radius: var(--radius-full);
+	background: var(--surface-3);
+}
+
+.bar[data-on] {
+	background: var(--text);
 }
