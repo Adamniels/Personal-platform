@@ -3317,7 +3317,8 @@ The routes, every one the user's, origin checked, in `PlacementEndpoints` and `P
   that does not exist; a body of `null` is `422` naming `placements`. A machine kept keeps when it
   was placed, unless it rises from 0. `404` as above.
 - `PUT /devflow/api/projects/{id}/worker-memory` takes `{"worker_memory_gb"}`, a whole number from
-  1 to 16, else `422` naming it, and answers it as saved. `404` as above.
+  1 to 16, else `422` naming it, and answers it as saved. `404` as above. It is at `everything`, so
+  `devflow_change_settings` reaches it, see "Agents".
 - `POST /devflow/api/projects/{id}/slots/{slot}/retry`, "Try again" on a slot, with no body, marks
   the slot, so its machine's next `sync` answers it as `retry: true`, once, and the machine program
   tries again at once a build or a start of its worker that failed, see "Replacing" under "The
@@ -7250,6 +7251,21 @@ open decision issues were opened with, only when it has one, and closes those no
 one leaves the list once the owner closes it on GitHub, or takes its label off; a list GitHub did
 not answer closes nothing that minute and fails nothing else of the read.
 
+**Answering one without opening GitHub**, `POST /devflow/api/decisions/{id}/answer`,
+`answerDecisionIssue` in `Acting/ActionEndpoints.cs`, by the `id` the list gives, with
+`{"comment"}`, does what the owner does by hand: it posts his comment, trimmed and with nothing
+added, or "Looked at it: the decision stands." when he gave none, on the decision's issue, then
+closes the issue, both as his linked GitHub account and never as the app, so GitHub stays the
+record and Dev flow keeps no answer of its own. Once GitHub has closed it the row is closed too,
+`DecisionStore.Answered`, so the decision leaves the list at once rather than on the next read. A
+fix is still a new card: answering sends nothing back. In order: `404` for a decision the caller
+does not have or whose issue is not opened; `422` for a comment over 10,000 characters; `409`
+"This decision is answered" when its issue is closed, as the last read or an earlier answer left
+it, so a second answer posts no second comment; `409` when GitHub is not linked or the link has
+expired; then GitHub is asked, `409` when it refuses the comment or the close, saying the comment
+was posted in the second case, and `503` when it did not answer, after the project is read again.
+It is at `everything`, so `devflow_answer` reaches it, see "Agents".
+
 **The tables**, from `migrations/0022_merge_check.sql`, `migrations/0023_decision_issues.sql` and
 `migrations/0026_landed_cards.sql`: `cards` gains `merge_check_due`, and `landing_told_for`, the pull
 request whose landing in its feature's branch its issue was told of, null until then, and from
@@ -8214,13 +8230,13 @@ owner, for the owner's own projects alone:
 | ------ | ----------------------------------------------------------------------------------------------- |
 | `read` | `GET /devflow/api/projects`, and under `/devflow/api/projects/{id}`: `/board`, `/cards`, `/cards/{number}`, `/features/{number}`, `/features/{number}/merge` (the merge's confirmation, not the merge), `/runs/{run}/log` (not `/log/events`), `/schedules`, `/workers` and `/settings`; `GET /devflow/api/waiting`, `/running` (not `/running/events`), `/usage`, `/status`, `/paused` and `/time-zone` |
 | `change` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/hold`, `/release`, `/review`, `/unreview` and `/priority`, each written on GitHub as the owner's linked account as from the page, and `POST /refresh`; `PUT /devflow/api/paused` and `PUT /devflow/api/projects/{id}/paused`, pausing and continuing |
-| `everything` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/start`, `/back_to_backlog` and `/done`; `POST` and `DELETE /cards/{number}/run-now` and `/features/{number}/run-now`; `POST /cards/{number}/run-again` and `/features/{number}/run-again`; `POST /cards/{number}/send-back`, `/features/{number}/send-back` and `/features/{number}/decisions/{run}/{position}/send-back`; `POST /features/{number}/decisions/{run}/{position}/fine`; `POST /cards/{number}/drop`; `POST /cards/{number}/merge` and `/features/{number}/merge`, each taking `head_commit`, the commit the owner was shown, and refused as from the page when the head has moved or what must pass has not; `POST /runs/{run}/stop` and `POST /stop-now`; `PUT /schedules`; and `PUT /run-settings`, the models and budgets alone, below. And `POST /devflow/api/cards/{id}/answers`. Each writes on GitHub, where it writes, as the owner's linked account, never as the app |
+| `everything` | Under `/devflow/api/projects/{id}`: `POST /board/{number}/start`, `/back_to_backlog` and `/done`; `POST` and `DELETE /cards/{number}/run-now` and `/features/{number}/run-now`; `POST /cards/{number}/run-again` and `/features/{number}/run-again`; `POST /cards/{number}/send-back`, `/features/{number}/send-back` and `/features/{number}/decisions/{run}/{position}/send-back`; `POST /features/{number}/decisions/{run}/{position}/fine`; `POST /cards/{number}/drop`; `POST /cards/{number}/merge` and `/features/{number}/merge`, each taking `head_commit`, the commit the owner was shown, and refused as from the page when the head has moved or what must pass has not; `POST /runs/{run}/stop` and `POST /stop-now`; `PUT /schedules`; `PUT /run-settings`, the models and budgets alone, below; and `PUT /worker-memory`, the memory per worker. And `POST /devflow/api/cards/{id}/answers` and `POST /devflow/api/decisions/{id}/answer`, a merged card's decision answered on its issue. Each writes on GitHub, where it writes, as the owner's linked account, never as the app |
 
 Every other route names no level, so an agent token is no token there and gets `401`, as without
 one: every other change, `PUT /devflow/api/projects/{id}/settings`, the time zone and `POST …/resume`, which accepts commits on the
 default branch rather than continuing a pause, among them; the live streams; and what the owner
 never lets an agent near, the project's values, its setup, the GitHub link and the repositories to connect, connecting and disconnecting a
-project, the machines and their enrollment, placements, worker memory, the Claude login and the
+project, the machines and their enrollment, placements, the Claude login and the
 API key, the fake worker and the fake's addresses, the front page's display and the nav bar's
 attention. The worker and machine routes take only their own keys. A project's settings hold no
 secret: labels, logins, models, limits and switches, by name; a setting that ever held one would

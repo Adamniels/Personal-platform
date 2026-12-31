@@ -98,6 +98,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devflow/api/decisions/{id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer the issue of a decision of a card Dev flow merged, as the caller
+         * @description Answers a decision marked for the caller on a card of Dev flow's own that merged, by its id as listWaiting's decisions list it, exactly as the caller would by hand on GitHub: comment, trimmed and with nothing added, or "Looked at it: the decision stands." when it is left out or empty once trimmed, is posted on the decision's issue, and the issue is closed, both as the caller's linked GitHub account and never as the app, so GitHub stays the record; Dev flow keeps no answer of its own, and nothing is sent back: a fix is a new card. In order: 404 for a decision the caller does not have, or one whose issue is not opened yet; 422 when comment is longer than 10,000 characters once trimmed; 409 when its issue is closed, as Dev flow last read it or by an earlier answer; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once commented on and closed, the decision gone from Needs you at once, the project's read asked for and not waited for. 409 when GitHub refuses the comment or the close, with its reason, the comment posted in the second case; 503 when GitHub did not answer, after the project is read again. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         */
+        post: operations["answerDecisionIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devflow/api/display": {
         parameters: {
             query?: never;
@@ -1248,7 +1268,7 @@ export interface paths {
         get?: never;
         /**
          * Change a project's memory per worker
-         * @description Takes worker_memory_gb, the memory each of the project's workers is given, its setup worker's too, a whole number of gigabytes from 1 to 16, else 422 naming it, and answers it as saved. A new project's is 2. getProjectSettings answers it, and saveProjectSettings never changes it. Does not do the project's setup step settings. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
+         * @description Takes worker_memory_gb, the memory each of the project's workers is given, its setup worker's too, a whole number of gigabytes from 1 to 16, else 422 naming it, and answers it as saved. A new project's is 2. getProjectSettings answers it, and saveProjectSettings never changes it. An agent token at everything may call it too, as the owner's devflow_change_settings does. Does not do the project's setup step settings. 404 for a project the caller does not have. Without a valid token, 401 with an empty body; a change from another origin, 403.
          */
         put: operations["saveWorkerMemory"];
         post?: never;
@@ -1918,6 +1938,9 @@ export interface components {
             answer: string;
             /** Format: date-time */
             answered_at: string;
+        };
+        DecisionIssueAnswer: {
+            comment: null | string;
         };
         DecisionItem: {
             alternative: null | string;
@@ -3729,6 +3752,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    answerDecisionIssue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["DecisionIssueAnswer"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };
