@@ -267,7 +267,7 @@ bad=""
 for path in docs/README.md High-level/docs/how-we-build.md desk/docs/x.md Core/docs/core-architecture.md \
   Brain/docs/data-model.md canary/docs/x.md review/docs/x.md devflow/docs/devflow-architecture.md \
   devflow/README.md review/README.md e2e/README.md contracts/README.md infra/README.md \
-  infra/hosted/README.md libs/dotnet/README.md; do
+  infra/hosted/README.md libs/dotnet/README.md demo/README.md; do
   got="$(summary "$path")"
   [ "$got" = "$nothing" ] || bad="$bad"$'\n'"     $path: $got"
 done
@@ -341,6 +341,11 @@ if [ -z "$bad" ]; then
 else
   echo "FAIL every workflow but ci.yml has a rule of its own: none for$bad"; fail=$((fail + 1))
 fi
+
+# the seed, demo/, reaches e2e, whose suite runs its tests and whose whole run tries the start
+reach "the seed reaches e2e: demo/seed" "$(areas e2e)" "demo/seed"
+reach "the seed reaches e2e: its data" "$(areas e2e)" "demo/data/review.json"
+reach "the seed reaches e2e: its tests" "$(areas e2e)" "demo/tests/test_seed.py"
 
 # agents' files reach the scripts
 reach "agents' files reach the scripts: .claude/" "$(areas scripts)" ".claude/skills/plan-feature/SKILL.md"

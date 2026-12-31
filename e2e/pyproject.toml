@@ -15,7 +15,8 @@ dev = [
 [tool.pytest.ini_options]
 # The one address the suite uses; --base-url points it at another copy.
 base_url = "https://platform.test"
-testpaths = ["tests"]
+# The seed's own tests, in demo/, run with the suite against the same stack.
+testpaths = ["tests", "../demo/tests"]
 # A plain run is against the dev stack, so hosted_only tests are left out;
 # infra/hosted/check.sh passes its own -m, which replaces this one.
 # Four workers, each with its own browser: every test signs up its own

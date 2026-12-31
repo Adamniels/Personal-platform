@@ -1,0 +1,23 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.14"
+# dependencies = []
+# ///
+"""Fills a copy of the platform with made up data, through the services' own
+routes as the made up account: Memory, Review and Dev flow. .devflow/start.sh
+runs it with DEVFLOW=1, once the account is made. It refuses to run unless
+DEVFLOW=1 is set, the account is a made up one and Dev flow's code host is the
+fake. See demo/README.md.
+
+    DEVFLOW=1 DEMO_URL=... DEMO_ORIGIN=... DEMO_USER=... DEMO_PASSWORD=... demo/seed
+"""
+
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from seeding.main import main
+
+sys.exit(main(os.environ))

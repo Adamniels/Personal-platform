@@ -50,7 +50,7 @@ fn entry(name: &str, prefix: &str, addr: SocketAddr) -> String {
 // The core's router on a free port, with `registry` and the short deadline.
 // Returns its address and a valid access token for a fresh account id.
 async fn serve(db: &common::TestDb, registry: &str) -> (SocketAddr, String, Uuid) {
-    serve_with_backup_status(db, registry, None).await
+    serve_with(db, registry, None, false).await
 }
 
 // The same, reading the backup status from `backup_status_file`, as
@@ -59,6 +59,17 @@ async fn serve_with_backup_status(
     db: &common::TestDb,
     registry: &str,
     backup_status_file: Option<PathBuf>,
+) -> (SocketAddr, String, Uuid) {
+    serve_with(db, registry, backup_status_file, false).await
+}
+
+// The same, as a copy filled with made up data when `made_up`, as DEVFLOW=1
+// sets it.
+async fn serve_with(
+    db: &common::TestDb,
+    registry: &str,
+    backup_status_file: Option<PathBuf>,
+    made_up: bool,
 ) -> (SocketAddr, String, Uuid) {
     let mut state = AppState::new(
         db.pool.clone(),
@@ -70,6 +81,7 @@ async fn serve_with_backup_status(
     .unwrap();
     state.display_deadline = DEADLINE;
     state.backup_status_file = backup_status_file;
+    state.made_up = made_up;
 
     let account_id = Uuid::now_v7();
     let token = state.issuer.issue(
@@ -924,5 +936,30 @@ async fn home_leaves_out_both_when_there_is_nothing() {
     let row = history_row(&body);
     assert!(row.contains("Show the habits list stopped"), "{row}");
     assert!(!row.contains("cards done in"), "{row}");
+    db.close().await;
+}
+
+// A copy filled with made up data says so on Home, in one line under the
+// title's; the platform otherwise never does.
+#[tokio::test]
+async fn home_says_made_up_data_only_in_a_copy() {
+    let db = common::TestDb::new().await;
+
+    let (addr, token, _) = serve_with(&db, "", None, true).await;
+    let (status, body, _) = front_page(addr, &token).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body.matches(r#"<p class="made-up">Made up data</p>"#)
+            .count(),
+        1,
+        "{body}"
+    );
+    let title = body.find("<h1>Home</h1>").unwrap();
+    assert!(body.find("Made up data").unwrap() > title, "{body}");
+
+    let (addr, token, _) = serve(&db, "").await;
+    let (_, body, _) = front_page(addr, &token).await;
+    assert!(!body.contains("Made up data"), "{body}");
+
     db.close().await;
 }

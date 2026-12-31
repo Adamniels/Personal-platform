@@ -67,6 +67,7 @@ features" in `High-level/docs/platform-architecture.md`.
 | `infra/`            | The Caddyfile, the compose file and the feature registry, and `hosted/`, the platform in containers |
 | `contracts/`        | Contract fixtures, the bytes services in two languages test against          |
 | `e2e/`              | The acceptance suite, Playwright against the running stack                   |
+| `demo/`             | The made up data a copy of the platform is filled with, `demo/seed`, and its tests |
 | `scripts/dev/`      | The tools anyone starts and checks the platform with: the service manifest's reader, the gate, its e2e scope and the database reset |
 | `scripts/ci/`       | The change detection, of the areas and of the C# tests a change reaches, the `ci-ok` judgement that `ci.yml` runs, and the nightly run's decision and its issue |
 | `scripts/deploy/`   | The release script, the owner's one command that puts a commit into the hosted copy |
@@ -287,6 +288,11 @@ features" in `High-level/docs/platform-architecture.md`.
 
 - `e2e/README.md` — running the acceptance suite, its fixtures, the look checks every page is held
   to and the list of every page they run on, and the libraries it is built on
+
+**Made up data**
+
+- `demo/README.md` — what a copy of the platform is filled with, how `demo/seed` fills it through the
+  services' own routes, what it refuses, and how a feature adds its part
 
 **Design records**
 

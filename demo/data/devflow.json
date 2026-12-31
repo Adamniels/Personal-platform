@@ -1,0 +1,112 @@
+{
+  "about": "Dev flow: two made up projects of Elin Marsh's on the fake code host, staged through its world and carried to their states by the fake worker, then a machine and workers that keep saying hello. Repository ids and issue numbers are chosen here, so a card or a feature has the same number on every start. state is what the seed carries it to: merged, ready (to merge, with its decisions open) or building for a feature; merged, stopped or backlog for a card on its own.",
+  "user": {"login": "elinmarsh", "id": 81204417},
+  "claude_token": "sk-ant-oat01-bWFkZS11cC1mb3ItYS1jb3B5LW5vdC1hLXJlYWwtdG9rZW4_AAAAAA",
+  "time_zone": "Europe/Stockholm",
+  "machines": [
+    {"name": "atlas", "os": "linux", "arch": "x64", "memory_gb": 32},
+    {"name": "studio", "os": "macos", "arch": "arm64", "memory_gb": 16}
+  ],
+  "projects": [
+    {
+      "repository": {"id": 4101, "owner": "elinmarsh", "name": "ledgerline"},
+      "machine": "atlas",
+      "workers": [
+        {"id": "0190a8f0-0000-7000-8000-00000000d101", "name": "ledgerline-atlas-1", "does": "works"},
+        {"id": "0190a8f0-0000-7000-8000-00000000d102", "name": "ledgerline-atlas-2", "does": "rebuilds"}
+      ],
+      "usage_days": [[1, 182000], [2, 96000], [3, 240000], [5, 61000], [6, 133000], [8, 210000], [9, 87000], [12, 155000], [15, 302000], [16, 41000], [19, 118000], [22, 176000], [26, 92000]],
+      "features": [
+        {
+          "number": 30,
+          "title": "Import bank statements",
+          "state": "merged",
+          "cards": [
+            {"number": 31, "title": "Read a CSV statement from the three big banks", "summary": "Added a statement reader for the CSV exports of Nordbank, Sparhaven and Kronbank, each a column map in `imports/banks.ts`."},
+            {"number": 32, "title": "Match imported rows to existing transactions", "summary": "An imported row now matches a transaction of the same amount within three days, and the import page shows the matches to confirm."}
+          ]
+        },
+        {
+          "number": 20,
+          "title": "A report for each month",
+          "state": "ready",
+          "cards": [
+            {
+              "number": 21,
+              "title": "Total each category for a month",
+              "summary": "Added `monthTotals`, which sums every category for a calendar month in the household's time zone, with tests for the month a clock changes.",
+              "decision": {
+                "question": "Should a transfer between your own accounts count in the month's spending?",
+                "chosen": "Leave transfers out of the totals",
+                "alternative": "Count them as spending in the account they leave",
+                "why": "A transfer moves money without spending it, so counting it would double the month's total."
+              }
+            },
+            {
+              "number": 22,
+              "title": "Show the month's report as a page",
+              "summary": "The report page shows the month's categories as bars, largest first, with the month before beside each for comparison.",
+              "decision": {
+                "question": "Should the report open on last month or on the month under way?",
+                "chosen": "Open on last month, since it is complete",
+                "alternative": "Open on the month under way",
+                "why": "A month half way through makes every category look small next to the one before it."
+              }
+            }
+          ]
+        },
+        {
+          "number": 10,
+          "title": "Budgets shared with a household",
+          "state": "building",
+          "cards": [
+            {"number": 11, "title": "Invite someone to a household by email", "summary": "Added household invitations: an email with a link valid for seven days, and the invited person's page to accept it."},
+            {"number": 12, "title": "Split a budget between two people"},
+            {"number": 13, "title": "Show who spent what in a shared budget"}
+          ],
+          "steps": [
+            {"number": 14, "title": "Try the shared budget with Jonas for a week", "body": "## Before you merge\n\n1. Invite Jonas to the test household\n2. Each of you adds the week's groceries\n3. Check that the split adds up\n\n- [ ] Note anything that felt slow\n- [ ] Write down what Jonas found confusing\n"}
+          ]
+        }
+      ],
+      "own": [
+        {"number": 45, "title": "Round the totals to whole öre", "state": "merged", "summary": "Totals are summed in öre as integers and rounded only when shown, so the month's total no longer drifts by one öre."},
+        {"number": 46, "title": "Dark mode for the charts", "state": "backlog"}
+      ],
+      "steps": [
+        {"number": 40, "title": "Renew the domain ledgerline.app", "body": "The domain runs out at the end of next month.\n\n1. Log in at the registrar\n2. Renew for two years\n3. Check that the renewal email arrived\n\n- [ ] Renewed\n- [ ] Receipt filed with the household papers\n"}
+      ]
+    },
+    {
+      "repository": {"id": 4102, "owner": "elinmarsh", "name": "trailnotes"},
+      "machine": "studio",
+      "workers": [
+        {"id": "0190a8f0-0000-7000-8000-00000000d201", "name": "trailnotes-studio-1", "does": "free"}
+      ],
+      "usage_days": [[1, 64000], [4, 120000], [7, 38000], [11, 99000], [20, 72000]],
+      "features": [],
+      "own": [
+        {"number": 7, "title": "Export a hike as a GPX file", "state": "stopped", "failure": "Reached the most turns a run may take before the check passed: a hike that crosses midnight kept failing its test."}
+      ],
+      "steps": []
+    }
+  ],
+  "working_log": [
+    ["system", "Cloning elinmarsh/ledgerline at feature-10-budgets-shared-with-a-household"],
+    ["text", "Reading the card and the code it touches: budgets live in src/budgets/, and households in src/households/."],
+    ["tool", "Read src/budgets/budget.ts"],
+    ["tool", "Read src/households/household.ts"],
+    ["text", "A budget needs a share per member. I will add a `shares` table keyed by budget and member, with the shares adding up to 100."],
+    ["tool", "Edit src/budgets/budget.ts"],
+    ["tool", "Write migrations/0031_budget_shares.sql"],
+    ["text", "Writing the tests first: a budget split 60 and 40 between two people, and one whose shares do not add up, which is refused."],
+    ["tool", "Write src/budgets/shares.test.ts"],
+    ["tool", "Bash npm test -- shares"],
+    ["text", "Two tests fail as they should: the split is not there yet."],
+    ["tool", "Edit src/budgets/shares.ts"],
+    ["tool", "Bash npm test -- shares"],
+    ["text", "Both pass. Next, the budget's page shows each person's share beside the amount."],
+    ["tool", "Edit src/pages/budget-page.tsx"],
+    ["tool", "Bash npm run lint"]
+  ]
+}

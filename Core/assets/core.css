@@ -317,6 +317,16 @@ input[aria-invalid="true"] {
   margin-bottom: var(--space-6);
 }
 
+/* A copy filled with made up data: one quiet line, close under the title's
+   own. */
+.home > .made-up {
+  margin-top: calc(-1 * var(--space-4));
+  margin-bottom: var(--space-6);
+  color: var(--text-2);
+  font-size: var(--text-small-size);
+  line-height: var(--text-small-line);
+}
+
 /* The first row: "Needs you", wide, and "Review", narrow, beside it; one
    column on phone, Needs you first. A placeholder takes its feature's
    place. Later rows go under it. */
