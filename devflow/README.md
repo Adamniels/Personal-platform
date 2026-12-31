@@ -3273,8 +3273,9 @@ worker is in one of four states, sent as names, never words:
 
 - `working` while it holds a run under way, also while its project is paused, since that run
   finishes: its `doing`, `reading`, `building`, `checking` once its check runs, `reviewing`,
-  `fixing` or `joining_changes`, the card's or the feature's `title`, the feature's for a card of
-  one, and `since`, when the run started.
+  `fixing`, `joining_changes`, or `trying` for a copy's worker, which only the Workers tab
+  shows; the card's, the feature's or the copy's feature's `title`, the feature's for a card of
+  one; and `since`, when the run started.
 - `free` when it is heard from and has no card to take; with `title`, the project's first card or
   feature that waits for the owner, in Needs you's order, which Home says "<title> waits for you".
   A card that stops waits for the owner, and its worker is free to take the next.

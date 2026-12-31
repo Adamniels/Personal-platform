@@ -2101,6 +2101,11 @@ describe("the workers", () => {
 						title: "Show the habits list",
 					}),
 					doing("check", { state: "working", doing: "checking" }),
+					doing("copy", {
+						state: "working",
+						doing: "trying",
+						title: "Feature 10",
+					}),
 					doing("free", { state: "free" }),
 					doing("waits", { state: "free", title: "Rotate the keys" }),
 					doing("paused", { state: "on_hold", reason: "paused" }),
@@ -2127,6 +2132,7 @@ describe("the workers", () => {
 		expect(await rows()).toEqual([
 			["Working", "Building: Show the habits list"],
 			["Working", "Checking: Checking the recipe"],
+			["Working", "Trying: Feature 10"],
 			["Free", "No cards to take"],
 			["Free", "Rotate the keys waits for you"],
 			["On hold", "Paused. Until you continue it"],

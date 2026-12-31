@@ -168,4 +168,19 @@ public sealed class CopyStateTests
         Assert.NotNull(lent);
         Assert.Equal("On hold: you are trying Feature 10", Assert.IsType<Decision.Wait>(RunDecision.Of(lent)).Reason.Sentence);
     }
+
+    [Fact]
+    public async Task TheCopysWorkerSaysOnTheWorkersTabThatItRunsTheCopy()
+    {
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(1)]);
+        var started = await CopyRuns.Start(jobs, new string('c', 40));
+        await CopyRuns.Hello(jobs, started.Key, started.Commit);
+        Assert.Equal(StatusCodes.Status200OK, (await CopyRuns.Next(jobs, started.Key)).Response.StatusCode);
+
+        var workers = await Copying.Workers(jobs.Routes, jobs.Project);
+        var doing = workers.Single(each => (Guid)each!["id"]! == CopyRuns.TryWorker)!["doing"]!;
+        Assert.Equal("working", (string)doing["state"]!);
+        Assert.Equal(WorkerDoings.Trying, (string)doing["doing"]!);
+        Assert.Equal("Feature 10", (string)doing["title"]!);
+    }
 }

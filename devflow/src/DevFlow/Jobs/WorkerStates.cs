@@ -96,6 +96,9 @@ public static class WorkerDoings
     public const string Fixing = "fixing";
     public const string JoiningChanges = "joining_changes";
 
+    /// <summary>A copy's worker running the owner's copy of a feature, its title the feature's.</summary>
+    public const string Trying = "trying";
+
     /// <summary>What a run of <paramref name="kind"/> does, <c>checking</c> once its check runs.</summary>
     public static string Of(string kind, bool checking) => checking ? Checking : kind switch
     {
@@ -104,6 +107,7 @@ public static class WorkerDoings
         Protocol.Job.Review or Protocol.Job.FeatureReview or "setup_review" => Reviewing,
         Protocol.Job.Conflict => JoiningChanges,
         Protocol.Job.RecipeCheck or Protocol.Job.Recheck => Checking,
+        Protocol.Job.Try => Trying,
         _ => Building,
     };
 }
@@ -113,7 +117,7 @@ public static class WorkerDoings
 /// <param name="Reason">One of <see cref="WorkerReasons"/> for a worker on hold or with a problem,
 /// null otherwise.</param>
 /// <param name="Doing">For a working one, one of <see cref="WorkerDoings"/>; null otherwise.</param>
-/// <param name="Title">For a working one, its card's or feature's title, null for a check or a
+/// <param name="Title">For a working one, its card's or feature's title, its copy's feature's for a copy's worker, null for a check or a
 /// setup's run; for a free one, the title of the project's first item that waits for the owner, or
 /// null; null otherwise.</param>
 /// <param name="Feature">For a working one on a card of a feature, the feature's title; null
@@ -393,7 +397,7 @@ public static class WorkerStates
             SELECT s.project_id AS ProjectId, s.id AS SlotId, s.kind AS Kind, s.wanted AS Wanted, s.state AS State,
                    w.id AS WorkerId, w.last_seen_at AS LastSeenAt, w.rebuild AS Rebuild,
                    r.id AS RunId, r.kind AS RunKind, r.checking_at IS NOT NULL AS RunChecking, r.started_at AS RunStartedAt,
-                   coalesce(c.title, f.title) AS RunTitle, cf.title AS RunFeatureTitle,
+                   coalesce(c.title, f.title, tf.picked_title, tf.title) AS RunTitle, cf.title AS RunFeatureTitle,
                    lent.feature_title AS LentFor, lent.close_at AS LentUntil
             FROM worker_slots s
             JOIN machines m ON m.id = s.machine_id
@@ -411,6 +415,8 @@ public static class WorkerStates
             LEFT JOIN cards c ON c.project_id = r.project_id AND c.number = r.card_number
             LEFT JOIN features f ON f.project_id = r.project_id AND f.number = r.feature_number
             LEFT JOIN features cf ON cf.project_id = c.project_id AND cf.id = c.feature_id
+            LEFT JOIN copies tc ON tc.project_id = r.project_id AND tc.id = r.copy_id
+            LEFT JOIN features tf ON tf.project_id = tc.project_id AND tf.id = tc.feature_id
             LEFT JOIN LATERAL {Placements.WorkerSlots.LentSql} lent ON true
             WHERE @only::uuid IS NULL OR s.project_id = @only
             ORDER BY m.first_seen_at, m.id, s.kind, s.number

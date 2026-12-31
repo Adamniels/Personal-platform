@@ -1404,6 +1404,7 @@ const DOINGS: Record<string, string> = {
 	reviewing: "Reviewing",
 	fixing: "Fixing",
 	joining_changes: "Joining changes",
+	trying: "Trying",
 };
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
