@@ -804,11 +804,13 @@ The events:
 
 About you carries one quiet line under its category links, "N changes came through an agent in the
 last 7 days · See them", leading to `/brain/activity?by=agent`
-(`src/activity/through-agents.tsx`). It counts `GET /events?by=agent&since=<7 days ago>` up to the
-brain's page of 200 and says "200+" past it, "1 change" for one, and is not there with none. It is
-secondary text: nothing about it is amber and nothing is counted in the menu, since the owner
-approved each change in the chat it came from. `/brain/timeline` is no page: it shows the not found
-state, as any unknown address does.
+(`src/activity/through-agents.tsx`). It counts the changes in
+`GET /events?by=agent&since=<7 days ago>`, a page of up to 200, a correction once: the brain records
+it as an `edited` event and an `asserted` one, and `edited` is not counted. It says "N+" when the
+page came back full, "1 change" for one, and is not there with none. It is secondary text:
+nothing about it is amber and nothing is counted in the menu, since the owner approved each change
+in the chat it came from. `/brain/timeline` is no page: it shows the not found state, as any
+unknown address does.
 
 `index.html` is the same shell as every page with the bar: the design files and `nav.js` from the
 proxy, not bundled, and `<platform-nav current="brain">`. Vite builds it with base `/brain/` into

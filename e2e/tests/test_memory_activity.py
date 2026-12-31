@@ -367,16 +367,27 @@ def test_about_you_says_what_came_through_an_agent(
         key,
         {"kind": "profile", "category": "values", "text": "Say it plainly"},
     )
+    # A correction through the agent is one change, though the brain records
+    # it as two events, `edited` against the old version and `asserted` for
+    # the new one.
+    (rule,) = call(page, "GET", "/items?kind=rule&status=active")
+    through_an_agent(
+        page,
+        key,
+        {"action": "edit", "item": rule["id"], "text": "Answer in British English"},
+    )
     page.goto("/brain")
     since = (datetime.now(UTC) - timedelta(days=7)).isoformat()
     lately = call(
         page, "GET", f"/events?by=agent&since={since.replace('+', '%2B')}&limit=200"
     )
-    assert len(lately) >= 2
+    changes = [event for event in lately if event["verb"] != "edited"]
+    assert any(event["verb"] == "edited" for event in lately)
+    assert len(changes) >= 2
 
     line = main.get_by_text("came through an agent in the last 7 days")
     expect(line).to_have_text(
-        f"{len(lately)} changes came through an agent in the last 7 days · See them"
+        f"{len(changes)} changes came through an agent in the last 7 days · See them"
     )
     expect_menu_drawn(page)
     capture(page, "about-you-through-an-agent")

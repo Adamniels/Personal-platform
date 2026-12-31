@@ -43,10 +43,16 @@ export function useEvents(by: By = "any") {
 /** How many days back About you counts what came through an agent. */
 export const AGENT_DAYS = 7;
 
+/** The verb the brain records against the old version when an entry is
+ * corrected or a decision replaced. The new version records its own event,
+ * `asserted` or `decided`, so counting both would make one change two. */
+const SUPERSEDED = "edited";
+
 /** The changes that came through an agent key in the last seven days, up
- * to the brain's page limit: `count`, and `more` when there may be more
- * than that. The time is taken when the query runs, so a refetch counts
- * from then. */
+ * to the brain's page limit: `count`, and `more` when the page came back
+ * full, so there may be more than that. A correction is one change, though
+ * it records two events. The time is taken when the query runs, so a
+ * refetch counts from then. */
 export function useThroughAgents() {
 	const client = useClient();
 	return useQuery({
@@ -56,7 +62,8 @@ export function useThroughAgents() {
 			const found = await client.get("/events", {
 				query: { by: "agent", since: since.toISOString(), limit: PAGE_MAX },
 			});
-			return { count: found.length, more: found.length >= PAGE_MAX };
+			const changes = found.filter(({ verb }) => verb !== SUPERSEDED);
+			return { count: changes.length, more: found.length >= PAGE_MAX };
 		},
 	});
 }

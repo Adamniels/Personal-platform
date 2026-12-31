@@ -413,6 +413,26 @@ describe("what came through an agent lately", () => {
 		expect(see.getAttribute("href")).toBe("/brain/activity?by=agent");
 	});
 
+	test("counts a correction through an agent as one change", async () => {
+		// The brain records a correction as two events, `edited` against the
+		// old version and `asserted` for the new one, both through the key.
+		const brain = fakeBrain();
+		brain.recorded("Corrected through Claude.", {
+			verb: "edited",
+			agent_key_id: KEY,
+		});
+		brain.recorded("The corrected version.", { agent_key_id: KEY });
+		openAboutYou(brain);
+		const page = within(screen.getByRole("main"));
+
+		const line = await page.findByText("came through an agent", {
+			exact: false,
+		});
+		expect(line.textContent).toBe(
+			"1 change came through an agent in the last 7 days · See them",
+		);
+	});
+
 	test("says 200+ past the brain's page limit", async () => {
 		const brain = fakeBrain();
 		for (let n = 0; n < 201; n += 1) {
