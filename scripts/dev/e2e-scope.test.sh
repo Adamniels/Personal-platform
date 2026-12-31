@@ -27,7 +27,7 @@ check "a service's frontend runs its service's files" $(has "$out" tests/test_de
 
 out="$(scope Brain/src/brain/app.py review/src/Review/Program.cs)"
 check "two services run both services' files, each once" \
-  $(has "$out" tests/test_brain.py && has "$out" tests/test_memory_ask.py && has "$out" tests/test_review_study.py \
+  $(has "$out" tests/test_brain.py && has "$out" tests/test_memory_activity.py && has "$out" tests/test_review_study.py \
     && [ "$(tr ' ' '\n' <<<"$out" | sort | uniq -d)" = "" ]; echo $?)
 
 out="$(scope devflow/src/DevFlow/Program.cs e2e/tests/test_registration.py)"
@@ -68,7 +68,7 @@ check "every service's e2e glob matches a file" $([ -z "$missing" ] || echo "   
 # whole suite; token/ and display/ reach the core, which every test signs in through.
 out="$(scope contracts/brain/openapi.json)"
 check "the brain's contract picks the brain's and Review's files and the shared ones" \
-  $(has "$out" tests/test_brain.py && has "$out" tests/test_memory_ask.py && has "$out" tests/test_review.py \
+  $(has "$out" tests/test_brain.py && has "$out" tests/test_memory_activity.py && has "$out" tests/test_review.py \
     && has "$out" tests/test_look.py && ! has "$out" tests/test_devflow.py && ! has "$out" all; echo $?)
 out="$(scope contracts/review/openapi.json)"
 check "Review's contract picks Review's files and the shared ones" \
