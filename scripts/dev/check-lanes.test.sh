@@ -255,5 +255,105 @@ check "the check queues the core first when e2e runs" \
   $([ "$(queued true)" = "0 core,1 canary,1 brain,1 libs" ] && [ "$(queued false)" = "1 core,1 canary,1 brain,1 libs" ]; echo $?) \
   "with e2e: $(queued true)"$'\n'"without: $(queued false)"$'\n'"$queues"
 
+# --- The peak ----------------------------------------------------------------------------------
+# swing <bytes...>: an area that sets the fake cgroup's memory.current to each value in turn, each
+# held for 1.5 seconds, so a sampler of once a second sees every one; swing_fail fails after.
+cat >> "$tmp/areas.sh" << 'EOF'
+swing() {
+  local v
+  for v in "$@"; do
+    echo "$v" > "$LANES_CGROUP/memory.current.new" && mv "$LANES_CGROUP/memory.current.new" "$LANES_CGROUP/memory.current"
+    sleep 1.5
+  done
+}
+swing_fail() { swing "$@"; return 4; }
+EOF
+memory $((12 * GiB))
+fresh
+echo $((GiB / 2)) > "$tmp/cg/memory.current"
+lanes ". '$tmp/areas.sh'; lane_area 1 one swing $((GiB)) $((3 * GiB + GiB / 2)) $((2 * GiB)) $((GiB / 2)); lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+check "peak_is_the_highest_memory_seen_while_an_area_runs" \
+  $(grep -q '^rc=0$' "$tmp/out" && grep -q '^ok one ([0-9]*s, peak 3.5 GiB)$' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
+
+memory $((12 * GiB))
+fresh
+echo $((GiB / 2)) > "$tmp/cg/memory.current"
+lanes ". '$tmp/areas.sh'; lane_area 1 high swing $((5 * GiB)) $((GiB)); lane_area 2 low swing $((2 * GiB)) $((GiB + GiB / 2)); lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+check "each_area_has_its_own_peak" \
+  $(grep -q '^rc=0$' "$tmp/out" && grep -q '^ok high ([0-9]*s, peak 5.0 GiB)$' "$tmp/out" \
+    && grep -q '^ok low ([0-9]*s, peak 2.0 GiB)$' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
+
+memory $((12 * GiB))
+fresh
+echo $((GiB / 2)) > "$tmp/cg/memory.current"
+lanes ". '$tmp/areas.sh'; lane_area 1 bad swing_fail $((4 * GiB)) $((GiB)); lane_area 2 good swing $((GiB)); lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+check "a_failed_area_still_says_its_peak" \
+  $(grep -q '^rc=1$' "$tmp/out" && grep -q '^FAIL bad ([0-9]*s, peak 4.0 GiB)$' "$tmp/out" \
+    && grep -q '^ok good ([0-9]*s, peak 1.0 GiB)$' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
+
+rm -rf "$tmp/cg" && mkdir -p "$tmp/cg/memory"
+echo $((GiB / 2)) > "$tmp/cg/memory/memory.usage_in_bytes"
+echo "MemTotal:       16777216 kB" > "$tmp/cg/meminfo"
+fresh
+lanes "v1() { sleep 1.5; echo $((2 * GiB + GiB / 4)) > \"\$LANES_CGROUP/memory/memory.usage_in_bytes\"; sleep 1.5; }; lane_area 1 one v1; lanes_run; printf '%s' \"\$lanes_summary\""
+check "cgroup v1's usage is sampled for the peak" \
+  $([ "$rc" = 0 ] && grep -q '^ok one ([0-9]*s, peak 2.2 GiB)$' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
+
+memory $((12 * GiB))
+fresh
+lanes ". '$tmp/areas.sh'; lane_area 1 one passes one; lane_area 2 bad fails bad; lanes_peak_start \"\$T/setup.peak\"; lanes_peak_stop \"\$T/setup.peak\"; echo \"setup=[\$(lanes_peak_note \"\$T/setup.peak\")]\"; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\" > '$T/summary'"
+check "no_cgroup_means_no_peak" \
+  $(grep -q '^rc=1$' "$tmp/out" && grep -q '^setup=\[\]$' "$tmp/out" \
+    && grep -qx 'ok one ([0-9]*s)' "$T/summary" && grep -qx 'FAIL bad ([0-9]*s)' "$T/summary" \
+    && [ "$(wc -l < "$T/summary")" = 2 ] && ! grep -q 'peak' "$tmp/out"; echo $?) "$(cat "$tmp/out" "$T/summary")"
+
+# A sampler ends with its area, and with a check that is stopped: no process of the check, every
+# one of which has the mark in its environment, is left.
+alive_with() { # <mark>: how many live processes have LANES_TEST_MARK=<mark> in their environment
+  local n=0 p
+  for p in /proc/[0-9]*; do
+    [ "$(sed 's/^.*) \(.\).*/\1/' "$p/stat" 2> /dev/null)" = Z ] && continue
+    { tr '\0' '\n' < "$p/environ"; } 2> /dev/null | grep -qx "LANES_TEST_MARK=$1" && n=$((n + 1))
+  done
+  echo "$n"
+}
+memory $((12 * GiB))
+fresh
+echo $((GiB / 2)) > "$tmp/cg/memory.current"
+mark="$((RANDOM + 40000))"
+LANES_TEST_MARK="$mark" bash -c "set -uo pipefail; . '$here/check-lanes.sh'; . '$tmp/areas.sh'; lane_area 1 one passes one; lane_area 2 bad fails bad; lanes_peak_start \"\$T/setup.peak\"; sleep 1.2; lanes_peak_stop \"\$T/setup.peak\"; lanes_run" > "$tmp/out" 2>&1
+sleep 0.3
+check "a sampler ends with its area, failed or not" $([ "$(alive_with "$mark")" = 0 ]; echo $?) \
+  "left $(alive_with "$mark")"$'\n'"$(cat "$tmp/out")"
+
+# Stopped while the setup runs, outside the lanes, and while an area runs. The setup's own sleep is
+# the test's to end, as check.sh's finish ends the setup's processes; the sampler is lanes_stop's.
+mark="$((RANDOM + 40000))"
+cat > "$tmp/stopped-peak.sh" << EOF
+set -uo pipefail
+. '$here/check-lanes.sh'
+trap lanes_stop EXIT
+trap 'exit 1' INT TERM
+hang() { touch "\$T/\$1"; sleep ${mark}1 & wait; }
+lane_area 1 one hang one
+if [ "\$1" = setup ]; then lanes_peak_start "\$T/setup.peak"; touch "\$T/setup"; sleep ${mark}3 & wait; fi
+lanes_run
+EOF
+for when in setup area; do
+  fresh
+  LANES_TEST_MARK="$mark" bash "$tmp/stopped-peak.sh" "$when" > "$tmp/out" 2>&1 &
+  check_pid=$!
+  for _ in $(seq 1 100); do { [ -e "$T/one" ] || [ -e "$T/setup" ]; } && break; sleep 0.1; done
+  sleep 1.2
+  kill -TERM "$check_pid"
+  wait "$check_pid"
+  pkill -f "sleep ${mark}3" 2> /dev/null
+  # Sooner than a sampler's second, after which it would end by itself, its shell gone.
+  sleep 0.2
+  check "a check stopped during the $when leaves no sampler running" $([ "$(alive_with "$mark")" = 0 ]; echo $?) \
+    "left $(alive_with "$mark")"$'\n'"$(cat "$tmp/out")"
+  pkill -f "sleep ${mark}" 2> /dev/null
+done
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

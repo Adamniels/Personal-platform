@@ -320,14 +320,19 @@ pg_start || { echo "check: Postgres did not start"; exit 1; }
 echo
 echo "=== setup"
 start="$(date +%s)"
+lanes_peak_start "$logs/setup.peak"
 run_area setup setup_area
-if [ "$?" = 0 ]; then
+rc=$?
+took="$(( $(date +%s) - start ))s"
+lanes_peak_stop "$logs/setup.peak"
+took="$took$(lanes_peak_note "$logs/setup.peak")"
+if [ "$rc" = 0 ]; then
   prepared=1
-  summary="ok setup ($(( $(date +%s) - start ))s)"$'\n'
+  summary="ok setup ($took)"$'\n'
 else
   # Each area does its own steps again, as before the lanes, so a failure is told by the area it
   # breaks, and they run in turn, since two of them would build into the same folder at once.
-  summary="FAIL setup ($(( $(date +%s) - start ))s)"$'\n'
+  summary="FAIL setup ($took)"$'\n'
   lanes_turn=1
   echo "check: the setup failed, so every area does its own setup, and the lanes run in turn"
 fi
