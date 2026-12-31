@@ -34,6 +34,12 @@ public sealed class DevflowEverythingTools
 
     private static readonly string[] RunsBy = ["always", "schedule"];
 
+    /// <summary>The least and the most memory per worker Dev flow takes, in whole gigabytes, as
+    /// its <c>worker-memory</c> route checks them.</summary>
+    private const int WorkerMemoryLeast = 1;
+
+    private const int WorkerMemoryMost = 16;
+
     [McpServerTool(Name = "devflow_run", Destructive = false, Idempotent = false, OpenWorld = false)]
     [ToolLevel(Level.Everything)]
     [Description("Starts, runs or stops Dev flow's work, only when the owner asked for it in this chat; he is asked to approve every call. action=start puts the pick-up label on an issue, a feature's parent or a card on its own, on GitHub as the owner's account, so Dev flow picks it up, as Start on the board does. action=now runs a card on its own or a whole feature now, outside the project's schedules, as Run now does; action=by_schedule takes that back. action=again runs a card or a feature the owner stopped again, from where it stopped. action=stop stops one run under way, by its id, which devflow_card and devflow_board show. action=stop_now pauses the project and stops every run of it under way. Dev flow refuses what the page would not offer; read devflow_card or devflow_board first.")]
@@ -239,7 +245,7 @@ public sealed class DevflowEverythingTools
 
     [McpServerTool(Name = "devflow_change_settings", Destructive = false, Idempotent = true, OpenWorld = false)]
     [ToolLevel(Level.Everything)]
-    [Description("Changes when a Dev flow project runs, the models it uses and its budgets, only when the owner asked for it in this chat; he is asked to approve every call. Nothing else: its labels, trusted accounts, what waits for him and every other setting stay as they are, on the settings page alone. Give only what changes; the rest is kept as devflow_settings shows it. when is always or schedule; schedules, when given, replaces the project's whole list of windows. The models are opus, sonnet or haiku; budget is the most one run may cost, 1 to 100 US dollars; tokens is the daily token budget, 1,000,000 to 10,000,000,000 in whole millions, 0 for off; cap is the daily cap on the owner's API key, 1 to 1000 US dollars, 0 for off, and only while the project runs on the key.")]
+    [Description("Changes when a Dev flow project runs, the models it uses, its budgets and the memory each of its workers is given, only when the owner asked for it in this chat; he is asked to approve every call. Nothing else: its labels, trusted accounts, what waits for him and every other setting stay as they are, on the settings page alone. Give only what changes; the rest is kept as devflow_settings shows it. when is always or schedule; schedules, when given, replaces the project's whole list of windows. The models are opus, sonnet or haiku; budget is the most one run may cost, 1 to 100 US dollars; tokens is the daily token budget, 1,000,000 to 10,000,000,000 in whole millions, 0 for off; cap is the daily cap on the owner's API key, 1 to 1000 US dollars, 0 for off, and only while the project runs on the key; memory is the memory per worker, 1 to 16 whole gigabytes, which its setup worker is given too.")]
     public static async Task<string> ChangeSettings(
         PlatformServices services,
         AgentsSettings settings,
@@ -252,10 +258,16 @@ public sealed class DevflowEverythingTools
         [Description("The most one run may cost, 1 to 100 whole US dollars.")] int? budget = null,
         [Description("The tokens the project's runs may use in a day, in whole millions from 1,000,000; 0 for off.")] long? tokens = null,
         [Description("The daily cap on the owner's API key, 1 to 1000 whole US dollars; 0 for off.")] int? cap = null,
+        [Description("The memory each of the project's workers is given, its setup worker's too, 1 to 16 whole gigabytes.")] int? memory = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(settings);
+        if (memory is < WorkerMemoryLeast or > WorkerMemoryMost)
+        {
+            throw new McpException(string.Create(CultureInfo.InvariantCulture, $"memory is 1 to 16 whole gigabytes, not {memory}."));
+        }
+
         var found = await FindProject(services, project, cancellationToken);
         var path = $"/devflow/api/projects/{found.Id}";
         var runChanges = new (string Field, JsonNode? Value)[]
@@ -264,9 +276,9 @@ public sealed class DevflowEverythingTools
             ("run_budget_usd", budget), ("daily_token_budget", tokens is { } t ? (t == 0 ? null : t) : null), ("api_daily_usd", cap is { } c ? (c == 0 ? null : c) : null),
         };
         var given = new[] { reading is not null, building is not null, reviewing is not null, budget is not null, tokens is not null, cap is not null };
-        if (when is null && schedules is null && !given.Any(each => each))
+        if (when is null && schedules is null && !given.Any(each => each) && memory is null)
         {
-            throw new McpException("Nothing to change: give when, schedules, a model, budget, tokens or cap.");
+            throw new McpException("Nothing to change: give when, schedules, a model, budget, tokens, cap or memory.");
         }
 
         var text = new StringBuilder();
@@ -312,6 +324,13 @@ public sealed class DevflowEverythingTools
                     text.Append(CultureInfo.InvariantCulture, $"- {field}: {Shown(stored[field])} to {Shown(saved?[field])}.\n");
                 }
             }
+        }
+
+        if (memory is { } gigabytes)
+        {
+            var before = (await Read(services, $"{path}/settings", cancellationToken))["worker_memory_gb"];
+            var (_, saved) = await Change(services, HttpMethod.Put, $"{path}/worker-memory", new JsonObject { ["worker_memory_gb"] = gigabytes }, cancellationToken);
+            text.Append(CultureInfo.InvariantCulture, $"- Memory per worker: {Shown(before)} GB to {Shown(saved?["worker_memory_gb"])} GB.\n");
         }
 
         text.Append("In the app: ").Append(Answers.Link(settings.PublicOrigin, SettingsPath(found.Id)));

@@ -119,7 +119,7 @@ The tools, `AgentsApp.Tools`:
 | `devflow_answer`    | `everything` | Answers a card's questions, a feature's decision fine as it is, or a merged card's decision on its issue |
 | `devflow_mark_done` | `everything` | Marks an issue done, closing it as completed                            |
 | `devflow_merge`     | `everything` | Merges a card, or a feature into its default branch, at the commit shown |
-| `devflow_change_settings` | `everything` | Changes a project's schedule, models and budgets, nothing else    |
+| `devflow_change_settings` | `everything` | Changes a project's schedule, models, budgets and memory per worker, nothing else |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
 
@@ -344,7 +344,9 @@ feature's parent when no card has it, read first as `devflow_card` reads it.
   list of windows, go to `PUT …/schedules`, the other kept as `GET …/schedules` has it. The models,
   `reading`, `building` and `reviewing`, `budget`, `tokens` and `cap`, 0 for off, go to
   `PUT …/run-settings`, the six at once, the rest as `GET …/settings` has them. That route takes
-  the models and budgets alone: the trusted accounts, the paths that wait for the owner, the labels
+  the models and budgets alone. `memory`, the memory per worker, 1 to 16 whole gigabytes, refused
+  outside them before Dev flow is asked, goes to `PUT …/worker-memory` alone, which
+  `devflow_settings` then shows. The trusted accounts, the paths that wait for the owner, the labels
   and every other setting have no route an agent token reaches.
 
 Every answer starts with the page in Dev flow it is about. Titles, decisions and Dev flow's sentences, which
