@@ -1,27 +1,9 @@
-// Everything's filters, kept in the address as query parameters, so a reload or a shared link
-// shows the same list: `q`, the search words; `kind`; `state`, whose default, what is active and
-// what may no longer be true, is left out; a subject, as `topic`, a slug, or `entity`, a name; and
-// `page`, from 1, left out on the first. A value the page does not know reads as the default.
+// Activity's search, kept in the address as query parameters, so a reload or a shared link shows
+// the same results: `q`, the search words; `retired`, "Include retired", as `retired=1`; `kind`;
+// a subject, as `topic`, a slug, or `entity`, a name; and `page`, from 1, left out on the first.
+// A value the page does not know reads as the default. The who filter of the events, `by`, is
+// kept beside them, so clearing the search shows the events as they were.
 import { KINDS, type Kind } from "./words";
-
-/** Which states the list shows: the default, "current", is Active and
- * Still true? together; "all" is every one. */
-export type StateFilter =
-	| "current"
-	| "active"
-	| "stale"
-	| "replaced"
-	| "retired"
-	| "all";
-
-export const STATE_FILTERS: readonly { value: StateFilter; word: string }[] = [
-	{ value: "current", word: "Active and Still true?" },
-	{ value: "active", word: "Active" },
-	{ value: "stale", word: "Still true?" },
-	{ value: "replaced", word: "Replaced" },
-	{ value: "retired", word: "Retired" },
-	{ value: "all", word: "Any" },
-];
 
 export type Subject =
 	| { kind: "topic"; slug: string }
@@ -29,8 +11,9 @@ export type Subject =
 
 export type Filters = {
 	search: string;
+	/** Whether retired and replaced entries are found too. */
+	retired: boolean;
 	kind: Kind | "";
-	state: StateFilter;
 	subject: Subject | null;
 	/** From 1. */
 	page: number;
@@ -38,8 +21,8 @@ export type Filters = {
 
 export const DEFAULTS: Filters = {
 	search: "",
+	retired: false,
 	kind: "",
-	state: "current",
 	subject: null,
 	page: 1,
 };
@@ -47,16 +30,13 @@ export const DEFAULTS: Filters = {
 export function filtersFrom(search: string): Filters {
 	const params = new URLSearchParams(search);
 	const kind = params.get("kind");
-	const state = params.get("state");
 	const topic = params.get("topic");
 	const entity = params.get("entity");
 	const page = Number(params.get("page"));
 	return {
 		search: params.get("q") ?? "",
+		retired: params.get("retired") === "1",
 		kind: KINDS.some(({ value }) => value === kind) ? (kind as Kind) : "",
-		state: STATE_FILTERS.some(({ value }) => value === state)
-			? (state as StateFilter)
-			: DEFAULTS.state,
 		subject: topic
 			? { kind: "topic", slug: topic }
 			: entity
@@ -66,13 +46,26 @@ export function filtersFrom(search: string): Filters {
 	};
 }
 
-/** The query string for the filters, "" when every one is at its
- * default, each in the order the filter row shows them. */
-export function searchOf(filters: Filters): string {
+/** Whether the search holds words or a filter, when its results show in
+ * place of the events. */
+export function searching(filters: Filters): boolean {
+	return (
+		filters.search.trim() !== "" ||
+		filters.retired ||
+		filters.kind !== "" ||
+		filters.subject !== null
+	);
+}
+
+/** The query string for the filters, with `by` kept from `current`, ""
+ * when there is neither, each in the order the search row shows them. */
+export function searchOf(filters: Filters, current = ""): string {
 	const params = new URLSearchParams();
+	const by = new URLSearchParams(current).get("by");
+	if (by !== null) params.set("by", by);
 	if (filters.search !== "") params.set("q", filters.search);
+	if (filters.retired) params.set("retired", "1");
 	if (filters.kind !== "") params.set("kind", filters.kind);
-	if (filters.state !== DEFAULTS.state) params.set("state", filters.state);
 	if (filters.subject?.kind === "topic")
 		params.set("topic", filters.subject.slug);
 	if (filters.subject?.kind === "entity") {
@@ -99,9 +92,4 @@ export function subjectFrom(value: string): Subject | null {
 		return { kind: "entity", name: value.slice(7) };
 	}
 	return null;
-}
-
-/** Whether the list must include what is no longer active. */
-export function includesInactive(state: StateFilter): boolean {
-	return state === "replaced" || state === "retired" || state === "all";
 }

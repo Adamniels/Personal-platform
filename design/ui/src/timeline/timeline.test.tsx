@@ -158,3 +158,29 @@ describe("an entry with a title", () => {
 		expect(now.querySelector(`.${styles.body}`)).toBeNull();
 	});
 });
+
+describe("an entry's actions", () => {
+	it("sit at its end, in a column of their own, and none leaves the column out", () => {
+		render(
+			<Timeline aria-label="History">
+				<TimelineEntry
+					time="9 Nov"
+					actions={<button type="button">Act</button>}
+				>
+					Started the course
+				</TimelineEntry>
+				<TimelineEntry time="8 Nov">Read the book</TimelineEntry>
+			</Timeline>,
+		);
+		const [withActions, without] = screen.getAllByRole("listitem") as [
+			HTMLElement,
+			HTMLElement,
+		];
+		const button = within(withActions).getByRole("button", { name: "Act" });
+		expect(button.parentElement?.className).toBe(styles.actions);
+		expect(button.parentElement?.parentElement).toBe(withActions);
+		expect(withActions.className).toContain(styles.withActions);
+		expect(without.className).not.toContain(styles.withActions);
+		expect(within(without).queryByRole("button")).toBeNull();
+	});
+});

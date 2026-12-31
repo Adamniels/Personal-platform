@@ -1,4 +1,4 @@
-// The entries the owner makes by hand, profile entries and rules, as the Profile and Rules sections
+// The entries the owner makes by hand, profile entries and rules, as About you and Rules
 // read and change them through the item routes, "Memory items" in Brain/README.md. Every change
 // refreshes every query under ITEMS, so each list that shows an entry shows it as it now is.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

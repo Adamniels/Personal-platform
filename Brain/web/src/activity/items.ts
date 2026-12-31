@@ -1,8 +1,9 @@
-// What Everything reads and changes, through the routes in "Memory items" in Brain/README.md:
-// every item, GET /items, with its currency; a search, GET /search; one item with its evidence and
-// relations, and its versions; and marking two decisions as contradicting and taking it back.
-// Correcting, retiring and bringing back are the shared changes in src/entries/entries.ts. Every
-// change refreshes every query under ITEMS, so each section showing the item shows it as it is.
+// What Activity's search and an entry's page read and change, through the routes in "Memory items"
+// in Brain/README.md: every item, GET /items, with its currency; a search, GET /search; one item
+// with its evidence and relations, and its versions; and marking two decisions as contradicting
+// and taking it back. Correcting, retiring and bringing back are the shared changes in
+// src/entries/entries.ts. Every change refreshes every query under ITEMS, so each section showing
+// the item shows it as it is.
 import {
 	keepPreviousData,
 	useMutation,
@@ -19,12 +20,14 @@ export type ItemDetail = components["schemas"]["ItemDetail"];
 type SearchItem = components["schemas"]["SearchItem"];
 type ItemRelation = components["schemas"]["ItemRelation"];
 
-/** A row of the table: what an item is and how it stands, from the list or
- * from a search, which also says where its words are. */
+/** A result of the search: what an entry is, where it belongs and how it
+ * stands, from the list or from a search, which also says where its words
+ * are. */
 export type Row = Pick<
 	ListedItem,
 	| "id"
 	| "kind"
+	| "category"
 	| "content"
 	| "status"
 	| "inactive_reason"
@@ -32,6 +35,7 @@ export type Row = Pick<
 	| "last_supported_at"
 	| "topics"
 	| "entities"
+	| "agent_key_id"
 > & {
 	/** A search's excerpt, HTML with the matched words in <mark>. */
 	excerpt?: string;
@@ -41,7 +45,7 @@ export type Row = Pick<
  * that it gives. */
 export const SEARCH_LIMIT = 200;
 
-/** Every item, every version, active or not: the table and an item's page,
+/** Every item, every version, active or not: the search and an entry's page,
  * for what it is related to, read the same answer. */
 export function useEverything() {
 	const client = useClient();
@@ -55,6 +59,7 @@ function rowOf(found: SearchItem): Row {
 	return {
 		id: found.id,
 		kind: found.kind,
+		category: found.category,
 		content: found.content,
 		status: found.status,
 		inactive_reason: found.inactive_reason,
@@ -62,6 +67,7 @@ function rowOf(found: SearchItem): Row {
 		last_supported_at: found.last_supported_at,
 		topics: found.subjects.topics,
 		entities: found.subjects.entities,
+		agent_key_id: found.agent_key_id,
 		excerpt: found.excerpt,
 	};
 }

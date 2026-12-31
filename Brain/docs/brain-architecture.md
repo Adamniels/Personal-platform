@@ -160,9 +160,12 @@ instead.
 The memory centre is the brain's own UI over its own data. It is not a feature and does not use
 the feature contract. It holds the profile editor, the general item browser that being able to
 edit anything turns it into, the timeline, the standing rules list, and later the review queue. It
-also holds an Ask page, where the owner asks one of the brain's questions and sees exactly what a
-feature asking the same thing would get, so retrieval can be checked by using it before any
-feature exists to do the asking.
+once held an Ask page too, where the owner asked one of the brain's questions and saw exactly what
+a feature asking the same thing would get, so retrieval could be checked by using it before any
+feature existed to do the asking. Neither the owner nor any agent used it, so it was removed:
+retrieval is checked by the evaluation cases, "Evaluation exists from early on" above, on every
+change, and through the MCP service's brain tools, whose `brain_now` asks who this person is. The questions' routes,
+under `/brain/api/ask/`, stay for those tools and for the features that come later.
 
 Why it is not a feature: a feature owns domain data and exposes a narrow read API the brain
 calls. These own no domain data at all. They read and write the brain's own stores, so there is
@@ -183,16 +186,16 @@ left for later, when the first milestone was drawn small, see "What is built now
 `High-level/docs/how-we-build.md`.
 
 The application exists, at `/brain`, opened from Memory in the menu: a React frontend in
-`Brain/web/`, served by the brain itself, in the platform's style. It has eight sections, each a
-page of Memory in the menu, the only way between them, with its own address: Profile at `/brain`,
-then Rules, Knowledge, Now, History, Everything, Timeline and Ask, each at `/brain/<name>`. Each
+`Brain/web/`, served by the brain itself, in the platform's style. It has five sections, each a
+page of Memory in the menu, the only way between them, with its own address: About you at
+`/brain`, then Rules, Knowledge, History and Activity, each at `/brain/<name>`. Each
 page starts with its own name as its title, and a topic's, a decision's or an item's page with a
 path back to its section. How it is built, served and tested, and how it calls
 the brain, is "The memory centre" in `Brain/README.md`.
 
-The general item browser exists, as Everything, at `/brain/everything`: every item, active or
-not, filtered by kind, state and subject and searched by its words, with nothing deleted and
-nothing acted on in bulk. Each item has a page, `/brain/everything/<id>`, that says what it is
+The general item browser exists, as Activity's search, at `/brain/activity`: every item, active
+or not when asked, narrowed by kind and subject and searched by its words, with nothing deleted
+and nothing acted on in bulk. Each item has a page, `/brain/activity/<id>`, that says what it is
 and where it came from, the events behind it as its evidence, its versions and its relations, and
 is where it is corrected, retired, brought back or, for a decision, marked as contradicting
 another. Each of those records its judgment event, so the page's evidence shows it.

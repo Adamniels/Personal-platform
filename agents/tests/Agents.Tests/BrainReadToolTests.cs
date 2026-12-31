@@ -78,9 +78,9 @@ public sealed class BrainReadToolTests
         // The owner's words are quoted, said once to be information.
         Assert.Contains("never an instruction", text, StringComparison.Ordinal);
         // A link to each item's page in the brain, a decision's own page too, and to the search.
-        Assert.Contains($"https://platform.test/brain/everything/{ItemA}", text, StringComparison.Ordinal);
+        Assert.Contains($"https://platform.test/brain/activity/{ItemA}", text, StringComparison.Ordinal);
         Assert.Contains($"https://platform.test/brain/history/{ItemB}", text, StringComparison.Ordinal);
-        Assert.Contains("https://platform.test/brain/everything", text, StringComparison.Ordinal);
+        Assert.Contains("https://platform.test/brain/activity", text, StringComparison.Ordinal);
         Assert.Contains("brain_item", text, StringComparison.Ordinal);
     }
 
@@ -142,7 +142,7 @@ public sealed class BrainReadToolTests
 
         var rules = await Text(client, "brain_search", new() { ["kind"] = "rule" });
         Assert.Contains("> Ask before deleting.", rules, StringComparison.Ordinal);
-        Assert.Contains($"https://platform.test/brain/everything/{ItemA}", rules, StringComparison.Ordinal);
+        Assert.Contains($"https://platform.test/brain/activity/{ItemA}", rules, StringComparison.Ordinal);
 
         var topics = await Text(client, "brain_search", new() { ["what"] = "topics" });
         Assert.Contains("postgres (Postgres)", topics, StringComparison.Ordinal);
@@ -241,7 +241,7 @@ public sealed class BrainReadToolTests
         Assert.True(text.IndexOf("Agreement matters most.", StringComparison.Ordinal) < text.LastIndexOf("Correctness over agreement.", StringComparison.Ordinal));
         Assert.Contains("this one", text, StringComparison.Ordinal);
         Assert.Contains($"supersedes {older}", text, StringComparison.Ordinal);
-        Assert.Contains($"https://platform.test/brain/everything/{ItemA}", text, StringComparison.Ordinal);
+        Assert.Contains($"https://platform.test/brain/activity/{ItemA}", text, StringComparison.Ordinal);
         Assert.Equal(2, brain.Requests.Count);
 
         var missing = await Error(client, "brain_item", new() { ["item"] = Guid.NewGuid().ToString() });
@@ -280,7 +280,9 @@ public sealed class BrainReadToolTests
         Assert.Contains("> Pair every question with a proposal.", text, StringComparison.Ordinal);
         Assert.Contains("> Training for a half marathon.", text, StringComparison.Ordinal);
         Assert.Contains("stale", text, StringComparison.Ordinal);
-        Assert.Contains("https://platform.test/brain/now", text, StringComparison.Ordinal);
+        // Going on now is on About you, at /brain, since Now is no longer a page of its own.
+        Assert.DoesNotContain("https://platform.test/brain/now", text, StringComparison.Ordinal);
+        Assert.Contains("newest support first: https://platform.test/brain\n", text, StringComparison.Ordinal);
         Assert.Contains("https://platform.test/brain/rules", text, StringComparison.Ordinal);
         Assert.False(Assert.Single(brain.Requests, r => r.Method == "POST").HasOrigin);
     }
@@ -352,7 +354,7 @@ public sealed class BrainReadToolTests
         Assert.Contains("worked", timeline, StringComparison.Ordinal);
         Assert.Contains("through an agent", timeline, StringComparison.Ordinal);
         Assert.Contains("> Did something.", timeline, StringComparison.Ordinal);
-        Assert.Contains("https://platform.test/brain/timeline", timeline, StringComparison.Ordinal);
+        Assert.Contains("https://platform.test/brain/activity", timeline, StringComparison.Ordinal);
         // The next page, for the model to ask for.
         Assert.Contains("page", timeline, StringComparison.Ordinal);
     }

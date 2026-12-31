@@ -15,7 +15,10 @@ from pathlib import Path
 from typing import Any
 
 from brain import retrieval
+from brain.app import create_app
+from brain.settings import load
 from tests.conftest import AgentCaller, Caller, bearer, mint
+from tests.harness import MINIMAL_ENV
 from tests.test_corrections import act, edit
 from tests.test_items import (
     ALICE,
@@ -722,3 +725,49 @@ def test_no_answer_makes_a_model_call_or_leaves_the_database() -> None:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
     }
     assert not calls & {"now", "utcnow", "today", "time"}, calls
+
+
+def test_the_ask_api_still_answers(
+    calling: Callable[[uuid.UUID], Caller],
+    agent: Callable[[uuid.UUID, str], AgentCaller],
+) -> None:
+    """Memory has no Ask page, and the questions stay: each route under
+    `/brain/api/ask/` answers the owner, and an agent at read is answered
+    who this person is, as the MCP service's brain tools ask it, and refused
+    the rest, as before. See "The brain owns its own surface" in
+    Brain/docs/brain-architecture.md."""
+    alice = calling(ALICE)
+    claude = agent(ALICE, "read")
+    topic(alice, "Rust", "rust")
+    mine = write(alice, profile(category="identity", content="A student."))
+    my_rule = write(alice, rule(content="Be direct."))
+    course = write(alice, history(content="Took a Rust course.", topics=["rust"]))
+    going = write(alice, state(content="Building the brain."))
+    write(alice, level("rust", "solid"))
+    questions: dict[str, dict[str, Any]] = {
+        PROFILE: {},
+        ASK_TOPICS: {"topics": ["rust"]},
+        HISTORY: {"topic": "rust", "mode": "history"},
+        NOW: {},
+    }
+    # Every route under /ask/ is one of the four, and none is left out.
+    paths = create_app(load(MINIMAL_ENV)).openapi()["paths"]
+    assert {path for path in paths if path.startswith(f"{ASK}/")} == set(questions)
+
+    answered = {path: ask(alice, path, body) for path, body in questions.items()}
+
+    who = answered[PROFILE]
+    identity = next(g for g in who["categories"] if g["category"] == "identity")
+    assert ids(identity["items"]) == [mine["id"]]
+    assert ids(who["rules"]) == [my_rule["id"]]
+    [rust] = answered[ASK_TOPICS]["topics"]
+    assert rust["asked"] == "rust" and rust["known"] is True
+    assert rust["level"]["value"] == "solid"
+    assert ids(answered[HISTORY]["items"]) == [course["id"]]
+    assert ids(answered[NOW]["items"]) == [going["id"]]
+
+    through = claude.post(PROFILE, {})
+    assert through.status_code == 200, through.text
+    assert through.json() == who
+    for path in (ASK_TOPICS, HISTORY, NOW):
+        assert claude.post(path, questions[path]).status_code == 401, path

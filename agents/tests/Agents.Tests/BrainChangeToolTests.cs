@@ -60,7 +60,7 @@ public sealed class BrainChangeToolTests
         Assert.Contains("through an agent", text, StringComparison.Ordinal);
         Assert.Contains(keyId.ToString(), text, StringComparison.Ordinal);
         Assert.Contains($"agent:{keyId}", text, StringComparison.Ordinal);
-        Assert.Contains("https://platform.test/brain/timeline", text, StringComparison.Ordinal);
+        Assert.Contains("https://platform.test/brain/activity", text, StringComparison.Ordinal);
     }
 
     [Fact]

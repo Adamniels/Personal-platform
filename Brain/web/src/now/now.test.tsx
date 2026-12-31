@@ -11,6 +11,7 @@ import { createClient } from "../api/client";
 import { App } from "../app";
 import { Providers } from "../providers";
 import { fakeBrain } from "../test/fake-brain";
+import { choose, ENTRY_MENU } from "../test/menu";
 import { confirmedLabel } from "./confirmed";
 
 afterEach(cleanup);
@@ -21,8 +22,9 @@ function daysAgo(days: number): string {
 	return new Date(Date.now() - days * DAY).toISOString();
 }
 
+/** About you, where what is going on now is listed under Right now. */
 function openNow(brain: ReturnType<typeof fakeBrain>) {
-	window.history.pushState(null, "", "/brain/now");
+	window.history.pushState(null, "", "/brain");
 	render(
 		<Providers client={createClient(brain.env)}>
 			<App />
@@ -30,8 +32,13 @@ function openNow(brain: ReturnType<typeof fakeBrain>) {
 	);
 }
 
+/** Going on now's row on About you. */
+function goingOnNow(): Promise<HTMLElement> {
+	return screen.findByRole("region", { name: "Going on now" });
+}
+
 async function entry(text: string): Promise<HTMLElement> {
-	const panel = await screen.findByRole("main");
+	const panel = await goingOnNow();
 	const found = await within(panel).findByText(text);
 	const row = found.closest("li");
 	if (!row) throw new Error(`${text} is not in a list item`);
@@ -75,10 +82,10 @@ describe("a stale entry is marked needs you, and a fresh one is not marked", () 
 				body: undefined,
 			},
 		]);
-		// The button it pressed is gone, so focus moves to the entry's Edit.
+		// The button it pressed is gone, so focus moves to the entry's menu.
 		await waitFor(() =>
 			expect(document.activeElement).toBe(
-				row.getByRole("button", { name: "Edit" }),
+				row.getByRole("button", { name: ENTRY_MENU }),
 			),
 		);
 	});
@@ -97,8 +104,7 @@ describe("the list", () => {
 		openNow(brain);
 
 		await entry("Newest");
-		const panel = screen.getByRole("main");
-		const rows = within(panel).getAllByRole("listitem");
+		const rows = within(await goingOnNow()).getAllByRole("listitem");
 		expect(rows.map((row) => row.querySelector("p")?.textContent)).toEqual([
 			"Newest",
 			"Older",
@@ -112,13 +118,13 @@ describe("the list", () => {
 		const brain = fakeBrain();
 		openNow(brain);
 
-		const panel = within(await screen.findByRole("main"));
+		const panel = within(await goingOnNow());
 		expect(
-			await panel.findByText(
-				"What you are working on, what is blocking you, what is coming up. The brain asks again after sixty days.",
+			panel.getByText(
+				"True now. You are asked again if nothing supports it for 60 days.",
 			),
 		).toBeTruthy();
-		expect(panel.getByText("Nothing going on yet")).toBeTruthy();
+		expect(panel.getByText("Nothing here yet.")).toBeTruthy();
 	});
 });
 
@@ -130,9 +136,9 @@ describe("adding", () => {
 		brain.entity("Personal platform");
 		openNow(brain);
 
-		const panel = within(await screen.findByRole("main"));
-		fireEvent.click(await panel.findByRole("button", { name: "Add" }));
-		const form = within(panel.getByRole("form", { name: "Add" }));
+		const panel = within(await goingOnNow());
+		fireEvent.click(await panel.findByRole("button", { name: "+ Add" }));
+		const form = within(panel.getByRole("form", { name: "Add to memory" }));
 		// Only canonical topics are offered.
 		const topic = form.getByLabelText("Topic") as HTMLSelectElement;
 		await waitFor(() =>
@@ -170,9 +176,9 @@ describe("adding", () => {
 		const brain = fakeBrain();
 		openNow(brain);
 
-		const panel = within(await screen.findByRole("main"));
-		fireEvent.click(await panel.findByRole("button", { name: "Add" }));
-		const form = within(panel.getByRole("form", { name: "Add" }));
+		const panel = within(await goingOnNow());
+		fireEvent.click(await panel.findByRole("button", { name: "+ Add" }));
+		const form = within(panel.getByRole("form", { name: "Add to memory" }));
 		fireEvent.change(form.getByLabelText("What is going on"), {
 			target: { value: "Exams next week" },
 		});
@@ -195,7 +201,7 @@ describe("correcting", () => {
 		openNow(brain);
 
 		const row = within(await entry("Blocked on the reviewer"));
-		fireEvent.click(row.getByRole("button", { name: "Edit" }));
+		await choose(row, "Edit");
 		fireEvent.change(screen.getByLabelText("Entry"), {
 			target: { value: "Waiting on the reviewer" },
 		});
