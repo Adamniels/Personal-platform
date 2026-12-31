@@ -223,6 +223,9 @@ def backup_status() -> Iterator[Callable[[dict], None]]:
 
 RELEASE_FILES = ("available", "status", "history")
 
+# The one file the core writes there, asking the program for a release.
+RELEASE_REQUEST = "request"
+
 
 def releases_dir(environ: Mapping[str, str]) -> Path:
     """The folder the core reads Settings › Release from, CORE_RELEASES_DIR,
@@ -246,13 +249,14 @@ def release_files() -> Iterator[Callable[[dict[str, str]], None]]:
     """A function that writes the release program's files the page reads,
     such as {"available": "...", "status": "..."}, each by renaming a
     temporary file into place as the program does, and removes those the
-    dictionary leaves out. What the folder held is put back after the test,
-    which is marked serial, since the folder is the stack's, not an
-    account's."""
+    dictionary leaves out. A `request` the core wrote is removed with them,
+    so the page offers what the files say; read it with `release_request`.
+    What the folder held is put back after the test, which is marked
+    serial, since the folder is the stack's, not an account's."""
     folder = releases_dir(os.environ)
     original = {
         name: (folder / name).read_bytes()
-        for name in RELEASE_FILES
+        for name in (*RELEASE_FILES, RELEASE_REQUEST)
         if (folder / name).is_file()
     }
 
@@ -270,10 +274,18 @@ def release_files() -> Iterator[Callable[[dict[str, str]], None]]:
         for name in RELEASE_FILES:
             text = files.get(name)
             put(name, None if text is None else text.encode())
+        put(RELEASE_REQUEST, None)
 
     yield write
-    for name in RELEASE_FILES:
+    for name in (*RELEASE_FILES, RELEASE_REQUEST):
         put(name, original.get(name))
+
+
+def release_request() -> str | None:
+    """What the core last wrote as `request` in the releases folder, or None
+    when there is none, as the release program would read it."""
+    path = releases_dir(os.environ) / RELEASE_REQUEST
+    return path.read_text() if path.is_file() else None
 
 
 @pytest.fixture(params=list(VIEWPORTS), ids=lambda name: name)
