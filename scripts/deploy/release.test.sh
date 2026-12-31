@@ -472,6 +472,35 @@ else
   bad a_project_name_compose_would_refuse_is_refused_first "rc=$rc"
 fi
 
+# --- RELEASE_ROOT: a copy run from elsewhere, as the release program runs one. ---------------------
+
+reset_state
+mkdir -p "$tmp/elsewhere"
+cp "$repo/scripts/deploy/release.sh" "$tmp/elsewhere/release.sh"
+rm -f "$tmp/log"
+: > "$tmp/log"
+(cd "$repo" && FAKE_LOG="$tmp/log" FAKE_DIR="$tmp" FAKE_MAIN="$MAIN" FAKE_HEAD_SHA="$HEADSHA" \
+  RELEASE_HEALTH_SECONDS=0 RELEASE_ROOT="$repo" PATH="$tmp/bin:$PATH" bash "$tmp/elsewhere/release.sh" "$MAIN" > "$tmp/out" 2>&1)
+rc=$?
+if [ "$rc" -eq 0 ] && [ "$(cat "$repo/infra/hosted/.release" 2> /dev/null)" = "$MAIN" ] &&
+  grep -q "^git checkout --quiet --detach $MAIN" "$tmp/log"; then
+  ok a_copy_releases_the_clone_release_root_names
+else
+  bad a_copy_releases_the_clone_release_root_names "rc=$rc; $(out | tail -n 3 | tr '\n' ' ')"
+fi
+
+reset_state
+rm -f "$tmp/log"
+: > "$tmp/log"
+(cd "$repo" && FAKE_LOG="$tmp/log" RELEASE_ROOT="$tmp/no-such-clone" PATH="$tmp/bin:$PATH" \
+  bash "$tmp/elsewhere/release.sh" > "$tmp/out" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && ! grep -q '^docker\|^git' "$tmp/log" && grep -q "cannot enter $tmp/no-such-clone" "$tmp/out"; then
+  ok a_release_root_that_is_not_there_is_refused
+else
+  bad a_release_root_that_is_not_there_is_refused "rc=$rc; $(out | tr '\n' ' ')"
+fi
+
 # --- no_secret_is_printed, over every run above and a fresh one of each outcome, and no secret on a
 # command line of any fake. --------------------------------------------------------------------------
 
