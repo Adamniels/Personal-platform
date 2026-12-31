@@ -89,6 +89,12 @@ export function SearchRow({
 				/>
 			}
 		>
+			<Switch
+				className={styles.retired}
+				label="Include retired"
+				checked={filters.retired}
+				onChange={(event) => onChange({ retired: event.target.checked })}
+			/>
 			<Select
 				label="Kind"
 				value={filters.kind}
@@ -130,12 +136,6 @@ export function SearchRow({
 					</optgroup>
 				) : null}
 			</Select>
-			<Switch
-				className={styles.retired}
-				label="Include retired"
-				checked={filters.retired}
-				onChange={(event) => onChange({ retired: event.target.checked })}
-			/>
 			{active ? (
 				<Button className={styles.clear} onClick={() => onChange(DEFAULTS)}>
 					Clear
