@@ -26,10 +26,16 @@ public sealed record MergeRequest(string? HeadCommit);
 /// <param name="Comment">What the owner wrote, posted trimmed and with nothing added.</param>
 public sealed record SendBackRequest(string? Comment);
 
+/// <summary>What answering the issue of a decision of a merged card takes.</summary>
+/// <param name="Comment">What the owner said, posted trimmed and with nothing added; left out or
+/// empty, <see cref="ActionEndpoints.DecisionStands"/>.</param>
+public sealed record DecisionIssueAnswer(string? Comment);
+
 /// <summary>
 /// Acting on what waits, from the page, as the caller on the code host and never as the app:
-/// merging a card's or a feature's pull request, and sending a card, a feature or a decision back
-/// with a comment, which Dev flow's next read takes in. Under the <c>Api</c> policy and the origin
+/// merging a card's or a feature's pull request, sending a card, a feature or a decision back
+/// with a comment, which Dev flow's next read takes in, and answering a merged card's decision on
+/// its issue. Under the <c>Api</c> policy and the origin
 /// check. Everything that can be refused without the code host is refused before it is asked; the
 /// commit the page showed travels to the code host, which refuses to merge a pull request that
 /// moved on, so a stale page can cost a click and never a wrong merge. See "Acting from the page" in devflow/README.md.
@@ -44,6 +50,9 @@ public static class ActionEndpoints
 
     /// <summary>The most characters a comment may have once trimmed.</summary>
     public const int MostComment = 10_000;
+
+    /// <summary>What answering a decision's issue posts when the owner said nothing more.</summary>
+    public const string DecisionStands = "Looked at it: the decision stands.";
 
     public static IEndpointRouteBuilder MapActions(this IEndpointRouteBuilder routes)
     {
@@ -87,6 +96,17 @@ public static class ActionEndpoints
             .WithName("sendBackDecision")
             .WithSummary("Send a feature's card back from one of its decisions, with a comment as the caller")
             .WithDescription("Posts a comment as the caller's linked GitHub account and never as the app, on the issue of the card whose report holds the decision at position of the report of run: the decision quoted, what was chosen and the alternative, then comment, trimmed. The read of the project that follows takes it as a comment newer than the card's last run and sends the card back with all of it, to be built again on a new branch, and the decision is kept answered sent_back. In order: 404 for a project, feature, run or decision the caller does not have, or one not marked for the owner; 422 when comment is missing, empty once trimmed, or longer than 10,000 characters; 409 when a newer report of the card made the same choice again; 409 when the decision is already answered, also by an answer fine to an earlier time the choice was made; 409 when its card has not landed in the feature's branch, or the feature is merged or closed; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once posted and the answer kept, as soon as GitHub has: the project read that takes it is asked for and not waited for. 409 when GitHub refuses, with its reason; 503 when GitHub did not answer, with no answer kept. Without a valid token, 401 with an empty body; a change from another origin, 403.")
+            .Produces(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        routes.MapPost("/devflow/api/decisions/{id:guid}/answer", AnswerDecisionIssue)
+            .RequireAuthorization(PlatformAuthPolicies.ApiAtEverything)
+            .WithName("answerDecisionIssue")
+            .WithSummary("Answer the issue of a decision of a card Dev flow merged, as the caller")
+            .WithDescription("Answers a decision marked for the caller on a card of Dev flow's own that merged, by its id as listWaiting's decisions list it, exactly as the caller would by hand on GitHub: comment, trimmed and with nothing added, or \"Looked at it: the decision stands.\" when it is left out or empty once trimmed, is posted on the decision's issue, and the issue is closed, both as the caller's linked GitHub account and never as the app, so GitHub stays the record; Dev flow keeps no answer of its own, and nothing is sent back: a fix is a new card. In order: 404 for a decision the caller does not have, or one whose issue is not opened yet; 422 when comment is longer than 10,000 characters once trimmed; 409 when its issue is closed, as Dev flow last read it or by an earlier answer; 409 when GitHub is not linked or the link has expired; then GitHub is asked. 204 once commented on and closed, the decision gone from Needs you at once, the project's read asked for and not waited for. 409 when GitHub refuses the comment or the close, with its reason, the comment posted in the second case; 503 when GitHub did not answer, after the project is read again. Without a valid token, 401 with an empty body; a change from another origin, 403.")
             .Produces(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -212,6 +232,81 @@ public static class ActionEndpoints
         return feature.Head is null || feature.Into is null || !string.Equals(feature.CiPassed, feature.Head, StringComparison.Ordinal)
             ? Conflict(CiNotPassed, "Merge it once CI has passed on the feature's head.")
             : null;
+    }
+
+    /// <summary>
+    /// The owner's answer to the issue of a decision of a card Dev flow merged: what he said, or
+    /// <see cref="DecisionStands"/>, posted as him on the issue, and the issue closed as him, as he
+    /// would by hand, so GitHub stays the record and Dev flow keeps no answer of its own. The row is
+    /// kept closed once GitHub has closed it, so the decision leaves Needs you at once; the next
+    /// read would close it too. An issue already closed is refused before GitHub is asked, so a
+    /// second answer posts no second comment. Nothing is sent back: a fix is a new card. See "On
+    /// Needs you" in devflow/README.md.
+    /// </summary>
+    private static async Task<Results<NoContent, ProblemHttpResult>> AnswerDecisionIssue(
+        Guid id,
+        DecisionIssueAnswer? request,
+        HttpContext context,
+        [FromServices] UserDb database,
+        [FromServices] UserTokens tokens,
+        [FromServices] ICodeHost host,
+        [FromServices] ProjectRefresher refresher,
+        [FromServices] TimeProvider time)
+    {
+        var userId = context.UserId();
+        var cancellationToken = context.RequestAborted;
+        if (await Decisions.DecisionStore.Issued(database, userId, id, cancellationToken) is not { } decision)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such decision", detail: "You have no decision with an issue by that id.");
+        }
+
+        var said = request?.Comment?.Trim();
+        if (said is { Length: > MostComment })
+        {
+            return Invalid("comment", string.Create(CultureInfo.InvariantCulture, $"is {said.Length:N0} characters; it may have at most {MostComment:N0}"));
+        }
+
+        if (decision.Closed)
+        {
+            return Conflict("This decision is answered", "Its issue is closed. A fix is a new card.");
+        }
+
+        var userToken = await tokens.For(userId, cancellationToken);
+        if (userToken is not UserToken.Usable { Token: var access })
+        {
+            return TokenProblem(userToken, context, time);
+        }
+
+        var repository = new Repository(decision.Installation, decision.RepositoryId, decision.Owner, decision.Name);
+        switch (await host.Comment(userId, access, repository, decision.IssueNumber, string.IsNullOrEmpty(said) ? DecisionStands : said, cancellationToken))
+        {
+            case CommentResult.Posted:
+                break;
+            case CommentResult.Refused { Status: var status, Message: var message }:
+                return Conflict("GitHub refused the comment", HostSaid(status, message));
+            case CommentResult.Unavailable { RetryAt: var retryAt }:
+                await ReadAgain(refresher, decision.ProjectId, userId, time, cancellationToken);
+                return Unavailable(context, time, retryAt, "It is not known whether the comment was posted, and the issue was not closed; the project was read again.");
+            default:
+                throw new InvalidOperationException("a comment result that is not one of the three");
+        }
+
+        switch (await host.Close(userId, access, repository, decision.IssueNumber, cancellationToken))
+        {
+            case CloseResult.Closed:
+                await Decisions.DecisionStore.Answered(database, userId, decision.Id, time.GetUtcNow(), cancellationToken);
+                ReadSoon(refresher, decision.ProjectId, userId);
+                return TypedResults.NoContent();
+            case CloseResult.Refused { Status: var status, Message: var message }:
+                return Conflict("GitHub refused to close the issue", $"Your comment was posted. {HostSaid(status, message)}");
+            case CloseResult.Unavailable { RetryAt: var retryAt }:
+                // It may have closed before the answer was lost; the read finds out, and the
+                // decision leaves Needs you if it did.
+                await ReadAgain(refresher, decision.ProjectId, userId, time, cancellationToken);
+                return Unavailable(context, time, retryAt, "Your comment was posted; it is not known whether the issue was closed. The project was read again.");
+            default:
+                throw new InvalidOperationException("a close result that is not one of the three");
+        }
     }
 
     /// <summary>

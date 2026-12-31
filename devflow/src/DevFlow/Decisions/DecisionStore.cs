@@ -21,6 +21,10 @@ public sealed record UnopenedDecision(
     string? ReviewerView,
     string Label);
 
+/// <summary>A decision whose issue is opened, as <see cref="DecisionStore.Issued"/> finds it to be
+/// answered: its issue, whether it is closed, and its project's repository.</summary>
+public sealed record IssuedDecision(Guid Id, Guid ProjectId, int IssueNumber, bool Closed, long Installation, long RepositoryId, string Owner, string Name);
+
 /// <summary>A decision for the owner of a card, once by what was chosen, as
 /// <see cref="DecisionStore.OfCards"/> reads it.</summary>
 /// <param name="CardNumber">The card's number.</param>
@@ -293,6 +297,36 @@ public static class DecisionStore
             new { projectId, label, open = open.ToArray(), now },
             transaction,
             cancellationToken: cancellationToken));
+    }
+
+    /// <summary>The decision with <paramref name="id"/>, once its issue is opened, with its
+    /// project's repository, as the caller's own and nobody else's; null for one the caller does
+    /// not have or whose issue is not opened yet.</summary>
+    public static Task<IssuedDecision?> Issued(UserDb database, Guid userId, Guid id, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        return database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<IssuedDecision>(new CommandDefinition(
+            """
+            SELECT d.id AS Id, d.project_id AS ProjectId, d.issue_number AS IssueNumber, d.closed_at IS NOT NULL AS Closed,
+                   p.installation_id AS Installation, p.repository_id AS RepositoryId, p.owner AS Owner, p.name AS Name
+            FROM decision_issues d JOIN projects p ON p.id = d.project_id
+            WHERE d.id = @id AND d.issue_number IS NOT NULL
+            """,
+            new { id },
+            transaction,
+            cancellationToken: cancellationToken)), cancellationToken);
+    }
+
+    /// <summary>The decision's issue kept closed, as the owner closed it, so it leaves Needs you
+    /// at once rather than on the next read; nothing when it is closed already.</summary>
+    public static Task<int> Answered(UserDb database, Guid userId, Guid id, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        return database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            "UPDATE decision_issues SET closed_at = @now WHERE id = @id AND issue_number IS NOT NULL AND closed_at IS NULL",
+            new { id, now },
+            transaction,
+            cancellationToken: cancellationToken)), cancellationToken);
     }
 
     private sealed record OwnerDecisionRow(

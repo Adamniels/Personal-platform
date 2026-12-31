@@ -270,7 +270,7 @@ public sealed class DevflowBoardTools
                 text.Append(CultureInfo.InvariantCulture, $"; the reviewer's view: {Said(view)}");
             }
 
-            text.Append(CultureInfo.InvariantCulture, $". Its issue: {S(item, "issue_url")}. {Card(item, "card_number")}\n");
+            text.Append(CultureInfo.InvariantCulture, $". Its issue: {S(item, "issue_url")}. Decision {S(item, "id")}, which devflow_answer answers. {Card(item, "card_number")}\n");
         });
         Section("Projects Dev flow cannot read", Each(waiting, "failing_projects"), item =>
             text.Append(CultureInfo.InvariantCulture, $"- {Name(item)}: {Said(S(item, "message"))}, why: {Said(S(item, "reason"))}; {Plural((int)item["failures"]!, "failure")} since {Time(item["since"])}, tried again from {Time(item["wait_until"])}.\n"));
