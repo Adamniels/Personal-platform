@@ -155,6 +155,10 @@ how he and Dev flow can tell it is done: the step is done when he closes it. Eve
 needs it is blocked by it, so it waits until he has. A step uses no card headings, since no agent
 builds it.
 
+A step that releases, "Release …", says how, with the hosted copy's origin in the link: "Press
+Release on Settings › Release, `<origin>/settings/release`. To release over SSH instead: `ssh mini`,
+`cd ~/platform`, `bash scripts/deploy/release.sh`."
+
 **Order.** Cards run in their sub-issue order, one at a time on the feature's branch. Add a
 blocked-by link wherever one card needs another to land first, so "not blocked" keeps meaning "can
 start". Put the cards the owner can try soonest first.
