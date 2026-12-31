@@ -286,8 +286,11 @@ one tick per card, those that need the owner first in `--accent` and the rest in
 image named by its numbers, such as "2 of 9 cards need you"; past 48 cards the ticks touch, so the
 bar fits. Then at most three inset rows: Building,
 how many cards are in progress, or "Nothing in progress", and how many are queued; Feature, the
-open feature's title with "<landed> / <total> landed"; and Worker, how many and when the one seen
-last was seen, "Running" within ten minutes and "Not seen" after, as the project's page says it.
+open feature's title with "<landed> / <total> landed"; and Worker, in the Workers tab's words,
+"<n> workers online", "1 worker online" for one, with "· <n> with a problem" while any has one,
+and "Working" `running` while one works, else "Idle" `idle`, and "Problem" `failed`, as Home says it,
+while any has one, which wins over both; each worker's state is Dev flow's, `WorkerStates`, the one
+rule Home and the tab read, and the row is left out with no worker seen in the last day.
 A project with no card yet has one row, "Cards", "None yet". A project with a card that needs the
 owner takes the accent border. A project is disconnected from its settings page, see "A project's
 settings page" below, not from its card. A paused project, its `held` `paused` or `all_paused`,
@@ -2079,9 +2082,11 @@ and the origin check:
   says it, null before any, which a project's page puts in its header's line; `paused_at`, when the owner
   paused it, null while it is not paused on its own, which the page's header shows; and its `summary`, which
   the Projects page draws each project's card from:
-  `{"cards": {"needs_you", "in_progress", "queued", "done"}, "workers": {"count", "last_seen_at", "held", "cannot_run"}, "setting_up": {"done", "total"} | null, "feature": {"number", "title", "landed", "total"} | null}`.
+  `{"cards": {"needs_you", "in_progress", "queued", "done"}, "workers": {"count", "online", "working", "problems", "held", "cannot_run"}, "setting_up": {"done", "total"} | null, "feature": {"number", "title", "landed", "total"} | null}`.
   `cards` counts its cards by group, an ignored one in none; `workers` says how many have said
-  hello with its key, when the one seen last was seen, null with none, and `held` and `cannot_run`
+  hello with its key; of each slot's worker seen in the last day, by its state by `WorkerStates`, the
+  rule Home and the Workers tab read, `online`, how many are working, free or on hold, `working`,
+  whether one is working, and `problems`, how many have a problem; and `held` and `cannot_run`
   as `GET /devflow/api/projects/{id}/workers` answers them, see "Workers"; `setting_up` is its
   setup steps done of six while its state is `setting_up`, see "Setting up a project", and null
   once it is registered; `feature` is its open feature, neither merged, closed nor ignored, with
@@ -5851,7 +5856,10 @@ in "Fixing".
 of `contracts/devflow/openapi.json`: `POST /devflow/api/fake/worker/run` with
 `{"project_id", "result"}`, `result` a result as above without `worker_id`, `branch` and
 `head_commit`; or `{"project_id", "keep_running": true}`, with no result needed, which takes the
-job and sends nothing back, as a worker still at it, answering `head_commit` null. Every job it
+job and sends nothing back, as a worker still at it, answering `head_commit` null; or
+`{"project_id", "quiet": true}`, with no result needed, which says hello, takes nothing and is left
+last heard from a minute past `RunStore.Silence` ago, answering `204`, so a test sees a worker gone
+quiet, a problem by `WorkerStates`, without waiting two minutes. Every job it
 takes, kept running or not, first posts the first three lines of its log through the same code the
 log route stores them with, a `system` line "Cloning <owner>/<name> at <base>", a `text` line and a
 `tool` line, so a run it ends has its log as a real worker's has. It says hello in the caller's project as `devflow-fake-worker` on the image expected,
@@ -6297,8 +6305,10 @@ any time the choice was made holds for every later time, a `sent_back` only up t
 given on, so the same choice made again after it is open again; `can_send_back`, whether the card can be sent back now, see
 "Send back" below; and `sent_back`, `{"times", "pull_request", "comments"}`, its last send back, how
 many times it was sent back, the pull request `{"number", "url"}` it had landed in and the owner's
-words, or null when it never was. A project or feature the caller does not have is `404` "No
-such feature". It is `FeatureStory` and `FeatureEndpoints` in `src/DevFlow/Features/`. It also
+words, or null when it never was; and `pull_request`, `{"number", "url"}`, its pull request, the one it
+landed in once it is done, which "Sent back #<n>" names, or null before it has one. A project or
+feature the caller does not have is `404` "No such
+feature". It is `FeatureStory` and `FeatureEndpoints` in `src/DevFlow/Features/`. It also
 answers `runs`, the feature's own runs, none of its cards', a conflict's among them, newest first,
 each as "A card's page" answers a run, a whole feature's review among them, and `tokens` and
 `cache_reads`, summed over them by the same definition, 0 before any; `reviews`, the reviews of the whole feature,

@@ -22,7 +22,7 @@ export type SendBackFeature = (
 
 /** Whether a feature in this state, with or without its pull request, may
  * be sent back: it is ready, or it waits for the owner. */
-export function canSendBack(
+export function canSendBackFeature(
 	state: string,
 	pullRequest: number | null,
 ): boolean {

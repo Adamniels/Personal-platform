@@ -1096,6 +1096,44 @@ def test_a_worker_that_said_hello_is_listed(
     ).to_be_visible()
 
 
+def test_projects_page_shows_a_quiet_worker_as_a_problem(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    world = one_repository()
+    _open_project(page, base_url, devflow_world, world)
+    project = page.url.rsplit("/", 1)[1]
+    full_name = f"{repository(world)['owner']}/{repository(world)['name']}"
+
+    # The fake's worker says hello and is then last heard from past the two
+    # minutes after which Dev flow's one rule of each worker's state calls it
+    # a problem.
+    quiet = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={"project_id": project, "quiet": True},
+        headers={"Origin": base_url},
+    )
+    assert quiet.status == 204, quiet.text()
+
+    # The Projects page says Problem, never Running, as Home and the tab do.
+    page.goto("/devflow/projects")
+    card = page.get_by_role("article", name=full_name, exact=True)
+    row = card.get_by_role("listitem").filter(has_text=re.compile(r"^Worker"))
+    expect(row).to_contain_text("0 workers online")
+    expect(row).to_contain_text("1 with a problem")
+    expect(row.get_by_text("Problem", exact=True)).to_be_visible()
+    expect(row.get_by_text("Running", exact=True)).to_have_count(0)
+    expect(row.get_by_text("Working", exact=True)).to_have_count(0)
+    capture(page, "projects-workers-problem")
+
+    # The project's Workers tab says the same of its worker.
+    card.get_by_role("link", name=f"Open {full_name}").click()
+    workers = _workers(page)
+    listed = workers.get_by_role("list", name="Workers", exact=True)
+    expect(listed.get_by_text("Problem", exact=True)).to_be_visible()
+    expect(workers.get_by_text("workers online", exact=True)).to_be_visible()
+
+
 def test_i_set_a_projects_settings(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):
@@ -6580,11 +6618,18 @@ def test_i_send_a_card_back_from_the_features_page(
     expect(cards.get_by_role("button", name="Send back #62", exact=True)).to_have_count(
         0
     )
+    # The toast names the pull request it landed in, as Needs you and the
+    # board say it, never the card's own number.
+    story = page.request.get(f"/devflow/api/projects/{project}/features/60").json()
+    landed_in = next(card for card in story["cards"] if card["number"] == 61)[
+        "pull_request"
+    ]["number"]
+    assert landed_in != 61
     cards.get_by_role("button", name="Send back #61", exact=True).click()
     said = "Read the sub-issues a hundred at a time, not all at once."
     cards.get_by_role("textbox", name="What should the developer change?").fill(said)
     cards.get_by_role("button", name="Send", exact=True).click()
-    expect(page.get_by_text("Sent back #61")).to_be_visible()
+    expect(page.get_by_text(f"Sent back #{landed_in}", exact=True)).to_be_visible()
 
     # Posted as me on the card's issue, never as the app.
     mine = [
