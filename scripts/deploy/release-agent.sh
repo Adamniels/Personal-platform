@@ -11,8 +11,11 @@
 # The folder is PLATFORM_RELEASES_DIR, ~/platform-releases unless set, and the clone the hosted
 # copy is released from PLATFORM_CLONE, ~/platform unless set. Every start:
 #
-#   1. takes the lock, `running.lock` made by mkdir in the folder, naming this process. A lock whose
-#      process still runs is left alone, and the start changes nothing. One whose process is gone is
+#   1. takes the lock, `running.lock` made by mkdir in the folder, naming this process in `pid` and
+#      its start time, as `ps -o lstart=` prints it, in `started`. A lock whose process still runs,
+#      its pid alive and started at the time `started` records, is left alone, and the start
+#      changes nothing; a lock from before `started` was recorded is judged by its pid alone. One
+#      whose process is gone, or whose pid now names another process, as after a restart, is
 #      taken over, and a `status` still saying `running` then, or with no lock, says `failed`, since
 #      the program stopped during that release;
 #   2. records a release made over SSH: the commit infra/hosted/.release names, when it is not the
@@ -176,11 +179,23 @@ run_release() {
 
 # --- A start. -------------------------------------------------------------------------------------
 
-# take_lock: holds the lock for this process, or returns 1 when another process holds it.
+# started_of <pid>: the start time of process <pid>, as `ps -o lstart=` prints it; empty when none.
+started_of() { ps -o lstart= -p "$1" 2> /dev/null; }
+
+# hold_lock: writes this process into the lock just made, `started` before `pid`, so a lock that
+# names a process of this program also says when that process started.
+hold_lock() {
+  started_of "$$" > "$lock/started"
+  echo "$$" > "$lock/pid"
+}
+
+# take_lock: holds the lock for this process, or returns 1 when another process holds it. A lock
+# is held while its pid is alive and started at the time `started` records; a lock from before
+# `started` was recorded is held while its pid is alive.
 take_lock() {
-  local pid
+  local pid started why="which is gone"
   mkdir "$lock" 2> /dev/null && {
-    echo "$$" > "$lock/pid"
+    hold_lock
     return 0
   }
   pid="$(cat "$lock/pid" 2> /dev/null)"
@@ -191,15 +206,24 @@ take_lock() {
       return 1
     fi
   elif [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2> /dev/null; then
-    say "a release runs, as process $pid; leaving it alone"
-    return 1
+    if [ ! -e "$lock/started" ]; then
+      say "a release runs, as process $pid; leaving it alone"
+      return 1
+    fi
+    started="$(cat "$lock/started" 2> /dev/null)"
+    if [ -n "$started" ] && [ "$(started_of "$pid")" = "$started" ]; then
+      say "a release runs, as process $pid; leaving it alone"
+      return 1
+    fi
+    # The pid now names another process, as when a restart gives it to one.
+    why="whose process id now names another process, started $(started_of "$pid"), not ${started:-unknown}"
   fi
   # Taken over by renaming it first, which only one start can do.
   mv "$lock" "$lock.stale.$$" 2> /dev/null || return 1
   rm -rf "$lock.stale.$$"
-  say "took over the lock of process ${pid:-unknown}, which is gone"
+  say "took over the lock of process ${pid:-unknown}, $why"
   mkdir "$lock" 2> /dev/null || return 1
-  echo "$$" > "$lock/pid"
+  hold_lock
 }
 
 # write_available: fetches origin main and writes `available`, or keeps it when the fetch fails.
