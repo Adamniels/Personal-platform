@@ -12,7 +12,7 @@
 #
 #   documentation nothing reads  nothing: docs/, High-level/, desk/, a service's docs/, and the
 #                                README of devflow/, review/, agents/, e2e/, contracts/, infra/,
-#                                infra/hosted/ and libs/dotnet/. The READMEs of canary/, Brain/ and
+#                                infra/hosted/, libs/dotnet/ and demo/. The READMEs of canary/, Brain/ and
 #                                libs/python/platform-auth/ are read by their pyproject.toml, so
 #                                they run as their folder does.
 #   a service's folder           its area and e2e, the folders and areas read from the manifest
@@ -39,6 +39,8 @@
 #   design/                      web and e2e, except design/reference/, which nothing builds or
 #                                serves
 #   e2e/                         e2e
+#   demo/                        e2e: its suite collects demo/tests, and a whole run of it tries
+#                                .devflow/start.test.sh, which runs demo/seed
 #   scripts/, .claude/, AGENTS.md, CLAUDE.md
 #                                scripts, whose tests hold what steers the agents
 #   .devflow/                    scripts and Dev flow's C# tests, which read it; with --worker,
@@ -151,7 +153,7 @@ place() {
   case "$path" in
     docs/* | High-level/* | desk/* | \
       devflow/README.md | review/README.md | agents/README.md | e2e/README.md | contracts/README.md | \
-      infra/README.md | infra/hosted/README.md | libs/dotnet/README.md) doc=true ;;
+      infra/README.md | infra/hosted/README.md | libs/dotnet/README.md | demo/README.md) doc=true ;;
   esac
   while read -r dir area; do
     case "$path" in "$dir"/docs/*) doc=true ;; esac
@@ -215,6 +217,8 @@ place() {
       design/reference/*) named=true ;;
       design/*) web=true; e2e=true; named=true ;;
       e2e/*) e2e=true; named=true ;;
+      # The seed's tests run with e2e's suite, and its start test with e2e's whole run.
+      demo/*) e2e=true; named=true ;;
       .dockerignore | .gitignore) named=true ;;
     esac
   fi
