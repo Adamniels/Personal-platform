@@ -203,10 +203,12 @@ check_proxy_files() {
   grep -q 'gallery/dist$' <<< "$copies" || echo "the proxy's Dockerfile does not copy the gallery's build"
 }
 
-# Each variable the compose file reads is a line of .env.example, commented out or not.
+# Each variable the compose file reads is a line of .env.example, commented out or not, but HOME,
+# the shell's own: release.sh unsets every name .env.example lists, and the default of the releases
+# folder is under the owner's home.
 check_env() {
   local root="$1" var
-  for var in $(grep -o '\${[A-Za-z_][A-Za-z0-9_]*' "$root/infra/hosted/compose.yaml" | cut -c3- | sort -u); do
+  for var in $(grep -o '\${[A-Za-z_][A-Za-z0-9_]*' "$root/infra/hosted/compose.yaml" | cut -c3- | sort -u | grep -vx HOME); do
     grep -Eq "^(# )?$var=" "$root/infra/hosted/.env.example" || echo "$var is not in .env.example"
   done
 }

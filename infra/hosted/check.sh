@@ -136,7 +136,13 @@ for var in $vars; do unset "$var"; done
   echo "HOSTED_HTTP_BIND=127.0.0.1:9081"
   # Its own tag, so a check never retags an image the real copy runs.
   echo "PLATFORM_RELEASE=check"
+  # Its own releases folder, so the suite never writes a request for the real release program.
+  echo "PLATFORM_RELEASES_HOST_DIR=$tmp/releases"
 } > "$env_file"
+# Made here, so Docker does not make it as root, and open to every user, since the core's user in
+# its container is not this one.
+mkdir "$tmp/releases"
+chmod 0777 "$tmp/releases"
 
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 130' INT TERM
@@ -234,7 +240,8 @@ wait_healthy() {
 # suite: one `backup now`, then the acceptance suite in e2e/ against the front, its output shown as
 # it runs. Invite codes and reset tokens are made in the core's container, through E2E_CORE_COMMAND,
 # and the backup status file is read and replaced in the backup's container, through
-# E2E_BACKUP_STATUS_READ and E2E_BACKUP_STATUS_WRITE, see e2e/README.md.
+# E2E_BACKUP_STATUS_READ and E2E_BACKUP_STATUS_WRITE, and the release page's files are written in
+# the core's releases folder, this run's own, through E2E_RELEASES_DIR, see e2e/README.md.
 # It installs nothing: uv and Chromium must be there, as the dev gate expects them, and a missing
 # one is written to suite.reason. A test marked dev_stack_only is left out, and with HOSTED_SUITE
 # short every file but those short_suite names.
@@ -264,6 +271,7 @@ with sync_playwright() as p:
     E2E_CORE_COMMAND="$exec core platform_core" \
       E2E_BACKUP_STATUS_READ="$exec backup cat /status/backup.json" \
       E2E_BACKUP_STATUS_WRITE="$exec backup sh -c 'cat > /status/backup.json.tmp && mv /status/backup.json.tmp /status/backup.json'" \
+      E2E_RELEASES_DIR="$tmp/releases" \
       UV_LOCKED=1 uv run pytest --base-url "$origin" -m "not dev_stack_only" $selection); then
     echo "uv run pytest exited non zero, its output is above" > "$tmp/suite.reason"
     return 1

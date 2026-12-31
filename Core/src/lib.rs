@@ -26,6 +26,7 @@ pub mod refresh;
 pub mod registration;
 pub mod registry;
 pub mod relative;
+pub mod releases;
 pub mod reset;
 pub mod reset_token;
 pub mod return_path;
@@ -88,6 +89,11 @@ pub struct AppState {
     /// on every load of the front page; None when unset, and then nothing
     /// is read or shown. Set after `new`. See src/backup_status.rs.
     pub backup_status_file: Option<PathBuf>,
+    /// The folder shared with the release program, from `CORE_RELEASES_DIR`,
+    /// read when Settings › Release is asked for; None when unset, and then
+    /// the page says releasing from it is not set up. Set after `new`. See
+    /// src/releases.rs.
+    pub releases_dir: Option<PathBuf>,
 }
 
 impl AppState {
@@ -110,6 +116,7 @@ impl AppState {
             http,
             display_deadline: display::DISPLAY_DEADLINE,
             backup_status_file: None,
+            releases_dir: None,
         })
     }
 }
@@ -143,6 +150,11 @@ pub async fn serve() -> Result<(), Box<dyn Error>> {
         Some(path) => println!("backup status from {}", path.display()),
         None => println!("no backup status, {} is unset", backup_status::SETTING),
     }
+    let releases_dir = releases::setting(env::var_os(releases::SETTING))?;
+    match &releases_dir {
+        Some(path) => println!("releases folder {}", path.display()),
+        None => println!("no releases folder, {} is unset", releases::SETTING),
+    }
     let display_deadline = display::deadline_setting(env::var_os(display::DEADLINE_SETTING))?;
     println!(
         "the front page waits {} ms for each feature",
@@ -162,6 +174,7 @@ pub async fn serve() -> Result<(), Box<dyn Error>> {
 
     let mut state = AppState::new(pool, signing_key, access_token_lifetime, registry).await?;
     state.backup_status_file = backup_status_file;
+    state.releases_dir = releases_dir;
     state.display_deadline = display_deadline;
     let app = app(state, origin);
 
