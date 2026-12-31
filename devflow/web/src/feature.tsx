@@ -51,6 +51,7 @@ import { Inline } from "./format";
 import {
 	linkHeld,
 	SEND_BACK_PROMPT,
+	SENT_BACK,
 	SendBackButton,
 	sentBack,
 } from "./owner-actions";
@@ -975,9 +976,12 @@ function CardsPanel({
 														(each) =>
 															each.number === card.number && each.can_send_back,
 													),
-												toast: sentBack(
-													card.pull_request?.number ?? card.number,
-												),
+												// A card offered for send back has landed in a pull
+												// request; should one ever lack it, the toast names
+												// no number rather than the card's as if it were one.
+												toast: card.pull_request
+													? sentBack(card.pull_request.number)
+													: SENT_BACK,
 											});
 											if (sent) setWriting(null);
 											return sent;

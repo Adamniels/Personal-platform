@@ -15,7 +15,7 @@ import { checkout } from "./feature";
 import own from "./feature.module.css";
 import type { FeatureMergeConfirmation } from "./feature-merge";
 import { path } from "./menu.testing";
-import { sentBack } from "./owner-actions";
+import { SENT_BACK, sentBack } from "./owner-actions";
 import type { RunLogPage } from "./run-log";
 import { cardPath, featureAt, featurePath } from "./sections";
 import type { Status } from "./status";
@@ -1036,6 +1036,40 @@ describe("sending a card back", () => {
 			await screen.findByText(sentBack(77), {}, { timeout: 3_000 }),
 		).toBeTruthy();
 		expect(sentBack(77)).toBe("Sent back #77");
+		expect(screen.queryByText("Sent back #39")).toBeNull();
+	});
+
+	test("a card sent back without a pull request names no number", async () => {
+		// Should a card offered for send back ever lack its pull request, the
+		// toast says so plainly rather than naming the card as one.
+		const shown = story();
+		const bare = {
+			...shown,
+			cards: shown.cards.map((each) =>
+				each.number === 39 ? { ...each, pull_request: null } : each,
+			),
+		};
+		const loadFeature = vi
+			.fn()
+			.mockResolvedValueOnce(bare)
+			.mockResolvedValue({
+				...bare,
+				cards: bare.cards.map((each) => ({ ...each, can_send_back: false })),
+			});
+		open({ loadFeature, sendBackCard: vi.fn(() => Promise.resolve()) });
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Send back #39" }),
+		);
+		fireEvent.change(
+			screen.getByLabelText("What should the developer change?"),
+			{ target: { value: "Round to 0.25 kg." } },
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+		expect(
+			await screen.findByText(SENT_BACK, {}, { timeout: 3_000 }),
+		).toBeTruthy();
 		expect(screen.queryByText("Sent back #39")).toBeNull();
 	});
 

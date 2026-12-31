@@ -23,6 +23,9 @@ export const merged = (pullRequest: number) => `Merged #${pullRequest}`;
 /** What sending a card back says once it is done, by its pull request. */
 export const sentBack = (pullRequest: number) => `Sent back #${pullRequest}`;
 
+/** What sending a card back says when its pull request is not known. */
+export const SENT_BACK = "Sent back";
+
 /** Why the owner cannot comment as himself now, or null when he can. */
 export const linkHeld = (link: LinkState): string | null =>
 	link === "none" ? UNLINKED : link === "needs_relink" ? EXPIRED : null;
