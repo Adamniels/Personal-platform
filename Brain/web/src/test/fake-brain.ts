@@ -432,7 +432,11 @@ export function fakeBrain() {
 			);
 		}
 		if (method === "GET" && path === "/topic-relations") {
-			return json(200, relations);
+			// Only those that hold, as the brain lists them.
+			return json(
+				200,
+				relations.filter(({ ended_at }) => ended_at === null),
+			);
 		}
 		if (method === "GET" && path === "/items") {
 			const kind = url.searchParams.get("kind");
@@ -537,6 +541,19 @@ export function fakeBrain() {
 		if (promoted) {
 			promoted.state = "canonical";
 			return json(200, promoted);
+		}
+		const separate = /^\/topics\/([^/]+)\/separate$/.exec(path);
+		const separated = separate && topics.find(({ id }) => id === separate[1]);
+		if (separated) {
+			separated.alias_of = null;
+			separated.resolves_to = separated.id;
+			return json(200, separated);
+		}
+		const end = /^\/topic-relations\/([^/]+)\/end$/.exec(path);
+		const ended = end && relations.find(({ id }) => id === end[1]);
+		if (ended) {
+			ended.ended_at ??= now();
+			return json(200, ended);
 		}
 		const replace = /^\/items\/([^/]+)\/replace$/.exec(path);
 		if (replace) {

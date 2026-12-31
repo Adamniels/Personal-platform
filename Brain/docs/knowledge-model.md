@@ -254,10 +254,10 @@ actively learning, touched shallowly and deliberately not pursuing, mix two diff
 
 **Level is how well the owner knows a topic**, in four ordered bands:
 
-- **shallow**, knows the vocabulary
+- **shallow**, knows the words
 - **working**, can use it with help
-- **solid**, can use it unaided and explain it
-- **deep**, knows the internals and could teach it
+- **solid**, can use it alone and explain it
+- **deep**, knows the insides and could teach it
 
 **Focus is what the owner is doing about it**: learning, steady, or not pursuing.
 

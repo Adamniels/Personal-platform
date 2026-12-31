@@ -656,33 +656,45 @@ the topic routes, "Subjects" above:
 
 - A level and a focus are always words, from "How level is represented" in
   `docs/knowledge-model.md`: Shallow, Working, Solid and Deep, and Learning, Steady and Not
-  pursuing, with "Not set" for none (`src/knowledge/levels.ts`). A level is plain text and a focus a
-  `Badge`, never a `Status`, since neither is a state.
+  pursuing, with "Not set" for none (`src/knowledge/levels.ts`). Each level has a line saying what
+  it means: Shallow, "Knows the words"; Working, "Can use it with help"; Solid, "Can use it alone
+  and explain it"; Deep, "Knows the insides and could teach it". A level is drawn as four short
+  bars, filled up to it in `--text`, the rest `--surface-3`, beside its word; the bars are drawn and
+  not read. A focus is a `Status`: Learning as Running, Steady as Done, Not pursuing as Idle
+  (`src/knowledge/steps.tsx`).
 - The table is the package's `Table` over `GET /knowledge`, its canonical rows: Topic, linking to
-  the topic's page; Level and Focus, which fold under the topic on phone; and History, the count of
-  active history entries, and Last set, both left out on phone. It sorts by topic at first, and by
-  level in the order of the levels, Not set last either way, or by last set. Above it the filter
-  row: a search that narrows by name as typed, Level and Focus selects with "Any", and the count.
-  "Add topic", the one primary button, asks for a name and, optionally, a level and a focus; a name
-  the user has already is shown on the field. An alias is never a row: it answers under its target.
-- A row's Edit puts a Level and a Focus select in its cells, the table's editing row, and Save sends
-  only what changed, each as `POST /items` with `topic_level` or `topic_focus`, which keeps the
-  earlier value as a version. The Level select's help line is the chosen level's meaning, since the
-  native menu holds one line per option. "Not set" is offered only until a value is set. On phone
-  the row's Edit is hidden, since Level and Focus are not columns there, and the topic's page edits
-  them.
-- A topic's page, `/brain/knowledge/<slug>`, has the path back, its name as its title, with "Provisional" beside it while it is, its level and focus with Edit,
-  "Place under…" and "Same as…", then cards: "Level over time", every version of its level oldest
-  first with when it was set; "Misconceptions", what he believed and what is right, with "Add
-  misconception"; "Also called", its aliases, each with Separate; and "Under" and "Includes", the
-  relations that hold, read through aliases from `GET /topic-relations`, each with Remove, which
-  ends it. "Same as…" asks first, "Treat these as one topic?", and its button is primary, since
-  Separate undoes it. Both ask for the other topic from the canonical ones only. An alias's address
-  moves to its target's page. A provisional topic's page offers Promote in place of Edit, since only
-  a canonical topic carries a level, as "Topic vocabulary" in `docs/event-model.md` has it. A topic
-  nothing is about, by its `in_use`, also offers "Retire topic", which asks "Retire <name>? Nothing
-  is about it. It comes back if anything names it again.", with Retire and Cancel, and goes back to
-  Knowledge, where it is no longer listed.
+  the topic's page; How well, the bars and the word; Focus; and Last set, the later of the two, as
+  a day. On phone How well and Focus fold under the topic as words, and Last set is left out. It
+  sorts by topic at first, by how well in the order of the levels, Not set last either way, or by
+  last set. Above it the focus filter, `Tabs` of All, Learning, Steady and Not pursuing, and under
+  that a search that narrows by name as typed, with the count. "Add topic", the one primary
+  button, asks for a name and, optionally, a level and a focus; a name the user has already is
+  shown on the field. An alias is never a row: it answers under its target. A row has no Edit: a
+  topic's level and focus are set on its page.
+- A topic's page, `/brain/knowledge/<slug>`, has the path back and its name as its title, with
+  "Provisional" beside it while it is. On the header's right are "Study it in Review", a link to
+  `/review/study?topic=<slug>` that asks Review nothing, and the topic's "⋯" menu, "Actions for
+  this topic": "Place under…" and "Same as…", which each ask for the other topic from the canonical
+  ones only; "Retire topic" while nothing is about it, by its `in_use`; then "Take out of <topic>"
+  for each topic it is under, which ends the relation, and "Separate <name>" for each other name.
+  There is no rename, since the brain has no route that renames a topic. "Same as…" asks first,
+  "Treat these as one topic?", and its button is primary, since Separate undoes it. "Retire topic"
+  asks "Retire <name>? Nothing is about it. It comes back if anything names it again.", with
+  Retire and Cancel, and goes back to Knowledge, where it is no longer listed.
+- Under the header, one line of links: Under, Includes and Related, the relations that hold, read
+  through aliases from `GET /topic-relations`, each topic linking to its page, and Also called, its
+  other names; a part it has none of is left out. Then "How well", the four levels as a radio
+  group, each with its bars and its line, the one it is at chosen, and "Focus", a segmented control
+  of Learning, Steady and Not pursuing over native radios. Choosing one sends it at once as
+  `POST /items` with `topic_level` or `topic_focus`, which keeps the earlier value as a version;
+  the one it is at sends nothing. A provisional topic shows Promote in their place, since only a
+  canonical topic carries a level, as "Topic vocabulary" in `docs/event-model.md` has it.
+- Then two cards. "Got wrong before" is its misconceptions, what he believed and what is right,
+  with "Add misconception". "What happened with it" is every item about it from
+  `GET /items?topic=<slug>`, newest first: each version of its level and focus, the earlier ones
+  kept, and the entries about it that stand, its records, decisions and misconceptions, each
+  linking to its page under Activity. An event about it that made no item is not among them, since
+  the brain's events are not listed by topic. An alias's address moves to its target's page.
 - "Topics that arrived on their own", a card under the table when there are any, lists the
   provisional topics, which the brain makes when a feature sends an event about a topic it has not
   seen. Each is promoted, or treated as one of the canonical topics with the same question.

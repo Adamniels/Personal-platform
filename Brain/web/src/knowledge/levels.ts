@@ -1,5 +1,7 @@
 // A topic's level and focus as words, never as a number, from "How level is represented" in
-// Brain/docs/knowledge-model.md: four ordered levels, each with its meaning, and three focus values.
+// Brain/docs/knowledge-model.md: four ordered levels, each with the line that says what it means,
+// and three focus values, each shown as a status label.
+import type { StatusTone } from "@platform/ui";
 import type { components } from "../api/schema";
 
 type KnowledgeRow = components["schemas"]["KnowledgeRow"];
@@ -7,30 +9,37 @@ type KnowledgeRow = components["schemas"]["KnowledgeRow"];
 export type Level = "shallow" | "working" | "solid" | "deep";
 export type Focus = "learning" | "steady" | "not_pursuing";
 
-/** The levels in their order, shallowest first, each with what it means. */
+/** The levels in their order, shallowest first, each with the line that
+ * says what it means. */
 export const LEVELS: readonly {
 	value: Level;
 	word: string;
 	meaning: string;
 }[] = [
-	{ value: "shallow", word: "Shallow", meaning: "Knows the vocabulary" },
+	{ value: "shallow", word: "Shallow", meaning: "Knows the words" },
 	{ value: "working", word: "Working", meaning: "Can use it with help" },
 	{
 		value: "solid",
 		word: "Solid",
-		meaning: "Can use it unaided and explain it",
+		meaning: "Can use it alone and explain it",
 	},
 	{
 		value: "deep",
 		word: "Deep",
-		meaning: "Knows the internals and could teach it",
+		meaning: "Knows the insides and could teach it",
 	},
 ];
 
-export const FOCUSES: readonly { value: Focus; word: string }[] = [
-	{ value: "learning", word: "Learning" },
-	{ value: "steady", word: "Steady" },
-	{ value: "not_pursuing", word: "Not pursuing" },
+/** The focus values, each with the status label it is shown as: Learning
+ * as Running, since he is at it, Steady as Done, Not pursuing as Idle. */
+export const FOCUSES: readonly {
+	value: Focus;
+	word: string;
+	tone: StatusTone;
+}[] = [
+	{ value: "learning", word: "Learning", tone: "running" },
+	{ value: "steady", word: "Steady", tone: "done" },
+	{ value: "not_pursuing", word: "Not pursuing", tone: "idle" },
 ];
 
 /** What a topic with no level or no focus shows. */
@@ -42,6 +51,10 @@ export function levelWord(value: string | null | undefined): string {
 
 export function focusWord(value: string | null | undefined): string {
 	return FOCUSES.find((focus) => focus.value === value)?.word ?? NOT_SET;
+}
+
+export function focusTone(value: string): StatusTone {
+	return FOCUSES.find((focus) => focus.value === value)?.tone ?? "idle";
 }
 
 export function levelMeaning(value: string): string | undefined {

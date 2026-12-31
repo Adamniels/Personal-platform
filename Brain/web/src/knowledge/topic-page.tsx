@@ -1,32 +1,50 @@
-// A topic's own page, at /brain/knowledge/<slug>: its level and focus, the versions of its level,
-// the misconceptions he had about it, its other names, and the topics it is under and includes.
-// An alias has no page of its own: it answers under its target, so its address moves there. A
-// topic nothing is about offers Retire topic, which asks once and goes back to Knowledge.
+// A topic's own page, at /brain/knowledge/<slug>: everything about it, read from the top. Under
+// the header, one line of links to the topics it is under, includes and is related to, and its
+// other names; then how well he knows it, the four levels as a radio group, and his focus, a
+// segmented control, each set as it is chosen; then what he got wrong before and what happened with
+// it. The header links to a study session over it in Review and holds the topic's "⋯" menu: Place
+// under…, Same as…, Retire topic when nothing is about it, and taking back a relation or an alias.
+// An alias has no page of its own: it answers under its target, so its address moves there.
 import {
 	Badge,
 	Button,
 	Card,
 	Dialog,
 	EmptyState,
+	Menu,
+	MenuItem,
+	MenuSeparator,
 	TextArea,
 	Timeline,
 	TimelineEntry,
 	useToast,
 } from "@platform/ui";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import {
+	type FormEvent,
+	Fragment,
+	type ReactNode,
+	type Ref,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
+import { entryPath } from "../activity/activity-paths";
 import { navigate } from "../address";
+import { AgentBadge } from "../entries/agent-badge";
 import { formatWhen } from "../entries/entry-list";
 import section from "../entries/section.module.css";
 import { Link } from "../link";
 import { MemoryHeader } from "../page-header";
 import { isFieldError } from "../providers";
 import { type Choice, ChooseTopic, SameAsDialog } from "./choose-topic";
-import { FocusSelect, LevelSelect } from "./fields";
 import { KNOWLEDGE_PATH, topicPath } from "./knowledge-paths";
-import { focusWord, levelMeaning, levelWord, NOT_SET } from "./levels";
+import { FOCUSES, type Focus, LEVELS, type Level, levelWord } from "./levels";
 import {
+	type Item,
 	type KnowledgeRow,
 	misconceptionOf,
+	type Setting,
 	type Topic,
 	type TopicRelation,
 	useAddMisconception,
@@ -37,17 +55,83 @@ import {
 	useRelations,
 	useRetire,
 	useSameAs,
-	useSaveSettings,
 	useSeparate,
+	useSetOnTopic,
 	useTopicItems,
 	useTopics,
 } from "./queries";
+import { Bars } from "./steps";
 import styles from "./topic-page.module.css";
+
+/** Where "Study it in Review" goes: a study session over the topic's cards,
+ * which Review opens from the address alone. Review is asked nothing. */
+export function studyPath(slug: string): string {
+	return `/review/study?${new URLSearchParams({ topic: slug })}`;
+}
+
+/** The name of the topic's "⋯" menu. */
+export const TOPIC_MENU = "Actions for this topic";
+
+/** What the menu opens on the page, asking for another topic. Retire topic
+ * opens a dialog instead. */
+type Open = "under" | "same" | null;
+
+/** A relation that holds, with the topic at its other end, read through
+ * aliases. */
+type Related = { relation: TopicRelation; topic: Topic };
+
+/** Where the topic sits among the others, read through aliases. */
+type Place = {
+	under: Related[];
+	includes: Related[];
+	related: Related[];
+	aliases: Topic[];
+};
+
+function placeOf(
+	topic: Topic,
+	topics: readonly Topic[],
+	relations: readonly TopicRelation[],
+): Place {
+	const byId = new Map(topics.map((each) => [each.id, each]));
+	const resolved = (id: string) => {
+		const found = byId.get(id);
+		return found && byId.get(found.resolves_to);
+	};
+	const ends = (
+		kind: TopicRelation["kind"],
+		own: "from_topic" | "to_topic",
+		other: "from_topic" | "to_topic",
+	): Related[] =>
+		relations.flatMap((relation) => {
+			if (relation.kind !== kind) return [];
+			const otherEnd = resolved(relation[other]);
+			return resolved(relation[own])?.id === topic.id &&
+				otherEnd &&
+				otherEnd.id !== topic.id
+				? [{ relation, topic: otherEnd }]
+				: [];
+		});
+	return {
+		// Under: the broader end of every relation whose narrower end is this.
+		under: ends("broader_than", "to_topic", "from_topic"),
+		includes: ends("broader_than", "from_topic", "to_topic"),
+		// Related either way round.
+		related: [
+			...ends("related_to", "from_topic", "to_topic"),
+			...ends("related_to", "to_topic", "from_topic"),
+		],
+		aliases: topics.filter(({ alias_of }) => alias_of === topic.id),
+	};
+}
 
 export function TopicPage({ slug }: { slug: string }) {
 	const topics = useTopics();
 	const knowledge = useKnowledge();
 	const relations = useRelations();
+	const [open, setOpen] = useState<Open>(null);
+	const [retiring, setRetiring] = useState(false);
+	const menu = useRef<HTMLDivElement>(null);
 
 	const topic = topics.data?.find((each) => each.slug === slug);
 	// What the page is about: the topic, or the target it is an alias of.
@@ -60,6 +144,20 @@ export function TopicPage({ slug }: { slug: string }) {
 		}
 	}, [shown, slug]);
 
+	// A new topic is a new page: nothing open carries over.
+	const shownId = shown?.id;
+	const [openFor, setOpenFor] = useState(shownId);
+	if (openFor !== shownId) {
+		setOpenFor(shownId);
+		setOpen(null);
+		setRetiring(false);
+	}
+
+	const place =
+		shown && topics.data && relations.data
+			? placeOf(shown, topics.data, relations.data)
+			: undefined;
+
 	const header = (
 		<MemoryHeader
 			kind="item"
@@ -67,6 +165,22 @@ export function TopicPage({ slug }: { slug: string }) {
 			title={shown?.name ?? "Topic"}
 			status={
 				shown?.state === "provisional" ? <Badge>Provisional</Badge> : undefined
+			}
+			actions={
+				shown && place ? (
+					<div className={styles.headerActions}>
+						<a className={styles.study} href={studyPath(shown.slug)}>
+							Study it in Review
+						</a>
+						<TopicMenu
+							ref={menu}
+							topic={shown}
+							place={place}
+							onOpen={setOpen}
+							onRetire={() => setRetiring(true)}
+						/>
+					</div>
+				) : undefined
 			}
 		/>
 	);
@@ -77,35 +191,142 @@ export function TopicPage({ slug }: { slug: string }) {
 			{header}
 			<TopicBody
 				shown={shown}
+				place={place}
 				pending={topics.isPending || knowledge.isPending || relations.isPending}
 				failed={topics.isError || knowledge.isError || relations.isError}
 				knowledge={knowledge.data}
 				topics={topics.data}
-				relations={relations.data}
+				open={open}
+				onClose={() => {
+					setOpen(null);
+					menu.current?.querySelector("button")?.focus();
+				}}
 			/>
+			{shown && retiring ? (
+				<RetireTopicDialog topic={shown} onDone={() => setRetiring(false)} />
+			) : null}
 		</>
+	);
+}
+
+/** The topic's "⋯" menu: Place under… and Same as…, which each ask for
+ * another topic on the page, Retire topic when nothing is about it, and
+ * after them taking it out of each topic it is under and separating each
+ * of its other names, which undo the first two. */
+function TopicMenu({
+	topic,
+	place,
+	onOpen,
+	onRetire,
+	ref,
+}: {
+	topic: Topic;
+	place: Place;
+	onOpen: (open: Open) => void;
+	onRetire: () => void;
+	ref: Ref<HTMLDivElement>;
+}) {
+	const separate = useSeparate();
+	const end = useEndRelation();
+	const toast = useToast();
+	const undoing = place.under.length > 0 || place.aliases.length > 0;
+
+	function run(action: Promise<unknown>, done: string) {
+		action
+			.then(() => toast.success(done))
+			.catch(() => {
+				// The failure has raised its toast.
+			});
+	}
+
+	return (
+		<div ref={ref}>
+			<Menu label={TOPIC_MENU}>
+				<MenuItem onSelect={() => onOpen("under")}>Place under…</MenuItem>
+				<MenuItem onSelect={() => onOpen("same")}>Same as…</MenuItem>
+				{topic.in_use ? null : (
+					<MenuItem onSelect={onRetire}>Retire topic</MenuItem>
+				)}
+				{undoing ? <MenuSeparator /> : null}
+				{place.under.map(({ relation, topic: broader }) => (
+					<MenuItem
+						key={relation.id}
+						onSelect={() =>
+							run(end.mutateAsync(relation.id), `Taken out of ${broader.name}`)
+						}
+					>
+						{`Take out of ${broader.name}`}
+					</MenuItem>
+				))}
+				{place.aliases.map((alias) => (
+					<MenuItem
+						key={alias.id}
+						onSelect={() =>
+							run(separate.mutateAsync(alias.id), `${alias.name} separated`)
+						}
+					>
+						{`Separate ${alias.name}`}
+					</MenuItem>
+				))}
+			</Menu>
+		</div>
+	);
+}
+
+function RetireTopicDialog({
+	topic,
+	onDone,
+}: {
+	topic: Topic;
+	onDone: () => void;
+}) {
+	const retire = useRetire();
+	const toast = useToast();
+	return (
+		<Dialog
+			open
+			title={`Retire ${topic.name}?`}
+			confirmLabel="Retire"
+			onConfirm={async () => {
+				try {
+					await retire.mutateAsync(topic.id);
+					toast.success(`${topic.name} retired`);
+					navigate(KNOWLEDGE_PATH);
+				} catch {
+					// The refusal, saying what is about it, has raised its toast.
+					onDone();
+				}
+			}}
+			onCancel={onDone}
+		>
+			Nothing is about it. It comes back if anything names it again.
+		</Dialog>
 	);
 }
 
 function TopicBody({
 	shown,
+	place,
 	pending,
 	failed,
 	knowledge,
 	topics,
-	relations,
+	open,
+	onClose,
 }: {
 	shown: Topic | undefined;
+	place: Place | undefined;
 	pending: boolean;
 	failed: boolean;
 	knowledge: readonly KnowledgeRow[] | undefined;
 	topics: readonly Topic[] | undefined;
-	relations: readonly TopicRelation[] | undefined;
+	open: Open;
+	onClose: () => void;
 }) {
 	if (pending) {
 		return <p className={styles.note}>Loading the topic…</p>;
 	}
-	if (failed || !knowledge || !topics || !relations) {
+	if (failed || !knowledge || !topics) {
 		return (
 			<EmptyState
 				title="The topic could not be loaded"
@@ -113,19 +334,7 @@ function TopicBody({
 			/>
 		);
 	}
-	if (!shown) {
-		return (
-			<EmptyState
-				title="There is no such topic"
-				detail="The address names no topic you have."
-				action={
-					<Link className={styles.link} href={KNOWLEDGE_PATH}>
-						Go to Knowledge
-					</Link>
-				}
-			/>
-		);
-	}
+	if (!shown || !place) return <NoSuchTopic />;
 
 	return (
 		<TopicView
@@ -134,142 +343,156 @@ function TopicBody({
 			topic={shown}
 			row={knowledge.find(({ id }) => id === shown.id)}
 			topics={topics}
-			relations={relations}
+			place={place}
+			open={open}
+			onClose={onClose}
 		/>
 	);
 }
 
-/** A relation that holds, with the topic at its other end, read through
- * aliases. */
-type Related = { relation: TopicRelation; topic: Topic };
+function NoSuchTopic() {
+	return (
+		<EmptyState
+			title="There is no such topic"
+			detail="The address names no topic you have."
+			action={
+				<Link className={styles.link} href={KNOWLEDGE_PATH}>
+					Go to Knowledge
+				</Link>
+			}
+		/>
+	);
+}
 
 function TopicView({
 	topic,
 	row,
 	topics,
-	relations,
+	place,
+	open,
+	onClose,
 }: {
 	topic: Topic;
 	/** Its level and focus; missing only between a change and the refresh. */
 	row: KnowledgeRow | undefined;
 	topics: readonly Topic[];
-	relations: readonly TopicRelation[];
+	place: Place;
+	open: Open;
+	onClose: () => void;
 }) {
-	const byId = new Map(topics.map((each) => [each.id, each]));
-	const resolved = (id: string) => {
-		const found = byId.get(id);
-		return found && byId.get(found.resolves_to);
-	};
-	const broader = relations.filter(({ kind }) => kind === "broader_than");
-	const ends = (
-		own: "from_topic" | "to_topic",
-		other: "from_topic" | "to_topic",
-	): Related[] =>
-		broader.flatMap((relation) => {
-			const other_ = resolved(relation[other]);
-			return resolved(relation[own])?.id === topic.id && other_
-				? [{ relation, topic: other_ }]
-				: [];
-		});
-	// Under: the broader end of every relation whose narrower end is this.
-	const under = ends("to_topic", "from_topic");
-	const includes = ends("from_topic", "to_topic");
-	const aliases = topics.filter(({ alias_of }) => alias_of === topic.id);
-	const separate = useSeparate();
-	const end = useEndRelation();
-
 	return (
 		<div className={section.section}>
-			<Facts topic={topic} row={row} topics={topics} />
+			<PlaceLine place={place} />
+			{open === null ? null : (
+				<div className={`${section.panel} ${section.form}`}>
+					<ChooseOther
+						topic={topic}
+						topics={topics}
+						open={open}
+						onClose={onClose}
+					/>
+				</div>
+			)}
+			{topic.state === "provisional" ? (
+				<PromoteLine topic={topic} />
+			) : (
+				<div className={styles.settings}>
+					<LevelChoice slug={topic.slug} row={row} />
+					<FocusChoice slug={topic.slug} row={row} />
+				</div>
+			)}
 			<div className={styles.grid}>
-				<LevelHistory slug={topic.slug} />
-				<Misconceptions slug={topic.slug} />
-				<Card title="Also called">
-					<NameList
-						items={aliases.map((alias) => ({ key: alias.id, topic: alias }))}
-						empty="No other names."
-						link={false}
-						action="Separate"
-						onAction={({ topic: alias }) => separate.mutateAsync(alias.id)}
-					/>
-				</Card>
-				<Card title="Under">
-					<NameList
-						items={under.map(({ relation, topic: other }) => ({
-							key: relation.id,
-							topic: other,
-						}))}
-						empty="Not under another topic."
-						action="Remove"
-						onAction={({ key }) => end.mutateAsync(key)}
-					/>
-				</Card>
-				<Card title="Includes">
-					<NameList
-						items={includes.map(({ relation, topic: other }) => ({
-							key: relation.id,
-							topic: other,
-						}))}
-						empty="Includes no other topic."
-						action="Remove"
-						onAction={({ key }) => end.mutateAsync(key)}
-					/>
-				</Card>
+				<GotWrong slug={topic.slug} />
+				<WhatHappened slug={topic.slug} />
 			</div>
 		</div>
 	);
 }
 
-/** What the topic's actions open in place: its level and focus, or the
- * other topic to place it under or treat it as. Retire topic opens a
- * dialog instead. */
-type Open = "edit" | "under" | "same" | null;
+/** One line under the header: the topics it is under, includes and is
+ * related to, each a link to its page, and its other names, which answer
+ * here. Nothing when it has none of them. */
+function PlaceLine({ place }: { place: Place }) {
+	const links = (found: Related[]) =>
+		found.map(({ relation, topic }) => ({
+			key: relation.id,
+			name: topic.name,
+			href: topicPath(topic.slug),
+		}));
+	const parts: {
+		label: string;
+		names: { key: string; name: string; href?: string }[];
+	}[] = [
+		{ label: "Under", names: links(place.under) },
+		{ label: "Includes", names: links(place.includes) },
+		{ label: "Related", names: links(place.related) },
+		{
+			label: "Also called",
+			names: place.aliases.map(({ id, name }) => ({ key: id, name })),
+		},
+	].filter(({ names }) => names.length > 0);
+	if (parts.length === 0) return null;
+	return (
+		<p className={styles.place}>
+			{parts.map(({ label, names }) => (
+				<PlacePart key={label} label={label}>
+					{names.map(({ key, name, href }, index) => (
+						<Fragment key={key}>
+							{index > 0 ? ", " : null}
+							{href ? (
+								<Link className={styles.link} href={href}>
+									{name}
+								</Link>
+							) : (
+								<span className={styles.alias}>{name}</span>
+							)}
+						</Fragment>
+					))}
+				</PlacePart>
+			))}
+		</p>
+	);
+}
 
-/** The topic's level and focus, with Edit, which opens both in place, and
- * Place under… and Same as…, which each ask for another topic. A
- * provisional topic offers Promote instead of Edit: only a canonical topic
- * may carry a level, as "Topic vocabulary" in Brain/docs/event-model.md
- * has it, and a focus is set with it. A topic nothing is about, by the
- * brain's `in_use`, offers Retire topic as well. */
-function Facts({
+function PlacePart({
+	label,
+	children,
+}: {
+	label: string;
+	children: ReactNode;
+}) {
+	const id = useId();
+	return (
+		// A group of links named by its label, inside a line of text, which a
+		// fieldset, for form controls, is not.
+		// biome-ignore lint/a11y/useSemanticElements: see above.
+		<span role="group" aria-labelledby={id} className={styles.part}>
+			<span id={id} className={styles.partLabel}>
+				{label}
+			</span>{" "}
+			{children}
+		</span>
+	);
+}
+
+/** Place under… or Same as…, asking for another canonical topic: not an
+ * alias, which the brain refuses to point at, and not a provisional topic,
+ * which he has not confirmed, so nothing is built on it. */
+function ChooseOther({
 	topic,
-	row,
 	topics,
+	open,
+	onClose,
 }: {
 	topic: Topic;
-	row: KnowledgeRow | undefined;
 	topics: readonly Topic[];
+	open: Exclude<Open, null>;
+	onClose: () => void;
 }) {
-	const [open, setOpen] = useState<Open>(null);
-	// The button whose form just closed, so focus goes back to it.
-	const [refocus, setRefocus] = useState<Exclude<Open, null> | null>(null);
-	const buttons = {
-		edit: useRef<HTMLButtonElement>(null),
-		under: useRef<HTMLButtonElement>(null),
-		same: useRef<HTMLButtonElement>(null),
-	};
-	const [target, setTarget] = useState<Choice | null>(null);
-	const [retiring, setRetiring] = useState(false);
-	const retire = useRetire();
 	const placeUnder = usePlaceUnder();
 	const sameAs = useSameAs();
-	const promote = usePromote();
 	const toast = useToast();
-
-	useEffect(() => {
-		if (refocus === null || open !== null) return;
-		buttons[refocus].current?.focus();
-		setRefocus(null);
-	});
-
-	function close() {
-		if (open !== null) setRefocus(open);
-		setOpen(null);
-	}
-
-	// The other canonical topics, for Place under… and Same as… alike: not
-	// an alias, which the brain refuses to point at, and not a provisional
-	// topic, which he has not confirmed, so nothing is built on it.
+	const [target, setTarget] = useState<Choice | null>(null);
 	const choices: Choice[] = topics
 		.filter(
 			(other) =>
@@ -279,104 +502,32 @@ function Facts({
 		)
 		.map(({ id, name }) => ({ id, name }))
 		.sort((a, b) => a.name.localeCompare(b.name, "en"));
-	const provisional = topic.state === "provisional";
 
-	const level = row?.level?.value;
-	const focus = row?.focus?.value;
 	return (
 		<>
-			<div className={styles.facts}>
-				<dl className={styles.settings}>
-					<div>
-						<dt>Level</dt>
-						<dd>
-							<span className={level ? undefined : styles.unset}>
-								{levelWord(level)}
-							</span>
-							{level ? (
-								<span className={styles.meaning}>{levelMeaning(level)}</span>
-							) : null}
-						</dd>
-					</div>
-					<div>
-						<dt>Focus</dt>
-						<dd>
-							{focus ? (
-								<Badge>{focusWord(focus)}</Badge>
-							) : (
-								<span className={styles.unset}>{NOT_SET}</span>
-							)}
-						</dd>
-					</div>
-				</dl>
-				{open === null ? (
-					<div className={styles.actions}>
-						{provisional ? (
-							<Button
-								onClick={() =>
-									promote
-										.mutateAsync(topic.id)
-										.then(() => toast.success(`${topic.name} promoted`))
-										.catch(() => {
-											// The failure has raised its toast.
-										})
-								}
-							>
-								Promote
-							</Button>
-						) : (
-							<Button ref={buttons.edit} onClick={() => setOpen("edit")}>
-								Edit
-							</Button>
-						)}
-						<Button ref={buttons.under} onClick={() => setOpen("under")}>
-							Place under…
-						</Button>
-						<Button ref={buttons.same} onClick={() => setOpen("same")}>
-							Same as…
-						</Button>
-						{topic.in_use ? null : (
-							<Button kind="ghost" onClick={() => setRetiring(true)}>
-								Retire topic
-							</Button>
-						)}
-					</div>
-				) : null}
-			</div>
-			{provisional ? (
-				<p className={styles.note}>
-					Promote it to give it a level and a focus.
-				</p>
-			) : null}
-			{open === null ? null : (
-				<div className={`${section.panel} ${section.form}`}>
-					{open === "edit" ? (
-						<SettingsForm topic={topic} row={row} onDone={close} />
-					) : open === "under" ? (
-						<ChooseTopic
-							name="Place under…"
-							label="Place under"
-							choices={choices}
-							onChoose={async (broader) => {
-								await placeUnder.mutateAsync({
-									id: topic.id,
-									broaderId: broader.id,
-								});
-								toast.success(`Placed under ${broader.name}`);
-								close();
-							}}
-							onCancel={close}
-						/>
-					) : (
-						<ChooseTopic
-							name="Same as…"
-							label="Same as"
-							choices={choices}
-							onChoose={setTarget}
-							onCancel={close}
-						/>
-					)}
-				</div>
+			{open === "under" ? (
+				<ChooseTopic
+					name="Place under…"
+					label="Place under"
+					choices={choices}
+					onChoose={async (broader) => {
+						await placeUnder.mutateAsync({
+							id: topic.id,
+							broaderId: broader.id,
+						});
+						toast.success(`Placed under ${broader.name}`);
+						onClose();
+					}}
+					onCancel={onClose}
+				/>
+			) : (
+				<ChooseTopic
+					name="Same as…"
+					label="Same as"
+					choices={choices}
+					onChoose={setTarget}
+					onCancel={onClose}
+				/>
 			)}
 			{target ? (
 				<SameAsDialog
@@ -393,128 +544,143 @@ function Facts({
 					onCancel={() => setTarget(null)}
 				/>
 			) : null}
-			{retiring ? (
-				<Dialog
-					open
-					title={`Retire ${topic.name}?`}
-					confirmLabel="Retire"
-					onConfirm={async () => {
-						try {
-							await retire.mutateAsync(topic.id);
-							toast.success(`${topic.name} retired`);
-							navigate(KNOWLEDGE_PATH);
-						} catch {
-							// The refusal, saying what is about it, has raised its toast.
-							setRetiring(false);
-						}
-					}}
-					onCancel={() => setRetiring(false)}
-				>
-					Nothing is about it. It comes back if anything names it again.
-				</Dialog>
-			) : null}
 		</>
 	);
 }
 
-function SettingsForm({
-	topic,
-	row,
-	onDone,
-}: {
-	topic: Topic;
-	row: KnowledgeRow | undefined;
-	onDone: () => void;
-}) {
-	const save = useSaveSettings();
+/** A provisional topic carries no level, as "Topic vocabulary" in
+ * Brain/docs/event-model.md has it: it offers Promote instead. */
+function PromoteLine({ topic }: { topic: Topic }) {
+	const promote = usePromote();
 	const toast = useToast();
-	const [level, setLevel] = useState(row?.level?.value ?? "");
-	const [focus, setFocus] = useState(row?.focus?.value ?? "");
-	const [saving, setSaving] = useState(false);
-	const first = useRef<HTMLSelectElement>(null);
-
-	useEffect(() => {
-		first.current?.focus();
-	}, []);
-
-	async function submit(event: FormEvent) {
-		event.preventDefault();
-		if (saving) return;
-		setSaving(true);
-		try {
-			const changed = await save(
-				{
-					slug: topic.slug,
-					level: row?.level ?? null,
-					focus: row?.focus ?? null,
-				},
-				{ level, focus },
-			);
-			if (changed) toast.success("Topic saved");
-			onDone();
-		} catch {
-			// The failure has raised its toast, and the form stays open.
-		} finally {
-			setSaving(false);
-		}
-	}
-
 	return (
-		<form
-			className={styles.form}
-			aria-label="Level and focus"
-			noValidate
-			onSubmit={submit}
-		>
-			<div className={styles.pair}>
-				<LevelSelect
-					ref={first}
-					value={level}
-					onChange={setLevel}
-					unset={!row?.level}
-				/>
-				<FocusSelect value={focus} onChange={setFocus} unset={!row?.focus} />
-			</div>
-			<div className={styles.actions}>
-				<Button type="submit" disabled={saving}>
-					Save
-				</Button>
-				<Button kind="ghost" onClick={onDone}>
-					Cancel
-				</Button>
-			</div>
-		</form>
+		<div className={styles.promote}>
+			<p className={styles.note}>Promote it to give it a level and a focus.</p>
+			<Button
+				onClick={() =>
+					promote
+						.mutateAsync(topic.id)
+						.then(() => toast.success(`${topic.name} promoted`))
+						.catch(() => {
+							// The failure has raised its toast.
+						})
+				}
+			>
+				Promote
+			</Button>
+		</div>
 	);
 }
 
-/** The versions of the topic's level, oldest first, each with when it was
- * set. */
-function LevelHistory({ slug }: { slug: string }) {
-	const levels = useTopicItems(slug, "topic_level");
+/** Sets a level or a focus as it is chosen, showing the choice at once and
+ * going back to what the brain holds if it is refused. Where the topic has
+ * one already, the brain makes a new version, so the earlier one is kept. */
+function useChoose(slug: string, kind: Setting["kind"], current?: string) {
+	const set = useSetOnTopic();
+	const toast = useToast();
+	const [chosen, setChosen] = useState<string | undefined>();
+
+	async function choose(value: string, word: string) {
+		if (value === current || set.isPending) return;
+		setChosen(value);
+		try {
+			await set.mutateAsync({
+				slug,
+				setting: { kind, value } as Setting,
+			});
+			toast.success(
+				`${kind === "topic_level" ? "Level" : "Focus"} set to ${word}`,
+			);
+		} catch {
+			// The failure has raised its toast.
+		} finally {
+			setChosen(undefined);
+		}
+	}
+	return { value: chosen ?? current, choose, saving: set.isPending };
+}
+
+/** How well he knows it: the four levels in their order, each with its
+ * bars and the line that says what it means, the one it is at marked. */
+function LevelChoice({
+	slug,
+	row,
+}: {
+	slug: string;
+	row: KnowledgeRow | undefined;
+}) {
+	const { value, choose } = useChoose(slug, "topic_level", row?.level?.value);
+	const name = useId();
 	return (
-		<Card title="Level over time">
-			{levels.isPending ? (
-				<p className={styles.note}>Loading…</p>
-			) : levels.isError ? (
-				<p className={styles.note}>The levels could not be loaded.</p>
-			) : levels.data.length === 0 ? (
-				<p className={styles.note}>No level set yet.</p>
-			) : (
-				<Timeline aria-label="Level over time">
-					{levels.data.map((item) => (
-						<TimelineEntry key={item.id} time={formatWhen(item.created_at)}>
-							{levelWord(item.value)}
-						</TimelineEntry>
-					))}
-				</Timeline>
-			)}
-		</Card>
+		<fieldset className={styles.choice}>
+			<legend className={styles.legend}>How well</legend>
+			<div className={styles.levels}>
+				{LEVELS.map((level, index) => {
+					const id = `${name}-${level.value}`;
+					return (
+						<label key={level.value} className={styles.level}>
+							<input
+								type="radio"
+								name={name}
+								value={level.value}
+								checked={value === level.value}
+								aria-labelledby={`${id}-word`}
+								aria-describedby={`${id}-line`}
+								onChange={() => choose(level.value as Level, level.word)}
+							/>
+							<span className={styles.levelText}>
+								<span id={`${id}-word`} className={styles.levelWord}>
+									<Bars filled={index + 1} />
+									{level.word}
+								</span>
+								<span id={`${id}-line`} className={styles.line}>
+									{level.meaning}
+								</span>
+							</span>
+						</label>
+					);
+				})}
+			</div>
+		</fieldset>
+	);
+}
+
+/** What he is doing about it: Learning, Steady or Not pursuing, a
+ * segmented control. */
+function FocusChoice({
+	slug,
+	row,
+}: {
+	slug: string;
+	row: KnowledgeRow | undefined;
+}) {
+	const { value, choose } = useChoose(slug, "topic_focus", row?.focus?.value);
+	const name = useId();
+	return (
+		<fieldset className={styles.choice}>
+			<legend className={styles.legend}>Focus</legend>
+			<div className={styles.segments}>
+				{FOCUSES.map((focus) => (
+					<label key={focus.value} className={styles.segment}>
+						<input
+							type="radio"
+							className={styles.hidden}
+							name={name}
+							value={focus.value}
+							checked={value === focus.value}
+							onChange={() => choose(focus.value as Focus, focus.word)}
+						/>
+						<span>{focus.word}</span>
+					</label>
+				))}
+			</div>
+		</fieldset>
 	);
 }
 
 /** What he believed about the topic that is not so, and what is right, with
  * Add misconception. */
-function Misconceptions({ slug }: { slug: string }) {
+function GotWrong({ slug }: { slug: string }) {
 	const history = useTopicItems(slug, "history");
 	const [adding, setAdding] = useState(false);
 	const found = (history.data ?? []).flatMap((item) => {
@@ -525,7 +691,7 @@ function Misconceptions({ slug }: { slug: string }) {
 
 	return (
 		<Card
-			title="Misconceptions"
+			title="Got wrong before"
 			footer={
 				adding ? undefined : (
 					<Button onClick={() => setAdding(true)}>Add misconception</Button>
@@ -536,7 +702,7 @@ function Misconceptions({ slug }: { slug: string }) {
 				{history.isPending ? (
 					<p className={styles.note}>Loading…</p>
 				) : found.length === 0 ? (
-					<p className={styles.note}>None recorded.</p>
+					<p className={styles.note}>Nothing here yet.</p>
 				) : (
 					<ul className={styles.list}>
 						{found.map((misconception) => (
@@ -555,6 +721,78 @@ function Misconceptions({ slug }: { slug: string }) {
 					<MisconceptionForm slug={slug} onDone={() => setAdding(false)} />
 				) : null}
 			</div>
+		</Card>
+	);
+}
+
+/** What an item about the topic says happened: a level or a focus set, or
+ * the entry's own words. */
+function happened(item: Item): { text: string; linked: boolean } {
+	if (item.kind === "topic_level") {
+		return { text: `Level set to ${levelWord(item.value)}`, linked: false };
+	}
+	if (item.kind === "topic_focus") {
+		const word = FOCUSES.find(({ value }) => value === item.value)?.word;
+		return { text: `Focus set to ${word ?? item.value}`, linked: false };
+	}
+	const misconception = misconceptionOf(item);
+	if (misconception) {
+		return { text: `Got wrong: ${misconception.believed}`, linked: true };
+	}
+	const said = item.content || (item.value ?? "");
+	return {
+		text: item.kind === "decision" ? `Decided: ${said}` : said,
+		linked: true,
+	};
+}
+
+/** Everything about the topic, newest first: every version of its level and
+ * focus, the earlier ones kept, and the entries about it that stand, each
+ * linking to its page under Activity. */
+function WhatHappened({ slug }: { slug: string }) {
+	const items = useTopicItems(slug);
+	const shown = (items.data ?? [])
+		.filter(
+			(item) =>
+				item.status === "active" ||
+				item.kind === "topic_level" ||
+				item.kind === "topic_focus",
+		)
+		.reverse();
+	return (
+		<Card title="What happened with it">
+			{items.isPending ? (
+				<p className={styles.note}>Loading…</p>
+			) : items.isError ? (
+				<p className={styles.note}>What happened could not be loaded.</p>
+			) : shown.length === 0 ? (
+				<p className={styles.note}>Nothing yet.</p>
+			) : (
+				<Timeline aria-label="What happened with it">
+					{shown.map((item) => {
+						const { text, linked } = happened(item);
+						return (
+							<TimelineEntry
+								key={item.id}
+								time={formatWhen(item.created_at)}
+								actions={
+									item.agent_key_id ? (
+										<AgentBadge agentKeyId={item.agent_key_id} />
+									) : undefined
+								}
+							>
+								{linked ? (
+									<Link className={styles.link} href={entryPath(item.id)}>
+										{text}
+									</Link>
+								) : (
+									text
+								)}
+							</TimelineEntry>
+						);
+					})}
+				</Timeline>
+			)}
 		</Card>
 	);
 }
@@ -641,62 +879,5 @@ function MisconceptionForm({
 				</Button>
 			</div>
 		</form>
-	);
-}
-
-type Named = { key: string; topic: Topic };
-
-/** A list of topics by name, each linking to its page unless `link` is
- * false, with one action at its end, or a line saying there are none. */
-function NameList({
-	items,
-	empty,
-	link = true,
-	action,
-	onAction,
-}: {
-	items: readonly Named[];
-	empty: string;
-	link?: boolean;
-	/** The action's word, "Separate" or "Remove". */
-	action: string;
-	onAction: (item: Named) => Promise<unknown>;
-}) {
-	const id = useId();
-	if (items.length === 0) return <p className={styles.note}>{empty}</p>;
-	return (
-		<ul className={styles.list}>
-			{items.map((item) => {
-				const nameId = `${id}-${item.key}`;
-				return (
-					<li key={item.key} className={styles.named}>
-						{link ? (
-							<Link
-								id={nameId}
-								className={styles.link}
-								href={topicPath(item.topic.slug)}
-							>
-								{item.topic.name}
-							</Link>
-						) : (
-							<span id={nameId} className={styles.alias}>
-								{item.topic.name}
-							</span>
-						)}
-						<Button
-							kind="ghost"
-							aria-describedby={nameId}
-							onClick={() =>
-								onAction(item).catch(() => {
-									// The failure has raised its toast.
-								})
-							}
-						>
-							{action}
-						</Button>
-					</li>
-				);
-			})}
-		</ul>
 	);
 }
