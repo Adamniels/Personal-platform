@@ -27,8 +27,8 @@ def test_the_brain_serves_the_application(
     client = serving(web_dir)
 
     # Every section's address answers the same page, and so does a topic's
-    # page under Knowledge, a decision's under History and an item's under
-    # Everything; the application reads the address and decides, an unknown
+    # page under Knowledge, a decision's under History and an entry's under
+    # Activity; the application reads the address and decides, an unknown
     # section, topic, decision or item included.
     for path in [
         "/brain",
@@ -37,7 +37,7 @@ def test_the_brain_serves_the_application(
         "/brain/knowledge/postgres",
         "/brain/knowledge/no-such-topic",
         "/brain/history/0196f5a8-3c1e-7d2a-9b4f-5e6a7b8c9d0e",
-        "/brain/everything/0196f5a8-3c1e-7d2a-9b4f-5e6a7b8c9d0e",
+        "/brain/activity/0196f5a8-3c1e-7d2a-9b4f-5e6a7b8c9d0e",
     ]:
         page = client.get(path, headers=bearer(TOKEN))
         assert page.status_code == 200, path
@@ -63,7 +63,7 @@ def test_the_brain_serves_the_application(
 
     # The API and the assets folder are never answered by the page, with a
     # session or without one, and nor is a path below a section other than a
-    # topic's, a decision's or an item's, or one that is no slug or no id.
+    # topic's, a decision's or an entry's, or one that is no slug or no id.
     for path in [
         "/brain/api",
         "/brain/api/no-such-route",
@@ -75,9 +75,11 @@ def test_the_brain_serves_the_application(
         "/brain/history/0196F5A8-3C1E-7D2A-9B4F-5E6A7B8C9D0E",
         "/brain/history/0196f5a83c1e7d2a9b4f5e6a7b8c9d0e",
         "/brain/history/0196f5a8-3c1e-7d2a-9b4f-5e6a7b8c9d0e/deeper",
-        "/brain/everything/not-an-id",
-        "/brain/everything/0196F5A8-3C1E-7D2A-9B4F-5E6A7B8C9D0E",
-        "/brain/everything/0196f5a8-3c1e-7d2a-9b4f-5e6a7b8c9d0e/deeper",
+        "/brain/activity/not-an-id",
+        "/brain/activity/0196F5A8-3C1E-7D2A-9B4F-5E6A7B8C9D0E",
+        "/brain/activity/0196f5a8-3c1e-7d2a-9b4f-5e6a7b8c9d0e/deeper",
+        # Everything is no longer a section, and its pages were never forwarded.
+        "/brain/everything/0196f5a8-3c1e-7d2a-9b4f-5e6a7b8c9d0e",
         "/brain/rules/0196f5a8-3c1e-7d2a-9b4f-5e6a7b8c9d0e",
     ]:
         for headers in [bearer(TOKEN), {}]:

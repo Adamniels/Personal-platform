@@ -184,8 +184,9 @@ describe("adding a decision", () => {
 		open(brain, "/brain/history");
 
 		const page = await panel();
-		fireEvent.click(await page.findByRole("button", { name: "Add decision" }));
-		const form = within(page.getByRole("form", { name: "Add decision" }));
+		fireEvent.click(await page.findByRole("button", { name: "Add" }));
+		const form = within(page.getByRole("form", { name: "Add to memory" }));
+		fireEvent.click(form.getByRole("radio", { name: "Decision" }));
 		expect((form.getByLabelText("Day") as HTMLInputElement).value).toBe(
 			today(),
 		);
@@ -240,8 +241,9 @@ describe("adding a decision", () => {
 		open(brain, "/brain/history");
 
 		const page = await panel();
-		fireEvent.click(await page.findByRole("button", { name: "Add decision" }));
-		const form = within(page.getByRole("form", { name: "Add decision" }));
+		fireEvent.click(await page.findByRole("button", { name: "Add" }));
+		const form = within(page.getByRole("form", { name: "Add to memory" }));
+		fireEvent.click(form.getByRole("radio", { name: "Decision" }));
 		fireEvent.change(form.getByLabelText("What was decided"), {
 			target: { value: "Ship it" },
 		});

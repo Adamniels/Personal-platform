@@ -84,7 +84,7 @@ describe("history is newest first by when it happened", () => {
 		expect(within(read).getByText("The Rust Book")).toBeTruthy();
 	});
 
-	test("offers no primary button, and says when there is nothing", async () => {
+	test("offers one button, Add, and says when there is nothing", async () => {
 		const brain = fakeBrain();
 		openHistory(brain);
 
@@ -93,7 +93,7 @@ describe("history is newest first by when it happened", () => {
 		const buttons = panel
 			.getAllByRole("button")
 			.map((button) => button.textContent);
-		expect(buttons).toEqual(["Add what happened", "Add decision"]);
+		expect(buttons).toEqual(["Add"]);
 	});
 });
 
@@ -144,10 +144,8 @@ describe("the filter row narrows by topic and by named thing", () => {
 describe("adding what happened", () => {
 	async function openForm() {
 		const panel = within(await screen.findByRole("main"));
-		fireEvent.click(
-			await panel.findByRole("button", { name: "Add what happened" }),
-		);
-		return within(panel.getByRole("form", { name: "Add what happened" }));
+		fireEvent.click(await panel.findByRole("button", { name: "Add" }));
+		return within(panel.getByRole("form", { name: "Add to memory" }));
 	}
 
 	test("a year alone is sent as that year", async () => {

@@ -307,6 +307,11 @@ class TimelineQuery(BaseModel):
     limit: Annotated[int, Field(ge=1, le=PAGE_MAX)] = PAGE
     # An agent key by id: only the events recorded through it.
     agent_key: UUID | None = None
+    # Who it came from: any, the default; agent, through an agent key; owner,
+    # in the app with no agent key; feature, another origin than the brain's.
+    by: Literal["any", "agent", "owner", "feature"] = "any"
+    # Only the events recorded at this time or later, with a zone.
+    since: AwareDatetime | None = None
 
     @model_validator(mode="after")
     def place(self) -> Self:
@@ -328,7 +333,10 @@ async def list_events(request: Request, claims: Claims) -> Response:
     the last event: before its recorded_at, and before_id its id, since
     events recorded together share a time. Each names the item it made. With
     agent_key, only those recorded through that agent key, each event
-    carrying the key it came through as agent_key_id."""
+    carrying the key it came through as agent_key_id. With by, only those
+    from one kind of caller: agent, through any agent key; owner, the app's
+    own with no agent key; feature, from another origin than the brain; any,
+    all of them. With since, only those recorded at it or later."""
     query = query_as(request, TimelineQuery)
     async with db.transaction(request.app.state.pool, claims.account_id) as conn:
         found = await events.timeline(
@@ -337,5 +345,7 @@ async def list_events(request: Request, claims: Claims) -> Response:
             before_id=query.before_id,
             limit=query.limit,
             agent_key=query.agent_key,
+            by=query.by,
+            since=query.since,
         )
     return JSONResponse([Event.of(event).model_dump(mode="json") for event in found])

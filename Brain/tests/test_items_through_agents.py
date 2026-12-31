@@ -228,3 +228,75 @@ def test_a_judgment_event_is_written_as_in_the_app(
     ]
     assert [e["event"]["agent_key_id"] for e in through] == [str(claude.key_id)] * 2
     assert [e["event"]["agent_key_id"] for e in in_app] == [None, None]
+
+
+def test_events_filter_by_who_and_since(
+    calling: Callable[[uuid.UUID], Caller],
+    agent: Callable[[uuid.UUID, str], AgentCaller],
+) -> None:
+    """Activity's filter: by agent, an event with an agent key; by owner, the
+    app's own without one; by feature, another origin than the brain's; any,
+    all of them. since leaves out what was recorded before it. Both page as
+    the timeline does."""
+    owner = calling(OWNER)
+    claude = agent(OWNER, "everything")
+
+    def events(query: str) -> list[dict[str, Any]]:
+        response = owner.get(f"{API}/events?{query}")
+        assert response.status_code == 200, response.text
+        found: list[dict[str, Any]] = response.json()
+        return found
+
+    first = made(owner.post(f"{API}/items", {"kind": "rule", "content": "Mine."}))
+    made(claude.post(f"{API}/items", {"kind": "rule", "content": "Through one."}))
+    made(claude.post(f"{API}/items", {"kind": "rule", "content": "Through two."}))
+    news = made(
+        owner.post(
+            f"{API}/events",
+            {
+                "verb": "opened",
+                "origin": "news",
+                "evidence": "Opened an article.",
+                "payload": {},
+                "payload_version": 1,
+                "idempotency_key": "an-article",
+            },
+        )
+    )
+    made(owner.post(f"{API}/items", {"kind": "rule", "content": "Mine too."}))
+
+    every = events("limit=200")
+    assert len(every) == 5
+    assert events("by=any&limit=200") == every
+    agents = events("by=agent")
+    assert len(agents) == 2
+    assert all(e["agent_key_id"] == str(claude.key_id) for e in agents)
+    owners = events("by=owner")
+    assert len(owners) == 2
+    assert all(e["agent_key_id"] is None and e["origin"] == "brain" for e in owners)
+    assert [e["id"] for e in events("by=feature")] == [news["id"]]
+
+    # since: the first event's own time keeps it, a moment later leaves it out.
+    made_by = first["evidence"][0]["event"]
+    at = made_by["recorded_at"].replace("+", "%2B")
+    assert len(events(f"since={at}")) == 5
+    later = events(f"since={every[-2]['recorded_at'].replace('+', '%2B')}")
+    assert made_by["id"] not in {e["id"] for e in later}
+    assert len(events(f"by=agent&since={at}")) == 2
+
+    # Paging, as today, within a filter.
+    one = events("by=agent&limit=1")
+    place = one[0]["recorded_at"].replace("+", "%2B")
+    two = events(f"by=agent&limit=1&before={place}&before_id={one[0]['id']}")
+    assert [e["id"] for e in one + two] == [e["id"] for e in agents]
+    last = two[0]["recorded_at"].replace("+", "%2B")
+    assert events(f"by=agent&before={last}&before_id={two[0]['id']}") == []
+
+    for query in [
+        "by=everyone",
+        "by=",
+        "by=AGENT",
+        "since=yesterday",
+        "since=2026-01-01T00:00:00",
+    ]:
+        assert owner.get(f"{API}/events?{query}").status_code == 422, query

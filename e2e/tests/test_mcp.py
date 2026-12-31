@@ -114,7 +114,10 @@ def test_mcp_answers_behind_caddy(page: Page, invite_code: str, base_url: str):
     assert now.get("isError") is not True, now
     text = now["content"][0]["text"]
     assert "identity: nothing" in text
-    assert f"{base_url}/brain/now" in text
+    # Going on now is on About you, at /brain.
+    assert re.search(
+        rf"newest support first: {re.escape(base_url)}/brain(\n|$)", text
+    ), text
 
     # devflow_waiting, through Dev flow itself, which takes the read token on
     # what waits.
@@ -157,12 +160,10 @@ def test_an_item_through_an_agent_says_so(
     assert added.get("isError") is not True, added
     said = added["content"][0]["text"]
     assert "through an agent" in said
-    found = re.search(
-        rf"{re.escape(base_url)}/brain/everything/([0-9a-f-]{{36}})", said
-    )
+    found = re.search(rf"{re.escape(base_url)}/brain/activity/([0-9a-f-]{{36}})", said)
     assert found is not None, said
 
-    page.goto(f"/brain/everything/{found.group(1)}")
+    page.goto(f"/brain/activity/{found.group(1)}")
     entry = page.get_by_role("main")
     expect(entry.get_by_role("heading", name=text, level=1)).to_be_visible()
     through = entry.get_by_text("Came through an agent, with the key")

@@ -318,7 +318,10 @@ icon its registry entry names. The icons live in `nav.js`, in `ICONS`, as path d
 entry; a feature whose icon `ICONS` does not hold, or that names none, gets the fallback `box`.
 Memory, to `/brain`, opens the brain's memory centre. The brain is not a feature and has no
 registry entry, so the link and its pages are fixed in `nav.js`, as Home and Settings are, rather
-than coming from `/api/nav`; they change with `Brain/web/src/sections.ts`.
+than coming from `/api/nav`; they change with `Brain/web/src/sections.ts`. Its pages, in order, are
+About you (`/brain`), Rules, Knowledge, History and Activity, each at `/brain/<name>`. Now is
+part of About you, Activity took Timeline's place, its search took Everything's, and the Ask page
+was removed, so none of them is a page any more, and their old addresses are not forwarded.
 
 A part with pages, Dev flow, Review and Memory, is a button with `aria-expanded`, its pages listed
 under it, each a link, so it can be opened in a new tab; Home and Settings are links. Several
@@ -679,9 +682,10 @@ queue wait, because nothing can check a conclusion until features have sent real
 shaped for one feature, and the brain reading from features, wait for each feature. Search by
 meaning waits, because a few dozen hand entered items give nothing to judge it against, and with it
 any relevance score. So there are no per feature context calls to write: this builds the shared
-retrieval building blocks, and the evaluation cases and the memory centre's own Ask page are their
-first callers. Everything retrievable at this point is entered by hand, and events that features
-send later accumulate without being concluded from. That is correct rather than a gap.
+retrieval building blocks, and the evaluation cases and the memory centre's Ask page, since
+removed, were their first callers. Everything retrievable at this point is entered by hand, and
+events that features send later accumulate without being concluded from. That is correct rather
+than a gap.
 
 ---
 

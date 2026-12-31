@@ -1,4 +1,4 @@
-// When a state was last confirmed, as the Now section says it: "Confirmed today", or the day and
+// When a state was last confirmed, as Going on now says it: "Confirmed today", or the day and
 // month, with the year only when it is not this one. In the owner's time, since "today" is his.
 
 const DAY_MONTH = new Intl.DateTimeFormat("en-GB", {

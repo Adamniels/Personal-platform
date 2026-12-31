@@ -1,4 +1,4 @@
-"""The memory centre's Profile and Rules sections: adding, correcting and
+"""The memory centre's About you and Rules pages: adding, correcting and
 retiring entries by hand, and their earlier versions. See "The memory centre"
 in Brain/README.md and "Editing changes provenance, and every edit records a
 judgment" in Brain/docs/trust-model.md."""
@@ -35,7 +35,8 @@ def panel(page: Page, name: str) -> Locator:
 
 
 def card(page: Page, name: str) -> Locator:
-    return panel(page, "Profile").get_by_role("article", name=name)
+    """A category's row on About you."""
+    return panel(page, "About you").get_by_role("region", name=name, exact=True)
 
 
 def entry(scope: Locator, text: str) -> Locator:
@@ -46,12 +47,32 @@ def toast(page: Page, text: str) -> Locator:
     return page.get_by_role("status").filter(has_text=text)
 
 
+def choose(row: Locator, item: str) -> None:
+    """Chooses an item of an entry's "⋯" menu."""
+    row.get_by_role("button", name="Actions for this entry", exact=True).click()
+    row.get_by_role("menuitem", name=item, exact=True).click()
+
+
+def menu_items(row: Locator) -> list[str]:
+    """What an entry's "⋯" menu offers, closing it again."""
+    button = row.get_by_role("button", name="Actions for this entry", exact=True)
+    button.click()
+    items = row.get_by_role("menuitem")
+    expect(items.first).to_be_visible()
+    offered = items.all_inner_texts()
+    # Focus is on its first item, so Escape closes it.
+    row.page.keyboard.press("Escape")
+    expect(items).to_have_count(0)
+    return offered
+
+
 def add_profile_entry(page: Page, category: str, text: str) -> None:
-    """Adds an entry through the section's primary button, which asks for the
-    category first."""
-    profile = panel(page, "Profile")
-    profile.get_by_role("button", name="Add entry", exact=True).click()
-    form = profile.get_by_role("form", name="Add entry")
+    """Adds an entry through the page's primary button, Add, which asks what
+    it is, About you first, and then its category."""
+    profile = panel(page, "About you")
+    profile.get_by_role("button", name="Add", exact=True).click()
+    form = profile.get_by_role("form", name="Add to memory")
+    expect(form.get_by_role("radio", name="About you")).to_be_checked()
     form.get_by_label("Category").select_option(label=category)
     form.get_by_label("New entry").fill(text)
     form.get_by_role("button", name="Save", exact=True).click()
@@ -61,13 +82,13 @@ def add_profile_entry(page: Page, category: str, text: str) -> None:
 def add_rule(page: Page, text: str) -> None:
     rules = panel(page, "Rules")
     rules.get_by_role("button", name="Add rule", exact=True).click()
-    rules.get_by_label("New rule").fill(text)
+    rules.get_by_role("form", name="Add to memory").get_by_label("New rule").fill(text)
     rules.get_by_role("button", name="Save", exact=True).click()
     expect(entry(rules, text)).to_be_visible()
 
 
 def correct(scope: Locator, old: str, new: str, label: str) -> None:
-    entry(scope, old).get_by_role("button", name="Edit", exact=True).click()
+    choose(entry(scope, old), "Edit")
     field = scope.get_by_label(label, exact=True)
     expect(field).to_have_value(old)
     field.fill(new)
@@ -76,12 +97,12 @@ def correct(scope: Locator, old: str, new: str, label: str) -> None:
 
 
 def retire_and_undo(page: Page, scope: Locator, text: str) -> None:
-    entry(scope, text).get_by_role("button", name="Retire", exact=True).click()
+    choose(entry(scope, text), "Retire")
     dialog = page.get_by_role("dialog", name="Retire this entry?")
     expect(dialog).to_be_visible()
     expect(
         dialog.get_by_text(
-            "It stops being used. It stays in Everything, where you can bring it back."
+            "It stops being used. It stays in Activity, where you can bring it back."
         )
     ).to_be_visible()
     dialog.get_by_role("button", name="Retire entry", exact=True).click()
@@ -104,7 +125,9 @@ def test_i_can_add_a_profile_entry_and_it_stays(
 
     expect(toast(page, "Entry saved")).to_be_visible()
     # Only under Values.
-    expect(entry(panel(page, "Profile"), "Honesty over comfort")).to_have_count(1)
+    expect(
+        entry(panel(page, "About you").get_by_role("region"), "Honesty over comfort")
+    ).to_have_count(1)
     page.reload()
     expect(entry(card(page, "Values"), "Honesty over comfort")).to_be_visible()
 
@@ -116,13 +139,14 @@ def test_i_can_correct_an_entry_and_see_its_earlier_version(
     add_profile_entry(page, "Values", "Honesty over comfort")
     values = card(page, "Values")
     # An entry never edited has no earlier versions to show.
-    expect(values.get_by_role("button", name="Earlier versions")).to_have_count(0)
+    assert menu_items(entry(values, "Honesty over comfort")) == ["Edit", "Retire"]
 
     correct(values, "Honesty over comfort", "Honesty, said kindly", "Entry")
 
     expect(entry(values, "Honesty over comfort")).to_have_count(0)
     current = entry(values, "Honesty, said kindly")
-    current.get_by_role("button", name="Earlier versions", exact=True).click()
+    assert menu_items(current) == ["Edit", "Earlier versions", "Retire"]
+    choose(current, "Earlier versions")
     versions = current.get_by_role("list", name="Earlier versions")
     expect(versions.get_by_role("listitem")).to_have_count(1)
     old = versions.get_by_role("listitem").first
@@ -194,9 +218,11 @@ def test_another_account_sees_none_of_it(
         open_memory(stranger, another_invite_code, base_url)
         for name in ["Identity", "Goals", "Values"]:
             expect(card(stranger, name)).to_be_visible()
-        expect(panel(stranger, "Profile").get_by_role("listitem")).to_have_count(0)
         expect(
-            card(stranger, "Identity").get_by_text("Nothing under Identity yet.")
+            panel(stranger, "About you").get_by_role("region").get_by_role("listitem")
+        ).to_have_count(0)
+        expect(
+            card(stranger, "Identity").get_by_text("Nothing here yet.")
         ).to_be_visible()
 
         go_to_page(stranger, "Rules")
@@ -221,7 +247,7 @@ def violations(page: Page) -> list[dict]:
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_profile_and_rules_pass_the_accessibility_check(
+def test_about_you_and_rules_pass_the_accessibility_check(
     page: Page, invite_code: str, base_url: str, viewport: str, theme: str
 ):
     open_memory(page, invite_code, base_url)
@@ -231,15 +257,13 @@ def test_profile_and_rules_pass_the_accessibility_check(
     add_profile_entry(page, "Values", "Honesty over comfort")
     add_profile_entry(
         page,
-        "Working style",
+        "How you work",
         "Long focused blocks in the morning, meetings after lunch",
     )
     correct(
         card(page, "Values"), "Honesty over comfort", "Honesty, said kindly", "Entry"
     )
-    entry(card(page, "Values"), "Honesty, said kindly").get_by_role(
-        "button", name="Earlier versions", exact=True
-    ).click()
+    choose(entry(card(page, "Values"), "Honesty, said kindly"), "Earlier versions")
     # The bar has drawn once more with the account, so it is checked whole.
     expect_menu_drawn(page)
     # The saved toasts have left, so the page is captured as it rests.
@@ -248,15 +272,13 @@ def test_profile_and_rules_pass_the_accessibility_check(
     )
 
     assert violations(page) == []
-    capture(page, f"memory-profile-{theme}")
+    capture(page, f"memory-about-you-{theme}")
 
     goals = card(page, "Goals")
-    goals.get_by_role("button", name="Add", exact=True).click()
-    entry(card(page, "Working style"), "Long focused").get_by_role(
-        "button", name="Edit", exact=True
-    ).click()
+    goals.get_by_role("button", name="+ Add", exact=True).click()
+    choose(entry(card(page, "How you work"), "Long focused"), "Edit")
     assert violations(page) == []
-    capture(page, f"memory-profile-editing-{theme}")
+    capture(page, f"memory-about-you-editing-{theme}")
 
     go_to_page(page, "Rules")
     add_rule(page, "Answer in English")

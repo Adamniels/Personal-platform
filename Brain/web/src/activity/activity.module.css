@@ -1,4 +1,4 @@
-/* The Timeline section's own pieces. The section around them and the panel
+/* Activity's own pieces. The section around them and the panel
  * each day's list sits on are entries/section.module.css; the spacing is
  * section 2 of design/DESIGN.md. */
 
@@ -32,10 +32,12 @@
 	overflow-wrap: anywhere;
 }
 
-/* Where it came from, then its subject, side by side, wrapping when the row
- * is too narrow. */
+/* Where it came from, then its subject and the Agent badge, side by side,
+ * wrapping when the row is too narrow. */
 .detail {
-	display: inline-flex;
+	display: flex;
+	margin: 0;
+	color: var(--text-2);
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--space-1) var(--space-2);
@@ -64,4 +66,52 @@
 /* Show earlier, at the foot, at the left under the last entry. */
 .foot {
 	display: flex;
+}
+
+/* An event's technical details, folded under its line: the summary in the
+ * link colour, the facts as name and value. The body around it spaces it
+ * from the line above. */
+.details {
+	min-width: 0;
+}
+
+.summary {
+	width: fit-content;
+	color: var(--info);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.summary:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+	border-radius: var(--radius-sm);
+}
+
+.facts {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: var(--space-1) var(--space-3);
+	margin: var(--space-2) 0 0;
+}
+
+.fact {
+	display: contents;
+}
+
+.fact dt {
+	color: var(--text-2);
+}
+
+.fact dd {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/* About you's quiet line on what came through an agent: secondary text,
+ * never amber. */
+.lately {
+	margin: 0;
+	color: var(--text-2);
 }

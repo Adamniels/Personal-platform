@@ -31,25 +31,13 @@ function title() {
 
 afterEach(cleanup);
 
-const NAMES = [
-	"Profile",
-	"Rules",
-	"Knowledge",
-	"Now",
-	"History",
-	"Everything",
-	"Timeline",
-	"Ask",
-];
+const NAMES = ["About you", "Rules", "Knowledge", "History", "Activity"];
 const PATHS = [
 	"/brain",
 	"/brain/rules",
 	"/brain/knowledge",
-	"/brain/now",
 	"/brain/history",
-	"/brain/everything",
-	"/brain/timeline",
-	"/brain/ask",
+	"/brain/activity",
 ];
 
 describe("the address decides the section, and the page starts with its name", () => {
@@ -63,20 +51,20 @@ describe("the address decides the section, and the page starts with its name", (
 			expect(
 				screen.queryByRole("navigation", { name: "Where you are" }),
 			).toBeNull();
-			// The menu is the way between the sections. Ask's own questions
-			// are tabs within its page, and no others are.
+			// The menu is the way between the sections. Activity's who filter
+			// is tabs within its page, and no other page has any.
 			expect(screen.queryByRole("tablist", { name: "Memory sections" })).toBe(
 				null,
 			);
-			if (name !== "Ask") expect(screen.queryAllByRole("tab")).toEqual([]);
+			if (name !== "Activity") expect(screen.queryAllByRole("tab")).toEqual([]);
 			expect(document.title).toBe(`${name} · Memory · Platform`);
 			cleanup();
 		});
 	});
 
-	test("the line about the memory centre is on Profile alone", () => {
+	test("the line about the memory centre is on About you alone", () => {
 		const line =
-			"What the platform knows about you. Correct anything that is wrong.";
+			"What the platform and its agents believe about you. Correct anything that is wrong.";
 		openAt("/brain");
 		expect(screen.getByText(line)).toBeTruthy();
 		cleanup();
@@ -85,11 +73,11 @@ describe("the address decides the section, and the page starts with its name", (
 		expect(screen.queryByText(line)).toBeNull();
 	});
 
-	test("/brain shows Profile", async () => {
+	test("/brain shows About you", async () => {
 		openAt("/brain");
 
 		expect(
-			await within(screen.getByRole("main")).findByRole("article", {
+			await within(screen.getByRole("main")).findByRole("region", {
 				name: "Identity",
 			}),
 		).toBeTruthy();
@@ -126,8 +114,35 @@ describe("the address decides the section, and the page starts with its name", (
 		expect(title().textContent).toBe("Not found");
 		const notFound = screen.getByText("There is no such section");
 		expect(notFound).toBeTruthy();
-		const back = screen.getByRole("link", { name: "Go to Profile" });
+		const back = screen.getByRole("link", { name: "Go to About you" });
 		expect(back.getAttribute("href")).toBe("/brain");
+	});
+
+	test("Now is no longer a section, and nothing forwards it", () => {
+		openAt("/brain/now");
+
+		expect(title().textContent).toBe("Not found");
+		expect(window.location.pathname).toBe("/brain/now");
+	});
+
+	test("Ask is no longer a section, and nothing forwards it", () => {
+		openAt("/brain/ask");
+
+		expect(title().textContent).toBe("Not found");
+		expect(window.location.pathname).toBe("/brain/ask");
+	});
+
+	test("Everything is no longer a section, nor its pages, and nothing forwards them", () => {
+		for (const address of [
+			"/brain/everything",
+			"/brain/everything/0196f5a8-3c1e-7d2a-9b4f-5e6a7b8c9d0e",
+		]) {
+			openAt(address);
+
+			expect(title().textContent).toBe("Not found");
+			expect(window.location.pathname).toBe(address);
+			cleanup();
+		}
 	});
 });
 
@@ -158,9 +173,9 @@ describe("a topic, a decision and an item have a path back", () => {
 				"Use one Postgres",
 			],
 			[
-				`/brain/everything/${item.id}?kind=rule`,
-				"Everything",
-				"/brain/everything?kind=rule",
+				`/brain/activity/${item.id}?kind=rule`,
+				"Activity",
+				"/brain/activity?kind=rule",
 				"Be concise",
 			],
 		] as const) {

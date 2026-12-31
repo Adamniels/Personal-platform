@@ -48,13 +48,16 @@ export function useRelations() {
 	});
 }
 
-/** A topic's items of one kind, every version, oldest first, through its
- * aliases, as the brain matches a topic. */
-export function useTopicItems(slug: string, kind: "topic_level" | "history") {
+/** A topic's items, of one kind when given, every version, oldest first,
+ * through its aliases, as the brain matches a topic. */
+export function useTopicItems(slug: string, kind?: "topic_level" | "history") {
 	const client = useClient();
 	return useQuery({
-		queryKey: [...ITEMS, "topic", slug, kind],
-		queryFn: () => client.get("/items", { query: { kind, topic: slug } }),
+		queryKey: [...ITEMS, "topic", slug, kind ?? "all"],
+		queryFn: () =>
+			client.get("/items", {
+				query: kind ? { kind, topic: slug } : { topic: slug },
+			}),
 		select: (items) =>
 			[...items].sort(
 				(a, b) => Date.parse(a.created_at) - Date.parse(b.created_at),

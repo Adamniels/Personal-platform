@@ -2991,7 +2991,7 @@
     },
     "/brain/api/events": {
       "get": {
-        "description": "The timeline: the user's events, newest recorded first, 50 at a time\nunless limit says otherwise, at most 200. The next page is the one after\nthe last event: before its recorded_at, and before_id its id, since\nevents recorded together share a time. Each names the item it made. With\nagent_key, only those recorded through that agent key, each event\ncarrying the key it came through as agent_key_id.",
+        "description": "The timeline: the user's events, newest recorded first, 50 at a time\nunless limit says otherwise, at most 200. The next page is the one after\nthe last event: before its recorded_at, and before_id its id, since\nevents recorded together share a time. Each names the item it made. With\nagent_key, only those recorded through that agent key, each event\ncarrying the key it came through as agent_key_id. With by, only those\nfrom one kind of caller: agent, through any agent key; owner, the app's\nown with no agent key; feature, from another origin than the brain; any,\nall of them. With since, only those recorded at it or later.",
         "operationId": "list_events_brain_api_events_get",
         "parameters": [
           {
@@ -3055,6 +3055,39 @@
                 }
               ],
               "title": "Agent Key"
+            }
+          },
+          {
+            "in": "query",
+            "name": "by",
+            "required": false,
+            "schema": {
+              "default": "any",
+              "enum": [
+                "any",
+                "agent",
+                "owner",
+                "feature"
+              ],
+              "title": "By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
             }
           }
         ],

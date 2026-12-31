@@ -1,4 +1,4 @@
-// When an event shows on the timeline: the day it was recorded, which it is grouped under, and its
+// When an event shows in Activity: the day it was recorded, which it is grouped under, and its
 // time, or both times when it happened on another day than it was recorded, as "The shape" in
 // Brain/docs/event-model.md keeps them apart. Something from 2021 entered today should not read as
 // today's news. Recorded is an instant, read in the owner's time; happened is read to its

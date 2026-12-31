@@ -1,8 +1,8 @@
-// An item's state in Everything: one of the brain's four, as the slice settles them. An active
-// item is Active, or Still true? when it is a claim about now nothing has supported for sixty
-// days; an inactive one is Replaced, when a newer version or a newer decision took its place, or
-// Retired, when the owner put it away. "Nothing is destroyed, and only the owner retires" in
-// Brain/docs/trust-model.md says there is no third cause.
+// An entry's state, in Activity's search and on its page: one of the brain's four, as the slice
+// settles them. An active item is Active, or Still true? when it is a claim about now nothing has
+// supported for sixty days; an inactive one is Replaced, when a newer version or a newer decision
+// took its place, or Retired, when the owner put it away. "Nothing is destroyed, and only the
+// owner retires" in Brain/docs/trust-model.md says there is no third cause.
 import type { StatusTone } from "@platform/ui";
 import type { components } from "../api/schema";
 

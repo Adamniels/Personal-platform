@@ -1,25 +1,50 @@
 // The Rules section: the owner's standing rules, global by construction. A rule exists only
 // because the owner typed it here, so it applies at once, as "Standing rules are created
 // deliberately, conversation instructions are temporary" in Brain/docs/trust-model.md has it.
-import { Button, EmptyState, useToast } from "@platform/ui";
+// "Add rule" opens the add form, src/entries/add-form.tsx, with Rule chosen.
+import { Button, EmptyState } from "@platform/ui";
 import { useState } from "react";
-import { useAddEntry, useEntries } from "../entries/entries";
+import { AddForm } from "../entries/add-form";
+import { useEntries } from "../entries/entries";
 import styles from "../entries/entries.module.css";
-import { EntryForm } from "../entries/entry-form";
 import { EntryList } from "../entries/entry-list";
 import section from "../entries/section.module.css";
+import { MemoryHeader } from "../page-header";
+
+export const RULES_LEDE =
+	"How the platform and its agents should work with you. A rule applies everywhere, at once.";
 
 export function Rules() {
-	const rules = useEntries("rule");
-	const add = useAddEntry();
-	const toast = useToast();
 	const [adding, setAdding] = useState(false);
+	return (
+		<>
+			<MemoryHeader
+				title="Rules"
+				lede={RULES_LEDE}
+				actions={
+					<Button kind="primary" onClick={() => setAdding(true)}>
+						Add rule
+					</Button>
+				}
+			/>
+			<div className={section.section}>
+				{adding ? (
+					<div className={`${section.panel} ${section.form}`}>
+						<AddForm
+							kinds={["rule"]}
+							kind="rule"
+							onClose={() => setAdding(false)}
+						/>
+					</div>
+				) : null}
+				<RuleList />
+			</div>
+		</>
+	);
+}
 
-	async function save(content: string) {
-		await add.mutateAsync({ kind: "rule", content });
-		setAdding(false);
-		toast.success("Entry saved");
-	}
+function RuleList() {
+	const rules = useEntries("rule");
 
 	if (rules.isPending) {
 		return <p className={styles.none}>Loading the rules…</p>;
@@ -32,40 +57,17 @@ export function Rules() {
 			/>
 		);
 	}
-
 	return (
-		<div className={section.section}>
-			<div className={section.toolbar}>
-				<p className={section.lede}>
-					How the platform and its agents should work with you. A rule applies
-					everywhere, at once.
-				</p>
-				<Button kind="primary" onClick={() => setAdding(true)}>
-					Add rule
-				</Button>
-			</div>
-			{adding ? (
-				<div className={`${section.panel} ${section.form}`}>
-					<EntryForm
-						name="Add rule"
-						label="New rule"
-						emptyError="Write the rule first"
-						onSave={save}
-						onCancel={() => setAdding(false)}
-					/>
-				</div>
-			) : null}
-			<EntryList
-				entries={rules.data}
-				className={section.panel}
-				labels={{ field: "Rule", emptyError: "Write the rule first" }}
-				empty={
-					<EmptyState
-						title="No rules yet"
-						detail="A rule you add here applies everywhere, at once."
-					/>
-				}
-			/>
-		</div>
+		<EntryList
+			entries={rules.data}
+			className={section.panel}
+			labels={{ field: "Rule", emptyError: "Write the rule first" }}
+			empty={
+				<EmptyState
+					title="No rules yet"
+					detail="A rule you add here applies everywhere, at once."
+				/>
+			}
+		/>
 	);
 }
