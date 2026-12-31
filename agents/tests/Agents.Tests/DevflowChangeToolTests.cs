@@ -15,9 +15,10 @@ namespace Agents.Tests;
 
 /// <summary>
 /// The Dev flow tools at change, pausing, holding, prioritising, marking for review and reading a
-/// project again, against Dev flow answered from memory: what each asks Dev flow, and the text it
-/// answers. Whether Dev flow takes the token at each route, and writes as the owner, is Dev flow's
-/// own test, <c>tests/DevFlow.Tests/AgentLevelTests.cs</c>.
+/// project again, and the two at everything the card #796 added to, answering a merged card's
+/// decision and changing the memory per worker, against Dev flow answered from memory: what each
+/// asks Dev flow, and the text it answers. Whether Dev flow takes the token at each route, and
+/// writes as the owner, is Dev flow's own test, <c>tests/DevFlow.Tests/AgentLevelTests.cs</c>.
 /// </summary>
 public sealed class DevflowChangeToolTests
 {
@@ -194,5 +195,71 @@ public sealed class DevflowChangeToolTests
         // A read that takes longer than a read is given is Dev flow not answering in time.
         devflow.Delay = sent => sent.Method == "GET" ? TimeSpan.FromSeconds(3) : TimeSpan.Zero;
         Assert.Contains("Dev flow did not answer in time", await Error(client, "devflow_board", new()), StringComparison.Ordinal);
+    }
+
+    private static readonly Guid DecisionId = Guid.Parse("0190a8f0-0000-7000-8000-0000000000b1");
+
+    /// <summary>Dev flow with one decision of a merged card waiting on its issue, #812, as
+    /// <c>GET /devflow/api/waiting</c> lists it, and each change answered 204.</summary>
+    private static FakeDevflow WithDecision()
+    {
+        var devflow = Accepting();
+        devflow.Routes["/devflow/api/waiting"] = new JsonObject
+        {
+            ["count"] = 1,
+            ["decisions"] = new JsonArray(new JsonObject
+            {
+                ["id"] = DecisionId.ToString(),
+                ["project_id"] = FakeDevflow.ProjectId.ToString(),
+                ["project_name"] = "Personal-platform",
+                ["owner"] = "Adamniels",
+                ["card_number"] = 20,
+                ["card_title"] = "Empty lists",
+                ["card_url"] = "https://github.com/Adamniels/Personal-platform/issues/20",
+                ["pull_request_number"] = 799,
+                ["pull_request_url"] = "https://github.com/Adamniels/Personal-platform/pull/799",
+                ["issue_number"] = 812,
+                ["issue_url"] = "https://github.com/Adamniels/Personal-platform/issues/812",
+                ["question"] = "Should every list say when it is empty?",
+                ["chosen"] = "Show it on every list",
+                ["alternative"] = "Only on habits",
+                ["why"] = "The lists look the same",
+                ["reviewer_view"] = null,
+                ["opened_at"] = "2026-12-30T10:00:00Z",
+            }),
+        };
+        return devflow;
+    }
+
+    [Fact]
+    public async Task Devflow_answer_answers_a_standalone_decision()
+    {
+        var devflow = WithDecision();
+        await using var agents = await Harness.Start(devflow: devflow);
+        await using var client = await agents.Connect(agents.Core.NewKey(Level.Everything));
+
+        // devflow_waiting names the decision by the id devflow_answer takes.
+        var waiting = await Text(client, "devflow_waiting", new());
+        Assert.Contains($"Decision {DecisionId}", waiting, StringComparison.Ordinal);
+
+        // With his words: posted on its issue and closed, through Dev flow's route.
+        var answered = await Text(client, "devflow_answer", new() { ["decision"] = DecisionId.ToString(), ["comment"] = "Keep it on every list." });
+        Assert.Contains("Answered the decision on card #20 of Adamniels/Personal-platform", answered, StringComparison.Ordinal);
+        Assert.Contains("closed its issue #812", answered, StringComparison.Ordinal);
+        Assert.Contains("https://github.com/Adamniels/Personal-platform/issues/812", answered, StringComparison.Ordinal);
+
+        // Without words, the route posts that the decision stands.
+        Assert.Contains("the decision stands", await Text(client, "devflow_answer", new() { ["decision"] = DecisionId.ToString() }), StringComparison.Ordinal);
+
+        Assert.Equal(
+            [
+                ("POST", $"/devflow/api/decisions/{DecisionId}/answer", """{"comment":"Keep it on every list."}"""),
+                ("POST", $"/devflow/api/decisions/{DecisionId}/answer", "{}"),
+            ],
+            Changes(devflow));
+
+        // A decision not on the list is said so, and nothing is sent.
+        Assert.Contains("devflow_waiting", await Error(client, "devflow_answer", new() { ["decision"] = Guid.NewGuid().ToString() }), StringComparison.Ordinal);
+        Assert.Equal(2, Changes(devflow).Count);
     }
 }

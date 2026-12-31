@@ -126,27 +126,39 @@ public sealed class DevflowEverythingTools
 
     [McpServerTool(Name = "devflow_answer", Destructive = false, Idempotent = false, OpenWorld = false)]
     [ToolLevel(Level.Everything)]
-    [Description("Answers for the owner, only with what he said in this chat; he is asked to approve every call. Without run, answers a card's questions, which devflow_waiting and devflow_card list: answers holds one for each question, in their order, each either accept true, his yes to the reader's recommendation, or text, his own answer, exactly as he gave it. They are posted on the card's issue as his account, and the card is queued to be built with them. With run and position, number is a feature and the decision at that position of that run's report, as devflow_card shows it, is answered fine as it is, kept in Dev flow alone.")]
+    [Description("Answers for the owner, only with what he said in this chat; he is asked to approve every call. Without run, answers a card's questions, which devflow_waiting and devflow_card list: answers holds one for each question, in their order, each either accept true, his yes to the reader's recommendation, or text, his own answer, exactly as he gave it. They are posted on the card's issue as his account, and the card is queued to be built with them. With run and position, number is a feature and the decision at that position of that run's report, as devflow_card shows it, is answered fine as it is, kept in Dev flow alone. With decision alone, the id of a decision of a merged card as devflow_waiting lists it under Decisions to look at, it is answered on its issue: comment, his words exactly as given, or when he gave none \"Looked at it: the decision stands.\", is posted on the issue and the issue closed, both as his account, so it leaves Needs you. Answering never sends anything back; a fix is a new card.")]
     public static async Task<string> Answer(
         PlatformServices services,
         AgentsSettings settings,
-        [Description("The card's issue number; for a decision, the feature's.")] int number,
+        [Description("The card's issue number; for a feature's decision, the feature's; left out for a merged card's decision.")] int? number = null,
         [Description("For a card's questions: one per question, in their order, each {\"accept\": true} or {\"text\": \"his own answer\"}.")] GivenAnswer[]? answers = null,
-        [Description("For a decision: the id of the run whose report holds it.")] string? run = null,
-        [Description("For a decision: its position among that report's decisions, from 0.")] int? position = null,
+        [Description("For a feature's decision: the id of the run whose report holds it.")] string? run = null,
+        [Description("For a feature's decision: its position among that report's decisions, from 0.")] int? position = null,
+        [Description("For a merged card's decision: its id, as devflow_waiting lists it.")] string? decision = null,
+        [Description("For a merged card's decision: what the owner said, posted as his on its issue, exactly as given, at most 10,000 characters; left out when he said nothing more.")] string? comment = null,
         [Description(ProjectHelp)] string? project = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(settings);
-        var found = await FindProject(services, project, cancellationToken);
         var origin = settings.PublicOrigin;
-        if (Decision(run, position) is { } decision)
+        if (decision is not null)
         {
-            var feature = string.Create(CultureInfo.InvariantCulture, $"/devflow/api/projects/{found.Id}/features/{number}");
-            await Write(services, HttpMethod.Post, string.Create(CultureInfo.InvariantCulture, $"{feature}/decisions/{decision.Run}/{decision.Position}/fine"), null, cancellationToken);
+            return await AnswerIssued(services, decision, comment, number is not null || answers is not null || run is not null || position is not null, cancellationToken);
+        }
+
+        var found = await FindProject(services, project, cancellationToken);
+        if (number is not { } given)
+        {
+            throw new McpException("devflow_answer needs number, the card's or the feature's issue number, or decision, a merged card's decision as devflow_waiting lists it.");
+        }
+
+        if (Decision(run, position) is { } chosen)
+        {
+            var feature = string.Create(CultureInfo.InvariantCulture, $"/devflow/api/projects/{found.Id}/features/{given}");
+            await Write(services, HttpMethod.Post, string.Create(CultureInfo.InvariantCulture, $"{feature}/decisions/{chosen.Run}/{chosen.Position}/fine"), null, cancellationToken);
             return string.Create(CultureInfo.InvariantCulture,
-                $"Answered decision {decision.Position} of run {decision.Run} of feature #{number} fine as it is, in Dev flow alone. In the app: {Answers.Link(origin, FeaturePath(found.Id, number))}");
+                $"Answered decision {chosen.Position} of run {chosen.Run} of feature #{given} fine as it is, in Dev flow alone. In the app: {Answers.Link(origin, FeaturePath(found.Id, given))}");
         }
 
         if (answers is not { Length: > 0 })
@@ -155,9 +167,9 @@ public sealed class DevflowEverythingTools
         }
 
         var card = Each(await Read(services, "/devflow/api/waiting", cancellationToken), "question_cards")
-            .FirstOrDefault(each => (string?)each["project_id"] == found.Id && (int?)each["number"] == number)
+            .FirstOrDefault(each => (string?)each["project_id"] == found.Id && (int?)each["number"] == given)
             ?? throw new McpException(string.Create(CultureInfo.InvariantCulture,
-                $"#{number} of {found.FullName} has no questions waiting for the owner, as Dev flow last read it; devflow_waiting lists those that do."));
+                $"#{given} of {found.FullName} has no questions waiting for the owner, as Dev flow last read it; devflow_waiting lists those that do."));
         var questions = Each(card, "questions").ToList();
         var body = new JsonObject
         {
@@ -169,14 +181,14 @@ public sealed class DevflowEverythingTools
         await Write(services, HttpMethod.Post, $"/devflow/api/cards/{(string?)card["id"]}/answers", body, cancellationToken);
 
         var text = new StringBuilder();
-        text.Append(CultureInfo.InvariantCulture, $"Answered #{number} of {found.FullName}'s questions, posted on its issue as the owner's account; it is queued to be built with them.\n");
+        text.Append(CultureInfo.InvariantCulture, $"Answered #{given} of {found.FullName}'s questions, posted on its issue as the owner's account; it is queued to be built with them.\n");
         for (var i = 0; i < Math.Min(questions.Count, answers.Length); i++)
         {
             var said = answers[i].Accept == true ? $"{Said((string?)questions[i]["recommendation"])} (recommended)" : Said(answers[i].Text);
             text.Append(CultureInfo.InvariantCulture, $"- {Said((string?)questions[i]["question"])}: {said}\n");
         }
 
-        text.Append("In the app: ").Append(Answers.Link(origin, CardPath(found.Id, number)));
+        text.Append("In the app: ").Append(Answers.Link(origin, CardPath(found.Id, given)));
         return text.ToString();
     }
 
@@ -330,6 +342,37 @@ public sealed class DevflowEverythingTools
         }
 
         throw new McpException(string.Create(CultureInfo.InvariantCulture, $"{project.FullName} has no card or feature #{number} in Dev flow; devflow_board lists them."));
+    }
+
+    /// <summary>A merged card's decision answered on its issue, by its id as
+    /// <c>devflow_waiting</c> lists it: found on Dev flow's list first, so an id that is not open
+    /// there is refused without asking Dev flow to write, then answered through its route, which
+    /// posts the comment and closes the issue as the owner's account.</summary>
+    private static async Task<string> AnswerIssued(PlatformServices services, string decision, string? comment, bool more, CancellationToken cancellationToken)
+    {
+        if (more)
+        {
+            throw new McpException("A merged card's decision is answered by decision alone, with comment; leave out number, answers, run and position.");
+        }
+
+        if (!Guid.TryParse(decision, out var id))
+        {
+            throw new McpException($"decision is the id of a decision as devflow_waiting lists it, not {Said(decision)}.");
+        }
+
+        var item = Each(await Read(services, "/devflow/api/waiting", cancellationToken), "decisions")
+            .FirstOrDefault(each => Guid.TryParse((string?)each["id"], out var listed) && listed == id)
+            ?? throw new McpException($"Decision {id} is not one waiting for the owner, as Dev flow last read it; devflow_waiting lists those under Decisions to look at.");
+        var body = new JsonObject();
+        if (comment is not null)
+        {
+            body["comment"] = comment;
+        }
+
+        await Write(services, HttpMethod.Post, $"/devflow/api/decisions/{id}/answer", body, cancellationToken);
+        var posted = string.IsNullOrWhiteSpace(comment) ? "\"Looked at it: the decision stands.\"" : "the owner's comment";
+        return string.Create(CultureInfo.InvariantCulture,
+            $"Answered the decision on card #{(int?)item["card_number"]} of {(string?)item["owner"]}/{(string?)item["project_name"]}, chose {Said((string?)item["chosen"])}: posted {posted} on its issue and closed its issue #{(int?)item["issue_number"]}, both as the owner's account, so it has left Needs you. Nothing is sent back; a fix is a new card. Its issue: {(string?)item["issue_url"]}");
     }
 
     /// <summary>The decision named by a run and a position, or null when neither is given.</summary>
