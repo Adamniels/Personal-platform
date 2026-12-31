@@ -23,6 +23,9 @@ A feature may also expose an endpoint with display data for the front page, desc
 `Core/docs/core-architecture.md`, and may include the shared nav bar, described in "Navigation" in
 `High-level/docs/platform-architecture.md`. Both are optional and neither is a contract.
 
+A feature adds its own part to `demo/seed`, the made up data a copy of the platform is filled with
+to try a feature, through its own routes, see "Adding a part" in `demo/README.md`.
+
 ## Features own their data
 
 A wiki concept node belongs to the wiki. A learning session belongs to learning. The brain never

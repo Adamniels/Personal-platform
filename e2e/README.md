@@ -192,7 +192,8 @@ fails:
 - `serial`, for a test that changes state no account owns, so no two such tests run at once; see
   "Running in parallel".
 
-A plain `uv run pytest` is against the dev stack and leaves `hosted_only` out, through `addopts`.
+A plain `uv run pytest` runs `tests/` and `../demo/tests`, the seed's own tests, see "Its tests" in
+`demo/README.md`, against the dev stack, and leaves `hosted_only` out, through `addopts`.
 A `-m` on the command line replaces that one.
 
 ## The test stack's display deadline
