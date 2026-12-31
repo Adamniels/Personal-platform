@@ -1,5 +1,3 @@
-using System.Text;
-
 using DevFlow.CodeHost;
 using DevFlow.Protocol;
 using DevFlow.Setup;
@@ -34,25 +32,13 @@ public sealed partial class Dispatcher
         }
 
         ProjectFile project;
-        switch (await host.File(userId, repository, ProjectFilePath, copy.Commit, cancellationToken))
+        switch (await Copies.CopyFile.Read(host, userId, repository, copy.Commit, cancellationToken))
         {
-            case CodeHostResult<byte[]>.Found { Value: var bytes }:
-                if (!ProjectFile.TryRead(Encoding.UTF8.GetString(bytes), out var read, out var error))
-                {
-                    await copies.Unusable(userId, copy.Id, $"{ProjectFilePath} at {copy.Commit} is not valid: {error}", cancellationToken);
-                    return new NextJob.None();
-                }
-
-                if (read.Start.Trim().Length == 0 || read.Url.Length == 0)
-                {
-                    await copies.Unusable(userId, copy.Id, $"{ProjectFilePath} at {copy.Commit} has no start or no url, so there is nothing to start", cancellationToken);
-                    return new NextJob.None();
-                }
-
-                project = read;
+            case Copies.CopyFile.Usable { File: var file }:
+                project = file;
                 break;
-            case CodeHostResult<byte[]>.NotFound:
-                await copies.Unusable(userId, copy.Id, $"There is no {ProjectFilePath} at {copy.Commit}, so there is nothing to start", cancellationToken);
+            case Copies.CopyFile.Unusable { Why: var why }:
+                await copies.Unusable(userId, copy.Id, why, cancellationToken);
                 return new NextJob.None();
             default:
                 LogNotRead(log, projectId, ProjectFilePath);

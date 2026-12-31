@@ -274,27 +274,11 @@ public sealed partial class CopyStore
     /// not ended, ends failed with their end, and gives its place back. Only a copy on that machine;
     /// one already ended keeps how it ended. False for no such copy on the machine.
     /// </summary>
-    public async Task<bool> BuildFailed(MachineCaller caller, Guid copyId, string output, CancellationToken cancellationToken)
+    public Task<bool> BuildFailed(MachineCaller caller, Guid copyId, string output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(output);
-        var now = Now();
-        return await database.InUserTransaction(caller.UserId, async transaction =>
-        {
-            await LockAll(transaction, cancellationToken);
-            var projectId = await transaction.Connection!.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
-                "SELECT project_id FROM copies WHERE id = @copyId AND machine_id = @machineId",
-                new { copyId, caller.MachineId },
-                transaction,
-                cancellationToken: cancellationToken));
-            if (projectId is not { } project)
-            {
-                return false;
-            }
-
-            await EndIn(transaction, copyId, project, CopyStates.Failed, Problem($"Its image did not build: {output.Trim()}"), now, cancellationToken);
-            return true;
-        }, cancellationToken);
+        return EndFailed(caller.UserId, copyId, caller.MachineId, $"Its image did not build: {output.Trim()}", cancellationToken);
     }
 
     /// <summary>
@@ -303,48 +287,41 @@ public sealed partial class CopyStore
     /// the copy, not ended, ends failed with it, and gives its place back. Only a copy on that
     /// machine; one already ended keeps how it ended. False for no such copy on the machine.
     /// </summary>
-    public async Task<bool> NodeFailed(MachineCaller caller, Guid copyId, string reason, CancellationToken cancellationToken)
+    public Task<bool> NodeFailed(MachineCaller caller, Guid copyId, string reason, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(reason);
-        var now = Now();
-        return await database.InUserTransaction(caller.UserId, async transaction =>
-        {
-            await LockAll(transaction, cancellationToken);
-            var projectId = await transaction.Connection!.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
-                "SELECT project_id FROM copies WHERE id = @copyId AND machine_id = @machineId",
-                new { copyId, caller.MachineId },
-                transaction,
-                cancellationToken: cancellationToken));
-            if (projectId is not { } project)
-            {
-                return false;
-            }
-
-            await EndIn(transaction, copyId, project, CopyStates.Failed, Problem(reason), now, cancellationToken);
-            return true;
-        }, cancellationToken);
+        return EndFailed(caller.UserId, copyId, caller.MachineId, reason, cancellationToken);
     }
 
     /// <summary>Ends the user's copy <paramref name="copyId"/>, not handed out, failed with
     /// <paramref name="why"/>: its commit's <c>.devflow/project.json</c> is missing or not valid, or
-    /// has nothing to start, which starting it again finds the same. Gives its place back.</summary>
-    public async Task Unusable(Guid userId, Guid copyId, string why, CancellationToken cancellationToken)
+    /// has nothing to start, by <see cref="CopyFile.Read"/>, which starting it again finds the same.
+    /// Gives its place back.</summary>
+    public Task Unusable(Guid userId, Guid copyId, string why, CancellationToken cancellationToken) =>
+        EndFailed(userId, copyId, null, why, cancellationToken);
+
+    /// <summary>Ends the user's copy <paramref name="copyId"/> failed with <paramref name="why"/>,
+    /// under every lock a copy ends under, and gives its place back; on the machine
+    /// <paramref name="machineId"/> only, unless it is null. One already ended keeps how it ended.
+    /// False for no such copy.</summary>
+    private async Task<bool> EndFailed(Guid userId, Guid copyId, Guid? machineId, string why, CancellationToken cancellationToken)
     {
         var now = Now();
-        await database.InUserTransaction(userId, async transaction =>
+        return await database.InUserTransaction(userId, async transaction =>
         {
             await LockAll(transaction, cancellationToken);
             if (await transaction.Connection!.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
-                    "SELECT project_id FROM copies WHERE id = @copyId AND ended_at IS NULL",
-                    new { copyId },
+                    "SELECT project_id FROM copies WHERE id = @copyId AND (@machineId::uuid IS NULL OR machine_id = @machineId)",
+                    new { copyId, machineId },
                     transaction,
-                    cancellationToken: cancellationToken)) is { } projectId)
+                    cancellationToken: cancellationToken)) is not { } projectId)
             {
-                await EndIn(transaction, copyId, projectId, CopyStates.Failed, Problem(why), now, cancellationToken);
+                return false;
             }
 
-            return 0;
+            await EndIn(transaction, copyId, projectId, CopyStates.Failed, Problem(why), now, cancellationToken);
+            return true;
         }, cancellationToken);
     }
 

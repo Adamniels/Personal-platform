@@ -1,5 +1,3 @@
-using System.Text;
-
 using DevFlow.Api;
 using DevFlow.CodeHost;
 using DevFlow.Setup;
@@ -113,32 +111,16 @@ public static class CopyEndpoints
         }
     }
 
-    /// <summary>What the commit's <c>.devflow/project.json</c> lacks for a copy, which is started
-    /// by its <c>start</c> and opened at its <c>url</c>, as a problem; null when it has both, with the
-    /// file, whose url and login the copy keeps.</summary>
-    private static async Task<(ProblemHttpResult? Problem, ProjectFile? File)> Missing(ICodeHost host, Guid userId, CopyTarget.Found found, CancellationToken cancellationToken)
-    {
-        var at = $"{Jobs.Dispatcher.ProjectFilePath} at {found.Commit[..12]}";
-        switch (await host.File(userId, found.Repository, Jobs.Dispatcher.ProjectFilePath, found.Commit, cancellationToken))
+    /// <summary>What the commit's <c>.devflow/project.json</c> lacks for a copy, by
+    /// <see cref="CopyFile.Read"/>, as a problem; null when it has what a copy needs, with the file,
+    /// whose url and login the copy keeps.</summary>
+    private static async Task<(ProblemHttpResult? Problem, ProjectFile? File)> Missing(ICodeHost host, Guid userId, CopyTarget.Found found, CancellationToken cancellationToken) =>
+        await CopyFile.Read(host, userId, found.Repository, found.Commit, cancellationToken) switch
         {
-            case CodeHostResult<byte[]>.Found { Value: var bytes }:
-                if (!ProjectFile.TryRead(Encoding.UTF8.GetString(bytes), out var file, out var error))
-                {
-                    return (CannotTry($"{at} is not valid: {error}"), null);
-                }
-
-                if (file.Start.Trim().Length == 0)
-                {
-                    return (CannotTry($"{at} has no start, so there is nothing to start"), null);
-                }
-
-                return file.Url.Trim().Length == 0 ? (CannotTry($"{at} has no url, so there is nothing to open"), null) : (null, file);
-            case CodeHostResult<byte[]>.NotFound:
-                return (CannotTry($"{at} is missing, so there is nothing to start"), null);
-            default:
-                return (TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "GitHub did not answer", detail: $"{Jobs.Dispatcher.ProjectFilePath} could not be read; try again in a moment"), null);
-        }
-    }
+            CopyFile.Usable { File: var file } => (null, file),
+            CopyFile.Unusable { Why: var why } => (CannotTry(why), null),
+            _ => (TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "GitHub did not answer", detail: $"{ProjectFile.Path} could not be read; try again in a moment"), null),
+        };
 
     private static ProblemHttpResult CannotTry(string why) =>
         TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "It cannot be tried", detail: why);
