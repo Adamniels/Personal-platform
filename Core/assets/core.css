@@ -1050,3 +1050,133 @@ a.worker-row:hover {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* A settings row with a line under its name, saying what its page is for:
+   the name at weight 500, the line in caption style. */
+.settings-rows .row-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-rows .row-words .hint {
+  color: var(--text-2);
+}
+
+/* Settings › Release: its cards in a row, wrapping, so they stack on phone.
+   What runs and the last release are narrow; what is new takes the most. */
+.release {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.release > .card {
+  flex: 1 1 300px;
+}
+
+.release > .card[aria-labelledby="new-title"] {
+  flex: 999 1 420px;
+}
+
+/* A short list of a label and its value: plain rows 36px high with a line
+   under each, the label in --text-2 and the value in the mono font. */
+.release .facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.release .facts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 36px;
+  border-bottom: 1px solid var(--border);
+}
+
+.release .facts dt {
+  color: var(--text-2);
+}
+
+.release .facts dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.release :is(.commit, time) {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: var(--text-mono-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.release .unknown {
+  color: var(--text-3);
+}
+
+/* Each merge since what runs: an inset row, its subject at weight 500, its
+   commit in mono under it. */
+.release .merges {
+  display: flex;
+  flex-direction: column;
+  gap: var(--inset-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.release .merge {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--row-h);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.release .merge .subject {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.release .merge .commit {
+  color: var(--text-2);
+}
+
+.release .release-message {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: var(--text-mono-line);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.release-checked {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-2);
+}
+
+.release-checked time {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+}
+
+/* The done and needs you status labels, for a release that released and
+   one rolled back. */
+.status.done {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.status.needs-you {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}

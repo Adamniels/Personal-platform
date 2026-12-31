@@ -51,7 +51,9 @@ def test_settings_leads_to_every_account_page(
     expect(account.locator("li")).to_have_text(
         ["Change password", "Agent keys", re.compile("^(Light|Dark) mode$"), "Log out"]
     )
-    expect(system.get_by_role("link")).to_have_text(["Login check (Canary)"])
+    expect(system.get_by_role("link")).to_have_text(
+        [re.compile("^Release"), "Login check (Canary)"]
+    )
 
     # Two cards side by side on desktop, stacked on phone.
     account_box, system_box = account.bounding_box(), system.bounding_box()

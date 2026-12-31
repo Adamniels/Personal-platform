@@ -26,6 +26,7 @@ pub mod refresh;
 pub mod registration;
 pub mod registry;
 pub mod relative;
+pub mod release_page;
 pub mod releases;
 pub mod reset;
 pub mod reset_token;
@@ -212,6 +213,7 @@ pub fn app(state: AppState, origin: PublicOrigin) -> Router {
         .merge(change_password::routes())
         .merge(agent_keys_page::routes().layer(Extension(origin.clone())))
         .merge(settings_page::routes())
+        .merge(release_page::routes())
         .merge(login::routes())
         .merge(refresh::routes())
         .merge(logout::routes());

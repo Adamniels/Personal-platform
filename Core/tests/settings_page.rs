@@ -168,6 +168,10 @@ async fn the_settings_page_shows_the_account_and_the_system() {
     let home = get(addr, "/", Some(&token), None).await;
     assert_eq!(home.status, 200);
     assert_eq!(backup_line(&home.body), None, "{}", home.body);
+    // The release page, with what it is for, above the login check.
+    let release = r#"<a href="/settings/release"><span class="row-words"><span class="row-name">Release</span><span class="hint">Put a new version of the platform into use</span></span>"#;
+    assert!(system.contains(release), "{system}");
+    assert!(system.find(release).unwrap() < system.find("/canary").unwrap());
     assert!(
         system.contains(r#"<a href="/canary">Login check (Canary)"#),
         "{system}"
@@ -246,16 +250,17 @@ fn page_path(body: &str) -> Option<&str> {
 }
 
 // The pages under Settings start with the path PageHeader draws, "Settings /
-// Agent keys", its first step a link back, above their title, and mark Settings
-// in the menu. Settings itself, a page of the menu, has none. No page names a
-// crumb for the menu, which draws no top bar.
+// Agent keys" or "Settings / Release", its first step a link back, above
+// their title, and mark Settings in the menu. Settings itself, a page of the
+// menu, has none. No page names a crumb for the menu, which draws no top bar.
 #[tokio::test]
-async fn the_password_and_agent_key_pages_have_a_path_back_to_settings() {
+async fn the_pages_under_settings_have_a_path_back_to_it() {
     let db = common::TestDb::new().await;
     let (addr, _, _, token) = serve(&db, None).await;
 
     for (address, here) in [
         ("/settings/agents", "Agent keys"),
+        ("/settings/release", "Release"),
         ("/settings/password", "Change password"),
     ] {
         let page = get(addr, address, Some(&token), None).await;

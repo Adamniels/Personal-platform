@@ -377,6 +377,7 @@ TOP_PAGES = [
     "/",
     "/settings",
     "/settings/agents",
+    "/settings/release",
     "/settings/password",
     "/auth/logout",
     "/canary",

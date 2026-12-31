@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}Release{% endblock %}
+
+{#- Under Settings, which the menu marks, with the path back to it. #}
+{% block nav %}<platform-nav current="settings"></platform-nav>{% endblock %}
+
+{#- A commit: its first 12 characters in mono, the whole one in its title. #}
+{%- macro commit(shown) -%}
+<code class="commit" title="{{ shown.full }}">{{ shown.short }}</code>
+{%- endmacro %}
+
+{#- A time: how long ago, the exact time in UTC in its title. #}
+{%- macro when(at) -%}
+<time datetime="{{ at.datetime }}" title="{{ at.title }}">{{ at.ago }}</time>
+{%- endmacro %}
+
+{% block content %}
+{%- let here = "Release" %}
+{% include "settings_path.html" %}
+<h1>Release</h1>
+
+{%- if not_set_up %}
+<section class="card release-empty" aria-label="Release">
+  <p>{{ crate::release_page::NOT_SET_UP }}</p>
+</section>
+{%- else if let Some(view) = view %}
+<div class="release">
+<section class="card" aria-labelledby="running-title">
+  <header><h2 id="running-title">Running</h2></header>
+  <dl class="facts">
+    <div><dt>Commit</dt><dd>{% if let Some(c) = view.running %}{% call commit(c) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+    <div><dt>Released</dt><dd>{% if let Some(at) = view.released %}{% call when(at) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+    <div><dt>Previous</dt><dd>{% if let Some(c) = view.previous %}{% call commit(c) %}{% endcall %}{% else %}<span class="unknown">none</span>{% endif %}</dd></div>
+  </dl>
+</section>
+
+<section class="card" aria-labelledby="new-title">
+  <header><h2 id="new-title">New on main</h2>
+    {%- if !view.merges.is_empty() %}<span class="badge">{{ view.merges.len() }} {% if view.merges.len() == 1 %}merge{% else %}merges{% endif %}</span>{% endif %}</header>
+  <dl class="facts">
+    <div><dt>Newest</dt><dd>{% if let Some(c) = view.main %}{% call commit(c) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+  </dl>
+  {%- if !view.merges.is_empty() %}
+  <ul class="merges">
+    {%- for merge in view.merges %}
+    <li class="merge"><span class="subject">{{ merge.subject }}</span>{% call commit(merge.commit) %}{% endcall %}</li>
+    {%- endfor %}
+  </ul>
+  {%- else if view.running_known %}
+  <p class="muted">{{ crate::release_page::NOTHING_NEW }}</p>
+  {%- else %}
+  <p class="muted">What runs is {{ crate::release_page::NOT_KNOWN }}, so what is new is too.</p>
+  {%- endif %}
+</section>
+
+<section class="card" aria-labelledby="last-title">
+  {%- if let Some(last) = view.last %}
+  <header><h2 id="last-title">Last release</h2><span class="status {{ last.look }}">{{ last.word }}</span></header>
+  <dl class="facts">
+    <div><dt>Commit</dt><dd>{% if let Some(c) = last.commit %}{% call commit(c) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+    <div><dt>Started</dt><dd>{% if let Some(at) = last.started %}{% call when(at) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+    <div><dt>Ended</dt><dd>{% if let Some(at) = last.ended %}{% call when(at) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+  </dl>
+  {%- if let Some(message) = last.message %}
+  <p class="release-message">{{ message }}</p>
+  {%- endif %}
+  {%- else %}
+  <header><h2 id="last-title">Last release</h2></header>
+  <p class="muted">{{ crate::release_page::NO_RELEASE_YET }}</p>
+  {%- endif %}
+</section>
+</div>
+<p class="release-checked">Main last checked {% if let Some(at) = view.checked %}{% call when(at) %}{% endcall %}{% else %}at a time {{ crate::release_page::NOT_KNOWN }}{% endif %}</p>
+{%- else %}
+<section class="card release-empty" aria-label="Release">
+  <p>{{ crate::release_page::NOTHING_YET }}</p>
+</section>
+{%- endif %}
+{% endblock %}
