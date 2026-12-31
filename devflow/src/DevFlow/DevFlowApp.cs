@@ -72,6 +72,12 @@ public static class DevFlowApp
         // The clock decides when a link's state and a user's token expire; a test's comes first.
         builder.Services.TryAddSingleton(TimeProvider.System);
         AddCodeHost(builder.Services, settings);
+        // How long a browser test asked its account's display answers to be held, only in the
+        // fake mode, where PUT /devflow/api/fake/display-delay sets it.
+        if (settings.CodeHost == CodeHostMode.Fake)
+        {
+            builder.Services.TryAddSingleton(new FakeDisplayDelays());
+        }
 
         // snake_case on the wire, as review's, the brain's and canary's JSON is. A number is a JSON
         // number, never a string holding one, which the web defaults would accept.

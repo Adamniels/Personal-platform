@@ -46,8 +46,15 @@ pub async fn hanging_stub() -> SocketAddr {
     serve(router).await
 }
 
-/// An address nothing listens on: bound and then released.
+/// An address nothing listens on, so a connection to it is refused.
+///
+/// The port stays bound, without listening, for the rest of the test run.
+/// Bound and released instead, another test's stub in the same binary could
+/// be given the same free port and answer in its place.
 pub async fn refused_addr() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    listener.local_addr().unwrap()
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = socket.local_addr().unwrap();
+    std::mem::forget(socket);
+    addr
 }

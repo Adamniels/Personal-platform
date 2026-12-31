@@ -32,8 +32,18 @@
 # and every card after them held back, while the same check in turn passed: a check must fail only
 # when the work is wrong, and in turn costs about 3 minutes, 923 s against 754 s below. A failed
 # core stops no lane. A line is printed as each area starts and ends, an area's output when it
-# passes, and the failed areas' output last, then a line per area. The pictures in e2e/screenshots/
-# are emptied once, before the lanes part.
+# passes, and the failed areas' output last, then a line per area, the setup first, as
+# "ok e2e (513s, peak 5.1 GiB)", and last "peak of the check: 6.3 GiB". The pictures in
+# e2e/screenshots/ are emptied once, before the lanes part.
+#
+# The peak. Each line's peak is the most memory the whole worker used while that step ran, the
+# setup or an area, sampled from its cgroup's memory.current once a second by
+# scripts/dev/check-lanes.sh, and the last line's the highest of them all, in GiB. It is the
+# worker's, not the step's alone: the agent, Postgres and what an earlier step left running count
+# too, and with LANES_AT_ONCE=1 it is both lanes together. A spike shorter than a second can be
+# missed. Without a cgroup file, on a laptop, the peaks are left out. It says where the memory goes
+# so the check can be brought back under a worker's limit; it changes nothing in how the check
+# runs.
 #
 # What it takes. A full check on 2026-12-14, on a worker with 6 GiB and 8 processors, took 754 s
 # with the lanes at once and 923 s in turn. The processors limit it: while Dev flow's C# tests and
@@ -238,6 +248,11 @@ e2e_area() {
   else
     case "$passed" in *" web "*) ready=--built ;; esac
   fi
+  # The front page waits 3000 ms for each feature's display data here, not the product's 500, so a
+  # busy worker answering late does not fail a test of what Home shows. Only the check's stack sets
+  # it: platform_up writes the same Core/.env for start.sh, whose stack keeps 500 ms. See "What a
+  # feature exposes for the front page" in Core/docs/core-architecture.md.
+  export CORE_DISPLAY_DEADLINE_MS=3000
   # shellcheck disable=SC2086
   platform_up "$origin" "$origin" "$logs" $ready
   cd e2e
@@ -320,14 +335,19 @@ pg_start || { echo "check: Postgres did not start"; exit 1; }
 echo
 echo "=== setup"
 start="$(date +%s)"
+lanes_peak_start "$logs/setup.peak"
 run_area setup setup_area
-if [ "$?" = 0 ]; then
+rc=$?
+took="$(( $(date +%s) - start ))s"
+lanes_peak_stop "$logs/setup.peak"
+took="$took$(lanes_peak_note "$logs/setup.peak")"
+if [ "$rc" = 0 ]; then
   prepared=1
-  summary="ok setup ($(( $(date +%s) - start ))s)"$'\n'
+  summary="ok setup ($took)"$'\n'
 else
   # Each area does its own steps again, as before the lanes, so a failure is told by the area it
   # breaks, and they run in turn, since two of them would build into the same folder at once.
-  summary="FAIL setup ($(( $(date +%s) - start ))s)"$'\n'
+  summary="FAIL setup ($took)"$'\n'
   lanes_turn=1
   echo "check: the setup failed, so every area does its own setup, and the lanes run in turn"
 fi

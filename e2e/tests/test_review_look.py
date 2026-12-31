@@ -221,6 +221,9 @@ def test_the_page_header_follows_the_layout(
     assert look["lineHeight"] == resolve(page, "--text-body-lg-line", "line-height")
     assert look["color"] == resolve(page, "--text-2", "color")
 
+    # Measure Study's content once it has loaded: the loading note it starts
+    # with is replaced, and a box read as it goes is no box at all.
+    expect(page.get_by_role("main").get_by_text("Nothing due")).to_be_visible()
     header = page.locator("main > header")
     header_box = header.bounding_box()
     content_box = page.locator("main > header + *").bounding_box()
