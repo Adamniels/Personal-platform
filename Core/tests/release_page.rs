@@ -508,7 +508,7 @@ async fn releasing_writes_the_request() {
     let dialog = &page.body[start..start + page.body[start..].find("</dialog>").unwrap()];
     assert!(
         dialog.contains(&format!(
-            r#"<h2 id="release-dialog-title">Release {}?</h2>"#,
+            r#"<h2 id="release-dialog-title">Release <code class="commit">{}</code>?</h2>"#,
             &MAIN[..12]
         )),
         "{dialog}"
@@ -565,7 +565,7 @@ async fn the_previous_release_can_be_asked_for() {
     let dialog = &page.body[start..start + page.body[start..].find("</dialog>").unwrap()];
     assert!(
         dialog.contains(&format!(
-            r#"<h2 id="again-dialog-title">Release {} again?</h2>"#,
+            r#"<h2 id="again-dialog-title">Release <code class="commit">{}</code> again?</h2>"#,
             &PREVIOUS[..12]
         )),
         "{dialog}"

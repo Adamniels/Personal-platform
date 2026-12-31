@@ -114,7 +114,7 @@
 {%- if let Some(c) = release %}
 <dialog id="release-dialog"{% if self.is_open("release") %} data-open{% endif %} class="release-dialog" aria-labelledby="release-dialog-title">
   <form method="post" action="/settings/release" class="dialog-content">
-    <h2 id="release-dialog-title">Release {{ c.short }}?</h2>
+    <h2 id="release-dialog-title">Release <code class="commit">{{ c.short }}</code>?</h2>
     <div class="dialog-body">
       {%- if !view.merges.is_empty() %}
       <p>It brings {{ view.merges.len() }} {% if view.merges.len() == 1 %}merge{% else %}merges{% endif %}:</p>
@@ -135,7 +135,7 @@
 {%- if let Some(c) = again %}
 <dialog id="again-dialog"{% if self.is_open("again") %} data-open{% endif %} class="release-dialog" aria-labelledby="again-dialog-title">
   <form method="post" action="/settings/release" class="dialog-content">
-    <h2 id="again-dialog-title">Release {{ c.short }} again?</h2>
+    <h2 id="again-dialog-title">Release <code class="commit">{{ c.short }}</code> again?</h2>
     <div class="dialog-body">
       <p>This puts the previous version back. A migration since it is not undone, so the release may refuse.</p>
     </div>

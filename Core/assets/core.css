@@ -1244,6 +1244,15 @@ a.worker-row:hover {
   overflow-wrap: anywhere;
 }
 
+/* The commit in the title keeps its own case, in mono, so it reads as the
+   commit it is: capitals would make it another one. */
+.release-dialog h2 .commit {
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  font-weight: 500;
+  text-transform: none;
+}
+
 .release-dialog .dialog-body {
   display: flex;
   flex-direction: column;
