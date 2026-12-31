@@ -671,10 +671,9 @@ def test_rows_in_knowledge_cards_are_inset_rows(
 
     open_topic_page(page, "postgres", "Postgres")
     knowledge = panel(page, "Knowledge")
-    for title in ["Also called", "Under", "Includes", "Misconceptions"]:
-        found = card_rows(card(knowledge, title))
-        expect(found).to_have_count(2)
-        assert_inset_rows(page, found, title)
+    found = card_rows(card(knowledge, "Got wrong before"))
+    expect(found).to_have_count(2)
+    assert_inset_rows(page, found, "Got wrong before")
 
     # The provisional topics' card uses the same rows.
     page.goto("/brain/knowledge")
@@ -780,7 +779,7 @@ def test_topic_and_decision_cards_are_a_wrapping_row(
 
     open_topic_page(page, "postgres", "Postgres")
     cards = panel(page, "Knowledge").get_by_role("article")
-    expect(cards).to_have_count(5)
+    expect(cards).to_have_count(2)
     assert_a_wrapping_card_row(page, cards, viewport, "a topic's page")
 
     open_decision_page(page, decision)
