@@ -59,7 +59,7 @@ async def whoami(request: Request, claims: Claims) -> Response:
 
 # The memory centre: one page, index.html from the build, for /brain, for
 # /brain/<section>, for a topic's page, /brain/knowledge/<slug>, for a
-# decision's, /brain/history/<id>, and for an item's, /brain/everything/<id>,
+# decision's, /brain/history/<id>, and for an entry's, /brain/activity/<id>,
 # which the application reads to decide what to show, an unknown section,
 # topic, decision or item included. The built files are mounted at /brain/assets/.
 pages = APIRouter(include_in_schema=False)
@@ -116,9 +116,9 @@ async def decision_page(request: Request) -> Response:
     return await memory_centre(request)
 
 
-@pages.get("/brain/everything/{id}")
+@pages.get("/brain/activity/{id}")
 async def item_page(request: Request) -> Response:
-    """An item's page under Everything, by its id written as the API writes
+    """An entry's page under Activity, by its id written as the API writes
     one, as a decision's is under History."""
     if not _written_as_an_id(request.path_params["id"]):
         raise HTTPException(status_code=404)
