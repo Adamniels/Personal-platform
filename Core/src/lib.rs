@@ -88,7 +88,16 @@ pub struct AppState {
     /// on every load of the front page; None when unset, and then nothing
     /// is read or shown. Set after `new`. See src/backup_status.rs.
     pub backup_status_file: Option<PathBuf>,
+    /// Whether the platform holds made up data only, a copy Dev flow started
+    /// with `DEVFLOW=1`, which `demo/seed` fills: Home then says "Made up
+    /// data". Set after `new`, from `MADE_UP_SETTING`.
+    pub made_up: bool,
 }
+
+/// The variable that marks a copy of the platform filled with made up data:
+/// Dev flow sets it in the project's `start`, which passes it to every
+/// service. See "Trying a feature" in devflow/README.md and demo/README.md.
+pub const MADE_UP_SETTING: &str = "DEVFLOW";
 
 impl AppState {
     /// The state for `signing_key`, its issuer and verifier derived from it.
@@ -110,6 +119,7 @@ impl AppState {
             http,
             display_deadline: display::DISPLAY_DEADLINE,
             backup_status_file: None,
+            made_up: false,
         })
     }
 }
@@ -163,6 +173,10 @@ pub async fn serve() -> Result<(), Box<dyn Error>> {
     let mut state = AppState::new(pool, signing_key, access_token_lifetime, registry).await?;
     state.backup_status_file = backup_status_file;
     state.display_deadline = display_deadline;
+    state.made_up = env::var(MADE_UP_SETTING).is_ok_and(|value| value == "1");
+    if state.made_up {
+        println!("{MADE_UP_SETTING}=1: Home says the data is made up");
+    }
     let app = app(state, origin);
 
     let listener = TcpListener::bind(addr)
@@ -259,6 +273,8 @@ struct FrontPage {
     /// The backup line while it needs the owner; None when it does not, or
     /// when `CORE_BACKUP_STATUS_FILE` is unset. Settings says it always.
     backup: Option<backup_status::BackupLine>,
+    /// Whether Home says "Made up data", see `AppState::made_up`.
+    made_up: bool,
 }
 
 // The front page, composed here in one response: every feature with display
@@ -283,6 +299,7 @@ async fn root(State(state): State<AppState>, session: session::Session) -> pages
         home: Home::of(fetched),
         now,
         backup,
+        made_up: state.made_up,
     })
 }
 
@@ -412,6 +429,7 @@ mod tests {
             },
             now: now(),
             backup: None,
+            made_up: false,
         }
         .render()
         .unwrap()

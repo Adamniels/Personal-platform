@@ -24,6 +24,10 @@
 {%- if let Some(line) = home.line() %}
 <p class="lede">{{ line }}</p>
 {%- endif %}
+{#- A copy of the platform filled with made up data says so, once, here. #}
+{%- if made_up %}
+<p class="made-up">Made up data</p>
+{%- endif %}
 {%- if home.is_empty() %}
 <p class="empty">No feature has anything for Home yet.</p>
 {%- endif %}
