@@ -16,17 +16,22 @@ use crate::releases::{self, Commit, Folder, State};
 use crate::session::Session;
 use crate::{AppState, accounts, password};
 use askama::Template;
+use axum::Json;
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Form, Query, State as Shared};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::error::Error;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 /// The page.
 pub const PATH: &str = "/settings/release";
+
+/// How the release goes, as JSON, which the page follows a release by.
+pub const STATUS_PATH: &str = "/settings/release/status";
 
 pub const NOT_SET_UP: &str = "Releasing from this page is not set up on this copy.";
 pub const NOTHING_YET: &str = "The release program has not written anything yet. Is it installed?";
@@ -44,7 +49,7 @@ pub const NOT_OFFERED: &str = "Only the newest main or the previous release can 
 pub const NOT_WRITTEN: &str = "The release could not be asked for: the core could not write in the folder it shares with the release program.";
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route(
+    Router::new().route(STATUS_PATH, get(status)).route(
         PATH,
         get(show)
             .post(submit)
@@ -378,4 +383,56 @@ async fn submit(
             refused(StatusCode::INTERNAL_SERVER_ERROR, NOT_WRITTEN, folder)
         }
     }
+}
+
+/// What the status route answers: `status` as the program wrote it, each
+/// value null when it is not known, the last lines of `log`, its steps, and
+/// whether a request waits, which the page's follower keeps asking through.
+#[derive(Serialize)]
+struct StatusAnswer {
+    state: Option<&'static str>,
+    commit: Option<String>,
+    step: Option<String>,
+    started: Option<String>,
+    ended: Option<String>,
+    exit: Option<i32>,
+    message: Option<String>,
+    log: String,
+    steps: Vec<String>,
+    requested: bool,
+}
+
+impl StatusAnswer {
+    fn of(folder: Folder) -> StatusAnswer {
+        let time = |at: Option<OffsetDateTime>| at.and_then(|at| at.format(&Rfc3339).ok());
+        let status = folder.status.unwrap_or_default();
+        let log = folder.log.unwrap_or_default();
+        StatusAnswer {
+            state: status.state.map(State::as_str),
+            commit: status.commit.map(|commit| commit.as_str().to_owned()),
+            step: status.step,
+            started: time(status.started),
+            ended: time(status.ended),
+            exit: status.exit,
+            message: status.message,
+            log: log.tail,
+            steps: log.steps,
+            requested: folder.requested,
+        }
+    }
+}
+
+/// `GET /settings/release/status`: how the release goes, for the page's
+/// follower, read anew on every ask and never kept by the browser. It takes
+/// a `Session`, as the page does, so an agent token never reaches it.
+async fn status(Shared(state): Shared<AppState>, _session: Session) -> Response {
+    let Some(dir) = state.releases_dir.as_deref() else {
+        return (StatusCode::NOT_FOUND, "Not found\n").into_response();
+    };
+    let answer = StatusAnswer::of(releases::read(dir).await);
+    (
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+        Json(answer),
+    )
+        .into_response()
 }

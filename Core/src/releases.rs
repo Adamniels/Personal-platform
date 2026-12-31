@@ -30,6 +30,8 @@ pub const MAX_BYTES: usize = 64 * 1024;
 pub const AVAILABLE: &str = "available";
 pub const STATUS: &str = "status";
 pub const HISTORY: &str = "history";
+/// The release's output, which the page and the status route show.
+pub const LOG: &str = "log";
 /// The core's one file there, the request it writes for the program.
 pub const REQUEST: &str = "request";
 
@@ -110,6 +112,17 @@ impl State {
             _ => return None,
         })
     }
+
+    /// The state as `status` writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            State::Idle => "idle",
+            State::Running => "running",
+            State::Released => "released",
+            State::RolledBack => "rolled_back",
+            State::Failed => "failed",
+        }
+    }
 }
 
 /// What `status` says, each value None when it is missing or does not read.
@@ -139,6 +152,8 @@ pub struct Folder {
     /// Whether a `request` is there, which the program has not taken yet:
     /// anything at the path counts, since the program takes or refuses it.
     pub requested: bool,
+    /// The release's output, None when there is no `log`.
+    pub log: Option<Log>,
 }
 
 impl Folder {
@@ -247,6 +262,120 @@ pub fn status(content: &[u8]) -> Option<Status> {
     known.then_some(file)
 }
 
+/// How many of the log's last lines the page and the status route show.
+pub const LOG_LINES: usize = 200;
+
+/// The most of `log` that is read for its steps. A release's whole output,
+/// a build's included, is a few MiB; past this the later steps are not
+/// known, and its last lines are still read from its end.
+pub const MAX_LOG_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The most of a line of `log` that is looked at for its step.
+const MAX_LINE: usize = 4 * 1024;
+
+/// The words a `release:` line names the backup with, as `release.sh` says
+/// "the backup taken before migrating is …" or "the backup taken at the
+/// start is …" when restoring it may be the way back.
+const BACKUP_NAMED: &[u8] = b"the backup taken";
+
+/// What `log`, the release's output, says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Log {
+    /// Each step `release.sh` printed, in its order: its `==> ` lines,
+    /// without the `==> `.
+    pub steps: Vec<String>,
+    /// Its last `LOG_LINES` lines, each with its newline, from its last
+    /// `MAX_BYTES`.
+    pub tail: String,
+    /// Whether a `release:` line of it names a backup.
+    pub names_backup: bool,
+}
+
+// One line of the log, without its newline, put to `log`.
+fn scan_line(line: &[u8], log: &mut Log) {
+    let line = &line[..line.len().min(MAX_LINE)];
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    if let Some(step) = line.strip_prefix(b"==> ") {
+        log.steps
+            .push(String::from_utf8_lossy(step).trim_end().to_owned());
+    } else if line.starts_with(b"release: ")
+        && line
+            .windows(BACKUP_NAMED.len())
+            .any(|words| words == BACKUP_NAMED)
+    {
+        log.names_backup = true;
+    }
+}
+
+// The last LOG_LINES lines of `content`, each with its newline, a last line
+// without one counted too.
+fn tail_of(content: &[u8]) -> String {
+    let text = String::from_utf8_lossy(content);
+    let mut ends: Vec<usize> = text.match_indices('\n').map(|(at, _)| at).collect();
+    if !text.is_empty() && !text.ends_with('\n') {
+        ends.push(text.len());
+    }
+    if ends.len() <= LOG_LINES {
+        return text.into_owned();
+    }
+    let start = ends[ends.len() - LOG_LINES - 1] + 1;
+    text[start..].to_owned()
+}
+
+/// What `log` in `dir` says now, or None when it is missing, not a regular
+/// file or cannot be read: its steps from its first `MAX_LOG_BYTES`, read in
+/// pieces so a long output is never held whole, and its last lines.
+pub async fn read_log(dir: &Path) -> Option<Log> {
+    let path = dir.join(LOG);
+    match read_log_at(&path).await {
+        Ok(log) => Some(log),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => {
+            eprintln!("could not read {}: {err}", path.display());
+            None
+        }
+    }
+}
+
+async fn read_log_at(path: &Path) -> std::io::Result<Log> {
+    use tokio::io::AsyncBufReadExt;
+    let metadata = tokio::fs::metadata(path).await?;
+    if !metadata.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    let file = tokio::fs::File::open(path).await?;
+    let mut reader = tokio::io::BufReader::new(file.take(MAX_LOG_BYTES));
+    let mut log = Log::default();
+    // A line is gathered up to MAX_LINE and the rest of it skipped.
+    let mut line = Vec::new();
+    loop {
+        let buffer = reader.fill_buf().await?;
+        if buffer.is_empty() {
+            break;
+        }
+        let (taken, ended) = match buffer.iter().position(|&b| b == b'\n') {
+            Some(at) => (at + 1, true),
+            None => (buffer.len(), false),
+        };
+        let piece = &buffer[..taken - usize::from(ended)];
+        let room = MAX_LINE.saturating_sub(line.len());
+        line.extend_from_slice(&piece[..piece.len().min(room)]);
+        reader.consume(taken);
+        if ended {
+            scan_line(&line, &mut log);
+            line.clear();
+        }
+    }
+    if !line.is_empty() {
+        scan_line(&line, &mut log);
+    }
+    // The file is renamed into place, never written in place, so the end
+    // read now is of the same file, or of a newer one with more steps.
+    let content = read_bounded(path, true).await?;
+    log.tail = tail_of(&content);
+    Ok(log)
+}
+
 /// When `history`'s `content` last says `commit` was released: its newest
 /// `<time> <commit> released` line, the program appending one per release.
 pub fn released_at(content: &[u8], commit: &Commit) -> Option<OffsetDateTime> {
@@ -289,6 +418,7 @@ pub async fn read(dir: &Path) -> Folder {
         status,
         released_at,
         requested: requested(dir).await,
+        log: read_log(dir).await,
     }
 }
 
@@ -405,6 +535,48 @@ mod tests {
         ] {
             assert_eq!(Commit::parse(not), None, "{not}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_log_says_its_steps_and_its_last_lines() {
+        let dir = std::env::temp_dir().join(format!("releases-log-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&dir).unwrap();
+        assert_eq!(read_log(&dir).await, None);
+
+        // A long build between the steps, one line longer than is looked at,
+        // and a last line without its newline.
+        let mut content = String::from("==> 1. Preflight\r\n==> 2. Fetch and choose\n");
+        content.push_str(&"x".repeat(3 * MAX_LINE));
+        content.push('\n');
+        for n in 0..400 {
+            content.push_str(&format!("#{n} layer\n"));
+        }
+        content.push_str("release: the backup taken before migrating is 20261231T100000Z\n");
+        content.push_str("==> 6. Migrate");
+        std::fs::write(dir.join(LOG), &content).unwrap();
+        let log = read_log(&dir).await.unwrap();
+        assert_eq!(
+            log.steps,
+            ["1. Preflight", "2. Fetch and choose", "6. Migrate"]
+        );
+        assert!(log.names_backup);
+        let lines: Vec<&str> = log.tail.lines().collect();
+        assert_eq!(lines.len(), LOG_LINES);
+        assert_eq!(lines[0], "#202 layer");
+        assert_eq!(lines[LOG_LINES - 1], "==> 6. Migrate");
+
+        // A short log is all of it; a backup named outside a `release:`
+        // line is not one the release named.
+        std::fs::write(dir.join(LOG), "==> 1. Preflight\nthe backup taken\n").unwrap();
+        let log = read_log(&dir).await.unwrap();
+        assert_eq!(log.tail, "==> 1. Preflight\nthe backup taken\n");
+        assert!(!log.names_backup);
+
+        // A folder at the path is not read.
+        std::fs::remove_file(dir.join(LOG)).unwrap();
+        std::fs::create_dir(dir.join(LOG)).unwrap();
+        assert_eq!(read_log(&dir).await, None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

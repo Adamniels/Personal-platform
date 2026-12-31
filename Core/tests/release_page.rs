@@ -787,3 +787,184 @@ async fn an_agent_token_never_releases() {
     std::fs::remove_dir_all(&dir).unwrap();
     db.close().await;
 }
+
+const STATUS_PATH: &str = "/settings/release/status";
+
+// GETs the status route with the access cookie, and its Cache-Control.
+async fn status_of(
+    addr: SocketAddr,
+    cookie: Option<&str>,
+    bearer: Option<&str>,
+) -> (Answer, String) {
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let mut request = client.get(format!("http://{addr}{STATUS_PATH}"));
+    if let Some(token) = cookie {
+        request = request.header(header::COOKIE.as_str(), format!("__Host-access={token}"));
+    }
+    if let Some(token) = bearer {
+        request = request.header(header::AUTHORIZATION.as_str(), format!("Bearer {token}"));
+    }
+    let response = request.send().await.unwrap();
+    let cache = response
+        .headers()
+        .get(header::CACHE_CONTROL.as_str())
+        .map(|value| value.to_str().unwrap().to_owned())
+        .unwrap_or_default();
+    let status = response.status().as_u16();
+    let location = response
+        .headers()
+        .get(header::LOCATION.as_str())
+        .map(|value| value.to_str().unwrap().to_owned());
+    let body = response.text().await.unwrap();
+    (
+        Answer {
+            status,
+            location,
+            body,
+        },
+        cache,
+    )
+}
+
+// The status route answers `status` as JSON, each key, and the last 200
+// lines of `log`, never cached, and the steps of the whole log, so a long
+// build's output never hides the first steps; it needs a session, and an
+// agent token, in the cookie or the header, is sent away as from the page.
+#[tokio::test]
+async fn the_status_route_answers_the_file() {
+    let db = common::TestDb::new().await;
+    let dir = scratch();
+    let (addr, state, id, token) = serve(&db, Some(dir.clone())).await;
+
+    // Nothing written yet: every value is null, and no request waits.
+    let (answer, cache) = status_of(addr, Some(&token), None).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(cache, "no-store");
+    let json: serde_json::Value = serde_json::from_str(&answer.body).unwrap();
+    for key in [
+        "state", "commit", "step", "started", "ended", "exit", "message",
+    ] {
+        assert_eq!(json[key], serde_json::Value::Null, "{key}: {json}");
+    }
+    assert_eq!(json["log"], "");
+    assert_eq!(json["steps"], serde_json::json!([]));
+    assert_eq!(json["requested"], false);
+
+    // A release running, its log longer than 200 lines.
+    let started = "2026-12-31T10:00:00Z";
+    std::fs::write(
+        dir.join("status"),
+        format!(
+            "state running\ncommit {MAIN}\nstep 3. Build, as platform-hosted/<service>:{}\n\
+             started {started}\nended\nexit\nmessage releasing {MAIN}, after {RUNNING}\n",
+            &MAIN[..12]
+        ),
+    )
+    .unwrap();
+    let mut log = String::from("==> 1. Preflight\n==> 2. Fetch and choose\n");
+    log.push_str(&format!("release: releasing {MAIN}, after {RUNNING}\n"));
+    log.push_str(&format!(
+        "==> 3. Build, as platform-hosted/<service>:{}\n",
+        &MAIN[..12]
+    ));
+    for n in 0..300 {
+        log.push_str(&format!("#{n} building layer {n}\n"));
+    }
+    std::fs::write(dir.join("log"), &log).unwrap();
+    std::fs::write(dir.join("request"), format!("release {MAIN}\n")).unwrap();
+
+    let (answer, cache) = status_of(addr, Some(&token), None).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(cache, "no-store");
+    let json: serde_json::Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(json["state"], "running");
+    assert_eq!(json["commit"], MAIN);
+    assert_eq!(
+        json["step"],
+        format!("3. Build, as platform-hosted/<service>:{}", &MAIN[..12])
+    );
+    assert_eq!(json["started"], started);
+    assert_eq!(json["ended"], serde_json::Value::Null);
+    assert_eq!(json["exit"], serde_json::Value::Null);
+    assert_eq!(
+        json["message"],
+        format!("releasing {MAIN}, after {RUNNING}")
+    );
+    assert_eq!(json["requested"], true);
+    let tail = json["log"].as_str().unwrap();
+    let lines: Vec<&str> = tail.lines().collect();
+    assert_eq!(lines.len(), 200, "{tail}");
+    assert_eq!(lines[0], "#100 building layer 100");
+    assert_eq!(lines[199], "#299 building layer 299");
+    assert_eq!(
+        json["steps"],
+        serde_json::json!([
+            "1. Preflight",
+            "2. Fetch and choose",
+            format!("3. Build, as platform-hosted/<service>:{}", &MAIN[..12]),
+        ])
+    );
+
+    // An ended release: its end and its exit code.
+    std::fs::remove_file(dir.join("request")).unwrap();
+    std::fs::write(
+        dir.join("status"),
+        format!(
+            "state rolled_back\ncommit {MAIN}\nstep 8. Health\nstarted {started}\n\
+             ended 2026-12-31T10:09:00Z\nexit 1\n\
+             message rolled back: {RUNNING} is serving again, and {MAIN} is not recorded as released\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("log"), "==> 1. Preflight\nrelease: rolled back\n").unwrap();
+    let (answer, _) = status_of(addr, Some(&token), None).await;
+    let json: serde_json::Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(json["state"], "rolled_back");
+    assert_eq!(json["ended"], "2026-12-31T10:09:00Z");
+    assert_eq!(json["exit"], 1);
+    assert_eq!(json["log"], "==> 1. Preflight\nrelease: rolled back\n");
+    assert_eq!(json["requested"], false);
+
+    // No session, or an agent token of any kind, is sent to the deciding
+    // endpoint, never answered with the file.
+    let key = agent_keys::create(
+        &db.pool,
+        id,
+        "Claude",
+        Level::Everything,
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .unwrap();
+    let agent = state.issuer.issue_agent(
+        id,
+        key.id,
+        Level::Everything,
+        Uuid::now_v7(),
+        OffsetDateTime::now_utc(),
+    );
+    for (cookie, bearer) in [
+        (None, None),
+        (Some(agent.as_str()), None),
+        (None, Some(agent.as_str())),
+    ] {
+        let (answer, _) = status_of(addr, cookie, bearer).await;
+        assert_eq!(answer.status, 303, "{cookie:?} {bearer:?}");
+        assert_eq!(
+            answer.location.as_deref(),
+            Some("/auth/refresh?return_to=%2Fsettings%2Frelease%2Fstatus")
+        );
+        assert!(!answer.body.contains("rolled_back"), "{}", answer.body);
+    }
+
+    // Without the setting there is nothing to answer.
+    let (addr_unset, _, _, token_unset) = serve(&db, None).await;
+    let (answer, _) = status_of(addr_unset, Some(&token_unset), None).await;
+    assert_eq!(answer.status, 404, "{}", answer.body);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    db.close().await;
+}
