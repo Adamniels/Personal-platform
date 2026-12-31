@@ -75,6 +75,8 @@ public sealed record CardSentBack(int Times, CardPullRequest PullRequest, IReadO
 /// <param name="CanSendBack">Whether it can be sent back now: it landed in the feature's branch, and
 /// the feature is neither merged nor closed, by <see cref="SendingBack.Sendable"/>.</param>
 /// <param name="SentBack">Its last send back, null when it was never sent back.</param>
+/// <param name="PullRequest">Its pull request, the one it landed in once it is done, null before it
+/// has one.</param>
 public sealed record FeatureCard(
     int Number,
     string Title,
@@ -87,7 +89,8 @@ public sealed record FeatureCard(
     CardScreenshots? Screenshots,
     IReadOnlyList<FeatureDecision> Decisions,
     bool CanSendBack,
-    CardSentBack? SentBack);
+    CardSentBack? SentBack,
+    CardPullRequest? PullRequest);
 
 /// <summary>One of the owner's own steps that comes after every card of a feature, as its page's way
 /// to done names it, see <see cref="FeatureStory.StepsAfter"/>.</summary>
@@ -223,7 +226,8 @@ public static class FeatureStory
             $"""
             SELECT number AS Number, title AS Title, web_url AS WebUrl, state AS State, {CardStore.ShownReason} AS Reason,
                    fix_rounds AS FixRounds, {SendingBack.Sendable} AS CanSendBack, sent_backs AS SentBacks,
-                   sent_back_from AS SentBackFrom, sent_back_from_url AS SentBackFromUrl, sent_back_comments::text AS SentBackComments
+                   sent_back_from AS SentBackFrom, sent_back_from_url AS SentBackFromUrl, sent_back_comments::text AS SentBackComments,
+                   pull_request_number AS PullRequestNumber, pull_request_url AS PullRequestUrl
             FROM cards WHERE project_id = @projectId AND feature_id = @feature
             ORDER BY position
             """,
@@ -267,7 +271,8 @@ public static class FeatureStory
                 card.CanSendBack,
                 card is { SentBacks: > 0, SentBackFrom: { } from, SentBackFromUrl: { } fromUrl }
                     ? new CardSentBack(card.SentBacks, new CardPullRequest(from, fromUrl), JsonSerializer.Deserialize<List<string>>(card.SentBackComments ?? "[]") ?? [])
-                    : null));
+                    : null,
+                card.PullRequestNumber is { } cardPull && card.PullRequestUrl is { } cardUrl ? new CardPullRequest(cardPull, cardUrl) : null));
         }
 
         var own = await CardStory.FeatureRuns(transaction, projectId, feature.Number, cancellationToken);
@@ -407,7 +412,7 @@ public static class FeatureStory
         string? MergeInto, string? Head, string Repository, string? DefaultBranch);
 
     private sealed record CardRow(
-        int Number, string Title, string WebUrl, string State, string? Reason, int FixRounds, bool CanSendBack, int SentBacks, int? SentBackFrom, string? SentBackFromUrl, string? SentBackComments);
+        int Number, string Title, string WebUrl, string State, string? Reason, int FixRounds, bool CanSendBack, int SentBacks, int? SentBackFrom, string? SentBackFromUrl, string? SentBackComments, int? PullRequestNumber, string? PullRequestUrl);
 
     private sealed record RunRow(
         Guid Id, int CardNumber, string Kind, string? Result, string? HeadCommit, string? Report, long Tokens, long CacheReads, string? Screenshots, string? ScreenshotsNote);

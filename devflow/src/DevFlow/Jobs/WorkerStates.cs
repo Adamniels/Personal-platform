@@ -150,7 +150,8 @@ public sealed record SlotFacts(string? State, WorkerFacts? Worker);
 /// <param name="WorkerId">The worker that said hello in it last, or null.</param>
 /// <param name="Doing">Its state.</param>
 /// <param name="RunId">The run it holds under way, or null.</param>
-public sealed record SlotDoing(Guid SlotId, string Kind, bool Wanted, Guid? WorkerId, WorkerDoing Doing, Guid? RunId);
+/// <param name="LastSeen">When that worker last said hello or asked for work, null with none.</param>
+public sealed record SlotDoing(Guid SlotId, string Kind, bool Wanted, Guid? WorkerId, WorkerDoing Doing, Guid? RunId, DateTimeOffset? LastSeen = null);
 
 /// <summary>A project's workers' states.</summary>
 /// <param name="ProjectId">The project.</param>
@@ -240,6 +241,26 @@ public static class WorkerStates
         _ => null,
     };
 
+    /// <summary>How long a worker not heard from is still among a project's workers, as the
+    /// Workers tab lists them and the Projects page counts them; one older is folded away there,
+    /// <c>OLD_MS</c> in web/src/project.tsx.</summary>
+    public static readonly TimeSpan Recent = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// A project's workers counted by their states at <paramref name="now"/>, as the Workers tab
+    /// counts them: each slot's worker seen within <see cref="Recent"/>, online when it is working,
+    /// free or on hold, and a problem when it is one; and whether one of them is working.
+    /// </summary>
+    public static (int Online, bool Working, int Problems) Counted(IEnumerable<SlotDoing> slots, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(slots);
+        var recent = slots.Where(slot => slot.WorkerId is not null && slot.LastSeen is { } seen && seen > now - Recent).ToList();
+        return (
+            recent.Count(slot => slot.Doing.State is WorkerStateNames.Working or WorkerStateNames.Free or WorkerStateNames.OnHold),
+            recent.Any(slot => slot.Doing.State == WorkerStateNames.Working),
+            recent.Count(slot => slot.Doing.State == WorkerStateNames.Problem));
+    }
+
     /// <summary>Whether a project in <paramref name="situation"/> has something to run, were
     /// nothing in its way: a card's next job, one an override of its schedules covers, a check due
     /// or a setup's job.</summary>
@@ -278,34 +299,7 @@ public static class WorkerStates
                 new { only },
                 transaction,
                 cancellationToken: cancellationToken))).ToList();
-            var slots = (await transaction.Connection!.QueryAsync<SlotRow>(new CommandDefinition(
-                $"""
-                SELECT s.project_id AS ProjectId, s.id AS SlotId, s.kind AS Kind, s.wanted AS Wanted, s.state AS State,
-                       w.id AS WorkerId, w.last_seen_at AS LastSeenAt, w.rebuild AS Rebuild,
-                       r.id AS RunId, r.kind AS RunKind, r.checking_at IS NOT NULL AS RunChecking, r.started_at AS RunStartedAt,
-                       coalesce(c.title, f.title) AS RunTitle, cf.title AS RunFeatureTitle
-                FROM worker_slots s
-                JOIN machines m ON m.id = s.machine_id
-                JOIN projects p ON p.id = s.project_id
-                LEFT JOIN LATERAL (
-                    SELECT w.id, w.last_seen_at, {Workers.WorkerStore.RebuildSql} FROM workers w
-                    WHERE w.project_id = s.project_id AND w.slot_id = s.id
-                    ORDER BY w.last_seen_at DESC, w.id
-                    LIMIT 1) w ON true
-                LEFT JOIN LATERAL (
-                    SELECT u.* FROM runs u
-                    WHERE u.project_id = s.project_id AND u.worker_id = w.id AND u.finished_at IS NULL
-                    ORDER BY u.started_at DESC, u.id
-                    LIMIT 1) r ON true
-                LEFT JOIN cards c ON c.project_id = r.project_id AND c.number = r.card_number
-                LEFT JOIN features f ON f.project_id = r.project_id AND f.number = r.feature_number
-                LEFT JOIN features cf ON cf.project_id = c.project_id AND cf.id = c.feature_id
-                WHERE @only::uuid IS NULL OR s.project_id = @only
-                ORDER BY m.first_seen_at, m.id, s.kind, s.number
-                """,
-                new { only, image },
-                transaction,
-                cancellationToken: cancellationToken))).ToList();
+            var slots = await Slots(transaction, only, image, cancellationToken);
             return (projects, slots, await DevFlowTime.ZoneOf(transaction, cancellationToken));
         }, cancellationToken);
 
@@ -333,7 +327,7 @@ public static class WorkerStates
                         ? new RunFacts(kind, slot.RunChecking ?? false, slot.RunTitle, slot.RunFeatureTitle, Zoned(slot.RunStartedAt!.Value))
                         : null;
                     var worker = slot.LastSeenAt is { } seen ? new WorkerFacts(Zoned(seen), slot.Rebuild, run) : null;
-                    return new SlotDoing(slot.SlotId, slot.Kind, slot.Wanted, slot.WorkerId, Of(facts, new SlotFacts(slot.State, worker), now), slot.RunId);
+                    return new SlotDoing(slot.SlotId, slot.Kind, slot.Wanted, slot.WorkerId, Of(facts, new SlotFacts(slot.State, worker), now), slot.RunId, worker?.LastSeen);
                 })
                 .ToList();
             all.Add(new ProjectWorkers(project.Id, project.Name, project.Next, own));
@@ -341,6 +335,68 @@ public static class WorkerStates
 
         return all;
     }
+
+    /// <summary>
+    /// Each of <paramref name="userId"/>'s projects' workers counted by their states at
+    /// <paramref name="now"/>, as <see cref="Counted"/> counts them, for the Projects page's summary:
+    /// each slot's state by the same rule, <see cref="Of"/>, read from every slot and its last worker
+    /// in one query. What the rule says of a project only tells free from on hold, both online, so
+    /// the project's situation, the costly read Home and the Workers tab need for their words, is
+    /// not read here; a project with no slot is not in the answer.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, (int Online, bool Working, int Problems)>> CountedFor(UserDb database, Guid userId, string image, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        var slots = await database.InUserTransaction(userId, transaction => Slots(transaction, null, image, cancellationToken), cancellationToken);
+        var unheld = new ProjectFacts(new Decision.Idle(), false);
+        return slots
+            .GroupBy(slot => slot.ProjectId)
+            .ToDictionary(
+                project => project.Key,
+                project => Counted(
+                    project.Select(slot =>
+                    {
+                        DateTimeOffset? seen = slot.LastSeenAt is { } at ? GitHubLink.Utc(at) : null;
+                        var run = slot.RunKind is { } kind
+                            ? new RunFacts(kind, slot.RunChecking ?? false, null, null, GitHubLink.Utc(slot.RunStartedAt!.Value))
+                            : null;
+                        var worker = seen is { } last ? new WorkerFacts(last, slot.Rebuild, run) : null;
+                        return new SlotDoing(slot.SlotId, slot.Kind, slot.Wanted, slot.WorkerId, Of(unheld, new SlotFacts(slot.State, worker), now), slot.RunId, seen);
+                    }),
+                    now));
+    }
+
+    /// <summary>Every slot of the caller's, or of the project <paramref name="only"/> names, with its
+    /// last worker and that worker's run under way, by machine, kind and number.</summary>
+    private static async Task<List<SlotRow>> Slots(Npgsql.NpgsqlTransaction transaction, Guid? only, string image, CancellationToken cancellationToken) =>
+        (await transaction.Connection!.QueryAsync<SlotRow>(new CommandDefinition(
+            $"""
+            SELECT s.project_id AS ProjectId, s.id AS SlotId, s.kind AS Kind, s.wanted AS Wanted, s.state AS State,
+                   w.id AS WorkerId, w.last_seen_at AS LastSeenAt, w.rebuild AS Rebuild,
+                   r.id AS RunId, r.kind AS RunKind, r.checking_at IS NOT NULL AS RunChecking, r.started_at AS RunStartedAt,
+                   coalesce(c.title, f.title) AS RunTitle, cf.title AS RunFeatureTitle
+            FROM worker_slots s
+            JOIN machines m ON m.id = s.machine_id
+            JOIN projects p ON p.id = s.project_id
+            LEFT JOIN LATERAL (
+                SELECT w.id, w.last_seen_at, {Workers.WorkerStore.RebuildSql} FROM workers w
+                WHERE w.project_id = s.project_id AND w.slot_id = s.id
+                ORDER BY w.last_seen_at DESC, w.id
+                LIMIT 1) w ON true
+            LEFT JOIN LATERAL (
+                SELECT u.* FROM runs u
+                WHERE u.project_id = s.project_id AND u.worker_id = w.id AND u.finished_at IS NULL
+                ORDER BY u.started_at DESC, u.id
+                LIMIT 1) r ON true
+            LEFT JOIN cards c ON c.project_id = r.project_id AND c.number = r.card_number
+            LEFT JOIN features f ON f.project_id = r.project_id AND f.number = r.feature_number
+            LEFT JOIN features cf ON cf.project_id = c.project_id AND cf.id = c.feature_id
+            WHERE @only::uuid IS NULL OR s.project_id = @only
+            ORDER BY m.first_seen_at, m.id, s.kind, s.number
+            """,
+            new { only, image },
+            transaction,
+            cancellationToken: cancellationToken))).ToList();
 
     private sealed record ProjectRow(Guid Id, string Name, int Next);
 
