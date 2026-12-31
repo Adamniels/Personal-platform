@@ -366,5 +366,120 @@ else
   bad a_release_that_recorded_nothing_is_failed "$(tr '\n' '|' < "$dir/status")"
 fi
 
+# --- the_install_writes_and_loads_the_LaunchAgent -------------------------------------------------
+#
+# install-release-agent.sh with HOME a temporary folder and a fake `launchctl` that records each
+# call, and for bootstrap whether the plist it names exists then; bootstrap fails with
+# FAKE_BOOTSTRAP_FAIL set.
+
+cat > "$tmp/bin/launchctl" << 'EOF'
+#!/usr/bin/env bash
+echo "launchctl $*" >> "$FAKE_LOG"
+if [ "$1" = bootstrap ]; then
+  [ -f "$3" ] && echo "plist there" >> "$FAKE_LOG"
+  [ -n "${FAKE_BOOTSTRAP_FAIL:-}" ] && exit 5
+fi
+[ "$1" = bootout ] && [ ! -e "$HOME/loaded" ] && exit 3
+exit 0
+EOF
+chmod +x "$tmp/bin/launchctl"
+home="$tmp/home"
+uid="$(id -u)"
+
+# install_agent <argument>...: install-release-agent.sh from the fake clone, with HOME the
+# temporary one and PATH the fakes', its exit code in $rc and its output in $tmp/out.
+install_agent() {
+  : > "$tmp/log"
+  cp "$root/scripts/deploy/install-release-agent.sh" "$clone/scripts/deploy/"
+  (cd /tmp && HOME="$home" FAKE_LOG="$tmp/log" PATH="$tmp/bin:$PATH" PLATFORM_CLONE="$clone" \
+    "$real_bash" "$clone/scripts/deploy/install-release-agent.sh" "$@" > "$tmp/out" 2>&1)
+  rc=$?
+}
+
+rm -rf "$home"
+mkdir -p "$home"
+install_agent install
+plist="$home/Library/LaunchAgents/platform.release.plist"
+p="$(cat "$plist" 2> /dev/null)"
+want=1
+for part in \
+  "<key>Label</key> <string>platform.release</string>" \
+  "<key>ProgramArguments</key> <array> <string>/bin/bash</string> <string>$clone/scripts/deploy/release-agent.sh</string> </array>" \
+  "<key>WatchPaths</key> <array> <string>$home/platform-releases/request</string> </array>" \
+  "<key>StartInterval</key> <integer>60</integer>" \
+  "<key>RunAtLoad</key> <true/>" \
+  "<key>PATH</key> <string>$tmp/bin:" \
+  "<key>StandardOutPath</key> <string>$home/Library/Logs/platform-release.log</string>" \
+  "<key>StandardErrorPath</key> <string>$home/Library/Logs/platform-release.log</string>"; do
+  [[ "$(echo "$p" | tr -s ' \n' '  ')" == *"$part"* ]] || {
+    want=0
+    echo "     missing: $part"
+  }
+done
+mode="$(ls -ld "$home/platform-releases" | cut -c 1-10)"
+calls="$(grep -E '^(launchctl|plist)' "$tmp/log" | tr '\n' '|')"
+if [ "$rc" -eq 0 ] && [ "$want" -eq 1 ] && [ "$mode" = drwx------ ] && [ -d "$home/Library/Logs" ] &&
+  [ "$calls" = "launchctl bootout gui/$uid/platform.release|launchctl bootstrap gui/$uid $plist|plist there|" ]; then
+  ok the_install_writes_and_loads_the_LaunchAgent
+else
+  bad the_install_writes_and_loads_the_LaunchAgent "rc=$rc; mode $mode; calls $calls; $(out)"
+fi
+
+# Run again, it replaces the LaunchAgent: unloaded, then loaded from the new file.
+touch "$home/loaded"
+echo "history line" > "$home/platform-releases/history"
+install_agent install
+calls="$(grep -E '^(launchctl|plist)' "$tmp/log" | tr '\n' '|')"
+if [ "$rc" -eq 0 ] && [ "$calls" = "launchctl bootout gui/$uid/platform.release|launchctl bootstrap gui/$uid $plist|plist there|" ] &&
+  [ "$(cat "$home/platform-releases/history")" = "history line" ] && [ -z "$(ls "$home/Library/LaunchAgents" | grep -vx platform.release.plist)" ]; then
+  ok installing_again_replaces_the_LaunchAgent
+else
+  bad installing_again_replaces_the_LaunchAgent "rc=$rc; calls $calls"
+fi
+
+FAKE_BOOTSTRAP_FAIL=1 install_agent install
+if [ "$rc" -eq 1 ] && grep -q 'launchctl could not load' "$tmp/out"; then
+  ok a_LaunchAgent_launchctl_refuses_is_a_failure
+else
+  bad a_LaunchAgent_launchctl_refuses_is_a_failure "rc=$rc; $(out)"
+fi
+
+install_agent uninstall
+calls="$(grep -E '^(launchctl|plist)' "$tmp/log" | tr '\n' '|')"
+if [ "$rc" -eq 0 ] && [ "$calls" = "launchctl bootout gui/$uid/platform.release|" ] && [ ! -e "$plist" ] &&
+  [ -d "$home/platform-releases" ] && [ "$(cat "$home/platform-releases/history")" = "history line" ]; then
+  ok uninstall_unloads_and_removes_it_and_leaves_the_folder
+else
+  bad uninstall_unloads_and_removes_it_and_leaves_the_folder "rc=$rc; calls $calls; $(out)"
+fi
+
+rm -f "$home/loaded"
+install_agent uninstall
+if [ "$rc" -eq 0 ]; then
+  ok uninstall_when_nothing_is_installed_succeeds
+else
+  bad uninstall_when_nothing_is_installed_succeeds "rc=$rc; $(out)"
+fi
+
+missed=""
+for args in "" "both" "install extra"; do
+  # shellcheck disable=SC2086
+  install_agent $args
+  if [ "$rc" -ne 2 ] || grep -q '^launchctl' "$tmp/log"; then missed="$missed [$args]"; fi
+done
+mv "$clone/scripts/deploy/release-agent.sh" "$tmp/release-agent.sh.away"
+cp "$root/scripts/deploy/install-release-agent.sh" "$clone/scripts/deploy/"
+: > "$tmp/log"
+(cd /tmp && HOME="$home" FAKE_LOG="$tmp/log" PATH="$tmp/bin:$PATH" PLATFORM_CLONE="$clone" \
+  "$real_bash" "$clone/scripts/deploy/install-release-agent.sh" install > "$tmp/out" 2>&1)
+rc=$?
+mv "$tmp/release-agent.sh.away" "$clone/scripts/deploy/release-agent.sh"
+if [ "$rc" -ne 1 ] || grep -q '^launchctl' "$tmp/log"; then missed="$missed [no program in the clone]"; fi
+if [ -z "$missed" ]; then
+  ok a_wrong_install_loads_nothing
+else
+  bad a_wrong_install_loads_nothing "loaded or not refused:$missed"
+fi
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
