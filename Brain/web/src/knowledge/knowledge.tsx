@@ -230,6 +230,7 @@ function TopicTable({ rows }: { rows: readonly KnowledgeRow[] }) {
 
 	return (
 		<Tabs
+			className={styles.focusFilter}
 			label="Focus"
 			value={filters.focus}
 			onChange={(value) =>

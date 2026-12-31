@@ -76,3 +76,12 @@
 .bar[data-on] {
 	background: var(--text);
 }
+
+/* On phone the focus filter's tabs share the track by their words rather
+ * than equally, so "Not pursuing" keeps its whole word beside the short
+ * "All" (the Tabs rule would cut it with an ellipsis at 390px). */
+@media (max-width: 639.98px) {
+	.focusFilter [role="tab"] {
+		flex: 1 1 auto;
+	}
+}

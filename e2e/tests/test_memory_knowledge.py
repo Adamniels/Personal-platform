@@ -655,10 +655,20 @@ def test_on_phone_knowledge_folds_and_does_not_scroll_sideways(
     assert table(page).evaluate(
         "e => e.closest('section').scrollWidth <= e.closest('section').clientWidth"
     ), "the table scrolls sideways"
-    # The focus filter is the full width, and fits.
+    # The focus filter is the full width, and fits, each tab's word whole:
+    # a word cut with an ellipsis is wider than the room it shows in.
     tabs = knowledge(page).get_by_role("tablist", name="Focus")
     width = tabs.evaluate("e => [e.scrollWidth, e.clientWidth]")
     assert width[0] <= width[1], f"the focus filter is {width[0]}px in {width[1]}px"
+    expect(tabs.get_by_role("tab")).to_have_text(
+        ["All", "Learning", "Steady", "Not pursuing"]
+    )
+    cut = tabs.evaluate(
+        """e => [...e.querySelectorAll('[role=tab] span')]
+            .filter(label => label.scrollWidth > label.clientWidth)
+            .map(label => label.textContent)"""
+    )
+    assert cut == [], f"the focus filter cuts {cut}"
 
     # A topic's page stacks its levels and keeps its focus on one line.
     open_topic(page, "Distributed systems and consensus")
