@@ -30,13 +30,17 @@ public sealed record CardCounts(int NeedsYou, int InProgress, int Queued, int Do
 
 /// <summary>A project's workers' health.</summary>
 /// <param name="Count">How many workers have said hello with its key.</param>
-/// <param name="LastSeenAt">When the one seen last was seen, null with none.</param>
+/// <param name="Online">How many of its slots' workers seen in the last day are working, free or on
+/// hold, by <see cref="Jobs.WorkerStates"/>, the rule Home and the Workers tab read.</param>
+/// <param name="Working">Whether one of them is working.</param>
+/// <param name="Problems">How many of them have a problem: not heard from within
+/// <see cref="Jobs.RunStore.Silence"/>, or their slot could not start them.</param>
 /// <param name="Held">Why it hands out no work, the same value the workers list answers:
 /// <c>all_paused</c>, <c>paused</c>, <c>stopped</c>, <c>unwatched</c>, <c>no_claude_login</c> or <c>claude_login_expired</c>; null
 /// when work is handed out.</param>
 /// <param name="CannotRun">What the workers list says once six runs in a row failed outside their
 /// cards, null otherwise.</param>
-public sealed record WorkersHealth(int Count, DateTimeOffset? LastSeenAt, string? Held, string? CannotRun);
+public sealed record WorkersHealth(int Count, int Online, bool Working, int Problems, string? Held, string? CannotRun);
 
 /// <summary>How far a project setting up is: its steps done, of <see cref="Total"/>.</summary>
 public sealed record SetupProgress(int Done, int Total);

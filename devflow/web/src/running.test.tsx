@@ -390,6 +390,9 @@ describe("Running now", () => {
 		dialog = await screen.findByRole("dialog", { name: "Stop this run?" });
 		fireEvent.click(within(dialog).getByRole("button", { name: "Stop now" }));
 		await within(panel).findByText("Stopping…");
+		// The dialog sits in the panel and closes in an effect that may come
+		// after "Stopping…" shows; until then its own "Stop now" is found.
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		expect(stopRun).toHaveBeenCalledWith(PROJECT, RUN);
 		expect(
 			within(panel).queryByRole("button", { name: "Stop now" }),

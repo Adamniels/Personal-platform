@@ -24,7 +24,7 @@ import {
 import { MergeFeature } from "./feature-merge";
 import { Inline } from "./format";
 import { featurePath } from "./sections";
-import { canSendBack, SendBack } from "./send-back-feature";
+import { canSendBackFeature, SendBack } from "./send-back-feature";
 import { linkable, type WaitingList } from "./waiting";
 import styles from "./waiting.module.css";
 
@@ -96,7 +96,10 @@ export function WaitingFeature({
 	const { word, tone } = stateWord(feature.state);
 	// Merging and sending back share the line saying why neither can be pressed.
 	const linkLineId = useId();
-	const sendBack = canSendBack(feature.state, feature.pull_request_number) ? (
+	const sendBack = canSendBackFeature(
+		feature.state,
+		feature.pull_request_number,
+	) ? (
 		<SendBack
 			projectId={feature.project_id}
 			number={feature.number}

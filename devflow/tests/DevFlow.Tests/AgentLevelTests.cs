@@ -68,13 +68,15 @@ public sealed class AgentLevelTests
 
     /// <summary>Every route that names <c>everything</c>, by method and pattern: what the owner's
     /// table puts in its last column, starting, running now, running again, stopping, sending back,
-    /// answering, marking done, dropping, merging, the schedules, and the models and budgets alone,
+    /// answering, a merged card's decision among it, marking done, dropping, merging, the schedules,
+    /// the models and budgets alone, and the memory per worker,
     /// never the full settings.</summary>
     public static readonly IReadOnlyList<string> EverythingRoutes =
     [
         "DELETE /devflow/api/projects/{id:guid}/cards/{number:int}/run-now",
         "DELETE /devflow/api/projects/{id:guid}/features/{number:int}/run-now",
         "POST /devflow/api/cards/{id:guid}/answers",
+        "POST /devflow/api/decisions/{id:guid}/answer",
         "POST /devflow/api/projects/{id:guid}/board/{number:int}/back_to_backlog",
         "POST /devflow/api/projects/{id:guid}/board/{number:int}/done",
         "POST /devflow/api/projects/{id:guid}/board/{number:int}/start",
@@ -93,6 +95,7 @@ public sealed class AgentLevelTests
         "POST /devflow/api/projects/{id:guid}/stop-now",
         "PUT /devflow/api/projects/{id:guid}/run-settings",
         "PUT /devflow/api/projects/{id:guid}/schedules",
+        "PUT /devflow/api/projects/{id:guid}/worker-memory",
     ];
 
     /// <summary>Every route that names an agent policy, with the policy it names.</summary>
@@ -218,7 +221,7 @@ public sealed class AgentLevelTests
         var project = await routes.Project(Routes.User);
         var someId = Guid.CreateVersion7();
 
-        // Values, setup, the GitHub link and repositories, machines and enrollment, worker memory,
+        // Values, setup, the GitHub link and repositories, machines and enrollment, the placements,
         // the fake worker, the worker and machine routes, display and attention; and beside them the
         // Claude login and the API key, changing anything, and the live streams.
         string[] never =
@@ -238,7 +241,6 @@ public sealed class AgentLevelTests
             "POST /devflow/api/machines/enrollment",
             $"DELETE /devflow/api/machines/{someId}",
             $"GET /devflow/api/projects/{project}/placements",
-            $"PUT /devflow/api/projects/{project}/worker-memory",
             $"PUT /devflow/api/projects/{project}/settings",
             "POST /devflow/api/fake/worker/run",
             "POST /devflow/api/fake/trials",

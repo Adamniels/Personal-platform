@@ -116,10 +116,10 @@ The tools, `AgentsApp.Tools`:
 | `devflow_refresh`   | `change`     | Reads a project from GitHub again now                                    |
 | `devflow_run`       | `everything` | Starts, runs now or by schedule, runs again, stops a run, or stops a project now |
 | `devflow_send_back` | `everything` | Sends a card, a feature or a decision back with the owner's comment     |
-| `devflow_answer`    | `everything` | Answers a card's questions, or a decision fine as it is                  |
+| `devflow_answer`    | `everything` | Answers a card's questions, a feature's decision fine as it is, or a merged card's decision on its issue |
 | `devflow_mark_done` | `everything` | Marks an issue done, closing it as completed                            |
 | `devflow_merge`     | `everything` | Merges a card, or a feature into its default branch, at the commit shown |
-| `devflow_change_settings` | `everything` | Changes a project's schedule, models and budgets, nothing else    |
+| `devflow_change_settings` | `everything` | Changes a project's schedule, models, budgets and memory per worker, nothing else |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
 
@@ -257,25 +257,32 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
   flow did not make, daily budgets reached, pull requests waiting for his merge and why Merge is
   not offered yet, stopped cards and features with why they stopped, cards too thin to build and
   what they lack, questions with the reader's recommendations, features ready for him, decisions
-  to look at, projects that cannot be read, setups; and a stale read or an expired GitHub link.
+  to look at, each with the id `devflow_answer` takes, projects that cannot be read, setups; and a
+  stale read or an expired GitHub link.
 - **`devflow_card`** with a `number` reads `GET /devflow/api/projects/{id}/cards/{number}`, or
   `.../features/{number}` when no card has it, so "why did this card stop?" is this call alone:
   the state as the page says it, with the page's Needs you banner, and the reason in the page's
   words; the pull request and the merge, and for a card that waits for the owner its merge as
   Needs you has it, with the whole `head_commit` `devflow_merge` takes; the last run in
   full, its kind, result, reason and where the cause lay, its check's exit code and the lines
-  that show what failed, then the others; the
+  that show what failed, and for a check on the card's own recipe "Checked on its own recipe,
+  trial run <id>" with how the trial ended, or that its trial never ran the check and what it
+  stored, then the others; the
   latest report's summary, tasks and decisions; every review with its findings and its views on
   the decisions; the fix rounds with the comments they took and the agent's replies; CI's failures
   on the head; and the reading's questions. A feature's story lists its cards with their states and
-  reasons and the decisions they marked for the owner with his answers. A decision is told by the
+  reasons and the decisions they marked for the owner, from every build's and fix's report, each
+  with the run and position `devflow_answer` and `devflow_send_back` take to name it and his answer
+  or "not answered yet". A decision is told by the
   question it was asked as, where its report wrote one. Each run with a log says how to read it
-  with `devflow_run_log`.
+  with `devflow_run_log`, and so does the trial run of a check on the card's own recipe, whose
+  log is the check's, see "A card that changes `.devflow/`" in `devflow/README.md`.
 - **`devflow_run_log`** with a `run` pages through `GET /devflow/api/projects/{id}/runs/{run}/log`
   from the oldest, a thousand lines at a time, as Dev flow serves it, and keeps only the newest:
   200 lines, or `lines` up to 1,000, each cut at 2,000 characters and all at about 60,000, older
   lines going first. It says how many lines were left out before them, and links the whole log,
-  on the page of the `card` or `feature` given, else the project's. It reads the stored log, never
+  on the page of the `card` or `feature` given, else the project's, which is all those two do: a
+  trial's run, of no card, is read the same way. It reads the stored log, never
   the live stream: a run under way shows what it has logged so far.
 - **`devflow_usage`** reads `GET /devflow/api/usage` for a `period`, `7d`, `30d` or `all`: each
   project's runs, agent time, tokens and cache reads, its setup's, its ten features and cards that
@@ -318,6 +325,12 @@ feature's parent when no card has it, read first as `devflow_card` reads it.
   id and the reading whose questions are shown, and posts `answers`, one per question in their
   order, each `{"accept": true}` or `{"text": "…"}`, to `POST /devflow/api/cards/{id}/answers`;
   with a `run` and a `position`, it answers that decision fine, `…/decisions/{run}/{position}/fine`.
+  With a `decision` alone, the `id` of a merged card's decision that `devflow_waiting` lists under
+  Decisions to look at, it finds it among `decisions` in `GET /devflow/api/waiting` and posts
+  `comment`, the owner's words exactly as given or left out, to
+  `POST /devflow/api/decisions/{id}/answer`, which posts it, or "Looked at it: the decision
+  stands." when he gave none, on the decision's issue and closes it, both as his account, so
+  GitHub stays the record. It sends nothing back: a fix is a new card.
 - **`devflow_mark_done`** posts the board's `done`, closing the issue as completed.
 - **`devflow_merge`** posts `head_commit` to `…/cards/{number}/merge` or `…/features/{number}/merge`,
   Dev flow's own merge with the button's checks, as the owner's linked account, never with `gh`
@@ -331,7 +344,9 @@ feature's parent when no card has it, read first as `devflow_card` reads it.
   list of windows, go to `PUT …/schedules`, the other kept as `GET …/schedules` has it. The models,
   `reading`, `building` and `reviewing`, `budget`, `tokens` and `cap`, 0 for off, go to
   `PUT …/run-settings`, the six at once, the rest as `GET …/settings` has them. That route takes
-  the models and budgets alone: the trusted accounts, the paths that wait for the owner, the labels
+  the models and budgets alone. `memory`, the memory per worker, 1 to 16 whole gigabytes, refused
+  outside them before Dev flow is asked, goes to `PUT …/worker-memory` alone, which
+  `devflow_settings` then shows. The trusted accounts, the paths that wait for the owner, the labels
   and every other setting have no route an agent token reaches.
 
 Every answer starts with the page in Dev flow it is about. Titles, decisions and Dev flow's sentences, which

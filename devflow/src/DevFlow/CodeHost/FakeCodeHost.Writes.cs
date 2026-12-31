@@ -360,7 +360,7 @@ public sealed partial class FakeCodeHost
         {
             Files = [.. found.Files.Where(file => file.Branch != into || !brought.Any(each => each.Path == file.Path)), .. brought],
             PullRequests = [.. found.PullRequests.Select(each => each.Number == number ? each with { State = PullRequestState.Merged, UpdatedAt = now } : each)],
-            Issues = [.. found.Issues.Select(each => closed.Contains(each.Number) ? each with { Open = false } : each)],
+            Issues = [.. found.Issues.Select(each => closed.Contains(each.Number) ? each with { Open = false, ClosedAt = each.Open ? now : each.ClosedAt } : each)],
             Activity = [.. activity, new FakeActivity(id, into, before, commit, now, ActivityKind.PullRequestMerge, actor)],
         }, commit);
     }

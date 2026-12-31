@@ -100,7 +100,14 @@ const PLATFORM: Project = {
 	paused_at: null,
 	summary: {
 		cards: { needs_you: 0, in_progress: 0, queued: 0, done: 0 },
-		workers: { count: 0, last_seen_at: null, held: null, cannot_run: null },
+		workers: {
+			count: 0,
+			online: 0,
+			working: false,
+			problems: 0,
+			held: null,
+			cannot_run: null,
+		},
 		setting_up: null,
 		feature: null,
 	},
@@ -2616,7 +2623,8 @@ describe("where its workers run", () => {
 
 		// Placed nowhere yet: it says to choose, and lists each machine, online
 		// or not, with a number to choose, and the memory each worker gets.
-		expect(where.getByText(CHOOSE_WHERE)).toBeTruthy();
+		// The region is drawn before the machines answer, so it waits for them.
+		expect(await where.findByText(CHOOSE_WHERE)).toBeTruthy();
 		const [mini, studio] = within(
 			where.getByRole("list", { name: "Machines" }),
 		).getAllByRole("listitem");

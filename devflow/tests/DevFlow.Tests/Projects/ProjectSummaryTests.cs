@@ -95,20 +95,20 @@ public sealed class ProjectSummaryTests
         var project = await routes.Project(User);
 
         // No worker, and a default branch never read: held as the workers list holds it.
-        await SameAsTheWorkersList(routes, project, count: 0, lastSeenAt: null, held: "unwatched", cannotRun: null);
+        await SameAsTheWorkersList(routes, project, count: 0, online: 0, problems: 0, held: "unwatched", cannotRun: null);
 
-        // Two workers, the second seen later; the default branch read now, and no Claude login.
+        // Two workers in its one slot, the second seen later and so the one online; the default
+        // branch read now, and no Claude login.
         var key = await Workers.Workers.NewKey(routes, project);
         Assert.Equal(StatusCodes.Status204NoContent, (await Workers.Workers.SayHello(routes, key, Guid.CreateVersion7(), name: "fodr-worker-1")).Response.StatusCode);
         routes.Time.Advance(TimeSpan.FromMinutes(2));
-        var newest = routes.Time.GetUtcNow();
         Assert.Equal(StatusCodes.Status204NoContent, (await Workers.Workers.SayHello(routes, key, Guid.CreateVersion7(), name: "fodr-worker-2")).Response.StatusCode);
         await Watched(routes, project);
-        await SameAsTheWorkersList(routes, project, count: 2, lastSeenAt: newest, held: "no_claude_login", cannotRun: null);
+        await SameAsTheWorkersList(routes, project, count: 2, online: 1, problems: 0, held: "no_claude_login", cannotRun: null);
 
         // A Claude login given, and nothing else holding it: work is handed out.
         await routes.App.Services.GetRequiredService<ClaudeLogins>().Set(User, Jobs.Jobs.ClaudeToken, Ct);
-        await SameAsTheWorkersList(routes, project, count: 2, lastSeenAt: newest, held: null, cannotRun: null);
+        await SameAsTheWorkersList(routes, project, count: 2, online: 1, problems: 0, held: null, cannotRun: null);
 
         // The login past its renewal, given that long ago, since moving the clock a year on would
         // expire the test's token too.
@@ -120,7 +120,7 @@ public sealed class ProjectSummaryTests
                 cancellationToken: Ct));
         }
 
-        await SameAsTheWorkersList(routes, project, count: 2, lastSeenAt: newest, held: "claude_login_expired", cannotRun: null);
+        await SameAsTheWorkersList(routes, project, count: 2, online: 1, problems: 0, held: "claude_login_expired", cannotRun: null);
 
         // Something landed that Dev flow did not put there, and six runs in a row failed outside
         // their cards.
@@ -137,7 +137,7 @@ public sealed class ProjectSummaryTests
                 cancellationToken: Ct));
         }
 
-        await SameAsTheWorkersList(routes, project, count: 2, lastSeenAt: newest, held: "stopped",
+        await SameAsTheWorkersList(routes, project, count: 2, online: 1, problems: 0, held: "stopped",
             cannotRun: "Dev flow cannot run Personal-platform's cards: The usage limit was reached");
     }
 
@@ -280,8 +280,53 @@ public sealed class ProjectSummaryTests
         Assert.Equal(new FeatureProgress(120, "Feature 120", 4, 4), his.Summary.Feature);
     }
 
-    /// <summary>The project's summary and its workers list agree, and say what is expected.</summary>
-    private static async Task SameAsTheWorkersList(Routes routes, Guid project, int count, DateTimeOffset? lastSeenAt, string? held, string? cannotRun)
+    [Fact]
+    public async Task The_projects_summary_counts_workers_by_their_state()
+    {
+        // One worker working on the project's one card, one silent for three minutes, longer than
+        // a worker is ever quiet between two asks, and one heard just now, each in a slot of its own.
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(1)]);
+        Assert.Equal(1, (int)(await jobs.Job())["card"]!["number"]!);
+        var silent = (await Machines.Slots.WorkerKey(jobs.Routes, User, jobs.Project, name: "mac-silent")).Key;
+        Assert.Equal(StatusCodes.Status204NoContent, (await Workers.Workers.SayHello(jobs.Routes, silent, Guid.CreateVersion7(), name: "fodr-silent")).Response.StatusCode);
+        jobs.Routes.Time.Advance(TimeSpan.FromMinutes(3));
+        var free = (await Machines.Slots.WorkerKey(jobs.Routes, User, jobs.Project, name: "mac-free")).Key;
+        Assert.Equal(StatusCodes.Status204NoContent, (await Workers.Workers.SayHello(jobs.Routes, free, Guid.CreateVersion7(), name: "fodr-free")).Response.StatusCode);
+
+        var workers = (await Summary(jobs.Routes, jobs.Project))["workers"]!;
+        Assert.Equal(3, (int)workers["count"]!);
+        Assert.Equal(2, (int)workers["online"]!);
+        Assert.True((bool)workers["working"]!);
+        Assert.Equal(1, (int)workers["problems"]!);
+
+        // Read by the one rule the Workers tab reads: one working, one a problem, and the third,
+        // heard just now, online.
+        var states = (await Workers.Workers.List(jobs.Routes, jobs.Project))["workers"]!.AsArray()
+            .Select(worker => (string)worker!["doing"]!["state"]!).ToList();
+        Assert.Single(states, state => state == "working");
+        Assert.Single(states, state => state == "problem");
+        Assert.Single(states, state => state is "free" or "on_hold");
+
+        // Every worker last seen more than a day ago, the working one's run still open: none is
+        // online and none counts as a problem, so the Projects page leaves its row out. Moved back
+        // rather than the clock on, which would expire the test's token.
+        await using (var admin = await jobs.Routes.Database.OpenAdmin(Ct))
+        {
+            await admin.ExecuteAsync(new CommandDefinition(
+                "UPDATE workers SET last_seen_at = last_seen_at - interval '1 day' WHERE project_id = @project",
+                new { project = jobs.Project },
+                cancellationToken: Ct));
+        }
+
+        workers = (await Summary(jobs.Routes, jobs.Project))["workers"]!;
+        Assert.Equal(0, (int)workers["online"]!);
+        Assert.False((bool)workers["working"]!);
+        Assert.Equal(0, (int)workers["problems"]!);
+    }
+
+    /// <summary>The project's summary and its workers list agree, and say what is expected; no
+    /// worker in these holds a run.</summary>
+    private static async Task SameAsTheWorkersList(Routes routes, Guid project, int count, int online, int problems, string? held, string? cannotRun)
     {
         var list = await Workers.Workers.List(routes, project);
         Assert.Equal(held, (string?)list["held"]);
@@ -292,7 +337,9 @@ public sealed class ProjectSummaryTests
             new JsonObject
             {
                 ["count"] = count,
-                ["last_seen_at"] = lastSeenAt is { } at ? $"{at:yyyy-MM-ddTHH:mm:ss.FFFFFFF}+00:00" : null,
+                ["online"] = online,
+                ["working"] = false,
+                ["problems"] = problems,
                 ["held"] = held,
                 ["cannot_run"] = cannotRun,
             },

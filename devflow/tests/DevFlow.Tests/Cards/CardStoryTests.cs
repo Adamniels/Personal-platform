@@ -157,6 +157,66 @@ public sealed class CardStoryTests
         }
     }
 
+    /// <summary>A card's check a trial ran on its own recipe names the trial's run, so its whole log
+    /// can be read, beside how it ended, its exit code and its last lines. See "A card that changes
+    /// <c>.devflow/</c>" in devflow/README.md.</summary>
+    [Fact]
+    public async Task A_run_checked_on_its_own_recipe_names_its_trial_run()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var job = await jobs.Job();
+        var head = await Trials.CardTrialTests.Changes(jobs, job, ".devflow/Dockerfile", Trials.CardTrialTests.Recipe);
+        Assert.Equal(StatusCodes.Status204NoContent, (await Trials.CardTrialTests.Send(jobs, job, head, exit: 0, output: "Tests: 12 passed")).Response.StatusCode);
+        const string Killed = "> make check\nKilled";
+        Assert.Equal(head, await Setup.SetupRunTests.Tried(jobs, exit: 137, output: Killed));
+        var trialRun = Assert.Single(await jobs.Runs(), run => run.Kind == DevFlow.Trials.TrialStore.RunKind).Id;
+
+        var (_, card) = await Built.Get(jobs, $"/devflow/api/projects/{jobs.Project}/cards/1");
+
+        var check = card!["runs"]![0]!["check"]!;
+        Assert.Equal((137, Killed, true), ((int?)check["exit_code"], (string)check["output"]!, (bool)check["own_recipe"]!));
+        var trial = check["trial"]!;
+        Assert.Equal((trialRun, "failed"), ((Guid?)trial["run_id"], (string)trial["state"]!));
+    }
+
+    /// <summary>A trial whose worker's image did not build never ran the check: the card's check
+    /// says so, with no exit code, no run and the build's output the trial stored.</summary>
+    [Fact]
+    public async Task A_trial_whose_image_did_not_build_shows_its_build_output()
+    {
+        await using var jobs = await Jobs.Jobs.Start();
+        var job = await jobs.Job();
+        var head = await Trials.CardTrialTests.Changes(jobs, job, ".devflow/Dockerfile", Trials.CardTrialTests.Recipe + "RUN false\n");
+        Assert.Equal(StatusCodes.Status204NoContent, (await Trials.CardTrialTests.Send(jobs, job, head, exit: 0, output: "Tests: 12 passed")).Response.StatusCode);
+        const string Build = "#6 [2/2] RUN false\nERROR: process \"/bin/sh -c false\" did not complete successfully: exit code: 1";
+        await Trials.CardTrialTests.NotBuilt(jobs, Build);
+
+        var (_, card) = await Built.Get(jobs, $"/devflow/api/projects/{jobs.Project}/cards/1");
+
+        var check = card!["runs"]![0]!["check"]!;
+        Assert.True(check.AsObject().ContainsKey("exit_code"));
+        Assert.Null(check["exit_code"]);
+        Assert.Equal((Build, true), ((string)check["output"]!, (bool)check["own_recipe"]!));
+        var trial = check["trial"]!;
+        Assert.Equal("failed", (string)trial["state"]!);
+        Assert.Null(trial["run_id"]);
+    }
+
+    /// <summary>A check the run's own worker ran names no trial.</summary>
+    [Fact]
+    public async Task A_run_checked_on_the_cards_worker_names_no_trial()
+    {
+        await using var jobs = await Jobs.Jobs.Start([Jobs.Jobs.Card(4)]);
+        await Built.Run(jobs, Built.Prepared(Built.Report()));
+
+        var (_, card) = await Built.Get(jobs, $"/devflow/api/projects/{jobs.Project}/cards/4");
+
+        var check = card!["runs"]![0]!["check"]!.AsObject();
+        Assert.Equal((0, false), ((int?)check["exit_code"], (bool)check["own_recipe"]!));
+        Assert.True(check.ContainsKey("trial"));
+        Assert.Null(check["trial"]);
+    }
+
     /// <summary>Each reply as <c>(to, about, answer)</c>.</summary>
     private static List<(string?, string?, string)> Replies(System.Text.Json.Nodes.JsonNode replies) =>
         [.. replies.AsArray().Select(reply => ((string?)reply!["to"], (string?)reply["about"], (string)reply["answer"]!))];
