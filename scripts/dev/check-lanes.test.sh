@@ -307,6 +307,24 @@ check "no_cgroup_means_no_peak" \
     && grep -qx 'ok one ([0-9]*s)' "$T/summary" && grep -qx 'FAIL bad ([0-9]*s)' "$T/summary" \
     && [ "$(wc -l < "$T/summary")" = 2 ] && ! grep -q 'peak' "$tmp/out"; echo $?) "$(cat "$tmp/out" "$T/summary")"
 
+# The setup measured in the same shell before the lanes, as check.sh does, the highest of all.
+memory $((12 * GiB))
+fresh
+echo $((GiB / 2)) > "$tmp/cg/memory.current"
+lanes ". '$tmp/areas.sh'; lane_area 1 one swing $((2 * GiB)); lane_area 2 two swing $((3 * GiB)) $((GiB)); lanes_peak_start \"\$T/setup.peak\"; swing $((4 * GiB + GiB / 2)) $((GiB)); lanes_peak_stop \"\$T/setup.peak\"; echo \"setup=[\$(lanes_peak_note \"\$T/setup.peak\")]\"; lanes_run; printf '%s' \"\$lanes_summary\" > '$T/summary'"
+check "the_check_says_its_whole_peak" \
+  $([ "$rc" = 0 ] && grep -q '^setup=\[, peak 4.5 GiB\]$' "$tmp/out" \
+    && grep -qx 'ok two ([0-9]*s, peak 3.0 GiB)' "$T/summary" \
+    && [ "$(tail -n 1 "$T/summary")" = "peak of the check: 4.5 GiB" ] && [ "$(grep -c '^peak of the check' "$T/summary")" = 1 ]; echo $?) \
+  "$(cat "$tmp/out" "$T/summary")"
+
+memory $((12 * GiB))
+fresh
+echo $((GiB / 2)) > "$tmp/cg/memory.current"
+lanes ". '$tmp/areas.sh'; lane_area 1 one swing $((GiB + GiB / 2)); lanes_run; printf '%s' \"\$lanes_summary\" > '$T/summary'"
+check "without a setup measured, the check's peak is its areas' highest" \
+  $([ "$rc" = 0 ] && [ "$(tail -n 1 "$T/summary")" = "peak of the check: 1.5 GiB" ]; echo $?) "$(cat "$tmp/out" "$T/summary")"
+
 # A sampler ends with its area, and with a check that is stopped: no process of the check, every
 # one of which has the mark in its environment, is left.
 alive_with() { # <mark>: how many live processes have LANES_TEST_MARK=<mark> in their environment

@@ -24,10 +24,22 @@
 # stdout and stderr, under its heading "=== <name>" when it passes, or after both lanes ended when
 # it fails, so the failures come last, where the kept tail of the output has them. Then lanes_run
 # sets lanes_summary, "ok <name> (<seconds>s, peak <n> GiB)" or "FAIL <name> (<seconds>s, peak <n>
-# GiB)" for each area in the order queued, the peak left out where the worker has no cgroup file.
-# Lane 0 runs first, whether lanes 1 and 2 then run at once or in turn, and its failure stops
-# neither: every area still runs. In turn, lane 1 runs whole, then lane 2. An area runs with stdin
-# from /dev/null.
+# GiB)" for each area in the order queued, then "peak of the check: <n> GiB", the highest of them
+# and of any step measured before in the same shell, as the check's setup; the peaks are left out
+# where the worker has no cgroup file, so on a laptop the lines are as they were. Lane 0 runs
+# first, whether lanes 1 and 2 then run at once or in turn, and its failure stops neither: every
+# area still runs. In turn, lane 1 runs whole, then lane 2. An area runs with stdin from /dev/null.
+#
+# The peak is what the whole worker used at its highest while the area ran: its cgroup's
+# memory.current (v2) or memory/memory.usage_in_bytes (v1), under LANES_CGROUP, read when the area
+# starts, once a second while it runs and when it ends, the highest kept, in GiB with one decimal.
+# It is not the area's own processes alone: the agent's memory and whatever else the worker holds,
+# Postgres among it, count too. In turn that is close to the area's own; with the lanes at once it
+# is both lanes together, so two areas side by side show each other's memory. It counts the page
+# cache the cgroup is charged for, as the limit does. A spike shorter than a second can be missed.
+# It is not memory.peak, which counts from the container's start and cannot be reset for each area
+# on every kernel the workers run. The sampler ends with its area, failed or not, and lanes_stop
+# ends it with the lanes; it ends by itself, too, within a second of the shell that started it.
 #
 # The lanes run in turn unless LANES_AT_ONCE is 1, since a check must fail only when the work is
 # wrong. At once, on workers of 6 GiB and 8 processors at a load up to 33, the checks of #726 and
@@ -166,6 +178,9 @@ lanes_run() {
       cat "$lanes_dir/$i.out" 2> /dev/null
     fi
   done
+  # The check's peak, the highest of every area's and of what was measured before in this shell, as
+  # the setup, last.
+  [ -z "$lanes_peak" ] || lanes_summary="${lanes_summary}peak of the check: $(lanes_gib "$lanes_peak")"$'\n'
   rm -rf "$lanes_dir"
   rmdir "$lanes_samplers" 2> /dev/null
   return "$status"
