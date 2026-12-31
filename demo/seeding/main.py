@@ -1,11 +1,16 @@
 """What `demo/seed` does: refuses anything that is not a copy, then fills each
 part in turn. See README.md."""
 
+import json
 import sys
 from collections.abc import Mapping
+from datetime import UTC, datetime
+from pathlib import Path
 
 from seeding.client import Session
+from seeding.review_and_memory import fill_memory, fill_review
 
+DATA = Path(__file__).resolve().parent.parent / "data"
 # The one domain the made up account may have: reserved for examples, so no
 # person's account is on it.
 MADE_UP_DOMAIN = "@example.com"
@@ -25,6 +30,10 @@ def refusal(environ: Mapping[str, str]) -> str | None:
             f"on {MADE_UP_DOMAIN}"
         )
     return None
+
+
+def load(name: str) -> dict:
+    return json.loads((DATA / f"{name}.json").read_text())
 
 
 def main(environ: Mapping[str, str]) -> int:
@@ -48,5 +57,13 @@ def main(environ: Mapping[str, str]) -> int:
         )
         return 2
 
+    now = datetime.now(UTC)
+    memory = load("memory")
+    print("demo/seed: Memory", flush=True)
+    fill_memory(session, memory, now)
+    print("demo/seed: Review", flush=True)
+    fill_review(
+        session, load("review"), {t["slug"]: t["name"] for t in memory["topics"]}
+    )
     print("demo/seed: filled", flush=True)
     return 0

@@ -1,0 +1,73 @@
+{
+  "about": "Memory: what the brain holds about Elin Marsh, a made up backend engineer in Uppsala who studies compilers and networks and reads Swedish history. days_ago is counted back from when the seed runs.",
+  "topics": [
+    {"slug": "compilers", "name": "Compilers", "level": "working", "focus": "learning"},
+    {"slug": "parsing", "name": "Parsing", "level": "solid", "focus": "steady"},
+    {"slug": "register-allocation", "name": "Register allocation", "level": "shallow", "focus": "learning"},
+    {"slug": "computer-networks", "name": "Computer networks", "level": "working", "focus": "learning"},
+    {"slug": "tcp", "name": "TCP", "level": "solid", "focus": "learning"},
+    {"slug": "dns", "name": "DNS", "level": "working", "focus": "steady"},
+    {"slug": "swedish-history", "name": "Swedish history", "level": "solid", "focus": "steady"},
+    {"slug": "rust", "name": "Rust", "level": "working", "focus": "steady"},
+    {"slug": "postgresql", "name": "PostgreSQL", "level": "deep", "focus": "not_pursuing"}
+  ],
+  "profile": [
+    {"category": "identity", "content": "Elin Marsh, a backend engineer at a freight company in Uppsala, where she works on the services that plan delivery routes."},
+    {"category": "goals", "content": "Write a small compiler for a teaching language, from lexer to a stack machine, before the summer.", "topics": ["compilers"]},
+    {"category": "goals", "content": "Pass the evening course in computer networks at the university this spring.", "topics": ["computer-networks"]},
+    {"category": "interests", "content": "Swedish history from Gustav Vasa to the Great Northern War, and the navy of that time most of all.", "topics": ["swedish-history"]},
+    {"category": "values", "content": "Would rather understand one thing properly than skim five."},
+    {"category": "preferences", "content": "Learns best from a small worked example first, and the theory after it."},
+    {"category": "working_style", "content": "Studies in the mornings before work, in blocks of forty minutes with a walk between them."}
+  ],
+  "rules": [
+    "Explain with a small example before the general rule.",
+    "Write in British English.",
+    "Suggest books and papers rather than video courses.",
+    "When a question is about Swedish history, give the year beside every event."
+  ],
+  "now": [
+    {"content": "Working through the chapter on register allocation in her compilers book.", "topics": ["compilers", "register-allocation"], "days_ago": 3},
+    {"content": "Preparing for the networking exam, three weeks away.", "topics": ["computer-networks"], "days_ago": 6}
+  ],
+  "decisions": [
+    {
+      "content": "Write the compiler's first backend for a stack machine, not for x86.",
+      "reasoning": "A stack machine needs no register allocation, so the whole pipeline runs end to end within a month, and x86 can come after.",
+      "rejected": ["Generate x86-64 assembly from the start", "Compile to C and let a C compiler do the rest"],
+      "topics": ["compilers"],
+      "days_ago": 24
+    },
+    {
+      "content": "Write the compiler in Rust.",
+      "reasoning": "Its enums and pattern matching fit a syntax tree well, and she uses it at work already.",
+      "rejected": ["OCaml", "Python"],
+      "topics": ["compilers", "rust"],
+      "days_ago": 21
+    },
+    {
+      "content": "Take the evening networking course this spring rather than the summer one.",
+      "reasoning": "The spring course has labs on real switches, and the summer one is lectures only.",
+      "rejected": ["The summer course"],
+      "topics": ["computer-networks"],
+      "days_ago": 15
+    }
+  ],
+  "history": [
+    {"content": "Visited the Vasa Museum and took notes on why the ship capsized in 1628.", "topics": ["swedish-history"], "days_ago": 27},
+    {"content": "Finished the parser for the teaching language, with error recovery at statement boundaries.", "topics": ["parsing", "compilers"], "days_ago": 18},
+    {"content": "Read about the Battle of Poltava, 1709, and the end of Sweden as a great power.", "topics": ["swedish-history"], "days_ago": 11},
+    {"content": "Passed the first networking lab, on subnetting and routing tables.", "topics": ["computer-networks"], "days_ago": 5},
+    {"content": "Read the chapter on SSA form and drew the dominator tree of a small loop by hand.", "topics": ["compilers"], "days_ago": 2},
+    {"content": "Rewrote the lexer so that nested block comments work.", "topics": ["parsing"], "days_ago": 1},
+    {"content": "Started the chapter on TCP congestion control.", "topics": ["tcp"], "days_ago": 0}
+  ],
+  "misconceptions": [
+    {
+      "topic": "tcp",
+      "believed": "Slow start grows the congestion window by one segment each round trip.",
+      "correct": "Slow start doubles the window each round trip until it reaches the threshold; growing by one segment per round trip is congestion avoidance.",
+      "days_ago": 4
+    }
+  ]
+}
