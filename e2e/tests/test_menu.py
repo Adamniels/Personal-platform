@@ -39,7 +39,6 @@ PAGES = {
         ("Rules", "/brain/rules"),
         ("Knowledge", "/brain/knowledge"),
         ("History", "/brain/history"),
-        ("Ask", "/brain/ask"),
         ("Activity", "/brain/activity"),
     ],
 }
@@ -453,10 +452,10 @@ def test_the_menu_scrolls_and_its_bottom_stays(
     expect(settings).to_be_in_viewport()
 
     # Scrolled to its end, the last page shows above the bottom, which stays.
-    ask = page_link(page, "Memory", "Ask")
+    last = page_link(page, "Memory", "Activity")
     middle.evaluate("el => { el.scrollTop = el.scrollHeight; }")
-    expect(ask).to_be_in_viewport()
-    assert y_of(ask) + 36 <= y_of(settings)
+    expect(last).to_be_in_viewport()
+    assert y_of(last) + 36 <= y_of(settings)
     assert theme.bounding_box() == foot
     # Only the menu scrolled, not the window.
     assert page.evaluate("window.scrollY") == 0
