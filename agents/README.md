@@ -116,10 +116,10 @@ The tools, `AgentsApp.Tools`:
 | `devflow_refresh`   | `change`     | Reads a project from GitHub again now                                    |
 | `devflow_run`       | `everything` | Starts, runs now or by schedule, runs again, stops a run, or stops a project now |
 | `devflow_send_back` | `everything` | Sends a card, a feature or a decision back with the owner's comment     |
-| `devflow_answer`    | `everything` | Answers a card's questions, or a decision fine as it is                  |
+| `devflow_answer`    | `everything` | Answers a card's questions, a feature's decision fine as it is, or a merged card's decision on its issue |
 | `devflow_mark_done` | `everything` | Marks an issue done, closing it as completed                            |
 | `devflow_merge`     | `everything` | Merges a card, or a feature into its default branch, at the commit shown |
-| `devflow_change_settings` | `everything` | Changes a project's schedule, models and budgets, nothing else    |
+| `devflow_change_settings` | `everything` | Changes a project's schedule, models, budgets and memory per worker, nothing else |
 
 Each later feature's card adds its own tools, in a folder of its own under `src/Agents/`.
 
@@ -257,7 +257,8 @@ from `GET /devflow/api/projects`, and may leave it out when the owner has only o
   flow did not make, daily budgets reached, pull requests waiting for his merge and why Merge is
   not offered yet, stopped cards and features with why they stopped, cards too thin to build and
   what they lack, questions with the reader's recommendations, features ready for him, decisions
-  to look at, projects that cannot be read, setups; and a stale read or an expired GitHub link.
+  to look at, each with the id `devflow_answer` takes, projects that cannot be read, setups; and a
+  stale read or an expired GitHub link.
 - **`devflow_card`** with a `number` reads `GET /devflow/api/projects/{id}/cards/{number}`, or
   `.../features/{number}` when no card has it, so "why did this card stop?" is this call alone:
   the state as the page says it, with the page's Needs you banner, and the reason in the page's
@@ -324,6 +325,12 @@ feature's parent when no card has it, read first as `devflow_card` reads it.
   id and the reading whose questions are shown, and posts `answers`, one per question in their
   order, each `{"accept": true}` or `{"text": "…"}`, to `POST /devflow/api/cards/{id}/answers`;
   with a `run` and a `position`, it answers that decision fine, `…/decisions/{run}/{position}/fine`.
+  With a `decision` alone, the `id` of a merged card's decision that `devflow_waiting` lists under
+  Decisions to look at, it finds it among `decisions` in `GET /devflow/api/waiting` and posts
+  `comment`, the owner's words exactly as given or left out, to
+  `POST /devflow/api/decisions/{id}/answer`, which posts it, or "Looked at it: the decision
+  stands." when he gave none, on the decision's issue and closes it, both as his account, so
+  GitHub stays the record. It sends nothing back: a fix is a new card.
 - **`devflow_mark_done`** posts the board's `done`, closing the issue as completed.
 - **`devflow_merge`** posts `head_commit` to `…/cards/{number}/merge` or `…/features/{number}/merge`,
   Dev flow's own merge with the button's checks, as the owner's linked account, never with `gh`
@@ -337,7 +344,9 @@ feature's parent when no card has it, read first as `devflow_card` reads it.
   list of windows, go to `PUT …/schedules`, the other kept as `GET …/schedules` has it. The models,
   `reading`, `building` and `reviewing`, `budget`, `tokens` and `cap`, 0 for off, go to
   `PUT …/run-settings`, the six at once, the rest as `GET …/settings` has them. That route takes
-  the models and budgets alone: the trusted accounts, the paths that wait for the owner, the labels
+  the models and budgets alone. `memory`, the memory per worker, 1 to 16 whole gigabytes, refused
+  outside them before Dev flow is asked, goes to `PUT …/worker-memory` alone, which
+  `devflow_settings` then shows. The trusted accounts, the paths that wait for the owner, the labels
   and every other setting have no route an agent token reaches.
 
 Every answer starts with the page in Dev flow it is about. Titles, decisions and Dev flow's sentences, which

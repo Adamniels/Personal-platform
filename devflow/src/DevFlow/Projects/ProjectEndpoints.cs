@@ -74,8 +74,8 @@ public static class ProjectEndpoints
                 StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity);
 
         projects.MapPut("/{id:guid}/worker-memory", SaveMemory)
-            .Route("saveWorkerMemory", "Change a project's memory per worker",
-                "Takes worker_memory_gb, the memory each of the project's workers is given, its setup worker's too, a whole number of gigabytes from 1 to 16, else 422 naming it, and answers it as saved. A new project's is 2. getProjectSettings answers it, and saveProjectSettings never changes it. Does not do the project's setup step settings. 404 for a project the caller does not have.",
+            .EverythingRoute("saveWorkerMemory", "Change a project's memory per worker",
+                "Takes worker_memory_gb, the memory each of the project's workers is given, its setup worker's too, a whole number of gigabytes from 1 to 16, else 422 naming it, and answers it as saved. A new project's is 2. getProjectSettings answers it, and saveProjectSettings never changes it. An agent token at everything may call it too, as the owner's devflow_change_settings does. Does not do the project's setup step settings. 404 for a project the caller does not have.",
                 StatusCodes.Status404NotFound, StatusCodes.Status422UnprocessableEntity);
 
         return routes;
@@ -248,8 +248,8 @@ public static class ProjectEndpoints
 
     /// <summary>A route as <see cref="Route(RouteHandlerBuilder, string, string, string, int[])"/>
     /// makes one, that an agent token at <c>everything</c> may call too, in the <c>Authorization</c>
-    /// header: only the owner's models and budgets, never what protects him. See "Agents" in
-    /// devflow/README.md.</summary>
+    /// header: only the owner's models, budgets and memory per worker, never what protects him.
+    /// See "Agents" in devflow/README.md.</summary>
     private static RouteHandlerBuilder EverythingRoute(this RouteHandlerBuilder route, string name, string summary, string description, params int[] problems) =>
         Route(route, PlatformAuthPolicies.ApiAtEverything, name, summary, description, problems);
 
