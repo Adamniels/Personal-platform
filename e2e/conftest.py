@@ -221,7 +221,7 @@ def backup_status() -> Iterator[Callable[[dict], None]]:
     _run(write, REPOSITORY, stdin=original)
 
 
-RELEASE_FILES = ("available", "status", "history")
+RELEASE_FILES = ("available", "status", "history", "log")
 
 # The one file the core writes there, asking the program for a release.
 RELEASE_REQUEST = "request"
