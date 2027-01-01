@@ -7,7 +7,8 @@ on the Mac mini, reached over Tailscale. Development still runs natively on a la
 
 This folder makes the containers, proves they start, runs the acceptance suite against them, and
 backs up every database each night, see "Backups". The owner sets the real copy up once, see
-"Setting it up", and releases a version into it with one command, see "Releasing". CI runs
+"Setting it up", and releases a version into it with one command, see "Releasing", or with a press
+on a page, see "Releasing from a page". CI runs
 `check.sh` on a pull request that changes what the images are built from, see "In CI".
 
 ## What runs
@@ -239,9 +240,10 @@ cat infra/hosted/.release
 bash scripts/deploy/release.sh <commit>
 ```
 
-A release is the owner's command and never happens on a merge, see "The hosted copy is released by
-hand" in `High-level/docs/platform-architecture.md`. `scripts/deploy/release.sh` prints each step
-as it starts:
+A release is the owner's, by this command or on Settings › Release, see "Releasing from a page", and
+never happens on a merge, see "The hosted copy is released by the owner, by command or on Settings ›
+Release" in `High-level/docs/platform-architecture.md`. `scripts/deploy/release.sh` prints each
+step as it starts:
 
 1. **Preflight.** Docker answers; `infra/hosted/.env` exists, and every variable `.env.example`
    sets, and `CORE_SIGNING_KEY`, is set and not empty in it; each password is letters and digits
@@ -296,6 +298,144 @@ docker compose -p platform-hosted --env-file infra/hosted/.env -f infra/hosted/c
 `release.sh --local` builds the tree as it is under another project, for `check.sh`. It is refused
 for `platform-hosted`, tags its images with the env file's `PLATFORM_RELEASE` or `local` rather than
 a commit, and records, rolls back and removes nothing.
+
+## Releasing from a page
+
+The owner can release on Settings › Release instead of over SSH. The page does not run anything
+itself: the core writes a request into a folder shared with it from the Mac mini, and the release
+program, `scripts/deploy/release-agent.sh`, a bash script run by macOS outside Docker as the
+owner's user, runs `release.sh` for it and writes its progress back. Nothing else reaches the
+program, no port, no key and no SSH, and only the newest `main` or the previous release can be asked
+for; anything older is still `release.sh <commit>` over SSH. The program is not Dev flow's, and
+nothing in Dev flow reaches it.
+
+**The folder** is `~/platform-releases/` on the Mac mini, mode 700, made by the install. The
+program's paths come from `PLATFORM_RELEASES_DIR`, that folder unless set, and `PLATFORM_CLONE`,
+`~/platform` unless set. Its files are plain text, one value per line, each written to a temporary
+file in the folder, `.tmp.<name>.<random>`, and renamed into place, so neither side reads half a
+file:
+
+- `request`, by the core: `release <commit>`, the commit's 40 lowercase hex characters.
+- `available`, by the program on every start: `running <commit>`, what `.release` names, then
+  `previous <commit>` when there is one, `main <commit>`, `origin/main` after the fetch,
+  `checked <time>`, and one `merge <commit> <subject>` line per commit of
+  `git log --first-parent --format='%H %s' <running>..origin/main`, newest first. With no release
+  recorded, there is no `running` line and no `merge` line.
+- `status`, by the program: `state idle|running|released|rolled_back|failed`, `commit`, `step`,
+  the last `==>` line of `release.sh` without its `==> `, `started`, `ended`, `exit`, `release.sh`'s
+  exit code, and `message`, the last `release:` line without its `release: `. Every key is written,
+  in that order, one whose value is empty as the key alone. The program never writes `idle`: it is
+  what no `status` means, before the first request.
+- `log`, by the program: the release's output, renamed into place at each step, each `release:`
+  line, and its end.
+- `history`, by the program: one line per release, `<time> <commit> <state>`, `released`,
+  `rolled_back` or `failed`.
+- `running.lock`, a folder made by `mkdir` while a start runs, holding `pid`, its process, and
+  `started`, that process's start time as `ps -o lstart=` prints it.
+
+Times are UTC, as `2026-12-31T10:00:00Z`.
+
+**The folder in the core.** `compose.yaml` mounts the folder into the `core` service at
+`/releases`, read and write, and into no other service, and sets `CORE_RELEASES_DIR=/releases`,
+from which Settings › Release reads `available`, `status` and `history` each time it is opened,
+see "The release page" in `Core/docs/core-architecture.md`. The folder on the Mac mini is
+`${HOME}/platform-releases`, the one the install makes, unless `PLATFORM_RELEASES_HOST_DIR` in
+`.env` names another; `check.sh` sets it to a folder under its own temporary one, open to every
+user since the core's user in the container is not the host's, and hands that folder to the suite
+as `E2E_RELEASES_DIR`, so a hosted check never writes a request the real program would run. A
+folder that does not exist when the copy starts is made by Docker, which on Linux makes it root's,
+hence `check.sh` making its own first. Without the setting, as in development, the page says
+releasing from it is not set up.
+
+**Releasing on the page.** Settings › Release offers Release when `main` is not what runs, and
+"Release <previous> again" when there is a previous release, neither while `status` says `running`
+or a `request` waits. Each asks in a dialog what it releases, the merges it brings or that a
+migration since the previous one is not undone, and for the owner's current password. The core
+then checks, with `available` read again, that the commit is the newest `main` or the previous
+release and not what runs, and that nothing runs or waits, writes `request` as
+`release <commit>` by renaming `.tmp.request.<random>`, and says "Release asked for. It starts
+within a minute.": the program takes it at its next start, by `WatchPaths` or the 60 seconds.
+An agent token never reaches the page or its `POST`, at any level. See "The release page" in
+`Core/docs/core-architecture.md` for each check and what it answers.
+
+**Following it on the page.** While a release runs, or a request waits, the page asks the core for
+`status` and `log` every 3 seconds and shows `release.sh`'s steps as they come, the newest last and
+marked Running, with the log under "Technical details". While the platform restarts during the
+release nothing answers, and the page says "The platform is restarting…" and keeps asking until it
+answers again. Then it shows how the release ended, as "Releasing" above says what each means:
+
+- **Done**, released: "<the commit's 12 characters> is running." Nothing to do.
+- **Needs you**, rolled back: "The new version did not answer, so <previous> is running again.",
+  and the message. Nothing was recorded; read the failed release's logs, as "Releasing" says,
+  before releasing it again.
+- **Failed**: the message, `release.sh`'s last `release:` line. Before step 7 nothing was started
+  or stopped and the previous release still serves. When the release named a backup, after a
+  failed migration or when the database is ahead of the previous version, the page adds "Read
+  'Releasing' in infra/hosted/README.md before releasing again.", since going back may mean
+  restoring that backup. The log under "Technical details" has every `release:` line.
+
+The page does not tell anyone when a release is done; it shows it to whoever has it open.
+
+**What a start does.** The program starts when `request` changes and every 60 seconds, and its log
+says which. Each start:
+
+1. takes the lock. One whose process still runs is left alone, and the start changes nothing,
+   `request` included, so two starts never release twice: its `pid` is alive and that process
+   started at the time `started` records. A lock from before `started` was recorded, with only
+   `pid`, is judged by its `pid` being alive alone. One whose process is gone, after a restart or a
+   kill, is taken over, and so is one whose `pid` now names another process, started at another
+   time, as macOS may give a restart's old process id to a new one. Then a `status` still saying `running` becomes `failed`, with
+   a `failed` line in `history` and the message "the release program stopped during the release;
+   read ~/Library/Logs/platform-release.log and 'Releasing' in infra/hosted/README.md": read the
+   log, and `infra/hosted/.release` for what runs;
+2. records a release made over SSH: when `infra/hosted/.release` names a commit that is not the
+   newest `released` line of `history`, it adds one, so `previous` names the version that really
+   ran before;
+3. runs `git fetch origin main` in the clone, checking nothing out, and writes `available`.
+   `previous` is the newest `released` line's commit that is not the running one. A failed fetch
+   keeps the `available` there was, and the log says why;
+4. reads `request`, if there is one, and removes it. It is taken only when it is exactly
+   `release <40 lowercase hex>` and the commit is `main` or `previous` of `available`. Anything
+   else is refused: `status` says `state failed` with why as `message`, and nothing runs;
+5. runs the release taken. It copies itself and `release.sh` into a folder of `mktemp -d`, since
+   `release.sh` checks another commit out in the clone, and the copy runs
+   `release.sh <commit>` from the clone's root, with `RELEASE_ROOT` the clone, its output to `log`
+   and `status` updated at each `==>` and `release:` line. It ends `released` on exit `0` with
+   `.release` naming the commit, `rolled_back` when the output said `rolled back:`, and `failed`
+   otherwise, with what "Releasing" says each failure means; then a line goes in `history`, and
+   `available` is written again.
+
+**The LaunchAgent** is `platform.release`, `~/Library/LaunchAgents/platform.release.plist`:
+`/bin/bash` running the clone's `scripts/deploy/release-agent.sh`, `WatchPaths` the folder's
+`request`, `StartInterval` 60, so a write from a container that macOS does not see as a change is
+still read within a minute, `RunAtLoad`, and `EnvironmentVariables` `PATH`, the installer's own, so
+`docker` and `git` are found, and `PLATFORM_RELEASES_DIR` and `PLATFORM_CLONE`. It runs while the
+owner is logged in, as Docker Desktop and `devflow-machine` do.
+
+**Installing it**, once, from `~/platform` on the Mac mini, in a terminal there or over SSH:
+
+```zsh
+bash scripts/deploy/install-release-agent.sh install
+```
+
+makes the folder, writes the LaunchAgent and loads it, `launchctl bootout gui/<uid>/platform.release`,
+its failure ignored, then `launchctl bootstrap gui/<uid> <plist>`, as `devflow-machine`'s install
+does. Running it again replaces the LaunchAgent, as after a change to `PATH`. To remove it:
+
+```zsh
+bash scripts/deploy/install-release-agent.sh uninstall
+```
+
+unloads and removes the LaunchAgent, and leaves the folder and the log.
+
+**Its log** is `~/Library/Logs/platform-release.log`, both outputs, a time and a line each: what
+started it, a failed fetch, a refused request, each release with how it ended. The release's own
+output is the folder's `log`.
+
+**What it does not protect against.** Someone who can write in `~/platform-releases/` or get into
+the core container can ask for a release of the newest `main` or the previous one, and nothing
+else; someone with SSH to the Mac mini could already run `release.sh`. The backup before every
+migration and the rollback stay as `release.sh` has them.
 
 ## After a reboot
 

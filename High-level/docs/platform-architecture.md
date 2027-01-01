@@ -517,14 +517,19 @@ and import remain, as a way to move one account's memory to a file and into anot
 backup until the notifications service exists: until then the job's status file records each
 attempt.
 
-**The hosted copy is released by hand.** A release is the owner's command,
-`scripts/deploy/release.sh`, run over SSH from the hosted copy's own clone. It builds a commit on
-`main`, never a branch, backs up before it migrates, and never happens on a merge. Dev flow
-merges cards unattended, so a merge is not a decision anyone made to put that code in front of real
-data; keeping the release a separate step makes the running copy always one the owner chose, and
-lets a bad merge be fixed on `main` before it reaches the data. The script sits under `scripts/`,
-which waits for the owner by the project's `wait_paths` in Dev flow, so what releases changes only
-by the owner's hand too, see "What waits for the owner" in `agent-workflow.md`. How it fails safe and when it rolls back is "Releasing" in `infra/hosted/README.md`.
+**The hosted copy is released by the owner, by command or on Settings › Release.** A release is
+`scripts/deploy/release.sh`, run from the hosted copy's own clone, either by the owner over SSH or
+by the release program, `scripts/deploy/release-agent.sh`, when he presses Release on Settings ›
+Release. It builds a commit on `main`, never a branch, backs up before it migrates, and never
+happens on a merge. Dev flow merges cards unattended, so a merge is not a decision anyone made to
+put that code in front of real data; keeping the release a separate step makes the running copy
+always one the owner chose, and lets a bad merge be fixed on `main` before it reaches the data.
+The page asks the release program through a folder shared with the core alone, never a port, a key
+or SSH, so whoever gets into a container can at most ask for the newest `main` or the previous
+release again; the program is a LaunchAgent on the Mac mini, apart from Dev flow, see "Releasing
+from a page" in `infra/hosted/README.md`. Both scripts sit under `scripts/`, which waits for the
+owner by the project's `wait_paths` in Dev flow, so what releases changes only by the owner's hand
+too, see "What waits for the owner" in `agent-workflow.md`. How it fails safe and when it rolls back is "Releasing" in `infra/hosted/README.md`.
 
 ---
 

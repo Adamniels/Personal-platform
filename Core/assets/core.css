@@ -1050,3 +1050,345 @@ a.worker-row:hover {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* A settings row with a line under its name, saying what its page is for:
+   the name at weight 500, the line in caption style. */
+.settings-rows .row-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-rows .row-words .hint {
+  color: var(--text-2);
+}
+
+/* Settings › Release: its cards in a row, wrapping, so they stack on phone.
+   What runs and the last release are narrow; what is new takes the most. */
+.release {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.release > .card {
+  flex: 1 1 300px;
+}
+
+.release > .card[aria-labelledby="new-title"] {
+  flex: 999 1 420px;
+}
+
+/* A short list of a label and its value: plain rows 36px high with a line
+   under each, the label in --text-2 and the value in the mono font. */
+.release .facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.release .facts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 36px;
+  border-bottom: 1px solid var(--border);
+}
+
+.release .facts dt {
+  color: var(--text-2);
+}
+
+.release .facts dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.release :is(.commit, time) {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: var(--text-mono-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.release .unknown {
+  color: var(--text-3);
+}
+
+/* Each merge since what runs: an inset row, its subject at weight 500, its
+   commit in mono under it. */
+:is(.release, .release-dialog) .merges {
+  display: flex;
+  flex-direction: column;
+  gap: var(--inset-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:is(.release, .release-dialog) .merge {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--row-h);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+:is(.release, .release-dialog) .merge .subject {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+:is(.release, .release-dialog) .merge .commit {
+  color: var(--text-2);
+}
+
+.release .release-message {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: var(--text-mono-line);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.release-checked {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-2);
+}
+
+.release-checked time {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+}
+
+/* The done and needs you status labels, for a release that released and
+   one rolled back. */
+.status.done {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.status.needs-you {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* Release and "Release … again", each its card's action, last. Release is
+   the page's one primary button, though it opens a dialog rather than
+   sending a form. */
+.release .release-action {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.page button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 1px solid var(--accent-border);
+  font-weight: 600;
+}
+
+.page button.primary:hover {
+  background: var(--accent);
+}
+
+/* What a refused asking says, above the cards. */
+.page > .release-refused {
+  margin: 0 0 var(--space-4);
+}
+
+/* The release dialogs, the "Dialog" of design/DESIGN.md, as design/ui's:
+   the browser's modal dialog in the top layer, at most 480px, a floating
+   layer so it has --shadow-2, and on phone a full width sheet on the bottom
+   edge. The padding is on the form, so only a click on the backdrop targets
+   the dialog itself. */
+.release-dialog {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-2);
+}
+
+.release-dialog::backdrop {
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.release-dialog .dialog-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-6);
+}
+
+.release-dialog h2 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-h2-size);
+  line-height: var(--text-h2-line);
+  font-weight: 600;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+/* The commit in the title keeps its own case, in mono, so it reads as the
+   commit it is: capitals would make it another one. */
+.release-dialog h2 .commit {
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  font-weight: 500;
+  text-transform: none;
+}
+
+.release-dialog .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  color: var(--text-2);
+}
+
+.release-dialog .dialog-body p {
+  margin: 0;
+}
+
+/* Many merges scroll inside the dialog, so its buttons stay in view. */
+.release-dialog .merges {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.release-dialog .merge .commit {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: var(--text-mono-line);
+}
+
+.release-dialog .dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.page button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 639.98px) {
+  .release-dialog {
+    max-width: 100%;
+    max-height: 100%;
+    margin: auto 0 0;
+    border-bottom-width: 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+}
+
+/* The last release while it runs, or with a log to show, takes a row of its
+   own under the others, so its steps and log have the page's width. */
+.release > .card.release-last.wide {
+  flex: 1 1 100%;
+}
+
+/* A release's steps, in their order: plain rows, the current one with the
+   fill and its Running label on the right, as a list with one current row
+   is drawn in design/DESIGN.md. */
+.release .release-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--inset-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.release .release-step {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+}
+
+.release .release-step .step-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.release .release-step.current {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.release .release-step .status {
+  flex: none;
+}
+
+.release .release-outcome,
+.release .release-todo {
+  margin: 0;
+}
+
+.release .release-todo {
+  font-weight: 500;
+}
+
+.release .release-restarting {
+  margin: 0;
+  color: var(--info);
+  font-weight: 500;
+}
+
+.release .release-reload {
+  margin: 0;
+  color: var(--text-2);
+}
+
+/* The release's output under "Technical details": the browser's own
+   disclosure, the log in mono on the inset fill, wrapping so it never
+   scrolls the page sideways, and at most 24rem high. */
+.release .release-log summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.release .release-log pre {
+  box-sizing: border-box;
+  max-height: 24rem;
+  margin: var(--space-3) 0 0;
+  padding: 8px 12px;
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: var(--text-mono-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* As the program wrote it: the mono font would draw ==> as an arrow. */
+  font-variant-ligatures: none;
+}
+
+.release [hidden] {
+  display: none !important;
+}

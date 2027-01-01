@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+
+{% block title %}Release{% endblock %}
+
+{#- Under Settings, which the menu marks, with the path back to it. #}
+{% block nav %}<platform-nav current="settings"></platform-nav>{% endblock %}
+
+{#- A commit: its first 12 characters in mono, the whole one in its title. #}
+{%- macro commit(shown) -%}
+<code class="commit" title="{{ shown.full }}">{{ shown.short }}</code>
+{%- endmacro %}
+
+{#- A time: how long ago, the exact time in UTC in its title. #}
+{%- macro when(at) -%}
+<time datetime="{{ at.datetime }}" title="{{ at.title }}">{{ at.ago }}</time>
+{%- endmacro %}
+
+{#- The release dialogs' script, only where a dialog is offered, and the
+    follower's, only while a release runs or a request waits. #}
+{% block scripts %}
+  {%- if release.is_some() || again.is_some() %}
+  <script src="/assets/release.js" defer></script>
+  {%- endif %}
+  {%- if busy %}
+  <script src="/assets/release-follow.js" defer></script>
+  {%- endif %}{% endblock %}
+
+{#- The current password in a dialog, `id` naming it. Never filled in again:
+    a refused password comes back with the field empty. #}
+{%- macro password_field(id) -%}
+<div class="field">
+  <label>
+    Current password
+    <input name="current_password" type="password" required autocomplete="current-password" autofocus
+      {%- if self.error_in(id).is_some() %} aria-invalid="true" aria-describedby="current_password-error"{% endif %}>
+  </label>
+  {%- if let Some(message) = self.error_in(id) %}
+  <p class="error" id="current_password-error" role="alert">Error: {{ message }}</p>
+  {%- endif %}
+</div>
+{%- endmacro %}
+
+{% block content %}
+{%- let here = "Release" %}
+{% include "settings_path.html" %}
+<h1>Release</h1>
+
+{%- if asked %}
+<p class="notice" role="status">{{ crate::release_page::ASKED }}</p>
+{%- endif %}
+{%- if let Some(message) = refused %}
+<p class="error release-refused" role="alert">Error: {{ message }}</p>
+{%- endif %}
+
+{%- if not_set_up %}
+<section class="card release-empty" aria-label="Release">
+  <p>{{ crate::release_page::NOT_SET_UP }}</p>
+</section>
+{%- else if let Some(view) = view %}
+<div class="release">
+<section class="card" aria-labelledby="running-title">
+  <header><h2 id="running-title">Running</h2></header>
+  <dl class="facts">
+    <div><dt>Commit</dt><dd>{% if let Some(c) = view.running %}{% call commit(c) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+    <div><dt>Released</dt><dd>{% if let Some(at) = view.released %}{% call when(at) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+    <div><dt>Previous</dt><dd>{% if let Some(c) = view.previous %}{% call commit(c) %}{% endcall %}{% else %}<span class="unknown">none</span>{% endif %}</dd></div>
+  </dl>
+  {%- if let Some(c) = again %}
+  <p class="release-action"><button type="button" data-dialog="again-dialog">Release {{ c.short }} again</button></p>
+  {%- endif %}
+</section>
+
+<section class="card" aria-labelledby="new-title">
+  <header><h2 id="new-title">New on main</h2>
+    {%- if !view.merges.is_empty() %}<span class="badge">{{ view.merges.len() }} {% if view.merges.len() == 1 %}merge{% else %}merges{% endif %}</span>{% endif %}</header>
+  <dl class="facts">
+    <div><dt>Newest</dt><dd>{% if let Some(c) = view.main %}{% call commit(c) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+  </dl>
+  {%- if !view.merges.is_empty() %}
+  <ul class="merges">
+    {%- for merge in view.merges %}
+    <li class="merge"><span class="subject">{{ merge.subject }}</span>{% call commit(merge.commit) %}{% endcall %}</li>
+    {%- endfor %}
+  </ul>
+  {%- else if view.running_known %}
+  <p class="muted">{{ crate::release_page::NOTHING_NEW }}</p>
+  {%- else %}
+  <p class="muted">What runs is {{ crate::release_page::NOT_KNOWN }}, so what is new is too.</p>
+  {%- endif %}
+  {%- if busy %}
+  <p class="muted">{{ crate::release_page::BUSY }}</p>
+  {%- else if release.is_some() %}
+  <p class="release-action"><button type="button" class="primary" data-dialog="release-dialog">Release</button></p>
+  {%- endif %}
+</section>
+
+{#- The last release. While one runs or a request waits, `data-follow`
+    has /assets/release-follow.js ask how it goes, see "The release page"
+    in docs/core-architecture.md. #}
+<section class="card release-last{% if let Some(last) = view.last %}{% if last.log.is_some() || last.running %} wide{% endif %}{% endif %}" aria-labelledby="last-title"
+  {%- if busy %} data-follow data-started="{% if let Some(last) = view.last %}{{ last.started_as_written }}{% endif %}"{% endif %}>
+  {%- if let Some(last) = view.last %}
+  <header><h2 id="last-title">Last release</h2><span class="status {{ last.look }}">{{ last.word }}</span></header>
+  <dl class="facts">
+    <div><dt>Commit</dt><dd>{% if let Some(c) = last.commit %}{% call commit(c) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+    <div><dt>Started</dt><dd>{% if let Some(at) = last.started %}{% call when(at) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+    {%- if !last.running %}
+    <div><dt>Ended</dt><dd>{% if let Some(at) = last.ended %}{% call when(at) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+    {%- endif %}
+  </dl>
+  {%- if last.running %}
+  <ol class="release-steps" aria-label="Steps">
+    {%- for step in last.steps %}
+    {%- if loop.last %}
+    <li class="release-step current" aria-current="step"><span class="step-title">{{ step }}</span><span class="status running">Running</span></li>
+    {%- else %}
+    <li class="release-step"><span class="step-title">{{ step }}</span></li>
+    {%- endif %}
+    {%- endfor %}
+  </ol>
+  {%- endif %}
+  {%- if let Some(outcome) = last.outcome %}
+  <p class="release-outcome">{{ outcome.before }}{% if let Some(c) = outcome.commit %}{% call commit(c) %}{% endcall %}{% else %}{{ outcome.without }}{% endif %}{{ outcome.after }}</p>
+  {%- endif %}
+  {%- if let Some(message) = last.message %}
+  <p class="release-message">{{ message }}</p>
+  {%- endif %}
+  {%- if last.read_releasing %}
+  <p class="release-todo">{{ crate::release_page::READ_RELEASING }}</p>
+  {%- endif %}
+  {%- else %}
+  <header><h2 id="last-title">Last release</h2></header>
+  <p class="muted">{{ crate::release_page::NO_RELEASE_YET }}</p>
+  {%- endif %}
+  {%- if busy %}
+  <p class="release-restarting" role="status" hidden>{{ crate::release_page::RESTARTING }}</p>
+  <p class="release-reload">This shows the release as it was when the page was opened. <a href="/settings/release">Reload</a></p>
+  {%- endif %}
+  {%- if let Some(last) = view.last %}{% if let Some(log) = last.log %}
+  <details class="release-log">
+    <summary>Technical details</summary>
+    <pre>{{ log }}</pre>
+  </details>
+  {%- endif %}{% endif %}
+</section>
+</div>
+<p class="release-checked">Main last checked {% if let Some(at) = view.checked %}{% call when(at) %}{% endcall %}{% else %}at a time {{ crate::release_page::NOT_KNOWN }}{% endif %}</p>
+
+{#- The dialogs, the native modal dialog opened by /assets/release.js. A
+    refused password opens its dialog again with the page, `data-open`. #}
+{%- if let Some(c) = release %}
+<dialog id="release-dialog"{% if self.is_open("release") %} data-open{% endif %} class="release-dialog" aria-labelledby="release-dialog-title">
+  <form method="post" action="/settings/release" class="dialog-content">
+    <h2 id="release-dialog-title">Release <code class="commit">{{ c.short }}</code>?</h2>
+    <div class="dialog-body">
+      {%- if !view.merges.is_empty() %}
+      <p>It brings {{ view.merges.len() }} {% if view.merges.len() == 1 %}merge{% else %}merges{% endif %}:</p>
+      <ul class="merges">
+        {%- for merge in view.merges %}
+        <li class="merge"><span class="subject">{{ merge.subject }}</span>{% call commit(merge.commit) %}{% endcall %}</li>
+        {%- endfor %}
+      </ul>
+      {%- endif %}
+      <p>A backup is taken before anything changes.</p>
+    </div>
+    <input type="hidden" name="commit" value="{{ c.full }}">
+    {% call password_field("release") %}{% endcall %}
+    <div class="dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit">Release</button></div>
+  </form>
+</dialog>
+{%- endif %}
+{%- if let Some(c) = again %}
+<dialog id="again-dialog"{% if self.is_open("again") %} data-open{% endif %} class="release-dialog" aria-labelledby="again-dialog-title">
+  <form method="post" action="/settings/release" class="dialog-content">
+    <h2 id="again-dialog-title">Release <code class="commit">{{ c.short }}</code> again?</h2>
+    <div class="dialog-body">
+      <p>This puts the previous version back. A migration since it is not undone, so the release may refuse.</p>
+    </div>
+    <input type="hidden" name="commit" value="{{ c.full }}">
+    {% call password_field("again") %}{% endcall %}
+    <div class="dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit">Release again</button></div>
+  </form>
+</dialog>
+{%- endif %}
+{%- else %}
+<section class="card release-empty" aria-label="Release">
+  <p>{{ crate::release_page::NOTHING_YET }}</p>
+</section>
+{%- endif %}
+{% endblock %}
