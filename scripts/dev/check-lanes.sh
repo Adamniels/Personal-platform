@@ -18,25 +18,34 @@
 #   lanes_peak_start <file>                samples the memory the worker uses into the file, once a
 #                                          second, for a step run outside the lanes, as the setup
 #   lanes_peak_stop <file>                 ends the file's sampler, leaving its highest in the file
-#   lanes_peak_note <file>                 ", peak <n> GiB" of the file for a summary line, or nothing
+#   lanes_peak_note <file>                 ", peak <n> GiB, <m> with files" of the file for a summary
+#                                          line, ", peak <m> GiB" without memory.stat, or nothing
 #
 # While the lanes run, a line is printed as each area starts and ends, and an area's own output,
 # stdout and stderr, under its heading "=== <name>" when it passes, or after both lanes ended when
 # it fails, so the failures come last, where the kept tail of the output has them. Then lanes_run
-# sets lanes_summary, "ok <name> (<seconds>s, peak <n> GiB)" or "FAIL <name> (<seconds>s, peak <n>
-# GiB)" for each area in the order queued, then "peak of the check: <n> GiB", the highest of them
-# and of any step measured before in the same shell, as the check's setup; the peaks are left out
-# where the worker has no cgroup file, so on a laptop the lines are as they were. Lane 0 runs
-# first, whether lanes 1 and 2 then run at once or in turn, and its failure stops neither: every
-# area still runs. In turn, lane 1 runs whole, then lane 2. An area runs with stdin from /dev/null.
+# sets lanes_summary, "ok <name> (<seconds>s, peak <n> GiB, <m> with files)" or "FAIL <name>
+# (<seconds>s, peak <n> GiB, <m> with files)" for each area in the order queued, then "peak of the
+# check: <n> GiB, <m> with files", the highest of them and of any step measured before in the same
+# shell, as the check's setup; the peaks are left out where the worker has no cgroup file, so on a
+# laptop the lines are as they were. Lane 0 runs first, whether lanes 1 and 2 then run at once or
+# in turn, and its failure stops neither: every area still runs. In turn, lane 1 runs whole, then
+# lane 2. An area runs with stdin from /dev/null.
 #
-# The peak is what the whole worker used at its highest while the area ran: its cgroup's
-# memory.current (v2) or memory/memory.usage_in_bytes (v1), under LANES_CGROUP, read when the area
-# starts, once a second while it runs and when it ends, the highest kept, in GiB with one decimal.
-# It is not the area's own processes alone: the agent's memory and whatever else the worker holds,
-# Postgres among it, count too. In turn that is close to the area's own; with the lanes at once it
-# is both lanes together, so two areas side by side show each other's memory. It counts the page
-# cache the cgroup is charged for, as the limit does. A spike shorter than a second can be missed.
+# The peak is two numbers, each the highest the worker's cgroup used while the area ran, under
+# LANES_CGROUP, read when the area starts, once a second while it runs and when it ends, in GiB with
+# one decimal. The first, <n>, is what its processes needed: anon and shmem in memory.stat (v2), or
+# total_rss and total_shmem in memory/memory.stat (v1). shmem counts since Postgres' shared buffers
+# are there and cannot be given back; file already holds shmem, so it is not added from there. The
+# second, <m> "with files", is the whole, memory.current (v2) or memory/memory.usage_in_bytes (v1),
+# which counts the page cache too, the files the kernel keeps in memory and gives back when
+# something else needs the room, as the limit does: it shows whether the limit was reached, while
+# the first says what the work needed, from which the memory per worker can be chosen. Each keeps
+# its own highest, so the two need not have been seen at once. Without memory.stat only the whole
+# is said, "peak <m> GiB", as before. Neither is the area's own processes alone: the agent's memory
+# and whatever else the worker holds, Postgres among it, count too. In turn that is close to the
+# area's own; with the lanes at once it is both lanes together, so two areas side by side show each
+# other's memory. A spike shorter than a second can be missed.
 # It is not memory.peak, which counts from the container's start and cannot be reset for each area
 # on every kernel the workers run. The sampler ends with its area, failed or not, and lanes_stop
 # ends it with the lanes; it ends by itself, too, within a second of the shell that started it.
@@ -70,7 +79,7 @@ LANES_MIN_MEMORY="${LANES_MIN_MEMORY:-12884901888}"
 LANES_AT_ONCE="${LANES_AT_ONCE:-0}"
 
 lanes_queue=() lanes_of=() lanes_names=() lanes_pids=() lanes_summary="" lanes_dir="" lanes_turn=0
-lanes_peak="" lanes_samplers="${TMPDIR:-/tmp}/check-lanes-samplers.$$"
+lanes_peak="" lanes_peak_procs="" lanes_samplers="${TMPDIR:-/tmp}/check-lanes-samplers.$$"
 
 lane_area() {
   local lane="$1" name="$2"
@@ -180,34 +189,48 @@ lanes_run() {
   done
   # The check's peak, the highest of every area's and of what was measured before in this shell, as
   # the setup, last.
-  [ -z "$lanes_peak" ] || lanes_summary="${lanes_summary}peak of the check: $(lanes_gib "$lanes_peak")"$'\n'
+  [ -z "$lanes_peak" ] || lanes_summary="${lanes_summary}peak of the check: $(lanes_peak_say "$lanes_peak" "$lanes_peak_procs")"$'\n'
   rm -rf "$lanes_dir"
   rmdir "$lanes_samplers" 2> /dev/null
   return "$status"
 }
 
 # --- The peak ----------------------------------------------------------------------------------
-# lanes_used: the bytes the worker's cgroup uses now, memory.current (v2) or
-# memory/memory.usage_in_bytes (v1) under LANES_CGROUP; fails when there is neither.
+# lanes_used: "<whole> [<processes>]", the bytes the worker's cgroup uses now, memory.current (v2)
+# or memory/memory.usage_in_bytes (v1) under LANES_CGROUP, then those its processes use, anon and
+# shmem in memory.stat (v2) or total_rss and total_shmem in memory/memory.stat (v1), the page cache
+# left out, when that file says them; fails when there is no whole.
 lanes_used() {
-  local f v
+  local f v stat anon shmem procs
   for f in "$LANES_CGROUP/memory.current" "$LANES_CGROUP/memory/memory.usage_in_bytes"; do
     [ -r "$f" ] || continue
     read -r v < "$f" 2> /dev/null || continue
     case "$v" in '' | *[!0-9]*) continue ;; esac
-    echo "$v"
+    if [ "${f##*/}" = memory.current ]; then
+      stat="$LANES_CGROUP/memory.stat" anon=anon shmem=shmem
+    else
+      stat="$LANES_CGROUP/memory/memory.stat" anon=total_rss shmem=total_shmem
+    fi
+    procs="$(awk -v a="$anon" -v s="$shmem" '
+      $1 == a && $2 ~ /^[0-9]+$/ { n = $2; seen = 1 } $1 == s && $2 ~ /^[0-9]+$/ { m = $2 }
+      END { if (seen) printf "%.0f", n + m }' "$stat" 2> /dev/null)"
+    echo "$v${procs:+ $procs}"
     return 0
   done
   return 1
 }
 
-# lanes_peak_keep <file>: the file holds the higher of what it held and the memory used now.
+# lanes_peak_keep <file>: the file holds "<whole> [<processes>]", each the higher of what it held
+# and what is used now, so the two highest need not be seen at once.
 lanes_peak_keep() {
-  local now old=0
-  now="$(lanes_used)" || return 0
-  [ -r "$1" ] && read -r old < "$1"
-  [ "$now" -gt "${old:-0}" ] || return 0
-  echo "$now" > "$1.new" && mv -f "$1.new" "$1"
+  local now procs old=0 oldp="" new newp
+  read -r now procs <<< "$(lanes_used)" && [ -n "$now" ] || return 0
+  [ -r "$1" ] && read -r old oldp < "$1"
+  new="$now" newp="$oldp"
+  [ "${old:-0}" -gt "$new" ] && new="$old"
+  if [ -n "$procs" ] && { [ -z "$oldp" ] || [ "$procs" -gt "$oldp" ]; }; then newp="$procs"; fi
+  [ "$new" != "${old:-0}" ] || [ "$newp" != "$oldp" ] || return 0
+  echo "$new${newp:+ $newp}" > "$1.new" && mv -f "$1.new" "$1"
 }
 
 # lanes_peak_start <file>: samples the memory used into the file once a second until
@@ -253,21 +276,36 @@ lanes_peak_stop() {
   lanes_peak_raise "$1"
 }
 
-# lanes_peak_raise <file>: lanes_peak, the highest measured in this shell, raised to the file's.
+# lanes_peak_raise <file>: lanes_peak and lanes_peak_procs, the highest whole and processes'
+# memory measured in this shell, each raised to the file's.
 lanes_peak_raise() {
-  local peak
-  [ -r "$1" ] && read -r peak < "$1" && [ -n "$peak" ] || return 0
+  local peak procs
+  [ -r "$1" ] && read -r peak procs < "$1" && [ -n "$peak" ] || return 0
   if [ -z "$lanes_peak" ] || [ "$peak" -gt "$lanes_peak" ]; then lanes_peak="$peak"; fi
+  if [ -n "$procs" ] && { [ -z "$lanes_peak_procs" ] || [ "$procs" -gt "$lanes_peak_procs" ]; }; then
+    lanes_peak_procs="$procs"
+  fi
 }
 
 # lanes_gib <bytes>: in GiB with one decimal.
 lanes_gib() { awk -v b="$1" 'BEGIN { printf "%.1f GiB", b / 1073741824 }'; }
 
-# lanes_peak_note <file>: ", peak <GiB>" for a summary line, or nothing when no peak was measured.
+# lanes_peak_say <whole> [<processes>]: "<processes> GiB, <whole> with files", or "<whole> GiB"
+# without the processes'.
+lanes_peak_say() {
+  if [ -n "${2:-}" ]; then
+    awk -v p="$2" -v w="$1" 'BEGIN { printf "%.1f GiB, %.1f with files", p / 1073741824, w / 1073741824 }'
+  else
+    lanes_gib "$1"
+  fi
+}
+
+# lanes_peak_note <file>: ", peak <GiB>[, <GiB> with files]" for a summary line, or nothing when no
+# peak was measured.
 lanes_peak_note() {
-  local peak
-  [ -r "$1" ] && read -r peak < "$1" && [ -n "$peak" ] || return 0
-  printf ', peak %s' "$(lanes_gib "$peak")"
+  local peak procs
+  [ -r "$1" ] && read -r peak procs < "$1" && [ -n "$peak" ] || return 0
+  printf ', peak %s' "$(lanes_peak_say "$peak" "$procs")"
 }
 
 # lanes_tree <pid>: the pid and every process under it, parents first.
