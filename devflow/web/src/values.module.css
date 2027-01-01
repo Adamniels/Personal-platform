@@ -61,3 +61,10 @@
 .valueActions .remove:hover:not(:disabled) {
 	color: var(--danger);
 }
+
+/* What holds the focus for a moment while a value's form closes, until the
+ * button that opened it is back: not something the person pressed, so it
+ * shows no ring, as a page's title does. */
+.holder:focus {
+	outline: none;
+}

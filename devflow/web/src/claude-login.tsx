@@ -10,6 +10,7 @@ import { ApiError, type GetAnswer } from "./api/client";
 import styles from "./claude-login.module.css";
 import { Connection } from "./connection";
 import line from "./connection.module.css";
+import { useFocusBack } from "./focus-back";
 import { KeyIcon } from "./icons";
 
 export type ClaudeLoginStatus = GetAnswer<"/claude-login">;
@@ -46,6 +47,7 @@ export function ClaudeLogin({
 	const [invalid, setInvalid] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [confirming, setConfirming] = useState(false);
+	const [opener, giveBack] = useFocusBack();
 
 	useEffect(() => {
 		let current = true;
@@ -71,6 +73,7 @@ export function ClaudeLogin({
 			setStatus(await saveLogin(token));
 			setInvalid(false);
 			setError(null);
+			giveBack();
 			setOpen(false);
 		} catch (refused) {
 			const notAToken =
@@ -84,6 +87,7 @@ export function ClaudeLogin({
 	};
 
 	const close = () => {
+		giveBack();
 		setOpen(false);
 		setToken("");
 		setInvalid(false);
@@ -94,6 +98,7 @@ export function ClaudeLogin({
 			await removeLogin();
 			setStatus({ set: false, given_at: null, renew_by: null, state: "none" });
 			setError(null);
+			giveBack();
 			setOpen(false);
 		} catch {
 			setError(NOT_REMOVED);
@@ -113,6 +118,7 @@ export function ClaudeLogin({
 				action={
 					<Button
 						kind="ghost"
+						ref={opener}
 						aria-expanded={open}
 						onClick={() => setOpen(true)}
 					>
@@ -234,6 +240,7 @@ export function ApiKey({ loadKey, saveKey, removeKey }: ApiKeyApi) {
 	const [invalid, setInvalid] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [confirming, setConfirming] = useState(false);
+	const [opener, giveBack] = useFocusBack();
 
 	useEffect(() => {
 		let current = true;
@@ -259,6 +266,7 @@ export function ApiKey({ loadKey, saveKey, removeKey }: ApiKeyApi) {
 			setStatus(await saveKey(key));
 			setInvalid(false);
 			setError(null);
+			giveBack();
 			setOpen(false);
 		} catch (refused) {
 			const notAKey =
@@ -272,6 +280,7 @@ export function ApiKey({ loadKey, saveKey, removeKey }: ApiKeyApi) {
 	};
 
 	const close = () => {
+		giveBack();
 		setOpen(false);
 		setKey("");
 		setInvalid(false);
@@ -282,6 +291,7 @@ export function ApiKey({ loadKey, saveKey, removeKey }: ApiKeyApi) {
 			await removeKey();
 			setStatus({ set: false, given_at: null });
 			setError(null);
+			giveBack();
 			setOpen(false);
 		} catch (refused) {
 			// A key in use is refused with the projects that run on it.
@@ -316,6 +326,7 @@ export function ApiKey({ loadKey, saveKey, removeKey }: ApiKeyApi) {
 				action={
 					<Button
 						kind="ghost"
+						ref={opener}
 						aria-expanded={open}
 						onClick={() => setOpen(true)}
 					>

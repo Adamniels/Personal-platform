@@ -353,8 +353,14 @@ or a `request` waits. Each asks in a dialog what it releases, the merges it brin
 migration since the previous one is not undone, and for the owner's current password. The core
 then checks, with `available` read again, that the commit is the newest `main` or the previous
 release and not what runs, and that nothing runs or waits, writes `request` as
-`release <commit>` by renaming `.tmp.request.<random>`, and says "Release asked for. It starts
-within a minute.": the program takes it at its next start, by `WatchPaths` or the 60 seconds.
+`release <commit>` by hard linking `.tmp.request.<random>` to it, and says "Release asked for. It
+starts within a minute.": the program takes it at its next start, by `WatchPaths` or the 60
+seconds. A link fails when anything is at the path, so a request never replaces one that waits:
+of two presses at once one is written and the other answered as while a release runs. The core
+also counts the request it wrote as waiting after the program has taken it, until `status` has
+another `started` or two minutes have passed, so nothing more is offered in the moment between.
+The link needs the folder's filesystem to take hard links; where it refuses them every press
+says the core could not write in the folder.
 An agent token never reaches the page or its `POST`, at any level. See "The release page" in
 `Core/docs/core-architecture.md` for each check and what it answers.
 

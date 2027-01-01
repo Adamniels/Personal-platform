@@ -438,8 +438,10 @@ async fn requested(dir: &Path) -> bool {
 
 /// Asks the program for a release of `commit`: `request` in `dir`, as
 /// `release <commit>` and a newline, written to a temporary file there,
-/// `.tmp.request.<random>`, and renamed into place, so the program never
-/// reads half of it. The temporary file is removed when the rename fails.
+/// `.tmp.request.<random>`, synced, and hard linked to `request`, so the
+/// program never reads half of it, and a request that waits is never
+/// replaced: the link fails, as `AlreadyExists`, when anything is at the
+/// path. The temporary file is removed whether the link is made or not.
 pub async fn write_request(dir: &Path, commit: &Commit) -> std::io::Result<()> {
     use tokio::io::AsyncWriteExt;
     let temporary = dir.join(format!(".tmp.{REQUEST}.{}", uuid::Uuid::now_v7().simple()));
@@ -452,11 +454,15 @@ pub async fn write_request(dir: &Path, commit: &Commit) -> std::io::Result<()> {
         file.write_all(format!("release {}\n", commit.as_str()).as_bytes())
             .await?;
         file.sync_all().await?;
-        tokio::fs::rename(&temporary, dir.join(REQUEST)).await
+        tokio::fs::hard_link(&temporary, dir.join(REQUEST)).await
     }
     .await;
-    if written.is_err() {
-        let _ = tokio::fs::remove_file(&temporary).await;
+    // Once linked, `request` holds the file and the temporary name is only
+    // left over: a failure to remove it is logged, the request still made.
+    if let Err(err) = tokio::fs::remove_file(&temporary).await
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("could not remove {}: {err}", temporary.display());
     }
     written
 }

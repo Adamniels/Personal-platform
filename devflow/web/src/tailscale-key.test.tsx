@@ -161,3 +161,70 @@ describe("the Tailscale key, a line of Connections for trying features", () => {
 		expect(within(line).getByRole("alert").textContent).toBe(SECRET_NOT_SAVED);
 	});
 });
+
+/** Types the secret in its field, which has the focus, and presses Enter
+ * there. jsdom does not submit a form on Enter by itself, so the key goes
+ * down and the form is submitted, as a browser does. */
+async function enterKey(line: HTMLElement) {
+	const field = within(line).getByLabelText("OAuth client secret");
+	field.focus();
+	fireEvent.change(field, { target: { value: SECRET } });
+	fireEvent.keyDown(field, { key: "Enter" });
+	await act(async () => {
+		fireEvent.submit(field.closest("form") as HTMLFormElement);
+	});
+}
+
+/** Neither a password field nor the body has the focus. */
+function focusIsKept() {
+	expect(document.activeElement).not.toBe(document.body);
+	expect(document.activeElement?.getAttribute("type")).not.toBe("password");
+}
+
+describe("closing the key's form gives the focus back to its button", () => {
+	test("a saved Tailscale key gives the focus back to its button", async () => {
+		renderKey({ set: false, given_at: null });
+		const line = await screen.findByRole("article", { name: NAME });
+		fireEvent.click(within(line).getByRole("button", { name: "Give a key" }));
+		await enterKey(line);
+		expect(within(line).queryByLabelText("OAuth client secret")).toBeNull();
+		expect(document.activeElement).toBe(
+			within(line).getByRole("button", { name: "Replace" }),
+		);
+		focusIsKept();
+	});
+
+	test("a cancelled Tailscale key gives the focus back to its button", async () => {
+		renderKey({ set: false, given_at: null });
+		const line = await screen.findByRole("article", { name: NAME });
+		fireEvent.click(within(line).getByRole("button", { name: "Give a key" }));
+		within(line).getByLabelText("OAuth client secret").focus();
+		fireEvent.click(within(line).getByRole("button", { name: "Cancel" }));
+		expect(within(line).queryByLabelText("OAuth client secret")).toBeNull();
+		expect(document.activeElement).toBe(
+			within(line).getByRole("button", { name: "Give a key" }),
+		);
+		focusIsKept();
+	});
+
+	test("a removed Tailscale key gives the focus back to its button", async () => {
+		renderKey({ set: true, given_at: GIVEN });
+		const line = await screen.findByRole("article", { name: NAME });
+		fireEvent.click(within(line).getByRole("button", { name: "Replace" }));
+		fireEvent.click(within(line).getByRole("button", { name: "Remove" }));
+		const dialog = screen.getByRole("dialog", {
+			name: "Remove the Tailscale key?",
+		});
+		await act(async () => {
+			fireEvent.click(
+				within(dialog).getByRole("button", { name: "Remove the key" }),
+			);
+		});
+		await waitFor(() => expect(within(line).getByText("Not set")).toBeTruthy());
+		expect(within(line).queryByLabelText("OAuth client secret")).toBeNull();
+		expect(document.activeElement).toBe(
+			within(line).getByRole("button", { name: "Give a key" }),
+		);
+		focusIsKept();
+	});
+});

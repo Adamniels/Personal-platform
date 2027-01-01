@@ -9,6 +9,7 @@ import { ApiError, type GetAnswer } from "./api/client";
 import styles from "./claude-login.module.css";
 import { Connection } from "./connection";
 import line from "./connection.module.css";
+import { useFocusBack } from "./focus-back";
 import { NetworkIcon } from "./icons";
 
 export type TailscaleKeyStatus = GetAnswer<"/tailscale-key">;
@@ -46,6 +47,7 @@ export function TailscaleKey({
 	const [invalid, setInvalid] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [confirming, setConfirming] = useState(false);
+	const [opener, giveBack] = useFocusBack();
 
 	useEffect(() => {
 		let current = true;
@@ -71,6 +73,7 @@ export function TailscaleKey({
 			setStatus(await saveTailscale(key));
 			setInvalid(false);
 			setError(null);
+			giveBack();
 			setOpen(false);
 		} catch (refused) {
 			const notASecret =
@@ -84,6 +87,7 @@ export function TailscaleKey({
 	};
 
 	const close = () => {
+		giveBack();
 		setOpen(false);
 		setKey("");
 		setInvalid(false);
@@ -94,6 +98,7 @@ export function TailscaleKey({
 			await removeTailscale();
 			setStatus({ set: false, given_at: null });
 			setError(null);
+			giveBack();
 			setOpen(false);
 		} catch {
 			setError(SECRET_NOT_REMOVED);
@@ -121,6 +126,7 @@ export function TailscaleKey({
 				action={
 					<Button
 						kind="ghost"
+						ref={opener}
 						aria-expanded={open}
 						onClick={() => setOpen(true)}
 					>

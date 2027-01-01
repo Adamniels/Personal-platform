@@ -1,5 +1,6 @@
 import { ToastProvider } from "@platform/ui";
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -2932,6 +2933,83 @@ describe("a project's values", () => {
 			expect(within(values).queryAllByRole("listitem")).toHaveLength(0),
 		);
 		expect(document.body.innerHTML).not.toContain(VALUE);
+	});
+
+	test("a given value gives the focus back to its button", async () => {
+		renderPage({ setup: valuesDue, values: listed });
+		const values = await step();
+		const row = values.querySelector("li") as HTMLElement;
+		/** Neither a password field nor the body has the focus. */
+		const kept = (button: HTMLElement) => {
+			expect(document.activeElement).toBe(button);
+			expect(document.activeElement).not.toBe(document.body);
+			expect(document.activeElement?.getAttribute("type")).not.toBe("password");
+		};
+		/** Types in the field, which has the focus, and presses Enter there;
+		 * jsdom does not submit on Enter by itself, so the form is submitted
+		 * as a browser does. */
+		const enter = async (field: HTMLElement, typed: string) => {
+			field.focus();
+			fireEvent.change(field, { target: { value: typed } });
+			fireEvent.keyDown(field, { key: "Enter" });
+			await act(async () => {
+				fireEvent.submit(field.closest("form") as HTMLFormElement);
+			});
+		};
+
+		// A missing value's field has no button that opened it: once given,
+		// the focus goes to the Replace that takes its place.
+		await enter(
+			within(row).getByLabelText("The value of STRIPE_TEST_KEY"),
+			VALUE,
+		);
+		await waitFor(() =>
+			expect(
+				within(row).queryByLabelText("The value of STRIPE_TEST_KEY"),
+			).toBeNull(),
+		);
+		kept(within(row).getByRole("button", { name: "Replace" }));
+
+		// Replaced, then cancelled, each back on Replace.
+		fireEvent.click(within(row).getByRole("button", { name: "Replace" }));
+		await enter(
+			within(row).getByLabelText("The value of STRIPE_TEST_KEY"),
+			VALUE,
+		);
+		await waitFor(() =>
+			expect(
+				within(row).queryByLabelText("The value of STRIPE_TEST_KEY"),
+			).toBeNull(),
+		);
+		kept(within(row).getByRole("button", { name: "Replace" }));
+		fireEvent.click(within(row).getByRole("button", { name: "Replace" }));
+		within(row).getByLabelText("The value of STRIPE_TEST_KEY").focus();
+		fireEvent.click(within(row).getByRole("button", { name: "Cancel" }));
+		kept(within(row).getByRole("button", { name: "Replace" }));
+
+		// A value added, then the form cancelled, each back on "Add a value".
+		fireEvent.click(
+			within(values).getByRole("button", { name: "Add a value" }),
+		);
+		const form = within(values).getByRole("form", { name: "Add a value" });
+		fireEvent.change(within(form).getByLabelText("Its name"), {
+			target: { value: "DATABASE_URL" },
+		});
+		await enter(within(form).getByLabelText("The value"), VALUE);
+		await waitFor(() =>
+			expect(within(values).getByText("DATABASE_URL")).toBeTruthy(),
+		);
+		kept(within(values).getByRole("button", { name: "Add a value" }));
+		fireEvent.click(
+			within(values).getByRole("button", { name: "Add a value" }),
+		);
+		within(values).getByLabelText("The value").focus();
+		fireEvent.click(
+			within(
+				within(values).getByRole("form", { name: "Add a value" }),
+			).getByRole("button", { name: "Cancel" }),
+		);
+		kept(within(values).getByRole("button", { name: "Add a value" }));
 	});
 
 	test("the step waits for the setup run and the settings", async () => {
