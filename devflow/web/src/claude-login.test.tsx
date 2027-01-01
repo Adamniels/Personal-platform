@@ -433,3 +433,96 @@ describe("the API key, a third line of Connections", () => {
 		expect(within(line).getByText("Given")).toBeTruthy();
 	});
 });
+
+describe("closing a form gives the focus back to its button", () => {
+	test("a saved Claude login and API key give the focus back to their buttons", async () => {
+		const forms = [
+			{
+				name: "Claude login",
+				field: "Claude token",
+				give: "Give a token",
+				confirm: "Remove the login",
+				secret: TOKEN,
+				mount: () =>
+					render(
+						<ClaudeLogin
+							loadLogin={() => Promise.resolve(NONE)}
+							saveLogin={() => Promise.resolve(at("ok"))}
+							removeLogin={() => Promise.resolve()}
+						/>,
+					),
+			},
+			{
+				name: "Anthropic API key",
+				field: "API key",
+				give: "Give a key",
+				confirm: "Remove the key",
+				secret: "sk-ant-api03-dml0ZXN0LW9ubHktbm90LWEtcmVhbC1rZXk_AAAAAA",
+				mount: () =>
+					render(
+						<ApiKey
+							loadKey={() => Promise.resolve({ set: false, given_at: null })}
+							saveKey={() => Promise.resolve({ set: true, given_at: GIVEN })}
+							removeKey={() => Promise.resolve()}
+						/>,
+					),
+			},
+		];
+		for (const form of forms) {
+			form.mount();
+			const line = await screen.findByRole("article", { name: form.name });
+			const opened = (action: string) => {
+				fireEvent.click(within(line).getByRole("button", { name: action }));
+				const field = within(line).getByLabelText(form.field);
+				field.focus();
+				return field;
+			};
+			const kept = (action: string) => {
+				expect(within(line).queryByLabelText(form.field)).toBeNull();
+				expect(document.activeElement).toBe(
+					within(line).getByRole("button", { name: action }),
+				);
+				expect(document.activeElement).not.toBe(document.body);
+				expect(document.activeElement?.getAttribute("type")).not.toBe(
+					"password",
+				);
+			};
+
+			// Cancelled, before anything is given.
+			opened(form.give);
+			fireEvent.click(within(line).getByRole("button", { name: "Cancel" }));
+			kept(form.give);
+
+			// Saved with Enter in the field, which has the focus; jsdom does
+			// not submit on Enter by itself, so the form is submitted as a
+			// browser does.
+			const field = opened(form.give);
+			fireEvent.change(field, { target: { value: form.secret } });
+			fireEvent.keyDown(field, { key: "Enter" });
+			await act(async () => {
+				fireEvent.submit(field.closest("form") as HTMLFormElement);
+			});
+			kept("Replace");
+
+			// Cancelled once one is given.
+			opened("Replace");
+			fireEvent.click(within(line).getByRole("button", { name: "Cancel" }));
+			kept("Replace");
+
+			// Removed, behind its confirmation.
+			opened("Replace");
+			fireEvent.click(within(line).getByRole("button", { name: "Remove" }));
+			const dialog = screen.getByRole("dialog");
+			await act(async () => {
+				fireEvent.click(
+					within(dialog).getByRole("button", { name: form.confirm }),
+				);
+			});
+			await waitFor(() =>
+				expect(within(line).getByText("Not set")).toBeTruthy(),
+			);
+			kept(form.give);
+			cleanup();
+		}
+	});
+});
