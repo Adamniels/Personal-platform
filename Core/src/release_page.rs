@@ -1,4 +1,4 @@
-//! Settings › Release, `/settings/release`: what runs on the hosted copy,
+//! Settings › Release, `/settings/release`: wh runs on the hosted copy,
 //! what is new on `main` since, and how the last release went, from what the
 //! release program last wrote in the folder it shares with the core, read
 //! when the page is asked for; and Release, which asks the program for the
@@ -83,11 +83,38 @@ pub struct Last {
     /// The status label's look, a class of `.status`, and its word.
     pub look: &'static str,
     pub word: &'static str,
+    /// Whether it runs: then its steps, and the page follows it.
+    pub running: bool,
     pub commit: Option<Shown>,
     pub started: Option<LineTime>,
     pub ended: Option<LineTime>,
+    /// `status`'s `started` as written, which the follower compares with
+    /// what the status route answers, to tell another release from this one.
+    pub started_as_written: String,
     pub message: Option<String>,
+    /// How it ended, in words, the commit that runs in the middle.
+    pub outcome: Option<Outcome>,
+    /// Whether to read "Releasing" before releasing again: a failed release
+    /// that named a backup, which restoring may be the way back to.
+    pub read_releasing: bool,
+    /// `release.sh`'s steps, in their order, while it runs.
+    pub steps: Vec<String>,
+    /// The log's last lines, under "Technical details".
+    pub log: Option<String>,
 }
+
+/// A sentence that names a commit: what is before it, the commit, and what
+/// is after; without a commit, `without` in its place.
+pub struct Outcome {
+    pub before: &'static str,
+    pub commit: Option<Shown>,
+    pub without: &'static str,
+    pub after: &'static str,
+}
+
+pub const RESTARTING: &str = "The platform is restarting…";
+pub const READ_RELEASING: &str =
+    "Read 'Releasing' in infra/hosted/README.md before releasing again.";
 
 /// What the folder says, as the page shows it.
 pub struct View {
@@ -104,13 +131,13 @@ pub struct View {
 }
 
 /// The status label for a state: released as Done, running as Running,
-/// rolled back as Needs you and failed as Failed, in the design's looks,
-/// each with the state's own word.
+/// rolled back as Needs you and failed as Failed, the design's five
+/// statuses, each in its look and with its word.
 pub fn label(state: Option<State>) -> (&'static str, &'static str) {
     match state {
-        Some(State::Released) => ("done", "Released"),
+        Some(State::Released) => ("done", "Done"),
         Some(State::Running) => ("running", "Running"),
-        Some(State::RolledBack) => ("needs-you", "Rolled back"),
+        Some(State::RolledBack) => ("needs-you", "Needs you"),
         Some(State::Failed) => ("failed", "Failed"),
         Some(State::Idle) => ("idle", "Idle"),
         None => ("idle", "Not known"),
@@ -125,19 +152,59 @@ impl View {
         }
         let at = |at: Option<OffsetDateTime>| at.map(|at| LineTime::of(at, now));
         let available = folder.available.unwrap_or_default();
+        let log = folder.log;
         // No status, or idle, is no release from the page yet.
         let last = folder
             .status
             .filter(|status| status.state != Some(State::Idle))
             .map(|status| {
                 let (look, word) = label(status.state);
+                let running = status.state == Some(State::Running);
+                let outcome = match status.state {
+                    Some(State::Released) => Some(Outcome {
+                        before: "",
+                        commit: status.commit.as_ref().map(Shown::of),
+                        without: "The new version",
+                        after: " is running.",
+                    }),
+                    // What runs after a rollback is the release before.
+                    Some(State::RolledBack) => Some(Outcome {
+                        before: "The new version did not answer, so ",
+                        commit: available.running.as_ref().map(Shown::of),
+                        without: "the previous version",
+                        after: " is running again.",
+                    }),
+                    _ => None,
+                };
+                let log = log.as_ref();
+                // A failed release that named the backup it took, in its
+                // log or its message.
+                let read_releasing = status.state == Some(State::Failed)
+                    && (log.is_some_and(|log| log.names_backup)
+                        || status
+                            .message
+                            .as_deref()
+                            .is_some_and(|message| message.contains("the backup taken")));
                 Last {
                     look,
                     word,
+                    running,
                     commit: status.commit.as_ref().map(Shown::of),
                     started: at(status.started),
                     ended: at(status.ended),
-                    message: status.message,
+                    started_as_written: written(status.started).unwrap_or_default(),
+                    // Released says what runs, which is all its message says.
+                    message: status
+                        .message
+                        .filter(|_| status.state != Some(State::Released)),
+                    outcome,
+                    read_releasing,
+                    steps: if running {
+                        log.map(|log| log.steps.clone()).unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    },
+                    log: log.map(|log| log.tail.clone()).filter(|t| !t.is_empty()),
                 }
             });
         Some(View {
@@ -404,15 +471,14 @@ struct StatusAnswer {
 
 impl StatusAnswer {
     fn of(folder: Folder) -> StatusAnswer {
-        let time = |at: Option<OffsetDateTime>| at.and_then(|at| at.format(&Rfc3339).ok());
         let status = folder.status.unwrap_or_default();
         let log = folder.log.unwrap_or_default();
         StatusAnswer {
             state: status.state.map(State::as_str),
             commit: status.commit.map(|commit| commit.as_str().to_owned()),
             step: status.step,
-            started: time(status.started),
-            ended: time(status.ended),
+            started: written(status.started),
+            ended: written(status.ended),
             exit: status.exit,
             message: status.message,
             log: log.tail,
@@ -435,4 +501,9 @@ async fn status(Shared(state): Shared<AppState>, _session: Session) -> Response 
         Json(answer),
     )
         .into_response()
+}
+
+// A time as `status` writes it and the status route answers it, RFC 3339.
+fn written(at: Option<OffsetDateTime>) -> Option<String> {
+    at.and_then(|at| at.format(&Rfc3339).ok())
 }

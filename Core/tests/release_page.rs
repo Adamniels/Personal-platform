@@ -228,10 +228,10 @@ async fn the_release_page_shows_what_runs_and_what_is_new() {
     assert!(!new.contains("Nothing new"), "{new}");
 
     // Last release: its state as a status label, its commit, when it started
-    // and ended, and its message.
+    // and ended, and how it ended.
     let last = section(&page.body, "last-title");
     assert!(
-        last.contains(r#"<span class="status done">Released</span>"#),
+        last.contains(r#"<span class="status done">Done</span>"#),
         "{last}"
     );
     assert!(last.contains(&shown(RUNNING)), "{last}");
@@ -243,7 +243,16 @@ async fn the_release_page_shows_what_runs_and_what_is_new() {
         )),
         "{last}"
     );
-    assert!(last.contains(&format!("released {RUNNING}")), "{last}");
+    // Released says what runs, the commit in mono, rather than its message.
+    assert!(
+        last.contains(&format!(
+            r#"<p class="release-outcome">{} is running.</p>"#,
+            shown(RUNNING)
+        )),
+        "{last}"
+    );
+    assert!(!last.contains(&format!("released {RUNNING}")), "{last}");
+    assert!(!last.contains("data-follow"), "{last}");
 
     // When available was last checked.
     assert!(
@@ -263,7 +272,7 @@ async fn the_release_page_shows_what_runs_and_what_is_new() {
         ("running", r#"<span class="status running">Running</span>"#),
         (
             "rolled_back",
-            r#"<span class="status needs-you">Rolled back</span>"#,
+            r#"<span class="status needs-you">Needs you</span>"#,
         ),
         ("failed", r#"<span class="status failed">Failed</span>"#),
     ] {
@@ -964,6 +973,186 @@ async fn the_status_route_answers_the_file() {
     let (addr_unset, _, _, token_unset) = serve(&db, None).await;
     let (answer, _) = status_of(addr_unset, Some(&token_unset), None).await;
     assert_eq!(answer.status, 404, "{}", answer.body);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    db.close().await;
+}
+
+const FOLLOW_SCRIPT: &str = r#"<script src="/assets/release-follow.js" defer></script>"#;
+const READ_RELEASING: &str =
+    "Read &#39;Releasing&#39; in infra/hosted/README.md before releasing again.";
+
+// A release of MAIN in `state`, after RUNNING, its log `log`.
+fn release_of_main(dir: &Path, state: &str, message: &str, log: &str) {
+    std::fs::write(
+        dir.join("available"),
+        format!(
+            "running {RUNNING}\nprevious {PREVIOUS}\nmain {MAIN}\nmerge {MAIN} The release page\n"
+        ),
+    )
+    .unwrap();
+    let ended = if state == "running" {
+        String::new()
+    } else {
+        " 2026-12-31T10:09:00Z".to_owned()
+    };
+    std::fs::write(
+        dir.join("status"),
+        format!(
+            "state {state}\ncommit {MAIN}\nstep 8. Health\nstarted 2026-12-31T10:00:00Z\n\
+             ended{ended}\nexit\nmessage {message}\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("log"), log).unwrap();
+}
+
+// While a release runs the page shows its steps, the newest last and marked
+// Running, its log under "Technical details", and loads the follower, which
+// it gives the release's start; without JavaScript a Reload link stays. Each
+// ending says how it ended and what to do, and loads no follower.
+#[tokio::test]
+async fn the_release_page_follows_a_release_and_shows_how_it_ended() {
+    let db = common::TestDb::new().await;
+    let dir = scratch();
+    let (addr, _, _, token) = serve(&db, Some(dir.clone())).await;
+    let steps = "==> 1. Preflight\n==> 2. Fetch and choose\nrelease: releasing it\n\
+                 ==> 3. Build, as platform-hosted/<service>:c0ffee00c0ff\n#1 building\n";
+
+    release_of_main(&dir, "running", "releasing it", steps);
+    let page = get(addr, PATH, Some(&token), None).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(page.body.contains(FOLLOW_SCRIPT), "{}", page.body);
+    let last = section(&page.body, "last-title");
+    assert!(
+        last.contains(r#"data-follow data-started="2026-12-31T10:00:00Z""#),
+        "{last}"
+    );
+    assert!(
+        last.contains(r#"<span class="status running">Running</span>"#),
+        "{last}"
+    );
+    assert!(
+        last.contains(
+            r#"<li class="release-step"><span class="step-title">1. Preflight</span></li>"#
+        ),
+        "{last}"
+    );
+    assert!(
+        last.contains(
+            r#"<li class="release-step current" aria-current="step"><span class="step-title">3. Build, as platform-hosted/&#60;service&#62;:c0ffee00c0ff</span><span class="status running">Running</span></li>"#
+        ),
+        "{last}"
+    );
+    assert!(
+        last.find("1. Preflight").unwrap() < last.find("2. Fetch").unwrap()
+            && last.find("2. Fetch").unwrap() < last.find("3. Build").unwrap()
+    );
+    assert!(
+        last.contains(
+            r#"<p class="release-restarting" role="status" hidden>The platform is restarting…</p>"#
+        ),
+        "{last}"
+    );
+    assert!(
+        last.contains(r#"<a href="/settings/release">Reload</a>"#),
+        "{last}"
+    );
+    assert!(
+        last.contains("<summary>Technical details</summary>"),
+        "{last}"
+    );
+    assert!(last.contains("#1 building"), "{last}");
+    assert!(!last.contains(">Ended<"), "{last}");
+
+    // A request waiting, with the last release ended, is followed too.
+    release_of_main(&dir, "released", "released it", steps);
+    std::fs::write(dir.join("request"), format!("release {PREVIOUS}\n")).unwrap();
+    let page = get(addr, PATH, Some(&token), None).await;
+    assert!(page.body.contains(FOLLOW_SCRIPT), "{}", page.body);
+    assert!(section(&page.body, "last-title").contains("data-follow"));
+    std::fs::remove_file(dir.join("request")).unwrap();
+
+    // Rolled back: what runs again, and the message.
+    let rolled =
+        format!("rolled back: {RUNNING} is serving again, and {MAIN} is not recorded as released");
+    release_of_main(
+        &dir,
+        "rolled_back",
+        &rolled,
+        &format!("{steps}release: {rolled}\n"),
+    );
+    let page = get(addr, PATH, Some(&token), None).await;
+    assert!(!page.body.contains(FOLLOW_SCRIPT), "{}", page.body);
+    let last = section(&page.body, "last-title");
+    assert!(!last.contains("data-follow"), "{last}");
+    assert!(!last.contains("Reload"), "{last}");
+    assert!(!last.contains("release-steps"), "{last}");
+    assert!(
+        last.contains(r#"<span class="status needs-you">Needs you</span>"#),
+        "{last}"
+    );
+    assert!(
+        last.contains(&format!(
+            r#"<p class="release-outcome">The new version did not answer, so {} is running again.</p>"#,
+            shown(RUNNING)
+        )),
+        "{last}"
+    );
+    assert!(
+        last.contains(&format!(r#"<p class="release-message">{rolled}</p>"#)),
+        "{last}"
+    );
+    assert!(
+        last.contains("<summary>Technical details</summary>"),
+        "{last}"
+    );
+    assert!(!last.contains(READ_RELEASING), "{last}");
+
+    // Failed after a backup: the message, and to read "Releasing" first.
+    let failed = "nothing was started or stopped: the containers that were serving still are";
+    release_of_main(
+        &dir,
+        "failed",
+        failed,
+        &format!(
+            "{steps}release: the backup taken before migrating is 20261231T100300Z\nrelease: {failed}\n"
+        ),
+    );
+    let page = get(addr, PATH, Some(&token), None).await;
+    let last = section(&page.body, "last-title");
+    assert!(
+        last.contains(r#"<span class="status failed">Failed</span>"#),
+        "{last}"
+    );
+    assert!(
+        last.contains(&format!(r#"<p class="release-message">{failed}</p>"#)),
+        "{last}"
+    );
+    assert!(last.contains(READ_RELEASING), "{last}");
+    assert!(!last.contains("release-outcome"), "{last}");
+
+    // Failed before any backup: the message alone.
+    let refused = "Docker does not answer; start Docker Desktop and run this again";
+    release_of_main(
+        &dir,
+        "failed",
+        refused,
+        &format!("==> 1. Preflight\nrelease: {refused}\n"),
+    );
+    let page = get(addr, PATH, Some(&token), None).await;
+    let last = section(&page.body, "last-title");
+    assert!(last.contains(refused), "{last}");
+    assert!(!last.contains(READ_RELEASING), "{last}");
+
+    // The follower is served as the core's other scripts.
+    let script = get(addr, "/assets/release-follow.js", None, None).await;
+    assert_eq!(script.status, 200);
+    assert!(
+        script.body.contains("/settings/release/status"),
+        "{}",
+        script.body
+    );
 
     std::fs::remove_dir_all(&dir).unwrap();
     db.close().await;

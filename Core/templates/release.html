@@ -15,10 +15,14 @@
 <time datetime="{{ at.datetime }}" title="{{ at.title }}">{{ at.ago }}</time>
 {%- endmacro %}
 
-{#- The release dialogs' script, only where a dialog is offered. #}
+{#- The release dialogs' script, only where a dialog is offered, and the
+    follower's, only while a release runs or a request waits. #}
 {% block scripts %}
   {%- if release.is_some() || again.is_some() %}
   <script src="/assets/release.js" defer></script>
+  {%- endif %}
+  {%- if busy %}
+  <script src="/assets/release-follow.js" defer></script>
   {%- endif %}{% endblock %}
 
 {#- The current password in a dialog, `id` naming it. Never filled in again:
@@ -90,21 +94,54 @@
   {%- endif %}
 </section>
 
-<section class="card" aria-labelledby="last-title">
+{#- The last release. While one runs or a request waits, `data-follow`
+    has /assets/release-follow.js ask how it goes, see "The release page"
+    in docs/core-architecture.md. #}
+<section class="card release-last{% if let Some(last) = view.last %}{% if last.log.is_some() || last.running %} wide{% endif %}{% endif %}" aria-labelledby="last-title"
+  {%- if busy %} data-follow data-started="{% if let Some(last) = view.last %}{{ last.started_as_written }}{% endif %}"{% endif %}>
   {%- if let Some(last) = view.last %}
   <header><h2 id="last-title">Last release</h2><span class="status {{ last.look }}">{{ last.word }}</span></header>
   <dl class="facts">
     <div><dt>Commit</dt><dd>{% if let Some(c) = last.commit %}{% call commit(c) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
     <div><dt>Started</dt><dd>{% if let Some(at) = last.started %}{% call when(at) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+    {%- if !last.running %}
     <div><dt>Ended</dt><dd>{% if let Some(at) = last.ended %}{% call when(at) %}{% endcall %}{% else %}<span class="unknown">{{ crate::release_page::NOT_KNOWN }}</span>{% endif %}</dd></div>
+    {%- endif %}
   </dl>
+  {%- if last.running %}
+  <ol class="release-steps" aria-label="Steps">
+    {%- for step in last.steps %}
+    {%- if loop.last %}
+    <li class="release-step current" aria-current="step"><span class="step-title">{{ step }}</span><span class="status running">Running</span></li>
+    {%- else %}
+    <li class="release-step"><span class="step-title">{{ step }}</span></li>
+    {%- endif %}
+    {%- endfor %}
+  </ol>
+  {%- endif %}
+  {%- if let Some(outcome) = last.outcome %}
+  <p class="release-outcome">{{ outcome.before }}{% if let Some(c) = outcome.commit %}{% call commit(c) %}{% endcall %}{% else %}{{ outcome.without }}{% endif %}{{ outcome.after }}</p>
+  {%- endif %}
   {%- if let Some(message) = last.message %}
   <p class="release-message">{{ message }}</p>
+  {%- endif %}
+  {%- if last.read_releasing %}
+  <p class="release-todo">{{ crate::release_page::READ_RELEASING }}</p>
   {%- endif %}
   {%- else %}
   <header><h2 id="last-title">Last release</h2></header>
   <p class="muted">{{ crate::release_page::NO_RELEASE_YET }}</p>
   {%- endif %}
+  {%- if busy %}
+  <p class="release-restarting" role="status" hidden>{{ crate::release_page::RESTARTING }}</p>
+  <p class="release-reload">This shows the release as it was when the page was opened. <a href="/settings/release">Reload</a></p>
+  {%- endif %}
+  {%- if let Some(last) = view.last %}{% if let Some(log) = last.log %}
+  <details class="release-log">
+    <summary>Technical details</summary>
+    <pre>{{ log }}</pre>
+  </details>
+  {%- endif %}{% endif %}
 </section>
 </div>
 <p class="release-checked">Main last checked {% if let Some(at) = view.checked %}{% call when(at) %}{% endcall %}{% else %}at a time {{ crate::release_page::NOT_KNOWN }}{% endif %}</p>

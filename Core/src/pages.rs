@@ -1,7 +1,7 @@
 //! The core's own HTML: askama templates in templates/, checked at compile
 //! time and escaped by default, through one base layout, and the assets the
-//! core serves: its stylesheet, Home's one script, the Copy button's and
-//! the release dialogs'. The
+//! core serves: its stylesheet, Home's one script, the Copy button's,
+//! the release dialogs' and the release follower's. The
 //! nav bar and the design files every page links are served by the proxy
 //! from design/. No build step, see "The core's frontend" in
 //! docs/core-architecture.md.
@@ -26,6 +26,11 @@ static COPY_SCRIPT_ETAG: LazyLock<HeaderValue> = LazyLock::new(|| etag_of(COPY_S
 const RELEASE_SCRIPT: &str = include_str!("../assets/release.js");
 
 static RELEASE_SCRIPT_ETAG: LazyLock<HeaderValue> = LazyLock::new(|| etag_of(RELEASE_SCRIPT));
+
+const RELEASE_FOLLOW_SCRIPT: &str = include_str!("../assets/release-follow.js");
+
+static RELEASE_FOLLOW_SCRIPT_ETAG: LazyLock<HeaderValue> =
+    LazyLock::new(|| etag_of(RELEASE_FOLLOW_SCRIPT));
 
 // A strong validator from an asset's contents, so a browser checking back
 // gets 304 until the file changes and the new one at once after.
@@ -113,6 +118,17 @@ pub async fn release_script(headers: HeaderMap) -> Response {
         RELEASE_SCRIPT,
         "text/javascript; charset=utf-8",
         &RELEASE_SCRIPT_ETAG,
+    )
+}
+
+/// `GET /assets/release-follow.js`, which follows a release on Settings ›
+/// Release while it runs.
+pub async fn release_follow_script(headers: HeaderMap) -> Response {
+    asset(
+        &headers,
+        RELEASE_FOLLOW_SCRIPT,
+        "text/javascript; charset=utf-8",
+        &RELEASE_FOLLOW_SCRIPT_ETAG,
     )
 }
 
