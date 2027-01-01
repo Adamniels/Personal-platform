@@ -1,4 +1,4 @@
-//! Settings › Release, `/settings/release`: wh runs on the hosted copy,
+//! Settings › Release, `/settings/release`: what runs on the hosted copy,
 //! what is new on `main` since, and how the last release went, from what the
 //! release program last wrote in the folder it shares with the core, read
 //! when the page is asked for; and Release, which asks the program for the
