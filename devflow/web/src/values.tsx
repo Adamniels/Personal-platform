@@ -3,9 +3,16 @@
 // is sent once, sealed by Dev flow, and never shown again: the page holds only what the owner is
 // typing, and clears it once sent. See "Setting up a project" in devflow/README.md.
 import { Button, Card, Status, TextField } from "@platform/ui";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import {
+	type FormEvent,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { describe } from "./actions";
 import type { GetAnswer } from "./api/client";
+import { useFocusBack } from "./focus-back";
 import styles from "./setup.module.css";
 import own from "./values.module.css";
 
@@ -117,6 +124,8 @@ function ValueRow({
 }) {
 	const given = value.set_at !== null;
 	const [replacing, setReplacing] = useState(false);
+	const [opener, giveBack] = useFocusBack();
+	const held = useRef<HTMLSpanElement>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [removing, setRemoving] = useState(false);
 
@@ -142,7 +151,13 @@ function ValueRow({
 				) : (
 					<Status tone="needs-you">Missing</Status>
 				)}
-				<span className={styles.mono}>{value.name}</span>
+				<span
+					ref={held}
+					tabIndex={-1}
+					className={`${styles.mono} ${own.holder}`}
+				>
+					{value.name}
+				</span>
 			</p>
 			<p className={styles.muted}>{value.why ?? ADDED}</p>
 			{value.problem === null ? null : (
@@ -170,14 +185,26 @@ function ValueRow({
 					name={value.name}
 					giveValue={giveValue}
 					given={async () => {
+						giveBack(held.current);
 						setReplacing(false);
 						await changed();
 					}}
-					cancel={given ? () => setReplacing(false) : null}
+					cancel={
+						given
+							? () => {
+									giveBack(held.current);
+									setReplacing(false);
+								}
+							: null
+					}
 				/>
 			) : (
 				<div className={styles.actions}>
-					<Button kind="secondary" onClick={() => setReplacing(true)}>
+					<Button
+						ref={opener}
+						kind="secondary"
+						onClick={() => setReplacing(true)}
+					>
 						Replace
 					</Button>
 					<Button kind="ghost" disabled={removing} onClick={remove}>
@@ -259,6 +286,8 @@ export function AddValue({
 	changed: () => Promise<void>;
 }) {
 	const [adding, setAdding] = useState(false);
+	const [opener, giveBack] = useFocusBack();
+	const held = useRef<HTMLDivElement>(null);
 	const [name, setName] = useState("");
 	const [text, setText] = useState("");
 	const [sending, setSending] = useState(false);
@@ -273,6 +302,7 @@ export function AddValue({
 			setName("");
 			setText("");
 			setError(null);
+			giveBack(held.current);
 			setAdding(false);
 			await changed();
 		} catch (failure) {
@@ -281,59 +311,60 @@ export function AddValue({
 		setSending(false);
 	};
 
-	if (!adding) {
-		return (
-			<div>
-				<Button kind="secondary" onClick={() => setAdding(true)}>
+	// One element around the button and the form, which holds the focus while
+	// the form goes, until the button is back.
+	return (
+		<div ref={held} tabIndex={-1} className={own.holder}>
+			{adding ? (
+				<form className={styles.give} onSubmit={send} aria-label="Add a value">
+					<TextField
+						label="Its name"
+						help="Capital letters, digits and underscores, as the project reads it from its environment."
+						autoComplete="off"
+						spellCheck={false}
+						value={name}
+						onChange={(event) => setName(event.target.value)}
+					/>
+					<TextField
+						label="The value"
+						type="password"
+						autoComplete="off"
+						spellCheck={false}
+						value={text}
+						onChange={(event) => setText(event.target.value)}
+					/>
+					{error === null ? null : (
+						<p className={styles.error} role="alert">
+							{error}
+						</p>
+					)}
+					<div className={styles.actions}>
+						<Button
+							type="submit"
+							disabled={sending || name.trim() === "" || text === ""}
+						>
+							Give
+						</Button>
+						<Button
+							kind="ghost"
+							onClick={() => {
+								giveBack(held.current);
+								setAdding(false);
+								setName("");
+								setText("");
+								setError(null);
+							}}
+						>
+							Cancel
+						</Button>
+					</div>
+				</form>
+			) : (
+				<Button ref={opener} kind="secondary" onClick={() => setAdding(true)}>
 					Add a value
 				</Button>
-			</div>
-		);
-	}
-
-	return (
-		<form className={styles.give} onSubmit={send} aria-label="Add a value">
-			<TextField
-				label="Its name"
-				help="Capital letters, digits and underscores, as the project reads it from its environment."
-				autoComplete="off"
-				spellCheck={false}
-				value={name}
-				onChange={(event) => setName(event.target.value)}
-			/>
-			<TextField
-				label="The value"
-				type="password"
-				autoComplete="off"
-				spellCheck={false}
-				value={text}
-				onChange={(event) => setText(event.target.value)}
-			/>
-			{error === null ? null : (
-				<p className={styles.error} role="alert">
-					{error}
-				</p>
 			)}
-			<div className={styles.actions}>
-				<Button
-					type="submit"
-					disabled={sending || name.trim() === "" || text === ""}
-				>
-					Give
-				</Button>
-				<Button
-					kind="ghost"
-					onClick={() => {
-						setAdding(false);
-						setName("");
-						setText("");
-						setError(null);
-					}}
-				>
-					Cancel
-				</Button>
-			</div>
-		</form>
+		</div>
 	);
 }
 
@@ -428,6 +459,8 @@ function SettingsValueRow({
 }) {
 	const given = value.set_at !== null;
 	const [giving, setGiving] = useState(false);
+	const [opener, giveBack] = useFocusBack();
+	const held = useRef<HTMLSpanElement>(null);
 	const [removing, setRemoving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -446,7 +479,13 @@ function SettingsValueRow({
 	return (
 		<li className={own.settingsValue}>
 			<div className={own.valueLine}>
-				<span className={own.valueName}>{value.name}</span>
+				<span
+					ref={held}
+					tabIndex={-1}
+					className={`${own.valueName} ${own.holder}`}
+				>
+					{value.name}
+				</span>
 				<span className={own.valueSet}>
 					{value.set_at === null ? (
 						"not set"
@@ -460,6 +499,7 @@ function SettingsValueRow({
 					<span className={own.valueActions}>
 						<Button
 							kind="ghost"
+							ref={opener}
 							aria-label={`${given ? "Replace" : "Give"} ${value.name}`}
 							onClick={() => setGiving(true)}
 						>
@@ -495,10 +535,14 @@ function SettingsValueRow({
 					name={value.name}
 					giveValue={giveValue}
 					given={async () => {
+						giveBack(held.current);
 						setGiving(false);
 						await changed();
 					}}
-					cancel={() => setGiving(false)}
+					cancel={() => {
+						giveBack(held.current);
+						setGiving(false);
+					}}
 				/>
 			) : null}
 		</li>
