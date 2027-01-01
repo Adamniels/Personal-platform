@@ -441,6 +441,12 @@ async fn submit(
             println!("release of {} asked for", commit.as_str());
             Redirect::to(ASKED_PATH).into_response()
         }
+        // Another request was written since the folder was read: it waits,
+        // and this one is answered as while a release runs.
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            let folder = releases::read(&dir).await;
+            refused(StatusCode::CONFLICT, BUSY, folder)
+        }
         Err(err) => {
             eprintln!(
                 "could not write the release request in {}: {err}",
