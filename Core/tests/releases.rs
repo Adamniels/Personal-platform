@@ -209,7 +209,11 @@ async fn a_request_never_replaces_one_that_waits() {
 
     releases::write_request(&dir, &first).await.unwrap();
     let refused = releases::write_request(&dir, &second).await.unwrap_err();
-    assert_eq!(refused.kind(), std::io::ErrorKind::AlreadyExists, "{refused}");
+    assert_eq!(
+        refused.kind(),
+        std::io::ErrorKind::AlreadyExists,
+        "{refused}"
+    );
 
     let names: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()

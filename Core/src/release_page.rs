@@ -24,8 +24,8 @@ use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use serde::{Deserialize, Serialize};
 use std::error::Error;
-use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use time::{Duration, OffsetDateTime};
 
 /// The page.
 pub const PATH: &str = "/settings/release";
@@ -227,21 +227,67 @@ impl View {
     }
 }
 
+/// How long a request this core wrote counts as waiting while the program
+/// has not answered it: the program takes a request within a minute.
+pub const ANSWERED_WITHIN: Duration = Duration::minutes(2);
+
+/// A request this core wrote, remembered in memory: when it was written,
+/// and the `started` that `status` had then. The program removes `request`
+/// when it takes it and writes `status` a moment later, so in between the
+/// folder says that nothing waits and nothing runs; the request counts as
+/// waiting until `status` has another `started`, the program's answer,
+/// whether it runs it or refuses it, or `ANSWERED_WITHIN` has passed.
+/// `started` is compared for being another, never for being later, since
+/// the program's clock is not the core's. Only one core runs, and one that
+/// restarted meanwhile did so because the release runs, which `status` then
+/// says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Asked {
+    at: OffsetDateTime,
+    started: Option<OffsetDateTime>,
+}
+
+impl Asked {
+    /// A request written at `now`, when the folder said `folder`.
+    pub fn of(folder: &Folder, now: OffsetDateTime) -> Asked {
+        Asked {
+            at: now,
+            started: started_of(folder),
+        }
+    }
+
+    /// Whether, with the folder saying `folder` at `now`, the program has
+    /// not answered it yet.
+    pub fn waits(&self, folder: &Folder, now: OffsetDateTime) -> bool {
+        now - self.at < ANSWERED_WITHIN && started_of(folder) == self.started
+    }
+}
+
+fn started_of(folder: &Folder) -> Option<OffsetDateTime> {
+    folder.status.as_ref().and_then(|status| status.started)
+}
+
+/// Whether a request waits: a `request` in the folder, or the one this core
+/// wrote last, `asked`, which the program has not answered yet at `now`.
+fn waiting(folder: &Folder, asked: Option<Asked>, now: OffsetDateTime) -> bool {
+    folder.requested || asked.is_some_and(|asked| asked.waits(folder, now))
+}
+
 /// What can be asked for now: the newest `main` when it is not what runs,
 /// and the previous release when there is one; neither while a release runs
 /// or a request waits. The page offers these and the `POST` takes only them,
 /// each from the folder as it is read then.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Offers {
-    /// A release runs, by `status`, or a `request` waits for the program.
+    /// A release runs, by `status`, or a request waits for the program.
     pub busy: bool,
     pub release: Option<Commit>,
     pub again: Option<Commit>,
 }
 
 impl Offers {
-    pub fn of(folder: &Folder) -> Offers {
-        let busy = folder.requested
+    pub fn of(folder: &Folder, asked: Option<Asked>, now: OffsetDateTime) -> Offers {
+        let busy = waiting(folder, asked, now)
             || folder
                 .status
                 .as_ref()
@@ -309,7 +355,9 @@ struct ReleasePage {
 }
 
 impl ReleasePage {
-    fn of(folder: Option<Folder>) -> ReleasePage {
+    /// The page for `folder` at `now`, `asked` the request this core wrote
+    /// last, if any.
+    fn of(folder: Option<Folder>, asked: Option<Asked>, now: OffsetDateTime) -> ReleasePage {
         let mut page = ReleasePage {
             not_set_up: folder.is_none(),
             view: None,
@@ -322,11 +370,11 @@ impl ReleasePage {
             asked: false,
         };
         if let Some(folder) = folder {
-            let offers = Offers::of(&folder);
+            let offers = Offers::of(&folder, asked, now);
             page.release = offers.release.as_ref().map(Shown::of);
             page.again = offers.again.as_ref().map(Shown::of);
             page.busy = offers.busy;
-            page.view = View::of(folder, OffsetDateTime::now_utc());
+            page.view = View::of(folder, now);
         }
         page
     }
@@ -373,7 +421,8 @@ async fn show(
     _session: Session,
     Query(query): Query<ShownQuery>,
 ) -> Response {
-    let mut page = ReleasePage::of(folder(&state).await);
+    let asked = *state.release_asked.lock().await;
+    let mut page = ReleasePage::of(folder(&state).await, asked, OffsetDateTime::now_utc());
     page.asked = query.asked.is_some() && !page.not_set_up;
     Page(page).into_response()
 }
@@ -399,19 +448,27 @@ async fn password_matches(
 // answer is a redirect to the confirmation, so a reload does not post again.
 // A refusal is the page again, never with the password in it, and nothing of
 // the password is logged. `Session` comes before the form, so a request
-// without one is sent away before its body is read.
+// without one is sent away before its body is read. What the core remembers
+// of the request it wrote last is held from the check to the write, so two
+// presses at once are taken one after the other and the second finds the
+// first waiting; the link in `write_request` refuses one the folder has
+// whatever writes it.
 async fn submit(
     Shared(state): Shared<AppState>,
     session: Session,
     Form(form): Form<ReleaseForm>,
 ) -> Response {
     let Some(dir) = state.releases_dir.clone() else {
-        return (StatusCode::NOT_FOUND, Page(ReleasePage::of(None))).into_response();
+        let page = ReleasePage::of(None, None, OffsetDateTime::now_utc());
+        return (StatusCode::NOT_FOUND, Page(page)).into_response();
     };
+    let mut asked = state.release_asked.lock().await;
+    let now = OffsetDateTime::now_utc();
     let folder = releases::read(&dir).await;
-    let offers = Offers::of(&folder);
+    let offers = Offers::of(&folder, *asked, now);
+    let remembered = *asked;
     let refused = |status: StatusCode, message: &'static str, folder: Folder| {
-        let mut page = ReleasePage::of(Some(folder));
+        let mut page = ReleasePage::of(Some(folder), remembered, OffsetDateTime::now_utc());
         page.refused = Some(message);
         (status, Page(page)).into_response()
     };
@@ -426,7 +483,7 @@ async fn submit(
     match password_matches(&state, &session, &form.current_password).await {
         Ok(true) => {}
         Ok(false) => {
-            let mut page = ReleasePage::of(Some(folder));
+            let mut page = ReleasePage::of(Some(folder), remembered, OffsetDateTime::now_utc());
             page.open = Some(which);
             page.error = Some(FormError::on("current_password", INCORRECT_CURRENT));
             return (StatusCode::UNPROCESSABLE_ENTITY, Page(page)).into_response();
@@ -438,6 +495,9 @@ async fn submit(
     }
     match releases::write_request(&dir, &commit).await {
         Ok(()) => {
+            // As the folder was before the write, so the program's first
+            // `status` after it is its answer.
+            *asked = Some(Asked::of(&folder, OffsetDateTime::now_utc()));
             println!("release of {} asked for", commit.as_str());
             Redirect::to(ASKED_PATH).into_response()
         }
@@ -476,7 +536,10 @@ struct StatusAnswer {
 }
 
 impl StatusAnswer {
-    fn of(folder: Folder) -> StatusAnswer {
+    /// The answer for `folder` at `now`: a request waits as the page counts
+    /// it, the one this core wrote, `asked`, included while unanswered.
+    fn of(folder: Folder, asked: Option<Asked>, now: OffsetDateTime) -> StatusAnswer {
+        let requested = waiting(&folder, asked, now);
         let status = folder.status.unwrap_or_default();
         let log = folder.log.unwrap_or_default();
         StatusAnswer {
@@ -489,7 +552,7 @@ impl StatusAnswer {
             message: status.message,
             log: log.tail,
             steps: log.steps,
-            requested: folder.requested,
+            requested,
         }
     }
 }
@@ -501,7 +564,8 @@ async fn status(Shared(state): Shared<AppState>, _session: Session) -> Response 
     let Some(dir) = state.releases_dir.as_deref() else {
         return (StatusCode::NOT_FOUND, "Not found\n").into_response();
     };
-    let answer = StatusAnswer::of(releases::read(dir).await);
+    let asked = *state.release_asked.lock().await;
+    let answer = StatusAnswer::of(releases::read(dir).await, asked, OffsetDateTime::now_utc());
     (
         [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
         Json(answer),
