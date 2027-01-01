@@ -26,6 +26,8 @@ pub mod refresh;
 pub mod registration;
 pub mod registry;
 pub mod relative;
+pub mod release_page;
+pub mod releases;
 pub mod reset;
 pub mod reset_token;
 pub mod return_path;
@@ -92,6 +94,11 @@ pub struct AppState {
     /// with `DEVFLOW=1`, which `demo/seed` fills: Home then says "Made up
     /// data". Set after `new`, from `MADE_UP_SETTING`.
     pub made_up: bool,
+    /// The folder shared with the release program, from `CORE_RELEASES_DIR`,
+    /// read when Settings › Release is asked for; None when unset, and then
+    /// the page says releasing from it is not set up. Set after `new`. See
+    /// src/releases.rs.
+    pub releases_dir: Option<PathBuf>,
 }
 
 /// The variable that marks a copy of the platform filled with made up data:
@@ -120,6 +127,7 @@ impl AppState {
             display_deadline: display::DISPLAY_DEADLINE,
             backup_status_file: None,
             made_up: false,
+            releases_dir: None,
         })
     }
 }
@@ -153,6 +161,11 @@ pub async fn serve() -> Result<(), Box<dyn Error>> {
         Some(path) => println!("backup status from {}", path.display()),
         None => println!("no backup status, {} is unset", backup_status::SETTING),
     }
+    let releases_dir = releases::setting(env::var_os(releases::SETTING))?;
+    match &releases_dir {
+        Some(path) => println!("releases folder {}", path.display()),
+        None => println!("no releases folder, {} is unset", releases::SETTING),
+    }
     let display_deadline = display::deadline_setting(env::var_os(display::DEADLINE_SETTING))?;
     println!(
         "the front page waits {} ms for each feature",
@@ -172,6 +185,7 @@ pub async fn serve() -> Result<(), Box<dyn Error>> {
 
     let mut state = AppState::new(pool, signing_key, access_token_lifetime, registry).await?;
     state.backup_status_file = backup_status_file;
+    state.releases_dir = releases_dir;
     state.display_deadline = display_deadline;
     state.made_up = env::var(MADE_UP_SETTING).is_ok_and(|value| value == "1");
     if state.made_up {
@@ -206,6 +220,11 @@ pub fn app(state: AppState, origin: PublicOrigin) -> Router {
         .route("/assets/core.css", get(pages::stylesheet))
         .route("/assets/home.js", get(pages::home_script))
         .route("/assets/copy.js", get(pages::copy_script))
+        .route("/assets/release.js", get(pages::release_script))
+        .route(
+            "/assets/release-follow.js",
+            get(pages::release_follow_script),
+        )
         .merge(jwks::routes())
         .merge(nav::routes())
         .merge(registration::routes())
@@ -213,6 +232,7 @@ pub fn app(state: AppState, origin: PublicOrigin) -> Router {
         .merge(change_password::routes())
         .merge(agent_keys_page::routes().layer(Extension(origin.clone())))
         .merge(settings_page::routes())
+        .merge(release_page::routes())
         .merge(login::routes())
         .merge(refresh::routes())
         .merge(logout::routes());

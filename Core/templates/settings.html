@@ -12,6 +12,11 @@
 <li><a href="{{ href }}">{{ name }}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></a></li>
 {%- endmacro %}
 
+{#- A row with a line under its name, saying what the page it leads to is for. #}
+{%- macro row_with_hint(name, hint, href) -%}
+<li><a href="{{ href }}"><span class="row-words"><span class="row-name">{{ name }}</span><span class="hint">{{ hint }}</span></span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></a></li>
+{%- endmacro %}
+
 {% block content %}
 <h1>Settings</h1>
 
@@ -32,8 +37,9 @@
 <section class="card" aria-labelledby="system-title">
   <header><h2 id="system-title">System</h2></header>
   {%- include "backup_line.html" %}
-  {#- Only a link: the page never calls Canary. #}
   <ul class="settings-rows">
+    {% call row_with_hint("Release", "Put a new version of the platform into use", "/settings/release") %}{% endcall %}
+    {#- Only a link: the page never calls Canary. #}
     {% call row("Login check (Canary)", "/canary") %}{% endcall %}
   </ul>
 </section>

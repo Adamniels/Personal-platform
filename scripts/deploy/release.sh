@@ -27,6 +27,8 @@
 # check.sh and is refused for platform-hosted.
 #
 # RELEASE_HEALTH_SECONDS, 180 unless set, is how long the health paths have to answer, for the tests.
+# RELEASE_ROOT, when set, is the clone's root, for a copy of this script run from elsewhere, as
+# scripts/deploy/release-agent.sh runs one; else it is the folder two above this script's.
 #
 # Exit codes: 0 released; 1 refused by preflight, or a step failed, with what was left running
 # printed; 2 wrong usage, before anything runs.
@@ -67,9 +69,11 @@ fi
 health_seconds="${RELEASE_HEALTH_SECONDS:-180}"
 case "$health_seconds" in "" | *[!0-9]*) usage ;; esac
 
-root="$(cd "$(dirname "$0")/../.." && pwd -P)"
-cd "$root" || {
-  echo "release: cannot enter $root" >&2
+# The clone's root: RELEASE_ROOT when set, as the release program sets it to run a copy of this
+# script from a temporary folder, else the folder two above this script's.
+root="$(cd "${RELEASE_ROOT:-$(dirname "$0")/../..}" && pwd -P)"
+[ -n "$root" ] && cd "$root" || {
+  echo "release: cannot enter ${RELEASE_ROOT:-$root}" >&2
   exit 1
 }
 example=infra/hosted/.env.example

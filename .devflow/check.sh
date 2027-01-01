@@ -255,6 +255,10 @@ e2e_area() {
   # it: platform_up writes the same Core/.env for start.sh, whose stack keeps 500 ms. See "What a
   # feature exposes for the front page" in Core/docs/core-architecture.md.
   export CORE_DISPLAY_DEADLINE_MS=3000
+  # The core reads Settings › Release from a folder of this check's own, which the suite writes the
+  # release program's files in, see "The release page" in Core/docs/core-architecture.md.
+  mkdir -p "$logs/releases"
+  export CORE_RELEASES_DIR="$logs/releases" E2E_RELEASES_DIR="$logs/releases"
   # shellcheck disable=SC2086
   platform_up "$origin" "$origin" "$logs" $ready
   cd e2e

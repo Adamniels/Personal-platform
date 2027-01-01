@@ -305,6 +305,10 @@ start_platform() {
   for name in $(bash scripts/dev/services.sh names); do
     run bash scripts/dev/services.sh run "$name" migrate
   done
+  # The core reads Settings › Release from a folder of this run's own, which the suite writes the release
+  # program's files in, see "The release page" in Core/docs/core-architecture.md.
+  mkdir -p "$logs/releases"
+  export CORE_RELEASES_DIR="$logs/releases" E2E_RELEASES_DIR="$logs/releases"
   : > "$logs/.started"
   for name in $(bash scripts/dev/services.sh names); do
     echo "== start $name, log $logs/service-$name.log"
@@ -359,7 +363,8 @@ case "$mode" in
     keep=1
     echo "platform: logs in $logs"
     if start_platform > "$logs/platform.log" 2>&1; then
-      echo "platform: up at $(bash scripts/dev/services.sh origin)"; exit 0
+      echo "platform: up at $(bash scripts/dev/services.sh origin)"
+      echo "platform: the release page's folder is $logs/releases, for the suite as E2E_RELEASES_DIR"; exit 0
     fi
     tail -n 60 "$logs/platform.log"; exit 1
     ;;

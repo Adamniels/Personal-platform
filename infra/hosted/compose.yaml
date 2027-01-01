@@ -74,9 +74,18 @@ services:
       # The backup job's status file, for the line on the front page, see "The backup line on the
       # front page" in Core/docs/core-architecture.md.
       CORE_BACKUP_STATUS_FILE: /status/backup.json
+      # The folder shared with the release program, for Settings › Release, see "Releasing from a
+      # page" in README.md and "The release page" in Core/docs/core-architecture.md.
+      CORE_RELEASES_DIR: /releases
     volumes:
       # Read only: the core reads the backup job's status and never writes there.
       - backup_status:/status:ro
+      # Read and write, into this service and no other: the core reads what the release program
+      # writes there and, from the next card, writes its request. The Mac mini's
+      # ~/platform-releases, which the program's install makes, unless PLATFORM_RELEASES_HOST_DIR
+      # names another folder, as check.sh does, so a hosted check never asks the real program for a
+      # release. HOME is the shell's, never the env file's, see check_env in tests/agree.test.sh.
+      - ${PLATFORM_RELEASES_HOST_DIR:-${HOME}/platform-releases}:/releases
 
   core-migrate:
     image: platform-hosted/core:${PLATFORM_RELEASE:-dev}

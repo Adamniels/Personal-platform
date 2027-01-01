@@ -171,7 +171,8 @@ impl BackupStatus {
 }
 
 impl LineTime {
-    fn of(at: OffsetDateTime, now: OffsetDateTime) -> LineTime {
+    /// `at` as a line shows it at `now`.
+    pub fn of(at: OffsetDateTime, now: OffsetDateTime) -> LineTime {
         let at = at.to_offset(UtcOffset::UTC);
         let date = at.date();
         let clock = format!("{:02}:{:02}:{:02}", at.hour(), at.minute(), at.second());
