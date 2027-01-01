@@ -463,7 +463,7 @@ describe("a card's page starts with what matters", () => {
 
 		// Beside it, what he can do: the hint, Run again, which waits for it.
 		const now = await screen.findByRole("article", { name: "What now?" });
-		const hint = within(now).getByLabelText(HINT);
+		const hint = await within(now).findByLabelText(HINT);
 		const again = within(now).getByRole("button", { name: "Run again" });
 		await waitFor(() =>
 			expect(within(now).getByText(HINT_NEEDED)).toBeTruthy(),
@@ -832,7 +832,7 @@ describe("a card that needs the owner acts as its item does", () => {
 			list(),
 		);
 		const now = await screen.findByRole("article", { name: "What now?" });
-		fireEvent.change(within(now).getByLabelText(HINT), {
+		fireEvent.change(await within(now).findByLabelText(HINT), {
 			target: { value: "Leave the sorting out." },
 		});
 		const again = within(now).getByRole("button", { name: "Run again" });
@@ -863,8 +863,10 @@ describe("a card that needs the owner acts as its item does", () => {
 			list(),
 		);
 		const what = await screen.findByRole("article", { name: "What now?" });
+		const drop = await within(what).findByRole("button", {
+			name: "Drop the card",
+		});
 		expect(within(what).queryByLabelText(HINT)).toBeNull();
-		const drop = within(what).getByRole("button", { name: "Drop the card" });
 		await waitFor(() =>
 			expect((drop as HTMLButtonElement).disabled).toBe(false),
 		);
@@ -934,7 +936,7 @@ describe("a card that needs the owner acts as its item does", () => {
 			/>,
 		);
 		const now = await screen.findByRole("article", { name: "What now?" });
-		fireEvent.change(within(now).getByLabelText(HINT), {
+		fireEvent.change(await within(now).findByLabelText(HINT), {
 			target: { value: "Leave the sorting out." },
 		});
 		const again = within(now).getByRole("button", { name: "Run again" });
